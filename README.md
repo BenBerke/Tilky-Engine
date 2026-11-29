@@ -4,7 +4,9 @@
 
 Inspired by classic 90s engines such as *Doom* and *Build Engine*, Tilky Engine uses a specialized 3D rendering pipeline where maps are constructed from topological sectors, textured walls, floors, ceilings, slopes, sprites, and entities.
 
-Tilky Engine is designed as a complete development environment rather than only a   rendering library. It includes a project launcher, visual level editor, asset browser, embedded Lua editor, OpenGL runtime, custom physics, OpenAL audio, engine version management, automated releases, localization tooling, profiling, and standalone project exporting.
+Tilky Engine is designed as a complete development environment rather than only a rendering library. It includes a project launcher, visual level editor, asset browser, embedded Lua editor, OpenGL and Vulkan renderers, custom physics, OpenAL audio, engine version management, automated releases, localization tooling, profiling, and standalone project exporting.
+
+The engine runs on **Windows**, **Linux**, and **macOS** (Apple Silicon), and games can be exported for all three from any of them.
 
 ## 🤝 Help the Engine Grow
 If you want to help the engine grow without writing code, you can make one-time donations or even do a monthly subscription! Either from Github Sponsors or Ko-Fi, the choice is yours!
@@ -19,7 +21,7 @@ If you can not make a donation, that is completely fine! The easiest and the bes
 
 ## 🚀 Download Tilky Engine
 
-The recommended way to install and use Tilky Engine is through **Tilky Engine** on Steam. The launcher handles project creation, engine installation, version switching, and opening projects with the correct engine version. No manual compilation is required! Alternatively, you can install from our GitHub repository.
+The recommended way to install and use Tilky Engine is through **Tilky Engine** on Steam. The launcher handles project creation, engine installation, version switching, and opening projects with the correct engine version. No manual compilation is required! Engine releases are built for Windows (x64), Linux (x64), and macOS (arm64). Alternatively, you can install from our GitHub repository.
 
 [**Install Tilky Engine on Steam →**](https://store.steampowered.com/app/4956400/Tilky_Engine/?beta=0)
 
@@ -68,7 +70,7 @@ Unlike conventional triangle-mesh engines, Tilky Engine builds levels from conne
 The sector architecture supports:
 
 * **Sector-Based Worlds:** Maps are built from connected sectors, walls, surfaces, sprites, and entities.
-* **True-Room-Over-Room** A single sector can contain multiple rooms stacked vertically in full 3D space. No trickery!
+* **True-Room-Over-Room:** A single sector can contain multiple rooms stacked vertically in full 3D space. No trickery!
 * **Sloped Surfaces:** Floors and ceilings support configurable slope directions and strengths.
 * **True 3D Perspective:** Walls, floors, ceilings, sprites, and entities are rendered inside a complete 3D scene.
 * **RGBA Surface Colors:** Walls, floors, ceilings, and sprites support color tinting and alpha transparency.
@@ -77,9 +79,11 @@ The sector architecture supports:
 * **Particles and Stains:** Particle emitters can throw hundreds of small images and leave stains on walls, floors, and ceilings. Stains ride along on doors and lifts.
 * **Sector Lighting:** Every sector carries a light color that scripts can fade and flicker at runtime.
 * **Sector Hierarchy:** Sectors can be organized into parent and child groups.
+* **Gateways:** Link two walls into a see-through opening that teleports whatever walks through it, one-way or two-way. Rays pass through too, and the recursion depth is set in World Settings.
 * **Skyboxes:** Each level can have a cubemap, panoramic, or classic DOOM-style cylinder sky.
 * **3D Models:** `.glb`, `.gltf`, `.obj`, `.fbx`, `.dae`, `.3ds`, `.ply`, and `.stl` models load through Assimp, with embedded or external textures and backface culling.
-* **Modern GPU Pipeline:** OpenGL shaders and SSBO-backed scene data are used for efficient rendering.
+* **OpenGL and Vulkan:** Each project picks its renderer (Project > Switch Renderer). Both draw the same scene from SSBO-backed data, and Vulkan falls back to OpenGL if it cannot start. macOS uses Vulkan through MoltenVK.
+* **Embedded Shaders:** Shaders are built into the executables, so no shader files ship with a game.
 
 ### Entity Component System
 
@@ -156,7 +160,7 @@ The launcher acts as the entry point for the toolchain.
 * Manage project assets and settings.
 * Associate projects with specific engine versions.
 * Download and install engine versions directly from GitHub Releases.
-* Start new projects from a template, including the bundled **Classic FPS Kit**.
+* Start new projects from a template, including the **Classic FPS Kit**. Templates are downloaded online, so they can be updated without a new engine release, with bundled copies as an offline fallback.
 * Download sample projects to learn from.
 * Switch projects between installed engine versions.
 * Launch projects using the correct editor build.
@@ -165,6 +169,10 @@ The launcher acts as the entry point for the toolchain.
 ### Visual Level Editor
 
 The Dear ImGui-powered editor provides dedicated editing modes for sectors, walls, entities, and project content.
+
+* A docked workspace with the 2D **Map** panel and the live 3D **Scene** panel side by side, one shared selection, and one Inspector.
+* Edits on the map show up in the 3D view immediately.
+* Panels can be rearranged from the Window menu or pulled out into their own OS windows.
 
 * Draw walls and construct sectors visually with freehand, rectangle, regular polygon, circle, curve, and staircase tools.
 * Multi-select and move vertices, walls, sectors, and entities.
@@ -183,7 +191,7 @@ The Dear ImGui-powered editor provides dedicated editing modes for sectors, wall
 * Build sprite animations in the Flipbook Editor.
 * Per-user editor settings that persist between sessions.
 * Test the current project directly inside the runtime.
-* Use a runtime editor and free camera for in-game inspection.
+* Edit the level in 3D in the Scene panel with gizmos and a free camera.
 * Undo and redo with one shared history across the 2D and runtime editors, kept when you press Play.
 * Rebind every editor key and shortcut.
 * Search every editor action with the Command Palette.
@@ -209,9 +217,12 @@ The integrated asset browser provides project-level file management without leav
 
 Lua scripts can be edited directly inside Tilky Engine.
 
-* Lua syntax highlighting.
-* Autocomplete for the full engine API.
-* Compile errors shown in the inspector before you press play.
+* Syntax highlighting with separate colors for locals, parameters, your own functions, and public fields.
+* Autocomplete for the full engine API and your own script, opened automatically or with `Ctrl + Space`, with a docs panel beside the list.
+* Type inference for locals, call chains, callback parameters, loops, and other scripts' public members through `GetScript`.
+* Parameter hints while typing a call.
+* Project names (tags, scripts, levels, sounds) suggested inside string arguments.
+* Live syntax errors marked on the line as you type, and compile errors shown in the inspector before you press play.
 * Shortcuts such as `Ctrl + S`, `Ctrl + /` (toggle comment), and `Ctrl + D` (duplicate line).
 * Script loading and saving.
 * Unsaved-change tracking.
@@ -224,13 +235,13 @@ Lua scripts can be edited directly inside Tilky Engine.
 
 The runtime loads exported project data and executes the complete game simulation.
 
-* OpenGL rendering.
+* OpenGL or Vulkan rendering.
 * Lua gameplay scripting.
 * Entity and component updates.
 * Custom physics and collision.
 * OpenAL positional audio.
 * Input processing.
-* Project asset loading.
+* Project asset loading, with each level loading only the assets it uses and an optional loading screen between levels.
 * Runtime logging and error reporting.
 * Optional runtime editor and free-camera controls.
 
@@ -239,19 +250,21 @@ The runtime loads exported project data and executes the complete game simulatio
 Projects can be packaged into standalone builds using the integrated export pipeline.
 
 * Export in the background and keep working, with a progress bar in the editor.
-* Build the standalone runtime.
-* Copy required runtime libraries.
-* Package project assets and data.
+* Export for Windows, Linux, and macOS in one go, from any platform. macOS games are exported as `.app` bundles, and Linux and macOS exports also get a `.zip` that keeps the executable permission.
+* Choose OpenGL or Vulkan for the exported game.
+* Pack every asset into one encrypted `Data.pak`, so no loose asset files ship with the game.
+* Work out which assets each level uses, so levels load only what they need. Assets can be marked Always Loaded in the Asset Browser.
+* Optionally strip assets that no level uses, and read an export report afterwards.
 * Precompile Lua scripts to bytecode.
-* Generate a distributable project directory.
+* Copy required runtime libraries and generate a distributable project directory.
 * Launch exported projects independently from the editor.
-* Rebuild the standalone executable as part of the development configuration.
 
 ### Engine Releases and Version Management
 
 Tilky Engine includes an automated engine distribution workflow.
 
-* GitHub Actions builds release-ready engine packages.
+* GitHub Actions builds release-ready engine packages for Windows, Linux, and macOS from the same tag.
+* Every engine package carries the standalone runtimes for all three platforms, so any editor can export to any platform offline.
 * Engine executables, libraries, and required files are packaged into versioned archives.
 * Release archives are uploaded to GitHub Releases.
 * Launcher-readable version metadata is generated automatically.
@@ -357,7 +370,7 @@ New to the engine? [**Make a Doom-Style Game**](docs/wiki/guide/README.md) is a 
 | Category                      | Technology                            |
 | :---------------------------- | :------------------------------------ |
 | **Language**                  | C++20                                 |
-| **Graphics**                  | OpenGL 4.3, GLSL, GLAD                |
+| **Graphics**                  | OpenGL 4.5, GLAD, Vulkan, volk, VMA, vk-bootstrap, glslang, MoltenVK (macOS) |
 | **Framework**                 | SDL3                                  |
 | **UI**                        | Dear ImGui                            |
 | **Audio**                     | OpenAL, dr_libs, stb_vorbis           |
@@ -366,9 +379,11 @@ New to the engine? [**Make a Doom-Style Game**](docs/wiki/guide/README.md) is a 
 | **Serialization**             | nlohmann/json                         |
 | **Logging**                   | spdlog                                |
 | **Assets**                    | SDL3_image, FreeType, Assimp          |
+| **Downloads and Archives**    | cpr, minizip-ng                       |
 | **Build System**              | CMake, Ninja                          |
 | **Dependency Management**     | vcpkg                                 |
-| **Exporter and Helper Tools** | C++20                                 |
+| **Exporter and Helper Tools** | C++20                                 |
+| **Platforms**                 | Windows, Linux, macOS (Apple Silicon) |
 | **Release Automation**        | GitHub Actions, GitHub Releases       |
 | **Math**                      | Custom headers with SIMD intrinsics   |
 | **Physics and Collision**     | Custom, lightweight, SIMD-accelerated |
@@ -379,9 +394,10 @@ New to the engine? [**Make a Doom-Style Game**](docs/wiki/guide/README.md) is a 
 
 ### Prerequisites
 
-* A **C++20-compatible compiler**.
+* A **C++20-compatible compiler** (MSVC, GCC, or Clang) on Windows, Linux, or macOS.
 * **CMake**.
 * **vcpkg** for dependency management. Dependencies are listed in `vcpkg.json` and installed automatically during configuration.
+* A Vulkan driver is optional: Vulkan is loaded at runtime, and the engine falls back to OpenGL without one. On macOS, CMake finds or downloads MoltenVK.
 * Bundled in `External/`: `glad` and `ImGuiColorTextEdit` are part of the repository, while `imgui` and `tracy` are Git submodules.
 
 ### Building
@@ -429,7 +445,7 @@ Pass `-DTILKY_ENABLE_TRACY=OFF` to build without the Tracy profiler.
 | `Q`                        | Cycle editor modes                                            |
 | `G` / `R`                  | Geometry Mode (again for Linedef Mode) / Sector Mode          |
 | `T`                        | Entity Mode                                                   |
-| `U` / `V`                  | UI Editor / Runtime Editor                                    |
+| `U` / `V`                  | UI Editor / Scene panel (3D editing)                          |
 | `P`                        | Save & Play                                                   |
 | `M`                        | Cycle texture view                                            |
 | `B` + drag                 | Paint a selection (`Ctrl` removes)                            |
@@ -493,18 +509,23 @@ These are the defaults. Every key can be rebound in the editor.
 * [x] **Saving and Music:** Added the `Saving` API, level playlists, and MP3, OGG, and FLAC audio.
 * [x] **Project Templates:** Added launcher templates and the Classic FPS Kit, with a beginner's guide.
 * [x] **Editor Workflow:** Added shared undo history, rebindable keys, the Command Palette, and the Tag Explorer.
+* [x] **Gateways:** Added see-through, teleporting wall links.
+* [x] **Vulkan Renderer:** Added a Vulkan backend alongside OpenGL, with MoltenVK on macOS.
+* [x] **Docked Editor Workspace:** Merged the 2D map editor and the 3D editor into side-by-side Map and Scene panels that can be pulled out into their own windows.
+* [x] **Linux and macOS:** Added Linux and macOS engine builds and cross-platform game export.
+* [x] **Asset Packing:** Added an encrypted `Data.pak`, per-level asset loading, loading screens, and unused-asset stripping.
+* [x] **Script Editor Intellisense:** Added type inference, parameter hints, and live syntax errors to the Lua editor.
+* [x] **Online Templates:** Project templates are downloaded online and update without a new engine release.
 
 ## 🔨 Future Milestones
 
 ### 🎨 Rendering Pipeline
 
 * [ ] **Deferred Rendering Pipeline:** Transition the core shading pass to a G-buffer architecture using framebuffer objects. Geometry and lighting will be separated into albedo, normal, material, and depth channels to support a larger number of dynamic lights.
-* [ ] **Vulkan Rendering Hardware Layer:** Implement a Vulkan rendering backend alongside the existing OpenGL pipeline.
 
 ### ⚙️ Tooling and Asset Management
 
 * [ ] **Offline BSP Compiler and Map Processor:** Build a command-line utility that processes sector geometry into optimized Binary Space Partitioning trees.
-* [ ] **Binary Asset Packer and Encoder:** Compress and serialize maps, textures, scripts, and audio files into a unified production asset format.
 
 ### 🌐 Networking and Multiplayer
 
@@ -514,7 +535,7 @@ These are the defaults. Every key can be rebound in the editor.
 
 ### 🛠️ Editor and Platform Integration
 
-* [ ] **Advanced Editor Workspace:** Add docking presets, multi-view viewports, additional scene inspection tools, and further workflow improvements.
+* [ ] **Advanced Editor Workspace:** Add docking presets, multiple 3D views, additional scene inspection tools, and further workflow improvements.
 
 ### 🚀 Production and Distribution
 
