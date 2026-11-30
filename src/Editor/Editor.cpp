@@ -485,7 +485,9 @@ namespace Editor {
 
             const bool teleporterPickTookMouse = HandleTeleporterPick(mouseBlockedByImGui, mapKeyboardBlocked);
             const bool gatewayPickTookMouse = HandleGatewayPick(mouseBlockedByImGui, mapKeyboardBlocked);
-            HandleEditorInput(mouseBlockedByImGui || teleporterPickTookMouse || gatewayPickTookMouse, mapKeyboardBlocked);
+            const bool parentPickTookMouse = HandleParentSectorPick(mouseBlockedByImGui, mapKeyboardBlocked);
+            HandleEditorInput(mouseBlockedByImGui || teleporterPickTookMouse || gatewayPickTookMouse || parentPickTookMouse,
+                              mapKeyboardBlocked);
             HandleEditorShortcuts(mapKeyboardBlocked);
 
             // Whichever panel has the keys (Map, Scene, or a clicked

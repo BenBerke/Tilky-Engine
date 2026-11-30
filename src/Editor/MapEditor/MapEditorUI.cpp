@@ -5219,6 +5219,7 @@ namespace {
         bool copyRequested = false;
         ImGuiDrawFunctions::MakeDoorRequest makeDoorRequest;
         makeDoorRequest.teleporterAllowed = true;
+        makeDoorRequest.parentPickAllowed = true;
 
         BeginSectorInspectorEdit(sectorInspectorEdit, sector);
 
@@ -5264,6 +5265,9 @@ namespace {
 
         // Waits for the destination to be clicked on the map (HandleTeleporterPick).
         if (makeDoorRequest.teleporterFloorIndex >= 0) BeginTeleporterPick(sector.id, makeDoorRequest.teleporterFloorIndex);
+
+        // Waits for the parent to be clicked on the map (HandleParentSectorPick).
+        if (makeDoorRequest.parentPick) BeginParentSectorPick(sector.id);
     }
 
     // Geometry Mode's inspector. This is the same

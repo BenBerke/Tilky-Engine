@@ -76,6 +76,11 @@ namespace ImGuiDrawFunctions {
 
         // Make Lift, with MapEditorInternal::makeLiftSettings.
         int liftFloorIndex = -1; // -1: not pressed
+
+        // Parent Sector's Pick on Map: only an inspector on the 2D map sets
+        // parentPickAllowed. The caller starts the pick.
+        bool parentPickAllowed = false;
+        bool parentPick = false; // out: pressed
     };
 
     // A non-null windowId puts the window under that ImGui ID ("Title###id"),

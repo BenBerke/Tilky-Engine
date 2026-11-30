@@ -491,6 +491,10 @@ namespace MapEditorInternal {
     // its highlight. INVALID_ID otherwise.
     extern ID gatewayPickHoveredWallID;
 
+    // The sector under the cursor while a sector waits for its parent to be
+    // picked, for its highlight. INVALID_ID otherwise.
+    extern ID parentPickHoveredSectorID;
+
     // True from the mouse-down that starts a wall body/endpoint drag
     // until that drag is committed.
     extern bool draggingWallGeometry;
@@ -1443,6 +1447,23 @@ namespace MapEditorInternal {
 
     // As HandleTeleporterPick.
     bool HandleGatewayPick(bool mouseBlockedByImGui, bool keyboardBlockedByImgui);
+
+    // Sets `sectorID`'s parent (INVALID_ID detaches it) as one undo step.
+    // False when nothing changed or the parent would make a cycle.
+    bool SetSectorParentWithUndo(Level& level, ID sectorID, ID parentID);
+
+    // The sector inspector's Parent Sector Pick on Map: waits for a click on
+    // the parent sector in the 2D map (any mode), like the gateway pick.
+    // Empty when it isn't waiting.
+    struct ParentSectorPick {
+        ID sectorID = INVALID_ID;
+    };
+    extern std::optional<ParentSectorPick> parentSectorPick;
+
+    void BeginParentSectorPick(ID sectorID);
+
+    // As HandleTeleporterPick.
+    bool HandleParentSectorPick(bool mouseBlockedByImGui, bool keyboardBlockedByImgui);
 
     // Deletes every wall in the current selection as one undoable
     // operation, with a single topology rebuild at the end.

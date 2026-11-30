@@ -193,6 +193,8 @@ namespace MapEditorInternal {
     ID gatewayPickHoveredWallID = INVALID_ID;
     std::optional<TeleporterPick> teleporterPick;
     std::optional<GatewayPick> gatewayPick;
+    ID parentPickHoveredSectorID = INVALID_ID;
+    std::optional<ParentSectorPick> parentSectorPick;
 
 
     bool IsPaintSelectActive(const bool mouseBlockedByImGui) {
@@ -2681,6 +2683,7 @@ namespace MapEditorInternal {
 
     void BeginTeleporterPick(const ID sectorID, const int floorIndex) {
         gatewayPick.reset();
+        parentSectorPick.reset();
         teleporterPick = TeleporterPick{sectorID, floorIndex};
         ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.make_teleporter_pick").c_str(), false, 4.0f);
     }
@@ -2740,6 +2743,7 @@ namespace MapEditorInternal {
 
     void BeginGatewayPick(const ID wallID, const bool twoWay) {
         teleporterPick.reset();
+        parentSectorPick.reset();
         gatewayPick = GatewayPick{wallID, twoWay};
         ImGuiDrawFunctions::ShowNotification(Localisation::Get("wall.gateway.pick_hint").c_str(), false, 4.0f);
     }
@@ -2793,6 +2797,69 @@ namespace MapEditorInternal {
 
         if (SetGatewayLink(level, pick.wallID, targetID, pick.twoWay))
             ImGuiDrawFunctions::ShowNotification(Localisation::Get("wall.gateway.pick_done").c_str(), false);
+        return true;
+    }
+
+    void BeginParentSectorPick(const ID sectorID) {
+        teleporterPick.reset();
+        gatewayPick.reset();
+        parentSectorPick = ParentSectorPick{sectorID};
+        ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent.pick_hint").c_str(), false, 4.0f);
+    }
+
+    bool HandleParentSectorPick(const bool mouseBlockedByImGui, const bool keyboardBlockedByImgui) {
+        // The picking click is kept from the canvas until it's released, so
+        // its release doesn't select or end anything there.
+        static bool swallowingClick = false;
+        if (swallowingClick) {
+            const bool stillPressed = InputManager::GetMouseButton(SDL_BUTTON_LEFT) || InputManager::GetMouseButton(SDL_BUTTON_RIGHT) ||
+                                      InputManager::GetMouseButtonUp(SDL_BUTTON_LEFT) || InputManager::GetMouseButtonUp(SDL_BUTTON_RIGHT);
+            if (stillPressed) return true;
+            swallowingClick = false;
+        }
+
+        parentPickHoveredSectorID = INVALID_ID;
+        if (!parentSectorPick) return false;
+
+        Level& level = LevelManager::CurrentLevel();
+        if (level.GetSector(parentSectorPick->sectorID) == nullptr) {
+            parentSectorPick.reset();
+            return false;
+        }
+
+        if (!keyboardBlockedByImgui && InputManager::GetKeyDown(SDL_SCANCODE_ESCAPE)) {
+            parentSectorPick.reset();
+            ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent.pick_cancelled").c_str(), false, 1.5f);
+            return false;
+        }
+
+        if (mouseBlockedByImGui) return false;
+
+        const Vector2 mouseWorld = ScreenToWorld(MapMousePosition(), cameraPos);
+        parentPickHoveredSectorID = SectorIDAt(mouseWorld);
+
+        if (!InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT) && !InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT)) return false;
+
+        swallowingClick = true;
+        const ID sectorID = parentSectorPick->sectorID;
+        const ID parentID = parentPickHoveredSectorID;
+
+        // Empty space, the sector itself or one of its children waits for
+        // another click.
+        if (parentID == INVALID_ID) {
+            ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent.pick_no_sector").c_str(), true, 2.0f);
+            return true;
+        }
+        if (level.IsSectorAncestor(sectorID, parentID)) {
+            ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent_cycle_error").c_str(), true, 2.0f);
+            return true;
+        }
+
+        parentSectorPick.reset();
+        parentPickHoveredSectorID = INVALID_ID;
+
+        SetSectorParentWithUndo(level, sectorID, parentID);
+        ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent.pick_done").c_str(), false);
         return true;
     }
 

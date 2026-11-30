@@ -4529,6 +4529,11 @@ namespace ImGuiDrawFunctions {
             // Only a drop can get here with a cycle, the combo never lists one.
             if (parentPicked) parentRejected = !level.SetSectorParent(sector.id, requestedParent);
 
+            if (makeDoorRequest != nullptr && makeDoorRequest->parentPickAllowed) {
+                if (ImGui::Button(Get("sector.parent.pick").c_str())) makeDoorRequest->parentPick = true;
+                Tooltip(Get("editor.tooltip.sector.parent.pick").c_str());
+            }
+
             if (parentRejected) WarningText(Get("sector.parent_cycle_error").c_str());
 
             if (!sector.children.empty()) SmallMetaText("%s: %d", Get("sector.child_count").c_str(), static_cast<int>(sector.children.size()));

@@ -653,6 +653,11 @@ namespace MapEditorInternal {
                 if (const Sector* sector = level.GetSector(teleporterPickHoveredSectorID))
                     for (const Wall* wall : sector->walls)
                         if (wall != nullptr) AmberWall(*wall);
+
+            if (parentPickHoveredSectorID != INVALID_ID)
+                if (const Sector* sector = level.GetSector(parentPickHoveredSectorID))
+                    for (const Wall* wall : sector->walls)
+                        if (wall != nullptr) AmberWall(*wall);
         }
 
         void BuildGatewayLinks() {
