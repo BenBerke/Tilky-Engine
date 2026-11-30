@@ -2842,6 +2842,8 @@ void AssetBrowser::NotifyAssetReferenceRenamed(
             // flipbook open in the editor (which may have unsaved changes).
             FlipbookIO::RenameTextureReferenceInProject(oldReference, newReference);
             flipbookEditor.RenameTextureReference(oldReference, newReference);
+            if (DefaultAssets::RenameTextureReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
+                spdlog::error("Couldn't save the renamed default texture to the project settings");
             break;
         case AssetKind::Flipbook:
             LevelManager::RenameFlipbookReference(oldReference, newReference);

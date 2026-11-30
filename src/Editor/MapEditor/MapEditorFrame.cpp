@@ -16,6 +16,7 @@
 #include "Headers/Math/Constants.hpp"
 #include "Headers/Math/Geometry/Geometry.hpp"
 #include "Headers/Editor/EventLinks.hpp"
+#include "Headers/Runtime/RuntimeSession.hpp"
 #include "Headers/Runtime/Renderer/Editor2DTypes.hpp"
 #include "../Editor2DCanvas.hpp"
 
@@ -878,6 +879,63 @@ namespace MapEditorInternal {
             canvas.Rect(layout.square);
         }
 
+        // Where the Scene panel's fly-camera is and which way it looks: a
+        // camera glyph plus an arrow, a fixed size on screen. The level keeps
+        // runtimeCamPos/runtimeCamRot in step with that camera every frame
+        // (RuntimeEditor::Update), so they are read from there.
+        void BuildSceneCameraIcon() {
+            if (!RuntimeSession::EditorViewRunning()) return;
+
+            const Level& level = LevelManager::CurrentLevel();
+            canvas.layer = Layer::Top;
+            canvas.SetBlend(true);
+
+            const Vector2 worldPos = {level.runtimeCamPos.x, level.runtimeCamPos.z};
+            // Yaw 0 looks down +Z, yaw 90 down +X (RuntimeEditor GetCameraForward).
+            const float yawRadians = level.runtimeCamRot.y * Constants::Pi / 180.0f;
+            const Vector2 worldForward = {std::sin(yawRadians), std::cos(yawRadians)};
+
+            // Through Screen() so the arrow turns the way the map is drawn.
+            const Vector2 center = Screen(worldPos);
+            const Vector2 ahead = Screen({worldPos.x + worldForward.x, worldPos.y + worldForward.y});
+            float fx = ahead.x - center.x;
+            float fy = ahead.y - center.y;
+            const float length = std::sqrt(fx * fx + fy * fy);
+            if (length <= Constants::Epsilon) return;
+            fx /= length;
+            fy /= length;
+            const float sx = -fy;
+            const float sy = fx;
+
+            // Local (forward, side) pixels -> screen.
+            const auto at = [&](const float forward, const float side) -> Vector2 {
+                return {center.x + fx * forward + sx * side, center.y + fy * forward + sy * side};
+            };
+
+            constexpr Vector3 ICON_COLOR = {255.0f, 200.0f, 60.0f};
+            constexpr float OUTLINE = 1.5f;
+            const Vector4 fill = Rgba01(ICON_COLOR);
+            const Vector4 outline = Rgba01(handleOutlineColor);
+
+            // Body, then the lens widening towards the front, each over a
+            // slightly bigger dark copy for an outline.
+            const auto body = [&](const float grow, const Vector4& color) {
+                canvas.Quad(at(-9.0f - grow, -6.0f - grow), at(3.0f + grow, -6.0f - grow),
+                            at(3.0f + grow, 6.0f + grow), at(-9.0f - grow, 6.0f + grow), canvas.Effective(color));
+            };
+            const auto lens = [&](const float grow, const Vector4& color) {
+                canvas.Quad(at(3.0f - grow, -3.0f - grow), at(9.0f + grow, -6.5f - grow),
+                            at(9.0f + grow, 6.5f + grow), at(3.0f - grow, 3.0f + grow), canvas.Effective(color));
+            };
+
+            body(OUTLINE, outline);
+            lens(OUTLINE, outline);
+            body(0.0f, fill);
+            lens(0.0f, fill);
+
+            GizmoArrow(at(12.0f, 0.0f), at(34.0f, 0.0f), ICON_COLOR);
+        }
+
         void BuildSelectionBox() {
             Vector2 startWorld{};
             if (!GetSelectionBoxStart(&startWorld)) return;
@@ -1046,6 +1104,7 @@ namespace MapEditorInternal {
         BuildEntities(frame);
         canvas.SetBlend(true); // DrawEntities and DrawColliderOutlines leave it on
         BuildEventLinks();
+        BuildSceneCameraIcon();
         BuildEntityMoveGizmo();
         BuildSelectionBox();
 

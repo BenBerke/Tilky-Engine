@@ -34,6 +34,14 @@ namespace DefaultAssets {
 
         // Font (path in Assets, with its extension); empty: the engine's.
         std::string uiTextFont;
+
+        // New sector textures (as the texture fields store them); empty: none.
+        // Filled into the Editor Panel's New Sector Properties when the
+        // project's settings load.
+        std::string sectorWallTopTexture;
+        std::string sectorWallBottomTexture;
+        std::string sectorCeilingTexture;
+        std::string sectorFloorTexture;
     };
 
     Settings& Current();
@@ -50,6 +58,7 @@ namespace DefaultAssets {
     // An asset was renamed or moved. True if a default named it.
     bool RenameSoundReference(const std::string& oldReference, const std::string& newReference);
     bool RenameFontReference(const std::string& oldReference, const std::string& newReference);
+    bool RenameTextureReference(const std::string& oldReference, const std::string& newReference);
 }
 
 #endif

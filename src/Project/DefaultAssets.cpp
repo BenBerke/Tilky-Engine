@@ -15,7 +15,7 @@ namespace {
 
     Settings settings;
 
-    enum class Kind { SOUND, FONT };
+    enum class Kind { SOUND, FONT, TEXTURE };
 
     struct Field {
         const char* key; // ProjectSettings.json name, never change
@@ -33,6 +33,10 @@ namespace {
         {"buttonHoverSound", &Settings::buttonHoverSound, Kind::SOUND},
         {"buttonClickSound", &Settings::buttonClickSound, Kind::SOUND},
         {"uiTextFont", &Settings::uiTextFont, Kind::FONT},
+        {"sectorWallTopTexture", &Settings::sectorWallTopTexture, Kind::TEXTURE},
+        {"sectorWallBottomTexture", &Settings::sectorWallBottomTexture, Kind::TEXTURE},
+        {"sectorCeilingTexture", &Settings::sectorCeilingTexture, Kind::TEXTURE},
+        {"sectorFloorTexture", &Settings::sectorFloorTexture, Kind::TEXTURE},
     };
 
     bool Rename(const Kind kind, const std::string& oldReference, const std::string& newReference) {
@@ -113,5 +117,9 @@ bool RenameSoundReference(const std::string& oldReference, const std::string& ne
 
 bool RenameFontReference(const std::string& oldReference, const std::string& newReference) {
     return Rename(Kind::FONT, oldReference, newReference);
+}
+
+bool RenameTextureReference(const std::string& oldReference, const std::string& newReference) {
+    return Rename(Kind::TEXTURE, oldReference, newReference);
 }
 }

@@ -3202,21 +3202,49 @@ namespace {
             ImGui::TextUnformatted(Get(labelKey).c_str());
             HoverTooltip(Get(tooltipKey).c_str());
             ImGui::PushID(labelKey);
-            changed |= DrawAssetField("", value, kind);
+            // Textures get the usual preview box, like every other texture field.
+            changed |= DrawAssetField("", value, kind, kind == AssetKind::Texture ? 32.0f : 0.0f);
             ImGui::PopID();
             HoverTooltip(Get(tooltipKey).c_str());
             ImGui::Spacing();
         };
 
-        assetRow("editor.project.default_door_open_sound", settings.doorOpenSound, AssetKind::Sound);
-        assetRow("editor.project.default_door_close_sound", settings.doorCloseSound, AssetKind::Sound);
-        assetRow("editor.project.default_lift_start_sound", settings.liftStartSound, AssetKind::Sound);
-        assetRow("editor.project.default_lift_stop_sound", settings.liftStopSound, AssetKind::Sound);
-        assetRow("editor.project.default_locked_sound", settings.lockedSound, AssetKind::Sound);
-        assetRow("editor.project.default_teleport_sound", settings.teleportSound, AssetKind::Sound);
-        assetRow("editor.project.default_button_hover_sound", settings.buttonHoverSound, AssetKind::Sound);
-        assetRow("editor.project.default_button_click_sound", settings.buttonClickSound, AssetKind::Sound);
-        assetRow("editor.project.default_ui_text_font", settings.uiTextFont, AssetKind::Font);
+        // One collapsible group per kind of object; ImGui remembers which are open.
+        const auto group = [](const char* titleKey, const char* id) {
+            const std::string label = Get(titleKey) + "###DefaultAssets" + id;
+            const bool open = ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth);
+            if (open) ImGui::Spacing();
+            return open;
+        };
+
+        if (group("editor.project.default_assets.sectors", "Sectors")) {
+            assetRow("editor.project.default_sector_wall_top_texture", settings.sectorWallTopTexture, AssetKind::Texture);
+            assetRow("editor.project.default_sector_wall_bottom_texture", settings.sectorWallBottomTexture, AssetKind::Texture);
+            assetRow("editor.project.default_sector_ceiling_texture", settings.sectorCeilingTexture, AssetKind::Texture);
+            assetRow("editor.project.default_sector_floor_texture", settings.sectorFloorTexture, AssetKind::Texture);
+            ImGui::TreePop();
+        }
+
+        if (group("editor.project.default_assets.doors_lifts", "DoorsLifts")) {
+            assetRow("editor.project.default_door_open_sound", settings.doorOpenSound, AssetKind::Sound);
+            assetRow("editor.project.default_door_close_sound", settings.doorCloseSound, AssetKind::Sound);
+            assetRow("editor.project.default_lift_start_sound", settings.liftStartSound, AssetKind::Sound);
+            assetRow("editor.project.default_lift_stop_sound", settings.liftStopSound, AssetKind::Sound);
+            assetRow("editor.project.default_locked_sound", settings.lockedSound, AssetKind::Sound);
+            ImGui::TreePop();
+        }
+
+        if (group("editor.project.default_assets.teleports", "Teleports")) {
+            assetRow("editor.project.default_teleport_sound", settings.teleportSound, AssetKind::Sound);
+            ImGui::TreePop();
+        }
+
+        if (group("editor.project.default_assets.ui", "UI")) {
+            assetRow("editor.project.default_button_hover_sound", settings.buttonHoverSound, AssetKind::Sound);
+            assetRow("editor.project.default_button_click_sound", settings.buttonClickSound, AssetKind::Sound);
+            assetRow("editor.project.default_ui_text_font", settings.uiTextFont, AssetKind::Font);
+            ImGui::TreePop();
+        }
 
         if (changed && !SaveProjectSettings()) ShowNotification(Get("editor.project.default_assets_failed").c_str(), /*isError=*/true);
     }

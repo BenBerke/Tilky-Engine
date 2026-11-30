@@ -134,6 +134,14 @@ namespace MapEditorInternal {
         AssetSets::LoadFromProjectSettings(settingsPath);
         DefaultAssets::LoadFromProjectSettings(settingsPath);
 
+        // The Editor Panel's New Sector Properties start with the default
+        // sector textures each time the project opens.
+        const DefaultAssets::Settings& defaults = DefaultAssets::Current();
+        wallTopTexture = defaults.sectorWallTopTexture;
+        wallBottomTexture = defaults.sectorWallBottomTexture;
+        ceilTexture = defaults.sectorCeilingTexture;
+        floorTexture = defaults.sectorFloorTexture;
+
         // Only onto settings that loaded: saving after a failed load would
         // overwrite the file with an almost empty one.
         if (tagsLoaded && variablesLoaded && TagRegistry::EnsureBuiltInTags()) SaveProjectSettings();
