@@ -1957,7 +1957,6 @@ namespace MapEditorInternal {
 
         // The same mode keys as the map editor.
         if (GetKeyBindDown(KEYBIND_TOGGLE_UI_EDITOR)) currentState = STATE_MAP;
-        else if (GetKeyBindDown(KEYBIND_TOGGLE_RUNTIME_EDITOR)) OpenRuntimeEditor();
         else if (GetKeyBindDown(KEYBIND_SAVE_AND_PLAY)) SaveAndPlay();
     }
 

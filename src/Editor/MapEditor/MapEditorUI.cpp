@@ -4320,7 +4320,6 @@ namespace MapEditorInternal {
                 (static_cast<int>(textureViewMode) + 1) % static_cast<int>(TextureViewMode::Count));
 
         if (GetKeyBindDown(KEYBIND_TOGGLE_UI_EDITOR)) currentState = STATE_UI;
-        else if (GetKeyBindDown(KEYBIND_TOGGLE_RUNTIME_EDITOR)) OpenRuntimeEditorFromEditor();
         else if (GetKeyBindDown(KEYBIND_SAVE_AND_PLAY)) SaveAndPlayFromEditor(); // same as the toolbar's Save & Play
     }
 } // namespace MapEditorInternal
@@ -7258,6 +7257,46 @@ namespace MapEditorInternal {
         pendingPanelFocus = panel;
     }
 
+    namespace {
+        // A ShowEditorPanel request, applied once the panel has been drawn.
+        bool editorPanelShowPending = false;
+
+        // Selects the Editor panel's tab and lifts a floating panel above
+        // other floating windows. No FocusWindow: the focused window and the
+        // keyboard panel stay as they are.
+        void ApplyShowEditorPanel() {
+            ImGuiWindow* window = ImGui::FindWindowByName("###EditorPanel");
+            if (window == nullptr) return;
+
+            ImGuiDockNode* node = window->DockIsActive ? window->DockNode : nullptr;
+            if (node != nullptr && node->TabBar != nullptr) node->TabBar->NextSelectedTabId = window->TabId;
+
+            // ImGui re-selects the focused window's tab every frame, so a
+            // focused tab in the same node (a clicked Inspector) would take
+            // it straight back. Its tab is hidden now: drop the focus rather
+            // than moving it to the Editor panel, which would give it the
+            // arrow keys (keyboard nav). The Map / Scene keys don't follow
+            // ImGui focus.
+            if (node != nullptr) {
+                const ImGuiWindow* focused = GImGui->NavWindow;
+                if (focused != nullptr && focused->RootWindow != window && focused->RootWindow->DockNode == node)
+                    ImGui::FocusWindow(nullptr);
+            }
+
+            // Docked into the main dock space: it's already level with its
+            // neighbours, and lifting the dock space host would cover the
+            // floating windows. A floating window or dock node comes up.
+            if (node == nullptr) ImGui::BringWindowToDisplayFront(window);
+            else if (const ImGuiDockNode* root = ImGui::DockNodeGetRootNode(node); !root->IsDockSpace() && root->HostWindow != nullptr)
+                ImGui::BringWindowToDisplayFront(root->HostWindow);
+        }
+    }
+
+    void ShowEditorPanel() {
+        editorPanelVisible = true;
+        editorPanelShowPending = true;
+    }
+
     void UpdateKeyboardPanel(const bool sceneRunning) {
         if (!sceneRunning) {
             keyboardPanel = EditorPanel::Map;
@@ -7280,8 +7319,8 @@ namespace MapEditorInternal {
         const ImGuiID hoveredID = hovered != nullptr ? hovered->ID : 0;
         const ImGuiID hoveredPanel = hoveredID == mapPanelWindowID || hoveredID == ScenePanelWindowID() ? hoveredID : 0;
 
-        // Only on entering a panel, so the Runtime Editor key pressed over
-        // the map hands the keys to the 3D view until the mouse moves there
+        // Only on entering a panel, so the Runtime Editor button (or palette
+        // command) used with the mouse over the map hands the keys to the 3D view until the mouse moves there
         // or back.
         if (hoveredPanel != 0 && hoveredPanel != lastHoveredPanel)
             keyboardPanel = hoveredPanel == ScenePanelWindowID() ? EditorPanel::Scene : EditorPanel::Map;
@@ -7303,6 +7342,12 @@ namespace MapEditorInternal {
         Level &level = LevelManager::CurrentLevel();
 
         if (editorPanelVisible) DrawEditorPanel();
+
+        // After the Begin above, so a panel just reopened exists.
+        if (editorPanelShowPending) {
+            editorPanelShowPending = false;
+            ApplyShowEditorPanel();
+        }
 
         // ---- Inspector ----------------------------------------------------
         // Each inspector is a window of its own, so they stay up even when

@@ -3408,9 +3408,6 @@ namespace RuntimeEditor {
         if (windowFocused && !keyboardBlockedByImGui) {
             using MapEditorInternal::GetComboDown;
 
-            // Back to the 2D editor = its Map panel.
-            if (MapEditorInternal::GetKeyBindDown(MapEditorInternal::KEYBIND_RT_BACK_TO_EDITOR))
-                MapEditorInternal::FocusEditorPanel(MapEditorInternal::EditorPanel::Map);
             if (GetComboDown(MapEditorInternal::COMBO_COMMAND_PALETTE)) CommandPalette::Open();
 
             // Same as the map editor's Save & Play.

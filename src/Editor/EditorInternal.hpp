@@ -87,8 +87,13 @@ namespace MapEditorInternal {
 
     // Gives `panel` the keys and focuses its window (its tab comes to the
     // front if it shares a dock node), on the next ImGui frame. The Runtime
-    // Editor button and key focus Scene.
+    // Editor button focuses Scene.
     void FocusEditorPanel(EditorPanel panel);
+
+    // Opens the Editor panel if hidden and brings its tab to the front of
+    // its dock node, without taking keyboard focus or the keys from the
+    // Map / Scene panel.
+    void ShowEditorPanel();
 
     // Run once per ImGui frame, after NewFrame (Editor.cpp): moves the keys
     // to the panel under the mouse and applies a FocusEditorPanel request.
@@ -1621,7 +1626,7 @@ namespace MapEditorInternal {
         KEYBIND_ENTITY_MODE,
         KEYBIND_SECTOR_MODE,
         KEYBIND_TOGGLE_UI_EDITOR,
-        KEYBIND_TOGGLE_RUNTIME_EDITOR,
+        KEYBIND_SHOW_EDITOR_PANEL, // brings the Editor panel's tab to the front; works over any panel
         KEYBIND_TOGGLE_TEXTURE_VIEW,
         KEYBIND_SAVE_AND_PLAY,
 
@@ -1709,7 +1714,6 @@ namespace MapEditorInternal {
         KEYBIND_RT_CONNECTED_BY_HEIGHT, // held with the one above: same height instead
         KEYBIND_RT_FINE_SCROLL,       // held while scrolling
         KEYBIND_RT_BRIGHTNESS_SCROLL, // held while scrolling over a floor/ceiling
-        KEYBIND_RT_BACK_TO_EDITOR,
         KEYBIND_RT_SAVE_AND_PLAY,
         KEYBIND_RT_DELETE,
 

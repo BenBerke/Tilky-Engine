@@ -273,7 +273,7 @@ namespace MapEditorInternal {
         {"entity_mode",      "editor.key.entity_mode",      "editor.key_group.modes",      KEYSCOPE_MAP, {SDL_SCANCODE_E, SDL_SCANCODE_T}},
         {"sector_mode",      "editor.key.sector_mode",      "editor.key_group.modes",      KEYSCOPE_MAP, {SDL_SCANCODE_R}},
         {"toggle_ui_editor", "editor.key.toggle_ui_editor", "editor.key_group.modes",      KEYSCOPE_MAP, {SDL_SCANCODE_U}},
-        {"toggle_runtime_editor", "editor.key.toggle_runtime_editor", "editor.key_group.modes", KEYSCOPE_MAP, {SDL_SCANCODE_V}},
+        {"show_editor_panel", "editor.key.show_editor_panel", "editor.key_group.modes", KEYSCOPE_MAP, {SDL_SCANCODE_V}},
         {"toggle_texture_view", "editor.key.toggle_texture_view", "editor.key_group.modes", KEYSCOPE_MAP, {SDL_SCANCODE_M}},
         {"save_and_play",    "editor.key.save_and_play",    "editor.key_group.modes",      KEYSCOPE_MAP, {SDL_SCANCODE_P}},
 
@@ -353,7 +353,6 @@ namespace MapEditorInternal {
         {"rt_connected_by_height", "editor.key.rt_connected_by_height", "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_RALT}},
         {"rt_fine_scroll",      "editor.key.rt_fine_scroll",      "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_RALT}},
         {"rt_brightness_scroll", "editor.key.rt_brightness_scroll", "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL}},
-        {"rt_back_to_editor",   "editor.key.rt_back_to_editor",   "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_V}},
         {"rt_save_and_play",    "editor.key.rt_save_and_play",    "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_P}},
         {"rt_delete",           "editor.key.rt_delete",           "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_DELETE}},
 
@@ -459,7 +458,7 @@ namespace MapEditorInternal {
 
         // The 2D editor also uses the runtime editor's texture copy/paste
         // combos, so their keys are taken there too: Alt+V mustn't also
-        // press V (open the runtime editor). The selection group combos are
+        // press V (show the Editor panel). The selection group combos are
         // the runtime editor's too: Alt+1 mustn't also pick the Move tool.
         bool ComboUsedInScope(const int combo, const KeyBindScope scope) {
             if (COMBO_INFO[combo].scope == scope) return true;

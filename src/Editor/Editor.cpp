@@ -488,6 +488,10 @@ namespace Editor {
             HandleEditorInput(mouseBlockedByImGui || teleporterPickTookMouse || gatewayPickTookMouse, mapKeyboardBlocked);
             HandleEditorShortcuts(mapKeyboardBlocked);
 
+            // Whichever panel has the keys (Map, Scene, or a clicked
+            // inspector); it changes neither.
+            if (!keyboardBlockedByImgui && GetKeyBindDown(KEYBIND_SHOW_EDITOR_PANEL)) ShowEditorPanel();
+
             // After everything that moves entities, so a snapped one is
             // drawn back on its wall.
             if (WallSnap::Enforce(LevelManager::CurrentLevel())) MarkUnsavedChanges();
