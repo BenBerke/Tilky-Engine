@@ -473,6 +473,16 @@ public:
     // relative-without-extension for sounds/scripts).
     static std::string ToAssetReference(const std::filesystem::path& absolutePath, AssetKind kind);
 
+    // The reverse of ToAssetReference(): the file a field's reference
+    // points at (scripts get their .lua back). Not checked for existence.
+    static std::filesystem::path FromAssetReference(const std::string& reference, AssetKind kind);
+
+    // Shows the folder holding `absolutePath`, selects the file and scrolls
+    // its tile into view on the next Draw(). Used by asset fields when
+    // clicked. Returns false if the file is missing or outside the root.
+    // Not for use from inside DrawEntries() (it rescans immediately).
+    bool RevealAsset(const std::filesystem::path& absolutePath);
+
     // --- Entry-facing operations -----------------------------------------
     // Called by AssetEntry subclasses (and by AssetBrowser's own keyboard-
     // shortcut handling) to request browser-level actions. Kept separate
@@ -743,6 +753,8 @@ private:
     char searchBuffer[128] = "";
 
     std::filesystem::path selectedFile;
+    // Set by RevealAsset(): DrawEntryTile() scrolls the selected tile into view once.
+    bool scrollToSelected = false;
 
     ImFont* iconFont = nullptr;
 

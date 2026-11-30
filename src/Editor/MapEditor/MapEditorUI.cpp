@@ -5750,6 +5750,11 @@ namespace MapEditorInternal {
             if (assetBrowser.ConsumePendingConfirmedSelection(kind, confirmedPath)) {
                 value = AssetBrowser::ToAssetReference(confirmedPath, kind);
                 changed = true;
+            } else if (!value.empty() && assetBrowserInitialized &&
+                       assetBrowser.RevealAsset(AssetBrowser::FromAssetReference(value, kind))) {
+                // No pick waiting to be assigned: show where the field's asset lives.
+                assetBrowserVisible = true;
+                ImGui::SetWindowFocus(Get("editor.asset_browser").c_str());
             }
         }
 

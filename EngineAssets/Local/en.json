@@ -1278,7 +1278,7 @@
   "editor.script_editor.color.error_marker": "Error Line",
   "editor.script_editor.error_status": "Line %d: %s",
   "editor.script_editor.error_more": "(+%d more)",
-  "editor.asset_field.tooltip": "Click to select an asset.",
+  "editor.asset_field.tooltip": "Click to show this asset in the Asset Browser. Drag an asset here, or double-click one in the browser and then click here, to assign it.",
   "editor.asset_field.clear": "Clear",
   "editor.ref_field.tooltip.entity": "Drag an entity here from the hierarchy or the level, or pick one from the list.",
   "editor.ref_field.tooltip.wall": "Drag a wall here from the hierarchy, or pick one from the list.",

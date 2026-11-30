@@ -2132,6 +2132,31 @@ std::string AssetBrowser::ToAssetReference(const std::filesystem::path& absolute
     }
 }
 
+std::filesystem::path AssetBrowser::FromAssetReference(const std::string& reference, const AssetKind kind) {
+    fs::path path = ProjectManager::GetAssetsPath() / fs::path(reference).lexically_normal();
+    if (kind == AssetKind::Script && !path.has_extension()) path += ".lua";
+    return path;
+}
+
+bool AssetBrowser::RevealAsset(const std::filesystem::path& absolutePath) {
+    if (rootDirectory.empty()) return false;
+
+    std::error_code ec;
+    if (!fs::is_regular_file(absolutePath, ec)) return false;
+
+    const fs::path folder = absolutePath.parent_path();
+    if (!IsPathWithinRoot(folder)) return false;
+
+    if (folder != currentDirectory) NavigateTo(folder);
+    if (currentDirectory != folder) return false;
+
+    // A leftover search would hide the file being revealed.
+    searchBuffer[0] = '\0';
+    selectedFile = absolutePath;
+    scrollToSelected = true;
+    return true;
+}
+
 void AssetBrowser::SetRootDirectory(const std::filesystem::path& root) {
     if (!fs::exists(root)) {
         try {
@@ -2850,6 +2875,11 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
         ImGuiSelectableFlags_AllowDoubleClick,
         ImVec2(tileSize, tileSize + labelHeight)
     );
+
+    if (isSelected && scrollToSelected) {
+        ImGui::SetScrollHereY(0.5f);
+        scrollToSelected = false;
+    }
 
     if (clicked) {
         selectedFile = entry.GetPath();
