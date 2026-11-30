@@ -1038,6 +1038,16 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
 
         if (autocompleteAccept || autocompleteDismiss || autocompleteNavDelta != 0)
             scriptEditor.SetHandleKeyboardInputs(false);
+
+        // Keyboard navigation would otherwise scroll the code view with
+        // Up/Down (ImGui's fallback scroll for a window with no navigable
+        // items), so the code moves while the list selection does. Nav reads
+        // only unowned keys; owning them here (read again at the start of
+        // next frame's NewFrame) keeps them for the list. IsKeyPressed()
+        // above uses owner Any, so it still sees them.
+        const ImGuiID arrowOwner = ImGui::GetID("##AutocompleteArrows");
+        ImGui::SetKeyOwner(ImGuiKey_UpArrow, arrowOwner);
+        ImGui::SetKeyOwner(ImGuiKey_DownArrow, arrowOwner);
     }
 
     // Same idea for the mouse: a click landing inside where the popup was
