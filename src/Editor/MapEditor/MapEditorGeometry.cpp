@@ -25,6 +25,7 @@
 #include "Headers/Math/Constants.hpp"
 #include "Headers/Math/Quaternion/QuaternionMath.hpp"
 #include "Headers/Objects/Prefab.hpp"
+#include "Headers/Project/DefaultAssets.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/TagRegistry.hpp"
 #include "Headers/Objects/Entity.hpp"
@@ -1660,6 +1661,7 @@ namespace MapEditorInternal {
         }
 
         PayloadDispatchSectorDoor door;
+        DefaultAssets::ApplyTo(door);
         door.lip = lip;
         door.wait = wait;
         door.floorIndex = floorIndex;

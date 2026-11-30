@@ -30,6 +30,7 @@
 #include "Headers/Objects/Level.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Project/AssetSets.hpp"
+#include "Headers/Project/DefaultAssets.hpp"
 #include "Headers/Engine/FolderWatcher.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
 
@@ -74,6 +75,7 @@ namespace {
 
         GlobalEventVariables::WriteToProjectSettings(settings);
         AssetSets::WriteToProjectSettings(settings);
+        DefaultAssets::WriteToProjectSettings(settings);
 
         return settings;
     }
@@ -130,6 +132,7 @@ namespace MapEditorInternal {
         const bool variablesLoaded = GlobalEventVariables::LoadFromProjectSettings(settingsPath);
         // A broken "assetLoading" only costs its defaults; it doesn't stop saving.
         AssetSets::LoadFromProjectSettings(settingsPath);
+        DefaultAssets::LoadFromProjectSettings(settingsPath);
 
         // Only onto settings that loaded: saving after a failed load would
         // overwrite the file with an almost empty one.

@@ -558,6 +558,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Map/LevelManager.cpp
         src/Map/LevelSerialization.cpp
         src/Project/AssetSets.cpp
+        src/Project/DefaultAssets.cpp
         src/Map/MapQueries.cpp
         src/Map/WallPieces.cpp
         src/Map/Gateways.cpp

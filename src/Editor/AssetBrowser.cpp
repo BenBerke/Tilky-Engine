@@ -28,6 +28,7 @@
 #include "Headers/Objects/Prefab.hpp"
 #include "Headers/Objects/UILayouts.hpp"
 #include "Headers/Project/AssetSets.hpp"
+#include "Headers/Project/DefaultAssets.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Engine/InputManager.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
@@ -2812,7 +2813,11 @@ void AssetBrowser::NotifyAssetReferenceRenamed(
             FlipbookLibrary::Invalidate(oldReference);
             flipbookEditor.OnFileMoved(oldAbsolutePath, newAbsolutePath);
             break;
-        case AssetKind::Sound:   LevelManager::RenameSoundReference(oldReference, newReference); break;
+        case AssetKind::Sound:
+            LevelManager::RenameSoundReference(oldReference, newReference);
+            if (DefaultAssets::RenameSoundReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
+                spdlog::error("Couldn't save the renamed default sound to the project settings");
+            break;
         case AssetKind::Script:  LevelManager::RenameScriptReference(oldReference, newReference); break;
         case AssetKind::Model:   LevelManager::RenameModelReference(oldReference, newReference); break;
         case AssetKind::Font:    LevelManager::RenameFontReference(oldReference, newReference); break;

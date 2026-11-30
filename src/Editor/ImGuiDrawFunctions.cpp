@@ -42,6 +42,7 @@
 #include "Headers/Engine/InputManager.hpp"
 #include "Headers/TagRegistry.hpp"
 #include "Headers/GlobalEventVariables.hpp"
+#include "Headers/Project/DefaultAssets.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Gameplay/ParticleSystem.hpp"
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
@@ -1919,6 +1920,7 @@ namespace ImGuiDrawFunctions {
                 Payload replacement{};
                 if constexpr (requires { replacement.filter; })
                     if (keptFilter) replacement.filter = *keptFilter;
+                if constexpr (std::is_same_v<Payload, PayloadDispatchSectorDoor>) DefaultAssets::ApplyTo(replacement);
 
                 payload = std::move(replacement);
             }
@@ -1943,7 +1945,9 @@ namespace ImGuiDrawFunctions {
             if (!picked) return;
 
             Entry entry;
-            entry.payload = Payload{};
+            Payload payload{};
+            if constexpr (std::is_same_v<Payload, PayloadDispatchSectorDoor>) DefaultAssets::ApplyTo(payload);
+            entry.payload = std::move(payload);
 
             // The first event tag, so a new entry starts on a real link.
             const auto eventTags = TagRegistry::GetAllOfKind(TagRegistry::TagKind::EVENT);

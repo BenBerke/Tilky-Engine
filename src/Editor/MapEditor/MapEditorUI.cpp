@@ -54,6 +54,7 @@
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Objects/Components.hpp"
 #include "Headers/Objects/Entity.hpp"
+#include "Headers/Project/DefaultAssets.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Project/AssetSets.hpp"
 #include "Headers/TagRegistry.hpp"
@@ -3191,6 +3192,27 @@ namespace {
         if (changed && !SaveProjectSettings()) ShowNotification(Get("editor.project.asset_loading_failed").c_str(), /*isError=*/true);
     }
 
+    // Project Settings > Default Assets: what new objects start with.
+    void DrawDefaultAssetsSettings() {
+        DefaultAssets::Settings& settings = DefaultAssets::Current();
+        bool changed = false;
+
+        const auto soundRow = [&](const char* labelKey, const char* tooltipKey, std::string& sound) {
+            ImGui::TextUnformatted(Get(labelKey).c_str());
+            HoverTooltip(Get(tooltipKey).c_str());
+            ImGui::PushID(labelKey);
+            changed |= DrawAssetField("", sound, AssetKind::Sound);
+            ImGui::PopID();
+            HoverTooltip(Get(tooltipKey).c_str());
+            ImGui::Spacing();
+        };
+
+        soundRow("editor.project.default_door_open_sound", "editor.tooltip.project.default_door_open_sound", settings.doorOpenSound);
+        soundRow("editor.project.default_door_close_sound", "editor.tooltip.project.default_door_close_sound", settings.doorCloseSound);
+
+        if (changed && !SaveProjectSettings()) ShowNotification(Get("editor.project.default_assets_failed").c_str(), /*isError=*/true);
+    }
+
     void DrawProjectSettingsWindow() {
         ImGui::SetNextWindowSize(ImVec2(340.0f, 0.0f), ImGuiCond_FirstUseEver);
 
@@ -3316,6 +3338,17 @@ namespace {
             if (ImGui::IsItemDeactivatedAfterEdit() && !ProjectManager::SetTexelsPerUnit(texelsPerUnitEdit))
                 ShowNotification(Get("editor.project.texels_per_unit_failed").c_str(), /*isError=*/true);
             HoverTooltip(Get("editor.tooltip.project.texels_per_unit").c_str());
+
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+
+            // ---- Default assets -----------------------------------------------------
+            SectionHeader(Get("editor.project.default_assets").c_str());
+            HoverTooltip(Get("editor.tooltip.project.default_assets").c_str());
+            ImGui::Separator();
+            ImGui::Spacing();
+            DrawDefaultAssetsSettings();
 
             ImGui::Spacing();
             ImGui::Separator();

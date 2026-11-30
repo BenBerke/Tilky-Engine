@@ -12,6 +12,7 @@
 #include "Headers/Engine/AssetFS.hpp"
 #include "Headers/Engine/BuildVariant.hpp"
 #include "Headers/Objects/UILayouts.hpp"
+#include "Headers/Project/DefaultAssets.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
 
@@ -400,7 +401,10 @@ std::set<std::string> Collector::Always(const fs::path& projectSettingsFile) {
     std::string text;
     if (AssetFS::ReadFile(projectSettingsFile, text)) {
         try {
-            state->WalkJson(json::parse(text));
+            json root = json::parse(text);
+            // Editor-only defaults for new objects: the game never uses them.
+            if (root.is_object()) root.erase(DefaultAssets::SETTINGS_KEY);
+            state->WalkJson(root);
         }
         catch (const std::exception&) {}
     }
