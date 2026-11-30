@@ -1723,6 +1723,7 @@ namespace MapEditorInternal {
 
         if (settings.UsesLiftDispatch()) {
             PayloadDispatchSectorLift lift;
+            DefaultAssets::ApplyTo(lift);
             lift.type = settings.motion == MakeLiftSettings::UP_WAIT_DOWN ? PayloadDispatchSectorLift::UP_WAIT_DOWN
                       : settings.motion == MakeLiftSettings::BACK_AND_FORTH ? PayloadDispatchSectorLift::PERPETUAL
                       : PayloadDispatchSectorLift::DOWN_WAIT_UP;
@@ -1817,6 +1818,7 @@ namespace MapEditorInternal {
         sector->events.push_back(event);
 
         PayloadDispatchSectorTeleportInside teleport;
+        DefaultAssets::ApplyTo(teleport);
         teleport.filter.tagType = TagType::INCLUDE;
         teleport.filter.tags = {player};
         teleport.insideFloor = floorIndex;

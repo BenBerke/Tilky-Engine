@@ -213,6 +213,9 @@ namespace LevelManager {
                 rename(door->lockedSound);
             }
 
+            if (auto* teleport = std::get_if<PayloadDispatchEntityTeleport>(&dispatch.payload)) rename(teleport->sound);
+            if (auto* teleport = std::get_if<PayloadDispatchSectorTeleportInside>(&dispatch.payload)) rename(teleport->sound);
+
             if (auto* lift = std::get_if<PayloadDispatchSectorLift>(&dispatch.payload)) {
                 rename(lift->startSound);
                 rename(lift->stopSound);
@@ -227,6 +230,11 @@ namespace LevelManager {
 
         for (std::string& track : level.worldSettings.music.tracks)
             if (track == oldReference) track = newReference;
+
+        for (ComponentUIButton& button : level.ui_buttons.components) {
+            rename(button.hoverSound);
+            rename(button.clickSound);
+        }
     }
 
     void RenameScriptReference(const std::string& oldReference, const std::string& newReference) {

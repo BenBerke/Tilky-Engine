@@ -244,6 +244,10 @@ namespace UIButtonSystem {
             const ComponentUIButton* button = level.ui_buttons.GetInstance(instanceID);
             if (button == nullptr) continue; // removed by an earlier callback
 
+            const std::string& sound = kind == UIButtonEvent::HOVER_ENTER ? button->hoverSound
+                                     : kind == UIButtonEvent::CLICK ? button->clickSound : std::string();
+            if (!sound.empty()) EventSystem::PlayOneShot(sound, 1.0f, 1.0f, std::nullopt);
+
             const ID ownerID = button->ownerID;
             if (dispatch) dispatch(ownerID, kind);
             EventSystem::FireUIButtonEvent(level, ownerID, kind);

@@ -1618,10 +1618,11 @@ namespace {
 
     // Teleports `entityID` as `teleport` says. `offset` (map X and Z) moves
     // its landing point from the target point, which keeps a group's spacing.
-    void Teleport(Level& level, const ID entityID, const TeleportSettings& teleport, const Vector2 offset = {0.0f, 0.0f}) {
+    // False if it didn't move (no Transform, or the target is gone).
+    bool Teleport(Level& level, const ID entityID, const TeleportSettings& teleport, const Vector2 offset = {0.0f, 0.0f}) {
         const ID ownerID = entityID;
         ComponentTransform* transform = level.transforms.Get(ownerID);
-        if (!transform) return;
+        if (!transform) return false;
 
         std::optional<Quaternion> targetRotation;
 
@@ -1634,7 +1635,7 @@ namespace {
                 const ComponentTransform* target = level.transforms.Get(teleport.targetID);
                 if (!target) {
                     spdlog::warn("Teleport dispatch on entity {} skipped: its target entity {} doesn't exist", ownerID, teleport.targetID);
-                    return;
+                    return false;
                 }
 
                 const Vector3 destination = {target->position.x + offset.x, target->position.y, target->position.z + offset.y};
@@ -1651,7 +1652,7 @@ namespace {
                 const Sector* sector = level.GetSector(teleport.targetID);
                 if (!sector || sector->floors.empty()) {
                     spdlog::warn("Teleport dispatch on entity {} skipped: its target sector {} doesn't exist", ownerID, teleport.targetID);
-                    return;
+                    return false;
                 }
 
                 const Vector2 centre = SectorCentre(*sector);
@@ -1674,6 +1675,20 @@ namespace {
             if (ComponentRigidbody* rigidbody = level.rigidbodies.Get(ownerID)) rigidbody->velocity = {0.0f, 0.0f, 0.0f};
 
         teleportLocks[ownerID] = SectorIDAt(level, transform->sectorIndex);
+        return true;
+    }
+
+    void PlaySound(const PayloadDispatchPlaySound& play, const std::optional<Vector3>& position);
+
+    // The teleport's sound, where `entityID` landed.
+    void PlayTeleportSound(const Level& level, const TeleportSettings& teleport, const ID entityID) {
+        if (teleport.sound.empty()) return;
+        const ComponentTransform* transform = level.transforms.Get(entityID);
+        if (transform == nullptr) return;
+
+        PayloadDispatchPlaySound play;
+        play.sound = teleport.sound;
+        PlaySound(play, transform->position);
     }
 
     // Drops the land-locks of entities that have left the sector they were
@@ -3249,7 +3264,9 @@ namespace EventSystem {
             [&](const PayloadDispatchEntityDestroy&) {
                 if (hooks.destroyEntity) hooks.destroyEntity(ownerID);
             },
-            [&](const PayloadDispatchEntityTeleport& teleport) { Teleport(level, ownerID, teleport); },
+            [&](const PayloadDispatchEntityTeleport& teleport) {
+                if (Teleport(level, ownerID, teleport)) PlayTeleportSound(level, teleport, ownerID);
+            },
             [&](const PayloadDispatchSectorTeleportInside& teleport) {
                 const Sector* sector = level.GetSector(ownerID);
                 if (!sector) return;
@@ -3275,7 +3292,12 @@ namespace EventSystem {
                     inside.emplace_back(transform.ownerID, Vector2{point.x - centre.x, point.y - centre.y});
                 }
 
-                for (const auto& [entityID, offset] : inside) Teleport(level, entityID, teleport, offset);
+                bool soundPlayed = false;
+                for (const auto& [entityID, offset] : inside)
+                    if (Teleport(level, entityID, teleport, offset) && !soundPlayed) {
+                        PlayTeleportSound(level, teleport, entityID);
+                        soundPlayed = true;
+                    }
             },
             [&](const PayloadDispatchEntityDisable&) {
                 if (Entity* entity = level.GetEntity(ownerID)) level.SetEntityEnabled(*entity, false);

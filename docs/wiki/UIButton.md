@@ -56,6 +56,7 @@ In the **UI Editor**, pick **Button** under **Add Component**.
 | **Interactable** | `interactable` | On by default. Off = no events or callbacks, Disabled look. |
 | **Normal / Hover / Pressed / Disabled: Tint** | `normalColor`, `hoverColor`, `pressedColor`, `disabledColor` | RGBA, `0..1`. |
 | **Normal / Hover / Pressed / Disabled: Texture** | `normalTexture`, `hoverTexture`, `pressedTexture`, `disabledTexture` | Image path relative to `Assets`, with the extension. Empty = the Image's own texture. |
+| **Hover Sound / Click Sound** | `hoverSound`, `clickSound` | Sound path relative to `Assets`, with the extension, played (not positional) when the cursor comes onto the button / when it is clicked, only while it is interactable. Empty = none. New buttons start with Project Settings > Default Assets. |
 
 The UI Editor's entity window also has **Events** and **Dispatches** sections, the same as the
 entity inspector in the map editor.
@@ -142,6 +143,7 @@ Scripts on the button's entity can define these. They take no arguments. See
 | `isPressed` | boolean | read-only | Clicked, and the left mouse button isn't let go yet. |
 | `normalColor`, `hoverColor`, `pressedColor`, `disabledColor` | Vector4 | read/write | RGBA, each `0..1`. A colour read from them is a copy, so change it and assign it back. |
 | `normalTexture`, `hoverTexture`, `pressedTexture`, `disabledTexture` | string | read/write | Image paths. `""` = the Image's own texture. |
+| `hoverSound`, `clickSound` | string | read/write | Sound paths. `""` = none. |
 
 A change shows on the Image straight away.
 

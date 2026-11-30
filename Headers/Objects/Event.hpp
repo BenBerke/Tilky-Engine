@@ -1004,6 +1004,10 @@ struct TeleportSettings {
 
     bool stopVelocity = false;     // zero the Rigidbody's velocity, else it's kept
 
+    // Played where the entity lands (Teleport Entities Inside: once, where
+    // the first one lands). Empty: none.
+    std::string sound;
+
     bool operator==(const TeleportSettings&) const = default;
 };
 

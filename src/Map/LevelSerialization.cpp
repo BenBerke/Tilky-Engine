@@ -1124,6 +1124,7 @@ namespace {
             j["facing"] = EnumName(kTeleportFacingNames, payload.facing);
             j["rotation"] = {payload.rotation.x, payload.rotation.y, payload.rotation.z, payload.rotation.w};
             j["stopVelocity"] = payload.stopVelocity;
+            j["sound"] = payload.sound;
         }
 
         if constexpr (std::is_same_v<Payload, PayloadDispatchEntityCallFunction>)
@@ -1442,6 +1443,7 @@ namespace {
             payload.floorIndex = std::max(0, payload.floorIndex);
             ReadOptionalEnum(j, "facing", kTeleportFacingNames, payload.facing);
             ReadOptional(j, "stopVelocity", payload.stopVelocity);
+            ReadOptional(j, "sound", payload.sound);
             ReadOptionalVector3(j, "position", payload.position);
             if (j.contains("rotation")) {
                 const json& r = j.at("rotation");
@@ -2937,7 +2939,9 @@ namespace LevelSerialization {
             {"normalTexture", c.normalTexture},
             {"hoverTexture", c.hoverTexture},
             {"pressedTexture", c.pressedTexture},
-            {"disabledTexture", c.disabledTexture}
+            {"disabledTexture", c.disabledTexture},
+            {"hoverSound", c.hoverSound},
+            {"clickSound", c.clickSound}
         };
     }
 
@@ -2957,6 +2961,8 @@ namespace LevelSerialization {
         c.hoverTexture = j.value("hoverTexture", "");
         c.pressedTexture = j.value("pressedTexture", "");
         c.disabledTexture = j.value("disabledTexture", "");
+        c.hoverSound = j.value("hoverSound", "");
+        c.clickSound = j.value("clickSound", "");
         return true;
     }
 

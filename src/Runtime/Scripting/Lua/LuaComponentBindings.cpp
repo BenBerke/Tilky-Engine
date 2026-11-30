@@ -303,6 +303,8 @@ namespace {
             Prop("hoverTexture", "string", false),
             Prop("pressedTexture", "string", false),
             Prop("disabledTexture", "string", false),
+            Prop("hoverSound", "string", false, "Played when the cursor comes onto it, while interactable. The sound's path relative to Assets, with extension. \"\" = none."),
+            Prop("clickSound", "string", false, "Played when it is clicked, while interactable. \"\" = none."),
         }));
 
         RegisterType(Type("UIText", "A UI element's text label.", {

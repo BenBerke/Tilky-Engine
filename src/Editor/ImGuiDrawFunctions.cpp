@@ -1901,6 +1901,14 @@ namespace ImGuiDrawFunctions {
         return true;
     }
 
+    // A new event or dispatch: Project Settings > Default Assets, where it has them.
+    template<typename Payload>
+    static void ApplyDefaultAssets(Payload &payload) {
+        if constexpr (std::is_same_v<Payload, PayloadDispatchSectorDoor> || std::is_same_v<Payload, PayloadDispatchSectorLift> ||
+                      std::is_base_of_v<TeleportSettings, Payload>)
+            DefaultAssets::ApplyTo(payload);
+    }
+
     // The types an object of `kind` can have. Picking another type resets the
     // fields, except a tag filter both types have.
     template<typename Variant>
@@ -1920,7 +1928,7 @@ namespace ImGuiDrawFunctions {
                 Payload replacement{};
                 if constexpr (requires { replacement.filter; })
                     if (keptFilter) replacement.filter = *keptFilter;
-                if constexpr (std::is_same_v<Payload, PayloadDispatchSectorDoor>) DefaultAssets::ApplyTo(replacement);
+                ApplyDefaultAssets(replacement);
 
                 payload = std::move(replacement);
             }
@@ -1946,7 +1954,7 @@ namespace ImGuiDrawFunctions {
 
             Entry entry;
             Payload payload{};
-            if constexpr (std::is_same_v<Payload, PayloadDispatchSectorDoor>) DefaultAssets::ApplyTo(payload);
+            ApplyDefaultAssets(payload);
             entry.payload = std::move(payload);
 
             // The first event tag, so a new entry starts on a real link.
@@ -3272,6 +3280,8 @@ namespace ImGuiDrawFunctions {
                                 Property(Get("events.teleport.stop_velocity").c_str());
                                 ImGui::Checkbox("##StopVelocity", &payload.stopVelocity);
                                 Tooltip(Get("editor.tooltip.dispatches.teleport_stop_velocity").c_str());
+
+                                DrawAssetRow("events.teleport.sound", payload.sound, AssetKind::Sound, "editor.tooltip.dispatches.teleport_sound");
 
                                 // Fills what Coordinates / Set use from the entity as it stands now.
                                 if (kind == EventOwnerKind::ENTITY &&

@@ -12,6 +12,7 @@
 
 #include "src/Editor/EditorInternal.hpp"
 #include "Headers/Editor/CommandPalette.hpp"
+#include "Headers/Project/DefaultAssets.hpp"
 #include "External/tracy/profiler/src/profiler/IconsFontAwesome6.h"
 #include "Headers/Editor/ImGuiDrawFunctions.hpp"
 #include "Headers/Engine/InputManager.hpp"
@@ -852,6 +853,19 @@ namespace {
                                      "disabledColor", button.disabledColor, "disabledTexture", button.disabledTexture);
         ImGuiDrawFunctions::EndSection();
 
+        ImGuiDrawFunctions::BeginSection("Sounds");
+        {
+            ImGuiDrawFunctions::PrefabField prefabField("hoverSound");
+            if (DrawAssetField(Get("editor.ui.button.hover_sound").c_str(), button.hoverSound, AssetKind::Sound)) changed = true;
+            HoverTooltip(Get("editor.tooltip.ui.button.hover_sound").c_str());
+        }
+        {
+            ImGuiDrawFunctions::PrefabField prefabField("clickSound");
+            if (DrawAssetField(Get("editor.ui.button.click_sound").c_str(), button.clickSound, AssetKind::Sound)) changed = true;
+            HoverTooltip(Get("editor.tooltip.ui.button.click_sound").c_str());
+        }
+        ImGuiDrawFunctions::EndSection();
+
         if (changed) uiHasUnsavedChanges = true;
     }
 
@@ -1085,9 +1099,13 @@ namespace {
             }
 
             if (ImGui::Button(Get("common.add").c_str())) {
-                if (addable[state.componentToAdd] == UIComponentType::Text) entity.AddComponent<ComponentUIText>();
+                if (addable[state.componentToAdd] == UIComponentType::Text) {
+                    if (ComponentUIText* text = entity.AddComponent<ComponentUIText>()) DefaultAssets::ApplyTo(*text);
+                }
                 else if (addable[state.componentToAdd] == UIComponentType::Sprite) entity.AddComponent<ComponentUISprite>();
-                else if (addable[state.componentToAdd] == UIComponentType::Button) entity.AddComponent<ComponentUIButton>();
+                else if (addable[state.componentToAdd] == UIComponentType::Button) {
+                    if (ComponentUIButton* button = entity.AddComponent<ComponentUIButton>()) DefaultAssets::ApplyTo(*button);
+                }
                 else if (addable[state.componentToAdd] == UIComponentType::Script) entity.AddScript().enabled = true;
                 else if (addable[state.componentToAdd] == UIComponentType::Flipbook) entity.AddComponent<ComponentFlipbook>();
                 state.addingComponent = false;

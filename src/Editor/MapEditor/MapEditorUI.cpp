@@ -3197,18 +3197,26 @@ namespace {
         DefaultAssets::Settings& settings = DefaultAssets::Current();
         bool changed = false;
 
-        const auto soundRow = [&](const char* labelKey, const char* tooltipKey, std::string& sound) {
+        const auto assetRow = [&](const char* labelKey, std::string& value, const AssetKind kind) {
+            const std::string tooltipKey = std::string("editor.tooltip.project.") + (labelKey + std::strlen("editor.project."));
             ImGui::TextUnformatted(Get(labelKey).c_str());
             HoverTooltip(Get(tooltipKey).c_str());
             ImGui::PushID(labelKey);
-            changed |= DrawAssetField("", sound, AssetKind::Sound);
+            changed |= DrawAssetField("", value, kind);
             ImGui::PopID();
             HoverTooltip(Get(tooltipKey).c_str());
             ImGui::Spacing();
         };
 
-        soundRow("editor.project.default_door_open_sound", "editor.tooltip.project.default_door_open_sound", settings.doorOpenSound);
-        soundRow("editor.project.default_door_close_sound", "editor.tooltip.project.default_door_close_sound", settings.doorCloseSound);
+        assetRow("editor.project.default_door_open_sound", settings.doorOpenSound, AssetKind::Sound);
+        assetRow("editor.project.default_door_close_sound", settings.doorCloseSound, AssetKind::Sound);
+        assetRow("editor.project.default_lift_start_sound", settings.liftStartSound, AssetKind::Sound);
+        assetRow("editor.project.default_lift_stop_sound", settings.liftStopSound, AssetKind::Sound);
+        assetRow("editor.project.default_locked_sound", settings.lockedSound, AssetKind::Sound);
+        assetRow("editor.project.default_teleport_sound", settings.teleportSound, AssetKind::Sound);
+        assetRow("editor.project.default_button_hover_sound", settings.buttonHoverSound, AssetKind::Sound);
+        assetRow("editor.project.default_button_click_sound", settings.buttonClickSound, AssetKind::Sound);
+        assetRow("editor.project.default_ui_text_font", settings.uiTextFont, AssetKind::Font);
 
         if (changed && !SaveProjectSettings()) ShowNotification(Get("editor.project.default_assets_failed").c_str(), /*isError=*/true);
     }

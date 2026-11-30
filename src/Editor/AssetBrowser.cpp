@@ -2820,7 +2820,11 @@ void AssetBrowser::NotifyAssetReferenceRenamed(
             break;
         case AssetKind::Script:  LevelManager::RenameScriptReference(oldReference, newReference); break;
         case AssetKind::Model:   LevelManager::RenameModelReference(oldReference, newReference); break;
-        case AssetKind::Font:    LevelManager::RenameFontReference(oldReference, newReference); break;
+        case AssetKind::Font:
+            LevelManager::RenameFontReference(oldReference, newReference);
+            if (DefaultAssets::RenameFontReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
+                spdlog::error("Couldn't save the renamed default font to the project settings");
+            break;
         case AssetKind::Prefab:
             LevelManager::RenamePrefabReference(oldReference, newReference);
             Prefab::Invalidate(oldReference);

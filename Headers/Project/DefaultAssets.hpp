@@ -12,6 +12,10 @@
 #include <nlohmann/json_fwd.hpp>
 
 struct PayloadDispatchSectorDoor;
+struct PayloadDispatchSectorLift;
+struct TeleportSettings;
+struct ComponentUIText;
+struct ComponentUIButton;
 
 namespace DefaultAssets {
     // ProjectSettings.json key, never change.
@@ -21,17 +25,31 @@ namespace DefaultAssets {
         // Sounds (paths in Assets, as the asset fields store them); empty: none.
         std::string doorOpenSound;
         std::string doorCloseSound;
+        std::string lockedSound; // doors and lifts
+        std::string liftStartSound;
+        std::string liftStopSound;
+        std::string teleportSound; // Teleport and Teleport Entities Inside
+        std::string buttonHoverSound;
+        std::string buttonClickSound;
+
+        // Font (path in Assets, with its extension); empty: the engine's.
+        std::string uiTextFont;
     };
 
     Settings& Current();
     bool LoadFromProjectSettings(const std::filesystem::path& settingsPath);
     void WriteToProjectSettings(nlohmann::json& settings);
 
-    // A new Door dispatch: the default open / close sounds.
+    // Fill a new object's fields with the defaults.
     void ApplyTo(PayloadDispatchSectorDoor& door);
+    void ApplyTo(PayloadDispatchSectorLift& lift);
+    void ApplyTo(TeleportSettings& teleport);
+    void ApplyTo(ComponentUIText& text);
+    void ApplyTo(ComponentUIButton& button);
 
-    // A sound was renamed or moved. True if a default named it.
+    // An asset was renamed or moved. True if a default named it.
     bool RenameSoundReference(const std::string& oldReference, const std::string& newReference);
+    bool RenameFontReference(const std::string& oldReference, const std::string& newReference);
 }
 
 #endif

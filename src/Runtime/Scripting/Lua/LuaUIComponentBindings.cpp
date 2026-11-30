@@ -187,7 +187,10 @@ void LuaScriptSystem::RegisterUIComponentBindings(sol::state& lua) {
             "normalTexture", textureField(&ComponentUIButton::normalTexture),
             "hoverTexture", textureField(&ComponentUIButton::hoverTexture),
             "pressedTexture", textureField(&ComponentUIButton::pressedTexture),
-            "disabledTexture", textureField(&ComponentUIButton::disabledTexture)
+            "disabledTexture", textureField(&ComponentUIButton::disabledTexture),
+
+            "hoverSound", textureField(&ComponentUIButton::hoverSound),
+            "clickSound", textureField(&ComponentUIButton::clickSound)
         );
     }
 

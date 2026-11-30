@@ -87,6 +87,11 @@ struct ComponentUIButton {
     std::string pressedTexture;
     std::string disabledTexture;
 
+    // Played (2D) when the cursor comes onto it / it is clicked, only while
+    // interactable. Empty: none.
+    std::string hoverSound;
+    std::string clickSound;
+
     // Runtime only, not saved.
     bool hovered = false; // the cursor is over it, and it's the topmost button there
     bool pressed = false; // clicked, and the mouse button isn't released yet
