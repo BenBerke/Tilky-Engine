@@ -20,19 +20,21 @@ namespace LuaSurfaceTextureBindings {
 
         properties.push_back(Prop(lower + "Animation", "TextureAnimation", false,
                                   "How the " + what + "'s frames play: TextureAnimation.Loop, PingPong or Once."));
+        properties.push_back(Prop(lower + "PhaseOffset", "number", false,
+                                  "Seconds the " + what + "'s animation and scroll run ahead (+) or behind (-) the level's shared animation clock. Surfaces with the same frames and offset always show the same frame."));
         properties.push_back(Prop(lower + "ScrollSpeed", "Vector2", false,
                                   "The " + what + "'s Offset Per Second, in map units (scaled game time). Each frame has its own: reading gives the showing frame's, writing sets every frame's."));
 
         methods.push_back(Method("Get" + upper + "Frames", {}, "table",
                                  "The " + what + "'s frames as a list of {texture, duration, offset, scale, flipX, flipY, scrollSpeed}."));
         methods.push_back(Method("Set" + upper + "Frames", {Param("frames", "table")}, {},
-                                 "Replaces the " + what + "'s frames with a list of {texture = \"...\", duration, offset, scale, flipX, flipY, scrollSpeed} (only texture required; a key left out keeps the old frame's value) or texture paths, and restarts it from frame 1."));
+                                 "Replaces the " + what + "'s frames with a list of {texture = \"...\", duration, offset, scale, flipX, flipY, scrollSpeed} (only texture required; a key left out keeps the old frame's value) or texture paths. Loop and PingPong follow the level's shared animation clock; Once starts from frame 1."));
         methods.push_back(Method("Add" + upper + "Frame", {Param("texture", "string"), Param("duration", "number?")}, {},
                                  "Adds a frame at the end of the " + what + "'s animation, placed like the last frame. Duration in seconds, default 0.5."));
         methods.push_back(Method("Clear" + upper + "Frames", {}, {},
                                  "Removes every frame: the " + what + " is untextured. Same as Clear" + upper + "Texture."));
         methods.push_back(Method("Restart" + upper + "Animation", {}, {},
-                                 "Jumps the " + what + " back to frame 1. The scroll carries on."));
+                                 "Jumps the " + what + " back to frame 1, whatever its animation mode. It then runs that far behind other surfaces with the same frames until the level reloads; its scroll starts over with it."));
     }
 
     // `Access` provides Read(wrapper) -> const SurfaceTexture& and
@@ -44,6 +46,12 @@ namespace LuaSurfaceTextureBindings {
             [](const Wrapper& wrapper, const int value) {
                 const TextureAnimationMode mode = LuaSurfaceTextures::ToMode(value);
                 Access::Write(wrapper, [mode](SurfaceTexture& texture) { texture.animation = mode; });
+            });
+
+        type[lower + "PhaseOffset"] = sol::property(
+            [](const Wrapper& wrapper) { return Access::Read(wrapper).phaseOffset; },
+            [](const Wrapper& wrapper, const float value) {
+                Access::Write(wrapper, [value](SurfaceTexture& texture) { texture.phaseOffset = value; });
             });
 
         type[lower + "ScrollSpeed"] = sol::property(
@@ -63,7 +71,7 @@ namespace LuaSurfaceTextureBindings {
             std::vector<TextureFrame> read = LuaSurfaceTextures::ReadFrames(frames, Access::Read(wrapper));
             Access::Write(wrapper, [&read](SurfaceTexture& texture) {
                 texture.frames = std::move(read);
-                texture.Restart();
+                texture.ResetTiming();
             });
         };
 
@@ -76,7 +84,7 @@ namespace LuaSurfaceTextureBindings {
         };
 
         type["Restart" + upper + "Animation"] = [](const Wrapper& wrapper) {
-            Access::Write(wrapper, [](SurfaceTexture& texture) { texture.Restart(); });
+            Access::Write(wrapper, [](SurfaceTexture& texture) { texture.RestartFromFirstFrame(); });
         };
     }
 }

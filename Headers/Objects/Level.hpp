@@ -401,13 +401,18 @@ struct Level {
     // Lua.
     void UpdateSectorMovement(float deltaTime);
 
-    // Advances every wall piece's, floor's and ceiling's texture animation
-    // and offset per second (SurfaceTexture::Advance) by `deltaTime`.
+    // Advances the surface clock by `deltaTime` and puts every wall piece's,
+    // floor's and ceiling's frame and scroll where it says
+    // (SurfaceTexture::Sync), so surfaces with the same frames stay together.
     void UpdateSurfaceAnimations(float deltaTime);
 
-    // Puts every surface back on its first frame with no scroll, so each
-    // Play and level load starts its animations together.
+    // The surface clock back to 0 and every surface on its first frame with
+    // no scroll, for each Play and level load.
     void RestartSurfaceAnimations();
+
+    // Seconds the surface animations have run: the one timeline every wall
+    // and flat animation follows. Runtime only, never saved.
+    double surfaceClock = 0.0;
 
     // Every floor/ceiling move that ended since EventSystem last took them
     // (Sector Move Finished). Runtime only.

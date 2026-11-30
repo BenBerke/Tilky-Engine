@@ -507,7 +507,11 @@ namespace {
             return;
         }
 
-        if (after.texture.animation != before.texture.animation) child.texture.animation = after.texture.animation;
+        if (after.texture.animation != before.texture.animation) {
+            child.texture.animation = after.texture.animation;
+            child.texture.ResetTiming();
+        }
+        if (after.texture.phaseOffset != before.texture.phaseOffset) child.texture.phaseOffset = after.texture.phaseOffset;
 
         for (size_t i = 0; i < frameCount; ++i) {
             const TextureFrame& a = after.texture.frames[i];
@@ -671,23 +675,23 @@ namespace {
 }
 
 void Level::UpdateSurfaceAnimations(const float deltaTime) {
+    surfaceClock += static_cast<double>(deltaTime);
+
     for (Wall& wall : walls)
-        for (const WallSurfaceSlot slot : WALL_SURFACE_SLOTS) wall.Surface(slot).texture.Advance(deltaTime);
+        for (const WallSurfaceSlot slot : WALL_SURFACE_SLOTS) wall.Surface(slot).texture.Sync(surfaceClock);
 
     for (Sector& sector : sectors) {
         for (SectorFloor& floor : sector.floors) {
-            floor.floor.texture.Advance(deltaTime);
-            floor.ceiling.texture.Advance(deltaTime);
+            floor.floor.texture.Sync(surfaceClock);
+            floor.ceiling.texture.Sync(surfaceClock);
         }
     }
 }
 
 void Level::RestartSurfaceAnimations() {
-    const auto restart = [](SurfaceTexture& texture) {
-        texture.frameTime = 0.0;
-        texture.scrollX = 0.0;
-        texture.scrollY = 0.0;
-    };
+    surfaceClock = 0.0;
+
+    const auto restart = [](SurfaceTexture& texture) { texture.ResetToLevelStart(); };
 
     for (Wall& wall : walls)
         for (const WallSurfaceSlot slot : WALL_SURFACE_SLOTS) restart(wall.Surface(slot).texture);

@@ -1436,7 +1436,8 @@ namespace MapEditorInternal {
     bool SetGatewayLink(Level& level, ID wallID, ID targetID, bool twoWay);
 
     // The wall inspector's Pick on Map: waits for a click on the target wall
-    // in the 2D map (any mode), like Make Teleporter. Empty when it isn't.
+    // in the 2D map (any mode) or the Scene view, like Make Teleporter.
+    // Empty when it isn't.
     struct GatewayPick {
         ID wallID = INVALID_ID;
         bool twoWay = true;
@@ -1444,6 +1445,15 @@ namespace MapEditorInternal {
     extern std::optional<GatewayPick> gatewayPick;
 
     void BeginGatewayPick(ID wallID, bool twoWay);
+
+    // Ends a waiting gateway pick with "cancelled" on screen. Nothing when
+    // none is waiting.
+    void CancelGatewayPick();
+
+    // A click on `targetID` (INVALID_ID: nothing there) while a gateway
+    // waits, from the 2D map or the Scene view. True when it linked and the
+    // pick ended; false with a warning on screen, still waiting.
+    bool TryFinishGatewayPick(Level& level, ID targetID);
 
     // As HandleTeleporterPick.
     bool HandleGatewayPick(bool mouseBlockedByImGui, bool keyboardBlockedByImgui);
@@ -1453,7 +1463,8 @@ namespace MapEditorInternal {
     bool SetSectorParentWithUndo(Level& level, ID sectorID, ID parentID);
 
     // The sector inspector's Parent Sector Pick on Map: waits for a click on
-    // the parent sector in the 2D map (any mode), like the gateway pick.
+    // the parent sector in the 2D map (any mode) or on one of its floors or
+    // ceilings in the Scene view, like the gateway pick.
     // Empty when it isn't waiting.
     struct ParentSectorPick {
         ID sectorID = INVALID_ID;
@@ -1461,6 +1472,10 @@ namespace MapEditorInternal {
     extern std::optional<ParentSectorPick> parentSectorPick;
 
     void BeginParentSectorPick(ID sectorID);
+
+    // As CancelGatewayPick / TryFinishGatewayPick.
+    void CancelParentSectorPick();
+    bool TryFinishParentSectorPick(Level& level, ID parentID);
 
     // As HandleTeleporterPick.
     bool HandleParentSectorPick(bool mouseBlockedByImGui, bool keyboardBlockedByImgui);

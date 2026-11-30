@@ -83,14 +83,22 @@ struct TextureFrame {
 // the scroll itself is one running value whose speed is the showing frame's,
 // so changing frames never makes the texture jump.
 //
-// `frameTime` and the scroll are runtime state: never saved, ignored by ==,
-// advanced by Level::UpdateSurfaceAnimations during Play and in the 3D
-// editor view. Everything that only cares about "the" texture (the 2D
+// Timing comes from one clock per level (Level::surfaceClock), so every
+// surface with the same frames shows the same frame at the same moment, and
+// the scroll is worked out from that clock too. `phaseOffset` (saved) shifts
+// one surface along that clock. Loop and PingPong always follow it; Once
+// counts from when its frames were last set (ResetTiming), so a triggered
+// one-shot still plays from frame 1.
+//
+// `frameTime`, the scroll and the start time are runtime state: never saved,
+// ignored by ==, set by Sync from Level::UpdateSurfaceAnimations during Play
+// and in the 3D editor view. Everything that only cares about "the" texture (the 2D
 // canvas, tiling, stair building, same-texture selection) uses the first
 // frame; the renderer and Lua's getters use the current one.
 struct SurfaceTexture {
     std::vector<TextureFrame> frames;
     TextureAnimationMode animation = TextureAnimationMode::Loop;
+    float phaseOffset = 0.0f; // seconds ahead (+) or behind (-) the level clock
 
     // Doubles, so hours of scrolling don't wear the precision down; the
     // renderer wraps the scroll by the texture's tile size before the GPU.
@@ -98,13 +106,19 @@ struct SurfaceTexture {
     double scrollX = 0.0;
     double scrollY = 0.0;
 
+    // The level clock time this surface's timeline started at: 0 (the
+    // shared timeline) unless ResetTiming restarted a Once animation or a
+    // script restarted it. A pending start takes the clock at the next Sync.
+    double startTime = 0.0;
+    bool startPending = false;
+
     // A new frame shows for at least this long, so a zero duration can't
     // make a frame vanish or the loop spin forever.
     static constexpr float MIN_FRAME_DURATION = 0.001f;
     static constexpr float DEFAULT_FRAME_DURATION = 0.5f;
 
     bool operator==(const SurfaceTexture& other) const {
-        return frames == other.frames && animation == other.animation;
+        return frames == other.frames && animation == other.animation && phaseOffset == other.phaseOffset;
     }
 
     // The frame showing right now, or default placement with no texture.
@@ -139,13 +153,19 @@ struct SurfaceTexture {
 
         if (after.animation != before.animation) {
             target.animation = after.animation;
+            target.ResetTiming();
+            wrote = true;
+        }
+
+        if (after.phaseOffset != before.phaseOffset) {
+            target.phaseOffset = after.phaseOffset;
             wrote = true;
         }
 
         if (after.frames.size() != before.frames.size() || target.frames.size() != before.frames.size()) {
             if (!(after.frames == before.frames)) {
                 target.frames = after.frames;
-                target.Restart();
+                target.ResetTiming();
                 wrote = true;
             }
             return wrote;
@@ -199,10 +219,10 @@ struct SurfaceTexture {
         frames.clear();
         frame.texture = std::move(texture);
         if (!frame.texture.empty()) frames.push_back(std::move(frame));
-        frameTime = 0.0;
+        ResetTiming();
     }
 
-    // Takes `from`'s frames (textures, durations) and animation, but keeps
+    // Takes `from`'s frames (textures, durations), animation and phase offset, but keeps
     // this surface's own placement: frame i keeps the offset, scale, flips
     // and scroll speed of this surface's frame i (its last one past the end).
     // What a texture-only paste does.
@@ -212,7 +232,8 @@ struct SurfaceTexture {
             for (size_t i = 0; i < pasted.size(); ++i) pasted[i].CopyPlacement(frames[std::min(i, frames.size() - 1)]);
         frames = std::move(pasted);
         animation = from.animation;
-        frameTime = 0.0;
+        phaseOffset = from.phaseOffset;
+        ResetTiming();
     }
 
     // A new last frame, placed like the current last one.
@@ -225,11 +246,32 @@ struct SurfaceTexture {
 
     void Clear() {
         frames.clear();
-        frameTime = 0.0;
+        ResetTiming();
     }
 
-    // Back to the first frame. The scroll carries on.
-    void Restart() { frameTime = 0.0; }
+    // After the frames or the animation mode changed: Loop and PingPong go
+    // back on the shared level timeline, Once starts again from frame 1.
+    void ResetTiming() {
+        if (animation == TextureAnimationMode::Once) startPending = true;
+        else {
+            startTime = 0.0;
+            startPending = false;
+        }
+    }
+
+    // From frame 1 now, whatever the mode (a script's Restart...Animation).
+    // The surface then runs that far behind the shared timeline until the
+    // next level load or Play; its scroll starts over with it.
+    void RestartFromFirstFrame() { startPending = true; }
+
+    // Back on the shared timeline at its start (level load, Play).
+    void ResetToLevelStart() {
+        startTime = 0.0;
+        startPending = false;
+        frameTime = 0.0;
+        scrollX = 0.0;
+        scrollY = 0.0;
+    }
 
     // Renames `from` to `to` in every frame. Returns true if one changed.
     bool ReplaceTexture(const std::string& from, const std::string& to) {
@@ -242,20 +284,49 @@ struct SurfaceTexture {
         return changed;
     }
 
-    void Advance(const float deltaTime) {
-        // At the speed of the frame that showed during this step.
-        const Vector2 speed = Shown().offsetPerSecond;
-        scrollX += static_cast<double>(speed.x) * deltaTime;
-        scrollY += static_cast<double>(speed.y) * deltaTime;
-
-        if (frames.size() > 1) {
-            frameTime += deltaTime;
-            // Loops are kept inside one cycle; Once just stops counting.
-            if (animation != TextureAnimationMode::Once) {
-                if (const double cycle = CycleLength(); cycle > 0.0) frameTime = std::fmod(frameTime, cycle);
-            }
-            else frameTime = std::min(frameTime, TotalDuration());
+    // Puts the frame and the scroll where the level clock (seconds since
+    // the level started) says they are.
+    void Sync(const double clock) {
+        if (startPending) {
+            startTime = clock;
+            startPending = false;
         }
+
+        const double t = clock - startTime + static_cast<double>(phaseOffset);
+        scrollX = scrollY = 0.0;
+
+        if (frames.size() <= 1) {
+            frameTime = 0.0;
+            if (!frames.empty()) ScrollFor(0, t);
+            return;
+        }
+
+        if (animation == TextureAnimationMode::Once) {
+            const double total = TotalDuration();
+            frameTime = std::clamp(t, 0.0, total);
+
+            // Before the start it scrolls (backwards in time) at frame 1's
+            // speed; past the end at the last frame's, which stays.
+            if (t <= 0.0) ScrollFor(0, t);
+            else {
+                ScrollThrough(std::min(t, total), false);
+                if (t > total) ScrollFor(static_cast<int>(frames.size()) - 1, t - total);
+            }
+            return;
+        }
+
+        const double cycle = CycleLength();
+        const double cycles = std::floor(t / cycle);
+        frameTime = std::clamp(t - cycles * cycle, 0.0, cycle);
+
+        // Whole cycles at one cycle's travel each, then the part cycle.
+        ScrollThrough(cycle, true);
+        const double perCycleX = scrollX, perCycleY = scrollY;
+
+        scrollX = scrollY = 0.0;
+        ScrollThrough(frameTime, true);
+        scrollX += perCycleX * cycles;
+        scrollY += perCycleY * cycles;
     }
 
     // The scroll so far, wrapped into one repeat of a `tileSize` texture.
@@ -310,6 +381,29 @@ struct SurfaceTexture {
     }
 
 private:
+    // Adds frame `index`'s speed for `seconds` to the scroll.
+    void ScrollFor(const int index, const double seconds) {
+        const Vector2 speed = frames[static_cast<size_t>(index)].offsetPerSecond;
+        scrollX += static_cast<double>(speed.x) * seconds;
+        scrollY += static_cast<double>(speed.y) * seconds;
+    }
+
+    // Adds the scroll over the first `seconds` of one pass: every frame,
+    // then (ping-pong, `wholeCycle`) the way back through the inner ones.
+    void ScrollThrough(double seconds, const bool wholeCycle) {
+        const auto step = [&](const int index) {
+            if (seconds <= 0.0) return;
+            const double spent = std::min(seconds, Duration(index));
+            ScrollFor(index, spent);
+            seconds -= spent;
+        };
+
+        const int count = static_cast<int>(frames.size());
+        for (int i = 0; i < count; ++i) step(i);
+        if (wholeCycle && animation == TextureAnimationMode::PingPong)
+            for (int i = count - 2; i >= 1; --i) step(i);
+    }
+
     [[nodiscard]] double Duration(const int index) const {
         return std::max(frames[static_cast<size_t>(index)].duration, MIN_FRAME_DURATION);
     }

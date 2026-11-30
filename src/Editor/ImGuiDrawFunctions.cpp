@@ -1124,7 +1124,7 @@ namespace ImGuiDrawFunctions {
 
                     if (ImGui::Selectable(Get(mode.labelKey).c_str(), isSelected)) {
                         texture.animation = mode.mode;
-                        texture.Restart();
+                        texture.ResetTiming();
                     }
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Get(mode.tooltipKey).c_str());
                     if (isSelected) ImGui::SetItemDefaultFocus();
@@ -1134,6 +1134,13 @@ namespace ImGuiDrawFunctions {
             }
             ImGui::EndDisabled();
             Tooltip(Get(texture.frames.size() < 2 ? "editor.tooltip.texture.animation.needs_frames" : selected->tooltipKey).c_str());
+
+            // Shifts frames and scroll along the level's shared clock, so it
+            // also matters for one scrolling frame.
+            Property(Get("texture.phase_offset").c_str());
+            FieldWidth(-FLT_MIN);
+            ImGui::DragFloat("##PhaseOffset", &texture.phaseOffset, 0.01f, 0.0f, 0.0f, "%.2f s");
+            Tooltip(Get("editor.tooltip.texture.phase_offset").c_str());
 
             EndProperties();
         }
@@ -1203,7 +1210,7 @@ namespace ImGuiDrawFunctions {
                 break;
             case FrameAction::Kind::Remove:
                 frames.erase(at(action.index));
-                texture.Restart();
+                texture.ResetTiming();
                 break;
             case FrameAction::Kind::None: break;
         }

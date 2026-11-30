@@ -2058,6 +2058,8 @@ namespace {
 
         if (const std::optional<TextureAnimationMode> mode = FindTextureAnimationModeByName(modeName)) texture.animation = *mode;
         else spdlog::warn("Unknown texture animation '{}', using {}", modeName, TEXTURE_ANIMATION_MODES[0].name);
+
+        texture.phaseOffset = surfaceJson.value("phaseOffset", 0.0f);
     }
 
     void SaveSurfaceTexture(json &surfaceJson, const SurfaceTexture &texture) {
@@ -2078,6 +2080,8 @@ namespace {
 
         surfaceJson["frames"] = std::move(frames);
         surfaceJson["animation"] = mode != nullptr ? mode->name : TEXTURE_ANIMATION_MODES[0].name;
+        // Only when set, so levels without one stay as they were.
+        if (texture.phaseOffset != 0.0f) surfaceJson["phaseOffset"] = texture.phaseOffset;
     }
 
     void LoadWallSurface(const json &surfaceJson, WallSurface &surface) {

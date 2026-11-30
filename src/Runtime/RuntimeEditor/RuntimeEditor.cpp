@@ -3624,12 +3624,38 @@ namespace RuntimeEditor {
         // and selects nothing either way. Entities are looked through.
         bool rightClickTaken = false;
 
+        // ---- The inspector's Pick on Map (gateway target, parent sector)
+        // waiting for a click. A right-click here picks, like on the 2D map;
+        // a miss keeps waiting with a warning. Entities are looked through.
+        {
+            const bool picking = MapEditorInternal::gatewayPick.has_value() || MapEditorInternal::parentSectorPick.has_value();
+
+            if (picking && !keyboardBlockedByImGui && InputManager::GetKeyDown(SDL_SCANCODE_ESCAPE)) {
+                MapEditorInternal::CancelGatewayPick();
+                MapEditorInternal::CancelParentSectorPick();
+            }
+            else if (picking && InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT) && !mouseBlockedByImGui) {
+                rightClickTaken = true;
+
+                const std::optional<RayHit> geometryHit = GameFunctions::RaycastGeometry(level, rayOrigin, rayDirection, RAY_LENGTH);
+
+                if (MapEditorInternal::gatewayPick.has_value()) {
+                    const ID wallID = geometryHit.has_value() && geometryHit->HitWall() ? geometryHit->wall->id : INVALID_ID;
+                    MapEditorInternal::TryFinishGatewayPick(level, wallID);
+                }
+                else {
+                    const bool hitFlat = geometryHit.has_value() && (geometryHit->HitSectorFloor() || geometryHit->HitSectorCeiling());
+                    MapEditorInternal::TryFinishParentSectorPick(level, hitFlat ? geometryHit->sector->id : INVALID_ID);
+                }
+            }
+        }
+
         WallSnap::CancelPickingIfSelectionChanged(selectedEntityIds);
 
         if (WallSnap::IsPicking() && !keyboardBlockedByImGui && InputManager::GetKeyDown(SDL_SCANCODE_ESCAPE))
             WallSnap::CancelPicking();
 
-        if (WallSnap::IsPicking() && InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT) && !mouseBlockedByImGui) {
+        if (!rightClickTaken && WallSnap::IsPicking() && InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT) && !mouseBlockedByImGui) {
             rightClickTaken = true;
 
             const std::optional<RayHit> wallHit = GameFunctions::RaycastGeometry(level, rayOrigin, rayDirection, RAY_LENGTH);

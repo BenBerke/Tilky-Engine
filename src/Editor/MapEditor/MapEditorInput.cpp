@@ -2748,6 +2748,32 @@ namespace MapEditorInternal {
         ImGuiDrawFunctions::ShowNotification(Localisation::Get("wall.gateway.pick_hint").c_str(), false, 4.0f);
     }
 
+    void CancelGatewayPick() {
+        if (!gatewayPick) return;
+        gatewayPick.reset();
+        gatewayPickHoveredWallID = INVALID_ID;
+        ImGuiDrawFunctions::ShowNotification(Localisation::Get("wall.gateway.pick_cancelled").c_str(), false, 1.5f);
+    }
+
+    bool TryFinishGatewayPick(Level& level, const ID targetID) {
+        if (!gatewayPick) return false;
+        const GatewayPick pick = *gatewayPick;
+
+        // Clicking empty space or the wall itself waits for another click.
+        if (targetID == INVALID_ID || targetID == pick.wallID) {
+            ImGuiDrawFunctions::ShowNotification(Localisation::Get(targetID == INVALID_ID
+                ? "wall.gateway.pick_no_wall" : "wall.gateway.pick_same_wall").c_str(), true, 2.0f);
+            return false;
+        }
+
+        gatewayPick.reset();
+        gatewayPickHoveredWallID = INVALID_ID;
+
+        if (SetGatewayLink(level, pick.wallID, targetID, pick.twoWay))
+            ImGuiDrawFunctions::ShowNotification(Localisation::Get("wall.gateway.pick_done").c_str(), false);
+        return true;
+    }
+
     bool HandleGatewayPick(const bool mouseBlockedByImGui, const bool keyboardBlockedByImgui) {
         // The picking click is kept from the canvas until it's released, so
         // its release doesn't select or end anything there.
@@ -2769,8 +2795,7 @@ namespace MapEditorInternal {
         }
 
         if (!keyboardBlockedByImgui && InputManager::GetKeyDown(SDL_SCANCODE_ESCAPE)) {
-            gatewayPick.reset();
-            ImGuiDrawFunctions::ShowNotification(Localisation::Get("wall.gateway.pick_cancelled").c_str(), false, 1.5f);
+            CancelGatewayPick();
             return false;
         }
 
@@ -2782,21 +2807,7 @@ namespace MapEditorInternal {
         if (!InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT) && !InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT)) return false;
 
         swallowingClick = true;
-        const GatewayPick pick = *gatewayPick;
-        const ID targetID = gatewayPickHoveredWallID;
-
-        // Clicking empty space or the wall itself waits for another click.
-        if (targetID == INVALID_ID || targetID == pick.wallID) {
-            ImGuiDrawFunctions::ShowNotification(Localisation::Get(targetID == INVALID_ID
-                ? "wall.gateway.pick_no_wall" : "wall.gateway.pick_same_wall").c_str(), true, 2.0f);
-            return true;
-        }
-
-        gatewayPick.reset();
-        gatewayPickHoveredWallID = INVALID_ID;
-
-        if (SetGatewayLink(level, pick.wallID, targetID, pick.twoWay))
-            ImGuiDrawFunctions::ShowNotification(Localisation::Get("wall.gateway.pick_done").c_str(), false);
+        TryFinishGatewayPick(level, gatewayPickHoveredWallID);
         return true;
     }
 
@@ -2805,6 +2816,36 @@ namespace MapEditorInternal {
         gatewayPick.reset();
         parentSectorPick = ParentSectorPick{sectorID};
         ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent.pick_hint").c_str(), false, 4.0f);
+    }
+
+    void CancelParentSectorPick() {
+        if (!parentSectorPick) return;
+        parentSectorPick.reset();
+        parentPickHoveredSectorID = INVALID_ID;
+        ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent.pick_cancelled").c_str(), false, 1.5f);
+    }
+
+    bool TryFinishParentSectorPick(Level& level, const ID parentID) {
+        if (!parentSectorPick) return false;
+        const ID sectorID = parentSectorPick->sectorID;
+
+        // Empty space, the sector itself or one of its children waits for
+        // another click.
+        if (parentID == INVALID_ID) {
+            ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent.pick_no_sector").c_str(), true, 2.0f);
+            return false;
+        }
+        if (level.IsSectorAncestor(sectorID, parentID)) {
+            ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent_cycle_error").c_str(), true, 2.0f);
+            return false;
+        }
+
+        parentSectorPick.reset();
+        parentPickHoveredSectorID = INVALID_ID;
+
+        SetSectorParentWithUndo(level, sectorID, parentID);
+        ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent.pick_done").c_str(), false);
+        return true;
     }
 
     bool HandleParentSectorPick(const bool mouseBlockedByImGui, const bool keyboardBlockedByImgui) {
@@ -2828,8 +2869,7 @@ namespace MapEditorInternal {
         }
 
         if (!keyboardBlockedByImgui && InputManager::GetKeyDown(SDL_SCANCODE_ESCAPE)) {
-            parentSectorPick.reset();
-            ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent.pick_cancelled").c_str(), false, 1.5f);
+            CancelParentSectorPick();
             return false;
         }
 
@@ -2841,25 +2881,7 @@ namespace MapEditorInternal {
         if (!InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT) && !InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT)) return false;
 
         swallowingClick = true;
-        const ID sectorID = parentSectorPick->sectorID;
-        const ID parentID = parentPickHoveredSectorID;
-
-        // Empty space, the sector itself or one of its children waits for
-        // another click.
-        if (parentID == INVALID_ID) {
-            ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent.pick_no_sector").c_str(), true, 2.0f);
-            return true;
-        }
-        if (level.IsSectorAncestor(sectorID, parentID)) {
-            ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent_cycle_error").c_str(), true, 2.0f);
-            return true;
-        }
-
-        parentSectorPick.reset();
-        parentPickHoveredSectorID = INVALID_ID;
-
-        SetSectorParentWithUndo(level, sectorID, parentID);
-        ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent.pick_done").c_str(), false);
+        TryFinishParentSectorPick(level, parentPickHoveredSectorID);
         return true;
     }
 
