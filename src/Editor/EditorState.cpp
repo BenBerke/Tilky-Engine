@@ -27,6 +27,7 @@ namespace MapEditorInternal {
     ImFont* editorIconFont = nullptr;
 
     float editorZoom = 1.0f;
+    TransformGizmo::Tool entityGizmoTool = TransformGizmo::Tool::Move;
     double GRID_SIZE = DEFAULT_GRID_SIZE; // fixed world-space grid/snap spacing; adjustable at runtime via the Grid & Snapping panel (see DrawEditorUI)
 
     Vector2 cameraPos = {0.0f, 0.0f};
@@ -331,6 +332,7 @@ namespace MapEditorInternal {
 
         {"rt_move_tool",        "editor.key.rt_move_tool",        "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_1}},
         {"rt_rotate_tool",      "editor.key.rt_rotate_tool",      "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_2}},
+        {"rt_scale_tool",       "editor.key.rt_scale_tool",       "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_3}},
         {"rt_enable_snap",     "editor.key.rt_enable_snap",     "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL}},
         {"rt_add_to_selection", "editor.key.rt_add_to_selection", "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL}},
         {"rt_texture_x_only",   "editor.key.rt_texture_x_only",   "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_X}},

@@ -55,20 +55,49 @@ namespace {
     MapEditorInternal::EntityGizmoPart activeGizmoPart = MapEditorInternal::GIZMO_NONE;
     Vector2 gizmoGrabOffset = {0.0f, 0.0f};
 
+    // A scale-handle hold: every selected entity's Transform scale when it
+    // started (each is scaled from its own), and the entities as they were,
+    // for its undo step.
+    std::vector<std::pair<ID, Vector3>> canvasDragStartScales;
+    MapEditorInternal::EntitiesSnapshot canvasScaleUndoBefore;
+
     void BeginCanvasEntityHold(Level& level, const MapEditorInternal::EntityGizmoPart gizmoPart) {
         canvasDragStartPositions.clear();
+        canvasDragStartScales.clear();
 
-        for (const ID entityID : MapEditorInternal::selectedEntities)
-            if (const ComponentTransform* transform = level.transforms.Get(entityID))
+        for (const ID entityID : MapEditorInternal::selectedEntities) {
+            if (const ComponentTransform* transform = level.transforms.Get(entityID)) {
                 canvasDragStartPositions.emplace_back(entityID, transform->position);
+                canvasDragStartScales.emplace_back(entityID, transform->scale);
+            }
+        }
+
+        canvasScaleUndoBefore = MapEditorInternal::IsScaleGizmoPart(gizmoPart)
+            ? MapEditorInternal::CaptureEntitiesSnapshot()
+            : MapEditorInternal::EntitiesSnapshot{};
 
         activeGizmoPart = gizmoPart;
         holdingEntity = true;
         canvasDragPushedUndo = false;
     }
 
-    // On release: one step for every entity the hold moved.
+    // On release: one step for every entity the hold moved (or scaled).
     void PushCanvasEntityDragUndo(const Level& level) {
+        if (MapEditorInternal::IsScaleGizmoPart(activeGizmoPart)) {
+            int scaled = 0;
+            for (const auto& [entityID, scale] : canvasDragStartScales)
+                if (const ComponentTransform* transform = level.transforms.Get(entityID); transform != nullptr && !(transform->scale == scale))
+                    ++scaled;
+
+            if (scaled > 0) {
+                MapEditorInternal::PushEntitiesUndo(std::move(canvasScaleUndoBefore), "editor.history.scale_entities", scaled);
+                canvasDragPushedUndo = true;
+            }
+
+            canvasScaleUndoBefore = {};
+            return;
+        }
+
         MapEditorInternal::EntityTransformUndo before;
 
         for (const auto& [entityID, position] : canvasDragStartPositions) {
@@ -1561,7 +1590,15 @@ namespace MapEditorInternal {
             transform->isDirty = true;
         }
 
+        for (const auto& [entityID, scale] : canvasDragStartScales) {
+            if (ComponentTransform* transform = level.transforms.Get(entityID); transform != nullptr && !(transform->scale == scale)) {
+                transform->scale = scale;
+                transform->isDirty = true;
+            }
+        }
+
         canvasDragStartPositions.clear();
+        canvasDragStartScales.clear();
 
         // The press that started the drag also selected the dragged entity.
         // Dropping it on a field means the user was assigning a reference,
@@ -2051,16 +2088,20 @@ namespace MapEditorInternal {
         if (!GetEntityGizmoLayout(&layout)) return GIZMO_NONE;
 
         const SDL_FRect& square = layout.square;
+        const bool scaling = entityGizmoTool == TransformGizmo::Tool::Scale;
 
         if (mouseScreen.x >= square.x && mouseScreen.x <= square.x + square.w &&
             mouseScreen.y >= square.y && mouseScreen.y <= square.y + square.h)
-            return GIZMO_FREE;
+            return scaling ? GIZMO_SCALE_UNIFORM : GIZMO_FREE;
 
+        // The scale handles' box tips are a little wider than the line.
+        const float pickRadius = scaling ? GIZMO_PICK_RADIUS + 2.0f : GIZMO_PICK_RADIUS;
         const float xDistance = DistanceToSegment(mouseScreen, layout.xStart, layout.xTip);
         const float zDistance = DistanceToSegment(mouseScreen, layout.zStart, layout.zTip);
 
-        if (xDistance > GIZMO_PICK_RADIUS && zDistance > GIZMO_PICK_RADIUS) return GIZMO_NONE;
+        if (xDistance > pickRadius && zDistance > pickRadius) return GIZMO_NONE;
 
+        if (scaling) return xDistance <= zDistance ? GIZMO_SCALE_X : GIZMO_SCALE_Z;
         return xDistance <= zDistance ? GIZMO_X : GIZMO_Z;
     }
 
@@ -2073,6 +2114,59 @@ namespace MapEditorInternal {
 
     EntityGizmoPart GetActiveEntityGizmoPart() {
         return holdingEntity ? activeGizmoPart : GIZMO_NONE;
+    }
+
+    void UpdateCanvasScaleDrag(Level& level, const Vector2& mouseWorld) {
+        const ComponentTransform* primary = level.transforms.Get(selectedEntity.id);
+        if (primary == nullptr) return;
+
+        const auto start = std::ranges::find_if(canvasDragStartScales, [](const auto& entry) { return entry.first == selectedEntity.id; });
+        if (start == canvasDragStartScales.end()) return;
+        const Vector3 startScale = start->second;
+
+        // How far from the entity the cursor is now, against where it
+        // grabbed: twice as far out is twice the scale. Snapping (Ctrl
+        // ignores it, as for moves) puts the dragged axis - for the square,
+        // the largest one - on the grid.
+        const Vector2 now = {mouseWorld.x - primary->position.x, mouseWorld.y - primary->position.z};
+        const bool snapToGrid = gridSnapEnabled && GetKeyBind(KEYBIND_DISABLE_SNAP);
+        const float gridSize = static_cast<float>(std::max(GRID_SIZE, MIN_GRID_SIZE));
+
+        Vector3 factor = {1.0f, 1.0f, 1.0f};
+
+        if (activeGizmoPart == GIZMO_SCALE_X && gizmoGrabOffset.x > 0.0f && startScale.x != 0.0f) {
+            factor.x = TransformGizmo::FinishScale(startScale.x * now.x / gizmoGrabOffset.x, snapToGrid, gridSize) / startScale.x;
+        }
+        else if (activeGizmoPart == GIZMO_SCALE_Z && gizmoGrabOffset.y > 0.0f && startScale.z != 0.0f) {
+            factor.z = TransformGizmo::FinishScale(startScale.z * now.y / gizmoGrabOffset.y, snapToGrid, gridSize) / startScale.z;
+        }
+        else if (activeGizmoPart == GIZMO_SCALE_UNIFORM) {
+            // The square sits toward +X/+Z, so distance along that diagonal.
+            const float grabbed = gizmoGrabOffset.x + gizmoGrabOffset.y;
+            const float largest = std::max({startScale.x, startScale.y, startScale.z});
+
+            if (grabbed > 0.0f && largest > 0.0f) {
+                const float uniform = std::max((now.x + now.y) / grabbed, TransformGizmo::MIN_SCALE);
+                const float f = TransformGizmo::FinishScale(largest * uniform, snapToGrid, gridSize) / largest;
+                factor = {f, f, f};
+            }
+        }
+
+        bool changed = false;
+
+        for (const auto& [entityID, scale] : canvasDragStartScales) {
+            ComponentTransform* transform = level.transforms.Get(entityID);
+            if (transform == nullptr) continue;
+
+            const Vector3 scaled = {scale.x * factor.x, scale.y * factor.y, scale.z * factor.z};
+            if (transform->scale == scaled) continue;
+
+            transform->scale = scaled;
+            transform->isDirty = true;
+            changed = true;
+        }
+
+        if (changed) MarkUnsavedChanges();
     }
 
     // =========================================================================
@@ -3081,7 +3175,11 @@ namespace MapEditorInternal {
                 else HandleCanvasRightClick(mouseWorld);
             }
 
-            if (InputManager::GetMouseButton(SDL_BUTTON_LEFT) && holdingEntity && currentMode == MODE_ENTITY) {
+            if (InputManager::GetMouseButton(SDL_BUTTON_LEFT) && holdingEntity && currentMode == MODE_ENTITY &&
+                IsScaleGizmoPart(activeGizmoPart)) {
+                UpdateCanvasScaleDrag(level, mouseWorld);
+            }
+            else if (InputManager::GetMouseButton(SDL_BUTTON_LEFT) && holdingEntity && currentMode == MODE_ENTITY) {
                 if (auto* t = selectedEntity.GetComponent<ComponentTransform>()) [[likely]] {
                     // The primary snaps to the cursor exactly as before;
                     // everything else in the selection moves by the same

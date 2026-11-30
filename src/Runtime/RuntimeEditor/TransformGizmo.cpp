@@ -20,7 +20,8 @@ namespace {
         None,
         AxisX, AxisY, AxisZ,
         PlaneYZ, PlaneXZ, PlaneXY, // named by the two axes they move along
-        RingX, RingY, RingZ
+        RingX, RingY, RingZ,
+        ScaleX, ScaleY, ScaleZ, ScaleUniform
     };
 
     // Handle size relative to the viewport, so the gizmo is the same size on
@@ -37,6 +38,13 @@ namespace {
     constexpr float ROTATE_DEGREES_PER_PIXEL = 0.5f;
     constexpr float ROTATE_SNAP_DEGREES = 15.0f;
 
+    // Scale handles: the boxes' half sizes in pixels.
+    constexpr float SCALE_TIP_HALF = 5.0f;
+    constexpr float SCALE_CENTER_HALF = 7.0f;
+
+    using TransformGizmo::FinishScale;
+    using TransformGizmo::MIN_SCALE;
+
     // An arrow shorter than this on screen points almost straight at the
     // camera, and a plane facing it this edge-on can't be dragged sensibly,
     // so both are hidden then.
@@ -48,7 +56,7 @@ namespace {
     struct Frame {
         Vector3 origin;
         float length = 0.0f;
-        Vector3 axes[3]; // world axes for Move, the entity's local axes for Rotate
+        Vector3 axes[3]; // world axes for Move, the entity's local axes for Rotate and Scale
     };
 
     // Drag state, captured on button-down so the whole drag works from where
@@ -61,6 +69,9 @@ namespace {
     Vector3 startPlaneHit;
     Vector2 startMouse;
     Vector2 rotateScreenTangent; // unit screen direction of positive rotation at the grab point
+    Vector3 startScale;
+    float uniformPixels = 1.0f;  // screen length of an axis line: a drag this far doubles the scale
+    Vector3 dragFactor = {1.0f, 1.0f, 1.0f}; // the scale drag so far, per axis, for drawing
 
     float Component(const Vector3& v, const int axis) {
         return axis == 0 ? v.x : axis == 1 ? v.y : v.z;
@@ -112,7 +123,7 @@ namespace {
         frame.length = depth * view.tanHalfFov * GIZMO_SIZE;
 
         for (int i = 0; i < 3; ++i)
-            frame.axes[i] = tool == Tool::Rotate
+            frame.axes[i] = tool != Tool::Move
                 ? Vector3Math::Normalized(QuaternionMath::Rotate(transform.rotation, WORLD_AXES[i]))
                 : WORLD_AXES[i];
 
@@ -247,10 +258,56 @@ namespace {
     Handle AxisHandle(const int axis) { return static_cast<Handle>(static_cast<int>(Handle::AxisX) + axis); }
     Handle PlaneHandle(const int plane) { return static_cast<Handle>(static_cast<int>(Handle::PlaneYZ) + plane); }
     Handle RingHandle(const int axis) { return static_cast<Handle>(static_cast<int>(Handle::RingX) + axis); }
+    Handle ScaleHandle(const int axis) { return static_cast<Handle>(static_cast<int>(Handle::ScaleX) + axis); }
+
+    bool IsScaleHandle(const Handle handle) { return handle >= Handle::ScaleX && handle <= Handle::ScaleUniform; }
+
+    // Where a scale handle's line ends: the axis length, stretched by the
+    // drag in progress so the handle follows the cursor.
+    bool ProjectScaleTip(const View& view, const Frame& frame, const int axis, Vector2& start, Vector2& tip) {
+        if (!Project(view, frame.origin, start)) return false;
+
+        const float factor = IsScaleHandle(activeHandle) ? Component(dragFactor, axis) : 1.0f;
+        if (!Project(view, frame.origin + frame.axes[axis] * (frame.length * factor), tip)) return false;
+
+        const Vector2 span = tip - start;
+        return span.x * span.x + span.y * span.y >= MIN_ARROW_PIXELS * MIN_ARROW_PIXELS;
+    }
+
+    bool InsideBox(const Vector2& point, const Vector2& center, const float half) {
+        return std::abs(point.x - center.x) <= half && std::abs(point.y - center.y) <= half;
+    }
+
+    // The centre box first (it sits where the lines meet), then the box tips,
+    // then the closest line.
+    Handle PickScale(const View& view, const Frame& frame, const Vector2 mouse) {
+        Vector2 origin;
+        if (!Project(view, frame.origin, origin)) return Handle::None;
+        if (InsideBox(mouse, origin, SCALE_CENTER_HALF + 2.0f)) return Handle::ScaleUniform;
+
+        Handle best = Handle::None;
+        float bestDistance = PICK_RADIUS;
+
+        for (int axis = 0; axis < 3; ++axis) {
+            Vector2 start, tip;
+            if (!ProjectScaleTip(view, frame, axis, start, tip)) continue;
+            if (InsideBox(mouse, tip, SCALE_TIP_HALF + 2.0f)) return ScaleHandle(axis);
+
+            const float distance = DistanceToSegment(mouse, start, tip);
+            if (distance <= bestDistance) {
+                bestDistance = distance;
+                best = ScaleHandle(axis);
+            }
+        }
+
+        return best;
+    }
 
     // For a ring, also returns where on it (in segments, see RingPoint) the
     // point closest to `mouse` is.
     Handle Pick(const View& view, const Tool tool, const Frame& frame, const Vector2 mouse, float* ringPosition = nullptr) {
+        if (tool == Tool::Scale) return PickScale(view, frame, mouse);
+
         if (tool == Tool::Move) {
             // Planes first: they sit between the arrows and are the smaller target.
             for (int plane = 0; plane < 3; ++plane) {
@@ -348,7 +405,17 @@ namespace TransformGizmo {
 
         const Vector3 ray = MouseRay(view, mouse);
 
-        if (handle >= Handle::AxisX && handle <= Handle::AxisZ) {
+        if (handle == Handle::ScaleUniform) {
+            uniformPixels = std::max(GIZMO_SIZE * view.viewportSize.y * 0.5f, 1.0f);
+        }
+        else if (IsScaleHandle(handle)) {
+            // Scaled by how far along its line the cursor is, against where
+            // it grabbed; a grab right on the centre has nothing to scale by.
+            dragAxis = frame.axes[static_cast<int>(handle) - static_cast<int>(Handle::ScaleX)];
+            if (!AxisParameter(frame.origin, dragAxis, view.eye, ray, startAxisParameter)) return false;
+            if (std::abs(startAxisParameter) < frame.length * 0.05f) return false;
+        }
+        else if (handle >= Handle::AxisX && handle <= Handle::AxisZ) {
             dragAxis = frame.axes[static_cast<int>(handle) - static_cast<int>(Handle::AxisX)];
             if (!AxisParameter(frame.origin, dragAxis, view.eye, ray, startAxisParameter)) return false;
         }
@@ -379,7 +446,9 @@ namespace TransformGizmo {
         activeHandle = handle;
         startPosition = transform.position;
         startRotation = transform.rotation;
+        startScale = transform.scale;
         startMouse = mouse;
+        dragFactor = {1.0f, 1.0f, 1.0f};
         return true;
     }
 
@@ -389,6 +458,48 @@ namespace TransformGizmo {
         const Vector3 ray = MouseRay(view, mouse);
         const float gridSize = std::max(MapEditorInternal::GRID_SIZE, MapEditorInternal::MIN_GRID_SIZE);
         const bool snapToGrid = snap && MapEditorInternal::gridSnapEnabled;
+
+        if (IsScaleHandle(activeHandle)) {
+            Vector3 scale = startScale;
+
+            if (activeHandle == Handle::ScaleUniform) {
+                // Right or up grows, left or down shrinks: a drag one axis
+                // line long doubles it. Snapping puts the largest axis on
+                // the grid and keeps the proportions.
+                const Vector2 moved = mouse - startMouse;
+                float factor = std::max(1.0f + (moved.x - moved.y) / uniformPixels, MIN_SCALE);
+
+                const int largest = startScale.x >= startScale.y && startScale.x >= startScale.z ? 0
+                                  : startScale.y >= startScale.z ? 1 : 2;
+                const float largestStart = Component(startScale, largest);
+
+                if (largestStart > 0.0f) {
+                    factor = FinishScale(largestStart * factor, snapToGrid, static_cast<float>(gridSize)) / largestStart;
+                    scale = startScale * factor;
+                }
+
+                dragFactor = {factor, factor, factor};
+            }
+            else {
+                const int axis = static_cast<int>(activeHandle) - static_cast<int>(Handle::ScaleX);
+
+                float t;
+                if (!AxisParameter(startPosition, dragAxis, view.eye, ray, t)) return false;
+
+                const float value = FinishScale(Component(startScale, axis) * (t / startAxisParameter), snapToGrid,
+                                                static_cast<float>(gridSize));
+                SetComponent(scale, axis, value);
+
+                dragFactor = {1.0f, 1.0f, 1.0f};
+                if (Component(startScale, axis) > 0.0f) SetComponent(dragFactor, axis, value / Component(startScale, axis));
+            }
+
+            if (scale == transform.scale) return false;
+
+            transform.scale = scale;
+            transform.isDirty = true;
+            return true;
+        }
 
         if (activeHandle >= Handle::AxisX && activeHandle <= Handle::AxisZ) {
             float t;
@@ -449,6 +560,7 @@ namespace TransformGizmo {
 
     void EndDrag() {
         activeHandle = Handle::None;
+        dragFactor = {1.0f, 1.0f, 1.0f};
     }
 
     bool IsDragging() {
@@ -470,6 +582,34 @@ namespace TransformGizmo {
             : showHover ? Pick(view, tool, frame, mouse) : Handle::None;
 
         const Vector3& highlightColor = MapEditorInternal::highlightedHandleColor;
+
+        if (tool == Tool::Scale) {
+            const auto box = [drawList](const Vector2& center, const float half, const ImU32 color) {
+                drawList->AddRectFilled({center.x - half, center.y - half}, {center.x + half, center.y + half}, color);
+            };
+
+            for (int axis = 0; axis < 3; ++axis) {
+                Vector2 start, tip;
+                if (!ProjectScaleTip(view, frame, axis, start, tip)) continue;
+
+                const bool lit = highlighted == ScaleHandle(axis) || highlighted == Handle::ScaleUniform;
+                const ImU32 imColor = ToImColor(lit ? highlightColor : AxisColor(axis));
+
+                drawList->AddLine({start.x, start.y}, {tip.x, tip.y}, imColor, 3.0f);
+                box(tip, SCALE_TIP_HALF, imColor);
+            }
+
+            Vector2 origin;
+            if (Project(view, frame.origin, origin)) {
+                const bool lit = highlighted == Handle::ScaleUniform;
+                box(origin, SCALE_CENTER_HALF, lit ? ToImColor(highlightColor) : IM_COL32(210, 210, 210, 255));
+                drawList->AddRect({origin.x - SCALE_CENTER_HALF, origin.y - SCALE_CENTER_HALF},
+                                  {origin.x + SCALE_CENTER_HALF, origin.y + SCALE_CENTER_HALF},
+                                  ToImColor(MapEditorInternal::handleOutlineColor), 0.0f, 1.5f);
+            }
+
+            return;
+        }
 
         if (tool == Tool::Move) {
             for (int plane = 0; plane < 3; ++plane) {

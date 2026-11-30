@@ -378,9 +378,9 @@ namespace {
 
     FlatUvDrag flatUvDrag;
 
-    // The transform gizmo on the entity being edited. Chosen with the Tools
-    // window's buttons or the 1/2 keys.
-    TransformGizmo::Tool gizmoTool = TransformGizmo::Tool::Move;
+    // The transform gizmo on the entity being edited. Chosen with the
+    // toolbar's buttons or the 1/2/3 keys; shared with the 2D map's gizmo.
+    TransformGizmo::Tool& gizmoTool = MapEditorInternal::entityGizmoTool;
 
     // Saved by Update() for Draw(), which has no viewport size of its own.
     Vector2 gizmoViewportSize = {};
@@ -2542,6 +2542,13 @@ namespace RuntimeEditorUi {
                           gizmoTool == TransformGizmo::Tool::Rotate))
             gizmoTool = TransformGizmo::Tool::Rotate;
 
+        ImGui::SameLine();
+
+        if (ToolbarButton("scale", ICON_FA_UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER, "S",
+                          Localisation::Get("runtime_editor.tool.scale") + "\n" + MapEditorInternal::FormatKeyBinds(Localisation::Get("runtime_editor.tooltip.tool.scale")),
+                          gizmoTool == TransformGizmo::Tool::Scale))
+            gizmoTool = TransformGizmo::Tool::Scale;
+
         DrawToolbarSeparator();
 
         // ---- Camera
@@ -3197,6 +3204,7 @@ namespace RuntimeEditor {
         if (windowFocused && !keyboardBlockedByImGui && !TransformGizmo::IsDragging()) {
             if (MapEditorInternal::GetKeyBindDown(MapEditorInternal::KEYBIND_RT_MOVE_TOOL)) gizmoTool = TransformGizmo::Tool::Move;
             if (MapEditorInternal::GetKeyBindDown(MapEditorInternal::KEYBIND_RT_ROTATE_TOOL)) gizmoTool = TransformGizmo::Tool::Rotate;
+            if (MapEditorInternal::GetKeyBindDown(MapEditorInternal::KEYBIND_RT_SCALE_TOOL)) gizmoTool = TransformGizmo::Tool::Scale;
         }
 
         if (TransformGizmo::IsDragging() &&
@@ -3222,9 +3230,9 @@ namespace RuntimeEditor {
             gizmoChangedTransform = false;
 
             if (TransformGizmo::BeginDrag(gizmoView, gizmoTool, *gizmoTarget, MapEditorInternal::EditorMousePosition()))
-                gizmoUndo = CaptureEntities(level, gizmoTool == TransformGizmo::Tool::Move
-                    ? "runtime_editor.history.move_entities"
-                    : "runtime_editor.history.rotate_entities");
+                gizmoUndo = CaptureEntities(level, gizmoTool == TransformGizmo::Tool::Move ? "runtime_editor.history.move_entities"
+                                                 : gizmoTool == TransformGizmo::Tool::Rotate ? "runtime_editor.history.rotate_entities"
+                                                 : "runtime_editor.history.scale_entities");
         }
 
         if (TransformGizmo::IsDragging()) {
@@ -3232,6 +3240,7 @@ namespace RuntimeEditor {
 
             const Vector3 positionBefore = gizmoTarget->position;
             const Quaternion rotationBefore = gizmoTarget->rotation;
+            const Vector3 scaleBefore = gizmoTarget->scale;
 
             if (TransformGizmo::UpdateDrag(gizmoView, *gizmoTarget, MapEditorInternal::EditorMousePosition(), snap)) {
                 gizmoChangedTransform = true;
@@ -3240,10 +3249,17 @@ namespace RuntimeEditor {
                 gizmoTarget->UpdateObjectSectorAndFloor(level.sectors);
 
                 // The rest of the selection follows by the same step: moved
-                // by the same offset, or turned by the same world-axis
-                // rotation about each one's own origin.
+                // by the same offset, turned by the same world-axis rotation
+                // or scaled by the same factor per axis, about each one's
+                // own origin.
                 const Vector3 moved = gizmoTarget->position - positionBefore;
                 const Quaternion turned = (gizmoTarget->rotation * rotationBefore.Inversed()).Normalized();
+                const auto ratio = [](const float after, const float before) { return before != 0.0f ? after / before : 1.0f; };
+                const Vector3 scaled = {
+                    ratio(gizmoTarget->scale.x, scaleBefore.x),
+                    ratio(gizmoTarget->scale.y, scaleBefore.y),
+                    ratio(gizmoTarget->scale.z, scaleBefore.z)
+                };
 
                 for (const ID id : selectedEntityIds) {
                     if (id == *selectedEntityId) continue;
@@ -3252,7 +3268,11 @@ namespace RuntimeEditor {
                     if (other == nullptr) continue;
 
                     if (gizmoTool == TransformGizmo::Tool::Move) other->AddPosition(moved);
-                    else other->rotation = (turned * other->rotation).Normalized();
+                    else if (gizmoTool == TransformGizmo::Tool::Rotate) other->rotation = (turned * other->rotation).Normalized();
+                    else {
+                        other->scale = {other->scale.x * scaled.x, other->scale.y * scaled.y, other->scale.z * scaled.z};
+                        other->isDirty = true;
+                    }
 
                     other->UpdateObjectSectorAndFloor(level.sectors);
                 }

@@ -861,6 +861,20 @@ namespace MapEditorInternal {
                                     {headBase.x + dirY * HEAD_HALF_WIDTH, headBase.y - dirX * HEAD_HALF_WIDTH}, Rgba01(color));
         }
 
+        // A scale handle: a line from `start` with a box on `tip`.
+        void GizmoScaleHandle(const Vector2& start, const Vector2& tip, const Vector3& color) {
+            constexpr float SHAFT_THICKNESS = 3.0f;
+            constexpr float BOX_HALF = 5.0f;
+
+            canvas.SetColor(color.r, color.g, color.b, 255);
+            canvas.ThickLine(start, tip, SHAFT_THICKNESS);
+
+            const SDL_FRect box = {tip.x - BOX_HALF, tip.y - BOX_HALF, BOX_HALF * 2.0f, BOX_HALF * 2.0f};
+            canvas.FillRect(box);
+            canvas.SetColor(handleOutlineColor.r, handleOutlineColor.g, handleOutlineColor.b, 255);
+            canvas.Rect(box);
+        }
+
         void BuildEntityMoveGizmo() {
             EntityGizmoLayout layout;
             if (!GetEntityGizmoLayout(&layout)) return;
@@ -873,10 +887,21 @@ namespace MapEditorInternal {
                 return highlighted == part ? highlightedHandleColor : color;
             };
 
-            GizmoArrow(layout.xStart, layout.xTip, colorFor(GIZMO_X, gizmoXColor));
-            GizmoArrow(layout.zStart, layout.zTip, colorFor(GIZMO_Z, gizmoZColor));
+            const bool scaling = entityGizmoTool == TransformGizmo::Tool::Scale;
 
-            const Vector3& squareColor = colorFor(GIZMO_FREE, gizmoYColor);
+            if (scaling) {
+                // Box-tipped lines; the square lights them all, as it scales
+                // every axis.
+                const bool all = highlighted == GIZMO_SCALE_UNIFORM;
+                GizmoScaleHandle(layout.xStart, layout.xTip, all ? highlightedHandleColor : colorFor(GIZMO_SCALE_X, gizmoXColor));
+                GizmoScaleHandle(layout.zStart, layout.zTip, all ? highlightedHandleColor : colorFor(GIZMO_SCALE_Z, gizmoZColor));
+            }
+            else {
+                GizmoArrow(layout.xStart, layout.xTip, colorFor(GIZMO_X, gizmoXColor));
+                GizmoArrow(layout.zStart, layout.zTip, colorFor(GIZMO_Z, gizmoZColor));
+            }
+
+            const Vector3& squareColor = colorFor(scaling ? GIZMO_SCALE_UNIFORM : GIZMO_FREE, gizmoYColor);
             canvas.SetColor(squareColor.r, squareColor.g, squareColor.b, 255);
             canvas.FillRect(layout.square);
             canvas.SetColor(handleOutlineColor.r, handleOutlineColor.g, handleOutlineColor.b, 255);

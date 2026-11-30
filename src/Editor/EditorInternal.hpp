@@ -11,6 +11,7 @@
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Editor/WallSnap.hpp"
 #include "Headers/Editor/EditorTextureCache.hpp"
+#include "Headers/Runtime/RuntimeEditor/TransformGizmo.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -1043,20 +1044,38 @@ namespace MapEditorInternal {
     void DrawMapCanvas();
 
     // =========================================================================
-    //  Entity Mode move gizmo
+    //  Entity Mode move / scale gizmo
     // =========================================================================
     // Two arrows (X to the right, Z pointing toward +Z, which is screen-down)
     // and a square (the XZ plane) between them, drawn on the primary selected entity. An
     // arrow moves the whole selection along its axis only, the square moves
     // it freely; both snap to the grid unless Ctrl is held. Dragging the
     // entity body itself stays the unsnapped free drag.
+    //
+    // With the Scale tool (entityGizmoTool, shared with the Scene panel) the
+    // same places hold box-tipped scale handles instead: X and Z scale that
+    // axis of the Transform by how far the cursor is from the entity against
+    // where it grabbed, the square scales all three axes together. Every
+    // selected entity is scaled by the same factor, about its own origin.
 
     enum EntityGizmoPart {
         GIZMO_NONE,
         GIZMO_X,
         GIZMO_Z,
-        GIZMO_FREE
+        GIZMO_FREE,
+        GIZMO_SCALE_X,
+        GIZMO_SCALE_Z,
+        GIZMO_SCALE_UNIFORM
     };
+
+    [[nodiscard]] inline bool IsScaleGizmoPart(const EntityGizmoPart part) {
+        return part == GIZMO_SCALE_X || part == GIZMO_SCALE_Z || part == GIZMO_SCALE_UNIFORM;
+    }
+
+    // Move, Rotate or Scale: the Scene panel's toolbar and 1/2/3 keys pick
+    // it, and the 2D map's entity gizmo follows (Rotate shows the move
+    // gizmo there). Defined in EditorState.cpp.
+    extern TransformGizmo::Tool entityGizmoTool;
 
     // Screen-space shape of the gizmo, in pixels. The parts start just
     // outside the entity's box so clicking the body still free-drags it.
@@ -1075,6 +1094,9 @@ namespace MapEditorInternal {
 
     // The part being dragged right now, GIZMO_NONE between drags.
     EntityGizmoPart GetActiveEntityGizmoPart();
+
+    // A scale-handle hold: scales the selection for the cursor at `mouseWorld`.
+    void UpdateCanvasScaleDrag(Level& level, const Vector2& mouseWorld);
 
     // The Scene panel's fly-camera icon on the map (MapEditorInput.cpp):
     // its screen centre and unit screen forward. False while the Scene view
@@ -1737,6 +1759,7 @@ namespace MapEditorInternal {
         // Runtime editor: editing
         KEYBIND_RT_MOVE_TOOL,
         KEYBIND_RT_ROTATE_TOOL,
+        KEYBIND_RT_SCALE_TOOL,
         KEYBIND_RT_DISABLE_SNAP,
         KEYBIND_RT_ADD_TO_SELECTION,
         KEYBIND_RT_TEXTURE_X_ONLY,
