@@ -3192,10 +3192,13 @@ namespace MapEditorInternal {
                 PasteEntityClipboard(level, mouseWorld, "editor.history.paste_entities");
         }
 
+        // Ctrl+Delete first: while Ctrl is held the plain Delete bind is
+        // the combo's, so the two never both fire.
+        if (GetComboDown(COMBO_DELETE_LEAVE_VOID)) [[unlikely]] DeleteSelection(level, true);
         if (GetKeyBindDown(KEYBIND_DELETE)) [[unlikely]] DeleteSelection(level);
     }
 
-    void DeleteSelection(Level& level) {
+    void DeleteSelection(Level& level, const bool leaveVoid) {
         if (!selectedEntities.empty()) {
             const std::vector<ID> entitiesToDelete = selectedEntities;
             selectedEntities.clear();
@@ -3209,8 +3212,10 @@ namespace MapEditorInternal {
             selectedSectors.clear();
 
             GeometrySnapshot before = CaptureGeometryUndoSnapshot();
-            for (const ID id : sectorsToDelete) DeleteSector(id);
-            PushGeometryUndoSnapshot(std::move(before), "editor.history.delete_sectors", static_cast<int>(sectorsToDelete.size()));
+            for (const ID id : sectorsToDelete) DeleteSector(id, leaveVoid);
+            PushGeometryUndoSnapshot(std::move(before),
+                                     leaveVoid ? "editor.history.delete_sectors_leave_hole" : "editor.history.delete_sectors",
+                                     static_cast<int>(sectorsToDelete.size()));
         }
         // One undoable operation with a single topology rebuild for
         // the whole wall selection, rather than one of each per wall.

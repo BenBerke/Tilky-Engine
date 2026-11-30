@@ -132,6 +132,14 @@ struct Wall {
     // Should be -1 if there is no sector
     ID backSector   = INVALID_ID;
 
+    // That side faces a void: a hole left inside the map on purpose (the 2D
+    // editor's Delete and Leave Hole, Ctrl+Delete). Its sector is INVALID_ID
+    // like the level's outside; the flag only tells MapTopology to keep the
+    // space enclosed there empty instead of filling it with a new sector.
+    // Rewritten by every topology rebuild.
+    bool frontVoid = false;
+    bool backVoid = false;
+
     std::vector<Event> events;
     std::vector<Dispatch> dispatches;
 

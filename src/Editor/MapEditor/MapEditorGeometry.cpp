@@ -2032,7 +2032,14 @@ namespace MapEditorInternal {
     // holding back open space, so they go with it), and for a sector
     // nested inside another it's the enclosing sector, which reclaims
     // the space and inherits anything that was nested deeper still.
-    void DeleteSector(const ID sectorID) {
+    //
+    // leaveVoid (Delete and Leave Hole, Ctrl+Delete) keeps the space empty
+    // instead: every wall shared with another sector stays, its deleted
+    // side now facing a void, and MapTopology keeps that hole from then on.
+    // Walls that faced nothing on the far side (the outside, or another
+    // void) still go, so the hole joins that space rather than leaving
+    // walls with nothing on either side.
+    void DeleteSector(const ID sectorID, const bool leaveVoid) {
         Level& level = LevelManager::CurrentLevel();
 
         const auto it = level.sectorIDToIndex.find(sectorID);
@@ -2066,7 +2073,7 @@ namespace MapEditorInternal {
             editingSector = editingSector && selectedSectorID != INVALID_ID;
         }
 
-        if (enclosingSectorID != INVALID_ID) {
+        if (enclosingSectorID != INVALID_ID && !leaveVoid) {
             for (Sector& sector : level.sectors) {
                 if (sector.id != enclosingSectorID) continue;
 
@@ -2093,6 +2100,29 @@ namespace MapEditorInternal {
             // sector still borders that one and has to stay.
             const ID otherSide = referencedInFront ? wall.backSector : wall.frontSector;
 
+            if (leaveVoid) {
+                // A spur inside the sector (it on both sides) has nothing
+                // left to separate either.
+                if (otherSide == INVALID_ID || otherSide == sectorID) {
+                    level.walls.erase(level.walls.begin() + i);
+                    continue;
+                }
+
+                if (referencedInFront) { wall.frontSector = INVALID_ID; wall.frontVoid = true; }
+                if (referencedInBack) { wall.backSector = INVALID_ID; wall.backVoid = true; }
+                continue;
+            }
+
+            // The far side is a hole the enclosing sector is reclaiming
+            // this space around: the wall still bounds that hole.
+            const bool otherSideIsVoid = referencedInFront ? wall.backVoid : wall.frontVoid;
+
+            if (otherSide == INVALID_ID && otherSideIsVoid && enclosingSectorID != INVALID_ID) {
+                if (referencedInFront) wall.frontSector = INVALID_ID;
+                if (referencedInBack) wall.backSector = INVALID_ID;
+                continue;
+            }
+
             if (otherSide == INVALID_ID || otherSide == enclosingSectorID) {
                 level.walls.erase(level.walls.begin() + i);
                 continue;
@@ -2109,7 +2139,9 @@ namespace MapEditorInternal {
         // the old loop produces. Re-derive the sector layer from the
         // walls instead; sectors still enclosed the same way keep their
         // IDs and properties.
-        if (enclosingSectorID != INVALID_ID && MapTopology::RebuildSectorsFromWalls(level)) return;
+        // A hole always re-derives: that's what records it (the walls'
+        // void flags) and merges it with any void it now touches.
+        if ((enclosingSectorID != INVALID_ID || leaveVoid) && MapTopology::RebuildSectorsFromWalls(level)) return;
 
         MapQueries::RebuildSectorRuntimeLinks(level);
     }

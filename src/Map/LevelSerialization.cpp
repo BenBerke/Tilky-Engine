@@ -2144,6 +2144,8 @@ namespace {
             wall.middleIgnoredByRaycast = wallJson.value("middleIgnoredByRaycast", wall.middleIgnoredByRaycast);
             wall.blocksPathfinders = wallJson.value("blocksPathfinders", wall.blocksPathfinders);
             wall.blocksSound = wallJson.value("blocksSound", wall.blocksSound);
+            wall.frontVoid = wallJson.value("frontVoid", false);
+            wall.backVoid = wallJson.value("backVoid", false);
             wall.gatewayTarget = LoadIDField(wallJson, "gatewayTarget", INVALID_ID);
             {
                 const std::string sideName = wallJson.value("gatewaySide", std::string{GATEWAY_SIDE_NAMES[0]});
@@ -2236,6 +2238,10 @@ namespace {
                 {"tagIds", wall.tagIds},
                 {"angle", wall.angle}
             };
+
+            // Only written on a wall next to a hole, which most never are.
+            if (wall.frontVoid) wallJson["frontVoid"] = true;
+            if (wall.backVoid) wallJson["backVoid"] = true;
 
             SaveEventsAndDispatches(wallJson, wall.events, wall.dispatches);
             levelData["walls"].push_back(std::move(wallJson));

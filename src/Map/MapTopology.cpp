@@ -870,6 +870,25 @@ namespace {
                 bestArea = area;
                 groupOf[i] = &old;
             }
+
+            if (groupOf[i] != nullptr) continue;
+
+            // The sample point sits in space no old sector covered: a void
+            // (or other empty pocket) this edit merged into a sector by
+            // removing the walls between them. The face is still that old
+            // sector, grown - not brand new territory with default floors -
+            // so the smallest old sector whose own sample point it now
+            // holds claims it. Brand new territory (drawn in the open, or
+            // in a void) holds no old sample point and stays new.
+            for (const OldSectorInfo& old : oldSectors) {
+                if (!Geometry::IsPointInPolygon(face.vertices, face.holes, old.samplePoint)) continue;
+
+                const float area = Geometry::PolygonAreaAbs(old.vertices);
+                if (area >= bestArea) continue;
+
+                bestArea = area;
+                groupOf[i] = &old;
+            }
         }
 
         std::vector<ReconciledFace> result(positiveIndices.size());
@@ -1000,26 +1019,79 @@ namespace {
     // *line* a single sample point falls on, which a concave face's own
     // sample point can easily land on the "wrong" side of one of that
     // same face's walls.
+    //
+    // It also rewrites every wall's void flags: a side is a void side
+    // exactly when its face is one of `voidFaces` (see FindVoidFaces).
     void AssignAllWallSides(
         std::vector<Wall>& walls,
         const std::vector<HalfEdge>& halfEdges,
-        const std::vector<ID>& sectorIDOfFace
+        const std::vector<ID>& sectorIDOfFace,
+        const std::vector<bool>& voidFaces
     ) {
         const auto sectorFor = [&](const int faceIndex) {
             return faceIndex < 0 ? INVALID_ID : sectorIDOfFace[faceIndex];
         };
 
+        const auto voidFor = [&](const int faceIndex) {
+            return faceIndex >= 0 && voidFaces[faceIndex];
+        };
+
         for (Wall& w : walls) {
             w.frontSector = INVALID_ID;
             w.backSector = INVALID_ID;
+            w.frontVoid = false;
+            w.backVoid = false;
         }
 
         for (const HalfEdge& he : halfEdges) {
             Wall& w = walls[he.wallIndex];
 
-            if (PointsEquivalent(he.from, w.start)) w.backSector = sectorFor(he.faceIndex);
-            else w.frontSector = sectorFor(he.faceIndex);
+            if (PointsEquivalent(he.from, w.start)) {
+                w.backSector = sectorFor(he.faceIndex);
+                w.backVoid = voidFor(he.faceIndex);
+            }
+            else {
+                w.frontSector = sectorFor(he.faceIndex);
+                w.frontVoid = voidFor(he.faceIndex);
+            }
         }
+    }
+
+    // Bounded faces that stay empty: holes left on purpose (Ctrl+Delete in
+    // the 2D editor). Read from the walls *before* AssignAllWallSides
+    // rewrites them: a face is a void when at least one of its sides was
+    // flagged as facing a void and none of them faced a sector. So:
+    //  - a void stays a void however its walls are moved or split, and a
+    //    line drawn across one leaves both halves void (their new walls
+    //    are neutral: no sector, no flag);
+    //  - a shape drawn inside a void has only new walls, so it becomes a
+    //    sector, an island in the hole;
+    //  - removing walls between a void and a sector merges the two into
+    //    a face that has sector sides, so the sector fills the hole.
+    std::vector<bool> FindVoidFaces(
+        const std::vector<Wall>& walls,
+        const std::vector<HalfEdge>& halfEdges,
+        const std::size_t faceCount,
+        const std::vector<int>& positiveIndices
+    ) {
+        std::vector<bool> hasVoidSide(faceCount, false);
+        std::vector<bool> hasSectorSide(faceCount, false);
+
+        for (const HalfEdge& he : halfEdges) {
+            if (he.faceIndex < 0) continue;
+
+            const Wall& w = walls[he.wallIndex];
+            const bool back = PointsEquivalent(he.from, w.start);
+
+            if ((back ? w.backSector : w.frontSector) != INVALID_ID) hasSectorSide[he.faceIndex] = true;
+            else if (back ? w.backVoid : w.frontVoid) hasVoidSide[he.faceIndex] = true;
+        }
+
+        std::vector<bool> voidFaces(faceCount, false);
+
+        for (const int p : positiveIndices) voidFaces[p] = hasVoidSide[p] && !hasSectorSide[p];
+
+        return voidFaces;
     }
 
     // ---- Orchestration --------------------------------------------------------
@@ -1069,14 +1141,25 @@ namespace {
         const std::unordered_set<int> facesActingAsHoles =
             FindFacesActingAsHoles(allFaces, positiveIndices, negativeIndices, parentOfNegative);
 
+        // Voids take part in nesting above (an island drawn in a hole is
+        // nested in the void's face, not in the sector around it) but get
+        // no sector: their faces map to INVALID_ID like the outside, and
+        // so does the outer side of anything nested in them.
+        const std::vector<bool> voidFaces = FindVoidFaces(walls, halfEdges, allFaces.size(), positiveIndices);
+
+        std::vector<int> sectorFaceIndices;
+        sectorFaceIndices.reserve(positiveIndices.size());
+        for (const int p : positiveIndices)
+            if (!voidFaces[p]) sectorFaceIndices.push_back(p);
+
         const std::vector<ReconciledFace> reconciled =
-            ReconcileFaces(allFaces, positiveIndices, oldSectors, facesActingAsHoles, nextSectorID);
+            ReconcileFaces(allFaces, sectorFaceIndices, oldSectors, facesActingAsHoles, nextSectorID);
 
         result.resultSectors = BuildFinalSectors(reconciled, params);
 
         const std::vector<ID> sectorIDOfFace =
-            BuildFaceSectorIDs(allFaces, positiveIndices, reconciled, negativeIndices, parentOfNegative);
-        AssignAllWallSides(walls, halfEdges, sectorIDOfFace);
+            BuildFaceSectorIDs(allFaces, sectorFaceIndices, reconciled, negativeIndices, parentOfNegative);
+        AssignAllWallSides(walls, halfEdges, sectorIDOfFace, voidFaces);
 
         result.resultWalls = std::move(walls);
         result.resultNextWallID = nextWallID;

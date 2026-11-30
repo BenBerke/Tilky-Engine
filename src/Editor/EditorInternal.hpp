@@ -1187,8 +1187,11 @@ namespace MapEditorInternal {
     void AddDot(const Vector2& position);
     void DeleteDot(ID dotID);
 
-    // Sector deletion with full ID-safety cleanup.
-    void DeleteSector(ID sectorID);
+    // Sector deletion with full ID-safety cleanup. Normally the space goes
+    // back to whatever surrounded the sector. With leaveVoid (Ctrl+Delete)
+    // it stays a hole instead: the walls stay, facing a void (see
+    // Wall::frontVoid), and the topology keeps it empty from then on.
+    void DeleteSector(ID sectorID, bool leaveVoid = false);
 
     // Also drops `wallID` out of the Geometry Mode selection, and runs
     // the post-edit topology rebuild rather than a bare relink.
@@ -1531,7 +1534,9 @@ namespace MapEditorInternal {
 
     // The Delete key: every selected entity, sector, wall and linedef, each
     // kind as its own undo step. Used by the 2D and runtime editors.
-    void DeleteSelection(Level& level);
+    // leaveVoid: selected sectors leave a hole (DeleteSector's leaveVoid);
+    // everything else is deleted the same either way.
+    void DeleteSelection(Level& level, bool leaveVoid = false);
 
     // Splits the linedef at `point` (projected onto it). The new half is a
     // copy of the old one with a new ID. False when the point is too close
@@ -1810,6 +1815,7 @@ namespace MapEditorInternal {
         COMBO_PASTE_SECTOR_EVENTS,
         COMBO_COPY_SECTOR_ALL,     // Sector Mode: everything but the outline
         COMBO_PASTE_SECTOR_ALL,
+        COMBO_DELETE_LEAVE_VOID,   // Delete, but selected sectors leave a hole
 
         // Runtime editor
         COMBO_RT_UNDO,

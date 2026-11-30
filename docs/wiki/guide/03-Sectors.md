@@ -65,7 +65,7 @@ Almost everything in a Doom map is this trick:
 | **Stairs** | Several thin sectors, each floor a little higher than the last |
 | **A window** | A sector with a raised floor and a lowered ceiling. You can see through but not walk through. |
 | **A pool** | A sector inside a room, with a lower floor |
-| **A pillar** | A sector inside a room with its floor and ceiling at the same height, so nothing fits |
+| **A pillar** | A sector inside a room with its floor and ceiling at the same height, so nothing fits. Or a hole: see [Deleting a sector](#deleting-a-sector-fill-it-or-leave-a-hole) below. |
 | **A door** | A thin sector whose ceiling starts on its floor, and rises when you press Use |
 | **A lift** | A sector whose floor moves |
 | **Outdoors** | A sector whose ceiling is invisible, so the sky shows through |
@@ -83,6 +83,47 @@ sector with nothing beyond it is a solid wall.
 
 **Keep ceilings above floors.** If you lower a ceiling below a floor, the inspector marks it as
 invalid.
+
+## Deleting a sector: fill it, or leave a hole
+
+Say you drew a small sector inside a room and now want it gone. There are two things you might
+mean, so there are two keys. Select the sector in **Sector Mode** first.
+
+| Key | What happens to the space |
+|---|---|
+| **Delete** | The room around it fills the space. Its walls go, and the floor runs straight across. |
+| **Ctrl + Delete** | The space stays empty: a **hole** in the room. Its walls stay. |
+
+```
+   Delete:                        Ctrl + Delete:
+
+   +-----------------+            +-----------------+
+   |                 |            |                 |
+   |                 |            |     +-----+     |
+   |      room       |            |     |/////|     |
+   |                 |            |     +-----+     |
+   |                 |            |      hole       |
+   +-----------------+            +-----------------+
+```
+
+A hole is like the space outside your map: nothing can go in it. From inside the room its walls
+look like a solid pillar, using the textures the deleted sector's walls had.
+
+**A hole stays a hole.** Moving its corners, drawing other rooms, saving and loading don't fill it.
+
+**To draw inside a hole,** draw a shape in it as usual. The shape becomes a new sector, an island in
+the middle of the hole. A line drawn across a hole just splits it into two holes.
+
+**To fill a hole again,** go to **Geometry Mode**, select all of its walls and press **Delete**. The
+room around it grows into the space and keeps its floor, ceiling and light. Delete all of them:
+any you leave behind stay standing in the room as loose walls. Or press **Ctrl + Z** straight after
+making the hole.
+
+**Deleting a sector with nothing around it,** like a room on its own, does the same with either key:
+it's gone, and the space joins the outside.
+
+You can change the key under **User Settings > Key Bindings**, where it's called
+**Delete and Leave Hole**.
 
 ---
 
