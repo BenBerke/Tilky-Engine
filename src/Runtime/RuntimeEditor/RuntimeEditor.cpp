@@ -1112,14 +1112,21 @@ namespace {
         if (!sector.children.empty()) level.PropagateSectorChanges(sector.id, floorsBefore, lightBefore);
     }
 
-    // Onto the selection when it's the copied kind (a selected floor or
-    // ceiling stands for its sector), otherwise onto the hovered one. A
-    // selection of the other kind takes nothing, the hovered one included.
-    // Returns how many walls or sectors it pasted onto.
+    // Onto the hovered wall or sector when it's the copied kind, selected or
+    // not. Otherwise onto the selection when it's the copied kind (a
+    // selected floor or ceiling stands for its sector); a selection of the
+    // other kind takes nothing. Returns how many walls or sectors it pasted
+    // onto.
     int PasteProperties(Level& level, const bool hoverAllowed) {
         int count = 0;
 
         if (propertyClipboard.kind == PropertyClipboard::Kind::Wall) {
+            if (hoverAllowed && hoveredSurface.type == RayHitType::Wall &&
+                hoveredSurface.wallIndex >= 0 && hoveredSurface.wallIndex < static_cast<int>(level.walls.size())) {
+                PasteWallProperties(level.walls[hoveredSurface.wallIndex]);
+                return 1;
+            }
+
             if (!selectedFlats.empty()) return 0;
 
             if (!selectedWalls.empty()) {
@@ -1131,26 +1138,20 @@ namespace {
                 }
                 return count;
             }
-
-            if (hoverAllowed && hoveredSurface.type == RayHitType::Wall &&
-                hoveredSurface.wallIndex >= 0 && hoveredSurface.wallIndex < static_cast<int>(level.walls.size())) {
-                PasteWallProperties(level.walls[hoveredSurface.wallIndex]);
-                return 1;
-            }
             return 0;
         }
 
         if (propertyClipboard.kind == PropertyClipboard::Kind::Sector) {
-            if (!selectedWalls.empty()) return 0;
-
             std::vector<int> sectorIndices;
 
-            if (!selectedFlats.empty()) {
+            if (hoverAllowed && (hoveredSurface.type == RayHitType::SectorFloor || hoveredSurface.type == RayHitType::SectorCeiling))
+                sectorIndices.push_back(hoveredSurface.sectorIndex);
+            else if (!selectedWalls.empty())
+                return 0;
+            else {
                 for (const SelectedFlat& flat : selectedFlats)
                     if (std::ranges::find(sectorIndices, flat.sectorIndex) == sectorIndices.end()) sectorIndices.push_back(flat.sectorIndex);
             }
-            else if (hoverAllowed && (hoveredSurface.type == RayHitType::SectorFloor || hoveredSurface.type == RayHitType::SectorCeiling))
-                sectorIndices.push_back(hoveredSurface.sectorIndex);
 
             for (const int sectorIndex : sectorIndices) {
                 if (sectorIndex < 0 || sectorIndex >= static_cast<int>(level.sectors.size())) continue;
@@ -2278,15 +2279,20 @@ namespace {
     }
 
     // Placement only goes with Alt, and only if it was copied with Alt.
+    // The hovered surface always wins, selected or not; the selection only
+    // takes the paste when the cursor isn't on a surface.
     int PasteSurface(Level& level, const bool withPlacement, const bool hoverAllowed) {
         if (!surfaceClipboard.hasTexture) return 0;
 
         const bool pastePlacement = withPlacement && surfaceClipboard.hasPlacement;
 
-        return ForEachTargetSurface(level, hoverAllowed, [&](auto& surface) {
+        const auto paste = [&](auto& surface) {
             if (pastePlacement) surface.texture = surfaceClipboard.texture;
             else surface.texture.PasteFramesKeepingPlacement(surfaceClipboard.texture);
-        });
+        };
+
+        if (hoverAllowed && ForHoveredSurface(level, paste)) return 1;
+        return ForEachTargetSurface(level, false, paste);
     }
 
     bool IsUvEditableSurface(const RayHitType type) {

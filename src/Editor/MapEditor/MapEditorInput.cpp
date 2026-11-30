@@ -2075,9 +2075,9 @@ namespace MapEditorInternal {
     // =========================================================================
     //
     // Copy takes from what the cursor is on (Geometry and Sector Mode fall
-    // back to the primary selection). Paste goes to the whole selection when
-    // the cursor is on a selected item or on nothing, and to just the hovered
-    // item otherwise. A sector's floor or ceiling is picked by the texture
+    // back to the primary selection). Paste goes to just the hovered item,
+    // selected or not, and to the whole selection only when the cursor is on
+    // nothing. A sector's floor or ceiling is picked by the texture
     // view mode, Off counting as floor.
 
     namespace {
@@ -2291,8 +2291,8 @@ namespace MapEditorInternal {
         SectorClipboard sectorClipboard;
 
         // Sector Mode's Alt+C/V and Shift+C/V. Copies from the hovered sector
-        // (else the selected one); pastes onto the selection when the hovered
-        // sector is in it or nothing is hovered, else onto the hovered one.
+        // (else the selected one); pastes onto the hovered sector, selected or
+        // not, and onto the selection only when nothing is hovered.
         // Pasting replaces what the target had. True when it took the press.
         bool HandleSectorClipboardShortcuts(Level& level, const Vector2& mouseWorld, const bool mouseBlockedByImGui) {
             if (currentMode != MODE_SECTOR) return false;
@@ -2336,8 +2336,7 @@ namespace MapEditorInternal {
             }
 
             std::vector<ID> targets;
-            const bool hoveredSelected = std::ranges::find(selectedSectors, hovered) != selectedSectors.end();
-            if (hovered != INVALID_ID && !hoveredSelected) targets = {hovered};
+            if (hovered != INVALID_ID) targets = {hovered};
             else if (!selectedSectors.empty()) targets = selectedSectors;
             else if (selectedSectorID != INVALID_ID) targets = {selectedSectorID};
             if (targets.empty()) return true;
@@ -2417,12 +2416,11 @@ namespace MapEditorInternal {
                         : "runtime_editor.toast.texture_copied").c_str(), false, 1.5f);
             }
 
+            // The hovered item always wins, selected or not; the selection
+            // only takes the paste when nothing is hovered.
             if (paste) {
-                const std::vector<ID>& selection = CanvasSelection();
-                const bool hoveredSelected = std::ranges::find(selection, hovered) != selection.end();
-
-                const std::vector<ID> targets = hovered == INVALID_ID || hoveredSelected
-                    ? selection
+                const std::vector<ID> targets = hovered == INVALID_ID
+                    ? CanvasSelection()
                     : std::vector<ID>{hovered};
 
                 PasteCanvasTexture(level, targets, pasteWithPlacement);
