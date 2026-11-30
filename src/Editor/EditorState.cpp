@@ -203,6 +203,7 @@ namespace MapEditorInternal {
     bool showColliderOutlines = true;
     Vector3 colliderOutlineColor = {255, 220, 0};
     Vector3 triggerOutlineColor = {0, 255, 140};
+    Vector4 sceneCameraIconColor = {1.0f, 0.784f, 0.235f, 0.6f};
     float colliderOutlineThickness = DEFAULT_COLLIDER_OUTLINE_THICKNESS;
 
     Vector3 kValidLineColor = {255, 220, 80};

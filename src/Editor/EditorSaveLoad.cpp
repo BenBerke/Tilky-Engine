@@ -237,6 +237,7 @@ namespace MapEditorInternal {
             LoadColor3("gizmoZColor", gizmoZColor);
             LoadColor3("colliderOutlineColor", colliderOutlineColor);
             LoadColor3("triggerOutlineColor", triggerOutlineColor);
+            LoadColor4("sceneCameraIconColor", sceneCameraIconColor);
             LoadColor3("themeTextColor", themeTextColor);
             LoadColor4("gridColor", gridColor);
             LoadColor3("backgroundColor", backgroundColor);
@@ -547,6 +548,9 @@ namespace MapEditorInternal {
 
                     {"triggerOutlineColor",
                      SerializeColor(triggerOutlineColor)},
+
+                    {"sceneCameraIconColor",
+                     SerializeColor(sceneCameraIconColor)},
 
                     {"themeTextColor",
                      SerializeColor(themeTextColor)},

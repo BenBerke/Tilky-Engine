@@ -22,6 +22,9 @@
 #include "Headers/Math/Vector/Vector2Math.hpp"
 #include "Headers/Engine/Local/Local.hpp"
 #include "Headers/Editor/ImGuiDrawFunctions.hpp"
+#include "Headers/Math/Constants.hpp"
+#include "Headers/Runtime/RuntimeSession.hpp"
+#include "Headers/Runtime/RuntimeEditor/RuntimeEditor.hpp"
 
 namespace {
     bool holdingEntity = false;
@@ -2071,6 +2074,112 @@ namespace MapEditorInternal {
     }
 
     // =========================================================================
+    //  Scene camera icon - where the Scene panel's fly-camera is
+    // =========================================================================
+    //
+    // The level keeps runtimeCamPos/runtimeCamRot in step with the fly-camera
+    // every frame (RuntimeEditor::Update), so the icon reads them, and a drag
+    // moves the camera through RuntimeEditor::MoveCameraTo.
+
+    // Named, not anonymous: unity builds put several of these files together.
+    namespace SceneCameraDrag {
+        bool draggingSceneCamera = false;
+        Vector2 sceneCameraGrabOffset{};
+        // Height above the floor under the camera when the drag began; the
+        // camera keeps it over every floor it is dragged across.
+        bool sceneCameraHasFloorOffset = false;
+        float sceneCameraFloorOffset = 0.0f;
+
+        bool FloorHeightUnder(const Level& level, const Vector2 point, const float height, float* floorHeight) {
+            const int sectorIndex = MapQueries::FindSectorContainingPoint(level.sectors, point);
+            if (sectorIndex < 0) return false;
+
+            const Sector& sector = level.sectors[sectorIndex];
+            const int floorIndex = MapQueries::FindFloorAtHeight(sector, point, height);
+            if (floorIndex < 0) return false;
+
+            *floorHeight = MapQueries::SurfaceHeightAt(sector, sector.floors[floorIndex].floor, point);
+            return true;
+        }
+
+        // Starts, continues or ends a drag of the icon. True while the drag
+        // has the mouse, so nothing else on the canvas takes the press.
+        bool UpdateSceneCameraDrag(Level& level, const Vector2& mouseWorld, const Vector2& mouseScreen,
+                                   const bool mouseBlockedByImGui) {
+            if (draggingSceneCamera) {
+                if (!InputManager::GetMouseButton(SDL_BUTTON_LEFT) || !RuntimeSession::EditorViewRunning()) {
+                    draggingSceneCamera = false;
+                    return false;
+                }
+
+                Vector3 position = level.runtimeCamPos;
+                position.x = mouseWorld.x - sceneCameraGrabOffset.x;
+                position.z = mouseWorld.y - sceneCameraGrabOffset.y;
+
+                if (float floorHeight = 0.0f; sceneCameraHasFloorOffset &&
+                    FloorHeightUnder(level, {position.x, position.z}, position.y, &floorHeight))
+                    position.y = floorHeight + sceneCameraFloorOffset;
+
+                level.runtimeCamPos = position;
+                RuntimeEditor::MoveCameraTo(position);
+                return true;
+            }
+
+            if (mouseBlockedByImGui || !InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT) ||
+                IsPaintSelectActive(mouseBlockedByImGui) || !PickSceneCameraIcon(mouseScreen))
+                return false;
+
+            const Vector3& position = level.runtimeCamPos;
+            sceneCameraGrabOffset = {mouseWorld.x - position.x, mouseWorld.y - position.z};
+
+            float floorHeight = 0.0f;
+            sceneCameraHasFloorOffset = FloorHeightUnder(level, {position.x, position.z}, position.y, &floorHeight);
+            sceneCameraFloorOffset = sceneCameraHasFloorOffset ? position.y - floorHeight : 0.0f;
+
+            draggingSceneCamera = true;
+            return true;
+        }
+    }
+
+    bool GetSceneCameraIconLayout(Vector2* center, Vector2* forward) {
+        if (!RuntimeSession::EditorViewRunning() || !LevelManager::HasCurrentLevel()) return false;
+
+        const Level& level = LevelManager::CurrentLevel();
+        const Vector2 worldPos = {level.runtimeCamPos.x, level.runtimeCamPos.z};
+        // Yaw 0 looks down +Z, yaw 90 down +X (RuntimeEditor GetCameraForward).
+        const float yawRadians = level.runtimeCamRot.y * Constants::DegToRad;
+
+        // Through WorldToScreen so the arrow turns the way the map is drawn.
+        const Vector2 screenCenter = WorldToScreen(worldPos, cameraPos);
+        const Vector2 ahead = WorldToScreen({worldPos.x + std::sin(yawRadians), worldPos.y + std::cos(yawRadians)}, cameraPos);
+        const float dx = ahead.x - screenCenter.x;
+        const float dy = ahead.y - screenCenter.y;
+        const float length = std::sqrt(dx * dx + dy * dy);
+        if (length <= Constants::Epsilon) return false;
+
+        *center = screenCenter;
+        *forward = {dx / length, dy / length};
+        return true;
+    }
+
+    bool PickSceneCameraIcon(const Vector2& mouseScreen) {
+        Vector2 center, forward;
+        if (!GetSceneCameraIconLayout(&center, &forward)) return false;
+
+        // The glyph spans forward -9..9 and side -6.5..6.5 pixels
+        // (BuildSceneCameraIcon, MapEditorFrame.cpp), plus a little slack.
+        const float rx = mouseScreen.x - center.x;
+        const float ry = mouseScreen.y - center.y;
+        const float along = rx * forward.x + ry * forward.y;
+        const float side = -rx * forward.y + ry * forward.x;
+        return along >= -11.0f && along <= 11.0f && std::fabs(side) <= 8.5f;
+    }
+
+    bool IsDraggingSceneCamera() {
+        return SceneCameraDrag::draggingSceneCamera;
+    }
+
+    // =========================================================================
     //  Texture copy/paste on the canvas - the runtime editor's shortcuts
     // =========================================================================
     //
@@ -2765,7 +2874,12 @@ namespace MapEditorInternal {
         // A half-drawn linedef only lives in Linedef Mode.
         if (currentMode != MODE_GEOMETRY || !linedefMode) drawingLinedef = false;
 
-        if (!mouseBlockedByImGui) {
+        // The Scene camera icon is drawn over everything, in every mode, so
+        // it gets the press first; while it is dragged nothing else does.
+        const bool sceneCameraHasMouse =
+            SceneCameraDrag::UpdateSceneCameraDrag(level, mouseWorld, mouseScreen, mouseBlockedByImGui);
+
+        if (!mouseBlockedByImGui && !sceneCameraHasMouse) {
             if (InputManager::GetMouseButton(SDL_BUTTON_MIDDLE)) {
                 const Vector2 mouseDelta = InputManager::GetMouseDelta();
 

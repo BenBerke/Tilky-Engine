@@ -16,7 +16,6 @@
 #include "Headers/Math/Constants.hpp"
 #include "Headers/Math/Geometry/Geometry.hpp"
 #include "Headers/Editor/EventLinks.hpp"
-#include "Headers/Runtime/RuntimeSession.hpp"
 #include "Headers/Runtime/Renderer/Editor2DTypes.hpp"
 #include "../Editor2DCanvas.hpp"
 
@@ -880,60 +879,54 @@ namespace MapEditorInternal {
         }
 
         // Where the Scene panel's fly-camera is and which way it looks: a
-        // camera glyph plus an arrow, a fixed size on screen. The level keeps
-        // runtimeCamPos/runtimeCamRot in step with that camera every frame
-        // (RuntimeEditor::Update), so they are read from there.
+        // camera glyph plus an arrow, a fixed size on screen, in the User
+        // Settings colour (its alpha too). Left-drag the glyph to move the
+        // camera (MapEditorInput.cpp, which also owns the layout + picking).
         void BuildSceneCameraIcon() {
-            if (!RuntimeSession::EditorViewRunning()) return;
+            Vector2 center, forward;
+            if (!GetSceneCameraIconLayout(&center, &forward)) return;
 
-            const Level& level = LevelManager::CurrentLevel();
             canvas.layer = Layer::Top;
             canvas.SetBlend(true);
 
-            const Vector2 worldPos = {level.runtimeCamPos.x, level.runtimeCamPos.z};
-            // Yaw 0 looks down +Z, yaw 90 down +X (RuntimeEditor GetCameraForward).
-            const float yawRadians = level.runtimeCamRot.y * Constants::Pi / 180.0f;
-            const Vector2 worldForward = {std::sin(yawRadians), std::cos(yawRadians)};
-
-            // Through Screen() so the arrow turns the way the map is drawn.
-            const Vector2 center = Screen(worldPos);
-            const Vector2 ahead = Screen({worldPos.x + worldForward.x, worldPos.y + worldForward.y});
-            float fx = ahead.x - center.x;
-            float fy = ahead.y - center.y;
-            const float length = std::sqrt(fx * fx + fy * fy);
-            if (length <= Constants::Epsilon) return;
-            fx /= length;
-            fy /= length;
+            const float fx = forward.x;
+            const float fy = forward.y;
             const float sx = -fy;
             const float sy = fx;
 
             // Local (forward, side) pixels -> screen.
-            const auto at = [&](const float forward, const float side) -> Vector2 {
-                return {center.x + fx * forward + sx * side, center.y + fy * forward + sy * side};
+            const auto at = [&](const float along, const float side) -> Vector2 {
+                return {center.x + fx * along + sx * side, center.y + fy * along + sy * side};
             };
 
-            constexpr Vector3 ICON_COLOR = {255.0f, 200.0f, 60.0f};
-            constexpr float OUTLINE = 1.5f;
-            const Vector4 fill = Rgba01(ICON_COLOR);
-            const Vector4 outline = Rgba01(handleOutlineColor);
+            const Vector4 fill = sceneCameraIconColor;
+            const bool highlighted = IsDraggingSceneCamera() || (mapMouseFree && PickSceneCameraIcon(MapMousePosition()));
+            const Vector4 outline = Rgba01(highlighted ? highlightedHandleColor : handleOutlineColor, fill.w);
 
-            // Body, then the lens widening towards the front, each over a
-            // slightly bigger dark copy for an outline.
-            const auto body = [&](const float grow, const Vector4& color) {
-                canvas.Quad(at(-9.0f - grow, -6.0f - grow), at(3.0f + grow, -6.0f - grow),
-                            at(3.0f + grow, 6.0f + grow), at(-9.0f - grow, 6.0f + grow), canvas.Effective(color));
+            // Body, then the lens widening towards the front. They only meet
+            // along an edge, so a see-through colour stays even.
+            canvas.Quad(at(-9.0f, -6.0f), at(3.0f, -6.0f), at(3.0f, 6.0f), at(-9.0f, 6.0f), fill);
+            canvas.Quad(at(3.0f, -3.0f), at(9.0f, -6.5f), at(9.0f, 6.5f), at(3.0f, 3.0f), fill);
+
+            // The glyph's silhouette, edge by edge.
+            constexpr float OUTLINE_WIDTH = 1.5f;
+            const Vector2 silhouette[] = {
+                at(-9.0f, -6.0f), at(3.0f, -6.0f), at(3.0f, -3.0f), at(9.0f, -6.5f),
+                at(9.0f, 6.5f), at(3.0f, 3.0f), at(3.0f, 6.0f), at(-9.0f, 6.0f),
             };
-            const auto lens = [&](const float grow, const Vector4& color) {
-                canvas.Quad(at(3.0f - grow, -3.0f - grow), at(9.0f + grow, -6.5f - grow),
-                            at(9.0f + grow, 6.5f + grow), at(3.0f - grow, 3.0f + grow), canvas.Effective(color));
-            };
+            constexpr std::size_t CORNERS = std::size(silhouette);
+            for (std::size_t i = 0; i < CORNERS; ++i)
+                canvas.Band(silhouette[i], silhouette[(i + 1) % CORNERS], OUTLINE_WIDTH, OUTLINE_WIDTH * 0.5f, outline);
 
-            body(OUTLINE, outline);
-            lens(OUTLINE, outline);
-            body(0.0f, fill);
-            lens(0.0f, fill);
-
-            GizmoArrow(at(12.0f, 0.0f), at(34.0f, 0.0f), ICON_COLOR);
+            // The arrow: shaft and head side by side, never overlapping.
+            constexpr float ARROW_START = 12.0f;
+            constexpr float ARROW_TIP = 34.0f;
+            constexpr float HEAD_LENGTH = 10.0f;
+            constexpr float HEAD_HALF_WIDTH = 6.0f;
+            constexpr float SHAFT_WIDTH = 3.0f;
+            canvas.Band(at(ARROW_START, 0.0f), at(ARROW_TIP - HEAD_LENGTH, 0.0f), SHAFT_WIDTH, 0.0f, fill);
+            canvas.Triangle(at(ARROW_TIP, 0.0f), at(ARROW_TIP - HEAD_LENGTH, -HEAD_HALF_WIDTH),
+                            at(ARROW_TIP - HEAD_LENGTH, HEAD_HALF_WIDTH), fill);
         }
 
         void BuildSelectionBox() {

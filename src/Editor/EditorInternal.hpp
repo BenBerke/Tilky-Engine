@@ -737,6 +737,7 @@ namespace MapEditorInternal {
     extern bool showColliderOutlines;
     extern Vector3 colliderOutlineColor;
     extern Vector3 triggerOutlineColor;
+    extern Vector4 sceneCameraIconColor; // 0..1 RGBA, the Scene fly-camera icon on the map
     extern float colliderOutlineThickness;
 
     extern Vector3 kValidLineColor;
@@ -1070,6 +1071,15 @@ namespace MapEditorInternal {
 
     // The part being dragged right now, GIZMO_NONE between drags.
     EntityGizmoPart GetActiveEntityGizmoPart();
+
+    // The Scene panel's fly-camera icon on the map (MapEditorInput.cpp):
+    // its screen centre and unit screen forward. False while the Scene view
+    // isn't running. Shared by the drawing and the picking.
+    bool GetSceneCameraIconLayout(Vector2* center, Vector2* forward);
+    // The icon's body (camera glyph, not the arrow) is under `mouseScreen`.
+    bool PickSceneCameraIcon(const Vector2& mouseScreen);
+    // A left-drag of the icon is moving the fly-camera.
+    bool IsDraggingSceneCamera();
 
     // Where the box selection being dragged started (world), if one is.
     // Defined in MapEditorInput.cpp, next to the box selection.

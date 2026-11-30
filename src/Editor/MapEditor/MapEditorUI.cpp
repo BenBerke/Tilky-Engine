@@ -185,6 +185,7 @@ namespace {
     constexpr Vector3 defaultEventLinkColor = {255, 0, 0};
     constexpr Vector3 defaultColliderOutlineColor = {255, 220, 0};
     constexpr Vector3 defaultTriggerOutlineColor = {0, 255, 140};
+    constexpr Vector4 defaultSceneCameraIconColor = {1.0f, 0.784f, 0.235f, 0.6f};
 
     constexpr Vector3 defaultKValidLineColor = {255, 220, 80};
     constexpr Vector3 defaultKInvalidLineColor = {230, 70, 70};
@@ -2784,6 +2785,12 @@ namespace {
                         "editor.user_settings.trigger_outline_color",
                         triggerOutlineColor,
                         defaultTriggerOutlineColor
+                    );
+
+                    DrawColor4Setting(
+                        "editor.user_settings.scene_camera_icon_color",
+                        sceneCameraIconColor,
+                        defaultSceneCameraIconColor
                     );
                 }
             );
