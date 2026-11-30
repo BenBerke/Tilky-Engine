@@ -2427,29 +2427,63 @@ namespace {
         return std::ranges::find(list, PinKey(root, folder)) != list.end();
     }
 
+    void SavePins(const PinnedFolders& pins) {
+        std::ofstream out(pins.file, std::ios::trunc);
+        for (const std::string& line : pins.relative) out << line << '\n';
+        if (!out) spdlog::error("Asset browser: failed to save pinned folders to {}", pins.file.string());
+    }
+
     void SetPinned(const fs::path& root, const std::string& key, const bool pinned) {
         PinnedFolders& pins = Pins(root);
         std::erase(pins.relative, key);
         if (pinned) pins.relative.push_back(key);
+        SavePins(pins);
+    }
 
-        std::ofstream out(pins.file, std::ios::trunc);
-        for (const std::string& line : pins.relative) out << line << '\n';
-        if (!out) spdlog::error("Asset browser: failed to save pinned folders to {}", pins.file.string());
+    // True when `key` is `folderKey` itself or a folder somewhere inside it.
+    bool KeyIsUnder(const std::string& key, const std::string& folderKey) {
+        return key == folderKey || (key.size() > folderKey.size() && key.starts_with(folderKey) && key[folderKey.size()] == '/');
+    }
+
+    // A folder was renamed or moved: pins on it (or inside it) follow.
+    void RenamePinned(const fs::path& root, const fs::path& oldPath, const fs::path& newPath) {
+        PinnedFolders& pins = Pins(root);
+        const std::string oldKey = PinKey(root, oldPath);
+        const std::string newKey = PinKey(root, newPath);
+        bool changed = false;
+        for (std::string& key : pins.relative) {
+            if (!KeyIsUnder(key, oldKey)) continue;
+            key = newKey + key.substr(oldKey.size());
+            changed = true;
+        }
+        if (changed) SavePins(pins);
+    }
+
+    // A folder was deleted: drop pins on it and on anything inside it.
+    void RemovePinnedUnder(const fs::path& root, const fs::path& deletedPath) {
+        PinnedFolders& pins = Pins(root);
+        const std::string deletedKey = PinKey(root, deletedPath);
+        if (std::erase_if(pins.relative, [&](const std::string& key) { return KeyIsUnder(key, deletedKey); }) > 0)
+            SavePins(pins);
     }
 }
 
 void AssetBrowser::DrawPinFolderButton() {
     if (rootDirectory.empty()) return;
 
-    const bool pinned = IsPinned(rootDirectory, currentDirectory);
-    const char* label = pinned ? "Unpin Folder" : "Pin Folder";
-    const float width = ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    // A selected (highlighted) folder tile is pinned instead of the folder being shown.
+    std::error_code ec;
+    const fs::path target = !selectedFile.empty() && fs::is_directory(selectedFile, ec) ? selectedFile : currentDirectory;
+
+    const bool pinned = IsPinned(rootDirectory, target);
+    const std::string label = Localisation::Get(pinned ? "editor.asset_browser.unpin_folder" : "editor.asset_browser.pin_folder");
+    const float width = ImGui::CalcTextSize(label.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f;
 
     const float avail = ImGui::GetContentRegionAvail().x;
     if (avail > width) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail - width);
 
-    if (ImGui::Button(label)) SetPinned(rootDirectory, PinKey(rootDirectory, currentDirectory), !pinned);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", "Pinned folders get a shortcut button at the right of the folder path.");
+    if (ImGui::Button((label + "##PinFolder").c_str())) SetPinned(rootDirectory, PinKey(rootDirectory, target), !pinned);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Localisation::Get("editor.tooltip.asset_browser_pin").c_str());
 }
 
 void AssetBrowser::DrawBreadcrumbs() {
@@ -2529,7 +2563,7 @@ void AssetBrowser::DrawBreadcrumbs() {
     }
 
     // Pinned folders: one button each, right-aligned on this line. Folders
-    // gone from disk are skipped but stay pinned.
+    // removed outside the browser are skipped but stay pinned.
     std::vector<std::pair<std::string, fs::path>> pinned;
     for (const std::string& key : Pins(rootDirectory).relative) {
         const fs::path folder = rootDirectory / fs::path(key);
@@ -2562,7 +2596,7 @@ void AssetBrowser::DrawBreadcrumbs() {
         }
 
         if (ImGui::BeginPopupContextItem("PinnedFolderContext")) {
-            if (ImGui::MenuItem("Unpin")) unpin = key;
+            if (ImGui::MenuItem(Localisation::Get("editor.asset_browser.unpin").c_str())) unpin = key;
             ImGui::EndPopup();
         }
         ImGui::PopID();
@@ -2684,6 +2718,7 @@ void AssetBrowser::PerformPendingMove() {
         if (pendingConfirmedPath.has_value() && *pendingConfirmedPath == move.source) pendingConfirmedPath = newPath;
 
         if (newPath != move.source) NotifyAssetReferenceRenamed(move.kind, move.source, newPath);
+        if (sourceIsDirectory) RenamePinned(rootDirectory, move.source, newPath);
 
         lastOperationError.clear();
         Refresh();
@@ -3322,6 +3357,7 @@ void AssetBrowser::DrawRenameModal() {
                 if (pendingConfirmedPath.has_value() && *pendingConfirmedPath == oldPath) pendingConfirmedPath = newPath;
 
                 if (newPath != oldPath) NotifyAssetReferenceRenamed(renamedKind, oldPath, newPath);
+                if (activeModal.targetIsDirectory) RenamePinned(rootDirectory, oldPath, newPath);
 
                 if (!activeModal.targetIsDirectory && oldPath.extension() == kLevelFileExtension)
                     Editor::LevelFileRenamed(oldPath.stem().string(), newPath.stem().string());
@@ -3376,6 +3412,7 @@ void AssetBrowser::DrawDeleteConfirmModal() {
                 ImGui::CloseCurrentPopup();
 
                 ClearSelectionUnder(deletedPath);
+                if (activeModal.targetIsDirectory) RemovePinnedUnder(rootDirectory, deletedPath);
                 if (pendingConfirmedPath.has_value()) {
                     const fs::path pendingRel = pendingConfirmedPath->lexically_relative(deletedPath);
                     if (*pendingConfirmedPath == deletedPath || (!pendingRel.empty() && *pendingRel.begin() != ".."))
