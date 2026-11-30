@@ -5571,6 +5571,9 @@ namespace {
         ImGui::SameLine();
         ImGui::TextDisabled("%s", Get("editor.asset_browser.hint").c_str());
 
+        ImGui::SameLine();
+        assetBrowser.DrawPinFolderButton();
+
         ImGui::Spacing();
 
         // Ctrl+click: the selection as the panel with the keys shows it - the

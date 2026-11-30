@@ -2397,6 +2397,61 @@ void AssetBrowser::SetExternalDragHovering(const bool isHovering) {
     externalDragHovering = isHovering;
 }
 
+namespace {
+    // Pinned folders, relative to the Assets folder, shared by every browser
+    // (map and UI editor) and reloaded whenever the project changes.
+    struct PinnedFolders {
+        fs::path file;
+        std::vector<std::string> relative;
+    };
+
+    PinnedFolders& Pins(const fs::path& root) {
+        static PinnedFolders pins;
+        const fs::path file = root.parent_path() / "PinnedFolders.txt";
+        if (pins.file != file) {
+            pins.file = file;
+            pins.relative.clear();
+            std::ifstream in(file);
+            for (std::string line; std::getline(in, line);)
+                if (!line.empty()) pins.relative.push_back(line);
+        }
+        return pins;
+    }
+
+    std::string PinKey(const fs::path& root, const fs::path& folder) {
+        return folder.lexically_normal().lexically_relative(root.lexically_normal()).generic_string();
+    }
+
+    bool IsPinned(const fs::path& root, const fs::path& folder) {
+        const std::vector<std::string>& list = Pins(root).relative;
+        return std::ranges::find(list, PinKey(root, folder)) != list.end();
+    }
+
+    void SetPinned(const fs::path& root, const std::string& key, const bool pinned) {
+        PinnedFolders& pins = Pins(root);
+        std::erase(pins.relative, key);
+        if (pinned) pins.relative.push_back(key);
+
+        std::ofstream out(pins.file, std::ios::trunc);
+        for (const std::string& line : pins.relative) out << line << '\n';
+        if (!out) spdlog::error("Asset browser: failed to save pinned folders to {}", pins.file.string());
+    }
+}
+
+void AssetBrowser::DrawPinFolderButton() {
+    if (rootDirectory.empty()) return;
+
+    const bool pinned = IsPinned(rootDirectory, currentDirectory);
+    const char* label = pinned ? "Unpin Folder" : "Pin Folder";
+    const float width = ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+
+    const float avail = ImGui::GetContentRegionAvail().x;
+    if (avail > width) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail - width);
+
+    if (ImGui::Button(label)) SetPinned(rootDirectory, PinKey(rootDirectory, currentDirectory), !pinned);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", "Pinned folders get a shortcut button at the right of the folder path.");
+}
+
 void AssetBrowser::DrawBreadcrumbs() {
     const bool atRoot = (currentDirectory == rootDirectory);
 
@@ -2472,6 +2527,48 @@ void AssetBrowser::DrawBreadcrumbs() {
             ImGui::PopID();
         }
     }
+
+    // Pinned folders: one button each, right-aligned on this line. Folders
+    // gone from disk are skipped but stay pinned.
+    std::vector<std::pair<std::string, fs::path>> pinned;
+    for (const std::string& key : Pins(rootDirectory).relative) {
+        const fs::path folder = rootDirectory / fs::path(key);
+        std::error_code ec;
+        if (fs::is_directory(folder, ec)) pinned.emplace_back(key, folder);
+    }
+    if (pinned.empty()) return;
+
+    const float spacing = 4.0f;
+    float totalWidth = -spacing;
+    for (const auto& [key, folder] : pinned)
+        totalWidth += ImGui::CalcTextSize(folder.filename().string().c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f + spacing;
+
+    ImGui::SameLine(0.0f, 10.0f);
+    const float avail = ImGui::GetContentRegionAvail().x;
+    if (avail > totalWidth) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail - totalWidth);
+
+    std::optional<std::string> unpin;
+    for (size_t i = 0; i < pinned.size(); ++i) {
+        const auto& [key, folder] = pinned[i];
+        if (i > 0) ImGui::SameLine(0.0f, spacing);
+
+        ImGui::PushID(("Pinned/" + key).c_str());
+        if (ImGui::SmallButton(folder.filename().string().c_str())) NavigateTo(folder);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", key.c_str());
+
+        if (DrawMoveDropTarget(folder)) {
+            ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+                                                 IM_COL32(120, 220, 120, 255), 3.0f, 0, 2.0f);
+        }
+
+        if (ImGui::BeginPopupContextItem("PinnedFolderContext")) {
+            if (ImGui::MenuItem("Unpin")) unpin = key;
+            ImGui::EndPopup();
+        }
+        ImGui::PopID();
+    }
+
+    if (unpin.has_value()) SetPinned(rootDirectory, *unpin, false);
 }
 
 void AssetBrowser::DrawSearchBar() {
@@ -2922,6 +3019,13 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
         ImGui::PopFont();
         drawList->AddText(font, fontSize, {topLeft.x + (badgeSize - glyphSize.x) * 0.5f, topLeft.y + (badgeSize - glyphSize.y) * 0.5f},
                           IM_COL32(255, 255, 255, 255), glyph);
+    }
+
+    // Pinned folder: a small star in the bottom-right corner.
+    if (iconFont != nullptr && entry.GetType() == AssetEntryType::Directory && IsPinned(rootDirectory, entry.GetPath())) {
+        const float starSize = std::max(11.0f, tileSize * 0.18f);
+        drawList->AddText(iconFont, starSize, {boxMax.x - starSize - 4.0f, boxMax.y - starSize - 4.0f},
+                          IM_COL32(255, 210, 60, 255), ICON_FA_STAR);
     }
 
     const std::string name = TruncateToWidth(entry.GetDisplayName(), tileSize);

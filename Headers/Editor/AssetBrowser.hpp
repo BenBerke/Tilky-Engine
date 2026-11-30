@@ -416,6 +416,12 @@ public:
     // without one Ctrl+click does nothing.
     void Draw(const ThumbnailProvider& thumbnailProvider, const AssignHandler& assignHandler = {});
 
+    // Pin / Unpin for the folder being shown, right-aligned on the host's
+    // current line (call after ImGui::SameLine()). Pinned folders get a
+    // button at the right of the breadcrumbs and a star on their tile; the
+    // list is kept in PinnedFolders.txt beside the Assets folder.
+    void DrawPinFolderButton();
+
     [[nodiscard]] bool HasSelection() const;
     [[nodiscard]] const std::filesystem::path& GetSelectedFile() const;
 

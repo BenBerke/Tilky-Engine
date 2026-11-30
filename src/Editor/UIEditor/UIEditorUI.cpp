@@ -1582,6 +1582,9 @@ namespace {
         ImGui::SameLine();
         ImGui::TextDisabled("%s", Get("editor.asset_browser.hint").c_str());
 
+        ImGui::SameLine();
+        assetBrowser.DrawPinFolderButton();
+
         Spacing();
 
         assetBrowser.Draw([](const std::string& textureFileName) -> ImTextureID {
