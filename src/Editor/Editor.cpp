@@ -332,6 +332,8 @@ namespace Editor {
 
         scriptEditorFont = io.Fonts->AddFontFromFileTTF("EngineAssets/Fonts/jetbrainsmono.ttf");
 
+        // Every number field is a drag field; a click without dragging still types a value.
+        io.ConfigDragClickToInputText = true;
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
         io.ConfigFlags |= ImGuiConfigFlags_DockingEnable; // When you comment this out somethings break for some reason
         // Panels can be pulled out of the editor window, Unity style: each

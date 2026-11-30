@@ -759,7 +759,7 @@ namespace {
         {
             ImGuiDrawFunctions::PrefabField prefabField("drawOrder");
             ImGui::SetNextItemWidth(160.0f);
-            if (ImGui::InputInt(Get("editor.ui.sprite.draw_order").c_str(), &sprite.drawOrder)) changed = true;
+            if (ImGui::DragInt(Get("editor.ui.sprite.draw_order").c_str(), &sprite.drawOrder)) changed = true;
             HoverTooltip(Get("editor.tooltip.ui.sprite.draw_order").c_str());
         }
 
@@ -1165,7 +1165,7 @@ namespace {
 
         // Back to the entity's own fields for the Events/Dispatches prefab fields.
         ImGuiDrawFunctions::BeginPrefabFields(entity, -1, 0);
-        ImGuiDrawFunctions::DrawEntityEventSections(entity, false);
+        ImGuiDrawFunctions::DrawEntityEventSections(entity, true);
 
         // Runs a Revert/Apply picked from the bar or a header.
         ImGuiDrawFunctions::EndPrefabFields();

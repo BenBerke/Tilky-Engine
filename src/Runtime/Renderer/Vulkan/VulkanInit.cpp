@@ -230,6 +230,8 @@ bool Vulkan::InitImGui() {
     // As OpenGLInit.cpp: no layout file, keyboard navigation, the editor's font and design.
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    // Every number field is a drag field; a click without dragging still types a value.
+    io.ConfigDragClickToInputText = true;
 
     std::error_code ec;
     if (const std::filesystem::path textFont = ProjectManager::FindAssetPath("EngineAssets/Fonts/Notosans.ttf");

@@ -718,7 +718,7 @@ namespace MapEditorInternal {
 // =============================================================================
 
 namespace {
-    constexpr bool DRAGGABLE = false;
+    constexpr bool DRAGGABLE = true;
 
     using namespace Localisation;
     using namespace MapEditorInternal;
@@ -1218,7 +1218,7 @@ namespace {
             ImGui::SameLine();
             float value = row.value;
             ImGui::SetNextItemWidth(valueWidth);
-            if (ImGui::InputFloat("##Value", &value, 0.0f, 0.0f, "%.2f")) actions.setValue(row.id, value);
+            if (ImGui::DragFloat("##Value", &value, 0.01f, 0.0f, 0.0f, "%.2f")) actions.setValue(row.id, value);
             if (ImGui::IsItemDeactivatedAfterEdit() && actions.valueCommitted) actions.valueCommitted();
             HoverTooltip(Get("variables.tooltip.value").c_str());
 
@@ -1438,7 +1438,7 @@ namespace {
             tooltip("settings.message.tooltip.font");
 
             row("settings.message.font_size", "settings.message.tooltip.font_size");
-            if (ImGui::InputFloat("##FontSize", &style.fontSize, 1.0f, 4.0f, "%.0f"))
+            if (ImGui::DragFloat("##FontSize", &style.fontSize, 1.0f, 0.0f, 0.0f, "%.0f"))
                 style.fontSize = std::max(1.0f, style.fontSize);
             tooltip("settings.message.tooltip.font_size");
 
@@ -1451,7 +1451,7 @@ namespace {
             tooltip("settings.message.tooltip.align");
 
             row("settings.message.wrap_width", "settings.message.tooltip.wrap_width");
-            if (ImGui::InputFloat("##WrapWidth", &style.wrapWidth, 10.0f, 50.0f, "%.0f"))
+            if (ImGui::DragFloat("##WrapWidth", &style.wrapWidth, 1.0f, 0.0f, 0.0f, "%.0f"))
                 style.wrapWidth = std::max(0.0f, style.wrapWidth);
             tooltip("settings.message.tooltip.wrap_width");
 
@@ -1523,7 +1523,7 @@ namespace {
             ImGui::ColorEdit4("##OutlineColor", &style.outlineColor.x);
 
             row("settings.message.outline_thickness", nullptr, true);
-            if (ImGui::InputFloat("##OutlineThickness", &style.outlineThickness, 0.5f, 1.0f, "%.1f"))
+            if (ImGui::DragFloat("##OutlineThickness", &style.outlineThickness, 0.1f, 0.0f, 0.0f, "%.1f"))
                 style.outlineThickness = std::max(0.0f, style.outlineThickness);
             ImGui::EndDisabled();
 
@@ -1534,12 +1534,12 @@ namespace {
         SettingsSubheading(Get("settings.message.group.timing").c_str());
         if (BeginSettingsTable("##MessageTiming")) {
             row("settings.message.fade_in", "settings.message.tooltip.fade");
-            if (ImGui::InputFloat("##FadeIn", &style.fadeIn, 0.05f, 0.25f, "%.2f s"))
+            if (ImGui::DragFloat("##FadeIn", &style.fadeIn, 0.05f, 0.0f, 0.0f, "%.2f s"))
                 style.fadeIn = std::max(0.0f, style.fadeIn);
             tooltip("settings.message.tooltip.fade");
 
             row("settings.message.fade_out", "settings.message.tooltip.fade");
-            if (ImGui::InputFloat("##FadeOut", &style.fadeOut, 0.05f, 0.25f, "%.2f s"))
+            if (ImGui::DragFloat("##FadeOut", &style.fadeOut, 0.05f, 0.0f, 0.0f, "%.2f s"))
                 style.fadeOut = std::max(0.0f, style.fadeOut);
             tooltip("settings.message.tooltip.fade");
 
@@ -1555,12 +1555,12 @@ namespace {
 
             ImGui::BeginDisabled(!style.stack);
             row("settings.message.max_messages", "settings.message.tooltip.max_messages", true);
-            if (ImGui::InputInt("##MaxMessages", &style.maxMessages))
+            if (ImGui::DragInt("##MaxMessages", &style.maxMessages))
                 style.maxMessages = std::max(1, style.maxMessages);
             tooltip("settings.message.tooltip.max_messages");
 
             row("settings.message.spacing", "settings.message.tooltip.spacing", true);
-            ImGui::InputFloat("##Spacing", &style.spacing, 1.0f, 4.0f, "%.0f");
+            ImGui::DragFloat("##Spacing", &style.spacing, 1.0f, 0.0f, 0.0f, "%.0f");
             tooltip("settings.message.tooltip.spacing");
             ImGui::EndDisabled();
 
@@ -1575,12 +1575,12 @@ namespace {
 
         const std::string tooltip = Get("settings.physics.tooltip.gravity");
         SettingRow(Get("settings.physics.gravity"), tooltip.c_str());
-        ImGui::InputFloat("##Gravity", &level.worldSettings.gravity, 0.1f, 1.0f, "%.2f");
+        ImGui::DragFloat("##Gravity", &level.worldSettings.gravity, 0.01f, 0.0f, 0.0f, "%.2f");
         HoverTooltip(tooltip.c_str());
 
         const std::string substepsTooltip = Get("settings.physics.tooltip.max_substeps");
         SettingRow(Get("settings.physics.max_substeps"), substepsTooltip.c_str());
-        if (ImGui::InputInt("##MaxPhysicsSubsteps", &level.worldSettings.maxPhysicsSubsteps))
+        if (ImGui::DragInt("##MaxPhysicsSubsteps", &level.worldSettings.maxPhysicsSubsteps))
             level.worldSettings.maxPhysicsSubsteps = std::clamp(level.worldSettings.maxPhysicsSubsteps, 1, 64);
         HoverTooltip(substepsTooltip.c_str());
 
@@ -1836,7 +1836,7 @@ namespace {
         {
             const std::string tooltip = Get("settings.audio.tooltip.speed_of_sound");
             SettingRow(Get("settings.audio.speed_of_sound"), tooltip.c_str());
-            if (ImGui::InputFloat("##SpeedOfSound", &settings.speedOfSound, 1.0f, 50.0f, "%.1f") &&
+            if (ImGui::DragFloat("##SpeedOfSound", &settings.speedOfSound, 1.0f, 0.0f, 0.0f, "%.1f") &&
                 settings.speedOfSound < 1.0f) {
                 settings.speedOfSound = 1.0f;
                 ShowNotification(Get("settings.audio.notification.speed_of_sound_clamped").c_str(), /*isError=*/true);
@@ -1977,7 +1977,7 @@ namespace {
         {
             const std::string tooltip = Get("settings.rendering.tooltip.max_particles");
             SettingRow(Get("settings.rendering.max_particles"), tooltip.c_str());
-            if (ImGui::InputInt("##MaxParticles", &level.rendererSettings.maxParticles)) {
+            if (ImGui::DragInt("##MaxParticles", &level.rendererSettings.maxParticles)) {
                 level.rendererSettings.maxParticles = std::max(level.rendererSettings.maxParticles, 0);
                 hasUnsavedChanges = true;
             }
@@ -1987,7 +1987,7 @@ namespace {
         {
             const std::string tooltip = Get("settings.rendering.tooltip.max_stains");
             SettingRow(Get("settings.rendering.max_stains"), tooltip.c_str());
-            if (ImGui::InputInt("##MaxStains", &level.rendererSettings.maxStains)) {
+            if (ImGui::DragInt("##MaxStains", &level.rendererSettings.maxStains)) {
                 level.rendererSettings.maxStains = std::max(level.rendererSettings.maxStains, 0);
                 hasUnsavedChanges = true;
             }
@@ -2049,19 +2049,19 @@ namespace {
         }
 
         const auto numberRow = [](const char *labelKey, const char *tooltipKey, const char *id, float &value,
-                                  const float step, const float fastStep, const char *format) {
+                                  const float speed, const char *format) {
             const std::string tooltip = Get(tooltipKey);
             SettingRow(Get(labelKey), tooltip.c_str());
-            ImGui::InputFloat(id, &value, step, fastStep, format);
+            ImGui::DragFloat(id, &value, speed, 0.0f, 0.0f, format);
             HoverTooltip(tooltip.c_str());
         };
 
         numberRow("settings.rendering.sky.rotation", "settings.rendering.tooltip.sky.rotation", "##SkyRotation",
-                  sky.rotation, 1.0f, 15.0f, "%.1f");
+                  sky.rotation, 1.0f, "%.1f");
         numberRow("settings.rendering.sky.rotation_speed", "settings.rendering.tooltip.sky.rotation_speed",
-                  "##SkyRotationSpeed", sky.rotationSpeed, 0.5f, 5.0f, "%.2f");
+                  "##SkyRotationSpeed", sky.rotationSpeed, 0.1f, "%.2f");
         numberRow("settings.rendering.sky.horizon_offset", "settings.rendering.tooltip.sky.horizon_offset",
-                  "##SkyHorizonOffset", sky.horizonOffset, 1.0f, 5.0f, "%.1f");
+                  "##SkyHorizonOffset", sky.horizonOffset, 1.0f, "%.1f");
 
         const auto colorRow = [](const char *labelKey, const char *tooltipKey, const char *id, Vector3 &color) {
             const std::string tooltip = Get(tooltipKey);
@@ -3320,7 +3320,7 @@ namespace {
             if (!editingReferenceHeight) referenceHeightEdit = ProjectManager::GetUIReferenceHeight();
 
             ImGui::SetNextItemWidth(120.0f);
-            ImGui::InputFloat(Get("editor.project.ui_reference_height").c_str(), &referenceHeightEdit, 0.0f, 0.0f, "%.0f");
+            ImGui::DragFloat(Get("editor.project.ui_reference_height").c_str(), &referenceHeightEdit, 1.0f, 0.0f, 0.0f, "%.0f");
             editingReferenceHeight = ImGui::IsItemActive();
             if (ImGui::IsItemDeactivatedAfterEdit() && !ProjectManager::SetUIReferenceHeight(referenceHeightEdit))
                 ShowNotification(Get("editor.project.ui_reference_height_failed").c_str(), /*isError=*/true);
@@ -3341,7 +3341,7 @@ namespace {
             if (!editingTexelsPerUnit) texelsPerUnitEdit = ProjectManager::GetTexelsPerUnit();
 
             ImGui::SetNextItemWidth(120.0f);
-            ImGui::InputFloat(Get("editor.project.texels_per_unit").c_str(), &texelsPerUnitEdit, 0.0f, 0.0f, "%.2f");
+            ImGui::DragFloat(Get("editor.project.texels_per_unit").c_str(), &texelsPerUnitEdit, 0.01f, 0.0f, 0.0f, "%.2f");
             editingTexelsPerUnit = ImGui::IsItemActive();
             if (ImGui::IsItemDeactivatedAfterEdit() && !ProjectManager::SetTexelsPerUnit(texelsPerUnitEdit))
                 ShowNotification(Get("editor.project.texels_per_unit_failed").c_str(), /*isError=*/true);
@@ -3575,7 +3575,7 @@ namespace {
             ImGui::Spacing();
 
             ImGui::SetNextItemWidth(180.0f);
-            if (ImGui::InputDouble(Get("editor.engine_settings.auto_save_in_seconds").c_str(), &autoSaveInSeconds, 1, 10, "%.0f")) {
+            if (ImGui::DragScalar(Get("editor.engine_settings.auto_save_in_seconds").c_str(), ImGuiDataType_Double, &autoSaveInSeconds, 1.0f, nullptr, nullptr, "%.0f")) {
                 autoSaveInSeconds = std::max(0.0, autoSaveInSeconds);
                 SaveUserSettings();
             }
@@ -5933,13 +5933,9 @@ namespace MapEditorInternal {
         ImGui::Spacing();
 
         ImGui::SetNextItemWidth(110.0f);
-        if (ImGui::InputDouble(
-            (Get("editor.grid.size") + "##EditorGridSize").c_str(),
-            &GRID_SIZE,
-            1.0,
-            8.0,
-            "%.1f"
-        ))
+        if (ImGui::DragScalar(
+            (Get("editor.grid.size") + "##EditorGridSize").c_str(), ImGuiDataType_Double,
+            &GRID_SIZE, 1.0f, nullptr, nullptr, "%.1f"))
             GRID_SIZE = std::max(GRID_SIZE, MIN_GRID_SIZE);
 
         HoverTooltip(FormatKeyBinds(Get("editor.tooltip.grid.size")).c_str());
@@ -6682,26 +6678,26 @@ namespace MapEditorInternal {
         // ---- Mode-specific fields - only what the selected mode uses --
         if (staircaseCalcMode == STAIRCASE_CALC_STEP_HEIGHT || staircaseCalcMode == STAIRCASE_CALC_STEP_COUNT) {
             ImGui::SetNextItemWidth(INPUT_WIDTH);
-            ImGui::InputFloat((Get("editor.staircase.step_height") + "##StaircaseStepHeight").c_str(), &staircaseStepHeight, 1.0f, 10.0f, "%.2f");
+            ImGui::DragFloat((Get("editor.staircase.step_height") + "##StaircaseStepHeight").c_str(), &staircaseStepHeight, 1.0f, 0.0f, 0.0f, "%.2f");
             HoverTooltip(Get("editor.tooltip.staircase.step_height").c_str());
         }
 
         if (StaircaseModeUsesStepLength(staircaseCalcMode)) {
             ImGui::SetNextItemWidth(INPUT_WIDTH);
-            ImGui::InputFloat((Get("editor.staircase.step_length") + "##StaircaseStepLength").c_str(), &staircaseStepLength, 1.0f, 10.0f, "%.2f");
+            ImGui::DragFloat((Get("editor.staircase.step_length") + "##StaircaseStepLength").c_str(), &staircaseStepLength, 1.0f, 0.0f, 0.0f, "%.2f");
             staircaseStepLength = std::max(staircaseStepLength, 0.0f);
             HoverTooltip(Get("editor.tooltip.staircase.step_length").c_str());
         }
 
         if (staircaseCalcMode == STAIRCASE_CALC_TARGET_HEIGHT) {
             ImGui::SetNextItemWidth(INPUT_WIDTH);
-            ImGui::InputFloat((Get("editor.staircase.target_floor_height") + "##StaircaseTargetFloorHeight").c_str(), &staircaseTargetFloorHeight, 1.0f, 10.0f, "%.2f");
+            ImGui::DragFloat((Get("editor.staircase.target_floor_height") + "##StaircaseTargetFloorHeight").c_str(), &staircaseTargetFloorHeight, 1.0f, 0.0f, 0.0f, "%.2f");
             HoverTooltip(Get("editor.tooltip.staircase.target_floor_height").c_str());
         }
 
         if (staircaseCalcMode == STAIRCASE_CALC_STEP_COUNT) {
             ImGui::SetNextItemWidth(INPUT_WIDTH);
-            ImGui::InputInt((Get("editor.staircase.step_count") + "##StaircaseStepCount").c_str(), &staircaseStepCount, 1, 10);
+            ImGui::DragInt((Get("editor.staircase.step_count") + "##StaircaseStepCount").c_str(), &staircaseStepCount);
             staircaseStepCount = std::max(staircaseStepCount, 1);
             HoverTooltip(Get("editor.tooltip.staircase.step_count").c_str());
         }
@@ -7069,26 +7065,18 @@ namespace MapEditorInternal {
 
             ImGui::SetNextItemWidth(INPUT_WIDTH);
 
-            if (ImGui::InputFloat(
+            if (ImGui::DragFloat(
                 (Get("sector.floor_height") + "##NewSectorFloorHeight").c_str(),
-                &floorHeight,
-                1.0f,
-                10.0f,
-                "%.2f"
-            )) hasUnsavedChanges = true;
+                &floorHeight, 1.0f, 0.0f, 0.0f, "%.2f")) hasUnsavedChanges = true;
 
 
             HoverTooltip(Get("editor.tooltip.floor_height").c_str());
 
             ImGui::SetNextItemWidth(INPUT_WIDTH);
 
-            if (ImGui::InputFloat(
+            if (ImGui::DragFloat(
                 (Get("sector.ceil_height") + "##NewSectorCeilHeight").c_str(),
-                &ceilHeight,
-                1.0f,
-                10.0f,
-                "%.2f"
-            )) hasUnsavedChanges = true;
+                &ceilHeight, 1.0f, 0.0f, 0.0f, "%.2f")) hasUnsavedChanges = true;
 
 
             HoverTooltip(Get("editor.tooltip.ceil_height").c_str());

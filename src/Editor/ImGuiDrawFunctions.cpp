@@ -28,6 +28,7 @@
 #include <cstring>
 #include <string>
 #include <algorithm>
+#include <climits>
 #include <filesystem>
 #include <Headers/Runtime/LevelSystem.hpp>
 
@@ -174,28 +175,30 @@ namespace {
 
     bool InputID(const char *label, ID &value) {
         int displayValue = (value == INVALID_ID) ? -1 : static_cast<int>(value);
-        if (!ImGui::InputInt(label, &displayValue)) return false;
+        if (!ImGui::DragInt(label, &displayValue, 0.1f, -1, INT_MAX)) return false;
         value = (displayValue < 0) ? INVALID_ID : static_cast<ID>(displayValue);
         return true;
     }
 
+    // Every number field drags (a plain click still types, see io.ConfigDragClickToInputText);
+    // the draggable flag is kept only so the many call sites stay unchanged.
     template<typename T>
-    bool InputOrDrag(const char *label, T *value, bool draggable, float speed = 1.0f) {
+    bool InputOrDrag(const char *label, T *value, [[maybe_unused]] bool draggable, float speed = 1.0f) {
         if constexpr (std::is_same_v<T, float>)
-            return draggable ? ImGui::DragFloat(label, value, speed) : ImGui::InputFloat(label, value);
+            return ImGui::DragFloat(label, value, speed);
         else if constexpr (std::is_same_v<T, int>)
-            return draggable ? ImGui::DragInt(label, value, static_cast<int>(speed)) : ImGui::InputInt(label, value);
+            return ImGui::DragInt(label, value, std::max(speed, 0.1f));
         return false;
     }
 
-    bool InputOrDrag2(const char *label, float *v, bool drag, float speed = 1.0f) {
-        return drag ? ImGui::DragFloat2(label, v, speed) : ImGui::InputFloat2(label, v);
+    bool InputOrDrag2(const char *label, float *v, [[maybe_unused]] bool drag, float speed = 1.0f) {
+        return ImGui::DragFloat2(label, v, speed);
     }
-    bool InputOrDrag3(const char *label, float *v, bool drag, float speed = 1.0f) {
-        return drag ? ImGui::DragFloat3(label, v, speed) : ImGui::InputFloat3(label, v);
+    bool InputOrDrag3(const char *label, float *v, [[maybe_unused]] bool drag, float speed = 1.0f) {
+        return ImGui::DragFloat3(label, v, speed);
     }
-    bool InputOrDrag4(const char *label, float *v, bool drag, float speed = 1.0f) {
-        return drag ? ImGui::DragFloat4(label, v, speed) : ImGui::InputFloat4(label, v);
+    bool InputOrDrag4(const char *label, float *v, [[maybe_unused]] bool drag, float speed = 1.0f) {
+        return ImGui::DragFloat4(label, v, speed);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -1087,11 +1090,10 @@ namespace ImGuiDrawFunctions {
         return open;
     }
 
-    // Duration with its unit, as an input or a drag like every other field.
-    static bool DurationField(const char *id, float &seconds, const bool draggable) {
-        const bool changed = draggable
-            ? ImGui::DragFloat(id, &seconds, 0.01f, 0.0f, FLT_MAX, "%.2f s", ImGuiSliderFlags_AlwaysClamp)
-            : ImGui::InputFloat(id, &seconds, 0.0f, 0.0f, "%.2f s");
+    // Duration with its unit, a drag like every other number field.
+    static bool DurationField(const char *id, float &seconds, [[maybe_unused]] const bool draggable) {
+        const bool changed =
+            ImGui::DragFloat(id, &seconds, 0.01f, 0.0f, FLT_MAX, "%.2f s", ImGuiSliderFlags_AlwaysClamp);
         if (changed) seconds = std::max(seconds, 0.0f);
         return changed;
     }
@@ -1844,7 +1846,7 @@ namespace ImGuiDrawFunctions {
 
         if (rightIsNumber) {
             FieldWidth(rightWidth);
-            ImGui::InputFloat("##Right", &std::get<float>(condition.right), 0.0f, 0.0f, "%.2f");
+            ImGui::DragFloat("##Right", &std::get<float>(condition.right), 0.01f, 0.0f, 0.0f, "%.2f");
         }
         else DrawEventVariableCombo("##Right", std::get<EventVariableID>(condition.right), rightWidth);
 
@@ -2549,7 +2551,7 @@ namespace ImGuiDrawFunctions {
 
                     int maxTriggers = static_cast<int>(event.maxTriggers);
                     Property(Get("events.max_triggers").c_str());
-                    if (ImGui::InputInt("##MaxTriggers", &maxTriggers))
+                    if (ImGui::DragInt("##MaxTriggers", &maxTriggers))
                         event.maxTriggers = static_cast<uint32_t>(std::max(0, maxTriggers));
                     Tooltip(Get("editor.tooltip.events.max_triggers").c_str());
 
@@ -2590,7 +2592,7 @@ namespace ImGuiDrawFunctions {
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadSectorEntityStay>) {
                                 Property(Get("events.interval").c_str());
-                                if (ImGui::InputFloat("##Interval", &payload.interval, 0.0f, 0.0f, "%.2f s"))
+                                if (ImGui::DragFloat("##Interval", &payload.interval, 0.01f, 0.0f, 0.0f, "%.2f s"))
                                     payload.interval = std::max(0.01f, payload.interval);
                                 Tooltip(Get("editor.tooltip.events.stay_interval").c_str());
                             }
@@ -2621,12 +2623,12 @@ namespace ImGuiDrawFunctions {
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadTimer>) {
                                 Property(Get("events.interval").c_str());
-                                if (ImGui::InputFloat("##Interval", &payload.interval, 0.0f, 0.0f, "%.2f s"))
+                                if (ImGui::DragFloat("##Interval", &payload.interval, 0.01f, 0.0f, 0.0f, "%.2f s"))
                                     payload.interval = std::max(0.01f, payload.interval);
                                 Tooltip(Get("editor.tooltip.events.timer_interval").c_str());
 
                                 Property(Get("events.first_delay").c_str());
-                                if (ImGui::InputFloat("##FirstDelay", &payload.firstDelay, 0.0f, 0.0f, "%.2f s"))
+                                if (ImGui::DragFloat("##FirstDelay", &payload.firstDelay, 0.01f, 0.0f, 0.0f, "%.2f s"))
                                     payload.firstDelay = std::max(0.0f, payload.firstDelay);
                                 Tooltip(Get("editor.tooltip.events.first_delay").c_str());
                             }
@@ -3053,7 +3055,7 @@ namespace ImGuiDrawFunctions {
             ImGui::TextWrapped("%s", FlowSentence(level, flow, kind).c_str());
 
             Property(Get("events.flow.wait").c_str());
-            if (ImGui::InputFloat("##Wait", &flow.wait, 0.0f, 0.0f, "%.2f s")) flow.wait = std::max(0.0f, flow.wait);
+            if (ImGui::DragFloat("##Wait", &flow.wait, 0.01f, 0.0f, 0.0f, "%.2f s")) flow.wait = std::max(0.0f, flow.wait);
             Tooltip(Get("editor.tooltip.dispatches.flow_wait").c_str());
 
             Property(Get("events.flow.condition").c_str());
@@ -3120,18 +3122,18 @@ namespace ImGuiDrawFunctions {
                     Tooltip(Get("editor.tooltip.dispatches.link_tag").c_str());
 
                     Property(Get("events.delay").c_str());
-                    if (ImGui::InputFloat("##Delay", &dispatch.delay, 0.0f, 0.0f, "%.2f s"))
+                    if (ImGui::DragFloat("##Delay", &dispatch.delay, 0.01f, 0.0f, 0.0f, "%.2f s"))
                         dispatch.delay = std::max(0.0f, dispatch.delay);
                     Tooltip(Get("editor.tooltip.dispatches.delay").c_str());
 
                     Property(Get("events.cooldown").c_str());
-                    if (ImGui::InputFloat("##Cooldown", &dispatch.cooldown, 0.0f, 0.0f, "%.2f s"))
+                    if (ImGui::DragFloat("##Cooldown", &dispatch.cooldown, 0.01f, 0.0f, 0.0f, "%.2f s"))
                         dispatch.cooldown = std::max(0.0f, dispatch.cooldown);
                     Tooltip(Get("editor.tooltip.dispatches.cooldown").c_str());
 
                     Property(Get("events.cooldown_triggers").c_str());
                     ImGui::BeginDisabled(dispatch.cooldown <= 0.0f);
-                    if (ImGui::InputInt("##CooldownTriggers", &dispatch.cooldownTriggers))
+                    if (ImGui::DragInt("##CooldownTriggers", &dispatch.cooldownTriggers))
                         dispatch.cooldownTriggers = std::max(1, dispatch.cooldownTriggers);
                     ImGui::EndDisabled();
                     Tooltip(Get("editor.tooltip.dispatches.cooldown_triggers").c_str());
@@ -3845,7 +3847,7 @@ namespace ImGuiDrawFunctions {
                                 DrawAssetRow("events.prefab", payload.prefab, AssetKind::Prefab, "editor.tooltip.dispatches.emit_prefab");
 
                                 Property(Get("events.emit_count").c_str());
-                                ImGui::InputInt("##EmitCount", &payload.count);
+                                ImGui::DragInt("##EmitCount", &payload.count);
                                 payload.count = std::max(payload.count, 0);
                                 Tooltip(Get("editor.tooltip.dispatches.emit_count").c_str());
 
@@ -6695,7 +6697,7 @@ namespace ImGuiDrawFunctions {
                 const auto whole = [&](const char *field, const char *key, int *value) {
                     PrefabField prefabField(field);
                     FieldWidth(160.0f);
-                    ImGui::InputInt(Get(std::string("component.particle_emitter.") + key).c_str(), value);
+                    ImGui::DragInt(Get(std::string("component.particle_emitter.") + key).c_str(), value);
                     Tooltip(Get(std::string("editor.tooltip.component.particle_emitter.") + key).c_str());
                     *value = std::max(*value, 0);
                 };

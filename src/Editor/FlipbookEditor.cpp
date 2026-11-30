@@ -152,7 +152,7 @@ void FlipbookEditor::DrawSettings(Document& document) {
 
     float fps = asset.fps;
     ImGui::SetNextItemWidth(120.0f);
-    if (ImGui::InputFloat(Get("flipbook_editor.fps").c_str(), &fps, 1.0f, 5.0f, "%.2f")) {
+    if (ImGui::DragFloat(Get("flipbook_editor.fps").c_str(), &fps, 0.1f, 0.0f, 0.0f, "%.2f")) {
         asset.fps = std::max(fps, 0.1f);
         document.dirty = true;
     }
@@ -468,7 +468,7 @@ void FlipbookEditor::DrawFrameEditorWindow(Document& document) {
     if (ImGui::Begin(title.c_str(), &windowOpen)) {
         float duration = frame.duration;
         ImGui::SetNextItemWidth(120.0f);
-        if (ImGui::InputFloat(Get("flipbook_editor.duration").c_str(), &duration, 0.01f, 0.1f, "%.3f")) {
+        if (ImGui::DragFloat(Get("flipbook_editor.duration").c_str(), &duration, 0.005f, 0.0f, 0.0f, "%.3f")) {
             frame.duration = std::max(duration, 0.0f);
             document.dirty = true;
         }

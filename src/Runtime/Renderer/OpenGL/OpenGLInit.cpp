@@ -265,6 +265,8 @@ bool OpenGL::InitImGui() {
     // editor's own context used to keep, is no longer read.)
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    // Every number field is a drag field; a click without dragging still types a value.
+    io.ConfigDragClickToInputText = true;
 
     // The same text font the editor loads (Editor.cpp), so Play's overlays
     // look the same. Each context has its own font atlas, so it's loaded
