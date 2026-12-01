@@ -73,7 +73,7 @@ inline std::vector<Str> FxPics(const Str& folder, const Str& name, const int cou
 
 inline std::vector<Str> ArtPics(const json& art, const Str& letters) {
     std::vector<Str> pictures;
-    for (const char letter : letters) pictures.push_back(art["path"].get<Str>() + "/" + letter + ".png");
+    for (const char letter : letters) pictures.push_back(ArtFile(art, Str(1, letter)) + ".png");
     return pictures;
 }
 

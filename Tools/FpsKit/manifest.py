@@ -36,7 +36,10 @@ def main():
         manifest["enemies"][name] = actor(assets, "Sprites/Enemies/" + name)
     for group, things in extract.PROPS.items():
         for name in things:
-            manifest["props"][name] = actor(assets, "Sprites/%s/%s" % (group, name))
+            if group == "Decorations":
+                manifest["props"][name] = extract.decoration_entry(assets, name)
+            else:
+                manifest["props"][name] = actor(assets, "Sprites/%s/%s" % (group, name))
     for name in extract.EFFECTS:
         manifest["effects"][name] = actor(assets, "Sprites/Effects/" + name)
     for name in extract.UI_PICS:

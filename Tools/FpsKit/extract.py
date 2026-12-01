@@ -348,6 +348,50 @@ def blit(canvas, cw, ch, pic, x0, y0, flip=False):
 # ── Sprites ─────────────────────────────────────────────────────────────────
 
 
+def decoration_files(name, letters):
+    """{letter: file without .png} for a decoration: one picture is
+    Sprites/Decorations/<Name>.png; an animation gets a folder,
+    Sprites/Decorations/<Name>/<Name> 1.png, 2..."""
+    letters = sorted(letters)
+    if len(letters) == 1:
+        return {letters[0]: "Sprites/Decorations/" + name}
+    return {letter: "Sprites/Decorations/%s/%s %d" % (name, name, i + 1) for i, letter in enumerate(letters)}
+
+
+def flatten_decoration(assets, name, entry):
+    """Moves a decoration extract_actor wrote as <Name>/A.png, B.png... to the
+    decoration_files names, and records them in its manifest entry."""
+    folder = os.path.join(assets, "Sprites", "Decorations", name)
+    files = decoration_files(name, entry["frames"])
+    staged = {}
+    for letter in files:
+        tmp = os.path.join(folder, "_" + letter + ".png")
+        os.replace(os.path.join(folder, letter + ".png"), tmp)
+        staged[letter] = tmp
+    for letter, stem in files.items():
+        os.replace(staged[letter], os.path.join(assets, stem + ".png"))
+    if len(files) == 1:
+        os.rmdir(folder)
+    entry["files"] = files
+
+
+def decoration_entry(assets, name):
+    """The manifest entry for a decoration already in the decoration_files layout."""
+    single = os.path.join(assets, "Sprites", "Decorations", name + ".png")
+    if os.path.exists(single):
+        letters = "A"
+        first = single
+    else:
+        folder = os.path.join(assets, "Sprites", "Decorations", name)
+        count = len([f for f in os.listdir(folder) if f.endswith(".png")])
+        letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[:count]
+        first = os.path.join(folder, name + " 1.png")
+    with open(first, "rb") as f:
+        w, h = struct.unpack(">II", f.read(24)[16:24])
+    return {"w": w, "h": h, "frames": {letter: False for letter in letters},
+            "path": "Sprites/Decorations/" + name, "files": decoration_files(name, letters)}
+
+
 def sprite_frames(wad, prefix):
     """{frame letter: {doom rotation 0-8: (lump, flipped)}}, from names like
     TROOA1 and TROOA2A8."""
@@ -590,6 +634,8 @@ def main():
         for name, prefix in things.items():
             ref = "Sprites/%s/%s" % (group, name)
             manifest["props"][name] = extract_actor(wad, prefix, None, os.path.join(assets, ref), ref)
+            if group == "Decorations":
+                flatten_decoration(assets, name, manifest["props"][name])
 
     for name, (prefix, letters) in EFFECTS.items():
         ref = "Sprites/Effects/" + name

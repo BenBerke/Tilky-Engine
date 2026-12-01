@@ -142,6 +142,13 @@ inline Frame Pic(const Str& texture, float seconds) {
     return frame;
 }
 
+// A frame's file, without ".png": <path>/<letter>, unless the manifest names it
+// (decorations: "Sprites/Decorations/Candle", "Sprites/Decorations/Blue Torch/Blue Torch 2").
+inline Str ArtFile(const json& art, const Str& letter) {
+    if (art.contains("files") && art["files"].contains(letter)) return art["files"][letter].get<Str>();
+    return art["path"].get<Str>() + "/" + letter;
+}
+
 // One frame of a sprite the extractor wrote: either 8 rotations or one picture.
 inline Frame ArtFrame(const json& art, const Str& letter, float seconds) {
     Frame frame;
@@ -150,7 +157,7 @@ inline Frame ArtFrame(const json& art, const Str& letter, float seconds) {
         Fail("missing frame " + letter + " in " + art.value("path", Str("?")));
         return frame;
     }
-    const Str path = art["path"].get<Str>() + "/" + letter;
+    const Str path = ArtFile(art, letter);
     if (art["frames"][letter].get<bool>()) {
         for (int slot = 0; slot < 8; ++slot) frame.textures[slot] = path + std::to_string(slot) + ".png";
     } else {

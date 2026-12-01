@@ -3038,11 +3038,12 @@ namespace MapEditorInternal {
 
         ValidateSelections(level);
 
-        // Snap to Wall waits for a right-click on a wall in Entity Mode only.
+        // Snap to Wall waits for a right-click on a wall, in any mode: the
+        // entity inspector (and so its button) is open in every mode, and
+        // from the Scene panel too.
         WallSnap::CancelPickingIfSelectionChanged(selectedEntities);
 
-        if (WallSnap::IsPicking() &&
-            (currentMode != MODE_ENTITY || (!keyboardBlockedByImgui && InputManager::GetKeyDown(SDL_SCANCODE_ESCAPE))))
+        if (WallSnap::IsPicking() && !keyboardBlockedByImgui && InputManager::GetKeyDown(SDL_SCANCODE_ESCAPE))
             WallSnap::CancelPicking();
 
         wallSnapHoveredWallID = WallSnap::IsPicking() && !mouseBlockedByImGui ? WallSnapTargetAt(mouseWorld) : INVALID_ID;
@@ -3176,7 +3177,7 @@ namespace MapEditorInternal {
 
                 if (freehandHasPlacedPoints) UndoLastDrawPoint();
                 else if (currentMode == MODE_SECTOR && IsDrawingInProgress()) CancelActiveDrawing();
-                else if (currentMode == MODE_ENTITY && WallSnap::IsPicking()) HandleWallSnapRightClick(level, mouseWorld);
+                else if (WallSnap::IsPicking()) HandleWallSnapRightClick(level, mouseWorld);
                 else if (currentMode == MODE_GEOMETRY && linedefMode && drawingLinedef) drawingLinedef = false;
                 else if (draggingWallGeometry || draggingLinedefGeometry || holdingEntity) {}
                 else HandleCanvasRightClick(mouseWorld);
