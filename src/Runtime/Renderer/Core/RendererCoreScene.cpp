@@ -761,10 +761,17 @@ namespace {
         const PixelScale& scale,
         const Vector3& eye,
         const ComponentCamera& camera,
+        const Quaternion& entityRotation,
         const float aspectRatio
     ) {
-        const Vector3 forward = Vector3Math::Normalized(CameraSystem::GetCameraForwardEngineSpace(camera.yaw, camera.pitch));
-        const float yawRadians = camera.yaw * Constants::DegToRad;
+        // Where the camera looks: before Play adds the entity's rotation
+        // (LevelSystem), add it here too, so the gizmo turns with the entity.
+        float yaw = camera.yaw;
+        float pitch = camera.pitch;
+        if (!camera.entityRotationApplied) CameraSystem::AddEntityRotation(entityRotation, yaw, pitch);
+
+        const Vector3 forward = Vector3Math::Normalized(CameraSystem::GetCameraForwardEngineSpace(yaw, pitch));
+        const float yawRadians = yaw * Constants::DegToRad;
         const Vector3 left = {std::cos(yawRadians), 0.0f, -std::sin(yawRadians)};
         const Vector3 up = Vector3Math::Normalized(Vector3Math::Cross(forward, left));
 
@@ -843,7 +850,7 @@ void RendererCore::BuildGpuEditorGizmos(
             break;
         }
 
-        AddCameraFrustum(gpuEditorGizmoTriangles, scale, eye, camera, aspectRatio);
+        AddCameraFrustum(gpuEditorGizmoTriangles, scale, eye, camera, transform->rotation, aspectRatio);
     }
 
     editorGizmoVertexCount = static_cast<int>(gpuEditorGizmoTriangles.size());

@@ -134,6 +134,23 @@ namespace {
         transform.UpdateObjectSectorAndFloor(level.sectors);
         PhysicsSystem::MarkTeleported(transform.ownerID);
     }
+
+    // At level start a camera looks where its entity faces: the entity's
+    // rotation is added to the camera's own yaw and pitch once. From then on
+    // the camera turns on its own (mouse look, scripts). An unrotated entity
+    // keeps the camera's saved yaw/pitch as they were. Cameras carried in
+    // from the last level already had theirs applied (entityRotationApplied).
+    void ApplyEntityRotationToCameras(Level& level) {
+        for (ComponentCamera& camera : level.cameras.components) {
+            if (camera.entityRotationApplied) continue;
+
+            const ComponentTransform* transform = level.transforms.Get(camera.ownerID);
+            if (transform == nullptr) continue;
+
+            CameraSystem::AddEntityRotation(transform->rotation, camera.yaw, camera.pitch);
+            camera.entityRotationApplied = true;
+        }
+    }
 }
 
 namespace LevelSystem {
@@ -254,6 +271,9 @@ namespace LevelSystem {
 
         for (ComponentTransform &transform: level.transforms.components)
             transform.UpdateObjectSectorAndFloor(level.sectors);
+
+        // Before the scripts' Start, so they can still set the view there.
+        ApplyEntityRotationToCameras(level);
 
         ComponentCamera *activeCamera = GetActiveCamera(level);
         if (activeCamera == nullptr && !level.cameras.components.empty()) {

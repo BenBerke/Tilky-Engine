@@ -582,6 +582,9 @@ struct ComponentCamera {
     bool isStepping = false;
     float previousTransformY = 0.0f;
     bool hasPreviousTransformY = false;
+    // Runtime only: the entity's rotation was added to yaw/pitch at level
+    // start (LevelSystem). Until then the editor's camera gizmo adds it itself.
+    bool entityRotationApplied = false;
 
     Vector3 forward = {0.0f, 0.0f, 1.0f};
     Vector3 target = {0.0f, 0.0f, 1.0f};

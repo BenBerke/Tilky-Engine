@@ -5,9 +5,11 @@
 #ifndef TILKY_ENGINE_CAMERASYSTEM_HPP
 #define TILKY_ENGINE_CAMERASYSTEM_HPP
 
+#include <algorithm>
 #include <cmath>
 
 #include "Headers/Math/Matrix/Matrix4.hpp"
+#include "Headers/Math/Quaternion/QuaternionMath.hpp"
 #include "Headers/Math/Vector/Vector3.hpp"
 #include "Headers/Objects/Components.hpp"
 
@@ -24,6 +26,21 @@ namespace CameraSystem {
         const float pitchCos = std::cos(pitchRadians);
 
         return {yawSin * pitchCos, pitchSin, yawCos * pitchCos};
+    }
+
+    // Adds where `rotation` faces to a camera's yaw/pitch (degrees): at level
+    // start a camera looks where its entity faces. Roll is ignored; facing
+    // straight up or down keeps the yaw.
+    inline void AddEntityRotation(const Quaternion& rotation, float& yaw, float& pitch) {
+        const Vector3 facing = QuaternionMath::Rotate(rotation, QuaternionMath::LocalForward());
+        const float horizontal = std::sqrt(facing.x * facing.x + facing.z * facing.z);
+
+        if (horizontal > Constants::Epsilon) yaw += std::atan2(facing.x, facing.z) * Constants::RadToDeg;
+        pitch += std::atan2(facing.y, horizontal) * Constants::RadToDeg;
+
+        yaw = std::fmod(yaw, 360.0f);
+        if (yaw < 0.0f) yaw += 360.0f;
+        pitch = std::clamp(pitch, -89.0f, 89.0f);
     }
 
     inline void RebuildCameraMatrices(const ComponentTransform& transform, ComponentCamera& camera) {
