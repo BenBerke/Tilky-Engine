@@ -233,6 +233,7 @@ namespace MapEditorInternal {
     float cameraStepSize = 50.0f;
 
     float runtimeCameraFov = DEFAULT_RUNTIME_CAMERA_FOV;
+    int middleScrollGraceMs = DEFAULT_MIDDLE_SCROLL_GRACE_MS;
 
     bool rememberCameraPosition = true;
 

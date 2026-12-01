@@ -3011,6 +3011,9 @@ namespace {
             ImGui::SliderFloat(Get("editor.user_settings.runtime_camera_fov").c_str(), &runtimeCameraFov,
                                MIN_RUNTIME_CAMERA_FOV, MAX_RUNTIME_CAMERA_FOV, "%.0f");
             HoverTooltip(Get("editor.tooltip.user_settings.runtime_camera_fov").c_str());
+            ImGui::SliderInt(Get("editor.user_settings.middle_scroll_grace").c_str(), &middleScrollGraceMs,
+                             MIN_MIDDLE_SCROLL_GRACE_MS, MAX_MIDDLE_SCROLL_GRACE_MS, "%d ms");
+            HoverTooltip(Get("editor.tooltip.user_settings.middle_scroll_grace").c_str());
             ImGui::Checkbox(Get("editor.user_settings.remember_camera_position").c_str(), &rememberCameraPosition);
             HoverTooltip(Get("editor.tooltip.user_settings.remember_camera_position").c_str());
 

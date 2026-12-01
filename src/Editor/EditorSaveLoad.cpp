@@ -270,6 +270,11 @@ namespace MapEditorInternal {
                 MIN_RUNTIME_CAMERA_FOV,
                 MAX_RUNTIME_CAMERA_FOV
             );
+            middleScrollGraceMs = std::clamp(
+                settings.value("middleScrollGraceMs", DEFAULT_MIDDLE_SCROLL_GRACE_MS),
+                MIN_MIDDLE_SCROLL_GRACE_MS,
+                MAX_MIDDLE_SCROLL_GRACE_MS
+            );
             rememberCameraPosition = settings.value("rememberCameraPosition", true);
             hoverSectorsInEveryMode = settings.value("hoverSectorsInEveryMode", true);
             canvasLayerEntities = settings.value("canvasLayerEntities", true);
@@ -564,6 +569,7 @@ namespace MapEditorInternal {
                    {"cameraSpeed", cameraSpeed},
                 {"cameraStepSize", cameraStepSize},
                 {"runtimeCameraFov", runtimeCameraFov},
+                {"middleScrollGraceMs", middleScrollGraceMs},
                 {"rememberCameraPosition", rememberCameraPosition},
                 {"hoverSectorsInEveryMode", hoverSectorsInEveryMode},
                 {"canvasLayerEntities", canvasLayerEntities},

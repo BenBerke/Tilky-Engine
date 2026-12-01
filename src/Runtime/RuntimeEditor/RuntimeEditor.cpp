@@ -1183,9 +1183,8 @@ namespace {
     std::string_view lastScrollLabel;
 
     // The wheel edits nothing while the middle button (camera look) is held,
-    // nor this long after it is let go: pressing and releasing the wheel
-    // often rolls it a notch by accident.
-    constexpr Uint64 MIDDLE_SCROLL_GRACE_MS = 200;
+    // nor for the User Setting's time after it is let go: pressing and
+    // releasing the wheel often rolls it a notch by accident.
     Uint64 lastMiddleHeldTicks = 0;
 
     // A texture drag's state from the press. It only becomes an undo step
@@ -3835,10 +3834,13 @@ namespace RuntimeEditor {
 
         const float wheel = InputManager::GetMouseWheelScroll();
 
-        if (InputManager::GetMouseButton(SDL_BUTTON_MIDDLE)) lastMiddleHeldTicks = SDL_GetTicks();
+        const bool middleHeldNow = InputManager::GetMouseButton(SDL_BUTTON_MIDDLE);
 
-        const bool middleScrollGuard =
-            lastMiddleHeldTicks != 0 && SDL_GetTicks() - lastMiddleHeldTicks < MIDDLE_SCROLL_GRACE_MS;
+        if (middleHeldNow) lastMiddleHeldTicks = SDL_GetTicks();
+
+        const bool middleScrollGuard = middleHeldNow ||
+            (lastMiddleHeldTicks != 0 &&
+             SDL_GetTicks() - lastMiddleHeldTicks < static_cast<Uint64>(MapEditorInternal::middleScrollGraceMs));
 
         if (wheel != 0.0f && !mouseBlockedByImGui && !middleScrollGuard && hit.has_value()) {
             using namespace MapEditorInternal;

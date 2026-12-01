@@ -559,6 +559,9 @@ namespace MapEditorInternal {
     constexpr float DEFAULT_RUNTIME_CAMERA_FOV = 90.0f;
     constexpr float MIN_RUNTIME_CAMERA_FOV = 30.0f;
     constexpr float MAX_RUNTIME_CAMERA_FOV = 120.0f;
+    constexpr int DEFAULT_MIDDLE_SCROLL_GRACE_MS = 200;
+    constexpr int MIN_MIDDLE_SCROLL_GRACE_MS = 0;
+    constexpr int MAX_MIDDLE_SCROLL_GRACE_MS = 1000;
 
     constexpr float DEFAULT_TEXTURE_FIELD_SIZE = 200.0f;
     constexpr float MIN_TEXTURE_FIELD_SIZE = 32.0f;
@@ -777,6 +780,10 @@ namespace MapEditorInternal {
 
     // Field of view of the runtime editor's fly camera, in degrees.
     extern float runtimeCameraFov;
+
+    // How long after the middle button (camera look) is let go the runtime
+    // editor still ignores the scroll wheel, in milliseconds. 0: only while held.
+    extern int middleScrollGraceMs;
 
     // On: the runtime editor opens where its camera was last left. Off: it
     // opens at the 2D editor's mouse position instead.
