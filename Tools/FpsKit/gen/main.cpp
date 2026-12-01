@@ -114,6 +114,9 @@ int main(int argc, char** argv) {
     BuildLevel(kLevels[2], layouts, Level3);
     BuildLevel(kLevels[3], layouts, Level4);
     BuildLevel("Blank Base Level", layouts, LevelBlank);
+    // Made here, not with the other enemies: tags get the next free ID when first
+    // used, and levels store IDs, so new tags go after every tag the levels above make.
+    MakeSpecialEnemies();
     BuildLevel("Prefab Gallery", layouts, LevelGallery);
     BuildLevel("Gateway Showcase", layouts, LevelGateways);
 

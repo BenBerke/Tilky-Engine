@@ -175,6 +175,43 @@ static void AddBot() {
     }
 }
 
+// --newenemies: the Prefab Gallery with NewEnemies.lua on the player, plus a Boss
+// Spitter and two Boss Targets (Level Logic prefabs aren't in the gallery).
+static void AddNewEnemiesTest() {
+    const fs::path assets = ProjectManager::GetAssetsPath();
+    std::string error;
+    {
+        const fs::path file = assets / "Prefabs/Player/Player.prefab";
+        Level prefab;
+        if (!LevelSerialization::LoadPrefabFromFile(file, prefab, &error)) std::printf("prefab: %s\n", error.c_str());
+        LevelManager::ScopedCurrentLevel scope(prefab);
+        ComponentScript& test = prefab.entities[0].AddScript();
+        test.fileName = "Scripts/Test/NewEnemies";
+        test.enabled = true;
+        LevelSerialization::SavePrefabToFile(file, prefab, &error);
+    }
+    const fs::path file = assets / "Levels/Prefab Gallery.bson";
+    Level level;
+    if (!LevelSerialization::LoadLevelFromFile(file, level, nullptr, &error)) std::printf("gallery: %s\n", error.c_str());
+    LevelManager::ScopedCurrentLevel scope(level);
+    const auto put = [&](const char* prefab, const float x, const float y, const float z) {
+        const ID id = Prefab::Instantiate(level, prefab);
+        if (id == INVALID_ID) { std::printf("[newenemies] can't place %s\n", prefab); return; }
+        level.GetEntity(id)->GetComponent<ComponentTransform>()->position = {x, y, z};
+    };
+    // A project whose gallery predates these enemies (NE_PLACE=1) gets them too.
+    if (std::getenv("NE_PLACE") != nullptr) {
+        put("Prefabs/Enemies/Sailor.prefab", -60.0f, 0.0f, 300.0f);
+        put("Prefabs/Enemies/Necromancer.prefab", -20.0f, 0.0f, 300.0f);
+        put("Prefabs/Enemies/Captive Pod.prefab", 20.0f, 0.0f, 300.0f);
+        put("Prefabs/Enemies/Boss Brain.prefab", 60.0f, 0.0f, 300.0f);
+    }
+    put("Prefabs/Level Logic/Boss Spitter.prefab", 0.0f, 60.0f, 520.0f);
+    put("Prefabs/Level Logic/Boss Target.prefab", -150.0f, 0.0f, 450.0f);
+    put("Prefabs/Level Logic/Boss Target.prefab", 150.0f, 0.0f, 450.0f);
+    if (!LevelSerialization::SaveLevelToFile(file, level, nullptr, &error)) std::printf("gallery save: %s\n", error.c_str());
+}
+
 // Saving and loading every level must lose nothing a beginner would notice.
 static int RoundTrip(const fs::path& assets) {
     int failures = 0;
@@ -492,7 +529,9 @@ int main(int argc, char** argv) {
     GlobalEventVariables::LoadFromProjectSettings(settings);
     GlobalEventVariables::ResetValues();
     const bool checkCarry = argc > 5 && std::strcmp(argv[5], "--carry") == 0;
+    const bool newEnemies = argc > 5 && std::strcmp(argv[5], "--newenemies") == 0;
     if (checkCarry) MakeNoCameraLevel(ProjectManager::GetAssetsPath());
+    else if (newEnemies) AddNewEnemiesTest();
     else AddBot();
     if (!Localisation::LoadLanguage("en")) return 3;
     if (!Editor::LoadLevel(argv[2])) return 4;

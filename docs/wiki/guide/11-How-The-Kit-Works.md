@@ -50,7 +50,7 @@ Everything is in your project's `Assets` folder.
 
 Pickups, weapon pickups and decorations stay on the floor by themselves: their Transform's
 **Height Mode** (under the Snap to Wall button) is **Floor**. They ride lifts, follow a floor you
-raise or lower, and land on the floor when an enemy drops them. The four **Hanging** decorations
+raise or lower, and land on the floor when an enemy drops them. The **Hanging** decorations
 use **Ceiling** instead, so they hang from the ceiling above them. Decorations have no Rigidbody,
 because a Rigidbody would decide their height instead; the solid ones still block you with their
 Collider. See [Transform](../Transform.md#height-mode).

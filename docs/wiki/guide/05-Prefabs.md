@@ -38,6 +38,7 @@ From weakest to strongest, roughly:
 | **Zombie** | Rifle, from a distance |
 | **Shotgun Zombie** | Shotgun, hurts up close |
 | **Minigun Zombie** | Fast bullets |
+| **Sailor** | Bullets, like the Zombie but tougher |
 | **Serpentipede** | Claws and fireballs |
 | **Flesh Worm** | Bites, fast and tough |
 | **Stealth Worm** | Like the Flesh Worm, but hard to see |
@@ -49,8 +50,11 @@ From weakest to strongest, roughly:
 | **Matribite** | Flies, and spits out Deadflares |
 | **Pain Bringer** | Tough, with claws and fireballs |
 | **Pain Lord** | The Pain Bringer's bigger cousin |
+| **Necromancer** | Sets you on fire from afar, and brings dead enemies back to life |
 | **Assault Tripod** | Boss. Fires rockets. |
 | **Large Technospider** | Boss. Fires a stream of bullets. |
+| **Captive Pod** | Hangs from the ceiling and doesn't fight. When the last one in the level dies, the Lua signal **Captive Pods Freed** fires, for a door or anything else to listen for. |
+| **Boss Brain** | Doesn't fight. Killing it finishes the level. Pair it with a **Boss Spitter**, below. |
 
 Enemies wake when they see or hear you, and they can open doors.
 
@@ -83,6 +87,7 @@ These are what make a level into a game:
 | **Walk Over Trigger** | Walk through it to fire the event tag "Trigger 1" |
 | **Secret Spot** | Counts as a found secret when you step on it |
 | **Teleport Trigger** and **Teleport Destination** | Step on the trigger to go to the destination. See below. |
+| **Boss Spitter** and **Boss Target** | The Boss Brain's helpers. Once the Spitter sees you, it throws a cube at each Boss Target in turn, and every cube becomes a random monster. It stops when no Boss Brain is left. Put several Targets around your arena. |
 
 Switches are flat pictures that belong on a wall. After dragging one in, click **Snap to Wall** in its
 inspector and right-click the wall.

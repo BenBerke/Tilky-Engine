@@ -2,7 +2,10 @@
 template's Assets folder and writes art_manifest.json for gen/ (the prefab and
 level generator).
 
-usage: python -I extract.py <freedoom2.wad> <Assets folder> <manifest.json>
+usage: python -I extract.py <freedoom2.wad> <Assets folder> <manifest.json> [freedoom1.wad]
+
+With freedoom1.wad it also writes the textures and pictures that Freedoom: Phase 1
+draws differently, as "<NAME> (Phase 1).png", and Phase 1's own pictures.
 
 Everything here is Freedoom's (BSD-3-Clause): see Assets/Freedoom/COPYING.txt."""
 import json
@@ -38,7 +41,27 @@ ENEMIES = {
     "Matribite": ("PAIN", "ABCDEFGHIJKLM"),
     "Assault Tripod": ("CYBR", "ABCDEFGHIJKLMNOP"),
     "Large Technospider": ("SPID", "ABCDEFGHIJKLMNOPQRS"),
+    # Added 2026-12-01: the rest of Freedoom's monsters. Art and sounds only;
+    # gen/ makes no prefabs for them yet.
+    "Sailor": ("SSWV", "ABCDEFGHIJKLMNOPQRSTUV"),
+    "Necromancer": ("VILE", "ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]"),
+    "Captive Pod": ("KEEN", "ABCDEFGHIJKLM"),
+    "Boss Brain": ("BBRN", "AB"),
 }
+
+# Gib frames, drawn on the same canvas as the enemy's other frames so a flipbook
+# can swap to them. The frames above size the canvas, so a gib frame taller or
+# wider than those is cut at the edge (Zombie loses 4 pixels, Shotgun Zombie 6).
+GIBS = {
+    "Zombie": "MNOPQRSTU",
+    "Shotgun Zombie": "MNOPQRSTU",
+    "Minigun Zombie": "OPQRST",
+    "Serpentipede": "NOPQRSTU",
+}
+
+# Doom's frame letters after Z ([, \ and ]) are saved as 1, 2 and 3: Windows can't
+# have a backslash in a file name, and Ninja's glob of the template trips on brackets.
+FRAME_FILE_LETTER = {"[": "1", "\\": "2", "]": "3"}
 
 # Floor-standing things: folder under Sprites -> {name: lump prefix}.
 PROPS = {
@@ -64,7 +87,11 @@ PROPS = {
         "Burnt Tree": "TRE1", "Big Tree": "TRE2", "Stump": "SMIT", "Skull Pile": "POL5", "Impaled": "POL1",
         "Skull On Pole": "POL4", "Skulls On Pole": "POL2", "Hanging Body": "GOR2", "Hanging Legs": "GOR3",
         "Hanging Torso": "GOR4", "Hanging Twitch": "GOR1", "Blood Pool": "POB1", "Small Blood Pool": "POB2", "Gore Pile": "BRS1",
+        "Hanging Meat": "GOR5", "Hanging Victim 1": "HDB1", "Hanging Victim 2": "HDB2", "Hanging Victim 3": "HDB3",
+        "Hanging Victim 4": "HDB4", "Hanging Victim 5": "HDB5", "Hanging Victim 6": "HDB6", "Fire Shrine": "POL3",
+        "Impaled Twitching": "POL6", "Stone Figure": "SMT2",
     },
+    "Player": {"Player": "PLAY", "Player Crouching": "PLYC"},
 }
 
 # Centred effects: name -> lump prefix, frame letters.
@@ -75,6 +102,7 @@ EFFECTS = {
     "SKAG Ball": ("BFS1", "AB"), "SKAG Hit": ("BFE1", "ABCDEF"), "Tracer": ("FATB", "AB"), "Tracer Hit": ("FBXP", "ABC"),
     "Slug Ball": ("MANF", "AB"), "Spider Plasma": ("APLS", "AB"), "Spider Hit": ("APBX", "ABCDE"),
     "Barrel Explosion": ("BEXP", "ABCDE"), "Teleport Fog": ("TFOG", "ABCDEFGHIJ"), "Item Fog": ("IFOG", "ABCDE"),
+    "Necromancer Fire": ("FIRE", "ABCDEFGH"), "Spawn Cube": ("BOSF", "ABCD"), "SKAG Splash": ("BFE2", "ABCD"),
 }
 
 # Player weapons: drawn on a 320x168 canvas the way Doom draws them above its
@@ -82,7 +110,8 @@ EFFECTS = {
 WEAPONS = {
     "Fist": {"Ready": ["PUNGA0"], "B": ["PUNGB0"], "C": ["PUNGC0"], "D": ["PUNGD0"]},
     "Chainsaw": {"Ready1": ["SAWGC0"], "Ready2": ["SAWGD0"], "Fire1": ["SAWGA0"], "Fire2": ["SAWGB0"]},
-    "Pistol": {"Ready": ["PISGA0"], "B": ["PISGB0"], "C": ["PISGC0"], "Flash": ["PISFA0", "PISGB0"]},
+    "Pistol": {"Ready": ["PISGA0"], "B": ["PISGB0"], "C": ["PISGC0"], "D": ["PISGD0"], "E": ["PISGE0"],
+               "Flash": ["PISFA0", "PISGB0"]},
     "Shotgun": {"Ready": ["SHTGA0"], "B": ["SHTGB0"], "C": ["SHTGC0"], "D": ["SHTGD0"],
                 "Flash1": ["SHTFA0", "SHTGA0"], "Flash2": ["SHTFB0", "SHTGA0"]},
     "Super Shotgun": {"Ready": ["SHT2A0"], "B": ["SHT2B0"], "C": ["SHT2C0"], "D": ["SHT2D0"], "E": ["SHT2E0"],
@@ -118,7 +147,7 @@ TEKBRON1 TEKGREN1 TEKGREN2 TEKGREN3 TEKGREN4 TEKLITE TEKWALL1 TEKWALL2 TEKWALL3 
 WOOD5 WOOD6 WOOD9 WOODMET1 ZIMMER1 ZIMMER2 ZIMMER3 ZDOORF1 ZDOORB1 ZELDOOR BFALL1 BFALL2 BFALL3 BFALL4 SFALL1 SFALL2
 SFALL3 SFALL4 WFALL1 WFALL2 WFALL3 WFALL4 BLODRIP1 BLODRIP2 BLODRIP3 BLODRIP4""".split()
 
-SKIES = ["SKY1", "SKY2", "SKY3"]
+SKIES = ["SKY1", "SKY2", "SKY3", "SKY4"]
 
 FLATS = """FLAT1 FLAT1_1 FLAT1_2 FLAT1_3 FLAT2 FLAT3 FLAT4 FLAT5 FLAT5_1 FLAT5_2 FLAT5_3 FLAT5_4 FLAT5_5 FLAT5_6 FLAT5_7
 FLAT5_8 FLAT8 FLAT9 FLAT10 FLAT14 FLAT17 FLAT18 FLAT19 FLAT20 FLAT22 FLAT23 FLOOR0_1 FLOOR0_2 FLOOR0_3 FLOOR0_5 FLOOR0_6
@@ -129,6 +158,86 @@ GATE1 GATE2 GATE3 GATE4 GRASS1 GRASS2 GRNLITE1 GRNROCK MFLR8_1 MFLR8_2 MFLR8_3 M
 RROCK09 RROCK10 RROCK11 RROCK12 RROCK13 RROCK14 RROCK16 RROCK17 RROCK18 RROCK19 RROCK20 SFLR6_1 SFLR6_4 SFLR7_1 SFLR7_4
 SLIME01 SLIME02 SLIME03 SLIME04 SLIME09 SLIME10 SLIME11 SLIME12 STEP1 STEP2 TLITE6_1 TLITE6_4 TLITE6_5 TLITE6_6 NUKAGE1
 NUKAGE2 NUKAGE3 FWATER1 FWATER2 FWATER3 FWATER4 LAVA1 LAVA2 LAVA3 LAVA4 BLOOD1 BLOOD2 BLOOD3""".split()
+
+# Added 2026-12-01: every other wall and flat in freedoom2.wad (not F_SKY1 and the
+# DUMMY flats, which are placeholders). Folders: texture_folders.py.
+EXTRA_WALLS = """AASHITTY ASHWALL2 ASHWALL3 ASHWALL4 ASHWALL6 ASHWALL7 BIGBRIK3 BLAKWAL1 BLAKWAL2 BRNPOIS BRNSMAL1 BRNSMAL2 BRNSMALC
+BRNSMALL BRNSMALR BRONZE1 BRONZE2 BRONZE3 BRONZE4 BROVINE2 BRWINDOW BSTONE1 BSTONE2 BSTONE3 COMPWERD CRACKLE2 CRACKLE4
+DBRAIN1 DBRAIN2 DBRAIN3 DBRAIN4 FIRELAV2 FIREMAG1 FIREMAG2 FIREMAG3 GRAYPOIS GSTFONT1 GSTFONT2 GSTFONT3 GSTGARG
+GSTLION GSTSATYR GSTVINE1 GSTVINE2 ICKWALL4 ICKWALL5 ICKWALL7 MARBFAC2 MARBFAC3 MARBFAC4 MARBGRAY MARBLOD1 MIDBRONZ
+NUKEPOIS PANBLACK PANBLUE PANBOOK PANBORD1 PANBORD2 PANCASE1 PANCASE2 PANRED PIPES SK_LEFT SK_RIGHT SKINCUT SKINEDGE
+SKINLOW SKINMET1 SKINMET2 SKINSCAB SKINSYMB SKSNAKE2 SKSPINE2 SLADSKUL SLOPPY1 SLOPPY2 SP_DUDE1 SP_DUDE2 SP_DUDE4
+SP_DUDE5 SP_DUDE7 SP_DUDE8 SP_FACE2 SPCDOOR4 STARBR2 STARGR2 STUCCO1 STUCCO2 STUCCO3 SW1BRCOM SW1BRIK SW1BRN2 SW1BRNGN
+SW1BROWN SW1CMT SW1DIRT SW1GARG SW1GRAY1 SW1GSTON SW1LION SW1MARB SW1MET2 SW1MOD1 SW1PANEL SW1PIPE SW1ROCK SW1SATYR
+SW1SKULL SW1SLAD SW1STARG SW1STON1 SW1STON2 SW1STON6 SW1STONE SW1VINE SW1WDMET SW1WOOD SW1ZIM SW2BRCOM SW2BRIK SW2BRN2
+SW2BRNGN SW2BROWN SW2CMT SW2DIRT SW2GARG SW2GRAY1 SW2GSTON SW2LION SW2MARB SW2MET2 SW2MOD1 SW2PANEL SW2PIPE SW2ROCK
+SW2SATYR SW2SKULL SW2SLAD SW2STARG SW2STON1 SW2STON2 SW2STON6 SW2STONE SW2VINE SW2WDMET SW2WOOD SW2ZIM TANROCK7
+TANROCK8 TEKBRON2 TEKGREN5 TEKLITE2 WOOD10 WOOD12 WOOD4 WOOD7 WOOD8 WOODGARG WOODMET2 WOODMET3 WOODMET4 WOODVERT
+ZIMMER4 ZIMMER5 ZIMMER7 ZIMMER8 ZZWOLF1 ZZWOLF10 ZZWOLF11 ZZWOLF12 ZZWOLF13 ZZWOLF2 ZZWOLF3 ZZWOLF4 ZZWOLF5 ZZWOLF6
+ZZWOLF7 ZZWOLF9 ZZZFACE1 ZZZFACE2 ZZZFACE3 ZZZFACE4 ZZZFACE5 ZZZFACE6 ZZZFACE7 ZZZFACE8 ZZZFACE9 AASTINKY GRAY3 GRAY6
+GRAY8 GRAY9 GRAY10 GRAYTALG GRAYWARN GRAYRED GRAYWIDE GRAYDANG GRAYTAN0 GRAYTAN1 GRAYTAN2 GRAYTAN3 GRAYTAN4 GRAYTAN5
+GRAYTAN6 GRAYTAN7 GRAYTAN8 GRAYTAN9 ICKDOOR1 ICKWALL6 BLODGR1 BLODGR2 BLODGR3 BLODGR4 BROVINE BROWNWEL CEMPOIS
+COMPOHSO LITEMET MIDVINE1 MIDVINE2 SKINBORD SKINTEK1 SKINTEK2 SKULWAL3 ASHWALL BRNBIGC BRNBIGL BRNBIGR BRNPOIS2 LITE2
+LITE4 LITEBLU2 LITEBLU3 NUKESLAD PLANET1 SLADRIP1 SLADRIP2 SLADRIP3 STONPOIS ALTAQUA ASPHALT BIGMURAL BIGWALL BRNOPEN
+BTNTMETL BTNTSLVR CARLLF1 CARLLF2 CARLRT1 CARLRT2 CAVERN1 CAVERN4 CAVERN5 CAVERN6 CAVERN7 CRBLWDH6 CRBWDH64 CRLWDL6B
+CRWDL128 CRAWHBP CR64HBRM CR64HBBP CR64HGBP CR64SLGB CR64HBG CR128LG CR64LB CR64HBB CR64HGB CR64HGG CRBWHBP CRSMB
+CRWDL64A CRWDL64B CRWDL64C CRLWDT3 CRWDT32 CRBWLBP CR128LB CRWDH64 CRWDH64B CRLWDS6 CR128HGB CRAWLBP CRWDS64 CRLWDH6B
+CRLWDL6 CRLWDL6E CRLWDL6C CRLWDL6D CRTINYB CUBICLE CRLWDL12 CRLWDH6 CRBWDL12 CR64LG CRLWDVS DOC1 DOGRID DOWINDOW
+DOGLPANL DOGRMSC DOKGRIR DOPUNK4 DRFRONT DRSIDE1 DRSIDE2 DRTOPFR DRTOPSID DORED DISASTER DOGLDIR DOKODO1B DOKODO2B
+DOBWIRE DOBWIRE2 EGGREENI EGREDI EGSUPRT3 GRNMEN GRNOPEN LITEGRN1 LITERED1 LITERED2 LITEYEL2 LITEYEL3 LONGWALL MURAL1
+MURAL2 MTNT1 METAL-BD METAL-RM METAL2BD METALDR M_TEC M_RDOOR M_YDOOR PILLAR PNK4EXIT REDOPEN SMGLASS1 SMSTONE6
+STONEW1 STONEW5 SKIRTING STWALL TNTDOOR TYIRONLG TYIRONSM TYWHEEL1 TYUNDER1 WEBL WEBR YELMETAL A-BRBRK A-BRBRK2
+A-BRICK1 A-BRICK2 A-BRICK3 A-BROCK2 A-BROWN1 A-BROWN2 A-BROWN3 A-BROWN4 A-BROWN5 A-DBRI1 A-DBRI2 A-CAMO1 A-CAMO2
+A-CAMO3 A-CAMO4 A-CAMO5 A-CONCTE A-DROCK1 A-DROCK2 A-GRATE A-MARBLE A-MOSBRI A-MOSROK A-MOSRK2 A-MOULD A-MUD A-MYWOOD
+A-POIS A-RAIL1 A-ASKIN1 A-ASKIN2 A-ASKIN3 A-ASKIN4 A-ASKIN5 A-REDROK A-ROCK SLIME1 SLIME2 SLIME3 SLIME4 SLIME5 SLIME8
+A-TILE A-VINES A-VINE1 A-VINE2 A-VINE3 A-VINE4 A-WOOD1 A-YELLOW MIDSPCSM SPCDOOR0 SP_DUDE3 SP_DUDE6 SP_ROCK2 WOODSKUL
+EXITSGN2 REDWALL1 STARG4 LITESTON STONGARG P-DBRAN1 MC2 MC3 MC4 MC5 MC6 MC7 MC8 MC10 MC11 MC12 MC13 MC14 MC15 MC16
+MC17 MC18 MC19 P-DBRAN4 P-FRBLU1 AROCK2 AROCK3 AROCK4 AROCK5 P-FRBLU2 P-SKY1 P-SKY2 P-SKY3 SW1PSKUL SW2PSKUL T-BLODG1
+SW1TSKUL BLOD3 T-BLODG4 T-WFALL1 SW2TSKUL FALL3 T-WFALL4 T-SKY1 T-SKY2 T-SKY3 T-SLDRP1 SLAD4 SLAD5 SLAD6 SLAD7 SLAD8
+SLAD9 SLAD10 SLAD11 T-SLDRP3 SW1TSTON SW2TSTON PDUMMY PRED PBLUE PGREEN PORAN PWHITE DLEVSIGN AQCONC01 AQCONC02
+AQCONC03 AQCONC04 AQCONC05 AQCONC06 AQCONC07 AQCONC08 AQCONC09 AQCONC10 AQCONC11 AQCONC12 AQCONC13 AQCONC14 AQCONC15
+AQCONC16 AQCONC17 AQCONC18 AQDOOR01 AQDOOR02 AQLITE01 AQLITE02 AQLITE03 AQLITE04 AQLITE05 AQLITE06 AQLITE07 AQLITE08
+AQLITE09 AQLITE10 AQLITE11 AQLITE12 AQLITE13 AQLITE14 AQLITE15 AQLITE16 AQLITE17 AQLITE18 AQLITE19 AQLITE20 AQLITE21
+AQLITE22 AQLITE23 AQLITE24 AQLITE25 AQMETL01 AQMETL02 AQMETL03 AQMETL04 AQMETL05 AQMETL06 AQMETL07 AQMETL08 AQMETL09
+AQMETL10 AQMETL11 AQMETL12 AQMETL13 AQMETL14 AQMETL15 AQMETL16 AQMETL17 AQMETL18 AQMETL19 AQMETL20 AQMETL21 AQMETL22
+AQMETL23 AQMETL24 AQMETL25 AQMETL26 AQMETL27 AQMETL28 AQMETL29 AQMETL30 AQMETL31 AQMETL32 AQMETL33 AQPANL01 AQPANL02
+AQPANL03 AQPANL04 AQPANL05 AQPANL06 AQPANL07 AQPANL08 AQPANL09 AQPANL10 AQPIPE01 AQPIPE02 AQPIPE03 AQPIPE04 AQPIPE05
+AQPIPE06 AQPIPE07 AQPIPE08 AQPIPE09 AQPIPE10 AQPIPE11 AQPIPE12 AQPIPE13 AQPIPE14 AQRUST01 AQRUST02 AQRUST03 AQRUST04
+AQRUST05 AQRUST06 AQRUST07 AQRUST08 AQRUST09 AQRUST10 AQSUPP01 AQSUPP02 AQSUPP03 AQSUPP04 AQSUPP05 AQSUPP06 AQSUPP07
+AQSUPP08 AQSUPP09 AQSUPP10 AQSUPP11 AQSUPP12 AQSUPP13 AQTRIM01 AQTRIM02 AQTRIM03 AQTRIM04 AQTRIM05 AQTRIM06 AQTRIM07
+AQTRIM08 AQDIRT01 AQDIRT02 AQDIRT03 AQBRIK01 AQBRIK02 AQBRIK03 AQSECT01 AQSECT02 AQSECT03 AQSECT04 AQSECT05 AQSECT06
+AQSECT07 AQSECT08 AQSECT09 AQSECT10 AQSECT11 AQSECT12 AQSECT13 AQSECT14 AQSECT15 AQSECT16 AQCOMP01 AQTILE01 AQTILE02
+AQTILE03 AMOD1 SHAWN01 SHAWN02 SHAWN03 MOD1 MOD2 MOD3 MOD4 MOD5 DEXAL BASE BASE2 BASE3 CEILVINE CGRATE1 A-BRBK8
+A-BRBK28 A-PBRIK8 A-PBRK18 A-PBRK28 A-BROK28 A-DBRI18 A-DBRI28 A-MOSBK8 ESPITAN1 ESPITAN2 ESPITAN3 ESPIGR1 ESPIGR2
+ESPIBR1 ESPIBR2 ESPIG1 ESPIG2 ESPIG3 BIGDOR6A DOOR3L SKSNAKE3 SKSNAKE4 ZZWOLF2B ZZWOLF3B ZZWOLF4B ZZWOLF7B ZZWOLF8
+COMPUTE4 COMPLIT1 COMPLIT2 COMPLIT3 COMPVENT COMPWERA COMPWERB COMPWERC COMPWERE COMPWERF M_BDOOR METAL8 METAL9 PIPE7
+PIPE8 SLADAGN LITE1 LITEBLU5 SAW2""".split()
+
+EXTRA_FLATS = """CEIL5_3 RROCK05 RROCK06 RROCK07 RROCK08 RROCK15 SLIME05 SLIME06 SLIME07 SLIME08 SLIME13 SLIME14 SLIME15 SLIME16
+CONS1_9 SWATER1 SWATER2 SWATER3 SWATER4 AQF001 AQF002 AQF003 AQF004 AQF005 AQF006 AQF007 AQF008 AQF009 AQF010 AQF011
+AQF012 AQF013 AQF014 AQF015 AQF016 AQF017 AQF018 AQF019 AQF020 AQF021 AQF022 AQF023 AQF024 AQF025 AQF026 AQF027 AQF028
+AQF029 AQF030 AQF031 AQF032 AQF033 AQF034 AQF035 AQF036 AQF037 AQF038 AQF039 AQF040 AQF041 AQF042 AQF043 AQF044 AQF045
+AQF046 AQF047 AQF048 AQF049 AQF050 AQF051 AQF052 AQF053 AQF054 AQF055 AQF056 AQF057 AQF058 AQF059 AQF060 AQF061 AQF062
+AQF063 AQF064 AQF065 AQF066 AQF067 AQF068 AQF069 AQF070 AQF071 AQF072 AQF073 AQF074 AQF075 AQF076 FCGRATE1 FCGRATE2
+FLAT5_6B FLAT5_6C SFLR4_1 SFLR4_4 SFLR5_1 SFLR5_4""".split()
+
+WALLS += EXTRA_WALLS
+FLATS += EXTRA_FLATS
+
+# Textures Freedoom: Phase 1 (freedoom1.wad) draws differently under the same
+# name; written beside the Phase 2 one as "<NAME> (Phase 1).png".
+PHASE1_TEXTURES = """BIGDOOR7 BRNPOIS NUKEPOIS SHAWN1 SKY1 SKY2 SKY3 STEP1 STEP2 STEP3 STEP5 SW1BRN1 SW1STARG SW1STON2 SW1STONE SW2BRN1
+SW2STARG SW2STON2 SW2STONE""".split()
+
+# Switch plates: the small picture a switch texture pastes on its wall, as a
+# sprite to stick on any wall. name -> (off patch, on patch); SW1 textures use
+# the off one, SW2 the on one.
+SWITCH_PLATES = {
+    "Panel Lever": ("SW1S0", "SW1S1"), "Screen Panel": ("SW2S0", "SW2S1"), "Hourglass Lever": ("SW3S0", "SW3S1"),
+    "Small Screen Panel": ("SW4S0", "SW4S1"), "Skull Niche": ("SW2_7", "SW2_8"), "Flesh Eye": ("SW2_5", "SW2_6"),
+    "Warning Light": ("WARNB0", "WARNA0"), "Gem Button": ("W108_2", "W108_3"), "Metal Mask": ("SW1SKULL", "SW2SKULL"),
+    "Gargoyle": ("WALL42_6", "WALL47_5"), "Lion": ("WALL42_5", "WALL47_4"), "Satyr": ("WALL42_1", "WALL47_3"),
+}
 
 UI_PICS = """TITLEPIC INTERPIC BOSSBACK STBAR STARMS M_DOOM M_SKULL1 M_SKULL2 STKEYS0 STKEYS1 STKEYS2""".split()
 
@@ -163,7 +272,7 @@ SOUNDS = {
               "DSFIRXPL": "fireball explode", "DSFLAME": "fire", "DSFLAMST": "fire start", "DSMETAL": "metal step",
               "DSRADIO": "radio", "DSTINK": "tink"},
     "Player": {"DSOOF": "oof", "DSNOWAY": "no way", "DSPLPAIN": "pain", "DSPLDETH": "death", "DSPDIEHI": "death loud",
-               "DSJUMP": "jump", "DSSLOP": "gib"},
+               "DSJUMP": "jump", "DSSLOP": "gib", "DSOUCH": "ouch"},
     "Items": {"DSITEMUP": "item pickup", "DSGETPOW": "powerup pickup", "DSITMBK": "item respawn"},
     "Monsters": {"DSPOSIT1": "zombie sight 1", "DSPOSIT2": "zombie sight 2", "DSPOSIT3": "zombie sight 3",
                  "DSPODTH1": "zombie death 1", "DSPODTH2": "zombie death 2", "DSPODTH3": "zombie death 3",
@@ -179,7 +288,12 @@ SOUNDS = {
                  "DSMNPAIN": "slug pain", "DSBSPSIT": "spider sight", "DSBSPDTH": "spider death", "DSBSPACT": "spider active",
                  "DSBSPWLK": "spider walk", "DSPESIT": "matribite sight", "DSPEPAIN": "matribite pain",
                  "DSPEDTH": "matribite death", "DSCYBSIT": "tripod sight", "DSCYBDTH": "tripod death", "DSHOOF": "tripod hoof",
-                 "DSSPISIT": "large spider sight", "DSSPIDTH": "large spider death"},
+                 "DSSPISIT": "large spider sight", "DSSPIDTH": "large spider death",
+                 "DSSSSIT": "sailor sight", "DSSSDTH": "sailor death", "DSVILSIT": "necromancer sight",
+                 "DSVILACT": "necromancer active", "DSVILATK": "necromancer attack", "DSVIPAIN": "necromancer pain",
+                 "DSVILDTH": "necromancer death", "DSKEENPN": "captive pod pain", "DSKEENDT": "captive pod death",
+                 "DSBOSSIT": "boss brain sight", "DSBOSPIT": "boss brain spit", "DSBOSCUB": "boss brain cube",
+                 "DSBOSPN": "boss brain pain", "DSBOSDTH": "boss brain death"},
 }
 
 # ── PNG ─────────────────────────────────────────────────────────────────────
@@ -247,10 +361,11 @@ def sprite_frames(wad, prefix):
     return frames
 
 
-def extract_actor(wad, prefix, letters, out_dir, reference, centred=False):
+def extract_actor(wad, prefix, letters, out_dir, reference, centred=False, extra=""):
     """Writes every frame on one canvas, so the feet (or centre, for effects)
     stay in place from frame to frame. Doom rotation N goes in Tilky's 8-sided
-    sprite slot (9 - N) % 8. Returns the manifest entry."""
+    sprite slot (9 - N) % 8. Letters in extra are drawn on the same canvas but
+    don't size it. Returns the manifest entry."""
     frames = sprite_frames(wad, prefix)
     if letters is None:
         letters = "".join(sorted(frames))
@@ -272,11 +387,16 @@ def extract_actor(wad, prefix, letters, out_dir, reference, centred=False):
         down = 0  # below the floor: cut off, as Doom's floor would
     cw, ch = half_w * 2, up + down
 
+    for letter in extra:
+        for rot, (lump, _) in frames[letter].items():
+            if lump not in pics:
+                pics[lump] = wad.picture(lump)
+
     manifest = {"w": cw, "h": ch, "frames": {}}
-    for letter in letters:
+    for letter in letters + extra:
         rots = frames[letter]
         rotated = 0 not in rots
-        manifest["frames"][letter] = rotated
+        manifest["frames"][FRAME_FILE_LETTER.get(letter, letter)] = rotated
         for rot, (lump, flipped) in rots.items():
             w, h, left, top, _ = pics[lump]
             canvas = [-1] * (cw * ch)
@@ -284,7 +404,7 @@ def extract_actor(wad, prefix, letters, out_dir, reference, centred=False):
             x0 = half_w - (w - left if flipped else left)
             blit(canvas, cw, ch, pics[lump], x0, up - top, flipped)
             slot = (9 - rot) % 8 if rotated else None
-            name = letter + (str(slot) if rotated else "") + ".png"
+            name = FRAME_FILE_LETTER.get(letter, letter) + (str(slot) if rotated else "") + ".png"
             write_png(os.path.join(out_dir, name), cw, ch, indices_to_rgba(wad.palette, cw, ch, canvas))
     manifest["path"] = reference
     return manifest
@@ -367,6 +487,84 @@ def write_font(assets):
     write_pixel_font(os.path.join(assets, "Fonts", "Classic HUD.ttf"), "Classic HUD", glyphs, height=8, descent=0)
 
 
+def write_switch_plates(wad, assets):
+    for name, (off, on) in SWITCH_PLATES.items():
+        for state, lump in (("Off", off), ("On", on)):
+            w, h, _, _, pixels = wad.picture(lump)
+            write_png(os.path.join(assets, "Sprites", "Switch Plates", "%s %s.png" % (name, state)), w, h,
+                      indices_to_rgba(wad.palette, w, h, pixels))
+
+
+# Lumps that aren't pictures, or are data that happens to read as one.
+NOT_PICTURES = {"PLAYPAL", "COLORMAP", "ENDOOM", "GENMIDI", "DMXGUS", "DMXGUSC", "PNAMES", "TEXTURE1", "TEXTURE2"}
+MAP_LUMPS = {"THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS", "SSECTORS", "NODES", "SECTORS", "REJECT",
+             "BLOCKMAP", "BEHAVIOR"}
+
+
+def picture_lumps(wad):
+    """Every loose lump (outside the sprite, patch and flat ranges, not a sound,
+    song or map) that reads as a Doom picture."""
+    names, depth = [], 0
+    for name, _, size in wad.lumps:
+        if name.endswith("_START"):
+            depth += 1
+            continue
+        if name.endswith("_END"):
+            depth = max(0, depth - 1)
+            continue
+        if depth or size < 12 or name in NOT_PICTURES or name in MAP_LUMPS:
+            continue
+        if name.startswith(("DS", "DP", "D_", "DEMO", "MAP")) or (len(name) == 4 and name[0] == "E" and name[2] == "M"):
+            continue
+        if is_picture(wad.lump(name)):
+            names.append(name)
+    return names
+
+
+def is_picture(raw):
+    w, h = struct.unpack_from("<hh", raw, 0)
+    if not (0 < w <= 2048 and 0 < h <= 2048) or len(raw) < 8 + 4 * w:
+        return False
+    for x in range(w):
+        p = struct.unpack_from("<i", raw, 8 + 4 * x)[0]
+        if p < 8 + 4 * w or p >= len(raw):
+            return False
+    try:
+        decode_picture(raw)
+    except (IndexError, struct.error):
+        return False
+    return True
+
+
+def write_extra_pictures(wad, assets, phase1=None):
+    """UI/Extra Pictures: every menu, status bar, intermission and title picture
+    not already in UI/Pictures, Digits or Faces. With Phase 1's WAD, its own
+    pictures too, and "(Phase 1)" copies of those it draws differently."""
+    taken = set(UI_PICS) | set(FACES) | {lump for lumps in DIGITS.values() for lump in lumps}
+    folder = os.path.join(assets, "UI", "Extra Pictures")
+    for name in picture_lumps(wad):
+        if name in taken:
+            continue
+        w, h, _, _, pixels = wad.picture(name)
+        write_png(os.path.join(folder, name + ".png"), w, h, indices_to_rgba(wad.palette, w, h, pixels))
+    if phase1 is None:
+        return
+    for name in picture_lumps(phase1):
+        if wad.has(name) and phase1.lump(name) == wad.lump(name):
+            continue
+        label = name + (" (Phase 1)" if wad.has(name) else "")
+        w, h, _, _, pixels = phase1.picture(name)
+        write_png(os.path.join(folder, label + ".png"), w, h, indices_to_rgba(phase1.palette, w, h, pixels))
+
+
+def write_phase1_textures(phase1, assets, paths):
+    for name in PHASE1_TEXTURES:
+        kind = "sky" if name in SKIES else "wall"
+        w, h, pixels = phase1.texture(name)
+        path = paths[kind][name][:-4] + " (Phase 1).png"
+        write_png(os.path.join(assets, path), w, h, indices_to_rgba(phase1.palette, w, h, pixels))
+
+
 # ── Main ────────────────────────────────────────────────────────────────────
 
 
@@ -376,13 +574,16 @@ def main():
     manifest = {"enemies": {}, "props": {}, "effects": {}}
 
     # These folders hold only what this tool writes.
-    for folder in ("Pictures", "Digits", "Faces", "Words"):
+    for folder in ("Pictures", "Digits", "Faces", "Words", "Extra Pictures"):
         shutil.rmtree(os.path.join(assets, "UI", folder), ignore_errors=True)
     shutil.rmtree(os.path.join(assets, "Fonts"), ignore_errors=True)
+    shutil.rmtree(os.path.join(assets, "Sprites", "Switch Plates"), ignore_errors=True)
+    phase1 = Wad(sys.argv[4]) if len(sys.argv) > 4 else None
 
     for name, (prefix, letters) in ENEMIES.items():
         ref = "Sprites/Enemies/" + name
-        manifest["enemies"][name] = extract_actor(wad, prefix, letters, os.path.join(assets, ref), ref)
+        manifest["enemies"][name] = extract_actor(wad, prefix, letters, os.path.join(assets, ref), ref,
+                                                  extra=GIBS.get(name, ""))
         print("enemy", name, manifest["enemies"][name]["w"], manifest["enemies"][name]["h"])
 
     for group, things in PROPS.items():
@@ -420,6 +621,11 @@ def main():
         w, h, _, _, pixels = wad.picture(name)
         write_png(os.path.join(assets, "UI", "Pictures", name + ".png"), w, h, indices_to_rgba(wad.palette, w, h, pixels))
         manifest.setdefault("pictures", {})[name] = [w, h]
+
+    if phase1 is not None:
+        write_phase1_textures(phase1, assets, paths)
+    write_switch_plates(wad, assets)
+    write_extra_pictures(wad, assets, phase1)
 
     write_digits(wad, assets)
     write_faces(wad, assets)

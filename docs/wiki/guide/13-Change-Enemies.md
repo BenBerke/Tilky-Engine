@@ -40,6 +40,7 @@ Here's every enemy's starting point:
 | Zombie | 20 | 17.5 | 78 | Bullet, 9. Drops a Clip. |
 | Shotgun Zombie | 30 | 17.5 | 66 | Bullet, 18. Drops a Shotgun. |
 | Minigun Zombie | 70 | 17.5 | 66 | Bullet, 8. Drops a Minigun. |
+| Sailor | 50 | 17.5 | 66 | Bullet, 9. Drops a Clip. |
 | Serpentipede | 60 | 23 | 78 | Melee 12, Fireball |
 | Flesh Worm | 150 | 44 | 70 | Melee 22 |
 | Stealth Worm | 150 | 44 | 70 | Melee 22 |
@@ -51,8 +52,16 @@ Here's every enemy's starting point:
 | Matribite | 400 | 23 | 50 | Flies, spits Deadflares |
 | Pain Bringer | 500 | 23 | 20 | Melee 40, Red Ball |
 | Pain Lord | 1000 | 23 | 20 | Melee 40, Red Ball |
+| Necromancer | 700 | 33 | 4 | Fire on the target, then a blast: 20 + up to 70 nearby. Raises the dead. |
 | Assault Tripod | 4000 | 47 | 8 | Rockets |
 | Large Technospider | 3000 | 35 | 16 | Bullet, 15 |
+| Captive Pod | 100 | 0 | 100 | None |
+| Boss Brain | 250 | 0 | 100 | None |
+
+The Necromancer's attack and raising, and the Captive Pod, Boss Brain and Boss Spitter, are Lua scripts
+in `Scripts/Enemies`, each with its numbers as public fields you can change in the inspector. The
+Necromancer brings back any dead enemy whose **Corpse** script has a `raisePrefab`; clear that field
+on an enemy and it stays dead.
 
 ## The events and what they call
 

@@ -45,6 +45,18 @@ inline void MakeEffects() {
     MakeEffect("Grenade Explosion", "Rocket", "BCD", 0.14f, "Weapons/rocket explode", 44.0f, 120.0f);
     MakeEffect("Teleport Fog", "Teleport Fog", "ABCDEFGHIJ", 0.1f);
     MakeEffect("Item Fog", "Item Fog", "ABCDE", 0.14f, "Items/item respawn");
+    // Pictures only: the Boss Brain's death throes (BossBrain.lua plays the sounds).
+    MakeEffect("Brain Explosion", "Rocket", "BCD", 0.14f);
+
+    // Burns in front of a Necromancer's target until Necromancer.lua removes it.
+    const json& fireArt = Art("effects", "Necromancer Fire");
+    const auto fire = ArtFrames(fireArt, "ABCDEFGH", 0.057f);
+    const Str fireBook = Book("Animations/Effects/Necromancer Fire.fpk", fire, FlipbookLoopMode::Loop);
+    MakePrefab("Prefabs/Effects/Necromancer Fire.prefab", false, [&](Level&, Entity& e) {
+        auto* sprite = AddSprite(e, fireArt["w"], fireArt["h"], false);
+        SetSpriteFrame(sprite, fire[0]);
+        e.AddComponent<ComponentFlipbook>()->flipbookFileName = fireBook;
+    });
 }
 
 // ── Particle effects: prefabs nothing ever spawns ───────────────────────────
@@ -340,6 +352,10 @@ struct EnemySpec {
     float alpha = 1.0f;
     float missileScale = 4.0f;       // Doom's 1.0 at our map scale
     float missileMin = 0.0f;
+    float missileMax = 0.0f;         // 0 = no limit
+    bool raisable = true;            // a Necromancer can bring its body back
+    bool scriptedMissile = false;    // a script of its own attacks (OnMissileReady)
+    std::function<void(Level&, Entity&, const json& art)> extra; // anything else, last
 };
 
 inline void MakeEnemy(const EnemySpec& s) {
@@ -354,6 +370,8 @@ inline void MakeEnemy(const EnemySpec& s) {
     const Str walkBook = Book(folder + "Walk.fpk", walk, FlipbookLoopMode::Loop);
     const Str attackBook = Book(folder + "Attack.fpk", attack, FlipbookLoopMode::Once);
     const Str dieBook = Book(folder + "Die.fpk", die, FlipbookLoopMode::Once);
+    Str raiseBook;
+    if (s.raisable) raiseBook = Book(folder + "Raise.fpk", std::vector<Frame>(die.rbegin(), die.rend()), FlipbookLoopMode::Once);
 
     MakePrefab("Prefabs/Enemies/" + s.name + ".prefab", false, [&](Level& level, Entity& e) {
         e.tagIds = {Tag("Enemy")};
@@ -385,9 +403,10 @@ inline void MakeEnemy(const EnemySpec& s) {
         ai->missileDistanceOffset = 16.0f;
         ai->missileDistanceScale = s.missileScale;
         ai->missileMinRange = s.missileMin;
+        ai->missileMaxRange = s.missileMax;
         ai->attackPause = TotalTime(attack);
         ai->hasMelee = s.meleeDamage > 0;
-        ai->hasMissile = s.bulletDamage > 0 || !s.projectile.empty() || !s.spawnsEnemy.empty();
+        ai->hasMissile = s.bulletDamage > 0 || !s.projectile.empty() || !s.spawnsEnemy.empty() || s.scriptedMissile;
 
         // ── Counting ──
         e.events.push_back(Ev(PayloadOnStart{}, {Self("Count Me")}));
@@ -412,7 +431,14 @@ inline void MakeEnemy(const EnemySpec& s) {
 
         // ── Death: the body stays on the floor, but nothing bumps into it or shoots it ──
         // (Corpse.lua also leaves a pool of blood under whatever bleeds, through Fx.lua.)
-        AddLua(e, "Scripts/Enemies/Corpse");
+        // A Necromancer can raise it: it gets up as a new copy of this prefab, playing
+        // its death backwards.
+        ComponentScript& corpse = AddLua(e, "Scripts/Enemies/Corpse");
+        if (s.raisable) {
+            corpse.publicValues["raisePrefab"] = PrefabRef("Prefabs/Enemies/" + s.name + ".prefab");
+            corpse.publicValues["raiseFlipbook"] = raiseBook;
+            corpse.publicValues["raiseSeconds"] = TotalTime(die);
+        }
         e.events.push_back(Ev(PayloadMonsterDied{}, {Self("Die")}));
         e.dispatches.push_back(Dp("Die", AddVar("Kills", 1)));
         if (!s.death.empty()) e.dispatches.push_back(Dp("Die", Play(s.death)));
@@ -471,6 +497,8 @@ inline void MakeEnemy(const EnemySpec& s) {
             spit.cooldown = 3.0f;
             e.dispatches.push_back(spit);
         }
+
+        if (s.extra) s.extra(level, e, art);
     });
 }
 
@@ -501,7 +529,7 @@ inline void MakeEnemies() {
      s.meleeDamage = 30; s.projectile = "Green Ball"; s.flies = true; s.bleeds = false; s.muzzle = 9; s.sight = "Monsters/trilobite sight"; s.active = "Monsters/worm active";
      s.painSound = "Monsters/worm pain"; s.death = "Monsters/trilobite death"; s.attackSound = "World/fireball shoot"; s.meleeSound = "Monsters/claw"; MakeEnemy(s);}
     {EnemySpec s{"Deadflare", 100, 30, 4, 12, 100, "AB", 0.1f, "CD", 0.15f, "E", "FGHIJK"};
-     s.meleeDamage = 15; s.flies = true; s.bleeds = false; s.active = "Monsters/worm active"; s.painSound = "Monsters/worm pain"; s.death = "Monsters/deadflare death"; s.meleeSound = "Monsters/deadflare attack"; MakeEnemy(s);}
+     s.meleeDamage = 15; s.flies = true; s.bleeds = false; s.raisable = false; s.active = "Monsters/worm active"; s.painSound = "Monsters/worm pain"; s.death = "Monsters/deadflare death"; s.meleeSound = "Monsters/deadflare attack"; MakeEnemy(s);}
     {EnemySpec s{"Pain Bringer", 500, 23, 6, 16, 20, "ABCD", 0.086f, "EFG", 0.2f, "H", "IJKLMNO"};
      s.meleeDamage = 40; s.projectile = "Red Ball"; s.sight = "Monsters/pain bringer sight"; s.active = "Monsters/worm active"; s.painSound = "Monsters/worm pain";
      s.death = "Monsters/pain bringer death"; s.attackSound = "World/fireball shoot"; s.meleeSound = "Monsters/claw"; MakeEnemy(s);}
@@ -521,11 +549,145 @@ inline void MakeEnemies() {
      s.spawnsEnemy = "Deadflare"; s.flies = true; s.bleeds = false; s.sight = "Monsters/matribite sight"; s.painSound = "Monsters/matribite pain";
      s.death = "Monsters/matribite death"; MakeEnemy(s);}
     {EnemySpec s{"Assault Tripod", 4000, 47, 10, 27, 8, "ABCD", 0.086f, "EF", 0.17f, "G", "HIJKLMNOP"};
-     s.projectile = "Rocket"; s.muzzle = 16; s.missileScale = 2.0f; s.bleeds = false; s.sight = "Monsters/tripod sight"; s.painSound = "Monsters/zombie pain";
+     s.projectile = "Rocket"; s.muzzle = 16; s.missileScale = 2.0f; s.bleeds = false; s.raisable = false; s.sight = "Monsters/tripod sight"; s.painSound = "Monsters/zombie pain";
      s.death = "Monsters/tripod death"; s.attackSound = "Weapons/rocket launcher"; MakeEnemy(s);}
     {EnemySpec s{"Large Technospider", 3000, 35, 24, 25, 16, "ABCDEF", 0.086f, "AGH", 0.1f, "I", "JKLMNOPQRS"};
-     s.bulletDamage = 15; s.bulletChance = 80; s.shootDelay = 0.1f; s.bleeds = false; s.missileScale = 2.0f; s.sight = "Monsters/large spider sight"; s.painSound = "Monsters/zombie pain";
+     s.bulletDamage = 15; s.bulletChance = 80; s.shootDelay = 0.1f; s.bleeds = false; s.raisable = false; s.missileScale = 2.0f; s.sight = "Monsters/large spider sight"; s.painSound = "Monsters/zombie pain";
      s.death = "Monsters/large spider death"; s.attackSound = "Weapons/shotgun"; MakeEnemy(s);}
+    // Doom's SS: a zombie with a burst of hitscan shots.
+    {EnemySpec s{"Sailor", 50, 17.5f, 5, 14, 66, "ABCD", 0.086f, "EFGFG", 0.16f, "H", "IJKLM"};
+     s.bulletDamage = 9; s.bulletChance = 70; s.shootDelay = 0.32f; s.sight = "Monsters/sailor sight"; s.active = "Monsters/zombie active";
+     s.painSound = "Monsters/zombie pain"; s.death = "Monsters/sailor death"; s.attackSound = "Weapons/shotgun"; s.drop = clip; MakeEnemy(s);}
+    // Doom's Arch-vile: Necromancer.lua does its fire attack and raises the dead.
+    {EnemySpec s{"Necromancer", 700, 32.8f, 5, 14, 3.9f, "ABCDEF", 0.057f, "GHIJKLMNOP", 0.18f, "Q", "QRSTUVWXYZ"};
+     s.scriptedMissile = true; s.raisable = false; s.missileMax = 224; s.sight = "Monsters/necromancer sight";
+     s.active = "Monsters/necromancer active"; s.painSound = "Monsters/necromancer pain"; s.death = "Monsters/necromancer death";
+     const json& art = Art("enemies", "Necromancer");
+     const Str heal = Book("Animations/Enemies/Necromancer/Heal.fpk", ArtFrames(art, "123", 0.29f), FlipbookLoopMode::Once);
+     s.extra = [heal](Level&, Entity& e, const json&) {
+         ComponentScript& vile = AddLua(e, "Scripts/Enemies/Necromancer");
+         vile.publicValues["firePrefab"] = PrefabRef("Prefabs/Effects/Necromancer Fire.prefab");
+         vile.publicValues["healFlipbook"] = heal;
+         vile.publicValues["healSeconds"] = 0.87f;
+         vile.publicValues["attackSound"] = Sound("Monsters/necromancer attack");
+         vile.publicValues["fireStartSound"] = Sound("World/fire start");
+         vile.publicValues["fireSound"] = Sound("World/fire");
+         vile.publicValues["blastSound"] = Sound("World/barrel explode");
+         vile.publicValues["raiseSound"] = Sound("Player/gib");
+     };
+     MakeEnemy(s);}
+}
+
+// ── Enemies that don't walk: Doom's Commander Keen and the Icon of Sin ─────
+
+// A Monster AI that can be hurt but never looks, listens, walks or attacks (like the barrel).
+inline ComponentMonsterAI* AddTargetAI(Entity& e, const float health, const float painChance) {
+    auto* ai = e.AddComponent<ComponentMonsterAI>();
+    ai->health = health;
+    ai->painChance = painChance;
+    ai->sightFov = 0.0f;
+    ai->sightRange = 0.01f;
+    ai->nearRange = 0.0f;
+    ai->hasMelee = false;
+    ai->hasMissile = false;
+    ai->hearing = false;
+    ai->infights = false;
+    ai->drivePathfinder = false;
+    return ai;
+}
+
+inline void MakeSpecialEnemies() {
+    // Hangs from the ceiling. When the last one dies, CaptivePod.lua fires the Lua
+    // Signal "Captive Pods Freed", for a door or anything else to listen for.
+    {
+        const json& art = Art("enemies", "Captive Pod");
+        const Str folder = "Animations/Enemies/Captive Pod/";
+        const Frame hang = ArtFrame(art, "A", 1.0f);
+        const Str hangBook = Book(folder + "Hang.fpk", {hang}, FlipbookLoopMode::Loop);
+        const Str painBook = Book(folder + "Pain.fpk", {ArtFrame(art, "M", 0.11f), ArtFrame(art, "A", 0.1f)}, FlipbookLoopMode::Once);
+        const Str dieBook = Book(folder + "Die.fpk", ArtFrames(art, "BCDEFGHIJKL", 0.17f), FlipbookLoopMode::Once);
+        MakePrefab("Prefabs/Enemies/Captive Pod.prefab", false, [&](Level& level, Entity& e) {
+            e.tagIds = {Tag("Enemy"), Tag("Bleeds"), Tag("Captive Pod")};
+            e.GetComponent<ComponentTransform>()->heightMode = HeightMode::CEILING;
+            auto* sprite = AddSprite(e, art["w"], art["h"], false);
+            SetSpriteFrame(sprite, hang);
+            e.AddComponent<ComponentFlipbook>()->flipbookFileName = hangBook;
+            // As tall as the sprite: Height Mode hangs it by the taller of the two, so a
+            // taller collider would lift the pod when it dies and its collider stops counting.
+            AddCapsule(level, e, 4.0f, art["h"].get<float>() * 0.25f); // no Rigidbody: it stays where Height Mode puts it
+
+            AddTargetAI(e, 100.0f, 100.0f)->dieFlipbook = dieBook;
+            ComponentScript& pod = AddLua(e, "Scripts/Enemies/CaptivePod");
+            pod.publicValues["painFlipbook"] = painBook;
+
+            e.events.push_back(Ev(PayloadOnStart{}, {Self("Count Me")}));
+            e.dispatches.push_back(Dp("Count Me", AddVar("TotalKills", 1), 0.05f));
+            e.events.push_back(Ev(PayloadMonsterPain{}, {Self("Pain Sound")}));
+            e.dispatches.push_back(Dp("Pain Sound", Play("Monsters/captive pod pain")));
+            e.events.push_back(Ev(PayloadMonsterDied{}, {Self("Die")}));
+            e.dispatches.push_back(Dp("Die", AddVar("Kills", 1)));
+            e.dispatches.push_back(Dp("Die", Play("Monsters/captive pod death")));
+        });
+    }
+
+    // The brain: shoot it to win. Its Died event shows the Intermission a few seconds
+    // later, after BossBrain.lua's explosions.
+    {
+        const json& art = Art("enemies", "Boss Brain");
+        const Str painBook = Book("Animations/Enemies/Boss Brain/Pain.fpk", {ArtFrame(art, "B", 0.1f), ArtFrame(art, "A", 0.1f)},
+                                  FlipbookLoopMode::Once);
+        const Str idleBook = Book("Animations/Enemies/Boss Brain/Idle.fpk", {ArtFrame(art, "A", 1.0f)}, FlipbookLoopMode::Loop);
+        MakePrefab("Prefabs/Enemies/Boss Brain.prefab", false, [&](Level& level, Entity& e) {
+            e.tagIds = {Tag("Boss Brain")};
+            auto* sprite = AddSprite(e, art["w"], art["h"], false);
+            SetSpriteFrame(sprite, ArtFrame(art, "A", 1.0f));
+            e.AddComponent<ComponentFlipbook>()->flipbookFileName = idleBook;
+            AddCapsule(level, e, 8.0f, 28.0f);
+            AddTargetAI(e, 250.0f, 100.0f);
+
+            ComponentScript& brain = AddLua(e, "Scripts/Enemies/BossBrain");
+            brain.publicValues["explosionPrefab"] = PrefabRef("Prefabs/Effects/Brain Explosion.prefab");
+            brain.publicValues["painFlipbook"] = painBook;
+            brain.publicValues["painSound"] = Sound("Monsters/boss brain pain");
+            brain.publicValues["burstSound"] = Sound("Weapons/rocket explode");
+
+            e.events.push_back(Ev(PayloadMonsterDied{}, {Self("Brain Dies")}, {}, 1));
+            e.dispatches.push_back(Dp("Brain Dies", Play("Monsters/boss brain death"), 0.0f, {Then(Tagged("Intermission", "Show"), 3.5f)}));
+        });
+    }
+
+    // What the Boss Spitter throws: flies through walls to a Boss Target and becomes a monster.
+    {
+        const json& art = Art("effects", "Spawn Cube");
+        const auto frames = ArtFrames(art, "ABCD", 0.1f);
+        const Str book = Book("Animations/Projectiles/Spawn Cube.fpk", frames, FlipbookLoopMode::Loop);
+        MakePrefab("Prefabs/Projectiles/Spawn Cube.prefab", false, [&](Level&, Entity& e) {
+            auto* sprite = AddSprite(e, art["w"], art["h"], false);
+            SetSpriteFrame(sprite, frames[0]);
+            e.AddComponent<ComponentFlipbook>()->flipbookFileName = book;
+            ComponentScript& cube = AddLua(e, "Scripts/Enemies/BossCube");
+            cube.publicValues["fogPrefab"] = PrefabRef("Prefabs/Effects/Teleport Fog.prefab");
+            cube.publicValues["flySound"] = Sound("Monsters/boss brain cube");
+            cube.publicValues["arriveSound"] = Sound("World/teleport");
+        });
+    }
+
+    // Invisible, like the Teleport Destination: they show in the editor only.
+    MakePrefab("Prefabs/Level Logic/Boss Spitter.prefab", false, [&](Level&, Entity& e) {
+        e.GetComponent<ComponentTransform>()->scale = {1, 1, 1};
+        ComponentScript& spitter = AddLua(e, "Scripts/Enemies/BossSpitter");
+        spitter.publicValues["cubePrefab"] = PrefabRef("Prefabs/Projectiles/Spawn Cube.prefab");
+        spitter.publicValues["wakeSound"] = Sound("Monsters/boss brain sight");
+        spitter.publicValues["spitSound"] = Sound("Monsters/boss brain spit");
+        const char* monsters[] = {"Serpentipede", "Flesh Worm", "Stealth Worm", "Matribite", "Trilobite", "Necromancer",
+                                  "Hangman", "Technospider", "Combat Slug", "Pain Bringer", "Pain Lord"};
+        for (int i = 0; i < 11; ++i)
+            spitter.publicValues["monster" + std::to_string(i + 1)] = PrefabRef("Prefabs/Enemies/" + Str(monsters[i]) + ".prefab");
+    });
+    MakePrefab("Prefabs/Level Logic/Boss Target.prefab", false, [&](Level&, Entity& e) {
+        e.GetComponent<ComponentTransform>()->scale = {1, 1, 1};
+        e.tagIds = {Tag("Boss Target")};
+    });
 }
 
 // ── Weapons in the player's hands ───────────────────────────────────────────
@@ -751,9 +913,13 @@ inline void MakePickups() {
 inline void MakeDecorations() {
     // No collider: you walk through these.
     const std::set<Str> soft = {"Candle", "Skull Pile", "Blood Pool", "Small Blood Pool", "Gore Pile",
-                                "Hanging Body", "Hanging Legs", "Hanging Torso", "Hanging Twitch"};
+                                "Hanging Body", "Hanging Legs", "Hanging Torso", "Hanging Twitch", "Hanging Meat",
+                                "Hanging Victim 1", "Hanging Victim 2", "Hanging Victim 3", "Hanging Victim 4",
+                                "Hanging Victim 5", "Hanging Victim 6"};
     // Hang from the ceiling; every other decoration stands on the floor.
-    const std::set<Str> hanging = {"Hanging Body", "Hanging Legs", "Hanging Torso", "Hanging Twitch"};
+    const std::set<Str> hanging = {"Hanging Body", "Hanging Legs", "Hanging Torso", "Hanging Twitch", "Hanging Meat",
+                                   "Hanging Victim 1", "Hanging Victim 2", "Hanging Victim 3", "Hanging Victim 4",
+                                   "Hanging Victim 5", "Hanging Victim 6"};
     // Not decorations, or made by hand below.
     const std::set<Str> skip = {"Barrel"};
 
