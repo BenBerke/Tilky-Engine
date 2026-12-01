@@ -39,6 +39,7 @@ Everything is in your project's `Assets` folder.
 | `Prefabs/Weapons/In Hand` | The weapons you hold, which do the shooting |
 | `Prefabs/Weapons/Pickups` | The weapons lying on the floor, which give you the one in your hands |
 | `Prefabs/Pickups` | Ammo, health, armor, keys and powerups |
+| `Prefabs/Decorations` | Torches, pillars, trees, lamps, gore and other scenery |
 | `Prefabs/Level Logic` | Switches, triggers, secrets and teleporters |
 | `UI Layouts` | The HUD and all the menu screens |
 | `Scripts` | The kit's Lua scripts, for the few jobs dispatches can't do |
@@ -46,6 +47,13 @@ Everything is in your project's `Assets` folder.
 | `Textures` | Wall and floor pictures, sorted by kind: `Doors`, `Switches`, `Lights`, `Technology`, `Metal`, `Wood`, `Crates`, `Brick`, `Stone`, `Nature`, `Hell`, `Liquids`, `Steps`, `Floors`, `Ceilings`, `Teleporters`, `Sky` |
 | `Sprites`, `Sounds`, `Music`, `UI`, `Fonts` | Art and audio |
 | `Freedoom` | The licence for the art, which must stay with your game if you use that art |
+
+Pickups, weapon pickups and decorations stay on the floor by themselves: their Transform's
+**Height Mode** (under the Snap to Wall button) is **Floor**. They ride lifts, follow a floor you
+raise or lower, and land on the floor when an enemy drops them. The four **Hanging** decorations
+use **Ceiling** instead, so they hang from the ceiling above them. Decorations have no Rigidbody,
+because a Rigidbody would decide their height instead; the solid ones still block you with their
+Collider. See [Transform](../Transform.md#height-mode).
 
 ## The variables
 

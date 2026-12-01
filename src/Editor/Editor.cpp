@@ -17,6 +17,7 @@
 #include "Headers/Engine/InputManager.hpp"
 #include "Headers/Objects/Level.hpp"
 #include "Headers/Map/LevelManager.hpp"
+#include "Headers/Map/MapQueries.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Engine/Local/Local.hpp"
 #include "Headers/Runtime/RuntimeSession.hpp"
@@ -220,10 +221,11 @@ namespace Editor {
         play = false;
         shutdown = false;
 
-        editingSector = false;
-        selectedSectorID = INVALID_ID;
-
-        editingEntity = false;
+        // The whole selection, not only the flags: the 3D view pulls the
+        // selected lists, so a list left behind after Play gave it a gizmo
+        // on an entity the empty inspector no longer showed.
+        ClearSectorSelection();
+        ClearEntitySelection();
 
         sectorBeingCreated.clear();
         pendingSectorParams = {};
@@ -497,6 +499,10 @@ namespace Editor {
             // After everything that moves entities, so a snapped one is
             // drawn back on its wall.
             if (WallSnap::Enforce(LevelManager::CurrentLevel())) MarkUnsavedChanges();
+
+            // Height Mode, live: after the wall snap, which may move it
+            // along the wall, and after anything that changes a floor.
+            if (MapQueries::ApplyHeightModes(LevelManager::CurrentLevel())) MarkUnsavedChanges();
 
             // After the input, so what it changed is drawn this frame: into
             // the Map panel's texture, which DrawEditorUI shows with the

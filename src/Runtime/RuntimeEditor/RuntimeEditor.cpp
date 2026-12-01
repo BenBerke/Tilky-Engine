@@ -3323,6 +3323,7 @@ namespace RuntimeEditor {
         // After the gizmo, so a snapped entity dragged off its wall is back
         // on it before anything draws.
         if (WallSnap::Enforce(level)) MapEditorInternal::MarkUnsavedChanges();
+        if (MapQueries::ApplyHeightModes(level)) MapEditorInternal::MarkUnsavedChanges();
 
         //endregion
 

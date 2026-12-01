@@ -2830,7 +2830,8 @@ namespace LevelSerialization {
             {"position", Vec3Json(c.position)},
             {"rotation", {c.rotation.x, c.rotation.y, c.rotation.z, c.rotation.w}},
             {"sectorIndex", c.sectorIndex},
-            {"scale", Vec3Json(c.scale)}
+            {"scale", Vec3Json(c.scale)},
+            {"heightMode", static_cast<int>(c.heightMode)}
         };
     }
 
@@ -2844,6 +2845,14 @@ namespace LevelSerialization {
         }.Normalized();
         c.sectorIndex = j["sectorIndex"].get<int>();
         c.scale = Vec3FromJson(j["scale"]);
+
+        // Missing in levels and prefabs saved before Height Mode: Free.
+        c.heightMode = HeightMode::FREE;
+        if (const auto it = j.find("heightMode"); it != j.end() && it->is_number_integer()) {
+            const int mode = it->get<int>();
+            if (mode >= static_cast<int>(HeightMode::FREE) && mode <= static_cast<int>(HeightMode::CEILING))
+                c.heightMode = static_cast<HeightMode>(mode);
+        }
         return true;
     }
 

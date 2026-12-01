@@ -401,6 +401,10 @@ struct LevelB {
             level.sky.texture = TexturePath("sky", skyTexture);
         }
 
+        // Saved at the height their Height Mode keeps them at, so the editor
+        // doesn't move them (and mark the level unsaved) on opening.
+        MapQueries::ApplyHeightModes(level);
+
         // Links every placed prefab up with what it overrides.
         for (Entity& entity : level.entities) {
             if (entity.prefabLink.prefab.empty()) continue;

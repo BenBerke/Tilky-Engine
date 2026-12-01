@@ -96,6 +96,67 @@ namespace MapQueries {
         return true;
     }
 
+    float EntityTopAboveFeet(const Level& level, const ComponentTransform& transform) {
+        bool found = false;
+        float top = 0.0f;
+
+        const auto Consider = [&](const float height) {
+            top = found ? std::max(top, height) : height;
+            found = true;
+        };
+
+        // Sprites stand on their offset point, Transform scale z tall.
+        for (const ComponentSprite* sprite : level.sprites.GetAll(transform.ownerID)) {
+            if (!sprite->isActive) continue;
+            Consider(transform.LocalToWorld(sprite->offset).y - transform.position.y + transform.scale.z);
+        }
+
+        for (const ComponentCollider* collider : level.colliders.GetAll(transform.ownerID)) {
+            if (!collider->isActive || collider->isTrigger) continue;
+            Consider(collider->Base(transform).y - transform.position.y + collider->Height(transform));
+        }
+
+        return found ? top : transform.scale.y;
+    }
+
+    bool ApplyHeightMode(Level& level, ComponentTransform& transform) {
+        if (transform.heightMode == HeightMode::FREE) return false;
+        if (level.rigidbodies.Get(transform.ownerID) != nullptr) return false;
+
+        const Vector2 point = {transform.position.x, transform.position.z};
+        const int hint = transform.sectorIndex >= 0 && transform.sectorIndex < static_cast<int>(level.sectors.size())
+            ? transform.sectorIndex
+            : -1;
+
+        const int sectorIndex = FindSectorContainingPoint(level.sectors, point, hint);
+        if (sectorIndex < 0) return false;
+
+        const Sector& sector = level.sectors[sectorIndex];
+
+        const int floorIndex = FindFloorAtHeight(sector, point, transform.position.y);
+        if (floorIndex < 0) return false;
+
+        const SectorFloor& floor = sector.floors[floorIndex];
+
+        const float height = transform.heightMode == HeightMode::FLOOR
+            ? SurfaceHeightAt(sector, floor.floor, point)
+            : SurfaceHeightAt(sector, floor.ceiling, point) - EntityTopAboveFeet(level, transform);
+
+        if (std::abs(height - transform.position.y) <= 1e-4f) return false;
+
+        transform.SetPosition({transform.position.x, height, transform.position.z});
+        transform.isDirty = true;
+
+        return true;
+    }
+
+    bool ApplyHeightModes(Level& level) {
+        bool moved = false;
+        for (ComponentTransform& transform : level.transforms.components)
+            if (ApplyHeightMode(level, transform)) moved = true;
+        return moved;
+    }
+
     int FindSectorContainingPoint(const std::vector<Sector> &sectors, const Vector2 position, const int hintSector)
     {
         // Fast path: still in the same sector (overwhelmingly common)

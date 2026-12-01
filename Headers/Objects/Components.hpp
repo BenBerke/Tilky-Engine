@@ -5,6 +5,7 @@
 #ifndef TILKY_ENGINE_COMPONENTS_HPP
 #define TILKY_ENGINE_COMPONENTS_HPP
 #include <algorithm>
+#include <cstddef>
 #include <type_traits>
 #include <vector>
 #include <unordered_map>
@@ -825,6 +826,16 @@ struct ComponentAudioSource {
 // Stores things related to the entity's whereabouts
 // Every entity MUST have a transform component
 struct Sector;
+
+// What holds an entity's height, without a Rigidbody (a Rigidbody wins: the
+// mode is ignored while one is attached). Applied every frame while playing
+// and live in the editor - see MapQueries::ApplyHeightMode.
+enum class HeightMode : std::uint8_t {
+    FREE,    // the height is whatever the position says
+    FLOOR,   // feet on the floor under it
+    CEILING  // visible top against the ceiling above it
+};
+
 struct ComponentTransform {
     ID ownerID = INVALID_ID;
     ComponentInstanceID instanceID = INVALID_COMPONENT_INSTANCE_ID;
@@ -848,6 +859,9 @@ struct ComponentTransform {
     ID sectorId = std::numeric_limits<ID>::max(); // Stores the absoulete ID of the sector, this should be for things like scripting
     bool isDirty = false;
 
+    // In the padding after isDirty, so the struct doesn't grow.
+    HeightMode heightMode = HeightMode::FREE;
+
     void AddPosition(const Vector3& position);
     void SetPosition(const Vector3& position);
     bool UpdateObjectSectorAndFloor(std::vector<Sector>& sectors);
@@ -855,6 +869,14 @@ struct ComponentTransform {
     // World position of a component offset (Sprite/Model/Collider/AudioSource::offset).
     [[nodiscard]] Vector3 LocalToWorld(const Vector3& offset) const;
 };
+
+// heightMode only fills tail padding: the size is what it would be with
+// isDirty as the last field. (The size itself differs between the SIMD and
+// NOSIMD builds, where Vector3/Quaternion are 16-byte aligned or not.)
+static_assert(sizeof(ComponentTransform) ==
+                  (offsetof(ComponentTransform, isDirty) + sizeof(bool) + alignof(ComponentTransform) - 1)
+                      / alignof(ComponentTransform) * alignof(ComponentTransform),
+              "ComponentTransform grew: heightMode is meant to sit in existing padding");
 
 enum SideCount {
     SIDECOUNT_SINGLE,

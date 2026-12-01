@@ -33,6 +33,27 @@ entity: physics, the player controller or a script.
 base collider is its lowest active, non-trigger collider). Physics keeps it up to date for entities with
 a Rigidbody and a Collider.
 
+### Height Mode
+
+`heightMode` keeps an entity at the floor or ceiling **without a [Rigidbody](Rigidbody.md)**:
+
+| Mode | What it does |
+|---|---|
+| **Free** | Nothing: the height is whatever `position.y` says. The default. |
+| **Floor** | `position.y` is always the height of the floor under it. |
+| **Ceiling** | Its top always touches the ceiling above it. The top is its highest active sprite (`scale.z` tall) or solid collider; with neither, `scale.y` is used. |
+
+It is applied every frame, so the entity rides lifts, doors and moving floors and snaps straight up
+or down steps and ledges. In a sector with stacked floors it uses the floor nearest its feet. It is
+also applied live in the editor: dragging the entity or changing a floor height moves it.
+
+- It is applied after scripts, so a script that sets `position.y` is put back the same frame.
+- It is ignored while the entity has a Rigidbody (physics decides its height then), while the
+  entity is disabled, and outside every sector.
+
+In the inspector it is the **Height Mode** dropdown under the Snap to Wall button, not in the
+Transform section.
+
 ### Scale
 
 `scale` means something different to each component that reads it:
@@ -68,6 +89,7 @@ It does not move the camera. The camera has its own `yaw` and `pitch` (see [Came
 | **Position** (X, Y, Z) | `position` | `0, 0, 0` | World position of the entity's pivot. |
 | **Rotation** (X, Y, Z) | `rotation` | `0, 0, 0` | Degrees in the inspector, a quaternion in Lua. |
 | **Scale** (X, Y, Z) | `scale` | `32, 32, 32` | See [Scale](#scale). |
+| **Height Mode** | `heightMode` | Free | Under the Snap to Wall button. See [Height Mode](#height-mode). |
 
 ## Scripting
 
@@ -78,6 +100,7 @@ It does not move the camera. The camera has its own `yaw` and `pitch` (see [Came
 | `rotation` | Vector4 | read/write | Quaternion `(x, y, z, w)`. Normalised when written. |
 | `scale` | Vector3 | read/write | |
 | `relativeHeight` | number | read/write | Height of the base collider's bottom above the floor. Physics overwrites it every frame on physics bodies. |
+| `heightMode` | HeightMode | read/write | `HeightMode.Free`, `HeightMode.Floor` or `HeightMode.Ceiling`. See [Height Mode](#height-mode). |
 | `sectorIndex` | integer | read-only | Internal index of the current sector, `-1` outside the map. Use `entity:GetSector()` instead: it returns the sector itself and survives map edits. |
 | `isDirty` | boolean | read/write | Engine flag meaning "moved this frame". You shouldn't need it. |
 | `forward` | Vector3 | read-only | Unit vector the entity faces (local +Z), from `rotation`. |

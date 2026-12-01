@@ -317,6 +317,12 @@ namespace {
             Prop("color", "Vector4", false, "RGBA, each 0..1. Alpha below 1 makes the text see-through."),
         }));
 
+        RegisterType(Type("HeightMode", "Enum: Free, Floor or Ceiling - see Transform.heightMode.", {
+            Prop("Free", "integer", true),
+            Prop("Floor", "integer", true),
+            Prop("Ceiling", "integer", true),
+        }));
+
         RegisterType(Type("Transform", "Position/rotation/scale in world space.", {
             Prop("isValid", "boolean", true),
             Prop("position", "Vector3"),
@@ -324,6 +330,7 @@ namespace {
             Prop("scale", "Vector3"),
             Prop("relativeHeight", "number", false, "Height of the lowest collider's bottom above the current sector floor."),
             Prop("sectorIndex", "integer", true),
+            Prop("heightMode", "HeightMode", false, "What holds the height without a Rigidbody: Free (the position), Floor (feet on the floor under it) or Ceiling (its top against the ceiling). Applied every frame, after scripts, so a position.y write is put back. Ignored while it has a Rigidbody."),
             Prop("isDirty", "boolean"),
             Prop("forward", "Vector3", true, "Unit vector the entity faces (local +Z), from rotation."),
             Prop("right", "Vector3", true, "Unit vector to the entity's right, from rotation."),
@@ -377,6 +384,10 @@ void LuaScriptSystem::RegisterComponentBindings(sol::state& lua) {
     RegisterComponentMetadata();
 
     lua.new_enum( "ColliderType","Sphere", COLLIDERTYPE_SPHERE, "Box", COLLIDERTYPE_BOX, "Capsule", COLLIDERTYPE_CAPSULE);
+    lua.new_enum("HeightMode",
+                 "Free", static_cast<int>(HeightMode::FREE),
+                 "Floor", static_cast<int>(HeightMode::FLOOR),
+                 "Ceiling", static_cast<int>(HeightMode::CEILING));
     lua.new_enum("PathfinderInput",
                  "Position", static_cast<int>(PathfinderInput::POSITION),
                  "Entity", static_cast<int>(PathfinderInput::ENTITY));
@@ -503,6 +514,11 @@ void LuaScriptSystem::RegisterComponentBindings(sol::state& lua) {
         ),
 
         "sectorIndex", sol::property(&ScriptTransform::GetSectorIndex),
+
+        "heightMode", sol::property(
+            &ScriptTransform::GetHeightMode,
+            &ScriptTransform::SetHeightMode
+        ),
 
         "isDirty", sol::property(
             &ScriptTransform::GetIsDirty,

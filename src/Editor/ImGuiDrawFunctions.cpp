@@ -6087,7 +6087,9 @@ namespace ImGuiDrawFunctions {
         }
         ImGui::PopID();
 
-        // ── Snap to Wall / Snap to Floor, under the name ─────────────────────
+        DrawPersistenceFields(entity);
+
+        // ── Snap to Wall / Snap to Floor, under Persist Between Levels ───────
         if (state.allowSnapToWall || state.allowSnapToFloor) {
             ImGui::PushID("snap_buttons");
 
@@ -6140,7 +6142,46 @@ namespace ImGuiDrawFunctions {
             ImGui::PopID();
         }
 
-        DrawPersistenceFields(entity);
+        // ── Height Mode, under the snap buttons ──────────────────────────────
+        // A Transform field, drawn here rather than in its foldout. Prefab
+        // marks are the Transform's; the component foldouts below start
+        // their own.
+        if (ComponentTransform *transform = entity.GetComponent<ComponentTransform>()) {
+            ImGui::PushID("height_mode");
+            BeginPrefabFields(entity, CMP_TRANSFORM, transform->instanceID);
+
+            if (BeginProperties("##HeightMode")) {
+                PrefabField prefabField("heightMode");
+
+                const std::string modeNames[] = {
+                    Get("entity.height_mode.free"),
+                    Get("entity.height_mode.floor"),
+                    Get("entity.height_mode.ceiling")
+                };
+                const char *modeLabels[] = {modeNames[0].c_str(), modeNames[1].c_str(), modeNames[2].c_str()};
+
+                int mode = static_cast<int>(transform->heightMode);
+                if (mode < 0 || mode > 2) mode = 0;
+
+                Property(Get("entity.height_mode").c_str());
+                if (ImGui::Combo("##HeightModeCombo", &mode, modeLabels, 3)) {
+                    transform->heightMode = static_cast<HeightMode>(mode);
+                    transform->isDirty = true;
+                }
+                Tooltip(Get("editor.tooltip.entity.height_mode").c_str());
+
+                EndProperties();
+            }
+
+            // A Rigidbody wins: say so rather than leave it silently ignored.
+            if (transform->heightMode != HeightMode::FREE && entity.HasComponent<ComponentRigidbody>()) {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                ImGui::TextWrapped("%s", Get("entity.height_mode.rigidbody_note").c_str());
+                ImGui::PopStyleColor();
+            }
+
+            ImGui::PopID();
+        }
 
         // ── Components ───────────────────────────────────────────────────────
         // One foldout per component instance, Unity style. An entity can have

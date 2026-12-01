@@ -29,6 +29,21 @@ namespace MapQueries {
     // the sector under it. False, leaving it alone, outside every sector.
     bool SnapToFloor(Level& level, ComponentTransform& transform);
 
+    // Height of the entity's visible top above its feet: the highest active
+    // sprite (Transform scale z tall) or solid collider. Transform scale y
+    // when it has neither (model sizes aren't known outside the renderer).
+    [[nodiscard]] float EntityTopAboveFeet(const Level& level, const ComponentTransform& transform);
+
+    // Puts the transform at the height its heightMode asks for: feet on the
+    // floor, or visible top against the ceiling, of the floor span nearest
+    // its feet in the sector under it. Does nothing for Free, with a
+    // Rigidbody, or outside every sector. Marks it dirty when it moved.
+    // True when it moved.
+    bool ApplyHeightMode(Level& level, ComponentTransform& transform);
+
+    // ApplyHeightMode for every transform. True when any moved.
+    bool ApplyHeightModes(Level& level);
+
     void RebuildSectorIDLookup(Level& level);
     void RebuildWallIDLookup(Level& level);
     void RebuildLinedefIDLookup(Level& level);

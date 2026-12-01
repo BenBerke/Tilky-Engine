@@ -4903,6 +4903,7 @@ namespace {
         Vector3 position{};
         Quaternion rotation{};
         Vector3 scale{};
+        HeightMode heightMode = HeightMode::FREE;
     };
 
     [[nodiscard]] SectorEditSnapshot CaptureSectorEditSnapshot(const Sector &sector) {
@@ -5116,6 +5117,7 @@ namespace {
         snapshot.position = transform->position;
         snapshot.rotation = transform->rotation;
         snapshot.scale = transform->scale;
+        snapshot.heightMode = transform->heightMode;
         return snapshot;
     }
 
@@ -5144,12 +5146,15 @@ namespace {
 
         const bool scaled = ValueChanged(before.scale, primary->scale);
 
-        if (!moved && !rotated && !scaled) return false;
+        const bool heightModeChanged = before.heightMode != primary->heightMode;
+
+        if (!moved && !rotated && !scaled && !heightModeChanged) return false;
 
         // Cached before the loop, because writing through level.transforms
         // below could otherwise invalidate the pointer mid-iteration.
         const Quaternion primaryRotation = primary->rotation;
         const Vector3 primaryScale = primary->scale;
+        const HeightMode primaryHeightMode = primary->heightMode;
 
         for (const ID entityID: selection) {
             if (entityID == primaryID) continue;
@@ -5166,6 +5171,7 @@ namespace {
 
             if (rotated) target->rotation = primaryRotation;
             if (scaled) target->scale = primaryScale;
+            if (heightModeChanged) target->heightMode = primaryHeightMode;
 
             target->isDirty = true;
         }

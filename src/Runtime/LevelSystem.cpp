@@ -593,6 +593,11 @@ namespace LevelSystem {
                     continue;
                 }
 
+                // Height Mode: every frame, moved or not, so it rides lifts
+                // and doors. After scripts, the Pathfinder and physics, so
+                // nothing later this frame sees it off its floor/ceiling.
+                if (owner->enabled) MapQueries::ApplyHeightMode(level, transform);
+
                 if (!transform.isDirty) continue;
 
                 // Every moved entity updates its sector, not only physics

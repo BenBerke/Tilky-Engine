@@ -650,6 +650,8 @@ inline void MakePickup(const PickupSpec& s) {
 
     MakePrefab("Prefabs/" + s.folder + "/" + s.name + ".prefab", false, [&](Level& level, Entity& e) {
         e.tagIds = {Tag("Pickup")};
+        // Always on the floor, lifts and moving floors included.
+        e.GetComponent<ComponentTransform>()->heightMode = HeightMode::FLOOR;
         auto* sprite = AddSprite(e, art["w"], art["h"], false);
         SetSpriteFrame(sprite, frames[0]);
         if (!book.empty()) e.AddComponent<ComponentFlipbook>()->flipbookFileName = book;
@@ -750,6 +752,8 @@ inline void MakeDecorations() {
     // No collider: you walk through these.
     const std::set<Str> soft = {"Candle", "Skull Pile", "Blood Pool", "Small Blood Pool", "Gore Pile",
                                 "Hanging Body", "Hanging Legs", "Hanging Torso", "Hanging Twitch"};
+    // Hang from the ceiling; every other decoration stands on the floor.
+    const std::set<Str> hanging = {"Hanging Body", "Hanging Legs", "Hanging Torso", "Hanging Twitch"};
     // Not decorations, or made by hand below.
     const std::set<Str> skip = {"Barrel"};
 
@@ -762,13 +766,17 @@ inline void MakeDecorations() {
         if (frames.size() > 1) book = Book("Animations/Decorations/" + name + ".fpk", frames, FlipbookLoopMode::Loop);
 
         MakePrefab("Prefabs/Decorations/" + name + ".prefab", false, [&](Level& level, Entity& e) {
+            // Height Mode holds them, so they ride lifts and follow floor edits.
+            e.GetComponent<ComponentTransform>()->heightMode = hanging.contains(name) ? HeightMode::CEILING : HeightMode::FLOOR;
             auto* sprite = AddSprite(e, art["w"], art["h"], false);
             SetSpriteFrame(sprite, frames[0]);
             if (!book.empty()) e.AddComponent<ComponentFlipbook>()->flipbookFileName = book;
+            // A collider and no Rigidbody: it still blocks (a collider without
+            // a body counts as static), and a Rigidbody would override the
+            // Height Mode.
             if (!soft.contains(name)) {
                 const float radius = std::clamp(art["w"].get<float>() * 0.25f * 0.4f, 2.0f, 6.0f);
                 AddCapsule(level, e, radius, std::max(art["h"].get<float>() * 0.25f, 10.0f));
-                AddBody(e, true);
             }
         });
     }

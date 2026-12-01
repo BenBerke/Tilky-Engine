@@ -348,6 +348,22 @@ struct ScriptTransform {
         transform->relativeHeight = height;
     }
 
+    [[nodiscard]] int GetHeightMode() const {
+        const ComponentTransform* transform = GetComponent();
+        if (transform == nullptr) return static_cast<int>(HeightMode::FREE);
+        return static_cast<int>(transform->heightMode);
+    }
+
+    // Out-of-range values are Free.
+    void SetHeightMode(const int mode) const {
+        ComponentTransform* transform = GetComponent();
+        if (transform == nullptr) return;
+        transform->heightMode = mode >= static_cast<int>(HeightMode::FREE) && mode <= static_cast<int>(HeightMode::CEILING)
+            ? static_cast<HeightMode>(mode)
+            : HeightMode::FREE;
+        transform->isDirty = true;
+    }
+
     [[nodiscard]] int GetSectorIndex() const {
         const ComponentTransform* transform = GetComponent();
         if (transform == nullptr) return -1;
