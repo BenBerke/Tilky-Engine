@@ -5,7 +5,7 @@
       "id": "fps-kit",
       "name": "Classic FPS Kit",
       "description": "Make a Doom-style game by dragging prefabs onto a map: 16 enemies, 9 weapons, pickups, keys, switches, menus and a HUD, with four example levels explained in comments. Art and sounds from Freedoom (BSD licence), music from OpenGameArt (CC0).",
-      "thumbnailUrl": "https://raw.githubusercontent.com/BenBerke/Tilky-Engine/eb77074c30f5f3ebe478b431a8d0668b2e6f75fa/Templates/fps-kit/thumbnail.png",
+      "thumbnailUrl": "https://raw.githubusercontent.com/BenBerke/Tilky-Engine/250f0d1fe173bb748c11d17414857a8c8a53850d/Templates/fps-kit/thumbnail.png",
       "builds": [
         {
           "version": "59abc2b74977",
@@ -16,12 +16,12 @@
           "sha256": "f8d57e57a46cd5bc3e8b933ae5c10666f767c68e8fc4ba185d10866675e6aed9"
         },
         {
-          "version": "b2717bfc9474",
+          "version": "94b663bdac82",
           "minEngineVersion": "2.1.0",
           "maxEngineVersion": "",
-          "downloadUrl": "https://github.com/BenBerke/Tilky-Engine/releases/download/templates/fps-kit-b2717bfc9474.zip",
-          "size": 18022995,
-          "sha256": "deb17a1c8188a89f68f56a667aa58d3c01bb77fbf82cf6797a55e0e88c1aca03"
+          "downloadUrl": "https://github.com/BenBerke/Tilky-Engine/releases/download/templates/fps-kit-94b663bdac82.zip",
+          "size": 18023317,
+          "sha256": "44f2cce3fbfccfa3d875ef30ecf3d98577c03cab6fff9181415e08da0ab11be8"
         }
       ]
     }
