@@ -199,6 +199,7 @@ namespace EntityTransfer {
 
         for (Sector& sector : level.sectors) {
             VisitEvents(sector.events, sector.dispatches, visitor);
+            for (SectorFloor& floor : sector.floors) VisitEvents(floor.events, floor.dispatches, visitor);
             for (SectorScript& script : sector.scripts) VisitScriptValues(script.publicValues, visitor);
         }
 

@@ -800,7 +800,11 @@ namespace MapEditorInternal {
 
             if (editingWall && selectedWallID != INVALID_ID) add(EventOwnerKind::LINE, selectedWallID);
             if (editingLinedef && selectedLinedefID != INVALID_ID) add(EventOwnerKind::LINEDEF, selectedLinedefID);
-            if (editingSector && selectedSectorID != INVALID_ID) add(EventOwnerKind::SECTOR, selectedSectorID);
+            if (editingSector && selectedSectorID != INVALID_ID) {
+                add(EventOwnerKind::SECTOR, selectedSectorID);
+                if (const Sector* sector = level.GetSector(selectedSectorID))
+                    for (size_t i = 0; i < sector->floors.size(); ++i) add(EventOwnerKind::FLOOR, FloorOwnerID(selectedSectorID, static_cast<int>(i)));
+            }
             if (editingEntity && selectedEntity.id != INVALID_ID) add(EventOwnerKind::ENTITY, selectedEntity.id);
 
             const auto instigatorLabel = [&](const EventOwnerKind kind, const ID id) {
@@ -811,7 +815,12 @@ namespace MapEditorInternal {
 
             if (editingWall && selectedWallID != INVALID_ID) instigatorLabel(EventOwnerKind::LINE, selectedWallID);
             if (editingLinedef && selectedLinedefID != INVALID_ID) instigatorLabel(EventOwnerKind::LINEDEF, selectedLinedefID);
-            if (editingSector && selectedSectorID != INVALID_ID) instigatorLabel(EventOwnerKind::SECTOR, selectedSectorID);
+            if (editingSector && selectedSectorID != INVALID_ID) {
+                instigatorLabel(EventOwnerKind::SECTOR, selectedSectorID);
+                if (const Sector* sector = level.GetSector(selectedSectorID))
+                    for (size_t i = 0; i < sector->floors.size(); ++i)
+                        instigatorLabel(EventOwnerKind::FLOOR, FloorOwnerID(selectedSectorID, static_cast<int>(i)));
+            }
             if (editingEntity && selectedEntity.id != INVALID_ID) instigatorLabel(EventOwnerKind::ENTITY, selectedEntity.id);
 
             if (links.empty()) return;

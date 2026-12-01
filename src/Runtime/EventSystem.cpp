@@ -192,6 +192,10 @@ namespace {
     std::vector<ConditionWatch> conditionWatches;
     std::unordered_set<ID> staySectors; // sectors with a Stay in Sector event
     std::unordered_map<ID, StayClock> stayClocks; // entity -> clock
+    // The same for floors' own Stay events: floor owner IDs (FloorOwnerID),
+    // and each entity's clock on the floor it is on.
+    std::unordered_set<ID> stayFloors;
+    std::unordered_map<ID, StayClock> stayFloorClocks;
     std::vector<RayReport> rayReports;
     std::vector<RayKey> lastRayKeys; // sorted, unique
     std::vector<DoorState> doors;
@@ -223,6 +227,7 @@ namespace {
     // Last frame's state, diffed against this frame's to find what changed.
     std::unordered_map<ID, Vector2> lastPositions; // entity -> transform (feet) x/z
     std::unordered_map<ID, ID> lastSectors;        // entity -> sector ID, INVALID_ID outside the map
+    std::unordered_map<ID, ID> lastFloors;         // entity -> floor owner ID (FloorOwnerID), INVALID_ID outside the map
     std::unordered_map<ID, bool> lastEnabled;
 
     // Land-lock: entity -> the sector a teleport put it in. Teleport Entities
@@ -267,8 +272,34 @@ namespace {
         std::erase_if(map, [&](const auto& entry) { return level.GetEntity(entry.first) == nullptr; });
     }
 
+    // A floor owner's floor (EventOwnerKind::FLOOR), null when gone.
+    const SectorFloor* FloorOfOwner(const Level& level, const ID ownerID) {
+        const Sector* sector = level.GetSector(FloorOwnerSector(ownerID));
+        const int index = FloorOwnerIndex(ownerID);
+        if (!sector || index >= static_cast<int>(sector->floors.size())) return nullptr;
+        return &sector->floors[index];
+    }
+
+    SectorFloor* FloorOfOwner(Level& level, const ID ownerID) {
+        return const_cast<SectorFloor*>(FloorOfOwner(static_cast<const Level&>(level), ownerID));
+    }
+
+    // The floor owner an entity is on: the sector's floor nearest its feet.
+    ID FloorOwnerAt(const Level& level, const ID sectorID, const Vector3& feet) {
+        const Sector* sector = sectorID != INVALID_ID ? level.GetSector(sectorID) : nullptr;
+        if (!sector) return INVALID_ID;
+        // A hair above the feet: standing on a floor that touches the
+        // ceiling below counts as the floor above.
+        const int index = MapQueries::FindFloorAtHeight(*sector, {feet.x, feet.z}, feet.y + 0.01f);
+        return index < 0 ? INVALID_ID : FloorOwnerID(sectorID, index);
+    }
+
     const std::vector<Dispatch>* ResolveDispatches(const Level& level, const EventOwnerKind kind, const ID ownerID) {
         switch (kind) {
+            case EventOwnerKind::FLOOR: {
+                const SectorFloor* floor = FloorOfOwner(level, ownerID);
+                return floor ? &floor->dispatches : nullptr;
+            }
             case EventOwnerKind::LINE: {
                 const Wall* wall = MapQueries::GetWallByID(level, ownerID);
                 return wall ? &wall->dispatches : nullptr;
@@ -299,6 +330,10 @@ namespace {
 
     std::vector<Event>* ResolveEvents(Level& level, const EventOwnerKind kind, const ID ownerID) {
         switch (kind) {
+            case EventOwnerKind::FLOOR: {
+                SectorFloor* floor = FloorOfOwner(level, ownerID);
+                return floor ? &floor->events : nullptr;
+            }
             case EventOwnerKind::LINE: {
                 Wall* wall = MapQueries::GetWallByID(level, ownerID);
                 return wall ? &wall->events : nullptr;
@@ -333,6 +368,9 @@ namespace {
         for (const Wall& wall : level.walls) f(EventOwnerKind::LINE, wall.id, wall.events);
         for (const Linedef& linedef : level.linedefs) f(EventOwnerKind::LINEDEF, linedef.id, linedef.events);
         for (const Sector& sector : level.sectors) f(EventOwnerKind::SECTOR, sector.id, sector.events);
+        for (const Sector& sector : level.sectors)
+            for (size_t i = 0; i < sector.floors.size(); ++i)
+                f(EventOwnerKind::FLOOR, FloorOwnerID(sector.id, static_cast<int>(i)), sector.floors[i].events);
         for (const Entity& entity : level.entities) f(EventOwnerKind::ENTITY, entity.id, entity.events);
         f(EventOwnerKind::LEVEL, ID{0}, level.worldSettings.events);
     }
@@ -505,16 +543,45 @@ namespace {
             case CallTarget::TAGGED: {
                 const auto has = [&](const std::vector<TagId>& tags) { return std::ranges::find(tags, call.targetTag) != tags.end(); };
                 for (const Entity& entity : level.entities) if (has(entity.tagIds)) targets.emplace_back(EventOwnerKind::ENTITY, entity.id);
-                for (const Sector& sector : level.sectors) if (has(sector.tagIds)) targets.emplace_back(EventOwnerKind::SECTOR, sector.id);
+                for (const Sector& sector : level.sectors) {
+                    if (has(sector.tagIds)) targets.emplace_back(EventOwnerKind::SECTOR, sector.id);
+                    for (size_t i = 0; i < sector.floors.size(); ++i)
+                        if (has(sector.floors[i].tagIds))
+                            targets.emplace_back(EventOwnerKind::FLOOR, FloorOwnerID(sector.id, static_cast<int>(i)));
+                }
                 for (const Wall& wall : level.walls) if (has(wall.tagIds)) targets.emplace_back(EventOwnerKind::LINE, wall.id);
                 break;
             }
         }
 
-        std::vector<DispatchHandle> handles;
-        for (const auto& [kind, id] : targets) {
+        const auto named = [&](const EventOwnerKind kind, const ID id) -> const std::vector<DispatchHandle>* {
             const auto it = namedDispatches.find(NamedDispatchKey(kind, id, call.nameID));
-            if (it != namedDispatches.end()) handles.insert(handles.end(), it->second.begin(), it->second.end());
+            return it != namedDispatches.end() ? &it->second : nullptr;
+        };
+
+        // Nearest first: a floor's own dispatches, else its sector's; a
+        // sector's own, else those of its floors.
+        std::vector<DispatchHandle> handles;
+        const auto addHandles = [&](const std::vector<DispatchHandle>& found) {
+            for (const DispatchHandle& handle : found)
+                if (std::ranges::none_of(handles, [&](const DispatchHandle& h) {
+                        return h.ownerKind == handle.ownerKind && h.ownerID == handle.ownerID && h.index == handle.index;
+                    }))
+                    handles.push_back(handle);
+        };
+
+        for (const auto& [kind, id] : targets) {
+            if (const std::vector<DispatchHandle>* found = named(kind, id)) { addHandles(*found); continue; }
+
+            if (kind == EventOwnerKind::FLOOR) {
+                if (const std::vector<DispatchHandle>* found = named(EventOwnerKind::SECTOR, FloorOwnerSector(id))) addHandles(*found);
+            }
+            else if (kind == EventOwnerKind::SECTOR) {
+                if (const Sector* sector = level.GetSector(id))
+                    for (size_t i = 0; i < sector->floors.size(); ++i)
+                        if (const std::vector<DispatchHandle>* found = named(EventOwnerKind::FLOOR, FloorOwnerID(id, static_cast<int>(i))))
+                            addHandles(*found);
+            }
         }
 
         if (!handles.empty()) RunHandles(level, handles, instigatorID);
@@ -659,7 +726,12 @@ namespace {
         for (const Wall& wall : level.walls) if (HasKeyEvent(wall.events)) owners.emplace_back(EventOwnerKind::LINE, wall.id);
         for (const Linedef& linedef : level.linedefs)
             if (linedef.enabled && HasKeyEvent(linedef.events)) owners.emplace_back(EventOwnerKind::LINEDEF, linedef.id);
-        for (const Sector& sector : level.sectors) if (HasKeyEvent(sector.events)) owners.emplace_back(EventOwnerKind::SECTOR, sector.id);
+        for (const Sector& sector : level.sectors) {
+            if (HasKeyEvent(sector.events)) owners.emplace_back(EventOwnerKind::SECTOR, sector.id);
+            for (size_t i = 0; i < sector.floors.size(); ++i)
+                if (HasKeyEvent(sector.floors[i].events))
+                    owners.emplace_back(EventOwnerKind::FLOOR, FloorOwnerID(sector.id, static_cast<int>(i)));
+        }
         for (const Entity& entity : level.entities)
             if (entity.enabled && HasKeyEvent(entity.events)) owners.emplace_back(EventOwnerKind::ENTITY, entity.id);
 
@@ -713,6 +785,7 @@ namespace {
     void FireMovementEvents(Level& level) {
         std::vector<Crossing> crossings;
         std::vector<SectorChange> sectorChanges;
+        std::vector<SectorChange> floorChanges; // floor owner IDs
 
         for (const ComponentTransform& transform : level.transforms.components) {
             const ID entityID = transform.ownerID;
@@ -728,12 +801,20 @@ namespace {
             positionIt->second = position;
             sectorIt->second = sectorID;
 
+            const ID floorID = FloorOwnerAt(level, sectorID, transform.position);
+            const auto [floorIt, newFloor] = lastFloors.try_emplace(entityID, floorID);
+            const ID previousFloor = floorIt->second;
+            floorIt->second = floorID;
+
             // Still tracked while disabled, so enabling it again doesn't
             // count everything it passed through meanwhile.
             if (!IsEnabledEntity(level, entityID)) continue;
 
             if (!newSector && previousSector != sectorID)
                 sectorChanges.push_back({entityID, previousSector, sectorID});
+
+            if (!newFloor && previousFloor != floorID)
+                floorChanges.push_back({entityID, previousFloor, floorID});
 
             // Compared rather than read from isDirty, so a move made after
             // the transform update (a TELEPORT dispatch) still counts.
@@ -779,6 +860,7 @@ namespace {
 
         PruneDestroyed(lastPositions, level);
         PruneDestroyed(lastSectors, level);
+        PruneDestroyed(lastFloors, level);
 
         for (const Crossing& crossing : crossings) {
             FireEvents<PayloadLineEntityCross>(
@@ -802,21 +884,39 @@ namespace {
             if (change.to != INVALID_ID)
                 FireEvents<PayloadSectorEntityEnter>(level, EventOwnerKind::SECTOR, change.to, change.entityID, tags);
 
-            // Filtered by the tags of the sector entered.
+            // Filtered by the tags of the sector entered, and of the floor
+            // it's on there.
             const Sector* newSector = change.to != INVALID_ID ? level.GetSector(change.to) : nullptr;
-            const std::vector<TagId> sectorTags = newSector ? newSector->tagIds : std::vector<TagId>{};
+            std::vector<TagId> sectorTags = newSector ? newSector->tagIds : std::vector<TagId>{};
+            if (const auto floor = lastFloors.find(change.entityID); floor != lastFloors.end() && floor->second != INVALID_ID)
+                if (const SectorFloor* layer = FloorOfOwner(level, floor->second))
+                    sectorTags.insert(sectorTags.end(), layer->tagIds.begin(), layer->tagIds.end());
 
             if (IsEnabledEntity(level, change.entityID))
                 FireEvents<PayloadEntityChangeSector>(level, EventOwnerKind::ENTITY, change.entityID, change.entityID, sectorTags);
+        }
+
+        // A floor's own Enter / Exit: onto it from another floor of the same
+        // sector, or from another sector.
+        for (const SectorChange& change : floorChanges) {
+            const std::vector<TagId> tags = EntityTags(level, change.entityID);
+            if (change.from != INVALID_ID)
+                FireEvents<PayloadSectorEntityExit>(level, EventOwnerKind::FLOOR, change.from, change.entityID, tags);
+            if (change.to != INVALID_ID)
+                FireEvents<PayloadSectorEntityEnter>(level, EventOwnerKind::FLOOR, change.to, change.entityID, tags);
         }
     }
 
     // Each entity in a sector with Stay in Sector events has a clock started
     // when it entered; an event of interval I fires each time it passes a
     // multiple of I.
-    void FireStayEvents(Level& level, const float deltaTime) {
-        if (staySectors.empty()) {
-            stayClocks.clear();
+    // Stay events of sectors (`kind` SECTOR, `where` = lastSectors) or of
+    // floors (FLOOR, lastFloors): `owners` have one, `clocks` count how long
+    // each entity has been on its owner.
+    void FireStayEvents(Level& level, const float deltaTime, const EventOwnerKind kind, const std::unordered_map<ID, ID>& where,
+                        const std::unordered_set<ID>& owners, std::unordered_map<ID, StayClock>& clocks) {
+        if (owners.empty()) {
+            clocks.clear();
             return;
         }
 
@@ -828,13 +928,13 @@ namespace {
         };
         std::vector<Tick> ticks;
 
-        for (const auto& [entityID, sectorID] : lastSectors) {
-            if (sectorID == INVALID_ID || !staySectors.contains(sectorID) || !IsEnabledEntity(level, entityID)) {
-                stayClocks.erase(entityID);
+        for (const auto& [entityID, sectorID] : where) {
+            if (sectorID == INVALID_ID || !owners.contains(sectorID) || !IsEnabledEntity(level, entityID)) {
+                clocks.erase(entityID);
                 continue;
             }
 
-            const auto [it, entered] = stayClocks.try_emplace(entityID, StayClock{sectorID, 0.0f});
+            const auto [it, entered] = clocks.try_emplace(entityID, StayClock{sectorID, 0.0f});
             StayClock& clock = it->second;
 
             if (!entered && clock.sectorID != sectorID) clock = {sectorID, 0.0f};
@@ -847,12 +947,17 @@ namespace {
 
         for (const Tick& tick : ticks) {
             FireEvents<PayloadSectorEntityStay>(
-                level, EventOwnerKind::SECTOR, tick.sectorID, tick.entityID, EntityTags(level, tick.entityID),
+                level, kind, tick.sectorID, tick.entityID, EntityTags(level, tick.entityID),
                 [&](const PayloadSectorEntityStay& stay) {
                     if (stay.interval <= 0.0f) return false;
                     return std::floor(tick.after / stay.interval) > std::floor(tick.before / stay.interval);
                 });
         }
+    }
+
+    void FireStayEvents(Level& level, const float deltaTime) {
+        FireStayEvents(level, deltaTime, EventOwnerKind::SECTOR, lastSectors, staySectors, stayClocks);
+        FireStayEvents(level, deltaTime, EventOwnerKind::FLOOR, lastFloors, stayFloors, stayFloorClocks);
     }
 
     // Every frame, for each enabled entity with a grounded Rigidbody that is in
@@ -880,8 +985,17 @@ namespace {
             FireEvents<PayloadSectorEntityGrounded>(level, EventOwnerKind::SECTOR, g.sectorID, g.entityID,
                                                     EntityTags(level, g.entityID));
 
+            const auto floor = lastFloors.find(g.entityID);
+            const ID floorID = floor != lastFloors.end() ? floor->second : INVALID_ID;
+            if (floorID != INVALID_ID && FloorOwnerSector(floorID) == g.sectorID)
+                FireEvents<PayloadSectorEntityGrounded>(level, EventOwnerKind::FLOOR, floorID, g.entityID,
+                                                        EntityTags(level, g.entityID));
+
             const Sector* sector = level.GetSector(g.sectorID);
-            const std::vector<TagId> sectorTags = sector ? sector->tagIds : std::vector<TagId>{};
+            std::vector<TagId> sectorTags = sector ? sector->tagIds : std::vector<TagId>{};
+            if (floorID != INVALID_ID)
+                if (const SectorFloor* layer = FloorOfOwner(level, floorID))
+                    sectorTags.insert(sectorTags.end(), layer->tagIds.begin(), layer->tagIds.end());
             if (IsEnabledEntity(level, g.entityID))
                 FireEvents<PayloadEntityGroundedInSector>(level, EventOwnerKind::ENTITY, g.entityID, g.entityID, sectorTags);
         }
@@ -1072,8 +1186,11 @@ namespace {
         level.sectorMoveEnds.clear();
 
         for (const SectorMoveEnd& end : ends) {
+          // The sector's events, then the moved floor's own.
+          for (const auto& [kind, ownerID] : {std::pair{EventOwnerKind::SECTOR, end.sectorID},
+                                              std::pair{EventOwnerKind::FLOOR, FloorOwnerID(end.sectorID, end.floorIndex)}}) {
             FireEvents<PayloadSectorMoveFinished>(
-                level, EventOwnerKind::SECTOR, end.sectorID, INVALID_ID, {},
+                level, kind, ownerID, INVALID_ID, {},
                 [&](const PayloadSectorMoveFinished& finished) {
                     if (finished.surface == SectorSurfacePick::FLOOR && end.ceiling) return false;
                     if (finished.surface == SectorSurfacePick::CEILING && !end.ceiling) return false;
@@ -1087,6 +1204,7 @@ namespace {
                     }
                     return true;
                 });
+          }
         }
     }
 
@@ -1826,6 +1944,14 @@ namespace {
                 const Vector2 centre = (min + max) * 0.5f;
                 return Vector3{centre.x, MapQueries::SurfaceHeightAt(*sector, sector->floors.front().floor, centre), centre.y};
             }
+            case EventOwnerKind::FLOOR: {
+                const Sector* sector = level.GetSector(FloorOwnerSector(ownerID));
+                const SectorFloor* floor = FloorOfOwner(level, ownerID);
+                std::optional<Vector3> centre = OwnerPosition(level, EventOwnerKind::SECTOR, FloorOwnerSector(ownerID));
+                if (!sector || !floor || !centre) return centre;
+                centre->y = MapQueries::SurfaceHeightAt(*sector, floor->floor, {centre->x, centre->z});
+                return centre;
+            }
             case EventOwnerKind::LEVEL:
                 return std::nullopt;
         }
@@ -1834,6 +1960,10 @@ namespace {
 
     std::vector<TagId>* OwnerTags(Level& level, const EventOwnerKind kind, const ID ownerID) {
         switch (kind) {
+            case EventOwnerKind::FLOOR: {
+                SectorFloor* floor = FloorOfOwner(level, ownerID);
+                return floor ? &floor->tagIds : nullptr;
+            }
             case EventOwnerKind::LINE: {
                 Wall* wall = MapQueries::GetWallByID(level, ownerID);
                 return wall ? &wall->tagIds : nullptr;
@@ -2917,7 +3047,11 @@ namespace EventSystem {
 
         for (const Wall& wall : level.walls) add(EventOwnerKind::LINE, wall.id, wall.dispatches);
         for (const Linedef& linedef : level.linedefs) add(EventOwnerKind::LINEDEF, linedef.id, linedef.dispatches);
-        for (const Sector& sector : level.sectors) add(EventOwnerKind::SECTOR, sector.id, sector.dispatches);
+        for (const Sector& sector : level.sectors) {
+            add(EventOwnerKind::SECTOR, sector.id, sector.dispatches);
+            for (size_t i = 0; i < sector.floors.size(); ++i)
+                add(EventOwnerKind::FLOOR, FloorOwnerID(sector.id, static_cast<int>(i)), sector.floors[i].dispatches);
+        }
         for (const Entity& entity : level.entities) add(EventOwnerKind::ENTITY, entity.id, entity.dispatches);
         add(EventOwnerKind::LEVEL, ID{0}, level.worldSettings.dispatches);
 
@@ -2941,7 +3075,10 @@ namespace EventSystem {
         };
         for (const Wall& wall : level.walls) resolveRelays(wall.dispatches);
         for (const Linedef& linedef : level.linedefs) resolveRelays(linedef.dispatches);
-        for (const Sector& sector : level.sectors) resolveRelays(sector.dispatches);
+        for (const Sector& sector : level.sectors) {
+            resolveRelays(sector.dispatches);
+            for (const SectorFloor& floor : sector.floors) resolveRelays(floor.dispatches);
+        }
         for (const Entity& entity : level.entities) resolveRelays(entity.dispatches);
         resolveRelays(level.worldSettings.dispatches);
 
@@ -2954,11 +3091,17 @@ namespace EventSystem {
             crossWalls.push_back({wall.id, WallFrontIsNormalSide(level, wall)});
         }
 
-        for (const Sector& sector : level.sectors) {
-            const bool hasStay = std::ranges::any_of(sector.events, [](const Event& event) {
+        const auto hasStay = [](const std::vector<Event>& events) {
+            return std::ranges::any_of(events, [](const Event& event) {
                 return std::holds_alternative<PayloadSectorEntityStay>(event.payload);
             });
-            if (hasStay) staySectors.insert(sector.id);
+        };
+
+        stayFloors.clear();
+        for (const Sector& sector : level.sectors) {
+            if (hasStay(sector.events)) staySectors.insert(sector.id);
+            for (size_t i = 0; i < sector.floors.size(); ++i)
+                if (hasStay(sector.floors[i].events)) stayFloors.insert(FloorOwnerID(sector.id, static_cast<int>(i)));
         }
 
         // Timers and condition watches keep their state across a rebuild; a
@@ -3008,6 +3151,7 @@ namespace EventSystem {
         for (const ComponentTransform& transform : level.transforms.components) {
             lastPositions[transform.ownerID] = {transform.position.x, transform.position.z};
             lastSectors[transform.ownerID] = SectorIDAt(level, transform.sectorIndex);
+            lastFloors[transform.ownerID] = FloorOwnerAt(level, SectorIDAt(level, transform.sectorIndex), transform.position);
         }
 
         // Moves that ended before play don't count.
@@ -3022,7 +3166,12 @@ namespace EventSystem {
         for (const Wall& wall : level.walls) owners.emplace_back(EventOwnerKind::LINE, wall.id);
         for (const Linedef& linedef : level.linedefs)
             if (linedef.enabled) owners.emplace_back(EventOwnerKind::LINEDEF, linedef.id);
-        for (const Sector& sector : level.sectors) owners.emplace_back(EventOwnerKind::SECTOR, sector.id);
+        for (const Sector& sector : level.sectors) {
+            owners.emplace_back(EventOwnerKind::SECTOR, sector.id);
+            for (size_t i = 0; i < sector.floors.size(); ++i)
+                if (!sector.floors[i].events.empty())
+                    owners.emplace_back(EventOwnerKind::FLOOR, FloorOwnerID(sector.id, static_cast<int>(i)));
+        }
         for (const Entity& entity : level.entities)
             if (entity.enabled && (skipEntities == nullptr || !skipEntities->contains(entity.id)))
                 owners.emplace_back(EventOwnerKind::ENTITY, entity.id);
@@ -3087,6 +3236,8 @@ namespace EventSystem {
         conditionWatches.clear();
         staySectors.clear();
         stayClocks.clear();
+        stayFloors.clear();
+        stayFloorClocks.clear();
         rayReports.clear();
         lastRayKeys.clear();
         doors.clear();
@@ -3103,6 +3254,7 @@ namespace EventSystem {
         dispatchRefused = false;
         lastPositions.clear();
         lastSectors.clear();
+        lastFloors.clear();
         lastEnabled.clear();
         teleportLocks.clear();
         lastEntityContacts.clear();
@@ -3112,8 +3264,14 @@ namespace EventSystem {
 
     // Does what the dispatch's payload says. False when the owner skipped it
     // (wrong kind of object, a disabled entity).
-    static bool RunPayload(Level& level, const Dispatch& dispatch, const EventOwnerKind ownerKind, const ID ownerID,
+    static bool RunPayload(Level& level, const Dispatch& dispatch, const EventOwnerKind callerKind, const ID callerID,
                            const ID instigatorID) {
+        // A floor's dispatch acts on its sector; Self (relays) and Change
+        // Tag keep the floor.
+        const bool onFloor = callerKind == EventOwnerKind::FLOOR;
+        const EventOwnerKind ownerKind = onFloor ? EventOwnerKind::SECTOR : callerKind;
+        const ID ownerID = onFloor ? FloorOwnerSector(callerID) : callerID;
+
         // A dispatch for another kind of owner (a sector move on an entity)
         // would use the owner's ID as the wrong kind of thing.
         if (!CanAttachTo(dispatch.payload, ownerKind)) {
@@ -3254,7 +3412,7 @@ namespace EventSystem {
                 });
             },
             [&](const PayloadDispatchChangeTag& change) {
-                std::vector<TagId>* tags = OwnerTags(level, ownerKind, ownerID);
+                std::vector<TagId>* tags = OwnerTags(level, callerKind, callerID);
                 if (!tags) return;
 
                 const auto it = std::ranges::find(*tags, change.tag);
@@ -3480,7 +3638,7 @@ namespace EventSystem {
                 ShowMessage(level.worldSettings.messageStyle, show.text, show.color * 255.0f, show.duration);
             },
             [&](const PayloadDispatchRelay& relay) {
-                if (relay.direct) RunCall(level, relay.call, ownerKind, ownerID, instigatorID);
+                if (relay.direct) RunCall(level, relay.call, callerKind, callerID, instigatorID);
                 else RunDispatches(level, relay.target, instigatorID);
             },
             [&](const PayloadDispatchResetEvent& reset) {
@@ -3584,8 +3742,11 @@ namespace EventSystem {
             if (hit->HitEntity()) rayReports.push_back({type, casterID, EventOwnerKind::ENTITY, hit->entity->id, true});
             else if (hit->HitWall())
                 rayReports.push_back({type, casterID, EventOwnerKind::LINE, hit->wall->id, OnWallFront(level, *hit->wall, origin2D)});
-            else if (hit->HitSectorFloor() || hit->HitSectorCeiling())
+            else if (hit->HitSectorFloor() || hit->HitSectorCeiling()) {
                 rayReports.push_back({type, casterID, EventOwnerKind::SECTOR, hit->sector->id, true});
+                if (hit->sectorFloorIndex >= 0)
+                    rayReports.push_back({type, casterID, EventOwnerKind::FLOOR, FloorOwnerID(hit->sector->id, hit->sectorFloorIndex), true});
+            }
         }
 
         // Linedefs are see-through walls from the floor to the ceiling of
@@ -3732,6 +3893,13 @@ namespace EventSystem {
     void FireMonsterActive(Level& level, const ID entityID, const ID otherID) { FireEntityNotice<PayloadMonsterActive>(level, entityID, otherID); }
     void FireMonsterDied(Level& level, const ID entityID, const ID otherID) { FireEntityNotice<PayloadMonsterDied>(level, entityID, otherID); }
 
+    // A sector's dispatches and its floors', copied: running one can move them.
+    std::vector<Dispatch> SectorAndFloorDispatches(const Sector& sector) {
+        std::vector<Dispatch> all = sector.dispatches;
+        for (const SectorFloor& floor : sector.floors) all.insert(all.end(), floor.dispatches.begin(), floor.dispatches.end());
+        return all;
+    }
+
     WalkerDoor CheckDoorForWalker(const Level& level, const ID sectorID, const int floorIndex, const ID walkerID) {
         using Door = PayloadDispatchSectorDoor;
 
@@ -3740,7 +3908,7 @@ namespace EventSystem {
 
         const Entity* walker = level.GetEntity(walkerID);
 
-        for (const Dispatch& dispatch : sector->dispatches) {
+        for (const Dispatch& dispatch : SectorAndFloorDispatches(*sector)) {
             const Door* door = std::get_if<Door>(&dispatch.payload);
             if (!door || door->floorIndex != floorIndex || !door->pathfindersCanOpen) continue;
 
@@ -3783,7 +3951,7 @@ namespace EventSystem {
         const Sector* sector = level.GetSector(request.sectorID);
         if (!sector) return;
 
-        for (const Dispatch& dispatch : sector->dispatches) {
+        for (const Dispatch& dispatch : SectorAndFloorDispatches(*sector)) {
             const Door* door = std::get_if<Door>(&dispatch.payload);
             if (!door || door->floorIndex != request.floorIndex || !door->pathfindersCanOpen) continue;
             if (door->type == Door::CLOSE_WAIT_OPEN || door->type == Door::CLOSE_STAY) continue;

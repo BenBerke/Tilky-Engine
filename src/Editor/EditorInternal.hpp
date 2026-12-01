@@ -1391,13 +1391,20 @@ namespace MapEditorInternal {
     std::string MakeDoor(Level& level, ID sectorID, int floorIndex, float lip, float wait);
 
     // Sector presets (SectorPreset.hpp), each as one undo step. Applies the
-    // preset to the sectors, replacing the parts it holds and linking them.
-    // Returns how many took it (0 when the preset can't be loaded).
-    int ApplySectorPreset(Level& level, const std::vector<ID>& sectorIDs, const std::string& reference);
+    // preset to the sectors (`floor`: SectorPreset::kWholeSector, or that
+    // floor of each, skipping sectors without it), replacing the parts it
+    // holds and linking them. Returns how many took it (0 when the preset
+    // can't be loaded).
+    int ApplySectorPreset(Level& level, const std::vector<ID>& sectorIDs, const std::string& reference, int floor);
 
     // The sectors a preset dropped on `sectorID` goes to: the whole sector
     // selection when it holds that sector, otherwise just that one.
     std::vector<ID> SectorPresetDropTargets(ID sectorID);
+
+    // Where a dropped preset goes: floor `floor` (the one under the cursor,
+    // the bottom one on the 2D map) when it only holds what a floor can
+    // take, else the whole sector.
+    int SectorPresetDropFloor(const std::string& reference, int floor);
 
     // A preset action the sector inspector asked for (MakeDoorRequest's
     // preset fields) on `sectorID`. Apply goes to the whole selection.

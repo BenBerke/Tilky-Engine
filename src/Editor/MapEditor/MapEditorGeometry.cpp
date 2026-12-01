@@ -1632,7 +1632,7 @@ namespace MapEditorInternal {
         return CaptureGeometrySnapshot(LevelManager::CurrentLevel());
     }
 
-    int ApplySectorPreset(Level& level, const std::vector<ID>& sectorIDs, const std::string& reference) {
+    int ApplySectorPreset(Level& level, const std::vector<ID>& sectorIDs, const std::string& reference, const int floor) {
         const SectorPreset::Data* data = SectorPreset::Get(reference);
         if (data == nullptr) {
             ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector_preset.missing").c_str(), true);
@@ -1645,7 +1645,8 @@ namespace MapEditorInternal {
         for (const ID id : sectorIDs) {
             Sector* sector = level.GetSector(id);
             if (sector == nullptr) continue;
-            SectorPreset::Apply(*sector, reference, *data);
+            if (floor != SectorPreset::kWholeSector && floor >= static_cast<int>(sector->floors.size())) continue;
+            SectorPreset::Apply(*sector, floor, reference, *data);
             ++count;
         }
 
@@ -1659,6 +1660,12 @@ namespace MapEditorInternal {
         return count;
     }
 
+    int SectorPresetDropFloor(const std::string& reference, const int floor) {
+        const SectorPreset::Data* data = SectorPreset::Get(reference);
+        if (data == nullptr || (data->parts & ~SectorPreset::kFloorParts) != 0) return SectorPreset::kWholeSector;
+        return floor;
+    }
+
     std::vector<ID> SectorPresetDropTargets(const ID sectorID) {
         if (std::ranges::find(selectedSectors, sectorID) != selectedSectors.end()) return selectedSectors;
         return {sectorID};
@@ -1670,12 +1677,14 @@ namespace MapEditorInternal {
 
         if (request.presetAction == Action::Apply) {
             ApplySectorPreset(level, selectedSectors.empty() ? std::vector<ID>{sectorID} : SectorPresetDropTargets(sectorID),
-                              request.presetReference);
+                              request.presetReference, request.presetFloor);
             return;
         }
 
         Sector* sector = level.GetSector(sectorID);
         if (sector == nullptr) return;
+        const int floor = request.presetFloor;
+        if (floor != SectorPreset::kWholeSector && (floor < 0 || floor >= static_cast<int>(sector->floors.size()))) return;
 
         GeometrySnapshot before = CaptureGeometrySnapshot(level);
         std::string error;
@@ -1685,7 +1694,7 @@ namespace MapEditorInternal {
         switch (request.presetAction) {
             case Action::SaveAs: {
                 int cleared = 0;
-                ok = SectorPreset::CreateFromSector(level, *sector, request.presetReference, request.presetParts, &cleared, &error);
+                ok = SectorPreset::CreateFromSector(level, *sector, floor, request.presetReference, request.presetParts, &cleared, &error);
                 label = "editor.history.save_sector_preset";
                 if (ok) {
                     std::string message = Localisation::Get("sector_preset.saved") + " " + request.presetReference;
@@ -1694,12 +1703,12 @@ namespace MapEditorInternal {
                 }
                 break;
             }
-            case Action::RevertUnit: SectorPreset::RevertOverride(*sector, request.presetUnit); break;
-            case Action::ApplyUnit: ok = SectorPreset::ApplyOverride(level, *sector, request.presetUnit, &error); break;
-            case Action::RevertAll: SectorPreset::RevertAll(*sector); break;
-            case Action::ApplyAll: ok = SectorPreset::ApplyAll(level, *sector, &error); break;
+            case Action::RevertUnit: SectorPreset::RevertOverride(*sector, floor, request.presetUnit); break;
+            case Action::ApplyUnit: ok = SectorPreset::ApplyOverride(level, *sector, floor, request.presetUnit, &error); break;
+            case Action::RevertAll: SectorPreset::RevertAll(*sector, floor); break;
+            case Action::ApplyAll: ok = SectorPreset::ApplyAll(level, *sector, floor, &error); break;
             case Action::Unlink:
-                SectorPreset::Unlink(*sector);
+                SectorPreset::Unlink(*sector, floor);
                 label = "editor.history.unlink_sector_preset";
                 break;
             default: return;

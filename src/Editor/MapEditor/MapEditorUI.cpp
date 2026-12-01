@@ -1114,13 +1114,15 @@ namespace {
                                     ScreenToWorld(MapMousePosition(), cameraPos));
 
             // A sector preset goes to the sector under the cursor (the
-            // innermost one), or the whole selection when that's in it.
+            // innermost one), or the whole selection when that's in it: to
+            // its bottom floor when the preset only holds floor parts.
             if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::SectorPreset))) {
                 Level& level = LevelManager::CurrentLevel();
                 const int index = MapQueries::FindSectorContainingPoint(level.sectors, ScreenToWorld(MapMousePosition(), cameraPos));
+                const std::string reference = AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::SectorPreset);
                 if (index >= 0)
-                    ApplySectorPreset(level, SectorPresetDropTargets(level.sectors[index].id),
-                                      AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::SectorPreset));
+                    ApplySectorPreset(level, SectorPresetDropTargets(level.sectors[index].id), reference,
+                                      SectorPresetDropFloor(reference, 0));
             }
 
             ImGui::EndDragDropTarget();
@@ -2302,7 +2304,10 @@ namespace {
     // so nothing is left pointing at an ID the registry no longer has.
     void RemoveTagFromAllLoadedObjects(const TagId tagId) {
         for (Level &level: LevelManager::loadedLevels) {
-            for (Sector &sector: level.sectors) std::erase(sector.tagIds, tagId);
+            for (Sector &sector: level.sectors) {
+                std::erase(sector.tagIds, tagId);
+                for (SectorFloor &floor: sector.floors) std::erase(floor.tagIds, tagId);
+            }
             for (Wall &wall: level.walls) std::erase(wall.tagIds, tagId);
             for (Entity &entity: level.entities) std::erase(entity.tagIds, tagId);
         }

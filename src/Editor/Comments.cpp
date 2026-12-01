@@ -64,7 +64,8 @@ namespace Comments {
             case EventOwnerKind::SECTOR: return EditorCommentTarget::SECTOR;
             case EventOwnerKind::LINEDEF: return EditorCommentTarget::LINEDEF;
             case EventOwnerKind::ENTITY: return EditorCommentTarget::ENTITY;
-            case EventOwnerKind::LEVEL: break;
+            case EventOwnerKind::LEVEL:
+            case EventOwnerKind::FLOOR: break;
         }
         return EditorCommentTarget::PIN;
     }

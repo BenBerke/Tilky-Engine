@@ -29,8 +29,14 @@ namespace {
             owners.push_back({EventOwnerKind::LINE, wall.id, &wall.events, &wall.dispatches, &wall.tagIds});
         for (const Linedef& linedef : level.linedefs)
             owners.push_back({EventOwnerKind::LINEDEF, linedef.id, &linedef.events, &linedef.dispatches, nullptr});
-        for (const Sector& sector : level.sectors)
+        for (const Sector& sector : level.sectors) {
             owners.push_back({EventOwnerKind::SECTOR, sector.id, &sector.events, &sector.dispatches, &sector.tagIds});
+            for (size_t i = 0; i < sector.floors.size(); ++i) {
+                const SectorFloor& floor = sector.floors[i];
+                owners.push_back({EventOwnerKind::FLOOR, FloorOwnerID(sector.id, static_cast<int>(i)),
+                                  &floor.events, &floor.dispatches, &floor.tagIds});
+            }
+        }
         for (const Entity& entity : level.entities)
             owners.push_back({EventOwnerKind::ENTITY, entity.id, &entity.events, &entity.dispatches, &entity.tagIds});
 
@@ -55,7 +61,11 @@ namespace {
         bool aimed = false;
         switch (call.target) {
             case CallTarget::ENTITY: aimed = target.kind == EventOwnerKind::ENTITY && target.id == call.targetID; break;
-            case CallTarget::SECTOR: aimed = target.kind == EventOwnerKind::SECTOR && target.id == call.targetID; break;
+            // A call to a sector reaches its floors' dispatches too.
+            case CallTarget::SECTOR:
+                aimed = (target.kind == EventOwnerKind::SECTOR && target.id == call.targetID) ||
+                        (target.kind == EventOwnerKind::FLOOR && FloorOwnerSector(target.id) == call.targetID);
+                break;
             case CallTarget::WALL: aimed = target.kind == EventOwnerKind::LINE && target.id == call.targetID; break;
             case CallTarget::LINEDEF: aimed = target.kind == EventOwnerKind::LINEDEF && target.id == call.targetID; break;
             case CallTarget::TAGGED:
@@ -129,9 +139,13 @@ namespace EventLinks {
                 point = {middle.x, height, middle.y};
                 return true;
             }
+            case EventOwnerKind::FLOOR:
             case EventOwnerKind::SECTOR: {
-                const Sector* sector = level.GetSector(ownerID);
+                const bool isFloor = kind == EventOwnerKind::FLOOR;
+                const Sector* sector = level.GetSector(isFloor ? FloorOwnerSector(ownerID) : ownerID);
                 if (sector == nullptr || sector->vertices.empty()) return false;
+                const size_t floorIndex = isFloor ? static_cast<size_t>(FloorOwnerIndex(ownerID)) : 0;
+                if (isFloor && floorIndex >= sector->floors.size()) return false;
 
                 Vector2 min = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
                 Vector2 max = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
@@ -143,7 +157,7 @@ namespace EventLinks {
                 const Vector2 centre = (min + max) * 0.5f;
                 const float floor = sector->floors.empty()
                     ? 0.0f
-                    : MapQueries::SurfaceHeightAt(*sector, sector->floors[0].floor, centre);
+                    : MapQueries::SurfaceHeightAt(*sector, sector->floors[floorIndex].floor, centre);
 
                 point = {centre.x, floor + SECTOR_ANCHOR_LIFT, centre.y};
                 return true;
@@ -186,6 +200,9 @@ namespace EventLinks {
                 const Entity* entity = level.GetEntity(ownerID);
                 return named("tag_explorer.kind.entity", entity != nullptr ? entity->name : std::string());
             }
+            case EventOwnerKind::FLOOR:
+                return OwnerLabel(level, EventOwnerKind::SECTOR, FloorOwnerSector(ownerID)) + ", " +
+                       Localisation::Get("sector.floor") + " " + std::to_string(FloorOwnerIndex(ownerID) + 1);
             case EventOwnerKind::LEVEL:
                 break;
         }

@@ -103,8 +103,13 @@ namespace {
         return &level.sectors[found->second];
     }
 
-    bool SectorHasTag(const Sector& sector, const TagId tag) {
-        return tag != NO_TAG && std::ranges::find(sector.tagIds, tag) != sector.tagIds.end();
+    // The sector's own tags, and floor `floorIndex`'s when it's one of them.
+    bool SectorHasTag(const Sector& sector, const TagId tag, const int floorIndex) {
+        if (tag == NO_TAG) return false;
+        if (std::ranges::find(sector.tagIds, tag) != sector.tagIds.end()) return true;
+        if (floorIndex < 0 || floorIndex >= static_cast<int>(sector.floors.size())) return false;
+        const std::vector<uint16_t>& floorTags = sector.floors[floorIndex].tagIds;
+        return std::ranges::find(floorTags, tag) != floorTags.end();
     }
 
     // Which interval of a sector a height belongs to, the nearest if it's in none.
@@ -206,7 +211,7 @@ namespace {
             }
         }
         else if (hit.HitSectorFloor() || hit.HitSectorCeiling()) {
-            if (SectorHasTag(*hit.sector, noStainTag)) return false;
+            if (SectorHasTag(*hit.sector, noStainTag, hit.sectorFloorIndex)) return false;
 
             stain.sectorIndex = static_cast<int>(hit.sector - level.sectors.data());
             stain.sectorA = hit.sector->id;

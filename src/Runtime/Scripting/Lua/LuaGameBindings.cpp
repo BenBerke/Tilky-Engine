@@ -1009,5 +1009,9 @@ sol::object LuaRayHit::ToLua(sol::state_view lua, Level &level, const std::optio
     }
     else result["sector"] = sol::lua_nil;
 
+    // Which of the sector's floors (1-based) a floor or ceiling hit is on.
+    if (hit->sector != nullptr && hit->sectorFloorIndex >= 0) result["floorIndex"] = hit->sectorFloorIndex + 1;
+    else result["floorIndex"] = sol::lua_nil;
+
     return sol::make_object(lua, result);
 }

@@ -599,6 +599,25 @@ namespace {
                                  std::vector<Event>& events, std::vector<Dispatch>& dispatches);
     void SaveEventsAndDispatches(json& objectJson, const std::vector<Event>& events, const std::vector<Dispatch>& dispatches);
 
+    // A link to a .sectorpreset (SectorPreset.hpp) under "preset", only
+    // there when linked.
+    void SavePresetLink(json& objectJson, const SectorPresetLink& link) {
+        if (!link.IsLinked()) return;
+        objectJson["preset"] = {
+            {"path", link.preset},
+            {"overrides", link.overrides},
+            {"added", link.added}
+        };
+    }
+
+    void LoadPresetLink(const json& objectJson, SectorPresetLink& link) {
+        if (!objectJson.contains("preset") || !objectJson["preset"].is_object()) return;
+        const json& presetJson = objectJson["preset"];
+        link.preset = presetJson.value("path", std::string{});
+        link.overrides = presetJson.value("overrides", std::vector<std::string>{});
+        link.added = presetJson.value("added", std::vector<std::string>{});
+    }
+
     void LoadLevelStats(const json &levelData, Level &level) {
         if (!levelData.contains("levelStats") ||
             !levelData["levelStats"].is_object()) {
@@ -2547,6 +2566,11 @@ namespace {
                     sectorFloor.floor = loadSurface(floorJson.at("floor"), 0.0f);
                     sectorFloor.ceiling = loadSurface(floorJson.at("ceiling"), 40.0f);
 
+                    // The floor's own layer; levels from before it have none.
+                    LoadTagIds(floorJson, "Sector floor", sector.id, sectorFloor.tagIds);
+                    LoadEventsAndDispatches(floorJson, "Sector floor", sector.id, sectorFloor.events, sectorFloor.dispatches);
+                    LoadPresetLink(floorJson, sectorFloor.presetLink);
+
                     // Equal heights are valid: that's a shut door.
                     if (sectorFloor.floor.height > sectorFloor.ceiling.height) {
                         spdlog::warn(
@@ -2641,13 +2665,7 @@ namespace {
             LoadSectorScripts(sectorJson, sector);
             LoadEventsAndDispatches(sectorJson, "Sector", sector.id, sector.events, sector.dispatches);
 
-            // A link to a .sectorpreset (SectorPreset.hpp), only there when linked.
-            if (sectorJson.contains("preset") && sectorJson["preset"].is_object()) {
-                const json &presetJson = sectorJson["preset"];
-                sector.presetLink.preset = presetJson.value("path", std::string{});
-                sector.presetLink.overrides = presetJson.value("overrides", std::vector<std::string>{});
-                sector.presetLink.added = presetJson.value("added", std::vector<std::string>{});
-            }
+            LoadPresetLink(sectorJson, sector.presetLink);
 
             level.sectors.push_back(std::move(sector));
         }
@@ -2702,11 +2720,25 @@ namespace {
 
             json floorArray = json::array();
 
-            for (const SectorFloor &sectorFloor: sector.floors) {
-                floorArray.push_back({
+            // The override lists are worked out here, against the preset as it
+            // is now: whoever saves, loading must know which events are the
+            // sector's own, or it would drop the ones the sector added.
+            Sector refreshed = sector;
+            SectorPreset::Refresh(refreshed);
+
+            for (const SectorFloor &sectorFloor: refreshed.floors) {
+                json floorJson = {
                     {"floor", saveSurface(sectorFloor.floor)},
                     {"ceiling", saveSurface(sectorFloor.ceiling)}
-                });
+                };
+
+                // Only written when there is something, so floors without a
+                // layer save as before.
+                if (!sectorFloor.tagIds.empty()) floorJson["tagIds"] = sectorFloor.tagIds;
+                SaveEventsAndDispatches(floorJson, sectorFloor.events, sectorFloor.dispatches);
+                SavePresetLink(floorJson, sectorFloor.presetLink);
+
+                floorArray.push_back(std::move(floorJson));
             }
 
             json sectorJson = {
@@ -2741,18 +2773,7 @@ namespace {
             SaveEventsAndDispatches(sectorJson, sector.events, sector.dispatches);
 
             // Only written for linked sectors, so other levels save as before.
-            // The override lists are worked out here, against the preset as it
-            // is now: whoever saves, loading must know which events are the
-            // sector's own, or it would drop the ones the sector added.
-            if (sector.presetLink.IsLinked()) {
-                Sector current = sector;
-                SectorPreset::Refresh(current);
-                sectorJson["preset"] = {
-                    {"path", current.presetLink.preset},
-                    {"overrides", current.presetLink.overrides},
-                    {"added", current.presetLink.added}
-                };
-            }
+            SavePresetLink(sectorJson, refreshed.presetLink);
 
             sectorArray.push_back(std::move(sectorJson));
         }
@@ -4176,7 +4197,8 @@ namespace LevelSerialization {
         };
     }
 
-    bool LoadSectorPresetFromFile(const fs::path& presetFile, Sector& outSector, std::uint32_t& outParts, std::string* errorMessage) {
+    bool LoadSectorPresetFromFile(const fs::path& presetFile, Sector& outSector, std::uint32_t& outParts, std::string* errorMessage,
+                                  bool* outFromFloor) {
         json data;
         if (!ReadBsonFile(presetFile, "sector preset", data, errorMessage)) return false;
 
@@ -4197,6 +4219,7 @@ namespace LevelSerialization {
             sector.presetLink = {};
             outSector = std::move(sector);
             outParts = parts;
+            if (outFromFloor != nullptr) *outFromFloor = data.value("from", std::string{}) == "floor";
             return true;
         } catch (const std::exception& exception) {
             SetError(errorMessage, std::string(exception.what()) + " (" + presetFile.string() + ")");
@@ -4204,7 +4227,8 @@ namespace LevelSerialization {
         }
     }
 
-    bool SaveSectorPresetToFile(const fs::path& presetFile, const Sector& sector, const std::uint32_t parts, std::string* errorMessage) {
+    bool SaveSectorPresetToFile(const fs::path& presetFile, const Sector& sector, const std::uint32_t parts, std::string* errorMessage,
+                                const bool fromFloor) {
         json partNames = json::array();
         for (const auto& [bit, name] : kSectorPresetPartNames)
             if ((parts & bit) != 0) partNames.push_back(name);
@@ -4212,12 +4236,13 @@ namespace LevelSerialization {
         Sector stored = sector;
         stored.presetLink = {};
 
-        const json data = {
+        json data = {
             {"version", 1},
             {"parts", std::move(partNames)},
             {"sector", SectorToJson(stored)},
             {"parameters", json::array()}
         };
+        if (fromFloor) data["from"] = "floor";
 
         return WriteBsonFile(presetFile, "sector preset", data, errorMessage);
     }

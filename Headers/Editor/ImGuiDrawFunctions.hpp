@@ -91,6 +91,7 @@ namespace ImGuiDrawFunctions {
         std::string presetReference; // Apply, SaveAs: the file
         std::string presetUnit;      // RevertUnit, ApplyUnit
         std::uint32_t presetParts = 0; // SaveAs
+        int presetFloor = -1;          // which link: -1 the sector's own (SectorPreset::kWholeSector), else a floor's
     };
 
     // A non-null windowId puts the window under that ImGui ID ("Title###id"),

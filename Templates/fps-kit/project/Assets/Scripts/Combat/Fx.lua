@@ -126,12 +126,16 @@ function Global.Fx.Blast(centre, radius)
 end
 
 -- Something landed in or moved through a liquid. Does nothing if the sector isn't one:
--- tag a sector Liquid plus Water, Nukage or Lava to make it splash.
-function Global.Fx.Splash(position, sector, big)
-    if sector == nil or not sector:HasTag(NO_STAINS_ON) then return end
+-- tag a sector, or the floor of it that holds the liquid, Liquid plus Water, Nukage or
+-- Lava to make it splash. `floor` is which of the sector's floors (default: the one at
+-- `position`).
+function Global.Fx.Splash(position, sector, big, floor)
+    if sector == nil then return end
+    floor = floor or sector:GetFloorIndexAt(position)
+    if not sector:HasTag(NO_STAINS_ON, floor) then return end
     for _, liquid in ipairs(LIQUIDS) do
-        if sector:HasTag(liquid.tag) then
-            local surface = Vector3(position.x, sector:GetFloorHeightAt(position), position.z)
+        if sector:HasTag(liquid.tag, floor) then
+            local surface = Vector3(position.x, sector:GetFloorHeightAt(position, floor), position.z)
             local prefab = liquid.prefab()
             if prefab ~= nil then Game.EmitParticles(prefab, surface + Vector3(0, 0.5, 0), nil, big and 1 or 0.35) end
             Game.StainSurface(surface + Vector3(0, 3, 0), Vector3(0, -1, 0), 8, liquid.ripple, big and 12 or 6, WHITE, 0.7)

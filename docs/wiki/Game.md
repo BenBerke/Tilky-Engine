@@ -297,6 +297,7 @@ nothing within `length`, the result is `nil`. Otherwise it is a table:
 | `entity` | `Entity` or `nil` | Set when an entity was hit. |
 | `wall` | [`Wall`](Wall.md) or `nil` | Set when a wall was hit. |
 | `sector` | [`Sector`](Sector.md) or `nil` | Set when a floor or ceiling was hit. |
+| `floorIndex` | integer or `nil` | Which of the sector's floors (1-based) the hit floor or ceiling belongs to, for `sector:HasTag(tag, hit.floorIndex)`. |
 | `entityID`, `wallID`, `sectorID` | integer | The IDs of the above. When nothing of that kind was hit, they hold a large invalid number, so test `hit.entity ~= nil` rather than the ID. |
 
 ### What the ray can hit

@@ -2228,6 +2228,7 @@ namespace ImGuiDrawFunctions {
             case EventOwnerKind::ENTITY: return "events.call.self.entity";
             case EventOwnerKind::LINEDEF: return "events.call.self.linedef";
             case EventOwnerKind::LEVEL: return "events.call.self.level";
+            case EventOwnerKind::FLOOR: return "events.call.self.floor";
         }
         return "events.call.self.entity";
     }
@@ -2270,16 +2271,36 @@ namespace ImGuiDrawFunctions {
     static std::vector<std::pair<EventOwnerKind, ID> > EditorCallTargets(const Level &level, const DirectCall &call,
                                                                          const EventOwnerKind callerKind, const ID callerID) {
         std::vector<std::pair<EventOwnerKind, ID> > targets;
+        // A sector's floors, for calls that reach them too.
+        const auto addFloors = [&](const ID sectorID) {
+            if (const Sector *sector = level.GetSector(sectorID))
+                for (size_t i = 0; i < sector->floors.size(); ++i)
+                    targets.emplace_back(EventOwnerKind::FLOOR, FloorOwnerID(sectorID, static_cast<int>(i)));
+        };
+
         switch (call.target) {
-            case CallTarget::SELF: targets.emplace_back(callerKind, callerID); break;
+            case CallTarget::SELF:
+                targets.emplace_back(callerKind, callerID);
+                // A floor's call falls back on its sector's dispatches.
+                if (callerKind == EventOwnerKind::FLOOR) targets.emplace_back(EventOwnerKind::SECTOR, FloorOwnerSector(callerID));
+                else if (callerKind == EventOwnerKind::SECTOR) addFloors(callerID);
+                break;
             case CallTarget::ENTITY: targets.emplace_back(EventOwnerKind::ENTITY, call.targetID); break;
-            case CallTarget::SECTOR: targets.emplace_back(EventOwnerKind::SECTOR, call.targetID); break;
+            case CallTarget::SECTOR:
+                targets.emplace_back(EventOwnerKind::SECTOR, call.targetID);
+                addFloors(call.targetID);
+                break;
             case CallTarget::WALL: targets.emplace_back(EventOwnerKind::LINE, call.targetID); break;
             case CallTarget::LINEDEF: targets.emplace_back(EventOwnerKind::LINEDEF, call.targetID); break;
             case CallTarget::TAGGED: {
                 const auto has = [&](const std::vector<TagId> &tags) { return std::ranges::find(tags, call.targetTag) != tags.end(); };
                 for (const Entity &entity: level.entities) if (has(entity.tagIds)) targets.emplace_back(EventOwnerKind::ENTITY, entity.id);
-                for (const Sector &sector: level.sectors) if (has(sector.tagIds)) targets.emplace_back(EventOwnerKind::SECTOR, sector.id);
+                for (const Sector &sector: level.sectors) {
+                    if (has(sector.tagIds)) targets.emplace_back(EventOwnerKind::SECTOR, sector.id);
+                    for (size_t i = 0; i < sector.floors.size(); ++i)
+                        if (has(sector.floors[i].tagIds))
+                            targets.emplace_back(EventOwnerKind::FLOOR, FloorOwnerID(sector.id, static_cast<int>(i)));
+                }
                 for (const Wall &wall: level.walls) if (has(wall.tagIds)) targets.emplace_back(EventOwnerKind::LINE, wall.id);
                 break;
             }
@@ -2291,6 +2312,11 @@ namespace ImGuiDrawFunctions {
 
     static const std::vector<Dispatch> *DispatchesOf(const Level &level, const EventOwnerKind kind, const ID id) {
         switch (kind) {
+            case EventOwnerKind::FLOOR: {
+                const Sector *sector = level.GetSector(FloorOwnerSector(id));
+                const size_t floor = static_cast<size_t>(FloorOwnerIndex(id));
+                return sector && floor < sector->floors.size() ? &sector->floors[floor].dispatches : nullptr;
+            }
             case EventOwnerKind::LINE: {
                 const auto it = level.wallIDToIndex.find(id);
                 return it != level.wallIDToIndex.end() ? &level.walls[it->second].dispatches : nullptr;
@@ -2549,6 +2575,7 @@ namespace ImGuiDrawFunctions {
 
         struct SectorPresetMarkContext {
             bool active = false;
+            int floor = SectorPreset::kWholeSector; // whose link: the sector's or a floor's
             std::vector<std::string> overrides;
             std::vector<std::string> added;
             std::vector<std::string> dispatchKeys; // the drawn sector's, by row
@@ -2559,6 +2586,40 @@ namespace ImGuiDrawFunctions {
 
         MakeDoorRequest::PresetAction pendingPresetMarkAction = MakeDoorRequest::PresetAction::None;
         std::string pendingPresetMarkUnit;
+        int pendingPresetMarkFloor = SectorPreset::kWholeSector;
+
+        // The marks of the sector's own link, or of floor `floor`'s.
+        SectorPresetMarkContext MarkContextFor(const Sector &sector, const int floor) {
+            SectorPresetMarkContext context;
+            const SectorPresetLink &link = SectorPreset::LinkOf(sector, floor);
+            if (!link.IsLinked()) return context;
+
+            context.active = true;
+            context.floor = floor;
+            context.overrides = link.overrides;
+            context.added = link.added;
+            context.dispatchKeys = SectorPreset::DispatchKeys(floor == SectorPreset::kWholeSector
+                                                                  ? sector.dispatches
+                                                                  : sector.floors[static_cast<size_t>(floor)].dispatches);
+            if (const SectorPreset::Data *preset = SectorPreset::Get(link.preset))
+                context.parts = SectorPreset::PartsFor(floor, preset->parts);
+            return context;
+        }
+
+        // Draws with another link's marks, then puts the old ones back.
+        class PresetMarkScope {
+        public:
+            explicit PresetMarkScope(SectorPresetMarkContext context) : saved(std::move(presetMarks)) {
+                presetMarks = std::move(context);
+            }
+            ~PresetMarkScope() { presetMarks = std::move(saved); }
+
+            PresetMarkScope(const PresetMarkScope &) = delete;
+            PresetMarkScope &operator=(const PresetMarkScope &) = delete;
+
+        private:
+            SectorPresetMarkContext saved;
+        };
 
         // "events/3" -> "Event 4", "dispatches/Hurt#0" -> "Dispatch 'Hurt'".
         std::string DescribePresetUnit(const std::string &unit) {
@@ -2596,6 +2657,7 @@ namespace ImGuiDrawFunctions {
             SectorPresetMark(std::string unitName, const std::uint32_t part) : unit(std::move(unitName)) {
                 active = presetMarks.active && (presetMarks.parts & part) != 0;
                 if (!active) return;
+                floor = presetMarks.floor;
 
                 added = std::ranges::find(presetMarks.added, unit) != presetMarks.added.end();
                 overridden = added || std::ranges::find(presetMarks.overrides, unit) != presetMarks.overrides.end();
@@ -2617,7 +2679,7 @@ namespace ImGuiDrawFunctions {
                     ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(windowPos.x + 2.0f, startY),
                                                               ImVec2(windowPos.x + 5.0f, endY), PRESET_OVERRIDE_BAR);
 
-                const std::string popupID = "sector_preset_mark_" + unit;
+                const std::string popupID = "sector_preset_mark_" + std::to_string(floor) + "_" + unit;
 
                 if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
                     ImGui::IsMouseHoveringRect(ImVec2(windowPos.x, startY), ImVec2(windowPos.x + windowWidth, endY)) &&
@@ -2631,10 +2693,12 @@ namespace ImGuiDrawFunctions {
                     if (ImGui::MenuItem(Get(added ? "sector_preset.remove_added" : "sector_preset.revert").c_str(), nullptr, false, overridden)) {
                         pendingPresetMarkAction = Action::RevertUnit;
                         pendingPresetMarkUnit = unit;
+                        pendingPresetMarkFloor = floor;
                     }
                     if (ImGui::MenuItem(Get(added ? "sector_preset.add_to_preset" : "sector_preset.apply_to_preset").c_str(), nullptr, false, overridden)) {
                         pendingPresetMarkAction = Action::ApplyUnit;
                         pendingPresetMarkUnit = unit;
+                        pendingPresetMarkFloor = floor;
                     }
                     ImGui::EndPopup();
                 }
@@ -2645,6 +2709,7 @@ namespace ImGuiDrawFunctions {
 
         private:
             std::string unit;
+            int floor = SectorPreset::kWholeSector;
             bool active = false;
             bool overridden = false;
             bool added = false;
@@ -4322,15 +4387,16 @@ namespace ImGuiDrawFunctions {
 
     // Linked sectors: which preset, its Open / Revert All / Apply All /
     // Unlink, and each override with its own Revert and Apply.
-    static void DrawSectorPresetBar(const Sector &sector, MakeDoorRequest *request) {
+    static void DrawSectorPresetBar(const Sector &sector, const int floor, MakeDoorRequest *request) {
         using Action = MakeDoorRequest::PresetAction;
-        const SectorPresetLink &link = sector.presetLink;
+        const SectorPresetLink &link = SectorPreset::LinkOf(sector, floor);
         const bool loaded = SectorPreset::Get(link.preset) != nullptr;
 
-        const auto ask = [request](const Action action, const std::string &unit = {}) {
+        const auto ask = [request, floor](const Action action, const std::string &unit = {}) {
             if (request == nullptr) return;
             request->presetAction = action;
             request->presetUnit = unit;
+            request->presetFloor = floor;
         };
 
         ImGui::PushID("SectorPresetBar");
@@ -4399,8 +4465,9 @@ namespace ImGuiDrawFunctions {
 
     // The Presets list (applies one to the selection) and Save as Preset,
     // on a row under Make Door.
-    static void DrawSectorPresetButtons(const Sector &sector, MakeDoorRequest &request, const float buttonWidth) {
+    static void DrawSectorPresetButtons(const Sector &sector, const int floor, MakeDoorRequest &request, const float buttonWidth) {
         using Action = MakeDoorRequest::PresetAction;
+        const bool onFloor = floor != SectorPreset::kWholeSector;
 
         // Scanned each time the list opens, so new files show up.
         static std::vector<std::string> presets;
@@ -4411,25 +4478,27 @@ namespace ImGuiDrawFunctions {
             if (presets.empty()) ImGui::TextDisabled("%s", Get("sector_preset.none_found").c_str());
 
             for (const std::string &reference : presets) {
-                const bool current = reference == sector.presetLink.preset;
+                const bool current = reference == SectorPreset::LinkOf(sector, floor).preset;
                 const std::string label = std::filesystem::path(reference).stem().string() + "##" + reference;
 
                 if (ImGui::Selectable(label.c_str(), current)) {
                     request.presetAction = Action::Apply;
                     request.presetReference = reference;
+                    request.presetFloor = floor;
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", reference.c_str());
             }
 
             ImGui::EndCombo();
         }
-        Tooltip(Get("editor.tooltip.sector_preset.apply").c_str());
+        Tooltip(Get(onFloor ? "editor.tooltip.sector_preset.apply_floor" : "editor.tooltip.sector_preset.apply").c_str());
 
         // A .sectorpreset dropped on the list applies it too.
         if (ImGui::BeginDragDropTarget()) {
             if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::SectorPreset))) {
                 request.presetAction = Action::Apply;
                 request.presetReference = AssetBrowser::ToAssetReference(static_cast<const char *>(payload->Data), AssetKind::SectorPreset);
+                request.presetFloor = floor;
             }
             ImGui::EndDragDropTarget();
         }
@@ -4444,7 +4513,7 @@ namespace ImGuiDrawFunctions {
             presetName[sizeof(presetName) - 1] = '\0';
             ImGui::OpenPopup("save_sector_preset");
         }
-        Tooltip(Get("editor.tooltip.sector_preset.save_as").c_str());
+        Tooltip(Get(onFloor ? "editor.tooltip.sector_preset.save_as_floor" : "editor.tooltip.sector_preset.save_as").c_str());
 
         ImGui::SetNextWindowSize(ImVec2(300.0f, 0.0f));
         if (ImGui::BeginPopup("save_sector_preset")) {
@@ -4457,6 +4526,7 @@ namespace ImGuiDrawFunctions {
 
             ImGui::TextUnformatted(Get("sector_preset.what_to_save").c_str());
             for (const SectorPresetPart part : SectorPreset::kAllParts) {
+                if (SectorPreset::PartsFor(floor, part) == 0) continue; // a floor has no light or scripts
                 bool on = (presetParts & part) != 0;
                 if (ImGui::Checkbox(Get(SectorPreset::PartNameKey(part)).c_str(), &on)) {
                     if (on) presetParts |= part;
@@ -4479,16 +4549,18 @@ namespace ImGuiDrawFunctions {
             else if (!name.empty() && std::filesystem::exists(ProjectManager::GetAssetsPath() / reference, ec))
                 WarningText(Get("sector_preset.replaces").c_str());
 
-            if (presetParts == 0) WarningText(Get("sector_preset.nothing_ticked").c_str());
+            const std::uint32_t parts = SectorPreset::PartsFor(floor, presetParts);
+            if (parts == 0) WarningText(Get("sector_preset.nothing_ticked").c_str());
 
-            if (const int cleared = SectorPreset::CountForeignReferences(sector, presetParts); cleared > 0)
+            if (const int cleared = SectorPreset::CountForeignReferences(sector, floor, parts); cleared > 0)
                 WarningText((Get("sector_preset.references_cleared") + " " + std::to_string(cleared)).c_str());
 
-            ImGui::BeginDisabled(name.empty() || badName || presetParts == 0);
+            ImGui::BeginDisabled(name.empty() || badName || parts == 0);
             if (ImGui::Button(Get("sector_preset.save_confirm").c_str(), ImVec2(-FLT_MIN, 0.0f))) {
                 request.presetAction = Action::SaveAs;
                 request.presetReference = reference;
-                request.presetParts = presetParts;
+                request.presetParts = parts;
+                request.presetFloor = floor;
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndDisabled();
@@ -4520,16 +4592,10 @@ namespace ImGuiDrawFunctions {
             return false;
         }
 
-        // Preset marks for this sector's units, cleared again at the end.
-        presetMarks = {};
+        // Preset marks for the sector's own link (each floor swaps in its
+        // own with a PresetMarkScope), cleared again at the end.
         pendingPresetMarkAction = MakeDoorRequest::PresetAction::None;
-        if (sector.presetLink.IsLinked()) {
-            presetMarks.active = true;
-            presetMarks.overrides = sector.presetLink.overrides;
-            presetMarks.added = sector.presetLink.added;
-            presetMarks.dispatchKeys = SectorPreset::DispatchKeys(sector.dispatches);
-            if (const SectorPreset::Data *preset = SectorPreset::Get(sector.presetLink.preset)) presetMarks.parts = preset->parts;
-        }
+        presetMarks = MarkContextFor(sector, SectorPreset::kWholeSector);
 
         // ── Header: name, ID, Copy, Delete ───────────────────────────────────
         {
@@ -4556,7 +4622,14 @@ namespace ImGuiDrawFunctions {
             Tooltip(Get("editor.tooltip.sector.delete").c_str());
         }
 
-        if (sector.presetLink.IsLinked()) DrawSectorPresetBar(sector, makeDoorRequest);
+        if (sector.presetLink.IsLinked()) DrawSectorPresetBar(sector, SectorPreset::kWholeSector, makeDoorRequest);
+
+        // Presets for the whole sector; each floor has its own row below.
+        if (makeDoorRequest != nullptr) {
+            ImGui::PushID("SectorPresets");
+            DrawSectorPresetButtons(sector, SectorPreset::kWholeSector, *makeDoorRequest, 130.0f);
+            ImGui::PopID();
+        }
 
         // ── Floors ───────────────────────────────────────────────────────────
         for (size_t floorIndex = 0; floorIndex < sector.floors.size(); ++floorIndex) {
@@ -4590,6 +4663,9 @@ namespace ImGuiDrawFunctions {
             }
 
             if (hasInvalidHeights) WarningText(Get("editor.tooltip.sector.invalid_floor_heights").c_str());
+
+            const int floorTarget = static_cast<int>(floorIndex);
+            if (sectorFloor.presetLink.IsLinked()) DrawSectorPresetBar(sector, floorTarget, makeDoorRequest);
 
             // ── Heights ──────────────────────────────────────────────────────
             if (BeginProperties("##Heights")) {
@@ -4765,15 +4841,23 @@ namespace ImGuiDrawFunctions {
                     ImGui::EndPopup();
                 }
 
-                // ── Sector presets: the whole sector, so only on the first floor
-                if (floorIndex == 0) DrawSectorPresetButtons(sector, *makeDoorRequest, MAKE_BUTTON_WIDTH);
+                // ── Presets for this floor's own layer ───────────────────
+                DrawSectorPresetButtons(sector, floorTarget, *makeDoorRequest, MAKE_BUTTON_WIDTH);
             }
+
+            // The floor's own link marks its look when it holds it, else the sector's does.
+            const SectorPresetMarkContext floorMarks = MarkContextFor(sector, floorTarget);
+            const SectorPresetMarkContext sectorMarks = presetMarks;
+            const auto lookMarks = [&](const SectorPresetPart part) {
+                return floorMarks.active && (floorMarks.parts & part) != 0 ? floorMarks : sectorMarks;
+            };
 
             // ── Floor / Ceiling tabs, like a wall's Top / Bottom / Middle ────
             ImGui::Spacing();
             if (ImGui::BeginTabBar("##Surfaces")) {
                 if (ImGui::BeginTabItem(Get("sector.floor_surface").c_str())) {
                     {
+                        PresetMarkScope marks(lookMarks(SECTOR_PRESET_FLOOR));
                         SectorPresetMark presetMark("floor/" + std::to_string(floorIndex), SECTOR_PRESET_FLOOR);
                         DrawSectorSurface("floor", "editor.tooltip.sector.floor_texture", sectorFloor.floor, draggable);
                     }
@@ -4782,6 +4866,7 @@ namespace ImGuiDrawFunctions {
 
                 if (ImGui::BeginTabItem(Get("sector.ceiling_surface").c_str())) {
                     {
+                        PresetMarkScope marks(lookMarks(SECTOR_PRESET_CEILING));
                         SectorPresetMark presetMark("ceiling/" + std::to_string(floorIndex), SECTOR_PRESET_CEILING);
                         DrawSectorSurface("ceiling", "editor.tooltip.sector.ceil_texture", sectorFloor.ceiling, draggable);
                     }
@@ -4789,6 +4874,40 @@ namespace ImGuiDrawFunctions {
                 }
 
                 ImGui::EndTabBar();
+            }
+
+            // ── This floor's own tags, events and dispatches ─────────────────
+            {
+                PresetMarkScope marks(floorMarks);
+                const int layerCount = static_cast<int>(sectorFloor.tagIds.size() + sectorFloor.events.size() + sectorFloor.dispatches.size());
+                const std::string layerTitle = Get("sector.floor_layer") + " (" + std::to_string(layerCount) + ")###FloorLayer";
+
+                const bool layerOpen = ImGui::TreeNodeEx(layerTitle.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth);
+                Tooltip(Get("editor.tooltip.sector.floor_layer").c_str());
+
+                if (layerOpen) {
+                    const ID ownerID = FloorOwnerID(sector.id, floorTarget);
+
+                    ImGui::SeparatorText(Get("sector.tags").c_str());
+                    ImGui::PushID("FloorTags");
+                    {
+                        SectorPresetMark presetMark("tags", SECTOR_PRESET_TAGS);
+                        DrawTagsEditor(sectorFloor.tagIds);
+                    }
+                    ImGui::PopID();
+
+                    ImGui::SeparatorText(Get("events.title").c_str());
+                    ImGui::PushID("FloorEvents");
+                    DrawEventsEditor(sectorFloor.events, EventOwnerKind::FLOOR, ownerID);
+                    ImGui::PopID();
+
+                    ImGui::SeparatorText(Get("dispatches.title").c_str());
+                    ImGui::PushID("FloorDispatches");
+                    DrawDispatchesEditor(sectorFloor.dispatches, EventOwnerKind::FLOOR, ownerID, draggable);
+                    ImGui::PopID();
+
+                    ImGui::TreePop();
+                }
             }
 
             // Small, on the right, after the floor's settings.
@@ -4810,6 +4929,7 @@ namespace ImGuiDrawFunctions {
         ImGui::Spacing();
 
         if (ImGui::Button(Get("sector.add_floor").c_str(), ImVec2(-FLT_MIN, 0.0f))) {
+            // A new floor starts without a layer of its own.
             const float floorHeight = sector.floors.empty() ? 0.0f : sector.floors.back().ceiling.height + 10.0f;
 
             sector.floors.push_back({
@@ -4955,6 +5075,7 @@ namespace ImGuiDrawFunctions {
         if (pendingPresetMarkAction != MakeDoorRequest::PresetAction::None && makeDoorRequest != nullptr) {
             makeDoorRequest->presetAction = pendingPresetMarkAction;
             makeDoorRequest->presetUnit = pendingPresetMarkUnit;
+            makeDoorRequest->presetFloor = pendingPresetMarkFloor;
         }
         pendingPresetMarkAction = MakeDoorRequest::PresetAction::None;
         presetMarks = {};
@@ -5074,6 +5195,7 @@ namespace ImGuiDrawFunctions {
 
         if (!presetEditor.error.empty()) WarningText(presetEditor.error.c_str());
         SmallMetaText("%s", Get("sector_preset.editor_hint").c_str());
+        if (data.fromFloor) SmallMetaText("%s", Get("sector_preset.from_floor_hint").c_str());
 
         // ── Parts ────────────────────────────────────────────────────────────
         if (InspectorSection(Get("sector_preset.parts"), "Parts")) {

@@ -31,6 +31,7 @@
 #include "Headers/Math/Vector/Vector3Math.hpp"
 #include "Headers/Editor/AssetBrowser.hpp"
 #include "Headers/Engine/Local/Local.hpp"
+#include "Headers/Objects/SectorPreset.hpp"
 #include "Headers/Runtime/RuntimeEditor/TransformGizmo.hpp"
 #include "Headers/Runtime/RuntimeEditor/MultiEdit.hpp"
 #include "External/tracy/profiler/src/profiler/IconsFontAwesome6.h"
@@ -637,8 +638,11 @@ namespace {
 
         if (editingWall && selectedWall >= 0 && selectedWall < static_cast<int>(level.walls.size()))
             add(EventOwnerKind::LINE, level.walls[selectedWall].id);
-        if (editingSector && selectedSector >= 0 && selectedSector < static_cast<int>(level.sectors.size()))
-            add(EventOwnerKind::SECTOR, level.sectors[selectedSector].id);
+        if (editingSector && selectedSector >= 0 && selectedSector < static_cast<int>(level.sectors.size())) {
+            const Sector& sector = level.sectors[selectedSector];
+            add(EventOwnerKind::SECTOR, sector.id);
+            for (size_t i = 0; i < sector.floors.size(); ++i) add(EventOwnerKind::FLOOR, FloorOwnerID(sector.id, static_cast<int>(i)));
+        }
         if (editingEntity && selectedEntityId.has_value()) add(EventOwnerKind::ENTITY, *selectedEntityId);
 
         // Calls to whoever triggers the event have no line to draw: a label instead.
@@ -656,8 +660,12 @@ namespace {
 
         if (editingWall && selectedWall >= 0 && selectedWall < static_cast<int>(level.walls.size()))
             instigatorLabel(EventOwnerKind::LINE, level.walls[selectedWall].id);
-        if (editingSector && selectedSector >= 0 && selectedSector < static_cast<int>(level.sectors.size()))
-            instigatorLabel(EventOwnerKind::SECTOR, level.sectors[selectedSector].id);
+        if (editingSector && selectedSector >= 0 && selectedSector < static_cast<int>(level.sectors.size())) {
+            const Sector& sector = level.sectors[selectedSector];
+            instigatorLabel(EventOwnerKind::SECTOR, sector.id);
+            for (size_t i = 0; i < sector.floors.size(); ++i)
+                instigatorLabel(EventOwnerKind::FLOOR, FloorOwnerID(sector.id, static_cast<int>(i)));
+        }
         if (editingEntity && selectedEntityId.has_value()) instigatorLabel(EventOwnerKind::ENTITY, *selectedEntityId);
 
         if (links.empty()) return;
@@ -2886,12 +2894,17 @@ namespace RuntimeEditorUi {
             if (overFlat) {
                 const ID sectorID = level.sectors[hoveredSurface.sectorIndex].id;
                 const std::vector<ID> targets = MapEditorInternal::SectorPresetDropTargets(sectorID);
-                DrawDropHint(std::filesystem::path(reference).stem().string() + "  ->  " +
-                             (targets.size() > 1 ? std::to_string(targets.size()) + " selected sectors"
-                                                 : "sector #" + std::to_string(sectorID)));
+                // The floor under the cursor, when the preset fits on a floor.
+                const int floor = MapEditorInternal::SectorPresetDropFloor(reference, std::max(0, hoveredSurface.floorIndex));
+
+                std::string where = targets.size() > 1
+                    ? std::to_string(targets.size()) + " " + Localisation::Get("sector_preset.drop_selected_sectors")
+                    : Localisation::Get("sector_preset.drop_sector") + " #" + std::to_string(sectorID);
+                if (floor != SectorPreset::kWholeSector) where += ", " + Localisation::Get("sector.floor") + " " + std::to_string(floor + 1);
+                DrawDropHint(std::filesystem::path(reference).stem().string() + "  ->  " + where);
 
                 if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
-                    MapEditorInternal::ApplySectorPreset(level, targets, reference);
+                    MapEditorInternal::ApplySectorPreset(level, targets, reference, floor);
             }
         }
 

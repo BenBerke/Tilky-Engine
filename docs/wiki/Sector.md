@@ -263,6 +263,23 @@ the door (the floor's ceiling drops to its floor height) and adds:
 Everything it adds is an ordinary event and dispatch, editable afterwards, and the whole thing is
 one undo step (the new tag stays in the project).
 
+### A floor's own tags, events and dispatches
+
+Each floor of the inspector has a **This Floor's Tags, Events and Dispatches** section. They belong
+to that floor alone; the sector's own tags, events and dispatches (higher up) still cover the whole
+sector, and old levels only have those.
+
+- A floor's **Enter**, **Exit**, **Stay** and **Grounded** events count only what's on that floor:
+  between it and its ceiling. A bridge above a lava pool is another floor, so walking on the bridge
+  doesn't fire the pool's events.
+- A floor's **Receive Ray** events count only rays that hit that floor or its ceiling.
+- A floor's dispatches act on the sector, like the sector's own. A call to **Self** from a floor's
+  event looks in that floor's dispatches first, then the sector's.
+- Entity events that filter by the sector entered (Change Sector, Grounded In Sector) see the
+  sector's tags plus those of the floor the entity is on.
+
+Make the hurting part of a pool a floor's own, and a bridge over it stays safe.
+
 ### Sector presets
 
 A `.sectorpreset` file holds chosen parts of a sector, to give other sectors the same setup in
@@ -270,20 +287,27 @@ one click: a hurting floor, a secret, an exit. The parts are **Events and dispat
 **Floor texture and color**, **Ceiling texture and color**, **Light** and **Scripts**. Heights and
 the outline are never part of a preset.
 
-- **Save as Preset...** (under Make Door) saves the ticked parts to `Assets/Presets/<name>.sectorpreset`
-  and links the sector to it.
-- **Presets...** applies one to the sector, or to every selected sector. Dragging the file from the
-  Asset Browser onto a sector on the 2D map or in the Scene does the same (onto a selected sector:
-  the whole selection). The preset's parts **replace** the sector's; parts the preset doesn't hold
-  are left alone. A sector follows one preset at a time.
+- **Save as Preset...** saves the ticked parts to `Assets/Presets/<name>.sectorpreset` and links
+  them to it. The row under the sector's header works on the whole sector; the row on each floor
+  (under Make Door) works on that floor's own layer: its tags, events and dispatches, and its floor
+  and ceiling look. A floor has no light or scripts, so those can't be saved from or applied to one.
+- **Presets...** applies one, the same way: to the whole sector or to that floor, of this sector or
+  of every selected sector. Dragging the file from the Asset Browser onto a sector does the same
+  (onto a selected sector: the whole selection). A preset with only floor parts goes to the floor:
+  the one under the cursor in the Scene, the bottom one on the 2D map. Anything else goes to the
+  whole sector. The preset's parts **replace** what was there; parts it doesn't hold are left alone.
+- One file works both ways. A sector can follow one preset itself and one per floor. When both the
+  sector's preset and a floor's hold a floor look, the floor's wins there.
+- Saved from a floor, a preset's dispatches that act on that floor (a Door, a Lift) act on whichever
+  floor it's applied to. The preset editor says so.
 - A linked sector follows the file. Saving the preset (double-click it to edit) updates every linked
   sector in the open level; other levels catch up when they load.
 - Changing a linked sector overrides that part, like a prefab instance: it shows in blue, and
   right-clicking it offers **Revert** and **Apply to Preset**. Each event row (by position), each
   dispatch (by name), the tags, the light, the scripts, and each floor's floor and ceiling look are
   overridden separately. Events and dispatches the sector adds are kept as its own.
-- The **Preset** bar at the top of the inspector has **Open**, **Revert All**, **Apply All**,
-  **Unlink** and the list of overrides.
+- The **Preset** bar (at the top of the inspector, or at the top of a floor for a floor's link) has
+  **Open**, **Revert All**, **Apply All**, **Unlink** and the list of overrides.
 - Inside a preset, the sector itself becomes whichever sector the preset is on, so calls to that
   sector keep working. Other references to the level (an entity, a wall, another sector) are left
   out when saving, with a warning.
@@ -302,6 +326,25 @@ One floor/ceiling interval. `SectorFloor` has `floorHeight`, `ceilingHeight`, `f
 `ceilingColor`, `floorTexture` and `ceilingTexture` (all read/write), plus `index`, `isValid`,
 `ClearFloorTexture()` and `ClearCeilingTexture()`. Writing a height raises an error if the floor
 would reach its ceiling or overlap another interval.
+
+The floor's own tags (see [A floor's own tags](#a-floors-own-tags-events-and-dispatches)):
+`floor.tagCount`, `floor:HasTag(tag)` and `floor:GetTag(index)` (1-based). These are the floor's
+alone, without the sector's.
+
+### GetFloorIndexAt
+
+```lua
+sector:GetFloorIndexAt(position) -> number
+```
+
+Which floor (1-based) a point is on: the one whose floor-to-ceiling interval holds `position.y`, or
+the nearest one when it is between floors. Use it with `HasTag(tag, floorIndex)` and `GetFloorHeightAt(position, floorIndex)`.
+
+```lua
+local sector = Game.GetSectorAt(position)
+local floor = sector:GetFloorIndexAt(position)
+if sector:HasTag("Liquid", floor) then Debug.Print("in the pool, not on the bridge") end
+```
 
 Reading `floorTexture` / `ceilingTexture` gives the frame showing right now; writing one replaces
 every frame with that one texture. The frame and scroll members are below.
@@ -680,7 +723,9 @@ end
 
 | Function | Returns | |
 |---|---|---|
-| `HasTag(tag)` | boolean | `true` if this sector has `tag`. |
-| `GetTag(index)` | string | The `index`-th tag, 1-based. |
+| `HasTag(tag)` | boolean | `true` if this sector has `tag`, or any of its floors does. |
+| `HasTag(tag, floorIndex)` | boolean | `true` if this sector has `tag`, or floor `floorIndex` (1-based) does. An index past the last floor is an error. |
+| `GetTag(index)` | string | The sector's own `index`-th tag, 1-based. |
 
-Tags are assigned in the editor. Scripts can read them but not change them.
+Tags are assigned in the editor. Scripts can read them but not change them. A floor's own tags are
+also on [GetFloor](#getfloor).

@@ -206,8 +206,10 @@ and change its numbers to change how much blood there is, how far it flies, or h
 
 Gore **Off** in the Options menu stops the blood, the bursting and the blood on your view. Bullet holes and burn marks stay.
 
-**To make a sector splash**, give it the tag `Liquid` and one of `Water`, `Nukage` or `Lava`. The player, monsters and
-grenades then splash when they land in it or wade through it, and no blood or burn marks land on it. The
+**To make a sector splash**, give the floor that holds the liquid the tag `Liquid` and one of `Water`, `Nukage` or
+`Lava`, in that floor's **This Floor's Tags, Events and Dispatches**. The player, monsters and grenades then splash when
+they land in it or wade through it, and no blood or burn marks land on it. A bridge above it, another floor of the same
+sector, stays dry. (Tags on the whole sector still work, for a sector that is all liquid.) The
 **LiquidSplashes** script watches for this. It doesn't make the sector hurt: that's a separate job, [below](#a-floor-that-hurts).
 
 ## Recipes
@@ -216,26 +218,32 @@ grenades then splash when they land in it or wade through it, and no blood or bu
 
 The kit comes with three sector presets, in `Presets`:
 
-| Preset | What it gives a sector |
+| Preset | What it gives a floor |
 |---|---|
 | **Toxic Floor** | Hurts the player 5 a second, unless they wear the Radiation Suit |
 | **Nukage** | The same, plus the `Liquid` and `Nukage` tags, so it splashes, and the nukage floor |
 | **Lava** | Hurts 10 a second (the suit protects here too), with the `Liquid` and `Lava` tags and the lava floor |
 
-Click the sector and pick one from **Presets...**, under **Make Door**. You can also drag the file from the Asset Browser
-onto the sector, on the map or in the Scene. With several sectors selected, it goes to all of them. The preset replaces
-the sector's events, tags or floor, but only the parts the preset has.
+They are floor presets: they go on one floor of a sector, not the whole sector. Click the sector and, on the floor that
+should hurt, pick one from **Presets...**, under **Make Door**. You can also drag the file from the Asset Browser onto
+the floor in the Scene, or onto the sector on the map (that's its bottom floor). With several sectors selected, it goes
+to all of them. The preset replaces that floor's events, tags or look, but only the parts the preset has.
 
-The sector stays linked to the preset. To make every lava floor hurt more, double-click `Presets/Lava`, change the
+Because it's on the floor, a bridge over the pool is safe: give the sector a second floor above the first, and walking
+on it doesn't hurt or splash.
+
+The floor stays linked to the preset. To make every lava floor hurt more, double-click `Presets/Lava`, change the
 number in its **Set Toxic Damage** dispatch, and click **Save**. Every lava floor in the open level changes, and other
-levels pick it up when they're opened. To change one sector only, edit it as usual. Your change turns blue.
-Right-click it to **Revert** it, or to **Apply to Preset** so every linked sector gets it.
+levels pick it up when they're opened. To change one floor only, edit it as usual. Your change turns blue.
+Right-click it to **Revert** it, or to **Apply to Preset** so every linked floor gets it.
 
-To make your own preset, set up one sector, click **Save as Preset...** and tick what it should hold.
+To make your own preset, set up one floor, click **Save as Preset...** on it and tick what it should hold. The
+**Save as Preset...** under the sector's name saves from the whole sector instead, with its light and scripts.
 
 A preset holds ordinary events and dispatches, so you can build the same floor by hand, with no script:
 
-1. Click the sector. In its **Events**, add **Entity Stays In Sector**.
+1. Click the sector. On the floor that should hurt, open **This Floor's Tags, Events and Dispatches** and add the
+   event **Entity Stays In Sector**.
 2. Set **Filter Tags** to `Player` and **Interval** to 1, for once per second.
 3. Add a **Condition**: `RadSuit` equals 0. Now the suit protects you.
 4. Add a dispatch named **Hurt**: **Change Variable**, `IncomingDamage`, Set, 10.

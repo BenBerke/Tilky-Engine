@@ -82,7 +82,7 @@ Tags are labels on entities. You'll find them in **Project Settings > Tags**.
 | `Enemy` | Every enemy | An enemy's attacks use it to tell when they've hit another monster rather than the player |
 | `Bleeds` | Enemies with blood | A bullet makes blood instead of a puff, and big enough hits burst it into pieces |
 | `Kickable` | The Explosive Barrel | A kick shoves it instead of hurting it. It needs a Rigidbody. |
-| `Liquid`, with `Water`, `Nukage` or `Lava` | Sectors | Makes a sector splash, and keeps blood and burn marks off it |
+| `Liquid`, with `Water`, `Nukage` or `Lava` | Sectors, or one floor of a sector | Makes it splash, and keeps blood and burn marks off it |
 | `Pickup` | Every pickup | Marks it as something you can collect |
 | `RedKey`, `BlueKey`, `YellowKey` | The player, after finding a key | Locked doors check for these |
 | `HUD`, `Pause Menu`, `Options Menu`, `Death Screen`, `Intermission`, `Victory` | Everything on that screen | Lets one call reach a whole screen at once |

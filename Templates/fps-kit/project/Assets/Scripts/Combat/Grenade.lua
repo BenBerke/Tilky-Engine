@@ -69,8 +69,8 @@ local function Bounce(hit)
     -- In a liquid it splashes and stays down.
     local isFloor = hit.type == "SectorFloor"
     local sector = isFloor and hit.sector or nil
-    if sector ~= nil and sector:HasTag("Liquid") then
-        if Global.Fx ~= nil then Global.Fx.Splash(hit.position, sector, true) end
+    if sector ~= nil and sector:HasTag("Liquid", hit.floorIndex) then
+        if Global.Fx ~= nil then Global.Fx.Splash(hit.position, sector, true, hit.floorIndex) end
         velocity = Vector3(0, 0, 0)
         resting = true
         return

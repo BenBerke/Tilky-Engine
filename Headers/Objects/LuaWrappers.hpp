@@ -20,6 +20,7 @@
 #include "Headers/Math/Geometry/Geometry.hpp"
 #include "Headers/TagRegistry.hpp"
 #include "Headers/Objects/Level.hpp"
+#include "Headers/Map/MapQueries.hpp"
 #include "Headers/Objects/Components.hpp"
 #include "Headers/Math/Vector/Vector2.hpp"
 #include "Headers/Math/Vector/Vector3.hpp"
@@ -2696,6 +2697,28 @@ struct ScriptSectorFloor {
         return &sector->floors[floorIndex];
     }
 
+    // This floor's own tags (the sector's aren't counted: Sector:HasTag).
+    [[nodiscard]] bool HasTag(const std::string& tag) const {
+        const SectorFloor* floor = GetSectorFloor();
+        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        const auto tagId = TagRegistry::Find(tag);
+        return tagId.has_value() && std::ranges::find(floor->tagIds, *tagId) != floor->tagIds.end();
+    }
+
+    [[nodiscard]] int GetTagCount() const {
+        const SectorFloor* floor = GetSectorFloor();
+        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        return static_cast<int>(floor->tagIds.size());
+    }
+
+    [[nodiscard]] std::string GetTag(const int luaIndex) const {
+        const SectorFloor* floor = GetSectorFloor();
+        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        const int index = luaIndex - 1;
+        if (index < 0 || index >= static_cast<int>(floor->tagIds.size())) throw sol::error("SectorFloor tag index out of range");
+        return TagRegistry::GetName(floor->tagIds[index]).value_or("");
+    }
+
     [[nodiscard]] int GetIndex() const {
         return floorIndex + 1;
     }
@@ -3098,14 +3121,31 @@ struct ScriptSector {
     // Sector/Wall/Entity inspectors) - scripts can query them (HasTag,
     // tagCount, GetTag) but never add/remove/rename one, so gameplay code
     // can't drift a sector's tags out of sync with what a level designer set.
-    [[nodiscard]] bool HasTag(const std::string& tag) const {
+    // The sector's own tags, plus floor `luaFloorIndex`'s (1-based), or
+    // plus any floor's when it's left out (0).
+    [[nodiscard]] bool HasTag(const std::string& tag, const int luaFloorIndex = 0) const {
         const Sector* sector = GetSector();
         if (sector == nullptr) throw sol::error("Invalid Sector");
+
+        if (luaFloorIndex != 0 && (luaFloorIndex < 1 || luaFloorIndex > static_cast<int>(sector->floors.size())))
+            throw sol::error("Sector:HasTag: floor index out of range");
 
         const auto tagId = TagRegistry::Find(tag);
         if (!tagId.has_value()) return false;
 
-        return std::ranges::find(sector->tagIds, *tagId) != sector->tagIds.end();
+        const auto has = [&](const std::vector<uint16_t>& tags) { return std::ranges::find(tags, *tagId) != tags.end(); };
+        if (has(sector->tagIds)) return true;
+
+        if (luaFloorIndex != 0) return has(sector->floors[luaFloorIndex - 1].tagIds);
+        return std::ranges::any_of(sector->floors, [&](const SectorFloor& floor) { return has(floor.tagIds); });
+    }
+
+    // The floor (1-based) whose floor-to-ceiling space `position` is in, or
+    // the nearest one.
+    [[nodiscard]] int GetFloorIndexAt(const Vector3& position) const {
+        const Sector* sector = GetSector();
+        if (sector == nullptr) throw sol::error("Invalid Sector");
+        return MapQueries::FindFloorAtHeight(*sector, {position.x, position.z}, position.y + 0.01f) + 1;
     }
 
     [[nodiscard]] int GetTagCount() const {

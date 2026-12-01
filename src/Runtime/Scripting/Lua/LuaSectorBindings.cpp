@@ -30,11 +30,14 @@ namespace {
             Prop("ceilingColor", "Vector4"),
             Prop("floorTexture", "string"),
             Prop("ceilingTexture", "string"),
+            Prop("tagCount", "integer", true, "This floor's own tags (set under the floor in the sector inspector)."),
         };
 
         std::vector<MethodDoc> floorMethods = {
             Method("ClearFloorTexture"),
             Method("ClearCeilingTexture"),
+            Method("HasTag", {Param("tag", "string")}, "boolean", "True if this floor itself has the tag. The sector's own tags aren't counted: see Sector:HasTag."),
+            Method("GetTag", {Param("index", "integer")}, "string", "1-based, this floor's own tags."),
         };
 
         LuaSurfaceTextureBindings::AppendDocs(floorProperties, floorMethods, "floor", "Floor", "floor");
@@ -61,7 +64,10 @@ namespace {
             Method("GetWall", {Param("index", "integer")}, "Wall", "1-based."),
             Method("GetEntity", {Param("index", "integer")}, "Entity", "1-based."),
             Method("GetNeighbor", {Param("index", "integer")}, "Sector", "1-based."),
-            Method("HasTag", {Param("tag", "string")}, "boolean", "True if this sector has the given tag."),
+            Method("HasTag", {Param("tag", "string"), Param("floorIndex", "integer?")}, "boolean",
+                   "True if the sector has the tag, or floor `floorIndex` (1-based) does. Without a floor index, any of its floors counts too."),
+            Method("GetFloorIndexAt", {Param("position", "Vector3")}, "integer",
+                   "The floor (1-based) whose floor-to-ceiling space `position` is in, or the nearest one. For an entity, pass its transform position (its feet)."),
             Method("GetTag", {Param("index", "integer")}, "string", "1-based. Tags are assigned in the editor - there is no SetTag."),
             Method("MoveFloorToCeiling", {Param("floorIndex", "integer"), Param("speed", "number"), Param("gap", "number?"), Param("collision", "SectorCollision?")}, {},
                    "Moves floor `floorIndex` (1-based) toward its ceiling at `speed` units/s, stopping `gap` below it (default 0). The move runs by itself every frame; starting another replaces it. `collision` (default SectorCollision.ForceMove) is what happens when it would hit an entity's collider."),
@@ -191,6 +197,10 @@ void LuaScriptSystem::RegisterSectorBindings(sol::state& lua) {
         "ClearFloorTexture",
         &ScriptSectorFloor::ClearFloorTexture,
 
+        "tagCount", sol::readonly_property(&ScriptSectorFloor::GetTagCount),
+        "HasTag", &ScriptSectorFloor::HasTag,
+        "GetTag", &ScriptSectorFloor::GetTag,
+
         "ClearCeilingTexture",
         &ScriptSectorFloor::ClearCeilingTexture
     );
@@ -255,7 +265,11 @@ void LuaScriptSystem::RegisterSectorBindings(sol::state& lua) {
         "GetWall", &ScriptSector::GetWall,
         "GetEntity", &ScriptSector::GetEntity,
         "GetNeighbor", &ScriptSector::GetNeighbor,
-        "HasTag", &ScriptSector::HasTag,
+        "HasTag", sol::overload(
+            [](const ScriptSector& self, const std::string& tag) { return self.HasTag(tag); },
+            [](const ScriptSector& self, const std::string& tag, const int floorIndex) { return self.HasTag(tag, floorIndex); }
+        ),
+        "GetFloorIndexAt", &ScriptSector::GetFloorIndexAt,
         "GetTag", &ScriptSector::GetTag,
 
         // Each move has overloads that leave out the default gap (0) and

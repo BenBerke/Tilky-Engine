@@ -974,6 +974,10 @@ namespace {
                     sector.dispatches = reconciledFace.source->dispatches;
                     sector.presetLink = reconciledFace.source->presetLink;
                 }
+                else {
+                    // Same for each floor's own tags, events and preset.
+                    for (SectorFloor& floor : sector.floors) floor.ClearLayer();
+                }
             }
             else {
                 sector.floors = params.floors;

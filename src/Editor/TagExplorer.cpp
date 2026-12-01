@@ -94,8 +94,14 @@ namespace TagExplorer {
             for (const Wall& wall : level.walls)
                 IndexObject(index, EventOwnerKind::LINE, wall.id, &wall.tagIds, wall.events, wall.dispatches);
 
-            for (const Sector& sector : level.sectors)
+            for (const Sector& sector : level.sectors) {
                 IndexObject(index, EventOwnerKind::SECTOR, sector.id, &sector.tagIds, sector.events, sector.dispatches);
+                for (size_t i = 0; i < sector.floors.size(); ++i) {
+                    const SectorFloor& floor = sector.floors[i];
+                    IndexObject(index, EventOwnerKind::FLOOR, FloorOwnerID(sector.id, static_cast<int>(i)), &floor.tagIds,
+                                floor.events, floor.dispatches);
+                }
+            }
 
             for (const Linedef& linedef : level.linedefs)
                 IndexObject(index, EventOwnerKind::LINEDEF, linedef.id, nullptr, linedef.events, linedef.dispatches);

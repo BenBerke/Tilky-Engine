@@ -40,13 +40,26 @@ enum class EventOwnerKind : uint8_t {
     ENTITY = 2,
     LINEDEF = 3,
     LEVEL = 4, // the level itself (WorldSettings), edited in World Settings
+    // One floor of a sector (SectorFloor's own tags, events and dispatches).
+    // Its owner ID is FloorOwnerID(sector, floor). Takes what a sector takes.
+    FLOOR = 5,
 };
+
+// A floor's owner ID: the sector's ID with the floor index in the top byte.
+// Sector IDs stay below 2^24.
+[[nodiscard]] constexpr ID FloorOwnerID(const ID sectorID, const int floorIndex) noexcept {
+    return (static_cast<ID>(floorIndex & 0xFF) << 24) | (sectorID & 0x00FFFFFFu);
+}
+[[nodiscard]] constexpr ID FloorOwnerSector(const ID ownerID) noexcept { return ownerID & 0x00FFFFFFu; }
+[[nodiscard]] constexpr int FloorOwnerIndex(const ID ownerID) noexcept { return static_cast<int>(ownerID >> 24); }
 
 // A set of EventOwnerKinds, one bit each: what a payload can be attached to.
 using EventOwnerMask = uint8_t;
 
+// A floor counts as a sector here: it takes the same events and dispatches.
 [[nodiscard]] constexpr EventOwnerMask OwnerBit(const EventOwnerKind kind) noexcept {
-    return static_cast<EventOwnerMask>(1u << static_cast<uint8_t>(kind));
+    const EventOwnerKind asKind = kind == EventOwnerKind::FLOOR ? EventOwnerKind::SECTOR : kind;
+    return static_cast<EventOwnerMask>(1u << static_cast<uint8_t>(asKind));
 }
 
 constexpr EventOwnerMask ALL_EVENT_OWNERS =

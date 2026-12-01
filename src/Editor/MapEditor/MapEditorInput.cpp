@@ -331,9 +331,10 @@ namespace MapEditorInternal {
                 SelectWall(id);
                 break;
 
+            case EventOwnerKind::FLOOR:
             case EventOwnerKind::SECTOR:
                 currentMode = MODE_SECTOR;
-                SelectSector(id);
+                SelectSector(kind == EventOwnerKind::FLOOR ? FloorOwnerSector(id) : id);
                 editingSector = selectedSectorID != INVALID_ID;
                 break;
 
@@ -2486,6 +2487,8 @@ namespace MapEditorInternal {
 
             std::vector<Event> events;
             std::vector<Dispatch> dispatches;
+            // Each floor's own events and dispatches, by floor index.
+            std::vector<std::pair<std::vector<Event>, std::vector<Dispatch>>> floorEvents;
 
             std::string name;
             std::vector<uint16_t> tagIds;
@@ -2519,6 +2522,7 @@ namespace MapEditorInternal {
                 sectorClipboard.everything = copyAll;
                 sectorClipboard.events = source->events;
                 sectorClipboard.dispatches = source->dispatches;
+                for (const SectorFloor& floor : source->floors) sectorClipboard.floorEvents.emplace_back(floor.events, floor.dispatches);
 
                 if (copyAll) {
                     sectorClipboard.name = source->name;
@@ -2557,18 +2561,32 @@ namespace MapEditorInternal {
                 for (Event& event : target->events) event.triggerCount = 0; // runtime only
                 target->dispatches = sectorClipboard.dispatches;
 
+                // Floors' own events go to the floor with the same index.
+                for (size_t i = 0; i < target->floors.size() && i < sectorClipboard.floorEvents.size(); ++i) {
+                    target->floors[i].events = sectorClipboard.floorEvents[i].first;
+                    for (Event& event : target->floors[i].events) event.triggerCount = 0;
+                    target->floors[i].dispatches = sectorClipboard.floorEvents[i].second;
+                }
+
                 if (pasteAll) {
                     target->name = sectorClipboard.name;
                     target->tagIds = sectorClipboard.tagIds;
                     target->light = sectorClipboard.light;
 
-                    // Its own outline keeps; the floor stack, heights and
-                    // surfaces come over, without any move in progress.
+                    // Its own outline keeps; the floor stack, heights,
+                    // surfaces and floor layers come over, without any move
+                    // in progress. Like the sector's, each floor keeps its
+                    // own preset link (a new floor has none).
+                    std::vector<SectorPresetLink> links;
+                    for (const SectorFloor& floor : target->floors) links.push_back(floor.presetLink);
                     target->floors = sectorClipboard.floors;
-                    for (SectorFloor& floor : target->floors) {
+                    for (size_t i = 0; i < target->floors.size(); ++i) {
+                        SectorFloor& floor = target->floors[i];
                         floor.floorMove = {};
                         floor.ceilingMove = {};
                         floor.floorDelta = 0.0f;
+                        for (Event& event : floor.events) event.triggerCount = 0;
+                        floor.presetLink = i < links.size() ? links[i] : SectorPresetLink{};
                     }
 
                     // Scripts get this sector's own instance IDs.

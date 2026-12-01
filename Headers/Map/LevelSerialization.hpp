@@ -83,11 +83,13 @@ namespace LevelSerialization {
                             std::string* errorMessage = nullptr);
 
     // A .sectorpreset (see SectorPreset.hpp): the captured values in a
-    // sector, and which parts (SectorPresetPart bits) the preset holds.
+    // sector, which parts (SectorPresetPart bits) the preset holds, and
+    // whether it was saved from one floor ("from": "floor"; its floor
+    // numbers then count from that floor).
     bool LoadSectorPresetFromFile(const std::filesystem::path& presetFile, Sector& outSector, std::uint32_t& outParts,
-                                  std::string* errorMessage = nullptr);
+                                  std::string* errorMessage = nullptr, bool* outFromFloor = nullptr);
     bool SaveSectorPresetToFile(const std::filesystem::path& presetFile, const Sector& sector, std::uint32_t parts,
-                                std::string* errorMessage = nullptr);
+                                std::string* errorMessage = nullptr, bool fromFloor = false);
 
     // One wall / sector as level.bson stores it in its "walls" / "sectors"
     // array. FromJson returns false (outWall/outSector untouched) for data

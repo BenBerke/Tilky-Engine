@@ -31,8 +31,10 @@ function Update()
         if body ~= nil and not body.isStatic then
             local position = thing.transform.position
             local sector = Game.GetSectorAt(position)
+            -- The floor it's on: a bridge over the liquid is another floor.
+            local floor = sector ~= nil and sector:GetFloorIndexAt(position) or 1
 
-            if sector ~= nil and sector:HasTag("Liquid") and position.y <= sector:GetFloorHeightAt(position) + surfaceReach then
+            if sector ~= nil and sector:HasTag("Liquid", floor) and position.y <= sector:GetFloorHeightAt(position, floor) + surfaceReach then
                 seen[thing.id] = true
                 local velocity = body.velocity
                 local speed = math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z)
@@ -40,12 +42,12 @@ function Update()
                 local left = wading[thing.id]
                 if left == nil then
                     -- Just arrived.
-                    Global.Fx.Splash(position, sector, true)
+                    Global.Fx.Splash(position, sector, true, floor)
                     wading[thing.id] = wadeGap
                 else
                     left = left - interval
                     if left <= 0 and speed >= wadeSpeed then
-                        Global.Fx.Splash(position, sector, false)
+                        Global.Fx.Splash(position, sector, false, floor)
                         left = wadeGap
                     end
                     wading[thing.id] = left

@@ -303,29 +303,34 @@ struct LevelB {
 
     // A floor that hurts unless you wear the Radiation Suit. It works through the
     // same "Take Damage" dispatch enemies use.
+    // On the sector's bottom floor's own layer, so a bridge (a floor above)
+    // stays safe.
     void MakeToxic(const Str& name, const float damage) {
         Sector* sector = Find(name);
         if (sector == nullptr) return;
         PayloadSectorEntityStay stay;
         stay.filter = Only("Player");
         stay.interval = 1.0f;
-        sector->events.push_back(Ev(stay, {Self("Set Toxic Damage")}, If("RadSuit", EQ, 0)));
-        sector->dispatches.push_back(Dp("Set Toxic Damage", SetVar("IncomingDamage", damage), 0.0f, {Then(Inst("Take Damage"))}));
+        SectorFloor& floor = sector->floors.front();
+        floor.events.push_back(Ev(stay, {Self("Set Toxic Damage")}, If("RadSuit", EQ, 0)));
+        floor.dispatches.push_back(Dp("Set Toxic Damage", SetVar("IncomingDamage", damage), 0.0f, {Then(Inst("Take Damage"))}));
     }
 
     // Splashes when things land in or wade through it (LiquidSplashes.lua), and takes no
-    // blood stains. kind is Water, Nukage or Lava.
+    // blood stains. kind is Water, Nukage or Lava. Tags the bottom floor, like MakeToxic.
     void MakeLiquid(const Str& name, const Str& kind) {
         Sector* sector = Find(name);
         if (sector == nullptr) return;
-        sector->tagIds.push_back(Tag("Liquid"));
-        sector->tagIds.push_back(Tag(kind));
+        SectorFloor& floor = sector->floors.front();
+        floor.tagIds.push_back(Tag("Liquid"));
+        floor.tagIds.push_back(Tag(kind));
     }
 
-    // Links the sector to Assets/Presets/<preset>.sectorpreset. The first level
-    // that uses a preset saves it from its sector (`parts`: SectorPresetPart
-    // bits); later ones apply that file. A sector keeps the last preset only.
-    void Preset(const Str& name, const Str& preset, const std::uint32_t parts) {
+    // Links the sector's floor `floor` (SectorPreset::kWholeSector: the
+    // sector itself) to Assets/Presets/<preset>.sectorpreset. The first level
+    // that uses a preset saves it from there (`parts`: SectorPresetPart
+    // bits); later ones apply that file. A link keeps the last preset only.
+    void Preset(const Str& name, const Str& preset, const std::uint32_t parts, const int floor = 0) {
         Sector* sector = Find(name);
         if (sector == nullptr) return;
 
@@ -334,10 +339,10 @@ struct LevelB {
         std::string error;
 
         if (saved.insert(reference).second) {
-            if (!SectorPreset::CreateFromSector(level, *sector, reference, parts, nullptr, &error))
+            if (!SectorPreset::CreateFromSector(level, *sector, floor, reference, parts, nullptr, &error))
                 Fail("sector preset " + reference + ": " + error);
         }
-        else if (!SectorPreset::Apply(*sector, reference)) {
+        else if (!SectorPreset::Apply(*sector, floor, reference)) {
             Fail("sector preset " + reference + " can't be applied");
         }
     }
@@ -584,8 +589,9 @@ inline void Level2(LevelB& b) {
     b.MakeDoor("Blue Door", "BlueKey", "You need a blue key to open this door.");
     b.MakeDoor("Exit Door");
     b.MakeDoor("Secret Door");
-    // Saved as presets for people's own levels: "Toxic Floor" is only the
-    // hurting, "Nukage" adds the splashes and the floor. The pool stays linked to Nukage.
+    // Saved as floor presets for people's own levels: "Toxic Floor" is only the
+    // hurting, "Nukage" adds the splashes and the floor. The pool's floor stays
+    // linked to Nukage.
     b.MakeToxic("Toxic Pool", 5.0f);
     b.Preset("Toxic Pool", "Toxic Floor", SECTOR_PRESET_EVENTS);
     b.MakeLiquid("Toxic Pool", "Nukage");
@@ -787,7 +793,7 @@ inline void Level4(LevelB& b) {
     b.MakeToxic("Lava Pit", 10.0f);
     b.MakeLiquid("Lava Pit", "Lava");
     b.Preset("Lava Pit", "Lava", SECTOR_PRESET_EVENTS | SECTOR_PRESET_TAGS | SECTOR_PRESET_FLOOR);
-    // After the preset, so the flicker is this pit's own (an added event and dispatch).
+    // The flicker lights the whole sector, so it's the sector's own, not the floor preset's.
     b.LightFx("Lava Pit", PayloadDispatchSectorLightEffect::FIRE_FLICKER, 170.0f);
 
     b.Put("Player/Player", 0, 16, 0);
