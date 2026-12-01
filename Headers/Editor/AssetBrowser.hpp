@@ -54,6 +54,7 @@ enum class AssetKind {
     Font,
     Prefab,
     UILayout, // a .uilayout: opens in the UI editor; levels name it by ID, not path
+    SectorPreset, // a .sectorpreset: dropped on a sector to apply it
     Other // shown for transparency, but not draggable/thumbnailed
 };
 

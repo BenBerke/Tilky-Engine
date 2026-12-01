@@ -2871,6 +2871,30 @@ namespace RuntimeEditorUi {
             PlacePrefabAtHover(level, AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::Prefab));
         }
 
+        // ── Drop sector presets on a floor or ceiling ────────────────────────
+        // Same as on the 2D map: that sector, or the selection when it's in it.
+        if (const ImGuiPayload* payload = ImGui::GetDragDropPayload();
+            payload != nullptr &&
+            payload->IsDataType(AssetBrowser::DragDropPayloadTypeFor(AssetKind::SectorPreset)) &&
+            sceneHovered) {
+            const bool overFlat = (hoveredSurface.type == RayHitType::SectorFloor || hoveredSurface.type == RayHitType::SectorCeiling) &&
+                                  hoveredSurface.sectorIndex >= 0 &&
+                                  hoveredSurface.sectorIndex < static_cast<int>(level.sectors.size());
+            const std::string reference =
+                AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::SectorPreset);
+
+            if (overFlat) {
+                const ID sectorID = level.sectors[hoveredSurface.sectorIndex].id;
+                const std::vector<ID> targets = MapEditorInternal::SectorPresetDropTargets(sectorID);
+                DrawDropHint(std::filesystem::path(reference).stem().string() + "  ->  " +
+                             (targets.size() > 1 ? std::to_string(targets.size()) + " selected sectors"
+                                                 : "sector #" + std::to_string(sectorID)));
+
+                if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+                    MapEditorInternal::ApplySectorPreset(level, targets, reference);
+            }
+        }
+
         // Crosshair, useless because mouse position is used for selection
         // const ImGuiViewport* viewport = ImGui::GetMainViewport();
         // const ImVec2 center = viewport->GetCenter();

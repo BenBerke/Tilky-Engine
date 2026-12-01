@@ -212,6 +212,32 @@ private:
 // not part of Level::scripts: sectors are not entities.
 using SectorScript = ScriptAttachmentData;
 
+// A sector linked to a .sectorpreset (see SectorPreset.hpp). The preset's
+// parts follow the file, except what the sector overrides. Override units:
+// "tags", "light", "scripts", "floor/<floor index>" and "ceiling/<floor
+// index>" (a surface's texture and color), "events/<row>" (by position) and
+// "dispatches/<name>#<n>" (the nth dispatch with that name). `added` holds
+// the rows and dispatches the sector has that the preset doesn't, in the
+// same form. Both lists are worked out by SectorPreset::RefreshOverrides.
+// The parts of a sector a .sectorpreset can hold, as bits.
+enum SectorPresetPart : std::uint32_t {
+    SECTOR_PRESET_EVENTS = 1u << 0,  // events and dispatches
+    SECTOR_PRESET_TAGS = 1u << 1,
+    SECTOR_PRESET_FLOOR = 1u << 2,   // every floor surface's texture and color
+    SECTOR_PRESET_CEILING = 1u << 3, // every ceiling surface's texture and color
+    SECTOR_PRESET_LIGHT = 1u << 4,
+    SECTOR_PRESET_SCRIPTS = 1u << 5
+};
+
+struct SectorPresetLink {
+    std::string preset; // Assets-relative, with extension; empty: not linked
+    std::vector<std::string> overrides;
+    std::vector<std::string> added;
+
+    [[nodiscard]] bool IsLinked() const { return !preset.empty(); }
+    bool operator==(const SectorPresetLink&) const = default;
+};
+
 struct Sector {
     std::string name;
 
@@ -233,6 +259,8 @@ struct Sector {
 
     std::vector<Event> events;
     std::vector<Dispatch> dispatches;
+
+    SectorPresetLink presetLink;
 
     SectorScript& AddScript() {
         SectorScript& script = scripts.emplace_back();

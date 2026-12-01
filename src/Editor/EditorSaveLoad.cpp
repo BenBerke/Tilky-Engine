@@ -20,6 +20,7 @@
 #include <nlohmann/json.hpp>
 
 #include "Headers/Objects/Prefab.hpp"
+#include "Headers/Objects/SectorPreset.hpp"
 #include "Headers/Objects/UILayouts.hpp"
 #include "Headers/Editor/EditorStyle.hpp"
 #include "Headers/TagRegistry.hpp"
@@ -704,6 +705,7 @@ namespace MapEditorInternal {
 
         // Saved override lists must match what the instances hold now.
         Prefab::RefreshAllOverrides(level);
+        SectorPreset::RefreshAll(level);
 
         LevelSerialization::LevelExtraData extraData;
 
@@ -748,6 +750,7 @@ namespace MapEditorInternal {
         Level& level = GetOrCreateCurrentLevel();
         level.name = cleanName;
         Prefab::RefreshAllOverrides(level);
+        SectorPreset::RefreshAll(level);
 
         autoSaveLevelName = cleanName;
         autoSaveTask = std::async(std::launch::async, [
@@ -866,6 +869,9 @@ namespace Editor {
 
         MapQueries::RebuildSectorRuntimeLinks(level);
         Prefab::SyncAllInstances(level);
+        // Only worked out, not synced: the level already holds the presets'
+        // values, and edits made since the last refresh must stay.
+        SectorPreset::RefreshAll(level);
         LevelSystem::RefreshScriptAssets(level);
     }
 

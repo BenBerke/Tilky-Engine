@@ -65,7 +65,7 @@ namespace {
 
     // Removes everything this tool writes, so a rename leaves nothing behind.
     void ClearGenerated(const fs::path& assets) {
-        for (const char* folder : {"Prefabs", "Animations", "UI Layouts", "Levels"}) fs::remove_all(assets / folder);
+        for (const char* folder : {"Prefabs", "Animations", "UI Layouts", "Levels", "Presets"}) fs::remove_all(assets / folder);
     }
 }
 

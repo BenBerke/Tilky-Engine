@@ -778,6 +778,7 @@ namespace {
         std::vector<uint16_t> tagIds;
         std::vector<Event> events;
         std::vector<Dispatch> dispatches;
+        SectorPresetLink presetLink;
         std::vector<Vector2> vertices;
         std::vector<std::vector<Vector2>> innerLoops;
         Vector2 samplePoint{};
@@ -800,6 +801,7 @@ namespace {
             info.tagIds = sector.tagIds;
             info.events = sector.events;
             info.dispatches = sector.dispatches;
+            info.presetLink = sector.presetLink;
             info.vertices = sector.vertices;
             info.innerLoops = sector.innerLoops;
             info.samplePoint = InteriorSamplePoint(sector.vertices, sector.triangles);
@@ -970,6 +972,7 @@ namespace {
                     sector.tagIds = reconciledFace.source->tagIds;
                     sector.events = reconciledFace.source->events;
                     sector.dispatches = reconciledFace.source->dispatches;
+                    sector.presetLink = reconciledFace.source->presetLink;
                 }
             }
             else {

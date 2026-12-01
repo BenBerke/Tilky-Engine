@@ -31,6 +31,8 @@ namespace Editor2D {
 
 class IRenderer;
 
+namespace ImGuiDrawFunctions { struct MakeDoorRequest; }
+
 namespace MapEditorInternal {
     inline constexpr float UI_FONT_SIZE = 34.0f;
     inline constexpr float LABEL_FONT_SIZE = 15.0f;
@@ -1387,6 +1389,19 @@ namespace MapEditorInternal {
     // sector, and a Door dispatch on the sector for `floorIndex`, all linked
     // by that tag. Returns the tag's name, empty when the sector is gone.
     std::string MakeDoor(Level& level, ID sectorID, int floorIndex, float lip, float wait);
+
+    // Sector presets (SectorPreset.hpp), each as one undo step. Applies the
+    // preset to the sectors, replacing the parts it holds and linking them.
+    // Returns how many took it (0 when the preset can't be loaded).
+    int ApplySectorPreset(Level& level, const std::vector<ID>& sectorIDs, const std::string& reference);
+
+    // The sectors a preset dropped on `sectorID` goes to: the whole sector
+    // selection when it holds that sector, otherwise just that one.
+    std::vector<ID> SectorPresetDropTargets(ID sectorID);
+
+    // A preset action the sector inspector asked for (MakeDoorRequest's
+    // preset fields) on `sectorID`. Apply goes to the whole selection.
+    void RunSectorPresetAction(Level& level, ID sectorID, const ImGuiDrawFunctions::MakeDoorRequest& request);
 
     // The sector inspector's Make Teleporter, as one undo step: a new event
     // tag "Teleporter <sector name>" (numbered when taken), an Entity

@@ -214,7 +214,26 @@ grenades then splash when they land in it or wade through it, and no blood or bu
 
 ### A floor that hurts
 
-This is how the example levels make toxic pools, and you can build it with no script:
+The kit comes with three sector presets, in `Presets`:
+
+| Preset | What it gives a sector |
+|---|---|
+| **Toxic Floor** | Hurts the player 5 a second, unless they wear the Radiation Suit |
+| **Nukage** | The same, plus the `Liquid` and `Nukage` tags, so it splashes, and the nukage floor |
+| **Lava** | Hurts 10 a second (the suit protects here too), with the `Liquid` and `Lava` tags and the lava floor |
+
+Click the sector and pick one from **Presets...**, under **Make Door**. You can also drag the file from the Asset Browser
+onto the sector, on the map or in the Scene. With several sectors selected, it goes to all of them. The preset replaces
+the sector's events, tags or floor, but only the parts the preset has.
+
+The sector stays linked to the preset. To make every lava floor hurt more, double-click `Presets/Lava`, change the
+number in its **Set Toxic Damage** dispatch, and click **Save**. Every lava floor in the open level changes, and other
+levels pick it up when they're opened. To change one sector only, edit it as usual. Your change turns blue.
+Right-click it to **Revert** it, or to **Apply to Preset** so every linked sector gets it.
+
+To make your own preset, set up one sector, click **Save as Preset...** and tick what it should hold.
+
+A preset holds ordinary events and dispatches, so you can build the same floor by hand, with no script:
 
 1. Click the sector. In its **Events**, add **Entity Stays In Sector**.
 2. Set **Filter Tags** to `Player` and **Interval** to 1, for once per second.

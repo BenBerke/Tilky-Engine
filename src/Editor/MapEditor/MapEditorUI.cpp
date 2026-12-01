@@ -42,6 +42,7 @@
 
 #include "Headers/Objects/ComponentRegistry.hpp"
 #include "Headers/Objects/Prefab.hpp"
+#include "Headers/Objects/SectorPreset.hpp"
 #include "Headers/Editor/AssetBrowser.hpp"
 #include "External/tracy/profiler/src/profiler/IconsFontAwesome6.h"
 #include "Headers/Editor/EditorStyle.hpp"
@@ -1111,6 +1112,16 @@ namespace {
             if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::Texture)))
                 DropTextureOnCanvas(AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::Texture),
                                     ScreenToWorld(MapMousePosition(), cameraPos));
+
+            // A sector preset goes to the sector under the cursor (the
+            // innermost one), or the whole selection when that's in it.
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::SectorPreset))) {
+                Level& level = LevelManager::CurrentLevel();
+                const int index = MapQueries::FindSectorContainingPoint(level.sectors, ScreenToWorld(MapMousePosition(), cameraPos));
+                if (index >= 0)
+                    ApplySectorPreset(level, SectorPresetDropTargets(level.sectors[index].id),
+                                      AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::SectorPreset));
+            }
 
             ImGui::EndDragDropTarget();
         }
@@ -5224,6 +5235,9 @@ namespace {
         makeDoorRequest.teleporterAllowed = true;
         makeDoorRequest.parentPickAllowed = true;
 
+        // Before the edit starts, so working the overrides out isn't an edit.
+        SectorPreset::Refresh(sector);
+
         BeginSectorInspectorEdit(sectorInspectorEdit, sector);
 
         if (ImGuiDrawFunctions::DrawSectorEditor(sector, &editingSector, DRAGGABLE, &copyRequested, &makeDoorRequest,
@@ -5271,6 +5285,9 @@ namespace {
 
         // Waits for the parent to be clicked on the map (HandleParentSectorPick).
         if (makeDoorRequest.parentPick) BeginParentSectorPick(sector.id);
+
+        // Its own undo step too: most preset actions change other sectors.
+        RunSectorPresetAction(level, sector.id, makeDoorRequest);
     }
 
     // Geometry Mode's inspector. This is the same
@@ -5671,6 +5688,7 @@ namespace {
         assetBrowser.DrawTextEditorWindow(scriptEditorFont);
         assetBrowser.DrawFlipbookEditorWindows();
         assetBrowser.DrawPrefabEditorWindows();
+        ImGuiDrawFunctions::DrawSectorPresetEditor();
     }
 } // anonymous namespace
 

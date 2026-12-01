@@ -5,6 +5,7 @@
 #ifndef TILKY_ENGINE_IMGUIDRAWFUNCTIONS_HPP
 #define TILKY_ENGINE_IMGUIDRAWFUNCTIONS_HPP
 
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -81,6 +82,15 @@ namespace ImGuiDrawFunctions {
         // parentPickAllowed. The caller starts the pick.
         bool parentPickAllowed = false;
         bool parentPick = false; // out: pressed
+
+        // Sector presets (SectorPreset.hpp). The inspector only asks; the
+        // caller runs the action as its own undo step, since most of them
+        // change other sectors too (MapEditorInternal::RunSectorPresetAction).
+        enum class PresetAction { None, Apply, SaveAs, RevertUnit, ApplyUnit, RevertAll, ApplyAll, Unlink };
+        PresetAction presetAction = PresetAction::None;
+        std::string presetReference; // Apply, SaveAs: the file
+        std::string presetUnit;      // RevertUnit, ApplyUnit
+        std::uint32_t presetParts = 0; // SaveAs
     };
 
     // A non-null windowId puts the window under that ImGui ID ("Title###id"),
@@ -106,6 +116,13 @@ namespace ImGuiDrawFunctions {
     bool DrawWallEditor     (Wall   &wall,   bool *open, bool draggable, const char *windowId = nullptr,
                              ID *openSectorRequest = nullptr, GatewayRequest *gatewayRequest = nullptr);
     bool DrawLinedefEditor  (Linedef &linedef, bool *open, bool draggable, const char *windowId = nullptr);
+    // The .sectorpreset editor window (opened from the Asset Browser or a
+    // linked sector's Open), drawn every frame; it does nothing while closed.
+    void OpenSectorPresetEditor(const std::string& reference);
+    void DrawSectorPresetEditor();
+    // The editor follows its file when the Asset Browser moves it.
+    void SectorPresetFileMoved(const std::string& oldReference, const std::string& newReference);
+
     // The level's own Events and Dispatches sections (World Settings).
     void DrawLevelEventSections(Level &level, bool draggable);
     // An entity's Events and Dispatches sections, each list one prefab

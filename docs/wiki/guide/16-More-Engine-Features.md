@@ -97,6 +97,19 @@ component, the field and the value.
 That's how the player's Eye Height sinks when dying. It works for Fields like a Camera's **FOV**, for a zoom, or
 Rigidbody **Gravity Scale**, for low gravity.
 
+## Sector presets
+
+A sector preset is part of a sector saved as a file, so one click gives another sector the same thing. The kit's
+**Toxic Floor**, **Nukage** and **Lava** are presets ([page 12](12-Inside-The-Player.md#a-floor-that-hurts)).
+
+- **Save as Preset...**, under **Make Door**, saves the sector's events and dispatches, tags, floor or ceiling look,
+  light or scripts. You tick which. The file goes in `Presets`.
+- **Presets...** applies one to the selected sectors. So does dragging the file onto a sector.
+- A sector with a preset shows a **Preset** bar at the top of its inspector: **Open**, **Revert All**, **Apply All**
+  and **Unlink**, and a list of what you changed on this sector.
+- References to other things in the level, like a call to one particular door, are left out of the preset. Calls to
+  **Self** and the **Instigator** stay.
+
 ## Lighting
 
 **Set Light** changes a sector's brightness. **Light Effect** makes it keep changing, and is how the kit's

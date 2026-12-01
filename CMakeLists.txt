@@ -498,6 +498,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Objects/Level.cpp
         src/Objects/FlipbookAsset.cpp
         src/Objects/Prefab.cpp
+        src/Objects/SectorPreset.cpp
         src/Objects/EntityTransfer.cpp
         src/Objects/UILayouts.cpp
 

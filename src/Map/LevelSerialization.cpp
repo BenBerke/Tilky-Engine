@@ -21,6 +21,7 @@
 #include "Headers/Math/Geometry/Geometry.hpp"
 #include "Headers/Objects/Loadables.hpp"
 #include "Headers/Objects/Prefab.hpp"
+#include "Headers/Objects/SectorPreset.hpp"
 #include "Headers/Objects/Sector.hpp"
 #include "Headers/Objects/Wall.hpp"
 #include "Headers/Project/ProjectManager.hpp"
@@ -2640,6 +2641,14 @@ namespace {
             LoadSectorScripts(sectorJson, sector);
             LoadEventsAndDispatches(sectorJson, "Sector", sector.id, sector.events, sector.dispatches);
 
+            // A link to a .sectorpreset (SectorPreset.hpp), only there when linked.
+            if (sectorJson.contains("preset") && sectorJson["preset"].is_object()) {
+                const json &presetJson = sectorJson["preset"];
+                sector.presetLink.preset = presetJson.value("path", std::string{});
+                sector.presetLink.overrides = presetJson.value("overrides", std::vector<std::string>{});
+                sector.presetLink.added = presetJson.value("added", std::vector<std::string>{});
+            }
+
             level.sectors.push_back(std::move(sector));
         }
 
@@ -2730,6 +2739,20 @@ namespace {
             }
 
             SaveEventsAndDispatches(sectorJson, sector.events, sector.dispatches);
+
+            // Only written for linked sectors, so other levels save as before.
+            // The override lists are worked out here, against the preset as it
+            // is now: whoever saves, loading must know which events are the
+            // sector's own, or it would drop the ones the sector added.
+            if (sector.presetLink.IsLinked()) {
+                Sector current = sector;
+                SectorPreset::Refresh(current);
+                sectorJson["preset"] = {
+                    {"path", current.presetLink.preset},
+                    {"overrides", current.presetLink.overrides},
+                    {"added", current.presetLink.added}
+                };
+            }
 
             sectorArray.push_back(std::move(sectorJson));
         }
@@ -3863,8 +3886,10 @@ namespace LevelSerialization {
         MapQueries::RebuildSectorRuntimeLinks(loadedLevel);
 
         // Prefab instances take whatever changed in their .prefab since the
-        // level was saved.
+        // level was saved, and preset sectors whatever changed in their
+        // .sectorpreset.
         Prefab::SyncAllInstances(loadedLevel);
+        SectorPreset::SyncAll(loadedLevel);
 
         outLevel = std::move(loadedLevel);
 
@@ -4130,5 +4155,70 @@ namespace LevelSerialization {
             spdlog::warn("SectorFromJson: {}", exception.what());
             return false;
         }
+    }
+}
+
+// ── .sectorpreset files ─────────────────────────────────────────────────────
+// {"version": 1, "parts": ["events", "tags", ...], "sector": <one sector in
+// level.bson's form, holding the captured values>, "parameters": []}.
+// "parameters" is kept empty for now: the place for values asked when a
+// preset is applied. Unknown part names are ignored, so newer files still
+// load what they can.
+namespace LevelSerialization {
+    namespace {
+        constexpr std::pair<std::uint32_t, const char*> kSectorPresetPartNames[] = {
+            {SECTOR_PRESET_EVENTS, "events"},
+            {SECTOR_PRESET_TAGS, "tags"},
+            {SECTOR_PRESET_FLOOR, "floor"},
+            {SECTOR_PRESET_CEILING, "ceiling"},
+            {SECTOR_PRESET_LIGHT, "light"},
+            {SECTOR_PRESET_SCRIPTS, "scripts"}
+        };
+    }
+
+    bool LoadSectorPresetFromFile(const fs::path& presetFile, Sector& outSector, std::uint32_t& outParts, std::string* errorMessage) {
+        json data;
+        if (!ReadBsonFile(presetFile, "sector preset", data, errorMessage)) return false;
+
+        try {
+            std::uint32_t parts = 0;
+            if (data.contains("parts") && data["parts"].is_array())
+                for (const json& name : data["parts"])
+                    if (name.is_string())
+                        for (const auto& [bit, partName] : kSectorPresetPartNames)
+                            if (name.get<std::string>() == partName) parts |= bit;
+
+            Sector sector;
+            if (!data.contains("sector") || !SectorFromJson(data["sector"], sector)) {
+                SetError(errorMessage, "The sector preset holds no sector: " + presetFile.string());
+                return false;
+            }
+
+            sector.presetLink = {};
+            outSector = std::move(sector);
+            outParts = parts;
+            return true;
+        } catch (const std::exception& exception) {
+            SetError(errorMessage, std::string(exception.what()) + " (" + presetFile.string() + ")");
+            return false;
+        }
+    }
+
+    bool SaveSectorPresetToFile(const fs::path& presetFile, const Sector& sector, const std::uint32_t parts, std::string* errorMessage) {
+        json partNames = json::array();
+        for (const auto& [bit, name] : kSectorPresetPartNames)
+            if ((parts & bit) != 0) partNames.push_back(name);
+
+        Sector stored = sector;
+        stored.presetLink = {};
+
+        const json data = {
+            {"version", 1},
+            {"parts", std::move(partNames)},
+            {"sector", SectorToJson(stored)},
+            {"parameters", json::array()}
+        };
+
+        return WriteBsonFile(presetFile, "sector preset", data, errorMessage);
     }
 }

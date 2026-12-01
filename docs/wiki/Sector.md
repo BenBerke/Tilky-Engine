@@ -263,6 +263,35 @@ the door (the floor's ceiling drops to its floor height) and adds:
 Everything it adds is an ordinary event and dispatch, editable afterwards, and the whole thing is
 one undo step (the new tag stays in the project).
 
+### Sector presets
+
+A `.sectorpreset` file holds chosen parts of a sector, to give other sectors the same setup in
+one click: a hurting floor, a secret, an exit. The parts are **Events and dispatches**, **Tags**,
+**Floor texture and color**, **Ceiling texture and color**, **Light** and **Scripts**. Heights and
+the outline are never part of a preset.
+
+- **Save as Preset...** (under Make Door) saves the ticked parts to `Assets/Presets/<name>.sectorpreset`
+  and links the sector to it.
+- **Presets...** applies one to the sector, or to every selected sector. Dragging the file from the
+  Asset Browser onto a sector on the 2D map or in the Scene does the same (onto a selected sector:
+  the whole selection). The preset's parts **replace** the sector's; parts the preset doesn't hold
+  are left alone. A sector follows one preset at a time.
+- A linked sector follows the file. Saving the preset (double-click it to edit) updates every linked
+  sector in the open level; other levels catch up when they load.
+- Changing a linked sector overrides that part, like a prefab instance: it shows in blue, and
+  right-clicking it offers **Revert** and **Apply to Preset**. Each event row (by position), each
+  dispatch (by name), the tags, the light, the scripts, and each floor's floor and ceiling look are
+  overridden separately. Events and dispatches the sector adds are kept as its own.
+- The **Preset** bar at the top of the inspector has **Open**, **Revert All**, **Apply All**,
+  **Unlink** and the list of overrides.
+- Inside a preset, the sector itself becomes whichever sector the preset is on, so calls to that
+  sector keep working. Other references to the level (an entity, a wall, another sector) are left
+  out when saving, with a warning.
+- If the file is deleted, linked sectors keep everything they have.
+
+Lua sees a linked sector as an ordinary sector: the preset only matters in the editor and when a
+level loads.
+
 ### GetFloor
 
 ```lua

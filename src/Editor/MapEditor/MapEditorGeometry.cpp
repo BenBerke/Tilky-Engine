@@ -25,6 +25,8 @@
 #include "Headers/Math/Constants.hpp"
 #include "Headers/Math/Quaternion/QuaternionMath.hpp"
 #include "Headers/Objects/Prefab.hpp"
+#include "Headers/Objects/SectorPreset.hpp"
+#include "Headers/Editor/ImGuiDrawFunctions.hpp"
 #include "Headers/Project/DefaultAssets.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/TagRegistry.hpp"
@@ -1628,6 +1630,89 @@ namespace MapEditorInternal {
 
     GeometrySnapshot CaptureGeometryUndoSnapshot() {
         return CaptureGeometrySnapshot(LevelManager::CurrentLevel());
+    }
+
+    int ApplySectorPreset(Level& level, const std::vector<ID>& sectorIDs, const std::string& reference) {
+        const SectorPreset::Data* data = SectorPreset::Get(reference);
+        if (data == nullptr) {
+            ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector_preset.missing").c_str(), true);
+            return 0;
+        }
+
+        GeometrySnapshot before = CaptureGeometrySnapshot(level);
+        int count = 0;
+
+        for (const ID id : sectorIDs) {
+            Sector* sector = level.GetSector(id);
+            if (sector == nullptr) continue;
+            SectorPreset::Apply(*sector, reference, *data);
+            ++count;
+        }
+
+        if (count == 0) return 0;
+
+        PushGeometryUndoSnapshot(std::move(before), "editor.history.apply_sector_preset", count);
+        MarkUnsavedChanges();
+
+        ImGuiDrawFunctions::ShowNotification((Localisation::Get("sector_preset.applied") + " " +
+                                              std::filesystem::path(reference).stem().string()).c_str(), false);
+        return count;
+    }
+
+    std::vector<ID> SectorPresetDropTargets(const ID sectorID) {
+        if (std::ranges::find(selectedSectors, sectorID) != selectedSectors.end()) return selectedSectors;
+        return {sectorID};
+    }
+
+    void RunSectorPresetAction(Level& level, const ID sectorID, const ImGuiDrawFunctions::MakeDoorRequest& request) {
+        using Action = ImGuiDrawFunctions::MakeDoorRequest::PresetAction;
+        if (request.presetAction == Action::None) return;
+
+        if (request.presetAction == Action::Apply) {
+            ApplySectorPreset(level, selectedSectors.empty() ? std::vector<ID>{sectorID} : SectorPresetDropTargets(sectorID),
+                              request.presetReference);
+            return;
+        }
+
+        Sector* sector = level.GetSector(sectorID);
+        if (sector == nullptr) return;
+
+        GeometrySnapshot before = CaptureGeometrySnapshot(level);
+        std::string error;
+        bool ok = true;
+        const char* label = "editor.history.edit_sector_preset";
+
+        switch (request.presetAction) {
+            case Action::SaveAs: {
+                int cleared = 0;
+                ok = SectorPreset::CreateFromSector(level, *sector, request.presetReference, request.presetParts, &cleared, &error);
+                label = "editor.history.save_sector_preset";
+                if (ok) {
+                    std::string message = Localisation::Get("sector_preset.saved") + " " + request.presetReference;
+                    if (cleared > 0) message += "\n" + Localisation::Get("sector_preset.references_cleared") + " " + std::to_string(cleared);
+                    ImGuiDrawFunctions::ShowNotification(message.c_str(), false);
+                }
+                break;
+            }
+            case Action::RevertUnit: SectorPreset::RevertOverride(*sector, request.presetUnit); break;
+            case Action::ApplyUnit: ok = SectorPreset::ApplyOverride(level, *sector, request.presetUnit, &error); break;
+            case Action::RevertAll: SectorPreset::RevertAll(*sector); break;
+            case Action::ApplyAll: ok = SectorPreset::ApplyAll(level, *sector, &error); break;
+            case Action::Unlink:
+                SectorPreset::Unlink(*sector);
+                label = "editor.history.unlink_sector_preset";
+                break;
+            default: return;
+        }
+
+        if (!ok) {
+            spdlog::error("Sector preset: {}", error);
+            ImGuiDrawFunctions::ShowNotification((Localisation::Get("sector_preset.failed") + " " + error).c_str(), true);
+            return;
+        }
+
+        PushGeometryUndoSnapshot(std::move(before), label);
+        MarkUnsavedChanges();
     }
 
     std::string MakeDoor(Level& level, const ID sectorID, const int floorIndex, const float lip, const float wait) {

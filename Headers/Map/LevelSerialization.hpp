@@ -82,6 +82,13 @@ namespace LevelSerialization {
     bool SaveUILayoutToFile(const std::filesystem::path& layoutFile, const Level& layout, std::uint64_t layoutID,
                             std::string* errorMessage = nullptr);
 
+    // A .sectorpreset (see SectorPreset.hpp): the captured values in a
+    // sector, and which parts (SectorPresetPart bits) the preset holds.
+    bool LoadSectorPresetFromFile(const std::filesystem::path& presetFile, Sector& outSector, std::uint32_t& outParts,
+                                  std::string* errorMessage = nullptr);
+    bool SaveSectorPresetToFile(const std::filesystem::path& presetFile, const Sector& sector, std::uint32_t parts,
+                                std::string* errorMessage = nullptr);
+
     // One wall / sector as level.bson stores it in its "walls" / "sectors"
     // array. FromJson returns false (outWall/outSector untouched) for data
     // that can't be loaded.

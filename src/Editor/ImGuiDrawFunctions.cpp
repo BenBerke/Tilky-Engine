@@ -22,6 +22,7 @@
 #include "misc/cpp/imgui_stdlib.h"
 
 #include <array>
+#include <optional>
 #include <cctype>
 #include <cfloat>
 #include <map>
@@ -50,6 +51,8 @@
 #include "Headers/Runtime/Sound/SoundManager.hpp"
 #include "Headers/Objects/FlipbookAsset.hpp"
 #include "Headers/Objects/Prefab.hpp"
+#include "Headers/Objects/SectorPreset.hpp"
+#include "Headers/Map/LevelSerialization.hpp"
 #include "Headers/Objects/EventFields.hpp"
 #include "Headers/Runtime/EventSystem.hpp"
 // #include "Headers/Runtime/Scripting/Lua/LuaScripting.hpp"
@@ -2532,12 +2535,132 @@ namespace ImGuiDrawFunctions {
         Tooltip(Get("editor.tooltip.events.call_add").c_str());
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    //  Sector preset marks
+    // ─────────────────────────────────────────────────────────────────────────
+    // While a sector linked to a .sectorpreset is drawn, each preset unit
+    // (an event row, a dispatch, a surface, the tags...) is wrapped in a
+    // SectorPresetMark: blue text and a margin bar when it differs from the
+    // preset, and a right-click menu with Revert / Apply to Preset. The
+    // picked action goes to DrawSectorEditor's caller as a MakeDoorRequest.
+    namespace {
+        constexpr ImVec4 PRESET_OVERRIDE_TEXT = {0.55f, 0.78f, 1.0f, 1.0f};
+        constexpr ImU32 PRESET_OVERRIDE_BAR = IM_COL32(60, 150, 255, 255);
+
+        struct SectorPresetMarkContext {
+            bool active = false;
+            std::vector<std::string> overrides;
+            std::vector<std::string> added;
+            std::vector<std::string> dispatchKeys; // the drawn sector's, by row
+            std::uint32_t parts = 0;               // the preset's SectorPresetPart bits
+        };
+
+        SectorPresetMarkContext presetMarks;
+
+        MakeDoorRequest::PresetAction pendingPresetMarkAction = MakeDoorRequest::PresetAction::None;
+        std::string pendingPresetMarkUnit;
+
+        // "events/3" -> "Event 4", "dispatches/Hurt#0" -> "Dispatch 'Hurt'".
+        std::string DescribePresetUnit(const std::string &unit) {
+            const auto number = [&unit](const size_t prefix) {
+                try { return std::to_string(std::stoi(unit.substr(prefix)) + 1); } catch (...) { return std::string("?"); }
+            };
+
+            if (unit == "tags") return Get("sector_preset.unit.tags");
+            if (unit == "light") return Get("sector_preset.unit.light");
+            if (unit == "scripts") return Get("sector_preset.unit.scripts");
+            if (unit.starts_with("floor/")) return Get("sector_preset.unit.floor") + " " + number(6);
+            if (unit.starts_with("ceiling/")) return Get("sector_preset.unit.ceiling") + " " + number(8);
+            if (unit.starts_with("events/")) return Get("sector_preset.unit.event") + " " + number(7);
+
+            if (unit.starts_with("dispatches/")) {
+                const std::string key = unit.substr(11);
+                const size_t hash = key.rfind('#');
+                const std::string name = key.substr(0, hash);
+                int nth = 0;
+                if (hash != std::string::npos) {
+                    try { nth = std::stoi(key.substr(hash + 1)); } catch (...) {}
+                }
+
+                std::string text = name.empty() ? Get("sector_preset.unit.unnamed_dispatch")
+                                                : Get("sector_preset.unit.dispatch") + " '" + name + "'";
+                if (nth > 0) text += " (" + std::to_string(nth + 1) + ")";
+                return text;
+            }
+
+            return unit;
+        }
+
+        class SectorPresetMark {
+        public:
+            SectorPresetMark(std::string unitName, const std::uint32_t part) : unit(std::move(unitName)) {
+                active = presetMarks.active && (presetMarks.parts & part) != 0;
+                if (!active) return;
+
+                added = std::ranges::find(presetMarks.added, unit) != presetMarks.added.end();
+                overridden = added || std::ranges::find(presetMarks.overrides, unit) != presetMarks.overrides.end();
+                startY = ImGui::GetCursorScreenPos().y;
+                if (overridden) ImGui::PushStyleColor(ImGuiCol_Text, PRESET_OVERRIDE_TEXT);
+            }
+
+            ~SectorPresetMark() {
+                if (!active) return;
+                if (overridden) ImGui::PopStyleColor();
+
+                const float endY = ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y;
+                if (endY <= startY) return;
+
+                const ImVec2 windowPos = ImGui::GetWindowPos();
+                const float windowWidth = ImGui::GetWindowWidth();
+
+                if (overridden)
+                    ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(windowPos.x + 2.0f, startY),
+                                                              ImVec2(windowPos.x + 5.0f, endY), PRESET_OVERRIDE_BAR);
+
+                const std::string popupID = "sector_preset_mark_" + unit;
+
+                if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+                    ImGui::IsMouseHoveringRect(ImVec2(windowPos.x, startY), ImVec2(windowPos.x + windowWidth, endY)) &&
+                    ImGui::IsMouseReleased(ImGuiMouseButton_Right))
+                    ImGui::OpenPopup(popupID.c_str());
+
+                if (ImGui::BeginPopup(popupID.c_str())) {
+                    ImGui::TextDisabled("%s", DescribePresetUnit(unit).c_str());
+                    using Action = MakeDoorRequest::PresetAction;
+
+                    if (ImGui::MenuItem(Get(added ? "sector_preset.remove_added" : "sector_preset.revert").c_str(), nullptr, false, overridden)) {
+                        pendingPresetMarkAction = Action::RevertUnit;
+                        pendingPresetMarkUnit = unit;
+                    }
+                    if (ImGui::MenuItem(Get(added ? "sector_preset.add_to_preset" : "sector_preset.apply_to_preset").c_str(), nullptr, false, overridden)) {
+                        pendingPresetMarkAction = Action::ApplyUnit;
+                        pendingPresetMarkUnit = unit;
+                    }
+                    ImGui::EndPopup();
+                }
+            }
+
+            SectorPresetMark(const SectorPresetMark&) = delete;
+            SectorPresetMark& operator=(const SectorPresetMark&) = delete;
+
+        private:
+            std::string unit;
+            bool active = false;
+            bool overridden = false;
+            bool added = false;
+            float startY = 0.0f;
+        };
+    }
+
     static void DrawEventsEditor(std::vector<Event> &events, const EventOwnerKind kind, const ID ownerID) {
         int eventToRemove = -1;
 
         for (size_t i = 0; i < events.size(); ++i) {
             Event &event = events[i];
             ImGui::PushID(static_cast<int>(i));
+
+            std::optional<SectorPresetMark> presetMark;
+            if (presetMarks.active) presetMark.emplace("events/" + std::to_string(i), SECTOR_PRESET_EVENTS);
 
             // "###event" keeps the header's open state while its text changes.
             const std::string header = EntryHeader(GetTranslationKey(event.payload), event.useTag, event.tagId,
@@ -2663,6 +2786,7 @@ namespace ImGuiDrawFunctions {
                 }
             }
             EndEntryCard();
+            presetMark.reset();
 
             if (deleteClicked) eventToRemove = static_cast<int>(i);
 
@@ -3110,6 +3234,10 @@ namespace ImGuiDrawFunctions {
         for (size_t i = 0; i < dispatches.size(); ++i) {
             Dispatch &dispatch = dispatches[i];
             ImGui::PushID(static_cast<int>(i));
+
+            std::optional<SectorPresetMark> presetMark;
+            if (presetMarks.active && i < presetMarks.dispatchKeys.size())
+                presetMark.emplace("dispatches/" + presetMarks.dispatchKeys[i], SECTOR_PRESET_EVENTS);
 
             const std::string header = DispatchHeader(dispatch, "###dispatch");
 
@@ -3977,6 +4105,7 @@ namespace ImGuiDrawFunctions {
                 DrawDispatchFlows(dispatch, kind, ownerID);
             }
             EndEntryCard();
+            presetMark.reset();
 
             if (deleteClicked) dispatchToRemove = static_cast<int>(i);
 
@@ -4099,7 +4228,7 @@ namespace ImGuiDrawFunctions {
     // One floor or ceiling of a sector floor: texture with its offset, scale
     // and flips beside it, then color and slope.
     static void DrawSectorSurface(const char *id, const char *textureTooltipKey, SectorSurface &surface,
-                                  const bool draggable) {
+                                  const bool draggable, const bool showSlope = true) {
         TextureBlock(id, surface.texture, textureTooltipKey, draggable, [&] {
             const std::string resetLabel = Get("common.reset");
 
@@ -4111,6 +4240,8 @@ namespace ImGuiDrawFunctions {
                               ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float | CompactColorFlags(colorWidth, 4));
             ImGui::SameLine();
             if (ImGui::Button((resetLabel + "##color").c_str())) surface.color = {1.0f, 1.0f, 1.0f, 1.0f};
+
+            if (!showSlope) return;
 
             // Direction, strength, Reset on one row.
             const char *slopeDirections[] = {"+X", "-X", "+Z", "-Z"};
@@ -4135,6 +4266,237 @@ namespace ImGuiDrawFunctions {
         });
     }
 
+    // A sector's scripts: one card per script, then Add Script. Shared by
+    // the sector inspector and the sector preset editor.
+    static void DrawSectorScriptsBody(Sector &sector, const std::string &scriptOwnerLabel) {
+        ScriptInstanceID scriptToRemove = INVALID_SCRIPT_INSTANCE_ID;
+
+        for (SectorScript &script: sector.scripts) {
+            // std::to_string, not a truncating cast - instance IDs are 64-bit.
+            ImGui::PushID(std::to_string(script.instanceID).c_str());
+
+            const std::string displayName = script.fileName.empty()
+                ? std::string("Script (unassigned)")
+                : std::filesystem::path(script.fileName).filename().string();
+
+            // "###script" keeps the header's ID (and open/closed state)
+            // stable while the visible text changes with the file name.
+            const std::string headerLabel = (script.enabled ? displayName : displayName + " (disabled)") + "###script";
+
+            bool removeClicked = false;
+            if (BeginEntryCard("##ScriptCard") && EntryCardHeader(headerLabel, removeClicked))
+                DrawScriptAttachmentFields(script, scriptOwnerLabel);
+            EndEntryCard();
+
+            if (removeClicked) scriptToRemove = script.instanceID;
+
+            ImGui::PopID();
+        }
+
+        if (scriptToRemove != INVALID_SCRIPT_INSTANCE_ID) sector.RemoveScript(scriptToRemove);
+
+        if (sector.scripts.empty()) ImGui::TextDisabled("%s", Get("sector.no_scripts").c_str());
+
+        // Same as entities: adds an unassigned script; the file is picked
+        // from the row it creates.
+        if (ImGui::Button(Get("sector.add_script").c_str(), ImVec2(-FLT_MIN, 0.0f))) sector.AddScript();
+
+        Tooltip(Get("editor.tooltip.sector.add_script").c_str());
+    }
+
+    // Every .sectorpreset under Assets, as references, sorted.
+    static std::vector<std::string> ScanSectorPresets() {
+        std::vector<std::string> found;
+        const std::filesystem::path root = ProjectManager::GetAssetsPath();
+        std::error_code ec;
+
+        for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+            if (!it->is_regular_file(ec)) continue;
+            if (it->path().extension() != SectorPreset::kExtension) continue;
+            found.push_back(it->path().lexically_relative(root).generic_string());
+        }
+
+        std::ranges::sort(found);
+        return found;
+    }
+
+    // Linked sectors: which preset, its Open / Revert All / Apply All /
+    // Unlink, and each override with its own Revert and Apply.
+    static void DrawSectorPresetBar(const Sector &sector, MakeDoorRequest *request) {
+        using Action = MakeDoorRequest::PresetAction;
+        const SectorPresetLink &link = sector.presetLink;
+        const bool loaded = SectorPreset::Get(link.preset) != nullptr;
+
+        const auto ask = [request](const Action action, const std::string &unit = {}) {
+            if (request == nullptr) return;
+            request->presetAction = action;
+            request->presetUnit = unit;
+        };
+
+        ImGui::PushID("SectorPresetBar");
+
+        ImGui::PushStyleColor(ImGuiCol_Text, PRESET_OVERRIDE_TEXT);
+        ImGui::TextUnformatted((Get("sector_preset.linked") + ": " + std::filesystem::path(link.preset).stem().string()).c_str());
+        ImGui::PopStyleColor();
+        Tooltip(link.preset.c_str());
+
+        if (!loaded) WarningText(Get("sector_preset.missing").c_str());
+
+        const bool hasChanges = !link.overrides.empty() || !link.added.empty();
+
+        ImGui::BeginDisabled(!loaded);
+        if (ImGui::SmallButton(Get("sector_preset.open").c_str())) OpenSectorPresetEditor(link.preset);
+        Tooltip(Get("editor.tooltip.sector_preset.open").c_str());
+
+        ImGui::BeginDisabled(!hasChanges);
+        ImGui::SameLine();
+        if (ImGui::SmallButton(Get("sector_preset.revert_all").c_str())) ask(Action::RevertAll);
+        Tooltip(Get("editor.tooltip.sector_preset.revert_all").c_str());
+        ImGui::SameLine();
+        if (ImGui::SmallButton(Get("sector_preset.apply_all").c_str())) ask(Action::ApplyAll);
+        Tooltip(Get("editor.tooltip.sector_preset.apply_all").c_str());
+        ImGui::EndDisabled();
+        ImGui::EndDisabled();
+
+        ImGui::SameLine();
+        if (ImGui::SmallButton(Get("sector_preset.unlink").c_str())) ask(Action::Unlink);
+        Tooltip(Get("editor.tooltip.sector_preset.unlink").c_str());
+
+        if (hasChanges && loaded) {
+            const int count = static_cast<int>(link.overrides.size() + link.added.size());
+            const std::string header = Get("sector_preset.overrides") + " (" + std::to_string(count) + ")###overrides";
+
+            if (ImGui::TreeNode(header.c_str())) {
+                const std::string revertLabel = Get("sector_preset.revert");
+                const std::string applyLabel = Get("sector_preset.apply_to_preset");
+                const float buttonsWidth = ImGui::CalcTextSize(revertLabel.c_str()).x + ImGui::CalcTextSize(applyLabel.c_str()).x +
+                                           ImGui::GetStyle().FramePadding.x * 4.0f + ImGui::GetStyle().ItemSpacing.x;
+
+                const auto row = [&](const std::string &unit, const bool added) {
+                    ImGui::PushID(unit.c_str());
+                    ImGui::AlignTextToFramePadding();
+                    const std::string text = DescribePresetUnit(unit) + (added ? " " + Get("sector_preset.added") : "");
+                    ImGui::TextUnformatted(text.c_str());
+                    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - buttonsWidth));
+                    if (ImGui::SmallButton(revertLabel.c_str())) ask(Action::RevertUnit, unit);
+                    Tooltip(Get(added ? "editor.tooltip.sector_preset.remove_added" : "editor.tooltip.sector_preset.revert").c_str());
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(applyLabel.c_str())) ask(Action::ApplyUnit, unit);
+                    Tooltip(Get(added ? "editor.tooltip.sector_preset.add_to_preset" : "editor.tooltip.sector_preset.apply_to_preset").c_str());
+                    ImGui::PopID();
+                };
+
+                for (const std::string &unit : link.overrides) row(unit, false);
+                for (const std::string &unit : link.added) row(unit, true);
+
+                ImGui::TreePop();
+            }
+        }
+
+        ImGui::Separator();
+        ImGui::PopID();
+    }
+
+    // The Presets list (applies one to the selection) and Save as Preset,
+    // on a row under Make Door.
+    static void DrawSectorPresetButtons(const Sector &sector, MakeDoorRequest &request, const float buttonWidth) {
+        using Action = MakeDoorRequest::PresetAction;
+
+        // Scanned each time the list opens, so new files show up.
+        static std::vector<std::string> presets;
+
+        ImGui::SetNextItemWidth(buttonWidth);
+        if (ImGui::BeginCombo("##ApplyPreset", Get("sector_preset.apply").c_str(), ImGuiComboFlags_HeightLarge)) {
+            if (ImGui::IsWindowAppearing()) presets = ScanSectorPresets();
+            if (presets.empty()) ImGui::TextDisabled("%s", Get("sector_preset.none_found").c_str());
+
+            for (const std::string &reference : presets) {
+                const bool current = reference == sector.presetLink.preset;
+                const std::string label = std::filesystem::path(reference).stem().string() + "##" + reference;
+
+                if (ImGui::Selectable(label.c_str(), current)) {
+                    request.presetAction = Action::Apply;
+                    request.presetReference = reference;
+                }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", reference.c_str());
+            }
+
+            ImGui::EndCombo();
+        }
+        Tooltip(Get("editor.tooltip.sector_preset.apply").c_str());
+
+        // A .sectorpreset dropped on the list applies it too.
+        if (ImGui::BeginDragDropTarget()) {
+            if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::SectorPreset))) {
+                request.presetAction = Action::Apply;
+                request.presetReference = AssetBrowser::ToAssetReference(static_cast<const char *>(payload->Data), AssetKind::SectorPreset);
+            }
+            ImGui::EndDragDropTarget();
+        }
+
+        static char presetName[128] = "";
+        static std::uint32_t presetParts = SECTOR_PRESET_EVENTS | SECTOR_PRESET_TAGS;
+
+        ImGui::SameLine();
+        if (ImGui::Button(Get("sector_preset.save_as").c_str(), ImVec2(buttonWidth, 0.0f))) {
+            const std::string initial = sector.name.empty() ? Get("sector_preset.default_name") : sector.name;
+            std::strncpy(presetName, initial.c_str(), sizeof(presetName) - 1);
+            presetName[sizeof(presetName) - 1] = '\0';
+            ImGui::OpenPopup("save_sector_preset");
+        }
+        Tooltip(Get("editor.tooltip.sector_preset.save_as").c_str());
+
+        ImGui::SetNextWindowSize(ImVec2(300.0f, 0.0f));
+        if (ImGui::BeginPopup("save_sector_preset")) {
+            if (BeginProperties("##SavePreset")) {
+                Property(Get("sector_preset.name").c_str());
+                ImGui::InputText("##PresetName", presetName, sizeof(presetName));
+                Tooltip(Get("editor.tooltip.sector_preset.name").c_str());
+                EndProperties();
+            }
+
+            ImGui::TextUnformatted(Get("sector_preset.what_to_save").c_str());
+            for (const SectorPresetPart part : SectorPreset::kAllParts) {
+                bool on = (presetParts & part) != 0;
+                if (ImGui::Checkbox(Get(SectorPreset::PartNameKey(part)).c_str(), &on)) {
+                    if (on) presetParts |= part;
+                    else presetParts &= ~static_cast<std::uint32_t>(part);
+                }
+            }
+
+            std::string name = presetName;
+            while (!name.empty() && std::isspace(static_cast<unsigned char>(name.back()))) name.pop_back();
+            while (!name.empty() && std::isspace(static_cast<unsigned char>(name.front()))) name.erase(name.begin());
+
+            const bool badName = name.find_first_of("\\/:*?\"<>|") != std::string::npos || name == "." || name == "..";
+            const std::string reference = "Presets/" + name + std::string(SectorPreset::kExtension);
+
+            ImGui::Spacing();
+            ImGui::TextDisabled("Assets/%s", reference.c_str());
+
+            std::error_code ec;
+            if (badName) WarningText(Get("sector_preset.bad_name").c_str());
+            else if (!name.empty() && std::filesystem::exists(ProjectManager::GetAssetsPath() / reference, ec))
+                WarningText(Get("sector_preset.replaces").c_str());
+
+            if (presetParts == 0) WarningText(Get("sector_preset.nothing_ticked").c_str());
+
+            if (const int cleared = SectorPreset::CountForeignReferences(sector, presetParts); cleared > 0)
+                WarningText((Get("sector_preset.references_cleared") + " " + std::to_string(cleared)).c_str());
+
+            ImGui::BeginDisabled(name.empty() || badName || presetParts == 0);
+            if (ImGui::Button(Get("sector_preset.save_confirm").c_str(), ImVec2(-FLT_MIN, 0.0f))) {
+                request.presetAction = Action::SaveAs;
+                request.presetReference = reference;
+                request.presetParts = presetParts;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndDisabled();
+
+            ImGui::EndPopup();
+        }
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     //  Sector Editor
     // ─────────────────────────────────────────────────────────────────────────
@@ -4156,6 +4518,17 @@ namespace ImGuiDrawFunctions {
         if (!ImGui::Begin(InspectorWindowTitle(Get("sector.title"), windowId).c_str(), windowId != nullptr ? nullptr : open, kInspectorFlags)) {
             ImGui::End();
             return false;
+        }
+
+        // Preset marks for this sector's units, cleared again at the end.
+        presetMarks = {};
+        pendingPresetMarkAction = MakeDoorRequest::PresetAction::None;
+        if (sector.presetLink.IsLinked()) {
+            presetMarks.active = true;
+            presetMarks.overrides = sector.presetLink.overrides;
+            presetMarks.added = sector.presetLink.added;
+            presetMarks.dispatchKeys = SectorPreset::DispatchKeys(sector.dispatches);
+            if (const SectorPreset::Data *preset = SectorPreset::Get(sector.presetLink.preset)) presetMarks.parts = preset->parts;
         }
 
         // ── Header: name, ID, Copy, Delete ───────────────────────────────────
@@ -4182,6 +4555,8 @@ namespace ImGuiDrawFunctions {
             }
             Tooltip(Get("editor.tooltip.sector.delete").c_str());
         }
+
+        if (sector.presetLink.IsLinked()) DrawSectorPresetBar(sector, makeDoorRequest);
 
         // ── Floors ───────────────────────────────────────────────────────────
         for (size_t floorIndex = 0; floorIndex < sector.floors.size(); ++floorIndex) {
@@ -4389,18 +4764,27 @@ namespace ImGuiDrawFunctions {
 
                     ImGui::EndPopup();
                 }
+
+                // ── Sector presets: the whole sector, so only on the first floor
+                if (floorIndex == 0) DrawSectorPresetButtons(sector, *makeDoorRequest, MAKE_BUTTON_WIDTH);
             }
 
             // ── Floor / Ceiling tabs, like a wall's Top / Bottom / Middle ────
             ImGui::Spacing();
             if (ImGui::BeginTabBar("##Surfaces")) {
                 if (ImGui::BeginTabItem(Get("sector.floor_surface").c_str())) {
-                    DrawSectorSurface("floor", "editor.tooltip.sector.floor_texture", sectorFloor.floor, draggable);
+                    {
+                        SectorPresetMark presetMark("floor/" + std::to_string(floorIndex), SECTOR_PRESET_FLOOR);
+                        DrawSectorSurface("floor", "editor.tooltip.sector.floor_texture", sectorFloor.floor, draggable);
+                    }
                     ImGui::EndTabItem();
                 }
 
                 if (ImGui::BeginTabItem(Get("sector.ceiling_surface").c_str())) {
-                    DrawSectorSurface("ceiling", "editor.tooltip.sector.ceil_texture", sectorFloor.ceiling, draggable);
+                    {
+                        SectorPresetMark presetMark("ceiling/" + std::to_string(floorIndex), SECTOR_PRESET_CEILING);
+                        DrawSectorSurface("ceiling", "editor.tooltip.sector.ceil_texture", sectorFloor.ceiling, draggable);
+                    }
                     ImGui::EndTabItem();
                 }
 
@@ -4446,6 +4830,8 @@ namespace ImGuiDrawFunctions {
 
         // ── Lighting ─────────────────────────────────────────────────────────
         if (InspectorSection(Get("sector.lighting"), "Lighting") && BeginProperties("##Lighting")) {
+            SectorPresetMark presetMark("light", SECTOR_PRESET_LIGHT);
+
             float lightColor[3] = {
                 sector.light.x / 255.0f,
                 sector.light.y / 255.0f,
@@ -4483,7 +4869,10 @@ namespace ImGuiDrawFunctions {
         // the Wall and Entity inspectors.
         if (InspectorSection(Get("sector.tags"), "Tags", static_cast<int>(sector.tagIds.size()), false)) {
             ImGui::PushID("SectorTags");
-            DrawTagsEditor(sector.tagIds);
+            {
+                SectorPresetMark presetMark("tags", SECTOR_PRESET_TAGS);
+                DrawTagsEditor(sector.tagIds);
+            }
             ImGui::PopID();
         }
 
@@ -4555,47 +4944,222 @@ namespace ImGuiDrawFunctions {
         // behind an Edit button.
         if (InspectorSection(Get("sector.scripts"), "Scripts", static_cast<int>(sector.scripts.size()), false)) {
             ImGui::PushID("SectorScripts");
-
-            const std::string scriptOwnerLabel = "sector " + std::to_string(sector.id);
-            ScriptInstanceID scriptToRemove = INVALID_SCRIPT_INSTANCE_ID;
-
-            for (SectorScript &script: sector.scripts) {
-                // std::to_string, not a truncating cast - instance IDs are 64-bit.
-                ImGui::PushID(std::to_string(script.instanceID).c_str());
-
-                const std::string displayName = script.fileName.empty()
-                    ? std::string("Script (unassigned)")
-                    : std::filesystem::path(script.fileName).filename().string();
-
-                // "###script" keeps the header's ID (and open/closed state)
-                // stable while the visible text changes with the file name.
-                const std::string headerLabel = (script.enabled ? displayName : displayName + " (disabled)") + "###script";
-
-                bool removeClicked = false;
-                if (BeginEntryCard("##ScriptCard") && EntryCardHeader(headerLabel, removeClicked))
-                    DrawScriptAttachmentFields(script, scriptOwnerLabel);
-                EndEntryCard();
-
-                if (removeClicked) scriptToRemove = script.instanceID;
-
-                ImGui::PopID();
+            {
+                SectorPresetMark presetMark("scripts", SECTOR_PRESET_SCRIPTS);
+                DrawSectorScriptsBody(sector, "sector " + std::to_string(sector.id));
             }
-
-            if (scriptToRemove != INVALID_SCRIPT_INSTANCE_ID) sector.RemoveScript(scriptToRemove);
-
-            if (sector.scripts.empty()) ImGui::TextDisabled("%s", Get("sector.no_scripts").c_str());
-
-            // Same as entities: adds an unassigned script; the file is picked
-            // from the row it creates.
-            if (ImGui::Button(Get("sector.add_script").c_str(), ImVec2(-FLT_MIN, 0.0f))) sector.AddScript();
-
-            Tooltip(Get("editor.tooltip.sector.add_script").c_str());
-
             ImGui::PopID();
         }
 
+        // A Revert / Apply picked on a mark goes to the caller with the rest.
+        if (pendingPresetMarkAction != MakeDoorRequest::PresetAction::None && makeDoorRequest != nullptr) {
+            makeDoorRequest->presetAction = pendingPresetMarkAction;
+            makeDoorRequest->presetUnit = pendingPresetMarkUnit;
+        }
+        pendingPresetMarkAction = MakeDoorRequest::PresetAction::None;
+        presetMarks = {};
+
         ImGui::End();
         return deleteRequested;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    //  Sector Preset Editor
+    // ─────────────────────────────────────────────────────────────────────────
+    // One .sectorpreset at a time, edited on a copy. Saving writes the file
+    // and brings the open level's linked sectors up to date, as one undo
+    // step when there are any.
+    namespace {
+        struct SectorPresetEditorState {
+            bool open = false;
+            std::string reference;
+            SectorPreset::Data working;
+            nlohmann::json savedSector;
+            std::uint32_t savedParts = 0;
+            std::string error;
+        };
+
+        SectorPresetEditorState presetEditor;
+
+        void ResetPresetEditorFrom(const SectorPreset::Data *data) {
+            presetEditor.working = data != nullptr ? *data : SectorPreset::Data{};
+            if (presetEditor.working.sector.floors.empty()) presetEditor.working.sector.floors.emplace_back();
+            presetEditor.savedSector = LevelSerialization::SectorToJson(presetEditor.working.sector);
+            presetEditor.savedParts = presetEditor.working.parts;
+            presetEditor.error = data != nullptr ? std::string{} : Get("sector_preset.missing");
+        }
+
+        bool PresetEditorDirty() {
+            return presetEditor.working.parts != presetEditor.savedParts ||
+                   LevelSerialization::SectorToJson(presetEditor.working.sector) != presetEditor.savedSector;
+        }
+
+        bool SavePresetEditor() {
+            if (!LevelManager::HasCurrentLevel()) return false;
+            Level &level = LevelManager::CurrentLevel();
+
+            SectorPreset::Data data = presetEditor.working;
+            const int cleared = SectorPreset::ClearForeignReferences(data);
+
+            const bool hasLinked = std::ranges::any_of(level.sectors, [](const Sector &sector) {
+                return sector.presetLink.preset == presetEditor.reference;
+            });
+
+            MapEditorInternal::GeometrySnapshot before = MapEditorInternal::CaptureGeometryUndoSnapshot();
+
+            std::string error;
+            if (!SectorPreset::Save(presetEditor.reference, data, level, &error)) {
+                presetEditor.error = error;
+                return false;
+            }
+
+            ResetPresetEditorFrom(SectorPreset::Get(presetEditor.reference));
+
+            if (hasLinked) {
+                MapEditorInternal::PushGeometryUndoSnapshot(std::move(before), "editor.history.edit_sector_preset");
+                MapEditorInternal::MarkUnsavedChanges();
+            }
+
+            if (cleared > 0)
+                ShowNotification((Get("sector_preset.references_cleared") + " " + std::to_string(cleared)).c_str(), false);
+
+            return true;
+        }
+    }
+
+    void OpenSectorPresetEditor(const std::string &reference) {
+        presetEditor = {};
+        presetEditor.open = true;
+        presetEditor.reference = reference;
+        ResetPresetEditorFrom(SectorPreset::Get(reference));
+        ImGui::SetWindowFocus("###SectorPresetEditor");
+    }
+
+    void SectorPresetFileMoved(const std::string &oldReference, const std::string &newReference) {
+        if (presetEditor.open && presetEditor.reference == oldReference) presetEditor.reference = newReference;
+    }
+
+    void DrawSectorPresetEditor() {
+        if (!presetEditor.open) return;
+
+        const bool dirty = PresetEditorDirty();
+        const std::string title = Get("sector_preset.editor_title") + ": " +
+                                  std::filesystem::path(presetEditor.reference).stem().string() +
+                                  (dirty ? " *" : "") + "###SectorPresetEditor";
+
+        ImGui::SetNextWindowSize(ImVec2(380.0f, 520.0f), ImGuiCond_FirstUseEver);
+
+        bool keepOpen = true;
+        if (!ImGui::Begin(title.c_str(), &keepOpen)) {
+            ImGui::End();
+            if (!keepOpen && !dirty) presetEditor.open = false;
+            return;
+        }
+
+        SectorPreset::Data &data = presetEditor.working;
+        Sector &sector = data.sector;
+        if (sector.floors.empty()) sector.floors.emplace_back();
+
+        // ── Save / Revert ────────────────────────────────────────────────────
+        ImGui::BeginDisabled(!dirty);
+        if (ImGui::Button(Get("common.save").c_str())) SavePresetEditor();
+        Tooltip(Get("editor.tooltip.sector_preset.editor_save").c_str());
+        ImGui::SameLine();
+        if (ImGui::Button(Get("sector_preset.revert").c_str())) ResetPresetEditorFrom(SectorPreset::Get(presetEditor.reference));
+        Tooltip(Get("editor.tooltip.sector_preset.editor_revert").c_str());
+        ImGui::EndDisabled();
+
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", presetEditor.reference.c_str());
+
+        if (!presetEditor.error.empty()) WarningText(presetEditor.error.c_str());
+        SmallMetaText("%s", Get("sector_preset.editor_hint").c_str());
+
+        // ── Parts ────────────────────────────────────────────────────────────
+        if (InspectorSection(Get("sector_preset.parts"), "Parts")) {
+            for (const SectorPresetPart part : SectorPreset::kAllParts) {
+                bool on = (data.parts & part) != 0;
+                if (ImGui::Checkbox(Get(SectorPreset::PartNameKey(part)).c_str(), &on)) {
+                    if (on) data.parts |= part;
+                    else data.parts &= ~static_cast<std::uint32_t>(part);
+                }
+            }
+            Tooltip(Get("editor.tooltip.sector_preset.parts").c_str());
+        }
+
+        // ── The values, part by part ─────────────────────────────────────────
+        if ((data.parts & SECTOR_PRESET_FLOOR) && InspectorSection(Get("sector_preset.part.floor"), "PresetFloor")) {
+            ImGui::PushID("PresetFloor");
+            DrawSectorSurface("floor", "editor.tooltip.sector.floor_texture", sector.floors.front().floor, true, false);
+            ImGui::PopID();
+        }
+
+        if ((data.parts & SECTOR_PRESET_CEILING) && InspectorSection(Get("sector_preset.part.ceiling"), "PresetCeiling")) {
+            ImGui::PushID("PresetCeiling");
+            DrawSectorSurface("ceiling", "editor.tooltip.sector.ceil_texture", sector.floors.front().ceiling, true, false);
+            ImGui::PopID();
+        }
+
+        if ((data.parts & SECTOR_PRESET_LIGHT) && InspectorSection(Get("sector.lighting"), "PresetLighting") &&
+            BeginProperties("##PresetLighting")) {
+            float lightColor[3] = {sector.light.x / 255.0f, sector.light.y / 255.0f, sector.light.z / 255.0f};
+
+            Property(Get("inspector.color").c_str());
+            FieldWidth(ImGui::GetContentRegionAvail().x);
+            if (ImGui::ColorEdit3("##LightColor", lightColor,
+                                  ImGuiColorEditFlags_Uint8 | ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_PickerHueWheel)) {
+                sector.light = {lightColor[0] * 255.0f, lightColor[1] * 255.0f, lightColor[2] * 255.0f};
+            }
+            Tooltip(Get("editor.tooltip.sector.light_color").c_str());
+
+            EndProperties();
+        }
+
+        if ((data.parts & SECTOR_PRESET_TAGS) &&
+            InspectorSection(Get("sector.tags"), "PresetTags", static_cast<int>(sector.tagIds.size()), false)) {
+            ImGui::PushID("PresetTags");
+            DrawTagsEditor(sector.tagIds);
+            ImGui::PopID();
+        }
+
+        if (data.parts & SECTOR_PRESET_EVENTS) {
+            ImGui::PushID("PresetEvents");
+            DrawEventSections(sector.events, sector.dispatches, EventOwnerKind::SECTOR, INVALID_ID, true);
+            ImGui::PopID();
+        }
+
+        if ((data.parts & SECTOR_PRESET_SCRIPTS) &&
+            InspectorSection(Get("sector.scripts"), "PresetScripts", static_cast<int>(sector.scripts.size()), false)) {
+            ImGui::PushID("PresetScripts");
+            DrawSectorScriptsBody(sector, "sector preset " + presetEditor.reference);
+            ImGui::PopID();
+        }
+
+        // ── Closing with unsaved changes asks first ──────────────────────────
+        if (!keepOpen) {
+            if (dirty) ImGui::OpenPopup("##ClosePreset");
+            else presetEditor.open = false;
+        }
+
+        if (ImGui::BeginPopupModal("##ClosePreset", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextUnformatted(Get("sector_preset.close_unsaved").c_str());
+
+            if (ImGui::Button(Get("common.save").c_str())) {
+                if (SavePresetEditor()) presetEditor.open = false;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button(Get("sector_preset.discard").c_str())) {
+                presetEditor.open = false;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button(Get("common.cancel").c_str())) ImGui::CloseCurrentPopup();
+
+            ImGui::EndPopup();
+        }
+
+        ImGui::End();
     }
 
     // The anchor of one wall surface, as a property row; offset, scale and

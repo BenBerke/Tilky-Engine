@@ -6,6 +6,9 @@
 #include "Layouts.hpp"
 #include "src/Editor/EditorInternal.hpp"
 #include "Headers/Map/Gateways.hpp"
+#include "Headers/Objects/SectorPreset.hpp"
+
+#include <set>
 
 #include <array>
 
@@ -319,6 +322,26 @@ struct LevelB {
         sector->tagIds.push_back(Tag(kind));
     }
 
+    // Links the sector to Assets/Presets/<preset>.sectorpreset. The first level
+    // that uses a preset saves it from its sector (`parts`: SectorPresetPart
+    // bits); later ones apply that file. A sector keeps the last preset only.
+    void Preset(const Str& name, const Str& preset, const std::uint32_t parts) {
+        Sector* sector = Find(name);
+        if (sector == nullptr) return;
+
+        static std::set<Str> saved;
+        const Str reference = "Presets/" + preset + std::string(SectorPreset::kExtension);
+        std::string error;
+
+        if (saved.insert(reference).second) {
+            if (!SectorPreset::CreateFromSector(level, *sector, reference, parts, nullptr, &error))
+                Fail("sector preset " + reference + ": " + error);
+        }
+        else if (!SectorPreset::Apply(*sector, reference)) {
+            Fail("sector preset " + reference + " can't be applied");
+        }
+    }
+
     // One looping track, faded when the next level has a different one. The volumes
     // bring every track to about the same loudness, under the sound effects.
     void Music(const Str& track, const float volume) {
@@ -561,8 +584,12 @@ inline void Level2(LevelB& b) {
     b.MakeDoor("Blue Door", "BlueKey", "You need a blue key to open this door.");
     b.MakeDoor("Exit Door");
     b.MakeDoor("Secret Door");
+    // Saved as presets for people's own levels: "Toxic Floor" is only the
+    // hurting, "Nukage" adds the splashes and the floor. The pool stays linked to Nukage.
     b.MakeToxic("Toxic Pool", 5.0f);
+    b.Preset("Toxic Pool", "Toxic Floor", SECTOR_PRESET_EVENTS);
     b.MakeLiquid("Toxic Pool", "Nukage");
+    b.Preset("Toxic Pool", "Nukage", SECTOR_PRESET_EVENTS | SECTOR_PRESET_TAGS | SECTOR_PRESET_FLOOR);
 
     // The switch's event tag "Switch 1" reaches the first stair, which raises the rest.
     {
@@ -755,11 +782,13 @@ inline void Level4(LevelB& b) {
     b.Lamp("Exit Room", -8, 400, 8, 416, "TLITE6_6");
     b.Build();
 
-    b.LightFx("Lava Pit", PayloadDispatchSectorLightEffect::FIRE_FLICKER, 170.0f);
     b.MakeDoor("Arena Door");
     b.MakeTrapDoor("Exit Gate", "Boss Dead");
     b.MakeToxic("Lava Pit", 10.0f);
     b.MakeLiquid("Lava Pit", "Lava");
+    b.Preset("Lava Pit", "Lava", SECTOR_PRESET_EVENTS | SECTOR_PRESET_TAGS | SECTOR_PRESET_FLOOR);
+    // After the preset, so the flicker is this pit's own (an added event and dispatch).
+    b.LightFx("Lava Pit", PayloadDispatchSectorLightEffect::FIRE_FLICKER, 170.0f);
 
     b.Put("Player/Player", 0, 16, 0);
     b.Put("Weapons/Pickups/Plasma Rifle", -30, 60);

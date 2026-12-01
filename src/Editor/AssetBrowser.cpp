@@ -27,6 +27,8 @@
 #include "Headers/Objects/FlipbookAsset.hpp"
 #include "Headers/Objects/Prefab.hpp"
 #include "Headers/Objects/UILayouts.hpp"
+#include "Headers/Objects/SectorPreset.hpp"
+#include "Headers/Editor/ImGuiDrawFunctions.hpp"
 #include "Headers/Project/AssetSets.hpp"
 #include "Headers/Project/DefaultAssets.hpp"
 #include "Headers/Project/ProjectManager.hpp"
@@ -729,7 +731,7 @@ end
 
     // --- Extension registry, backing CreateAssetEntry ------------------------
 
-    enum class RegisteredExtensionKind { Texture, Sound, Script, Model, Flipbook, Font, Prefab, UILayout, Level };
+    enum class RegisteredExtensionKind { Texture, Sound, Script, Model, Flipbook, Font, Prefab, UILayout, SectorPreset, Level };
 
     // Extension -> first-class kind. Matching is case-insensitive (see
     // LowerCopy). Add an entry here (and, if it needs behavior beyond just
@@ -756,6 +758,7 @@ end
             { std::string(FlipbookIO::kExtension), RegisteredExtensionKind::Flipbook },
             { std::string(Prefab::kExtension), RegisteredExtensionKind::Prefab },
             { std::string(UILayouts::kExtension), RegisteredExtensionKind::UILayout },
+            { std::string(SectorPreset::kExtension), RegisteredExtensionKind::SectorPreset },
             { std::string(AssetBrowser::kLevelFileExtension), RegisteredExtensionKind::Level },
         };
 
@@ -780,6 +783,7 @@ end
             case AssetKind::Flipbook: return "fpk";
             case AssetKind::Prefab: return "prefab";
             case AssetKind::UILayout: return "ui layout";
+            case AssetKind::SectorPreset: return "preset";
             case AssetKind::Font: return LowerCopy(entry.GetPath().extension().string());
             default: return "file";
         }
@@ -796,6 +800,7 @@ end
             case AssetKind::Flipbook: return ICON_FA_FILM;
             case AssetKind::Prefab: return ICON_FA_CUBES;
             case AssetKind::UILayout: return ICON_FA_LAYER_GROUP;
+            case AssetKind::SectorPreset: return ICON_FA_VECTOR_SQUARE;
             case AssetKind::Font: return ICON_FA_FONT;
             default: return ICON_FA_FILE;
         }
@@ -811,6 +816,7 @@ end
             case AssetKind::Flipbook: return IM_COL32(100, 55, 75, 255);
             case AssetKind::Prefab: return IM_COL32(45, 85, 95, 255);
             case AssetKind::UILayout: return IM_COL32(70, 90, 50, 255);
+            case AssetKind::SectorPreset: return IM_COL32(95, 80, 40, 255);
             case AssetKind::Font: return IM_COL32(85, 85, 45, 255);
             default: return IM_COL32(60, 60, 65, 255);
         }
@@ -1983,6 +1989,10 @@ void GenericFileEntry::OnDoubleClick(AssetBrowser& browser) {
         browser.RequestOpenUILayout(GetPath());
         return;
     }
+    if (kind == AssetKind::SectorPreset) {
+        ImGuiDrawFunctions::OpenSectorPresetEditor(AssetBrowser::ToAssetReference(GetPath(), kind));
+        return;
+    }
     if (kind == AssetKind::Other && AssetBrowser::IsPlainTextFile(GetPath())) {
         browser.RequestOpenScript(GetPath());
         return;
@@ -2089,6 +2099,8 @@ std::unique_ptr<AssetEntry> CreateAssetEntry(
             return std::make_unique<PrefabEntry>(absolutePath, std::move(relativePath), std::move(displayName));
         case RegisteredExtensionKind::UILayout:
             return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::UILayout);
+        case RegisteredExtensionKind::SectorPreset:
+            return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::SectorPreset);
         case RegisteredExtensionKind::Level:
             return std::make_unique<LevelEntry>(absolutePath, std::move(relativePath), std::move(displayName));
     }
@@ -2109,6 +2121,7 @@ const char* AssetBrowser::DragDropPayloadTypeFor(const AssetKind kind) {
         case AssetKind::Flipbook: return "TILKY_ASSET_FLIPBOOK";
         case AssetKind::Font:    return "TILKY_ASSET_FONT";
         case AssetKind::Prefab:  return "TILKY_ASSET_PREFAB";
+        case AssetKind::SectorPreset: return "TILKY_ASSET_SECTOR_PRESET";
         default:                 return "TILKY_ASSET_OTHER";
     }
 }
@@ -2128,6 +2141,8 @@ std::string AssetBrowser::ToAssetReference(const std::filesystem::path& absolute
         case AssetKind::Font: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
 
         case AssetKind::Prefab: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
+
+        case AssetKind::SectorPreset: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
 
         // Sounds keep their extension: "open.wav" and "open.mp3" are two sounds.
         case AssetKind::Sound: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
@@ -2866,6 +2881,12 @@ void AssetBrowser::NotifyAssetReferenceRenamed(
             LevelManager::RenamePrefabReference(oldReference, newReference);
             Prefab::Invalidate(oldReference);
             prefabEditor.OnFileMoved(oldAbsolutePath, newAbsolutePath);
+            break;
+        case AssetKind::SectorPreset:
+            if (LevelManager::HasCurrentLevel())
+                SectorPreset::RenameReference(LevelManager::CurrentLevel(), oldReference, newReference);
+            else SectorPreset::Invalidate(oldReference);
+            ImGuiDrawFunctions::SectorPresetFileMoved(oldReference, newReference);
             break;
         default: break; // AssetKind::Other already handled above; AssetKind::Folder does not exist as a GetAssetKind() value
     }
