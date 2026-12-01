@@ -3121,8 +3121,8 @@ struct ScriptSector {
     // Sector/Wall/Entity inspectors) - scripts can query them (HasTag,
     // tagCount, GetTag) but never add/remove/rename one, so gameplay code
     // can't drift a sector's tags out of sync with what a level designer set.
-    // The sector's own tags, plus floor `luaFloorIndex`'s (1-based), or
-    // plus any floor's when it's left out (0).
+    // Tags are on floors: floor `luaFloorIndex`'s (1-based), or any
+    // floor's when it's left out (0).
     [[nodiscard]] bool HasTag(const std::string& tag, const int luaFloorIndex = 0) const {
         const Sector* sector = GetSector();
         if (sector == nullptr) throw sol::error("Invalid Sector");
@@ -3134,8 +3134,6 @@ struct ScriptSector {
         if (!tagId.has_value()) return false;
 
         const auto has = [&](const std::vector<uint16_t>& tags) { return std::ranges::find(tags, *tagId) != tags.end(); };
-        if (has(sector->tagIds)) return true;
-
         if (luaFloorIndex != 0) return has(sector->floors[luaFloorIndex - 1].tagIds);
         return std::ranges::any_of(sector->floors, [&](const SectorFloor& floor) { return has(floor.tagIds); });
     }
@@ -3148,23 +3146,33 @@ struct ScriptSector {
         return MapQueries::FindFloorAtHeight(*sector, {position.x, position.z}, position.y + 0.01f) + 1;
     }
 
+    // Every floor's tags, without duplicates, floor 1's first.
+    [[nodiscard]] static std::vector<uint16_t> AllFloorTags(const Sector& sector) {
+        std::vector<uint16_t> tags;
+        for (const SectorFloor& floor : sector.floors)
+            for (const uint16_t tag : floor.tagIds)
+                if (std::ranges::find(tags, tag) == tags.end()) tags.push_back(tag);
+        return tags;
+    }
+
     [[nodiscard]] int GetTagCount() const {
         const Sector* sector = GetSector();
         if (sector == nullptr) throw sol::error("Invalid Sector");
-        return static_cast<int>(sector->tagIds.size());
+        return static_cast<int>(AllFloorTags(*sector).size());
     }
 
     [[nodiscard]] std::string GetTag(const int luaIndex) const {
         const Sector* sector = GetSector();
         if (sector == nullptr) throw sol::error("Invalid Sector");
 
+        const std::vector<uint16_t> tags = AllFloorTags(*sector);
         const int index = luaIndex - 1;
 
-        if (index < 0 || index >= static_cast<int>(sector->tagIds.size()))
+        if (index < 0 || index >= static_cast<int>(tags.size()))
             throw sol::error("Sector tag index out of range");
 
         // A tag deleted from the project but still held here reads as "".
-        return TagRegistry::GetName(sector->tagIds[index]).value_or("");
+        return TagRegistry::GetName(tags[index]).value_or("");
     }
 
     // ---------------------------------------------------------------------

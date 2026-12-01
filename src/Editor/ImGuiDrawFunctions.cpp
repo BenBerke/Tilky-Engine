@@ -2279,24 +2279,15 @@ namespace ImGuiDrawFunctions {
         };
 
         switch (call.target) {
-            case CallTarget::SELF:
-                targets.emplace_back(callerKind, callerID);
-                // A floor's call falls back on its sector's dispatches.
-                if (callerKind == EventOwnerKind::FLOOR) targets.emplace_back(EventOwnerKind::SECTOR, FloorOwnerSector(callerID));
-                else if (callerKind == EventOwnerKind::SECTOR) addFloors(callerID);
-                break;
+            case CallTarget::SELF: targets.emplace_back(callerKind, callerID); break;
             case CallTarget::ENTITY: targets.emplace_back(EventOwnerKind::ENTITY, call.targetID); break;
-            case CallTarget::SECTOR:
-                targets.emplace_back(EventOwnerKind::SECTOR, call.targetID);
-                addFloors(call.targetID);
-                break;
+            case CallTarget::SECTOR: addFloors(call.targetID); break; // a sector's dispatches are its floors'
             case CallTarget::WALL: targets.emplace_back(EventOwnerKind::LINE, call.targetID); break;
             case CallTarget::LINEDEF: targets.emplace_back(EventOwnerKind::LINEDEF, call.targetID); break;
             case CallTarget::TAGGED: {
                 const auto has = [&](const std::vector<TagId> &tags) { return std::ranges::find(tags, call.targetTag) != tags.end(); };
                 for (const Entity &entity: level.entities) if (has(entity.tagIds)) targets.emplace_back(EventOwnerKind::ENTITY, entity.id);
                 for (const Sector &sector: level.sectors) {
-                    if (has(sector.tagIds)) targets.emplace_back(EventOwnerKind::SECTOR, sector.id);
                     for (size_t i = 0; i < sector.floors.size(); ++i)
                         if (has(sector.floors[i].tagIds))
                             targets.emplace_back(EventOwnerKind::FLOOR, FloorOwnerID(sector.id, static_cast<int>(i)));
@@ -2321,10 +2312,7 @@ namespace ImGuiDrawFunctions {
                 const auto it = level.wallIDToIndex.find(id);
                 return it != level.wallIDToIndex.end() ? &level.walls[it->second].dispatches : nullptr;
             }
-            case EventOwnerKind::SECTOR: {
-                const Sector *sector = level.GetSector(id);
-                return sector ? &sector->dispatches : nullptr;
-            }
+            case EventOwnerKind::SECTOR: return nullptr; // on its floors
             case EventOwnerKind::ENTITY: {
                 const Entity *entity = level.GetEntity(id);
                 return entity ? &entity->dispatches : nullptr;
@@ -2598,9 +2586,10 @@ namespace ImGuiDrawFunctions {
             context.floor = floor;
             context.overrides = link.overrides;
             context.added = link.added;
-            context.dispatchKeys = SectorPreset::DispatchKeys(floor == SectorPreset::kWholeSector
-                                                                  ? sector.dispatches
-                                                                  : sector.floors[static_cast<size_t>(floor)].dispatches);
+            // The whole sector's events are floor 1's.
+            if (!sector.floors.empty())
+                context.dispatchKeys = SectorPreset::DispatchKeys(sector.floors[floor == SectorPreset::kWholeSector
+                                                                                    ? 0 : static_cast<size_t>(floor)].dispatches);
             if (const SectorPreset::Data *preset = SectorPreset::Get(link.preset))
                 context.parts = SectorPreset::PartsFor(floor, preset->parts);
             return context;
@@ -4851,6 +4840,12 @@ namespace ImGuiDrawFunctions {
             const auto lookMarks = [&](const SectorPresetPart part) {
                 return floorMarks.active && (floorMarks.parts & part) != 0 ? floorMarks : sectorMarks;
             };
+            // Tags and events: the floor's own link, else on floor 1 the
+            // whole sector's (its events and tags land there).
+            const auto layerMarks = [&](const SectorPresetPart part) {
+                if (floorMarks.active && (floorMarks.parts & part) != 0) return floorMarks;
+                return floorIndex == 0 ? sectorMarks : SectorPresetMarkContext{};
+            };
 
             // ── Floor / Ceiling tabs, like a wall's Top / Bottom / Middle ────
             ImGui::Spacing();
@@ -4876,13 +4871,12 @@ namespace ImGuiDrawFunctions {
                 ImGui::EndTabBar();
             }
 
-            // ── This floor's own tags, events and dispatches ─────────────────
+            // ── This floor's tags, events and dispatches ─────────────────────
             {
-                PresetMarkScope marks(floorMarks);
                 const int layerCount = static_cast<int>(sectorFloor.tagIds.size() + sectorFloor.events.size() + sectorFloor.dispatches.size());
                 const std::string layerTitle = Get("sector.floor_layer") + " (" + std::to_string(layerCount) + ")###FloorLayer";
 
-                const bool layerOpen = ImGui::TreeNodeEx(layerTitle.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth);
+                const bool layerOpen = ImGui::TreeNodeEx(layerTitle.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen);
                 Tooltip(Get("editor.tooltip.sector.floor_layer").c_str());
 
                 if (layerOpen) {
@@ -4891,20 +4885,24 @@ namespace ImGuiDrawFunctions {
                     ImGui::SeparatorText(Get("sector.tags").c_str());
                     ImGui::PushID("FloorTags");
                     {
+                        PresetMarkScope marks(layerMarks(SECTOR_PRESET_TAGS));
                         SectorPresetMark presetMark("tags", SECTOR_PRESET_TAGS);
                         DrawTagsEditor(sectorFloor.tagIds);
                     }
                     ImGui::PopID();
 
                     ImGui::SeparatorText(Get("events.title").c_str());
-                    ImGui::PushID("FloorEvents");
-                    DrawEventsEditor(sectorFloor.events, EventOwnerKind::FLOOR, ownerID);
-                    ImGui::PopID();
+                    {
+                        PresetMarkScope marks(layerMarks(SECTOR_PRESET_EVENTS));
+                        ImGui::PushID("FloorEvents");
+                        DrawEventsEditor(sectorFloor.events, EventOwnerKind::FLOOR, ownerID);
+                        ImGui::PopID();
 
-                    ImGui::SeparatorText(Get("dispatches.title").c_str());
-                    ImGui::PushID("FloorDispatches");
-                    DrawDispatchesEditor(sectorFloor.dispatches, EventOwnerKind::FLOOR, ownerID, draggable);
-                    ImGui::PopID();
+                        ImGui::SeparatorText(Get("dispatches.title").c_str());
+                        ImGui::PushID("FloorDispatches");
+                        DrawDispatchesEditor(sectorFloor.dispatches, EventOwnerKind::FLOOR, ownerID, draggable);
+                        ImGui::PopID();
+                    }
 
                     ImGui::TreePop();
                 }
@@ -4984,19 +4982,7 @@ namespace ImGuiDrawFunctions {
             EndProperties();
         }
 
-        // ── Tags ─────────────────────────────────────────────────────────────
-        // See DrawTagsEditor for the shared row/assignment logic reused by
-        // the Wall and Entity inspectors.
-        if (InspectorSection(Get("sector.tags"), "Tags", static_cast<int>(sector.tagIds.size()), false)) {
-            ImGui::PushID("SectorTags");
-            {
-                SectorPresetMark presetMark("tags", SECTOR_PRESET_TAGS);
-                DrawTagsEditor(sector.tagIds);
-            }
-            ImGui::PopID();
-        }
-
-        DrawEventSections(sector.events, sector.dispatches, EventOwnerKind::SECTOR, sector.id, draggable);
+        // Tags, events and dispatches are on each floor, above.
 
         // ── Parent Sector ────────────────────────────────────────────────────
         // Picked from the combo or dropped from the hierarchy. Attaching keeps
@@ -5237,16 +5223,18 @@ namespace ImGuiDrawFunctions {
             EndProperties();
         }
 
+        // A preset's tags, events and dispatches are on its one floor.
+        SectorFloor &layer = sector.floors.front();
         if ((data.parts & SECTOR_PRESET_TAGS) &&
-            InspectorSection(Get("sector.tags"), "PresetTags", static_cast<int>(sector.tagIds.size()), false)) {
+            InspectorSection(Get("sector.tags"), "PresetTags", static_cast<int>(layer.tagIds.size()), false)) {
             ImGui::PushID("PresetTags");
-            DrawTagsEditor(sector.tagIds);
+            DrawTagsEditor(layer.tagIds);
             ImGui::PopID();
         }
 
         if (data.parts & SECTOR_PRESET_EVENTS) {
             ImGui::PushID("PresetEvents");
-            DrawEventSections(sector.events, sector.dispatches, EventOwnerKind::SECTOR, INVALID_ID, true);
+            DrawEventSections(layer.events, layer.dispatches, EventOwnerKind::FLOOR, INVALID_ID, true);
             ImGui::PopID();
         }
 

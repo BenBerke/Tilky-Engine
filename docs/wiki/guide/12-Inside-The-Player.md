@@ -207,9 +207,9 @@ and change its numbers to change how much blood there is, how far it flies, or h
 Gore **Off** in the Options menu stops the blood, the bursting and the blood on your view. Bullet holes and burn marks stay.
 
 **To make a sector splash**, give the floor that holds the liquid the tag `Liquid` and one of `Water`, `Nukage` or
-`Lava`, in that floor's **This Floor's Tags, Events and Dispatches**. The player, monsters and grenades then splash when
+`Lava`, in that floor's **Tags, Events and Dispatches**. The player, monsters and grenades then splash when
 they land in it or wade through it, and no blood or burn marks land on it. A bridge above it, another floor of the same
-sector, stays dry. (Tags on the whole sector still work, for a sector that is all liquid.) The
+sector, stays dry. The
 **LiquidSplashes** script watches for this. It doesn't make the sector hurt: that's a separate job, [below](#a-floor-that-hurts).
 
 ## Recipes
@@ -242,7 +242,7 @@ To make your own preset, set up one floor, click **Save as Preset...** on it and
 
 A preset holds ordinary events and dispatches, so you can build the same floor by hand, with no script:
 
-1. Click the sector. On the floor that should hurt, open **This Floor's Tags, Events and Dispatches** and add the
+1. Click the sector. On the floor that should hurt, open **Tags, Events and Dispatches** and add the
    event **Entity Stays In Sector**.
 2. Set **Filter Tags** to `Player` and **Interval** to 1, for once per second.
 3. Add a **Condition**: `RadSuit` equals 0. Now the suit protects you.

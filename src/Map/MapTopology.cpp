@@ -775,9 +775,6 @@ namespace {
         Vector3 lightValue = {255.0f, 255.0f, 255.0f};
         std::vector<SectorScript> scripts;
         ScriptInstanceID nextScriptInstanceID = 1;
-        std::vector<uint16_t> tagIds;
-        std::vector<Event> events;
-        std::vector<Dispatch> dispatches;
         SectorPresetLink presetLink;
         std::vector<Vector2> vertices;
         std::vector<std::vector<Vector2>> innerLoops;
@@ -798,9 +795,6 @@ namespace {
             info.lightValue = sector.light;
             info.scripts = sector.scripts;
             info.nextScriptInstanceID = sector.nextScriptInstanceID;
-            info.tagIds = sector.tagIds;
-            info.events = sector.events;
-            info.dispatches = sector.dispatches;
             info.presetLink = sector.presetLink;
             info.vertices = sector.vertices;
             info.innerLoops = sector.innerLoops;
@@ -957,8 +951,8 @@ namespace {
                 // children still point at its ID, so they stay with the keeper.
                 sector.parentID = reconciledFace.source->parentID;
 
-                // Name, scripts, tags, events and dispatches belong to the
-                // sector's identity, not to a piece of its area: only the
+                // Name, scripts and the floors' tags, events and dispatches
+                // belong to the sector's identity, not to a piece of its area: only the
                 // face that keeps the old sector's ID (the "keeper", see
                 // ReconcileFaces) inherits them. Siblings split off with a
                 // fresh ID start with none, so a split never runs one script
@@ -969,13 +963,11 @@ namespace {
                     sector.name = reconciledFace.source->name;
                     sector.scripts = reconciledFace.source->scripts;
                     sector.nextScriptInstanceID = reconciledFace.source->nextScriptInstanceID;
-                    sector.tagIds = reconciledFace.source->tagIds;
-                    sector.events = reconciledFace.source->events;
-                    sector.dispatches = reconciledFace.source->dispatches;
                     sector.presetLink = reconciledFace.source->presetLink;
                 }
                 else {
-                    // Same for each floor's own tags, events and preset.
+                    // The floors (copied with their heights) drop their tags,
+                    // events, dispatches and preset links.
                     for (SectorFloor& floor : sector.floors) floor.ClearLayer();
                 }
             }

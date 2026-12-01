@@ -2479,19 +2479,16 @@ namespace MapEditorInternal {
             return changed;
         }
 
-        // What Alt+C (events and dispatches) or Shift+C (everything but the
-        // outline) copied from a sector.
+        // What Alt+C (the floors' events and dispatches) or Shift+C
+        // (everything but the outline) copied from a sector.
         struct SectorClipboard {
             bool filled = false;
             bool everything = false; // Shift+C: the fields below the events too
 
-            std::vector<Event> events;
-            std::vector<Dispatch> dispatches;
-            // Each floor's own events and dispatches, by floor index.
+            // Each floor's events and dispatches, by floor index.
             std::vector<std::pair<std::vector<Event>, std::vector<Dispatch>>> floorEvents;
 
             std::string name;
-            std::vector<uint16_t> tagIds;
             std::vector<SectorScript> scripts;
             Vector3 light;
             std::vector<SectorFloor> floors;
@@ -2520,13 +2517,10 @@ namespace MapEditorInternal {
                 sectorClipboard = {};
                 sectorClipboard.filled = true;
                 sectorClipboard.everything = copyAll;
-                sectorClipboard.events = source->events;
-                sectorClipboard.dispatches = source->dispatches;
                 for (const SectorFloor& floor : source->floors) sectorClipboard.floorEvents.emplace_back(floor.events, floor.dispatches);
 
                 if (copyAll) {
                     sectorClipboard.name = source->name;
-                    sectorClipboard.tagIds = source->tagIds;
                     sectorClipboard.scripts = source->scripts;
                     sectorClipboard.light = source->light;
                     sectorClipboard.floors = source->floors;
@@ -2557,20 +2551,15 @@ namespace MapEditorInternal {
                 Sector* target = level.GetSector(id);
                 if (target == nullptr) continue;
 
-                target->events = sectorClipboard.events;
-                for (Event& event : target->events) event.triggerCount = 0; // runtime only
-                target->dispatches = sectorClipboard.dispatches;
-
-                // Floors' own events go to the floor with the same index.
+                // Each floor's events go to the floor with the same index.
                 for (size_t i = 0; i < target->floors.size() && i < sectorClipboard.floorEvents.size(); ++i) {
                     target->floors[i].events = sectorClipboard.floorEvents[i].first;
-                    for (Event& event : target->floors[i].events) event.triggerCount = 0;
+                    for (Event& event : target->floors[i].events) event.triggerCount = 0; // runtime only
                     target->floors[i].dispatches = sectorClipboard.floorEvents[i].second;
                 }
 
                 if (pasteAll) {
                     target->name = sectorClipboard.name;
-                    target->tagIds = sectorClipboard.tagIds;
                     target->light = sectorClipboard.light;
 
                     // Its own outline keeps; the floor stack, heights,

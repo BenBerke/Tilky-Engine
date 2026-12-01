@@ -30,7 +30,6 @@ namespace {
         for (const Linedef& linedef : level.linedefs)
             owners.push_back({EventOwnerKind::LINEDEF, linedef.id, &linedef.events, &linedef.dispatches, nullptr});
         for (const Sector& sector : level.sectors) {
-            owners.push_back({EventOwnerKind::SECTOR, sector.id, &sector.events, &sector.dispatches, &sector.tagIds});
             for (size_t i = 0; i < sector.floors.size(); ++i) {
                 const SectorFloor& floor = sector.floors[i];
                 owners.push_back({EventOwnerKind::FLOOR, FloorOwnerID(sector.id, static_cast<int>(i)),

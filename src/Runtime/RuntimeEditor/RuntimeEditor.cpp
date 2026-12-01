@@ -1085,7 +1085,6 @@ namespace {
             propertyClipboard.kind = PropertyClipboard::Kind::Sector;
             propertyClipboard.light = sector.light;
             propertyClipboard.floors = sector.floors;
-            propertyClipboard.tagIds = sector.tagIds;
             return true;
         }
 
@@ -1107,14 +1106,14 @@ namespace {
         const Vector3 lightBefore = sector.light;
 
         sector.light = propertyClipboard.light;
-        sector.tagIds = propertyClipboard.tagIds;
 
-        // The surfaces only: a floor that's mid-move keeps moving.
+        // The surfaces and tags only: a floor that's mid-move keeps moving.
         const std::size_t floorCount = std::min(sector.floors.size(), propertyClipboard.floors.size());
 
         for (std::size_t i = 0; i < floorCount; ++i) {
             sector.floors[i].floor = propertyClipboard.floors[i].floor;
             sector.floors[i].ceiling = propertyClipboard.floors[i].ceiling;
+            sector.floors[i].tagIds = propertyClipboard.floors[i].tagIds;
         }
 
         if (!sector.children.empty()) level.PropagateSectorChanges(sector.id, floorsBefore, lightBefore);

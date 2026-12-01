@@ -117,10 +117,11 @@ struct SectorFloor {
     SurfaceMove floorMove;
     SurfaceMove ceilingMove;
 
-    // The floor's own layer, on top of the sector's: tags, events and
-    // dispatches that only concern things on this floor (between it and its
-    // ceiling), and a preset link of its own. Event owner: EventOwnerKind::
-    // FLOOR. A new floor starts without any.
+    // The floor's layer: tags, events and dispatches that only concern
+    // things on this floor (between it and its ceiling), and a preset link
+    // of its own. Sectors have no tags, events or dispatches of their own:
+    // they all live on floors (old levels' sector ones load onto floor 1).
+    // Event owner: EventOwnerKind::FLOOR. A new floor starts without any.
     std::vector<uint16_t> tagIds;
     std::vector<Event> events;
     std::vector<Dispatch> dispatches;
@@ -259,9 +260,6 @@ using SectorScript = ScriptAttachmentData;
 struct Sector {
     std::string name;
 
-    // TagRegistry IDs; names are looked up with TagRegistry::GetName.
-    std::vector<uint16_t> tagIds;
-
     // Scripts attached to this sector (zero or more). They live on the
     // sector itself, so deleting a sector, snapshotting/restoring geometry
     // for undo, and copying a sector all carry or drop them with it. The
@@ -275,9 +273,10 @@ struct Sector {
     // still be bound to it. Not serialized - rebuilt from `scripts` on load.
     ScriptInstanceID nextScriptInstanceID = 1;
 
-    std::vector<Event> events;
-    std::vector<Dispatch> dispatches;
+    // Tags, events and dispatches are on the floors (SectorFloor).
 
+    // The whole sector's preset link: light, scripts and looks, and its
+    // events and tags go to floor 1 (unless floor 1 has its own link).
     SectorPresetLink presetLink;
 
     SectorScript& AddScript() {

@@ -2304,10 +2304,8 @@ namespace {
     // so nothing is left pointing at an ID the registry no longer has.
     void RemoveTagFromAllLoadedObjects(const TagId tagId) {
         for (Level &level: LevelManager::loadedLevels) {
-            for (Sector &sector: level.sectors) {
-                std::erase(sector.tagIds, tagId);
+            for (Sector &sector: level.sectors)
                 for (SectorFloor &floor: sector.floors) std::erase(floor.tagIds, tagId);
-            }
             for (Wall &wall: level.walls) std::erase(wall.tagIds, tagId);
             for (Entity &entity: level.entities) std::erase(entity.tagIds, tagId);
         }

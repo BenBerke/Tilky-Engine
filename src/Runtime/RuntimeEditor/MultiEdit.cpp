@@ -139,7 +139,6 @@ namespace MultiEdit {
         // Only the saved, non-excluded fields. Everything else on a Sector -
         // its outline, triangles, neighbours, PVS, entities - stays.
         target.name = std::move(loaded.name);
-        target.tagIds = std::move(loaded.tagIds);
         target.floors = std::move(loaded.floors);
         target.light = loaded.light;
 

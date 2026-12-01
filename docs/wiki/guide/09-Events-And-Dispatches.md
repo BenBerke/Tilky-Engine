@@ -44,7 +44,8 @@ Think of it as a radio channel: the switch sends on channel "Switch 1", and anyt
 2. **Draw a door.** Draw a thin sector between two rooms, as on [page 6](06-Doors.md), but don't click
    Make Door. Instead:
 3. **Shut it.** Right-click the sector and set its **Ceiling Height** equal to its **Floor Height**.
-4. **Add the dispatch.** In the sector's **Dispatches**, add a **Door** dispatch. Set **Door Type** to
+4. **Add the dispatch.** Under the sector's **Floor 1**, in **Tags, Events and Dispatches**, add a **Door** dispatch
+   to its **Dispatches**. Set **Door Type** to
    **Open and Stay**.
 5. **Tune it in.** Set the dispatch's event tag to `Switch 1`.
 

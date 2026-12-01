@@ -103,14 +103,15 @@ A sector preset is part of a sector saved as a file, so one click gives another 
 **Toxic Floor**, **Nukage** and **Lava** are presets ([page 12](12-Inside-The-Player.md#a-floor-that-hurts)).
 
 - **Save as Preset...** saves events and dispatches, tags, floor or ceiling look, light or scripts. You tick which. The
-  file goes in `Presets`. The one under the sector's name saves from the whole sector; the one on each floor, under
-  **Make Door**, saves that floor's own tags, events and dispatches and its look (a floor has no light or scripts).
+  file goes in `Presets`. The one under the sector's name saves from the whole sector (its tags, events and dispatches
+  are floor 1's); the one on each floor, under **Make Door**, saves that floor's tags, events and dispatches and its
+  look (a floor has no light or scripts).
 - **Presets...** applies one, to the whole sector or to that floor, of every selected sector. So does dragging the file
   onto a sector: a preset with only floor parts lands on the floor under the cursor.
 - A linked sector or floor shows a **Preset** bar (at the top of the inspector, or of the floor): **Open**,
   **Revert All**, **Apply All** and **Unlink**, and a list of what you changed there.
-- Each floor has its own tags, events and dispatches, which only count what's on that floor. That's how a bridge
-  crosses a lava pool without turning into lava: the lava is the bottom floor's, not the sector's.
+- Tags, events and dispatches belong to a floor, not to the whole sector, and only count what's on that floor.
+  That's how a bridge crosses a lava pool without turning into lava: the lava is the bottom floor's.
 - References to other things in the level, like a call to one particular door, are left out of the preset. Calls to
   **Self** and the **Instigator** stay.
 

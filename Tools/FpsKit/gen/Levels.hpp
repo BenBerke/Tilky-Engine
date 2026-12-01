@@ -79,8 +79,8 @@ struct LevelB {
         effect.dimLight = {dim, dim, dim};
         effect.brightTime = 1.2f;
         effect.dimTime = 0.25f;
-        sector->events.push_back(Ev(PayloadOnStart{}, {Self("Light")}));
-        sector->dispatches.push_back(Dp("Light", effect));
+        sector->floors.front().events.push_back(Ev(PayloadOnStart{}, {Self("Light")}));
+        sector->floors.front().dispatches.push_back(Dp("Light", effect));
     }
 
     static SurfaceTexture Tex(const Str& path) {
@@ -244,7 +244,7 @@ struct LevelB {
     }
 
     PayloadDispatchSectorDoor* DoorOf(Sector& sector) {
-        for (Dispatch& d : sector.dispatches)
+        for (Dispatch& d : sector.floors.front().dispatches)
             if (auto* door = std::get_if<PayloadDispatchSectorDoor>(&d.payload)) return door;
         return nullptr;
     }
@@ -282,7 +282,7 @@ struct LevelB {
         dispatch.payload = door;
         dispatch.useTag = true;
         dispatch.tagId = LinkTag(linkTag);
-        sector->dispatches.push_back(dispatch);
+        sector->floors.front().dispatches.push_back(dispatch);
     }
 
     // The same as the sector inspector's Make Lift button: down when used or stepped on.
@@ -293,7 +293,7 @@ struct LevelB {
         settings.motion = MapEditorInternal::MakeLiftSettings::DOWN_WAIT_UP;
         settings.speed = 30.0f;
         MapEditorInternal::MakeLift(level, sector->id, 0, settings);
-        for (Dispatch& d : sector->dispatches) {
+        for (Dispatch& d : sector->floors.front().dispatches) {
             if (auto* lift = std::get_if<PayloadDispatchSectorLift>(&d.payload)) {
                 lift->startSound = Sound("World/lift start");
                 lift->stopSound = Sound("World/lift stop");
@@ -324,6 +324,22 @@ struct LevelB {
         SectorFloor& floor = sector->floors.front();
         floor.tagIds.push_back(Tag("Liquid"));
         floor.tagIds.push_back(Tag(kind));
+    }
+
+    // Animates the sector's bottom floor through <base>1..<base><count> from
+    // Textures/Liquids, Doom's flat speed (8 tics a frame). Call it before
+    // Preset, so the preset's floor look holds the frames.
+    void AnimateFloor(const Str& name, const Str& base, const int count) {
+        Sector* sector = Find(name);
+        if (sector == nullptr) return;
+        SurfaceTexture texture;
+        for (int i = 1; i <= count; ++i) {
+            TextureFrame frame;
+            frame.texture = TexturePath("flat", base + std::to_string(i));
+            frame.duration = 8.0f / 35.0f;
+            texture.frames.push_back(frame);
+        }
+        sector->floors.front().floor.texture = texture;
     }
 
     // Links the sector's floor `floor` (SectorPreset::kWholeSector: the
@@ -595,6 +611,7 @@ inline void Level2(LevelB& b) {
     b.MakeToxic("Toxic Pool", 5.0f);
     b.Preset("Toxic Pool", "Toxic Floor", SECTOR_PRESET_EVENTS);
     b.MakeLiquid("Toxic Pool", "Nukage");
+    b.AnimateFloor("Toxic Pool", "NUKAGE", 3);
     b.Preset("Toxic Pool", "Nukage", SECTOR_PRESET_EVENTS | SECTOR_PRESET_TAGS | SECTOR_PRESET_FLOOR);
 
     // The switch's event tag "Switch 1" reaches the first stair, which raises the rest.
@@ -607,7 +624,7 @@ inline void Level2(LevelB& b) {
         dispatch.payload = raise;
         dispatch.useTag = true;
         dispatch.tagId = LinkTag("Switch 1");
-        stair->dispatches.push_back(dispatch);
+        stair->floors.front().dispatches.push_back(dispatch);
     }
 
     b.Put("Player/Player", 0, 16, 0);
@@ -655,8 +672,8 @@ inline void Level2(LevelB& b) {
     b.Note(-100, 40, "An unlocked door. Enemies can open these too.");
     b.Note(-190, 80, "KEYS: Prefabs/Pickups/Keys. Taking one adds a tag to the player, and the HUD shows it.");
     b.Note(30, 140, "A LOCKED DOOR is a normal door with Locked ticked on its Door dispatch, and the player's key tag as the Required Tag.");
-    b.Note(0, 60, "TOXIC FLOOR: select this sector. Its Entity Stay event hurts the player every second, unless RadSuit is on. "
-                  "Copy these two lines to any sector. NUKAGE1 is a flat from Textures/Liquids.");
+    b.Note(0, 60, "TOXIC FLOOR: select this sector. Its floor 1 uses the Nukage preset (Presets): an Entity Stay event hurts the "
+                  "player every second unless RadSuit is on, plus the splash tags and the animated nukage. Apply it to any floor.");
     b.Note(-40, 170, "THIS SWITCH fires the event tag 'Switch 1'. The first stair has a Raise Stairs dispatch listening on the same tag. "
                      "Stairs follow neighbouring sectors with the same floor texture.");
     b.Note(56, 260, "A TELEPORTER: Prefabs/Level Logic/Teleport Trigger. Its Destination field holds the Teleport Destination at the hub. "
@@ -792,6 +809,7 @@ inline void Level4(LevelB& b) {
     b.MakeTrapDoor("Exit Gate", "Boss Dead");
     b.MakeToxic("Lava Pit", 10.0f);
     b.MakeLiquid("Lava Pit", "Lava");
+    b.AnimateFloor("Lava Pit", "LAVA", 4);
     b.Preset("Lava Pit", "Lava", SECTOR_PRESET_EVENTS | SECTOR_PRESET_TAGS | SECTOR_PRESET_FLOOR);
     // The flicker lights the whole sector, so it's the sector's own, not the floor preset's.
     b.LightFx("Lava Pit", PayloadDispatchSectorLightEffect::FIRE_FLICKER, 170.0f);
@@ -867,6 +885,7 @@ inline void LevelGallery(LevelB& b) {
     b.R("Water Pool", -40, 500, 40, 548, -4, 112, "METAL2", "FWATER1", "TLITE6_4", 230);
     b.Build();
     b.MakeLiquid("Water Pool", "Water");
+    b.AnimateFloor("Water Pool", "FWATER", 4);
     b.Put("Player/Player", 0, 20, 0);
 
     const auto row = [&](const fs::path& folder, const Str& prefixPath, float z, const float spacing, const Str& title) {

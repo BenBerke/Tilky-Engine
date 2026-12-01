@@ -2645,25 +2645,63 @@ namespace {
 
             sector.name = sectorJson.at("name");
 
+            // Levels from before floors had them: the sector's own tags,
+            // events and dispatches go onto floor 1, ahead of its own.
+            std::vector<uint16_t> oldTagIds;
             if (sectorJson.contains("tagIds")) {
-                LoadTagIds(sectorJson, "Sector", sector.id, sector.tagIds);
+                LoadTagIds(sectorJson, "Sector", sector.id, oldTagIds);
             } else if (sectorJson.contains("tagId")) {
                 // Legacy single-tag format (pre-multi-tag) - load as a
                 // one-element vector rather than dropping the tag.
-                sector.tagIds.clear();
-
                 const json &legacyTagId = sectorJson.at("tagId");
 
                 if (legacyTagId.is_number_unsigned() || legacyTagId.is_number_integer())
-                    sector.tagIds.push_back(legacyTagId.get<uint16_t>());
+                    oldTagIds.push_back(legacyTagId.get<uint16_t>());
                 else
                     spdlog::warn("Sector {}: malformed legacy tag data - skipping", sector.id);
-            } else {
-                sector.tagIds.clear();
             }
 
             LoadSectorScripts(sectorJson, sector);
-            LoadEventsAndDispatches(sectorJson, "Sector", sector.id, sector.events, sector.dispatches);
+
+            std::vector<Event> oldEvents;
+            std::vector<Dispatch> oldDispatches;
+            LoadEventsAndDispatches(sectorJson, "Sector", sector.id, oldEvents, oldDispatches);
+
+            if (!sector.floors.empty()) {
+                SectorFloor &first = sector.floors.front();
+                SectorPresetLink &link = first.presetLink;
+
+                if (!link.IsLinked()) {
+                    // Ahead of floor 1's own, so a whole-sector preset link's
+                    // event rows still line up.
+                    for (const uint16_t tag: first.tagIds)
+                        if (std::ranges::find(oldTagIds, tag) == oldTagIds.end()) oldTagIds.push_back(tag);
+                    first.tagIds = std::move(oldTagIds);
+                    first.events.insert(first.events.begin(), oldEvents.begin(), oldEvents.end());
+                    first.dispatches.insert(first.dispatches.begin(), oldDispatches.begin(), oldDispatches.end());
+                } else {
+                    // Floor 1 follows a preset of its own: the sector's come
+                    // after its rows, as the floor's own additions, so
+                    // syncing with the preset keeps them.
+                    bool newTag = false;
+                    for (const uint16_t tag: oldTagIds)
+                        if (std::ranges::find(first.tagIds, tag) == first.tagIds.end()) {
+                            first.tagIds.push_back(tag);
+                            newTag = true;
+                        }
+                    if (newTag && std::ranges::find(link.overrides, std::string("tags")) == link.overrides.end())
+                        link.overrides.emplace_back("tags");
+
+                    const size_t eventsBefore = first.events.size();
+                    first.events.insert(first.events.end(), oldEvents.begin(), oldEvents.end());
+                    for (size_t i = eventsBefore; i < first.events.size(); ++i) link.added.push_back("events/" + std::to_string(i));
+
+                    const size_t dispatchesBefore = first.dispatches.size();
+                    first.dispatches.insert(first.dispatches.end(), oldDispatches.begin(), oldDispatches.end());
+                    const std::vector<std::string> keys = SectorPreset::DispatchKeys(first.dispatches);
+                    for (size_t i = dispatchesBefore; i < keys.size(); ++i) link.added.push_back("dispatches/" + keys[i]);
+                }
+            }
 
             LoadPresetLink(sectorJson, sector.presetLink);
 
@@ -2755,7 +2793,6 @@ namespace {
                     }
                 },
                 {"name", sector.name},
-                {"tagIds", sector.tagIds},
                     {"parentID", sector.parentID}
             };
 
@@ -2769,8 +2806,6 @@ namespace {
 
                 sectorJson["scripts"] = std::move(scriptArray);
             }
-
-            SaveEventsAndDispatches(sectorJson, sector.events, sector.dispatches);
 
             // Only written for linked sectors, so other levels save as before.
             SavePresetLink(sectorJson, refreshed.presetLink);

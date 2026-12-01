@@ -46,7 +46,7 @@ To see it in Level 1, right-click **Door 1**.
 ## Add sound
 
 1. **Right-click the door sector.**
-2. In the inspector, open its **Dispatches** and find the **Door** dispatch.
+2. In the inspector, under **Floor 1**, open **Tags, Events and Dispatches** and find the **Door** dispatch.
 3. For **Open Sound** and **Close Sound**, choose `Sounds/World/door open.wav` and
    `Sounds/World/door close.wav`.
 

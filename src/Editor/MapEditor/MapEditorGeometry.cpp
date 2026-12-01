@@ -1726,7 +1726,7 @@ namespace MapEditorInternal {
 
     std::string MakeDoor(Level& level, const ID sectorID, const int floorIndex, const float lip, const float wait) {
         Sector* sector = level.GetSector(sectorID);
-        if (sector == nullptr) return {};
+        if (sector == nullptr || floorIndex < 0 || floorIndex >= static_cast<int>(sector->floors.size())) return {};
 
         GeometrySnapshot before = CaptureGeometrySnapshot(level);
 
@@ -1763,7 +1763,7 @@ namespace MapEditorInternal {
         Dispatch dispatch;
         dispatch.payload = door;
         dispatch.tagId = link;
-        sector->dispatches.push_back(dispatch);
+        sector->floors[static_cast<size_t>(floorIndex)].dispatches.push_back(dispatch);
 
         PushGeometryUndoSnapshot(std::move(before), "editor.history.make_door");
         hasUnsavedChanges = true;
@@ -1773,7 +1773,7 @@ namespace MapEditorInternal {
 
     std::string MakeLift(Level& level, const ID sectorID, const int floorIndex, const MakeLiftSettings& settings) {
         Sector* sector = level.GetSector(sectorID);
-        if (sector == nullptr) return {};
+        if (sector == nullptr || floorIndex < 0 || floorIndex >= static_cast<int>(sector->floors.size())) return {};
 
         GeometrySnapshot before = CaptureGeometrySnapshot(level);
 
@@ -1806,10 +1806,10 @@ namespace MapEditorInternal {
             PayloadSectorEntityEnter enter;
             enter.filter.tagType = TagType::INCLUDE;
             enter.filter.tags = {player};
-            sector->events.push_back(linked(enter));
+            sector->floors[static_cast<size_t>(floorIndex)].events.push_back(linked(enter));
         }
 
-        if (settings.onStart) sector->events.push_back(linked(PayloadOnStart{}));
+        if (settings.onStart) sector->floors[static_cast<size_t>(floorIndex)].events.push_back(linked(PayloadOnStart{}));
 
         // The move.
         Dispatch dispatch;
@@ -1849,7 +1849,7 @@ namespace MapEditorInternal {
             dispatch.payload = move;
         }
 
-        sector->dispatches.push_back(dispatch);
+        sector->floors[static_cast<size_t>(floorIndex)].dispatches.push_back(dispatch);
 
         PushGeometryUndoSnapshot(std::move(before), "editor.history.make_lift");
         hasUnsavedChanges = true;
@@ -1904,7 +1904,7 @@ namespace MapEditorInternal {
 
     std::string MakeTeleporter(Level& level, const ID sectorID, const int floorIndex, const ID destinationID) {
         Sector* sector = level.GetSector(sectorID);
-        if (sector == nullptr || level.GetSector(destinationID) == nullptr || sectorID == destinationID) return {};
+        if (sector == nullptr || floorIndex < 0 || floorIndex >= static_cast<int>(sector->floors.size()) || level.GetSector(destinationID) == nullptr || sectorID == destinationID) return {};
 
         GeometrySnapshot before = CaptureGeometrySnapshot(level);
 
@@ -1921,7 +1921,7 @@ namespace MapEditorInternal {
         Event event;
         event.payload = grounded;
         event.tagId = link;
-        sector->events.push_back(event);
+        sector->floors[static_cast<size_t>(floorIndex)].events.push_back(event);
 
         PayloadDispatchSectorTeleportInside teleport;
         DefaultAssets::ApplyTo(teleport);
@@ -1937,7 +1937,7 @@ namespace MapEditorInternal {
         Dispatch dispatch;
         dispatch.payload = teleport;
         dispatch.tagId = link;
-        sector->dispatches.push_back(dispatch);
+        sector->floors[static_cast<size_t>(floorIndex)].dispatches.push_back(dispatch);
 
         PushGeometryUndoSnapshot(std::move(before), "editor.history.make_teleporter");
         hasUnsavedChanges = true;

@@ -263,20 +263,26 @@ the door (the floor's ceiling drops to its floor height) and adds:
 Everything it adds is an ordinary event and dispatch, editable afterwards, and the whole thing is
 one undo step (the new tag stays in the project).
 
-### A floor's own tags, events and dispatches
+### Tags, events and dispatches are on floors
 
-Each floor of the inspector has a **This Floor's Tags, Events and Dispatches** section. They belong
-to that floor alone; the sector's own tags, events and dispatches (higher up) still cover the whole
-sector, and old levels only have those.
+A sector has no tags, events or dispatches of its own: each floor has them, in its **Tags, Events
+and Dispatches** section of the inspector. Levels saved before this load their sector's tags,
+events and dispatches onto floor 1. For a one-floor sector nothing changes; on a sector with
+several floors, those now only count what's on floor 1.
 
 - A floor's **Enter**, **Exit**, **Stay** and **Grounded** events count only what's on that floor:
   between it and its ceiling. A bridge above a lava pool is another floor, so walking on the bridge
   doesn't fire the pool's events.
 - A floor's **Receive Ray** events count only rays that hit that floor or its ceiling.
-- A floor's dispatches act on the sector, like the sector's own. A call to **Self** from a floor's
-  event looks in that floor's dispatches first, then the sector's.
+- A floor's dispatches act on the sector: a Light Effect lights all of it, a Door with its Floor
+  field opens that floor. A call to **Self** finds that floor's dispatches. A call to a **Sector**
+  (or a Teleport, Door or other dispatch aimed at one) reaches the dispatches of all its floors.
+- **Move Finished** events on any floor of the sector hear every floor's moves; their **Floor**
+  field picks which one they wait for.
+- **Make Door**, **Make Lift** and **Make Teleporter** put their events and dispatches on the floor
+  whose button you pressed.
 - Entity events that filter by the sector entered (Change Sector, Grounded In Sector) see the
-  sector's tags plus those of the floor the entity is on.
+  tags of the floor the entity is on.
 
 Make the hurting part of a pool a floor's own, and a bridge over it stays safe.
 
@@ -296,8 +302,10 @@ the outline are never part of a preset.
   (onto a selected sector: the whole selection). A preset with only floor parts goes to the floor:
   the one under the cursor in the Scene, the bottom one on the 2D map. Anything else goes to the
   whole sector. The preset's parts **replace** what was there; parts it doesn't hold are left alone.
-- One file works both ways. A sector can follow one preset itself and one per floor. When both the
-  sector's preset and a floor's hold a floor look, the floor's wins there.
+- One file works both ways. A sector can follow one preset itself and one per floor. On the whole
+  sector, a preset's tags, events and dispatches go to floor 1, unless floor 1 follows a preset of
+  its own that holds them. When both the sector's preset and a floor's hold a floor look, the
+  floor's wins there.
 - Saved from a floor, a preset's dispatches that act on that floor (a Door, a Lift) act on whichever
   floor it's applied to. The preset editor says so.
 - A linked sector follows the file. Saving the preset (double-click it to edit) updates every linked
@@ -327,9 +335,8 @@ One floor/ceiling interval. `SectorFloor` has `floorHeight`, `ceilingHeight`, `f
 `ClearFloorTexture()` and `ClearCeilingTexture()`. Writing a height raises an error if the floor
 would reach its ceiling or overlap another interval.
 
-The floor's own tags (see [A floor's own tags](#a-floors-own-tags-events-and-dispatches)):
-`floor.tagCount`, `floor:HasTag(tag)` and `floor:GetTag(index)` (1-based). These are the floor's
-alone, without the sector's.
+The floor's tags (see [Tags, events and dispatches are on floors](#tags-events-and-dispatches-are-on-floors)):
+`floor.tagCount`, `floor:HasTag(tag)` and `floor:GetTag(index)` (1-based).
 
 ### GetFloorIndexAt
 
@@ -723,9 +730,10 @@ end
 
 | Function | Returns | |
 |---|---|---|
-| `HasTag(tag)` | boolean | `true` if this sector has `tag`, or any of its floors does. |
-| `HasTag(tag, floorIndex)` | boolean | `true` if this sector has `tag`, or floor `floorIndex` (1-based) does. An index past the last floor is an error. |
-| `GetTag(index)` | string | The sector's own `index`-th tag, 1-based. |
+| `HasTag(tag)` | boolean | `true` if any floor of this sector has `tag`. |
+| `HasTag(tag, floorIndex)` | boolean | `true` if floor `floorIndex` (1-based) has `tag`. An index past the last floor is an error. |
+| `GetTag(index)` | string | The `index`-th of all the floors' tags (no duplicates, floor 1's first), 1-based. |
+| `tagCount` | integer | How many different tags the floors have. |
 
 Tags are assigned in the editor. Scripts can read them but not change them. A floor's own tags are
 also on [GetFloor](#getfloor).

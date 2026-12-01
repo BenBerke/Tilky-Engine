@@ -142,10 +142,8 @@ namespace LevelManager {
     void ForEachDispatch(Level& level, F&& f) {
         for (Wall& wall : level.walls) for (Dispatch& dispatch : wall.dispatches) f(dispatch);
         for (Linedef& linedef : level.linedefs) for (Dispatch& dispatch : linedef.dispatches) f(dispatch);
-        for (Sector& sector : level.sectors) {
-            for (Dispatch& dispatch : sector.dispatches) f(dispatch);
+        for (Sector& sector : level.sectors)
             for (SectorFloor& floor : sector.floors) for (Dispatch& dispatch : floor.dispatches) f(dispatch);
-        }
         for (Entity& entity : level.entities) for (Dispatch& dispatch : entity.dispatches) f(dispatch);
         for (Dispatch& dispatch : level.worldSettings.dispatches) f(dispatch);
     }

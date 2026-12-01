@@ -47,18 +47,35 @@ namespace {
 
     // ── The target: the sector, or one floor's layer ─────────────────────
 
+    std::shared_ptr<const Data> Find(const std::string& reference);
+
     struct Target {
         Sector& sector;
         int floor; // kWholeSector or a floor index
 
         [[nodiscard]] bool IsFloor() const { return floor != kWholeSector; }
         SectorFloor& Floor() const { return sector.floors[static_cast<size_t>(floor)]; }
-
-        std::vector<uint16_t>& Tags() const { return IsFloor() ? Floor().tagIds : sector.tagIds; }
-        std::vector<Event>& Events() const { return IsFloor() ? Floor().events : sector.events; }
-        std::vector<Dispatch>& Dispatches() const { return IsFloor() ? Floor().dispatches : sector.dispatches; }
         SectorPresetLink& Link() const { return IsFloor() ? Floor().presetLink : sector.presetLink; }
+
+        // Where the link's `part` (EVENTS or TAGS) lives: the floor's own
+        // layer, or for the whole sector floor 1's, unless floor 1 has a
+        // link of its own holding that part. nullptr: nowhere.
+        SectorFloor* Layer(const SectorPresetPart part) const {
+            if (IsFloor()) return &Floor();
+            if (sector.floors.empty()) return nullptr;
+            SectorFloor& first = sector.floors.front();
+            if (first.presetLink.IsLinked())
+                if (const std::shared_ptr<const Data> own = Find(first.presetLink.preset); own && (own->parts & part)) return nullptr;
+            return &first;
+        }
     };
+
+    // A preset's tags, events and dispatches: on its one floor.
+    const SectorFloor& PresetLayer(const Data& data) { return data.sector.floors.front(); }
+    SectorFloor& PresetLayer(Data& data) {
+        if (data.sector.floors.empty()) data.sector.floors.emplace_back();
+        return data.sector.floors.front();
+    }
 
     // ── References ───────────────────────────────────────────────────────
 
@@ -121,7 +138,11 @@ namespace {
     // `fromFloor`: the preset counts floors from the target's (a floor saved
     // from a floor), so the target's floor number becomes floor 1.
     PresetSpace ToPresetSpace(const Target& target, const bool clearOthers, const bool fromFloor) {
-        PresetSpace space{target.Events(), target.Dispatches(), {}};
+        PresetSpace space;
+        if (const SectorFloor* layer = target.Layer(SECTOR_PRESET_EVENTS)) {
+            space.events = layer->events;
+            space.dispatches = layer->dispatches;
+        }
         if (!target.IsFloor()) space.scripts = target.sector.scripts;
 
         Remap remap{target.sector.id, SectorPreset::kSelfSector, clearOthers};
@@ -135,7 +156,7 @@ namespace {
 
     // The preset's events/dispatches/scripts for the target.
     PresetSpace FromPresetSpace(const Data& data, const Target& target) {
-        PresetSpace space{data.sector.events, data.sector.dispatches, data.sector.scripts};
+        PresetSpace space{PresetLayer(data).events, PresetLayer(data).dispatches, data.sector.scripts};
         Remap remap{SectorPreset::kSelfSector, target.sector.id, false};
         remap.Events(space.events, space.dispatches);
         remap.Scripts(space.scripts);
@@ -277,7 +298,8 @@ namespace {
         const Sector& preset = data.sector;
         const std::uint32_t parts = PartsOf(target, data);
 
-        if ((parts & SECTOR_PRESET_TAGS) && target.Tags() != preset.tagIds) link.overrides.emplace_back(TAGS);
+        const SectorFloor* tagLayer = target.Layer(SECTOR_PRESET_TAGS);
+        if ((parts & SECTOR_PRESET_TAGS) && tagLayer && tagLayer->tagIds != PresetLayer(data).tagIds) link.overrides.emplace_back(TAGS);
         if ((parts & SECTOR_PRESET_LIGHT) && !(target.sector.light == preset.light)) link.overrides.emplace_back(LIGHT);
 
         if (parts & SECTOR_PRESET_FLOOR)
@@ -294,20 +316,21 @@ namespace {
         if ((parts & SECTOR_PRESET_SCRIPTS) && !SameScripts(space.scripts, preset.scripts))
             link.overrides.emplace_back(SCRIPTS);
 
-        if (!(parts & SECTOR_PRESET_EVENTS)) return;
+        if (!(parts & SECTOR_PRESET_EVENTS) || target.Layer(SECTOR_PRESET_EVENTS) == nullptr) return;
+        const SectorFloor& presetLayer = PresetLayer(data);
 
         // Event rows, by position.
-        for (size_t i = 0; i < preset.events.size(); ++i)
-            if (i >= space.events.size() || !(space.events[i] == preset.events[i])) link.overrides.push_back(EventUnit(i));
-        for (size_t i = preset.events.size(); i < space.events.size(); ++i) link.added.push_back(EventUnit(i));
+        for (size_t i = 0; i < presetLayer.events.size(); ++i)
+            if (i >= space.events.size() || !(space.events[i] == presetLayer.events[i])) link.overrides.push_back(EventUnit(i));
+        for (size_t i = presetLayer.events.size(); i < space.events.size(); ++i) link.added.push_back(EventUnit(i));
 
         // Dispatches, by name.
         const std::vector<std::string> ownKeys = DispatchKeys(space.dispatches);
-        const std::vector<std::string> presetKeys = DispatchKeys(preset.dispatches);
+        const std::vector<std::string> presetKeys = DispatchKeys(presetLayer.dispatches);
 
         for (size_t i = 0; i < presetKeys.size(); ++i) {
             const int at = IndexOf(ownKeys, presetKeys[i]);
-            if (at < 0 || !(space.dispatches[at] == preset.dispatches[i])) link.overrides.push_back(DispatchUnit(presetKeys[i]));
+            if (at < 0 || !(space.dispatches[at] == presetLayer.dispatches[i])) link.overrides.push_back(DispatchUnit(presetKeys[i]));
         }
         for (const std::string& key : ownKeys)
             if (IndexOf(presetKeys, key) < 0) link.added.push_back(DispatchUnit(key));
@@ -321,7 +344,8 @@ namespace {
         const std::uint32_t parts = PartsOf(target, data);
         Sector& sector = target.sector;
 
-        if ((parts & SECTOR_PRESET_TAGS) && !overridden(TAGS)) target.Tags() = preset.tagIds;
+        if (SectorFloor* layer = target.Layer(SECTOR_PRESET_TAGS); layer && (parts & SECTOR_PRESET_TAGS) && !overridden(TAGS))
+            layer->tagIds = PresetLayer(data).tagIds;
         if ((parts & SECTOR_PRESET_LIGHT) && !overridden(LIGHT)) sector.light = preset.light;
 
         if (parts & SECTOR_PRESET_FLOOR)
@@ -335,10 +359,10 @@ namespace {
 
         if ((parts & SECTOR_PRESET_SCRIPTS) && !overridden(SCRIPTS)) SetScripts(sector, own.scripts);
 
-        if (parts & SECTOR_PRESET_EVENTS) {
+        if (SectorFloor* layer = target.Layer(SECTOR_PRESET_EVENTS); layer && (parts & SECTOR_PRESET_EVENTS)) {
             // Event rows: the preset's, the target's own where it overrides
             // one (none where it removed one), then the ones it added.
-            const std::vector<Event>& current = target.Events();
+            const std::vector<Event>& current = layer->events;
             std::vector<Event> events;
 
             for (size_t i = 0; i < own.events.size(); ++i) {
@@ -353,7 +377,7 @@ namespace {
 
             // Dispatches: the preset's, the target's own version where it
             // overrides one, then the ones it added.
-            const std::vector<Dispatch>& currentDispatches = target.Dispatches();
+            const std::vector<Dispatch>& currentDispatches = layer->dispatches;
             const std::vector<std::string> currentKeys = DispatchKeys(currentDispatches);
             const std::vector<std::string> presetKeys = DispatchKeys(own.dispatches);
             std::vector<Dispatch> dispatches;
@@ -369,8 +393,8 @@ namespace {
                 if (overridden(unit) || Contains(link.added, unit)) dispatches.push_back(currentDispatches[i]);
             }
 
-            target.Events() = std::move(events);
-            target.Dispatches() = std::move(dispatches);
+            layer->events = std::move(events);
+            layer->dispatches = std::move(dispatches);
         }
 
         RefreshOverrides(target, data);
@@ -448,12 +472,14 @@ namespace SectorPreset {
 
         const PresetSpace space = ToPresetSpace(target, true, data.fromFloor);
 
+        SectorFloor& layer = data.sector.floors.front();
         if (parts & SECTOR_PRESET_EVENTS) {
-            data.sector.events = space.events;
-            for (Event& event : data.sector.events) event.triggerCount = 0;
-            data.sector.dispatches = space.dispatches;
+            layer.events = space.events;
+            for (Event& event : layer.events) event.triggerCount = 0;
+            layer.dispatches = space.dispatches;
         }
-        if (parts & SECTOR_PRESET_TAGS) data.sector.tagIds = target.Tags();
+        if (parts & SECTOR_PRESET_TAGS)
+            if (const SectorFloor* from = target.Layer(SECTOR_PRESET_TAGS)) layer.tagIds = from->tagIds;
         if (parts & SECTOR_PRESET_LIGHT) data.sector.light = sector.light;
         if (parts & SECTOR_PRESET_SCRIPTS) {
             data.sector.scripts.clear();
@@ -464,7 +490,10 @@ namespace SectorPreset {
             // Only what's in the preset counts.
             int cleared = 0;
             PresetSpace counted;
-            if (parts & SECTOR_PRESET_EVENTS) { counted.events = target.Events(); counted.dispatches = target.Dispatches(); }
+            if (const SectorFloor* from = target.Layer(SECTOR_PRESET_EVENTS); from && (parts & SECTOR_PRESET_EVENTS)) {
+                counted.events = from->events;
+                counted.dispatches = from->dispatches;
+            }
             if ((parts & SECTOR_PRESET_SCRIPTS) && !target.IsFloor()) counted.scripts = sector.scripts;
             Remap remap{sector.id, kSelfSector, true};
             remap.Events(counted.events, counted.dispatches);
@@ -478,7 +507,8 @@ namespace SectorPreset {
 
     int ClearForeignReferences(Data& data) {
         Remap remap{kSelfSector, kSelfSector, true};
-        remap.Events(data.sector.events, data.sector.dispatches);
+        SectorFloor& layer = PresetLayer(data);
+        remap.Events(layer.events, layer.dispatches);
         remap.Scripts(data.sector.scripts);
         return remap.cleared;
     }
@@ -555,7 +585,8 @@ namespace SectorPreset {
         target.Link() = {};
         target.Link().preset = reference;
         ::Sync(target, data);
-        for (Event& event : target.Events()) event.triggerCount = 0;
+        if (SectorFloor* layer = target.Layer(SECTOR_PRESET_EVENTS))
+            for (Event& event : layer->events) event.triggerCount = 0;
     }
 
     bool Apply(Sector& sector, const int floor, const std::string& reference) {
@@ -644,9 +675,14 @@ namespace SectorPreset {
         ::RefreshOverrides(target, *current);
         Data edited = *current;
         Sector& preset = edited.sector;
+        SectorFloor& presetLayer = PresetLayer(edited);
         const PresetSpace space = ToPresetSpace(target, true, current->fromFloor);
 
-        if (unit == TAGS) preset.tagIds = target.Tags();
+        if (unit == TAGS) {
+            const SectorFloor* layer = target.Layer(SECTOR_PRESET_TAGS);
+            if (layer == nullptr) return false;
+            presetLayer.tagIds = layer->tagIds;
+        }
         else if (unit == LIGHT) preset.light = sector.light;
         else if (unit == SCRIPTS) { preset.scripts.clear(); SetScripts(preset, space.scripts); }
         else if (unit.starts_with("floor/") || unit.starts_with("ceiling/")) {
@@ -662,21 +698,21 @@ namespace SectorPreset {
             if (i < space.events.size()) {
                 Event event = space.events[i];
                 event.triggerCount = 0;
-                if (i < preset.events.size()) preset.events[i] = event;
-                else preset.events.push_back(event);
+                if (i < presetLayer.events.size()) presetLayer.events[i] = event;
+                else presetLayer.events.push_back(event);
             }
-            else if (i < preset.events.size()) {
-                preset.events.erase(preset.events.begin() + row); // removed here
+            else if (i < presetLayer.events.size()) {
+                presetLayer.events.erase(presetLayer.events.begin() + row); // removed here
             }
         }
         else if (unit.starts_with("dispatches/")) {
             const std::string key = unit.substr(11);
             const int at = IndexOf(DispatchKeys(space.dispatches), key);
-            const int presetAt = IndexOf(DispatchKeys(preset.dispatches), key);
+            const int presetAt = IndexOf(DispatchKeys(presetLayer.dispatches), key);
 
-            if (at >= 0 && presetAt >= 0) preset.dispatches[presetAt] = space.dispatches[at];
-            else if (at >= 0) preset.dispatches.push_back(space.dispatches[at]);
-            else if (presetAt >= 0) preset.dispatches.erase(preset.dispatches.begin() + presetAt);
+            if (at >= 0 && presetAt >= 0) presetLayer.dispatches[presetAt] = space.dispatches[at];
+            else if (at >= 0) presetLayer.dispatches.push_back(space.dispatches[at]);
+            else if (presetAt >= 0) presetLayer.dispatches.erase(presetLayer.dispatches.begin() + presetAt);
         }
         else return false;
 

@@ -103,13 +103,12 @@ namespace {
         return &level.sectors[found->second];
     }
 
-    // The sector's own tags, and floor `floorIndex`'s when it's one of them.
+    // Floor `floorIndex`'s tags; any floor's when it's not one of them.
     bool SectorHasTag(const Sector& sector, const TagId tag, const int floorIndex) {
         if (tag == NO_TAG) return false;
-        if (std::ranges::find(sector.tagIds, tag) != sector.tagIds.end()) return true;
-        if (floorIndex < 0 || floorIndex >= static_cast<int>(sector.floors.size())) return false;
-        const std::vector<uint16_t>& floorTags = sector.floors[floorIndex].tagIds;
-        return std::ranges::find(floorTags, tag) != floorTags.end();
+        const auto has = [tag](const SectorFloor& floor) { return std::ranges::find(floor.tagIds, tag) != floor.tagIds.end(); };
+        if (floorIndex >= 0 && floorIndex < static_cast<int>(sector.floors.size())) return has(sector.floors[floorIndex]);
+        return std::ranges::any_of(sector.floors, has);
     }
 
     // Which interval of a sector a height belongs to, the nearest if it's in none.
