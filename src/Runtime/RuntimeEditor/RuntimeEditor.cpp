@@ -1182,6 +1182,12 @@ namespace {
     Uint64 lastScrollEditTicks = 0;
     std::string_view lastScrollLabel;
 
+    // The wheel edits nothing while the middle button (camera look) is held,
+    // nor this long after it is let go: pressing and releasing the wheel
+    // often rolls it a notch by accident.
+    constexpr Uint64 MIDDLE_SCROLL_GRACE_MS = 200;
+    Uint64 lastMiddleHeldTicks = 0;
+
     // A texture drag's state from the press. It only becomes an undo step
     // once the drag moves something, so a plain click leaves none.
     UndoStep uvDragUndo;
@@ -3829,7 +3835,12 @@ namespace RuntimeEditor {
 
         const float wheel = InputManager::GetMouseWheelScroll();
 
-        if (wheel != 0.0f && !mouseBlockedByImGui && hit.has_value()) {
+        if (InputManager::GetMouseButton(SDL_BUTTON_MIDDLE)) lastMiddleHeldTicks = SDL_GetTicks();
+
+        const bool middleScrollGuard =
+            lastMiddleHeldTicks != 0 && SDL_GetTicks() - lastMiddleHeldTicks < MIDDLE_SCROLL_GRACE_MS;
+
+        if (wheel != 0.0f && !mouseBlockedByImGui && !middleScrollGuard && hit.has_value()) {
             using namespace MapEditorInternal;
 
             // The fine scroll key swaps every step for its fine one.
