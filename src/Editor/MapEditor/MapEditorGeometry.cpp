@@ -1890,18 +1890,6 @@ namespace MapEditorInternal {
         return true;
     }
 
-    bool SetSectorParentWithUndo(Level& level, const ID sectorID, const ID parentID) {
-        const Sector* sector = level.GetSector(sectorID);
-        if (sector == nullptr || sector->parentID == parentID) return false;
-
-        GeometrySnapshot before = CaptureGeometrySnapshot(level);
-        if (!level.SetSectorParent(sectorID, parentID)) return false;
-
-        PushGeometryUndoSnapshot(std::move(before), "editor.history.sector_parent");
-        MarkUnsavedChanges();
-        return true;
-    }
-
     std::string MakeTeleporter(Level& level, const ID sectorID, const int floorIndex, const ID destinationID) {
         Sector* sector = level.GetSector(sectorID);
         if (sector == nullptr || floorIndex < 0 || floorIndex >= static_cast<int>(sector->floors.size()) || level.GetSector(destinationID) == nullptr || sectorID == destinationID) return {};

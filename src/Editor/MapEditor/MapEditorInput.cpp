@@ -30,7 +30,7 @@ namespace {
     bool holdingEntity = false;
 
     // Captured when a canvas press starts holdingEntity, so a drag that ends
-    // on a script field (instead of on the canvas) can be undone - the
+    // on the Asset Browser (making a prefab, instead of a move) can be undone - the
     // entities have been following the cursor the whole time. See
     // RevertCanvasEntityDrag.
     std::vector<std::pair<ID, Vector3>> canvasDragStartPositions;
@@ -45,7 +45,7 @@ namespace {
     ID inspectorPinnedDuringCanvasDrag = INVALID_ID;
 
     // Set when the release of a canvas drag recorded an undo step, so a drop
-    // onto a field (RevertCanvasEntityDrag) can take that step back off.
+    // onto the Asset Browser (RevertCanvasEntityDrag) can take that step back off.
     bool canvasDragPushedUndo = false;
 
     // The move-gizmo part the current hold started on, GIZMO_NONE for a
@@ -219,11 +219,9 @@ namespace MapEditorInternal {
 
     ID wallSnapHoveredWallID = INVALID_ID;
     ID teleporterPickHoveredSectorID = INVALID_ID;
-    ID gatewayPickHoveredWallID = INVALID_ID;
     std::optional<TeleporterPick> teleporterPick;
-    std::optional<GatewayPick> gatewayPick;
-    ID parentPickHoveredSectorID = INVALID_ID;
-    std::optional<ParentSectorPick> parentSectorPick;
+    ID objectPickHoveredID = INVALID_ID;
+    std::optional<ObjectPick> objectPick;
 
 
     bool IsPaintSelectActive(const bool mouseBlockedByImGui) {
@@ -870,42 +868,6 @@ namespace MapEditorInternal {
             RebuildGeometryAfterWallDrag(movedPoints, draggedWallIDs);
         }
 
-        // Puts the walls (and the entities they carried) back where the drag
-        // found them and takes its undo step back off - for a wall dropped
-        // onto a field, which was assigning it, not moving it.
-        void CancelWallDrag() {
-            if (!draggingWallGeometry) return;
-
-            draggingWallGeometry = false;
-
-            if (dragMutatedGeometry) {
-                ApplyGeometryDragOffset(dragOriginalWalls, dragOriginalSectors, dragMovingPoints, {0.0f, 0.0f});
-
-                Level& level = LevelManager::CurrentLevel();
-
-                for (const auto& [entityID, start] : dragCarriedEntities.positions) {
-                    ComponentTransform* transform = level.transforms.Get(entityID);
-                    if (transform == nullptr) continue;
-
-                    transform->SetPosition(start);
-                    transform->isDirty = true;
-                }
-
-                if (!undoSteps.empty()) {
-                    undoSteps.pop_back();
-                    ++undoHistoryVersion;
-                }
-            }
-
-            dragOriginalWalls.clear();
-            dragOriginalSectors.clear();
-            dragMovingPoints.clear();
-            dragSnapIgnoredWalls.clear();
-            dragCarriedEntities = {};
-            dragMutatedGeometry = false;
-            dragDelta = {0.0f, 0.0f};
-        }
-
         // ---- Linedef drag -------------------------------------------------
         // A body drag moves both ends of every selected linedef; an endpoint
         // drag moves just that one end. Like the wall drag, each frame is
@@ -968,31 +930,6 @@ namespace MapEditorInternal {
                 linedef->end = part.moveEnd ? part.original.end + delta : part.original.end;
                 linedef->RefreshDerived();
             }
-        }
-
-        // Puts the dragged linedefs back and takes the drag's undo step off -
-        // for a linedef dropped onto a field, which was assigning it.
-        void CancelLinedefDrag() {
-            if (!draggingLinedefGeometry) return;
-
-            Level& level = LevelManager::CurrentLevel();
-            for (const LinedefDragPart& part : linedefDragParts) {
-                if (Linedef* linedef = level.GetLinedef(part.original.id)) {
-                    linedef->start = part.original.start;
-                    linedef->end = part.original.end;
-                    linedef->RefreshDerived();
-                }
-            }
-
-            if (linedefDragMutated && !undoSteps.empty()) {
-                undoSteps.pop_back();
-                ++undoHistoryVersion;
-            }
-
-            draggingLinedefGeometry = false;
-            linedefDragParts.clear();
-            linedefDragIDs.clear();
-            linedefDragMutated = false;
         }
 
         void EndLinedefDrag() {
@@ -1066,97 +1003,12 @@ namespace MapEditorInternal {
             }
         }
 
-        // ---- Canvas reference drag ----------------------------------------
-        // A left press on a wall, or on empty canvas inside a sector, can end
-        // on a panel instead of the canvas: then it is a drag of that wall or
-        // sector onto a Wall/Sector field (SubmitCanvasRefDragSource). The
-        // press still does its usual thing on the way - moves the wall,
-        // box-selects, starts a drawing - and a drop takes that back off
-        // (RevertCanvasRefDrag), the same way an entity drag works.
-
-        enum class CanvasPressAction { WALL_DRAG, BOX_SELECT, SECTOR_DRAWING, LINEDEF_DRAG };
-
-        struct SelectionSnapshot {
-            std::vector<ID> walls;
-            std::vector<ID> sectors;
-            std::vector<ID> linedefs;
-            std::vector<ID> entities;
-            ID wallID = INVALID_ID;
-            ID sectorID = INVALID_ID;
-            ID linedefID = INVALID_ID;
-            Entity entity;
-            bool editingWall = false;
-            bool editingSector = false;
-            bool editingLinedef = false;
-            bool editingEntity = false;
-            bool drawingLinedef = false;
-        };
-
-        SelectionSnapshot CaptureSelection() {
-            return {selectedWalls, selectedSectors, selectedLinedefs, selectedEntities,
-                    selectedWallID, selectedSectorID, selectedLinedefID, selectedEntity,
-                    editingWall, editingSector, editingLinedef, editingEntity, drawingLinedef};
-        }
-
-        void RestoreSelection(const SelectionSnapshot& snapshot) {
-            selectedWalls = snapshot.walls;
-            selectedSectors = snapshot.sectors;
-            selectedLinedefs = snapshot.linedefs;
-            selectedEntities = snapshot.entities;
-            selectedWallID = snapshot.wallID;
-            selectedSectorID = snapshot.sectorID;
-            selectedLinedefID = snapshot.linedefID;
-            selectedEntity = snapshot.entity;
-            editingWall = snapshot.editingWall;
-            editingSector = snapshot.editingSector;
-            editingLinedef = snapshot.editingLinedef;
-            editingEntity = snapshot.editingEntity;
-            drawingLinedef = snapshot.drawingLinedef;
-        }
-
-        struct CanvasRefPress {
-            bool active = false;
-            const char* payloadType = nullptr;
-            ID id = INVALID_ID;
-            CanvasPressAction action = CanvasPressAction::BOX_SELECT;
-
-            // The selection (and with it the inspector) as it was before the
-            // press, put back by a drop.
-            SelectionSnapshot selectionBefore;
-
-            // The last UI pass made this press an ImGui drag source.
-            bool sourceSubmitted = false;
-
-            // Released over a panel: the drop, if any, is delivered in this
-            // frame's UI pass, so the press's own release (ending the wall
-            // move, applying the box) waits until the next frame.
-            bool releasePending = false;
-        };
-
-        CanvasRefPress canvasRefPress;
-
-        void BeginCanvasRefPress(const CanvasPressAction action, const char* payloadType, const ID id,
-                                 SelectionSnapshot selectionBefore) {
-            if (id == INVALID_ID) return;
-
-            canvasRefPress.active = true;
-            canvasRefPress.payloadType = payloadType;
-            canvasRefPress.id = id;
-            canvasRefPress.action = action;
-            canvasRefPress.selectionBefore = std::move(selectionBefore);
-        }
-
         // The sector containing `point`, or INVALID_ID.
         ID SectorIDAt(const Vector2& point) {
             const Level& level = LevelManager::CurrentLevel();
 
             const int index = MapQueries::FindSectorContainingPoint(level.sectors, point, -1);
             return index >= 0 ? level.sectors[index].id : INVALID_ID;
-        }
-
-        // The sector a press can carry onto a panel: none on a layer that's off.
-        ID DraggableSectorIDAt(const Vector2& point) {
-            return canvasLayerSectors ? SectorIDAt(point) : INVALID_ID;
         }
 
         // ---- Box selection --------------------------------------------------
@@ -1180,14 +1032,6 @@ namespace MapEditorInternal {
             boxSelectMode = currentMode;
             boxSelectStartWorld = mouseWorld;
             boxSelectStartScreen = MapMousePosition();
-
-            // Carried onto a panel, the press is a drag of the wall under it
-            // (Entity Mode and Linedef Mode, where walls aren't picked) or
-            // else the sector it is inside.
-            const ID wallID = PickWallAt(mouseWorld);
-
-            if (wallID != INVALID_ID) BeginCanvasRefPress(CanvasPressAction::BOX_SELECT, WALL_REF_PAYLOAD, wallID, CaptureSelection());
-            else BeginCanvasRefPress(CanvasPressAction::BOX_SELECT, SECTOR_REF_PAYLOAD, DraggableSectorIDAt(mouseWorld), CaptureSelection());
         }
 
         // Liang-Barsky: does any part of segment a-b lie in the box?
@@ -1411,8 +1255,6 @@ namespace MapEditorInternal {
                     return;
                 }
 
-                SelectionSnapshot selectionBefore = CaptureSelection();
-
                 const bool alreadyInSelection =
                         std::ranges::find(selectedLinedefs, linedefUnderCursor) != selectedLinedefs.end();
 
@@ -1430,7 +1272,6 @@ namespace MapEditorInternal {
                     if (const Linedef* linedef = level.GetLinedef(linedefID)) parts.push_back({*linedef, true, true});
 
                 BeginLinedefDrag(mouseWorld, std::move(parts), grabbed->start, true);
-                BeginCanvasRefPress(CanvasPressAction::LINEDEF_DRAG, LINEDEF_REF_PAYLOAD, linedefUnderCursor, std::move(selectionBefore));
                 return;
             }
 
@@ -1463,10 +1304,6 @@ namespace MapEditorInternal {
             // Right click is handled in HandleEditorInput, for every mode.
 
             if (InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT)) {
-                // For a wall drag that ends on a field instead (see
-                // BeginCanvasRefPress).
-                SelectionSnapshot selectionBefore = CaptureSelection();
-
                 // Alt+click splits the wall under the cursor at that point,
                 // snapped along the wall to the grid unless Ctrl is held.
                 if (SplitModifierHeld()) {
@@ -1494,7 +1331,6 @@ namespace MapEditorInternal {
                         const Vector2 endpoint = endpointIsStart ? wall.start : wall.end;
 
                         BeginWallDrag(mouseWorld, {endpoint}, endpoint, false);
-                        BeginCanvasRefPress(CanvasPressAction::WALL_DRAG, WALL_REF_PAYLOAD, endpointWallID, std::move(selectionBefore));
                         return;
                     }
                 }
@@ -1535,7 +1371,6 @@ namespace MapEditorInternal {
                 if (it == level.wallIDToIndex.end()) return;
 
                 BeginWallDrag(mouseWorld, UniqueEndpointsOfSelection(), level.walls[it->second].start, true);
-                BeginCanvasRefPress(CanvasPressAction::WALL_DRAG, WALL_REF_PAYLOAD, wallUnderCursor, std::move(selectionBefore));
                 return;
             }
 
@@ -1616,75 +1451,6 @@ namespace MapEditorInternal {
 
     ID GetCanvasDragPinnedEntity() {
         return editingEntity ? inspectorPinnedDuringCanvasDrag : INVALID_ID;
-    }
-
-    void SubmitCanvasRefDragSource() {
-        canvasRefPress.sourceSubmitted = false;
-
-        if (!canvasRefPress.active || canvasRefPress.releasePending || holdingEntity) return;
-        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) return;
-
-        // The press's own action has to still be running - a wall drag the
-        // mode switch already committed, say, is no longer this press.
-        const bool actionRunning =
-            canvasRefPress.action == CanvasPressAction::WALL_DRAG ? draggingWallGeometry
-            : canvasRefPress.action == CanvasPressAction::LINEDEF_DRAG ? draggingLinedefGeometry
-            : canvasRefPress.action == CanvasPressAction::BOX_SELECT ? boxSelectPending
-            : true;
-        if (!actionRunning) return;
-
-        // Only over a panel, as with entities - see SubmitCanvasEntityDragSource.
-        ImGuiWindow* hoveredWindow = nullptr;
-        ImGuiWindow* hoveredWindowUnderMoving = nullptr;
-        ImGui::FindHoveredWindowEx(ImGui::GetIO().MousePos, false, &hoveredWindow, &hoveredWindowUnderMoving);
-        // The Map panel is the canvas itself, not a panel to drop on.
-        if (hoveredWindow == nullptr || hoveredWindow->ID == mapPanelWindowID) return;
-
-        const Level& level = LevelManager::CurrentLevel();
-        std::string label;
-
-        if (canvasRefPress.payloadType == WALL_REF_PAYLOAD) {
-            const auto it = level.wallIDToIndex.find(canvasRefPress.id);
-            if (it == level.wallIDToIndex.end()) return;
-
-            label = WallHierarchyLabel(level.walls[it->second]);
-        }
-        else if (canvasRefPress.payloadType == LINEDEF_REF_PAYLOAD) {
-            const Linedef* linedef = level.GetLinedef(canvasRefPress.id);
-            if (linedef == nullptr) return;
-
-            label = LinedefHierarchyLabel(*linedef);
-        }
-        else {
-            const Sector* sector = level.GetSector(canvasRefPress.id);
-            if (sector == nullptr) return;
-
-            label = SectorHierarchyLabel(*sector);
-        }
-
-        if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceExtern)) {
-            const LevelObjectDragPayload payload{canvasRefPress.id, true};
-            ImGui::SetDragDropPayload(canvasRefPress.payloadType, &payload, sizeof(payload));
-
-            ImGui::TextUnformatted(label.c_str());
-            ImGui::EndDragDropSource();
-
-            canvasRefPress.sourceSubmitted = true;
-        }
-    }
-
-    void RevertCanvasRefDrag() {
-        if (!canvasRefPress.active) return;
-
-        switch (canvasRefPress.action) {
-            case CanvasPressAction::WALL_DRAG: CancelWallDrag(); break;
-            case CanvasPressAction::LINEDEF_DRAG: CancelLinedefDrag(); break;
-            case CanvasPressAction::BOX_SELECT: boxSelectPending = false; break;
-            case CanvasPressAction::SECTOR_DRAWING: CancelActiveDrawing(); break;
-        }
-
-        RestoreSelection(canvasRefPress.selectionBefore);
-        canvasRefPress = {};
     }
 
     void ClearSelectionsExcept(const EventOwnerKind keep) {
@@ -2758,7 +2524,7 @@ namespace MapEditorInternal {
             // mode's own hover (above) shows.
             const bool busy = holdingEntity || draggingWallGeometry || draggingLinedefGeometry ||
                               (boxSelectPending && boxSelectDragged) || drawingLinedef ||
-                              WallSnap::IsPicking() || IsPaintSelectActive(mouseBlockedByImGui);
+                              WallSnap::IsPicking() || objectPick.has_value() || IsPaintSelectActive(mouseBlockedByImGui);
             if (busy) return;
 
             const std::vector<CanvasPick> picks = CanvasPicksAt(mouseWorld);
@@ -2783,8 +2549,7 @@ namespace MapEditorInternal {
     }
 
     void BeginTeleporterPick(const ID sectorID, const int floorIndex) {
-        gatewayPick.reset();
-        parentSectorPick.reset();
+        objectPick.reset();
         teleporterPick = TeleporterPick{sectorID, floorIndex};
         ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.make_teleporter_pick").c_str(), false, 4.0f);
     }
@@ -2842,114 +2607,108 @@ namespace MapEditorInternal {
         return true;
     }
 
-    void BeginGatewayPick(const ID wallID, const bool twoWay) {
+    namespace {
+        // A picked object waiting for its field to be drawn again.
+        struct ObjectPickResult {
+            unsigned int field = 0;
+            ID id = INVALID_ID;
+            int frame = 0;
+        };
+        std::optional<ObjectPickResult> objectPickResult;
+
+        // Frames a field may go undrawn (a collapsed section, another
+        // object inspected) before its pick or result is dropped.
+        constexpr int OBJECT_PICK_FIELD_GRACE_FRAMES = 3;
+
+        const char* ObjectPickHintKey(const ObjectPickKind kind) {
+            switch (kind) {
+                case ObjectPickKind::ENTITY: return "editor.object_pick.hint.entity";
+                case ObjectPickKind::WALL: return "editor.object_pick.hint.wall";
+                case ObjectPickKind::SECTOR: return "editor.object_pick.hint.sector";
+                case ObjectPickKind::LINEDEF: return "editor.object_pick.hint.linedef";
+            }
+            return "editor.object_pick.hint.entity";
+        }
+
+        const char* ObjectPickMissKey(const ObjectPickKind kind) {
+            switch (kind) {
+                case ObjectPickKind::ENTITY: return "editor.object_pick.no_entity";
+                case ObjectPickKind::WALL: return "editor.object_pick.no_wall";
+                case ObjectPickKind::SECTOR: return "editor.object_pick.no_sector";
+                case ObjectPickKind::LINEDEF: return "editor.object_pick.no_linedef";
+            }
+            return "editor.object_pick.no_entity";
+        }
+
+        // What the 2D map has of the pick's kind under `mouseWorld`. Layers
+        // that are off don't stop it: this picks a target, not a selection.
+        ID ObjectPickTargetAt(const ObjectPickKind kind, const Vector2& mouseWorld) {
+            switch (kind) {
+                case ObjectPickKind::ENTITY: {
+                    const Entity* entity = EntityAt(mouseWorld);
+                    return entity != nullptr ? entity->id : INVALID_ID;
+                }
+                case ObjectPickKind::WALL: return PickWallAt(mouseWorld);
+                case ObjectPickKind::SECTOR: return SectorIDAt(mouseWorld);
+                case ObjectPickKind::LINEDEF: return PickLinedefAt(mouseWorld);
+            }
+            return INVALID_ID;
+        }
+    }
+
+    void BeginObjectPick(const ObjectPickKind kind, const unsigned int field, std::function<bool(ID)> accept,
+                         const char* rejectKey) {
         teleporterPick.reset();
-        parentSectorPick.reset();
-        gatewayPick = GatewayPick{wallID, twoWay};
-        ImGuiDrawFunctions::ShowNotification(Localisation::Get("wall.gateway.pick_hint").c_str(), false, 4.0f);
+        if (WallSnap::IsPicking()) WallSnap::CancelPicking();
+
+        objectPickResult.reset();
+        objectPick = ObjectPick{kind, field, std::move(accept), rejectKey, ImGui::GetFrameCount()};
+        ImGuiDrawFunctions::ShowNotification(Localisation::Get(ObjectPickHintKey(kind)).c_str(), false, 4.0f);
     }
 
-    void CancelGatewayPick() {
-        if (!gatewayPick) return;
-        gatewayPick.reset();
-        gatewayPickHoveredWallID = INVALID_ID;
-        ImGuiDrawFunctions::ShowNotification(Localisation::Get("wall.gateway.pick_cancelled").c_str(), false, 1.5f);
+    void CancelObjectPick() {
+        if (!objectPick) return;
+        objectPick.reset();
+        objectPickHoveredID = INVALID_ID;
+        ImGuiDrawFunctions::ShowNotification(Localisation::Get("editor.object_pick.cancelled").c_str(), false, 1.5f);
     }
 
-    bool TryFinishGatewayPick(Level& level, const ID targetID) {
-        if (!gatewayPick) return false;
-        const GatewayPick pick = *gatewayPick;
+    bool TryFinishObjectPick(const ID id) {
+        if (!objectPick) return false;
 
-        // Clicking empty space or the wall itself waits for another click.
-        if (targetID == INVALID_ID || targetID == pick.wallID) {
-            ImGuiDrawFunctions::ShowNotification(Localisation::Get(targetID == INVALID_ID
-                ? "wall.gateway.pick_no_wall" : "wall.gateway.pick_same_wall").c_str(), true, 2.0f);
-            return false;
-        }
-
-        gatewayPick.reset();
-        gatewayPickHoveredWallID = INVALID_ID;
-
-        if (SetGatewayLink(level, pick.wallID, targetID, pick.twoWay))
-            ImGuiDrawFunctions::ShowNotification(Localisation::Get("wall.gateway.pick_done").c_str(), false);
-        return true;
-    }
-
-    bool HandleGatewayPick(const bool mouseBlockedByImGui, const bool keyboardBlockedByImgui) {
-        // The picking click is kept from the canvas until it's released, so
-        // its release doesn't select or end anything there.
-        static bool swallowingClick = false;
-        if (swallowingClick) {
-            const bool stillPressed = InputManager::GetMouseButton(SDL_BUTTON_LEFT) || InputManager::GetMouseButton(SDL_BUTTON_RIGHT) ||
-                                      InputManager::GetMouseButtonUp(SDL_BUTTON_LEFT) || InputManager::GetMouseButtonUp(SDL_BUTTON_RIGHT);
-            if (stillPressed) return true;
-            swallowingClick = false;
-        }
-
-        gatewayPickHoveredWallID = INVALID_ID;
-        if (!gatewayPick) return false;
-
-        Level& level = LevelManager::CurrentLevel();
-        if (MapQueries::GetWallByID(level, gatewayPick->wallID) == nullptr) {
-            gatewayPick.reset();
-            return false;
-        }
-
-        if (!keyboardBlockedByImgui && InputManager::GetKeyDown(SDL_SCANCODE_ESCAPE)) {
-            CancelGatewayPick();
-            return false;
-        }
-
-        if (mouseBlockedByImGui) return false;
-
-        const Vector2 mouseWorld = ScreenToWorld(MapMousePosition(), cameraPos);
-        gatewayPickHoveredWallID = PickWallAt(mouseWorld);
-
-        if (!InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT) && !InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT)) return false;
-
-        swallowingClick = true;
-        TryFinishGatewayPick(level, gatewayPickHoveredWallID);
-        return true;
-    }
-
-    void BeginParentSectorPick(const ID sectorID) {
-        teleporterPick.reset();
-        gatewayPick.reset();
-        parentSectorPick = ParentSectorPick{sectorID};
-        ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent.pick_hint").c_str(), false, 4.0f);
-    }
-
-    void CancelParentSectorPick() {
-        if (!parentSectorPick) return;
-        parentSectorPick.reset();
-        parentPickHoveredSectorID = INVALID_ID;
-        ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent.pick_cancelled").c_str(), false, 1.5f);
-    }
-
-    bool TryFinishParentSectorPick(Level& level, const ID parentID) {
-        if (!parentSectorPick) return false;
-        const ID sectorID = parentSectorPick->sectorID;
-
-        // Empty space, the sector itself or one of its children waits for
+        // Empty space, or something the field can't take, waits for
         // another click.
-        if (parentID == INVALID_ID) {
-            ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent.pick_no_sector").c_str(), true, 2.0f);
+        if (id == INVALID_ID) {
+            ImGuiDrawFunctions::ShowNotification(Localisation::Get(ObjectPickMissKey(objectPick->kind)).c_str(), true, 2.0f);
             return false;
         }
-        if (level.IsSectorAncestor(sectorID, parentID)) {
-            ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent_cycle_error").c_str(), true, 2.0f);
+        if (objectPick->accept && !objectPick->accept(id)) {
+            const char* key = objectPick->rejectKey != nullptr ? objectPick->rejectKey : "editor.object_pick.rejected";
+            ImGuiDrawFunctions::ShowNotification(Localisation::Get(key).c_str(), true, 2.0f);
             return false;
         }
 
-        parentSectorPick.reset();
-        parentPickHoveredSectorID = INVALID_ID;
-
-        SetSectorParentWithUndo(level, sectorID, parentID);
-        ImGuiDrawFunctions::ShowNotification(Localisation::Get("sector.parent.pick_done").c_str(), false);
+        objectPickResult = ObjectPickResult{objectPick->field, id, ImGui::GetFrameCount()};
+        objectPick.reset();
+        objectPickHoveredID = INVALID_ID;
         return true;
     }
 
-    bool HandleParentSectorPick(const bool mouseBlockedByImGui, const bool keyboardBlockedByImgui) {
+    bool IsObjectPickWaitingFor(const unsigned int field) {
+        if (!objectPick || objectPick->field != field) return false;
+        objectPick->lastSeenFrame = ImGui::GetFrameCount();
+        return true;
+    }
+
+    std::optional<ID> TakeObjectPickResult(const unsigned int field) {
+        if (!objectPickResult || objectPickResult->field != field) return std::nullopt;
+
+        const ID id = objectPickResult->id;
+        objectPickResult.reset();
+        return id;
+    }
+
+    bool HandleObjectPick(const bool mouseBlockedByImGui, const bool keyboardBlockedByImgui) {
         // The picking click is kept from the canvas until it's released, so
         // its release doesn't select or end anything there.
         static bool swallowingClick = false;
@@ -2960,29 +2719,33 @@ namespace MapEditorInternal {
             swallowingClick = false;
         }
 
-        parentPickHoveredSectorID = INVALID_ID;
-        if (!parentSectorPick) return false;
+        objectPickHoveredID = INVALID_ID;
 
-        Level& level = LevelManager::CurrentLevel();
-        if (level.GetSector(parentSectorPick->sectorID) == nullptr) {
-            parentSectorPick.reset();
+        const int frame = ImGui::GetFrameCount();
+        if (objectPickResult && frame - objectPickResult->frame > OBJECT_PICK_FIELD_GRACE_FRAMES) objectPickResult.reset();
+
+        if (!objectPick) return false;
+
+        // The field is gone: another object inspected, its section closed.
+        if (frame - objectPick->lastSeenFrame > OBJECT_PICK_FIELD_GRACE_FRAMES) {
+            CancelObjectPick();
             return false;
         }
 
         if (!keyboardBlockedByImgui && InputManager::GetKeyDown(SDL_SCANCODE_ESCAPE)) {
-            CancelParentSectorPick();
+            CancelObjectPick();
             return false;
         }
 
         if (mouseBlockedByImGui) return false;
 
         const Vector2 mouseWorld = ScreenToWorld(MapMousePosition(), cameraPos);
-        parentPickHoveredSectorID = SectorIDAt(mouseWorld);
+        objectPickHoveredID = ObjectPickTargetAt(objectPick->kind, mouseWorld);
 
         if (!InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT) && !InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT)) return false;
 
         swallowingClick = true;
-        TryFinishParentSectorPick(level, parentPickHoveredSectorID);
+        TryFinishObjectPick(objectPickHoveredID);
         return true;
     }
 
@@ -2995,30 +2758,6 @@ namespace MapEditorInternal {
 
         const Vector2 mouseScreen = MapMousePosition();
         const Vector2 mouseWorld = ScreenToWorld(mouseScreen, cameraPos);
-
-        // A wall/sector press released over a panel last frame and not
-        // dropped on a field (a drop clears canvasRefPress): its own release
-        // happens now, the way it would have on the canvas.
-        if (canvasRefPress.releasePending) {
-            const CanvasPressAction action = canvasRefPress.action;
-            canvasRefPress = {};
-
-            if (action == CanvasPressAction::WALL_DRAG) EndWallDrag();
-            else if (action == CanvasPressAction::BOX_SELECT) UpdateBoxSelect(mouseWorld);
-        }
-        else if (canvasRefPress.active && !InputManager::GetMouseButton(SDL_BUTTON_LEFT)) {
-            // Released over a panel as a drag source: the drop arrives in
-            // this frame's UI pass, so the release waits a frame. Released
-            // on the canvas, it was an ordinary press.
-            if (canvasRefPress.sourceSubmitted) canvasRefPress.releasePending = true;
-            else canvasRefPress = {};
-        }
-
-        const bool canvasRefReleasing = canvasRefPress.releasePending;
-
-        // A new press starts over; the mode handlers below register it
-        // again if it can become a wall/sector drag.
-        if (!mouseBlockedByImGui && InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT)) canvasRefPress = {};
 
         if (InputManager::GetKeyDown(SDL_SCANCODE_ESCAPE)) {
             editingEntity = false;
@@ -3053,12 +2792,11 @@ namespace MapEditorInternal {
         // must never move or deselect a wall behind it. A drag that is
         // interrupted (by a mode switch, or by the pointer crossing onto a
         // panel) is committed rather than abandoned - the walls have
-        // already moved on screen by then. A wall drag being released over a
-        // panel waits for its drop (see canvasRefPress).
+        // already moved on screen by then.
         if (currentMode != MODE_GEOMETRY || mouseBlockedByImGui) {
             hoveredWallID = INVALID_ID;
             hoveredLinedefID = INVALID_ID;
-            if (!canvasRefReleasing) EndWallDrag();
+            EndWallDrag();
             EndLinedefDrag();
         }
 
@@ -3086,26 +2824,16 @@ namespace MapEditorInternal {
                 else if (paintSelectTool && InputManager::GetMouseButton(SDL_BUTTON_RIGHT)) PaintSelectAt(level, mouseWorld, true);
             }
             else if (currentMode == MODE_GEOMETRY) {
-                if (!canvasRefReleasing) HandleGeometryModeMouse(mouseWorld);
+                HandleGeometryModeMouse(mouseWorld);
             }
             else if (InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT)) {
                 if (currentMode == MODE_SECTOR) {
-                    // A press that starts a drawing inside a sector can be
-                    // carried onto a panel instead, as a drag of that sector
-                    // (the drawing is then dropped). Only a fresh drawing: a
-                    // point added to one in progress isn't taken back.
-                    const bool startsDrawing = !IsDrawingInProgress();
-                    SelectionSnapshot selectionBefore = startsDrawing ? CaptureSelection() : SelectionSnapshot{};
-
                     // Dispatches to whichever drawing tool is active
                     // (Freehand/Rectangle/Polygon/Circle/Curve); each one
                     // resolves its own grid/vertex snapping internally
                     // (via Resolve*Point, mirroring what ResolveSnapPoint
                     // used to do here directly for the freehand-only path).
                     HandleSectorDrawClick(mouseWorld);
-
-                    if (startsDrawing)
-                        BeginCanvasRefPress(CanvasPressAction::SECTOR_DRAWING, SECTOR_REF_PAYLOAD, DraggableSectorIDAt(mouseWorld), std::move(selectionBefore));
                 }
                 else if (currentMode == MODE_ENTITY) {
                     // The gizmo sits on top of everything, so it is tested
@@ -3230,9 +2958,7 @@ namespace MapEditorInternal {
             UpdateEditorZoom(keyboardBlockedByImgui);
         }
 
-        // A box press being released over a panel waits for its drop (see
-        // canvasRefPress).
-        if (!canvasRefReleasing) UpdateBoxSelect(mouseWorld);
+        UpdateBoxSelect(mouseWorld);
 
         UpdateCanvasHover(mouseWorld, mouseBlockedByImGui);
 

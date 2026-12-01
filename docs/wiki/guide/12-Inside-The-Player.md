@@ -28,6 +28,8 @@ To follow along, double-click **Prefabs/Player/Player** in the Asset Browser and
 | Make everything bleed more or less | **Fx** script **> Extra Gore Scale**, and the prefabs in `Prefabs/Effects` |
 | Make armor stronger | **PlayerHealth** script **> Green Armor Absorbs** (0.333) and **Blue Armor Absorbs** (0.5) |
 | Start with more ammo or health | The **Pistol Start** dispatches, below |
+| Let cheats work in your exported game | **Cheats** script **> Cheats In Exported Game** (off) |
+| Change where `idclev01` to `idclev09` go | **Cheats** script **> Map 1** to **Map 9** |
 
 The run key only works while you're also holding forward. That's how the engine works, and there's no
 setting for it.
@@ -187,6 +189,29 @@ but a thing tagged `Kickable`, which it sets moving instead: that's how you send
 **G throws a grenade**, using up one of `Grenades`. It bounces off walls, floors and monsters, and goes off after
 2.5 seconds, in a blast that hurts you too. To change that, open `Prefabs/Projectiles/Grenade`: its **Grenade**
 script has **Fuse** and **Bounciness**. How much it hurts is on `Prefabs/Effects/Grenade Explosion`.
+
+## Cheat codes
+
+The **Cheats** script has Doom's cheats. Type one while playing, without pressing Enter. They always work while
+you test in the editor. In an exported game they only work if you tick **Cheats In Exported Game**.
+
+| Type | What it does |
+|---|---|
+| `iddqd` | God mode on or off: nothing hurts you. Also fills your health. |
+| `idkfa` | Every weapon, a backpack, full ammo, blue armor and all three keys |
+| `idfa` | The same, without the keys |
+| `idclip`, `idspispopd` or `idnoclip` | Noclip on or off: fly through walls and monsters. Space goes up, C goes down. |
+| `idbehold` | Shows the power-up letters. Then `v` (invulnerability), `s` (berserk) or `r` (radiation suit) turns one on or off. |
+| `idchoppers` | A chainsaw |
+| `idclev` and two digits | Goes to that map, like `idclev02`. The **Map 1** to **Map 9** fields say which level each number is. |
+| `idmus` and two digits | Plays that track of the level's music list |
+| `idmypos` | Shows where you are and which way you face |
+
+God mode and noclip stay on when you change level. God mode is its own switch, so it isn't turned off when an
+invulnerability power-up runs out. While noclip is on, monsters' bullets go through you as well.
+
+The script checks `Game.isEditor` and `Game.isExported` to tell where it's running. Your own scripts can
+use them too.
 
 ## Blood and marks
 

@@ -15,6 +15,7 @@
 #include "Headers/Engine/InputManager.hpp"
 #include <sol/state.hpp>
 
+#include "Headers/Engine/BuildVariant.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/LevelSerialization.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
@@ -338,6 +339,10 @@ namespace {
             Prop("levelName", "string", true, "The current level's name, as passed to LoadLevel."),
             Prop("nextLevelName", "string", true,
                  "The level LoadNextLevel would switch to: the next one in Project Settings > Levels, the first after the last."),
+            Prop("isEditor", "boolean", true,
+                 "True while the game runs inside the editor (Play, or the Scene view), false in an exported game. Always the opposite of isExported."),
+            Prop("isExported", "boolean", true,
+                 "True in an exported game, false while it runs inside the editor. Always the opposite of isEditor."),
             Prop("MessageBox", "Game.MessageBox", true, "The level's message box: show text in it and change how it looks."),
             Prop("Sky", "Game.Sky", true, "The level's sky: its image, rotation and colours."),
         }, {
@@ -533,6 +538,12 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
         if (key.is<std::string>() && key.as<std::string>() == "nextLevelName")
             return sol::make_object(state, LevelManager::NextLevelName());
 
+        if (key.is<std::string>() && key.as<std::string>() == "isEditor")
+            return sol::make_object(state, !BuildVariant::IsStandalone());
+
+        if (key.is<std::string>() && key.as<std::string>() == "isExported")
+            return sol::make_object(state, BuildVariant::IsStandalone());
+
         return sol::make_object(state, sol::lua_nil);
     };
 
@@ -542,6 +553,12 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
 
         if (key.is<std::string>() && key.as<std::string>() == "nextLevelName")
             throw sol::error("Game.nextLevelName is read-only");
+
+        if (key.is<std::string>() && key.as<std::string>() == "isEditor")
+            throw sol::error("Game.isEditor is read-only");
+
+        if (key.is<std::string>() && key.as<std::string>() == "isExported")
+            throw sol::error("Game.isExported is read-only");
 
         self.raw_set(key, value);
     };

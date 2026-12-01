@@ -40,6 +40,8 @@ end
 |---|---|---|---|
 | [`levelName`](#levelname) | string | read-only | The current level's name. |
 | [`nextLevelName`](#nextlevelname) | string | read-only | The level `LoadNextLevel` would switch to. |
+| [`isEditor`](#iseditor-and-isexported) | boolean | read-only | True while the game runs inside the editor. |
+| [`isExported`](#iseditor-and-isexported) | boolean | read-only | True in an exported game. |
 | [`MessageBox`](#messagebox) | table | read-only | The level's message box: show text in it, change how it looks. |
 | [`Sky`](#sky) | table | read-only | The level's sky: its image, rotation and colours. |
 
@@ -790,6 +792,20 @@ Game.nextLevelName   -- "Level3"
 The level [`Game.LoadNextLevel`](#loadnextlevel) would switch to. On the last level that's the first
 one. It looks through the `Assets` folder each time, so read it when you need it, not every frame.
 Assigning to it raises an error.
+
+---
+
+## isEditor and isExported
+
+```lua
+if Game.isEditor then
+    Debug.Print("Testing in the editor")
+end
+```
+
+`Game.isEditor` is true while the game runs inside the editor (Play, or the Scene view) and false in
+an exported game. `Game.isExported` is always the opposite. Use them for things only you should get
+while testing, such as cheats or a debug overlay. Assigning to either raises an error.
 
 ---
 

@@ -3686,29 +3686,45 @@ namespace RuntimeEditor {
         // and selects nothing either way. Entities are looked through.
         bool rightClickTaken = false;
 
-        // ---- The inspector's Pick on Map (gateway target, parent sector)
-        // waiting for a click. A right-click here picks, like on the 2D map;
-        // a miss keeps waiting with a warning. Entities are looked through.
+        // ---- An inspector object field's Pick waiting for a click. A
+        // right-click here picks, like a click on the 2D map; a miss keeps
+        // waiting with a warning. An entity pick takes what is drawn under
+        // the mouse; the others look through entities. A sector is picked by
+        // one of its floors or ceilings. Linedefs aren't drawn here, so they
+        // can only be picked on the 2D map.
         {
-            const bool picking = MapEditorInternal::gatewayPick.has_value() || MapEditorInternal::parentSectorPick.has_value();
+            using MapEditorInternal::ObjectPickKind;
+            const auto& pick = MapEditorInternal::objectPick;
 
-            if (picking && !keyboardBlockedByImGui && InputManager::GetKeyDown(SDL_SCANCODE_ESCAPE)) {
-                MapEditorInternal::CancelGatewayPick();
-                MapEditorInternal::CancelParentSectorPick();
-            }
-            else if (picking && InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT) && !mouseBlockedByImGui) {
+            if (pick && !keyboardBlockedByImGui && InputManager::GetKeyDown(SDL_SCANCODE_ESCAPE))
+                MapEditorInternal::CancelObjectPick();
+            else if (pick && InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT) && !mouseBlockedByImGui) {
                 rightClickTaken = true;
 
-                const std::optional<RayHit> geometryHit = GameFunctions::RaycastGeometry(level, rayOrigin, rayDirection, RAY_LENGTH);
+                const std::optional<RayHit> geometryHit = pick->kind == ObjectPickKind::ENTITY
+                    ? std::nullopt
+                    : GameFunctions::RaycastGeometry(level, rayOrigin, rayDirection, RAY_LENGTH);
 
-                if (MapEditorInternal::gatewayPick.has_value()) {
-                    const ID wallID = geometryHit.has_value() && geometryHit->HitWall() ? geometryHit->wall->id : INVALID_ID;
-                    MapEditorInternal::TryFinishGatewayPick(level, wallID);
+                ID picked = INVALID_ID;
+
+                switch (pick->kind) {
+                    case ObjectPickKind::ENTITY:
+                        if (hit.has_value() && hit->HitEntity()) picked = hit->entity->id;
+                        break;
+                    case ObjectPickKind::WALL:
+                        if (geometryHit.has_value() && geometryHit->HitWall()) picked = geometryHit->wall->id;
+                        break;
+                    case ObjectPickKind::SECTOR:
+                        if (geometryHit.has_value() && (geometryHit->HitSectorFloor() || geometryHit->HitSectorCeiling()))
+                            picked = geometryHit->sector->id;
+                        break;
+                    case ObjectPickKind::LINEDEF:
+                        break;
                 }
-                else {
-                    const bool hitFlat = geometryHit.has_value() && (geometryHit->HitSectorFloor() || geometryHit->HitSectorCeiling());
-                    MapEditorInternal::TryFinishParentSectorPick(level, hitFlat ? geometryHit->sector->id : INVALID_ID);
-                }
+
+                if (pick->kind == ObjectPickKind::LINEDEF)
+                    ImGuiDrawFunctions::ShowNotification(Localisation::Get("editor.object_pick.linedef_on_map").c_str(), true, 2.5f);
+                else MapEditorInternal::TryFinishObjectPick(picked);
             }
         }
 

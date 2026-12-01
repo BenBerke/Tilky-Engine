@@ -641,7 +641,8 @@ namespace MapEditorInternal {
             const Level& level = LevelManager::CurrentLevel();
             canvas.layer = Layer::AfterHighlights;
 
-            // Snap to Wall, then a teleporter's sector, then a gateway's wall.
+            // Snap to Wall, then a teleporter's sector, then an object field's
+            // pick (an entity's is its hover frame, in BuildEntities).
             if (wallSnapHoveredWallID != INVALID_ID)
                 for (const Wall& wall : level.walls)
                     if (wall.id == wallSnapHoveredWallID) {
@@ -654,10 +655,25 @@ namespace MapEditorInternal {
                     for (const Wall* wall : sector->walls)
                         if (wall != nullptr) AmberWall(*wall);
 
-            if (parentPickHoveredSectorID != INVALID_ID)
-                if (const Sector* sector = level.GetSector(parentPickHoveredSectorID))
-                    for (const Wall* wall : sector->walls)
-                        if (wall != nullptr) AmberWall(*wall);
+            if (objectPick && objectPickHoveredID != INVALID_ID) {
+                switch (objectPick->kind) {
+                    case ObjectPickKind::WALL:
+                        if (const Wall* wall = MapQueries::GetWallByID(level, objectPickHoveredID)) AmberWall(*wall);
+                        break;
+                    case ObjectPickKind::SECTOR:
+                        if (const Sector* sector = level.GetSector(objectPickHoveredID))
+                            for (const Wall* wall : sector->walls)
+                                if (wall != nullptr) AmberWall(*wall);
+                        break;
+                    case ObjectPickKind::LINEDEF:
+                        if (const Linedef* linedef = level.GetLinedef(objectPickHoveredID)) {
+                            canvas.SetColor(255, 190, 60, 255);
+                            canvas.ThickLine(Screen(linedef->start), Screen(linedef->end), 7.0f);
+                        }
+                        break;
+                    case ObjectPickKind::ENTITY: break;
+                }
+            }
         }
 
         void BuildGatewayLinks() {
@@ -711,14 +727,6 @@ namespace MapEditorInternal {
             }
         }
 
-        void BuildGatewayPickHighlight() {
-            if (gatewayPickHoveredWallID == INVALID_ID) return;
-            const Wall* wall = MapQueries::GetWallByID(LevelManager::CurrentLevel(), gatewayPickHoveredWallID);
-            if (wall == nullptr) return;
-            canvas.layer = Layer::AfterHighlights;
-            AmberWall(*wall);
-        }
-
         void BuildEntities(Frame& frame) {
             Level& level = LevelManager::CurrentLevel();
 
@@ -752,7 +760,8 @@ namespace MapEditorInternal {
                 std::uint32_t flags = 0;
                 if (faint) flags |= Editor2D::ENTITY_FAINT;
                 if (inspected) flags |= Editor2D::ENTITY_SELECTED;
-                if (entity.id == hoveredEntityID && !inspected) flags |= Editor2D::ENTITY_HOVERED;
+                const bool pickHovered = objectPick && objectPick->kind == ObjectPickKind::ENTITY && entity.id == objectPickHoveredID;
+                if ((entity.id == hoveredEntityID || pickHovered) && !inspected) flags |= Editor2D::ENTITY_HOVERED;
 
                 const auto index = static_cast<std::uint32_t>(frame.entities.size());
                 frame.entities.push_back({{transform->position.x, transform->position.z, half.x, half.y},
@@ -1131,7 +1140,6 @@ namespace MapEditorInternal {
         BuildGeometryEditOverlay(frame);
         BuildPickHighlights();
         BuildGatewayLinks();
-        BuildGatewayPickHighlight();
 
         BuildEntities(frame);
         canvas.SetBlend(true); // DrawEntities and DrawColliderOutlines leave it on

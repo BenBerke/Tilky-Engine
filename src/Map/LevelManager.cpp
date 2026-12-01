@@ -35,6 +35,8 @@ namespace LevelManager {
     ScopedCurrentLevel::ScopedCurrentLevel(Level& level) : previous(currentLevelOverride) { currentLevelOverride = &level; }
     ScopedCurrentLevel::~ScopedCurrentLevel() { currentLevelOverride = previous; }
 
+    bool IsCurrentLevelScoped() { return currentLevelOverride != nullptr; }
+
     void ClearLoadedLevels() {
         loadedLevels.clear();
         currentLevelIndex = -1;

@@ -97,6 +97,7 @@ static SDL_Scancode KeyFor(const std::string& name) {
     if (name == "Esc") return SDL_SCANCODE_ESCAPE;
     if (name.size() == 1 && name[0] >= 'A' && name[0] <= 'Z') return static_cast<SDL_Scancode>(SDL_SCANCODE_A + (name[0] - 'A'));
     if (name.size() == 1 && name[0] >= '1' && name[0] <= '9') return static_cast<SDL_Scancode>(SDL_SCANCODE_1 + (name[0] - '1'));
+    if (name == "0") return SDL_SCANCODE_0;
     return SDL_SCANCODE_UNKNOWN;
 }
 
@@ -175,21 +176,26 @@ static void AddBot() {
     }
 }
 
+// Puts a test script (Scripts/Test/<name>.lua, copied in by the caller) on the
+// Player prefab.
+static void AddPlayerTestScript(const char* name) {
+    const fs::path file = ProjectManager::GetAssetsPath() / "Prefabs/Player/Player.prefab";
+    std::string error;
+    Level prefab;
+    if (!LevelSerialization::LoadPrefabFromFile(file, prefab, &error)) std::printf("prefab: %s\n", error.c_str());
+    LevelManager::ScopedCurrentLevel scope(prefab);
+    ComponentScript& test = prefab.entities[0].AddScript();
+    test.fileName = std::string("Scripts/Test/") + name;
+    test.enabled = true;
+    LevelSerialization::SavePrefabToFile(file, prefab, &error);
+}
+
 // --newenemies: the Prefab Gallery with NewEnemies.lua on the player, plus a Boss
 // Spitter and two Boss Targets (Level Logic prefabs aren't in the gallery).
 static void AddNewEnemiesTest() {
     const fs::path assets = ProjectManager::GetAssetsPath();
     std::string error;
-    {
-        const fs::path file = assets / "Prefabs/Player/Player.prefab";
-        Level prefab;
-        if (!LevelSerialization::LoadPrefabFromFile(file, prefab, &error)) std::printf("prefab: %s\n", error.c_str());
-        LevelManager::ScopedCurrentLevel scope(prefab);
-        ComponentScript& test = prefab.entities[0].AddScript();
-        test.fileName = "Scripts/Test/NewEnemies";
-        test.enabled = true;
-        LevelSerialization::SavePrefabToFile(file, prefab, &error);
-    }
+    AddPlayerTestScript("NewEnemies");
     const fs::path file = assets / "Levels/Prefab Gallery.bson";
     Level level;
     if (!LevelSerialization::LoadLevelFromFile(file, level, nullptr, &error)) std::printf("gallery: %s\n", error.c_str());
@@ -532,6 +538,8 @@ int main(int argc, char** argv) {
     const bool newEnemies = argc > 5 && std::strcmp(argv[5], "--newenemies") == 0;
     if (checkCarry) MakeNoCameraLevel(ProjectManager::GetAssetsPath());
     else if (newEnemies) AddNewEnemiesTest();
+    // --cheats: CheatsTest.lua on the player types every cheat and checks it.
+    else if (argc > 5 && std::strcmp(argv[5], "--cheats") == 0) AddPlayerTestScript("CheatsTest");
     else AddBot();
     if (!Localisation::LoadLanguage("en")) return 3;
     if (!Editor::LoadLevel(argv[2])) return 4;

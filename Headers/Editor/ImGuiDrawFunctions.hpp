@@ -78,11 +78,6 @@ namespace ImGuiDrawFunctions {
         // Make Lift, with MapEditorInternal::makeLiftSettings.
         int liftFloorIndex = -1; // -1: not pressed
 
-        // Parent Sector's Pick on Map: only an inspector on the 2D map sets
-        // parentPickAllowed. The caller starts the pick.
-        bool parentPickAllowed = false;
-        bool parentPick = false; // out: pressed
-
         // Sector presets (SectorPreset.hpp). The inspector only asks; the
         // caller runs the action as its own undo step, since most of them
         // change other sectors too (MapEditorInternal::RunSectorPresetAction).
@@ -102,13 +97,11 @@ namespace ImGuiDrawFunctions {
     // The wall inspector's Gateway section. The inspector never changes the
     // link itself (two-way changes the other wall too, which the inspector's
     // own undo step wouldn't hold): the caller applies a set request with
-    // MapEditorInternal::SetGatewayLink, and starts the pick on the map.
+    // MapEditorInternal::SetGatewayLink.
     struct GatewayRequest {
-        bool pickAllowed = false; // in: the 2D map can pick the target with a click
-        bool pick = false;        // out: Pick on Map was pressed
-        bool set = false;         // out: link `target` (INVALID_ID: remove it)
+        bool set = false; // out: link `target` (INVALID_ID: remove it)
         ID target = INVALID_ID;
-        bool twoWay = true;       // with set and pick
+        bool twoWay = true;
     };
 
     // A non-null openSectorRequest adds buttons for the wall's sectors under

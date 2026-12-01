@@ -33,6 +33,10 @@ namespace LevelManager {
         Level* previous;
     };
 
+    // Whether a ScopedCurrentLevel is in force: CurrentLevel() is then not
+    // the open level.
+    bool IsCurrentLevelScoped();
+
     void ClearLoadedLevels();
 
     // `outExtraData` receives what the file stores beside the Level itself,

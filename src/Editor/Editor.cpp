@@ -486,9 +486,8 @@ namespace Editor {
                 ImGui::SetWindowFocus(nullptr);
 
             const bool teleporterPickTookMouse = HandleTeleporterPick(mouseBlockedByImGui, mapKeyboardBlocked);
-            const bool gatewayPickTookMouse = HandleGatewayPick(mouseBlockedByImGui, mapKeyboardBlocked);
-            const bool parentPickTookMouse = HandleParentSectorPick(mouseBlockedByImGui, mapKeyboardBlocked);
-            HandleEditorInput(mouseBlockedByImGui || teleporterPickTookMouse || gatewayPickTookMouse || parentPickTookMouse,
+            const bool objectPickTookMouse = HandleObjectPick(mouseBlockedByImGui, mapKeyboardBlocked);
+            HandleEditorInput(mouseBlockedByImGui || teleporterPickTookMouse || objectPickTookMouse,
                               mapKeyboardBlocked);
             HandleEditorShortcuts(mapKeyboardBlocked);
 

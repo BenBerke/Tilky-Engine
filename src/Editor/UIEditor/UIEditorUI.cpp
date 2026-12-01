@@ -1484,7 +1484,6 @@ namespace {
                         editingSector = selectedSectorID != INVALID_ID;
                     }
 
-                    HierarchyRowDragSource(SECTOR_REF_PAYLOAD, sector.id, label);
 
                     ImGui::PopID();
                 }
@@ -1516,7 +1515,6 @@ namespace {
                         SelectWall(wall.id);
                     }
 
-                    HierarchyRowDragSource(WALL_REF_PAYLOAD, wall.id, label);
 
                     ImGui::PopID();
                 }

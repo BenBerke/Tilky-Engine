@@ -4509,7 +4509,6 @@ namespace {
                         editingSector = selectedSectorID != INVALID_ID;
                     }
 
-                    HierarchyRowDragSource(SECTOR_REF_PAYLOAD, sector.id, label);
 
                     if (ImGui::BeginPopupContextItem()) {
                         if (ImGui::MenuItem(Get("editor.delete").c_str()))
@@ -4580,7 +4579,6 @@ namespace {
                         else SelectWall(wall.id);
                     }
 
-                    HierarchyRowDragSource(WALL_REF_PAYLOAD, wall.id, label);
 
                     if (ImGui::BeginPopupContextItem()) {
                         if (ImGui::MenuItem(Get("editor.delete").c_str()))
@@ -4637,7 +4635,6 @@ namespace {
                         else SelectLinedef(linedef.id);
                     }
 
-                    HierarchyRowDragSource(LINEDEF_REF_PAYLOAD, linedef.id, label);
 
                     if (ImGui::BeginPopupContextItem()) {
                         if (ImGui::MenuItem(Get("editor.delete").c_str()))
@@ -5242,7 +5239,6 @@ namespace {
         bool copyRequested = false;
         ImGuiDrawFunctions::MakeDoorRequest makeDoorRequest;
         makeDoorRequest.teleporterAllowed = true;
-        makeDoorRequest.parentPickAllowed = true;
 
         // Before the edit starts, so working the overrides out isn't an edit.
         SectorPreset::Refresh(sector);
@@ -5292,9 +5288,6 @@ namespace {
         // Waits for the destination to be clicked on the map (HandleTeleporterPick).
         if (makeDoorRequest.teleporterFloorIndex >= 0) BeginTeleporterPick(sector.id, makeDoorRequest.teleporterFloorIndex);
 
-        // Waits for the parent to be clicked on the map (HandleParentSectorPick).
-        if (makeDoorRequest.parentPick) BeginParentSectorPick(sector.id);
-
         // Its own undo step too: most preset actions change other sectors.
         RunSectorPresetAction(level, sector.id, makeDoorRequest);
     }
@@ -5335,7 +5328,6 @@ namespace {
 
         ID openSectorRequest = INVALID_ID;
         ImGuiDrawFunctions::GatewayRequest gatewayRequest;
-        gatewayRequest.pickAllowed = true;
 
         const bool deleteRequested =
                 ImGuiDrawFunctions::DrawWallEditor(wall, &editingWall, DRAGGABLE, MAP_INSPECTOR_WINDOW_ID, &openSectorRequest,
@@ -5367,7 +5359,6 @@ namespace {
         // still this wall - nothing above added or removed walls.
         const ID gatewayWallID = wall.id;
         if (gatewayRequest.set) SetGatewayLink(level, gatewayWallID, gatewayRequest.target, gatewayRequest.twoWay);
-        if (gatewayRequest.pick) BeginGatewayPick(gatewayWallID, gatewayRequest.twoWay);
 
         if (multiEdit &&
             PropagateWallEdits(level, appearanceBeforeEdit, wall, selectedWalls, selectedWallID))
@@ -5517,7 +5508,10 @@ namespace {
             using WallSnapStatus = ImGuiDrawFunctions::EntityInspectorState::WallSnapStatus;
 
             switch (entityInspectorState.wallSnapStatus) {
-                case WallSnapStatus::Off: WallSnap::BeginPicking(wallSnapTargets, entity.id); break;
+                case WallSnapStatus::Off:
+                    objectPick.reset(); // one pick at a time
+                    WallSnap::BeginPicking(wallSnapTargets, entity.id);
+                    break;
                 case WallSnapStatus::Picking: WallSnap::CancelPicking(); break;
                 case WallSnapStatus::Snapped: DisableWallSnapsWithUndo(wallSnapTargets); break;
             }
@@ -7405,7 +7399,6 @@ namespace MapEditorInternal {
         const ImGuiID dockSpaceID = DrawDockSpaceHost();
         DrawMapPanel(dockSpaceID);
         SubmitCanvasEntityDragSource();
-        SubmitCanvasRefDragSource();
         DrawCanvasPickUI();
 
         Level &level = LevelManager::CurrentLevel();

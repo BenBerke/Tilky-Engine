@@ -1108,6 +1108,7 @@ inline void MakePlayer(const std::vector<Str>& weaponViews) {
             fx.publicValues["splashLavaPrefab"] = effect("Splash Lava");
         }
         AddLua(e, "Scripts/Player/PlayerHealth");
+        AddLua(e, "Scripts/Player/Cheats");
         AddLua(e, "Scripts/Player/ViewFeel");
         AddLua(e, "Scripts/World/LiquidSplashes");
         {

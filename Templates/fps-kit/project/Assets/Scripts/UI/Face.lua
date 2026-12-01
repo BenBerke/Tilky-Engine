@@ -45,7 +45,7 @@ function Update()
     local band = Band(health)
 
     if health <= 0 then Show("STFDEAD0") return end
-    if Game.GetVariable(invulnerableVariable) ~= 0 then Show("STFGOD0") return end
+    if Game.GetVariable(invulnerableVariable) ~= 0 or Global.GodMode then Show("STFGOD0") return end
 
     -- What just happened?
     if lastHealth ~= nil and health < lastHealth then

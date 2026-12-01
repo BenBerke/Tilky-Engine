@@ -490,13 +490,9 @@ namespace MapEditorInternal {
     // its highlight. INVALID_ID otherwise.
     extern ID teleporterPickHoveredSectorID;
 
-    // The wall under the cursor while a gateway waits for its target, for
-    // its highlight. INVALID_ID otherwise.
-    extern ID gatewayPickHoveredWallID;
-
-    // The sector under the cursor while a sector waits for its parent to be
-    // picked, for its highlight. INVALID_ID otherwise.
-    extern ID parentPickHoveredSectorID;
+    // The object under the cursor while an object field waits for a pick
+    // (objectPick), for its highlight. INVALID_ID otherwise.
+    extern ID objectPickHoveredID;
 
     // True from the mouse-down that starts a wall body/endpoint drag
     // until that drag is committed.
@@ -1486,50 +1482,48 @@ namespace MapEditorInternal {
     // when something changed.
     bool SetGatewayLink(Level& level, ID wallID, ID targetID, bool twoWay);
 
-    // The wall inspector's Pick on Map: waits for a click on the target wall
-    // in the 2D map (any mode) or the Scene view, like Make Teleporter.
-    // Empty when it isn't.
-    struct GatewayPick {
-        ID wallID = INVALID_ID;
-        bool twoWay = true;
+    // ---- Pick for object fields --------------------------------------
+    // Every inspector field that names a level object (an entity, wall,
+    // sector or linedef: event targets, script variables, component
+    // fields, a gateway's target, a parent sector) has a Pick button. It
+    // waits for a click on such an object in the 2D map (any mode) or a
+    // right-click on it in the Scene view; Escape, the button again, or
+    // the field going away cancels. The picked ID goes back to the field
+    // the next time it is drawn (TakeObjectPickResult), so it is applied
+    // like a dropdown pick and lands in the inspector's undo step.
+    enum class ObjectPickKind { ENTITY, WALL, SECTOR, LINEDEF };
+
+    struct ObjectPick {
+        ObjectPickKind kind = ObjectPickKind::ENTITY;
+        unsigned int field = 0; // the field's ImGuiID
+        // Whether an object may go in the field (not the field's own
+        // object, no sector cycle, ...). Empty takes anything.
+        std::function<bool(ID)> accept;
+        const char* rejectKey = nullptr; // warning when accept says no
+        int lastSeenFrame = 0;           // the field was last drawn then
     };
-    extern std::optional<GatewayPick> gatewayPick;
+    extern std::optional<ObjectPick> objectPick;
 
-    void BeginGatewayPick(ID wallID, bool twoWay);
+    void BeginObjectPick(ObjectPickKind kind, unsigned int field, std::function<bool(ID)> accept = {},
+                         const char* rejectKey = nullptr);
 
-    // Ends a waiting gateway pick with "cancelled" on screen. Nothing when
-    // none is waiting.
-    void CancelGatewayPick();
+    // Ends a waiting pick with "cancelled" on screen. Nothing when none is.
+    void CancelObjectPick();
 
-    // A click on `targetID` (INVALID_ID: nothing there) while a gateway
-    // waits, from the 2D map or the Scene view. True when it linked and the
-    // pick ended; false with a warning on screen, still waiting.
-    bool TryFinishGatewayPick(Level& level, ID targetID);
+    // A click on `id` (INVALID_ID: nothing of the kind there) while a pick
+    // waits, from the 2D map or the Scene view. True when the pick ended;
+    // false with a warning on screen, still waiting.
+    bool TryFinishObjectPick(ID id);
+
+    // Whether `field` is the one waiting. Called by the field every frame
+    // it is drawn, which keeps the pick alive.
+    [[nodiscard]] bool IsObjectPickWaitingFor(unsigned int field);
+
+    // The object picked for `field`, once.
+    [[nodiscard]] std::optional<ID> TakeObjectPickResult(unsigned int field);
 
     // As HandleTeleporterPick.
-    bool HandleGatewayPick(bool mouseBlockedByImGui, bool keyboardBlockedByImgui);
-
-    // Sets `sectorID`'s parent (INVALID_ID detaches it) as one undo step.
-    // False when nothing changed or the parent would make a cycle.
-    bool SetSectorParentWithUndo(Level& level, ID sectorID, ID parentID);
-
-    // The sector inspector's Parent Sector Pick on Map: waits for a click on
-    // the parent sector in the 2D map (any mode) or on one of its floors or
-    // ceilings in the Scene view, like the gateway pick.
-    // Empty when it isn't waiting.
-    struct ParentSectorPick {
-        ID sectorID = INVALID_ID;
-    };
-    extern std::optional<ParentSectorPick> parentSectorPick;
-
-    void BeginParentSectorPick(ID sectorID);
-
-    // As CancelGatewayPick / TryFinishGatewayPick.
-    void CancelParentSectorPick();
-    bool TryFinishParentSectorPick(Level& level, ID parentID);
-
-    // As HandleTeleporterPick.
-    bool HandleParentSectorPick(bool mouseBlockedByImGui, bool keyboardBlockedByImgui);
+    bool HandleObjectPick(bool mouseBlockedByImGui, bool keyboardBlockedByImgui);
 
     // Deletes every wall in the current selection as one undoable
     // operation, with a single topology rebuild at the end.
@@ -2340,15 +2334,12 @@ namespace MapEditorInternal {
     // `value` changes.
     bool DrawAssetField(const char* label, std::string& value, AssetKind kind, float previewSize = 0.0f);
 
-    // Drag-and-drop of level objects onto Entity/Wall/Sector fields. Sources
-    // are the hierarchy rows (all three kinds) and the canvas: a left press
-    // that carries on onto a panel (see SubmitCanvasEntityDragSource and
-    // SubmitCanvasRefDragSource); targets are the script reference fields
-    // and the sector Parent field.
+    // Drag-and-drop of an entity onto the Asset Browser, which makes a
+    // prefab of it. Sources are the hierarchy rows and the canvas: a left
+    // press that carries on onto a panel (see SubmitCanvasEntityDragSource).
+    // Object fields don't take drops; they have a Pick button
+    // (BeginObjectPick).
     inline constexpr const char* ENTITY_REF_PAYLOAD = "TILKY_ENTITY_REF";
-    inline constexpr const char* WALL_REF_PAYLOAD = "TILKY_WALL_REF";
-    inline constexpr const char* SECTOR_REF_PAYLOAD = "TILKY_SECTOR_REF";
-    inline constexpr const char* LINEDEF_REF_PAYLOAD = "TILKY_LINEDEF_REF";
 
     struct LevelObjectDragPayload {
         ID id = INVALID_ID;
@@ -2359,8 +2350,8 @@ namespace MapEditorInternal {
         bool fromCanvas = false;
     };
 
-    // Makes the hierarchy row just drawn draggable onto a matching
-    // Entity/Wall/Sector field. Used by both the Map Editor's and the UI
+    // Makes the hierarchy row just drawn draggable (an entity onto the Asset
+    // Browser). Used by both the Map Editor's and the UI
     // Editor's hierarchies. Defined in MapEditorUI.cpp.
     void HierarchyRowDragSource(const char* payloadType, ID id, const std::string& label);
 
@@ -2387,7 +2378,7 @@ namespace MapEditorInternal {
 
     // Called once per frame from the UI pass. Turns an in-progress canvas
     // entity drag into an ImGui drag source while the cursor is over a
-    // panel, so it can be dropped onto a script field. Defined in
+    // panel, so it can be dropped onto the Asset Browser. Defined in
     // MapEditorInput.cpp.
     void SubmitCanvasEntityDragSource();
 
@@ -2401,17 +2392,6 @@ namespace MapEditorInternal {
     // INVALID_ID when the inspector should follow the selection as usual.
     // Defined in MapEditorInput.cpp.
     ID GetCanvasDragPinnedEntity();
-
-    // Called once per frame from the UI pass. A left press on a wall, or on
-    // empty canvas inside a sector, that is still held over a panel becomes
-    // an ImGui drag source of that wall or sector, so it can be dropped onto
-    // a Wall/Sector field. Defined in MapEditorInput.cpp.
-    void SubmitCanvasRefDragSource();
-
-    // Undoes what the press of the dropped canvas wall/sector drag did - a
-    // wall move, a box selection or a just-started sector drawing - and
-    // puts back the selection it replaced. Defined in MapEditorInput.cpp.
-    void RevertCanvasRefDrag();
 
     // The single Unity-style selection: clears every selection that isn't
     // of `keep`'s kind (walls, sectors, linedefs, entities) and closes its

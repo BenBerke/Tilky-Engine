@@ -220,11 +220,8 @@ namespace {
 
     // ── Reference-field pickers (Entity / Wall / Sector / Component / Behaviour)
     //
-    // Entity, Wall and Sector fields accept a drop of the matching row from
-    // the Map Editor's hierarchy, or of the object dragged straight off the
-    // canvas (see SubmitCanvasEntityDragSource / SubmitCanvasRefDragSource).
-    // Each keeps its combo box for picking by hand. Component and Behaviour
-    // fields are combo-only. Asset fields (textures, etc.) get drag-and-drop
+    // Each has a combo box for picking by hand and a Pick button for clicking
+    // the object on the 2D map or in the Scene view (ObjectPickButton). Asset fields (textures, etc.) get drag-and-drop
     // by reusing MapEditorInternal::DrawAssetField below, same as every other
     // texture/sound/script field in the inspector.
 
@@ -255,39 +252,54 @@ namespace {
         return buf;
     }
 
-    // Drop target for the item just drawn. A drop from the canvas also
-    // undoes what the press did on the way here (an entity or wall move, a
-    // box selection, a started drawing) - the user was assigning the
-    // object, not editing the map.
-    bool AcceptLevelObjectDrop(const char *payloadType, ID &id) {
-        if (!ImGui::BeginDragDropTarget()) return false;
+    // The Pick button beside an object field: pressed, the next click on
+    // an object of `kind` in the 2D map (or right-click in the Scene view)
+    // fills the field (MapEditorInternal::BeginObjectPick); pressed again it
+    // cancels. Returns the picked object on the frame it comes back. Not
+    // drawn while the inspector works on something other than the open
+    // level (a prefab, a sector preset), whose objects the map doesn't show.
+    std::optional<ID> ObjectPickButton(const MapEditorInternal::ObjectPickKind kind, std::function<bool(ID)> accept = {},
+                                       const char *rejectKey = nullptr) {
+        if (LevelManager::IsCurrentLevelScoped()) return std::nullopt;
 
-        bool changed = false;
+        const ImGuiID field = ImGui::GetID("##objectPick");
+        const std::optional<ID> result = MapEditorInternal::TakeObjectPickResult(field);
+        const bool waiting = MapEditorInternal::IsObjectPickWaitingFor(field);
 
-        if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload(payloadType)) {
-            MapEditorInternal::LevelObjectDragPayload dropped;
-            std::memcpy(&dropped, payload->Data, sizeof(dropped));
+        if (waiting) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        const bool pressed = ImGui::Button((Localisation::Get(waiting ? "editor.object_pick.cancel" : "editor.object_pick.pick") +
+                                            "###objectPick").c_str());
+        if (waiting) ImGui::PopStyleColor();
 
-            id = dropped.id;
-            changed = true;
+        ImGuiDrawFunctions::Tooltip(Localisation::Get(waiting ? "editor.tooltip.object_pick.cancel"
+                                                              : "editor.tooltip.object_pick.pick").c_str());
 
-            if (dropped.fromCanvas) {
-                if (std::strcmp(payloadType, MapEditorInternal::ENTITY_REF_PAYLOAD) == 0) MapEditorInternal::RevertCanvasEntityDrag();
-                else MapEditorInternal::RevertCanvasRefDrag();
-            }
+        if (pressed) {
+            if (waiting) MapEditorInternal::CancelObjectPick();
+            else MapEditorInternal::BeginObjectPick(kind, field, std::move(accept), rejectKey);
         }
 
-        ImGui::EndDragDropTarget();
-        return changed;
+        return result;
+    }
+
+    // Room ObjectPickButton takes after the field before it on the line.
+    float ObjectPickButtonWidth() {
+        if (LevelManager::IsCurrentLevelScoped()) return 0.0f;
+
+        const ImGuiStyle &style = ImGui::GetStyle();
+        const float text = std::max(ImGui::CalcTextSize(Localisation::Get("editor.object_pick.pick").c_str()).x,
+                                    ImGui::CalcTextSize(Localisation::Get("editor.object_pick.cancel").c_str()).x);
+        return text + style.FramePadding.x * 2.0f + style.ItemSpacing.x;
     }
 
     // Shared body of the Entity/Wall/Sector fields: label, a combo with
-    // "(None)" plus whatever drawOptions lists, and the combo itself doubling
-    // as the drop target for `payloadType`.
+    // "(None)" plus whatever drawOptions lists, and a Pick button for
+    // clicking a `kind` object on the map that `accept` takes.
     template<typename DrawOptions>
     bool DrawLevelObjectRefField(const char *label, ID &id, const std::string &preview,
-                                 const char *payloadType, const char *tooltipKey,
-                                 DrawOptions &&drawOptions) {
+                                 const MapEditorInternal::ObjectPickKind kind, const char *tooltipKey,
+                                 DrawOptions &&drawOptions, std::function<bool(ID)> accept = {},
+                                 const char *rejectKey = nullptr) {
         bool changed = false;
 
         ImGui::PushID(label);
@@ -306,10 +318,14 @@ namespace {
             ImGui::EndCombo();
         }
 
-        changed |= AcceptLevelObjectDrop(payloadType, id);
+        ImGuiDrawFunctions::Tooltip(Localisation::Get(tooltipKey).c_str());
 
-        if (ImGui::GetDragDropPayload() == nullptr)
-            ImGuiDrawFunctions::Tooltip(Localisation::Get(tooltipKey).c_str());
+        ImGui::SameLine();
+        if (const std::optional<ID> picked = ObjectPickButton(kind, std::move(accept), rejectKey);
+            picked.has_value() && *picked != id) {
+            id = *picked;
+            changed = true;
+        }
 
         ImGui::PopID();
         return changed;
@@ -325,7 +341,7 @@ namespace {
         // Picking a level entity (or None) replaces a prefab.
         bool changed = DrawLevelObjectRefField(
             label, ref.entityId, preview,
-            MapEditorInternal::ENTITY_REF_PAYLOAD, "editor.ref_field.tooltip.entity",
+            MapEditorInternal::ObjectPickKind::ENTITY, "editor.ref_field.tooltip.entity",
             [&level](ID &id, bool &changed) {
                 for (const Entity &candidate : level.entities) {
                     const bool isSelected = candidate.id == id;
@@ -364,7 +380,7 @@ namespace {
 
         return DrawLevelObjectRefField(
             label, ref.wallId, preview,
-            MapEditorInternal::WALL_REF_PAYLOAD, "editor.ref_field.tooltip.wall",
+            MapEditorInternal::ObjectPickKind::WALL, "editor.ref_field.tooltip.wall",
             [&level](ID &id, bool &changed) {
                 for (const Wall &candidate : level.walls) {
                     const bool isSelected = candidate.id == id;
@@ -390,7 +406,7 @@ namespace {
 
         return DrawLevelObjectRefField(
             label, ref.sectorId, preview,
-            MapEditorInternal::SECTOR_REF_PAYLOAD, "editor.ref_field.tooltip.sector",
+            MapEditorInternal::ObjectPickKind::SECTOR, "editor.ref_field.tooltip.sector",
             [&level](ID &id, bool &changed) {
                 for (const Sector &candidate : level.sectors) {
                     const bool isSelected = candidate.id == id;
@@ -469,35 +485,29 @@ namespace {
             ImGui::EndCombo();
         }
 
-        // An entity dragged from the hierarchy or the level picks its first
-        // component of this type. Entities without one aren't accepted, so
-        // the field doesn't light up for them.
-        if (ImGui::BeginDragDropTarget()) {
-            const ImGuiPayload *active = ImGui::GetDragDropPayload();
+        ImGuiDrawFunctions::Tooltip(Localisation::Get("editor.ref_field.tooltip.component").c_str());
 
-            if (active != nullptr && active->IsDataType(MapEditorInternal::ENTITY_REF_PAYLOAD)) {
-                MapEditorInternal::LevelObjectDragPayload dragged;
-                std::memcpy(&dragged, active->Data, sizeof(dragged));
+        // A picked entity gives its first component of this type; entities
+        // without one aren't taken.
+        ImGui::SameLine();
+        const std::optional<ID> picked = ObjectPickButton(
+            MapEditorInternal::ObjectPickKind::ENTITY,
+            [componentType](const ID entityID) {
+                Entity *candidate = LevelManager::CurrentLevel().GetEntity(entityID);
+                return candidate != nullptr && !ComponentInstancesByType(*candidate, componentType).empty();
+            },
+            "editor.object_pick.no_component");
 
-                Entity *candidate = level.GetEntity(dragged.id);
-                const std::vector<std::uint64_t> instances = candidate != nullptr
-                    ? ComponentInstancesByType(*candidate, componentType)
-                    : std::vector<std::uint64_t>{};
-
-                if (!instances.empty() && ImGui::AcceptDragDropPayload(MapEditorInternal::ENTITY_REF_PAYLOAD)) {
-                    ref.entityId = dragged.id;
+        if (picked.has_value()) {
+            if (Entity *candidate = level.GetEntity(*picked)) {
+                const std::vector<std::uint64_t> instances = ComponentInstancesByType(*candidate, componentType);
+                if (!instances.empty() && (ref.entityId != *picked || ref.instanceId != instances.front())) {
+                    ref.entityId = *picked;
                     ref.instanceId = instances.front();
                     changed = true;
-
-                    if (dragged.fromCanvas) MapEditorInternal::RevertCanvasEntityDrag();
                 }
             }
-
-            ImGui::EndDragDropTarget();
         }
-
-        if (ImGui::GetDragDropPayload() == nullptr)
-            ImGuiDrawFunctions::Tooltip(Localisation::Get("editor.ref_field.tooltip.component").c_str());
 
         ImGui::PopID();
         return changed;
@@ -549,6 +559,27 @@ namespace {
             }
 
             ImGui::EndCombo();
+        }
+
+        // A picked entity gives its first script.
+        ImGui::SameLine();
+        const std::optional<ID> picked = ObjectPickButton(
+            MapEditorInternal::ObjectPickKind::ENTITY,
+            [](const ID entityID) {
+                Entity *candidate = LevelManager::CurrentLevel().GetEntity(entityID);
+                return candidate != nullptr && !candidate->GetScripts().empty();
+            },
+            "editor.object_pick.no_script");
+
+        if (picked.has_value()) {
+            if (Entity *candidate = level.GetEntity(*picked); candidate != nullptr && !candidate->GetScripts().empty()) {
+                const ComponentScript *script = candidate->GetScripts().front();
+                if (ref.entityId != *picked || ref.instanceId != script->instanceID) {
+                    ref.entityId = *picked;
+                    ref.instanceId = script->instanceID;
+                    changed = true;
+                }
+            }
         }
 
         ImGui::PopID();
@@ -2342,14 +2373,16 @@ namespace ImGuiDrawFunctions {
     }
 
     // A searchable dropdown of the level's objects of `kind` (an entity,
-    // sector, wall or linedef), which also takes them dragged from the
-    // hierarchy or the canvas. The caller puts the Property label first.
-    static void DrawLevelObjectPicker(const char *imguiID, const EventOwnerKind kind, ID &targetID) {
+    // sector, wall or linedef), with a Pick button for clicking one on the
+    // map. The caller puts the Property label first. `tooltipKey` goes on the
+    // dropdown; `excludeID` can't be picked on the map (the owner itself).
+    static void DrawLevelObjectPicker(const char *imguiID, const EventOwnerKind kind, ID &targetID,
+                                      const char *tooltipKey = nullptr, const ID excludeID = INVALID_ID) {
         Level &level = LevelManager::CurrentLevel();
         static std::string search;
 
         std::string preview = Get("events.call.pick_object");
-        const char *payloadType = MapEditorInternal::ENTITY_REF_PAYLOAD;
+        MapEditorInternal::ObjectPickKind pickKind = MapEditorInternal::ObjectPickKind::ENTITY;
         std::vector<std::pair<ID, std::string> > options;
 
         switch (kind) {
@@ -2357,15 +2390,15 @@ namespace ImGuiDrawFunctions {
                 for (const Entity &entity: level.entities) options.emplace_back(entity.id, DescribeEntity(entity));
                 break;
             case EventOwnerKind::SECTOR:
-                payloadType = MapEditorInternal::SECTOR_REF_PAYLOAD;
+                pickKind = MapEditorInternal::ObjectPickKind::SECTOR;
                 for (const Sector &sector: level.sectors) options.emplace_back(sector.id, DescribeSector(sector));
                 break;
             case EventOwnerKind::LINE:
-                payloadType = MapEditorInternal::WALL_REF_PAYLOAD;
+                pickKind = MapEditorInternal::ObjectPickKind::WALL;
                 for (const Wall &wall: level.walls) options.emplace_back(wall.id, DescribeWall(wall));
                 break;
             case EventOwnerKind::LINEDEF:
-                payloadType = MapEditorInternal::LINEDEF_REF_PAYLOAD;
+                pickKind = MapEditorInternal::ObjectPickKind::LINEDEF;
                 for (const Linedef &linedef: level.linedefs) options.emplace_back(linedef.id, DescribeLinedef(linedef));
                 break;
             default:
@@ -2377,6 +2410,7 @@ namespace ImGuiDrawFunctions {
             preview = it != options.end() ? it->second : Get("events.call.missing_object");
         }
 
+        ImGui::SetNextItemWidth(-std::max(ObjectPickButtonWidth(), FLT_MIN));
         if (ImGui::BeginCombo(imguiID, preview.c_str(), ImGuiComboFlags_HeightLarge)) {
             if (ImGui::IsWindowAppearing()) {
                 search.clear();
@@ -2401,7 +2435,16 @@ namespace ImGuiDrawFunctions {
             if (options.empty()) ImGui::TextDisabled("%s", Get("events.call.no_objects").c_str());
             ImGui::EndCombo();
         }
-        AcceptLevelObjectDrop(payloadType, targetID);
+        if (tooltipKey != nullptr) Tooltip(Get(tooltipKey).c_str());
+
+        std::function<bool(ID)> accept;
+        if (excludeID != INVALID_ID) accept = [excludeID](const ID id) { return id != excludeID; };
+
+        ImGui::SameLine();
+        ImGui::PushID(imguiID);
+        if (const std::optional<ID> picked = ObjectPickButton(pickKind, std::move(accept), "editor.object_pick.not_itself"))
+            targetID = *picked;
+        ImGui::PopID();
     }
 
     // The object a picked call target (ENTITY, SECTOR, WALL, LINEDEF) names.
@@ -2416,8 +2459,7 @@ namespace ImGuiDrawFunctions {
         }
 
         Property("");
-        DrawLevelObjectPicker("##Object", kind, call.targetID);
-        if (ImGui::GetDragDropPayload() == nullptr) Tooltip(Get("editor.tooltip.events.call_object").c_str());
+        DrawLevelObjectPicker("##Object", kind, call.targetID, "editor.tooltip.events.call_object");
     }
 
     // The target, its object or tag, the dispatch name and what will answer.
@@ -3405,12 +3447,12 @@ namespace ImGuiDrawFunctions {
                                     InputOrDrag3("##Position", &payload.position.x, draggable);
                                 } else if (payload.target == TeleportTarget::ENTITY) {
                                     Property(Get("events.teleport.entity").c_str());
-                                    DrawLevelObjectPicker("##TeleportEntity", EventOwnerKind::ENTITY, payload.targetID);
-                                    if (ImGui::GetDragDropPayload() == nullptr) Tooltip(Get("editor.tooltip.dispatches.teleport_entity").c_str());
+                                    DrawLevelObjectPicker("##TeleportEntity", EventOwnerKind::ENTITY, payload.targetID,
+                                                          "editor.tooltip.dispatches.teleport_entity");
                                 } else {
                                     Property(Get("events.teleport.sector").c_str());
-                                    DrawLevelObjectPicker("##TeleportSector", EventOwnerKind::SECTOR, payload.targetID);
-                                    if (ImGui::GetDragDropPayload() == nullptr) Tooltip(Get("editor.tooltip.dispatches.teleport_sector").c_str());
+                                    DrawLevelObjectPicker("##TeleportSector", EventOwnerKind::SECTOR, payload.targetID,
+                                                          "editor.tooltip.dispatches.teleport_sector");
 
                                     // Its floors, bottom first.
                                     const Sector *sector = level.GetSector(payload.targetID);
@@ -3527,8 +3569,8 @@ namespace ImGuiDrawFunctions {
                                     }
                                     case PathfinderAction::GO_TO_SECTOR: {
                                         Property(Get("events.teleport.sector").c_str());
-                                        DrawLevelObjectPicker("##PathfinderSector", EventOwnerKind::SECTOR, payload.targetID);
-                                        if (ImGui::GetDragDropPayload() == nullptr) Tooltip(Get("editor.tooltip.dispatches.pathfinder_sector").c_str());
+                                        DrawLevelObjectPicker("##PathfinderSector", EventOwnerKind::SECTOR, payload.targetID,
+                                                              "editor.tooltip.dispatches.pathfinder_sector");
 
                                         const Sector *sector = level.GetSector(payload.targetID);
                                         const int floorCount = sector ? static_cast<int>(sector->floors.size()) : 1;
@@ -3542,9 +3584,9 @@ namespace ImGuiDrawFunctions {
                                     case PathfinderAction::FOLLOW_INSTIGATOR:
                                         if (payload.action == PathfinderAction::FOLLOW_ENTITY) {
                                             Property(Get("events.teleport.entity").c_str());
-                                            DrawLevelObjectPicker("##PathfinderEntity", EventOwnerKind::ENTITY, payload.targetID);
+                                            DrawLevelObjectPicker("##PathfinderEntity", EventOwnerKind::ENTITY, payload.targetID,
+                                                                  "editor.tooltip.dispatches.pathfinder_entity", ownerID);
                                             if (payload.targetID == ownerID) payload.targetID = INVALID_ID; // can't follow itself
-                                            if (ImGui::GetDragDropPayload() == nullptr) Tooltip(Get("editor.tooltip.dispatches.pathfinder_entity").c_str());
                                         }
 
                                         Property(Get("events.offset").c_str());
@@ -3580,7 +3622,7 @@ namespace ImGuiDrawFunctions {
 
                                 if (payload.action == MonsterAIAction::WAKE_ON_ENTITY) {
                                     Property(Get("events.teleport.entity").c_str());
-                                    DrawLevelObjectPicker("##MonsterEntity", EventOwnerKind::ENTITY, payload.targetID);
+                                    DrawLevelObjectPicker("##MonsterEntity", EventOwnerKind::ENTITY, payload.targetID, nullptr, ownerID);
                                     if (payload.targetID == ownerID) payload.targetID = INVALID_ID; // can't chase itself
                                 }
                                 else if (payload.action == MonsterAIAction::HURT) {
@@ -5010,7 +5052,7 @@ namespace ImGuiDrawFunctions {
 
             const bool parentPicked = DrawLevelObjectRefField(
                 Get("sector.parent_field").c_str(), requestedParent, parentPreview,
-                MapEditorInternal::SECTOR_REF_PAYLOAD, "editor.tooltip.sector.parent",
+                MapEditorInternal::ObjectPickKind::SECTOR, "editor.tooltip.sector.parent",
                 [&level, &sector](ID &id, bool &changed) {
                     for (const Sector &candidate : level.sectors) {
                         // The sector itself and its descendants would make a cycle.
@@ -5025,16 +5067,14 @@ namespace ImGuiDrawFunctions {
 
                         if (isSelected) ImGui::SetItemDefaultFocus();
                     }
-                }
+                },
+                [sectorID = sector.id](const ID id) { return !LevelManager::CurrentLevel().IsSectorAncestor(sectorID, id); },
+                "sector.parent_cycle_error"
             );
 
-            // Only a drop can get here with a cycle, the combo never lists one.
+            // The combo never lists a cycle and the pick refuses one, so this
+            // only fails if the level changed underneath.
             if (parentPicked) parentRejected = !level.SetSectorParent(sector.id, requestedParent);
-
-            if (makeDoorRequest != nullptr && makeDoorRequest->parentPickAllowed) {
-                if (ImGui::Button(Get("sector.parent.pick").c_str())) makeDoorRequest->parentPick = true;
-                Tooltip(Get("editor.tooltip.sector.parent.pick").c_str());
-            }
 
             if (parentRejected) WarningText(Get("sector.parent_cycle_error").c_str());
 
@@ -5330,7 +5370,7 @@ namespace ImGuiDrawFunctions {
 
             const bool targetChanged = DrawLevelObjectRefField(
                 label.c_str(), picked, preview,
-                MapEditorInternal::WALL_REF_PAYLOAD, "editor.tooltip.wall.gateway.target",
+                MapEditorInternal::ObjectPickKind::WALL, "editor.tooltip.wall.gateway.target",
                 [&level, &wall](ID &id, bool &changed) {
                     for (const Wall &candidate : level.walls) {
                         if (candidate.id == wall.id) continue;
@@ -5344,23 +5384,15 @@ namespace ImGuiDrawFunctions {
 
                         if (isSelected) ImGui::SetItemDefaultFocus();
                     }
-                }
+                },
+                [wallID = wall.id](const ID id) { return id != wallID; },
+                "wall.gateway.pick_same_wall"
             );
 
             if (targetChanged && picked != wall.gatewayTarget) {
                 request.set = true;
                 request.target = picked;
                 request.twoWay = twoWay;
-            }
-
-            if (request.pickAllowed) {
-                if (ImGui::Button(Get("wall.gateway.pick").c_str())) {
-                    request.pick = true;
-                    request.twoWay = twoWay;
-                }
-                Tooltip(Get("editor.tooltip.wall.gateway.pick").c_str());
-
-                if (linked) ImGui::SameLine();
             }
 
             if (linked) {
@@ -7275,7 +7307,7 @@ namespace ImGuiDrawFunctions {
                         DrawLevelObjectRefField(
                             Get("component.pathfinder.target").c_str(), c->targetEntityID,
                             target != nullptr ? DescribeEntity(*target) : "(None)",
-                            MapEditorInternal::ENTITY_REF_PAYLOAD, "editor.tooltip.component.pathfinder.target",
+                            MapEditorInternal::ObjectPickKind::ENTITY, "editor.tooltip.component.pathfinder.target",
                             [&level, selfID](ID &id, bool &changed) {
                                 for (const Entity &candidate : level.entities) {
                                     if (candidate.id == selfID) continue;
@@ -7286,10 +7318,10 @@ namespace ImGuiDrawFunctions {
                                     }
                                     if (isSelected) ImGui::SetItemDefaultFocus();
                                 }
-                            }
+                            },
+                            [selfID](const ID id) { return id != selfID; },
+                            "editor.object_pick.not_itself"
                         );
-                        // Dropped onto itself from the canvas.
-                        if (c->targetEntityID == selfID) c->targetEntityID = INVALID_ID;
                     }
                     {
                         PrefabField prefabField("offset");
