@@ -28,6 +28,19 @@ constexpr EventVariableID GLOBAL_EVENT_VARIABLE_BIT = EventVariableID{1} << 31;
 [[nodiscard]] constexpr bool IsGlobalEventVariable(const EventVariableID id) noexcept {
     return (id & GLOBAL_EVENT_VARIABLE_BIT) != 0;
 }
+
+// Two reserved variable IDs, at the top of the level range (level IDs stop
+// below them), that mean an object's own state instead of a variable:
+// Object State is the event's or dispatch's own object (wall, linedef,
+// floor, entity), Instigator State the entity that started it. Saved as
+// these numbers, so never change them.
+constexpr EventVariableID OBJECT_STATE_VARIABLE = GLOBAL_EVENT_VARIABLE_BIT - 1;
+constexpr EventVariableID INSTIGATOR_STATE_VARIABLE = GLOBAL_EVENT_VARIABLE_BIT - 2;
+constexpr EventVariableID FIRST_RESERVED_EVENT_VARIABLE = INSTIGATOR_STATE_VARIABLE;
+
+[[nodiscard]] constexpr bool IsStateVariable(const EventVariableID id) noexcept {
+    return id == OBJECT_STATE_VARIABLE || id == INSTIGATOR_STATE_VARIABLE;
+}
 constexpr ID INVALID_ENTITY_ID = INVALID_ID;
 
 // Counts the level switches of the running game (Game.LoadLevel, the Load

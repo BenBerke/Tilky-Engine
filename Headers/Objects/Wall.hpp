@@ -95,6 +95,13 @@ struct Wall {
     // TagRegistry IDs; names are looked up with TagRegistry::GetName.
     std::vector<TagId> tagIds;
 
+    // Object State: a small number of its own that events read and set
+    // (Set Variable's Object State / Instigator State). Starts at 0.
+    int8_t state = 0;
+    // Save Permanently: changes made while playing are written to disk and
+    // come back when the level starts again (ObjectStateSaves).
+    bool saveState = false;
+
     Vector2 start, end;
     Vector4 color;
 

@@ -299,7 +299,11 @@ namespace {
         const std::uint32_t parts = PartsOf(target, data);
 
         const SectorFloor* tagLayer = target.Layer(SECTOR_PRESET_TAGS);
-        if ((parts & SECTOR_PRESET_TAGS) && tagLayer && tagLayer->tagIds != PresetLayer(data).tagIds) link.overrides.emplace_back(TAGS);
+        // The Information part: tags and Object State, one unit.
+        if ((parts & SECTOR_PRESET_TAGS) && tagLayer &&
+            (tagLayer->tagIds != PresetLayer(data).tagIds || tagLayer->state != PresetLayer(data).state ||
+             tagLayer->saveState != PresetLayer(data).saveState))
+            link.overrides.emplace_back(TAGS);
         if ((parts & SECTOR_PRESET_LIGHT) && !(target.sector.light == preset.light)) link.overrides.emplace_back(LIGHT);
 
         if (parts & SECTOR_PRESET_FLOOR)
@@ -344,8 +348,11 @@ namespace {
         const std::uint32_t parts = PartsOf(target, data);
         Sector& sector = target.sector;
 
-        if (SectorFloor* layer = target.Layer(SECTOR_PRESET_TAGS); layer && (parts & SECTOR_PRESET_TAGS) && !overridden(TAGS))
+        if (SectorFloor* layer = target.Layer(SECTOR_PRESET_TAGS); layer && (parts & SECTOR_PRESET_TAGS) && !overridden(TAGS)) {
             layer->tagIds = PresetLayer(data).tagIds;
+            layer->state = PresetLayer(data).state;
+            layer->saveState = PresetLayer(data).saveState;
+        }
         if ((parts & SECTOR_PRESET_LIGHT) && !overridden(LIGHT)) sector.light = preset.light;
 
         if (parts & SECTOR_PRESET_FLOOR)
@@ -479,7 +486,11 @@ namespace SectorPreset {
             layer.dispatches = space.dispatches;
         }
         if (parts & SECTOR_PRESET_TAGS)
-            if (const SectorFloor* from = target.Layer(SECTOR_PRESET_TAGS)) layer.tagIds = from->tagIds;
+            if (const SectorFloor* from = target.Layer(SECTOR_PRESET_TAGS)) {
+                layer.tagIds = from->tagIds;
+                layer.state = from->state;
+                layer.saveState = from->saveState;
+            }
         if (parts & SECTOR_PRESET_LIGHT) data.sector.light = sector.light;
         if (parts & SECTOR_PRESET_SCRIPTS) {
             data.sector.scripts.clear();
@@ -682,6 +693,8 @@ namespace SectorPreset {
             const SectorFloor* layer = target.Layer(SECTOR_PRESET_TAGS);
             if (layer == nullptr) return false;
             presetLayer.tagIds = layer->tagIds;
+            presetLayer.state = layer->state;
+            presetLayer.saveState = layer->saveState;
         }
         else if (unit == LIGHT) preset.light = sector.light;
         else if (unit == SCRIPTS) { preset.scripts.clear(); SetScripts(preset, space.scripts); }

@@ -13,6 +13,7 @@
 #include "Headers/Engine/InputManager.hpp"
 #include "Headers/Runtime/Sound/SoundManager.hpp"
 #include "Headers/Runtime/Sound/MusicPlayer.hpp"
+#include "Headers/Runtime/ObjectStateSaves.hpp"
 #include "Headers/Runtime/Gameplay/PathfinderSystem.hpp"
 #include "Headers/Runtime/Gameplay/MonsterAISystem.hpp"
 #include "Headers/Runtime/Gameplay/ParticleSystem.hpp"
@@ -280,6 +281,46 @@ namespace {
 
     SectorFloor* FloorOfOwner(Level& level, const ID ownerID) {
         return const_cast<SectorFloor*>(FloorOfOwner(static_cast<const Level&>(level), ownerID));
+    }
+
+    // The Object State of an event owner: walls, linedefs, floors and
+    // entities have one; sectors (their floors do) and the level don't.
+    int8_t* ObjectStateOf(Level& level, const EventOwnerKind kind, const ID ownerID) {
+        if (ownerID == INVALID_ID) return nullptr;
+        switch (kind) {
+            case EventOwnerKind::LINE: {
+                Wall* wall = MapQueries::GetWallByID(level, ownerID);
+                return wall ? &wall->state : nullptr;
+            }
+            case EventOwnerKind::LINEDEF: {
+                Linedef* linedef = level.GetLinedef(ownerID);
+                return linedef ? &linedef->state : nullptr;
+            }
+            case EventOwnerKind::FLOOR: {
+                SectorFloor* floor = FloorOfOwner(level, ownerID);
+                return floor ? &floor->state : nullptr;
+            }
+            case EventOwnerKind::ENTITY: {
+                Entity* entity = level.GetEntity(ownerID);
+                return entity ? &entity->state : nullptr;
+            }
+            case EventOwnerKind::SECTOR:
+            case EventOwnerKind::LEVEL: return nullptr;
+        }
+        return nullptr;
+    }
+
+    // As a condition reads it: 0 where there is no such object.
+    float ObjectStateValue(const Level& level, const EventOwnerKind kind, const ID ownerID) {
+        const int8_t* state = ObjectStateOf(const_cast<Level&>(level), kind, ownerID);
+        return state ? static_cast<float>(*state) : 0.0f;
+    }
+
+    // An owner's condition, with its own state and its instigator's.
+    bool CheckOwnerCondition(const Level& level, const Condition& condition, const EventOwnerKind kind, const ID ownerID,
+                             const ID instigatorID) {
+        return level.CheckCondition(condition, ObjectStateValue(level, kind, ownerID),
+                                    ObjectStateValue(level, EventOwnerKind::ENTITY, instigatorID));
     }
 
     // The floor owner an entity is on: the sector's floor nearest its feet.
@@ -581,7 +622,7 @@ namespace {
         if (filter && !PassesTagFilter(*filter, filterTags)) return;
 
         // Like a failed chance roll, a failed condition doesn't use up a trigger.
-        if (!level.CheckCondition(event.condition)) return;
+        if (!CheckOwnerCondition(level, event.condition, ownerKind, ownerID, instigatorID)) return;
 
         if (event.chance < 100.0f && MathFunctions::GetRandomFloat(0.0f, 100.0f) >= event.chance) return;
 
@@ -1215,7 +1256,7 @@ namespace {
             Event* event = ResolveEvent(level, handle);
             if (!event || !std::holds_alternative<PayloadConditionMet>(event->payload)) continue;
 
-            const bool met = level.CheckCondition(event->condition);
+            const bool met = CheckOwnerCondition(level, event->condition, handle.ownerKind, handle.ownerID, INVALID_ID);
             const bool wasMet = std::exchange(conditionWatches[i].wasMet, met);
 
             if (met && !wasMet && IsOwnerActive(level, handle.ownerKind, handle.ownerID))
@@ -1245,9 +1286,12 @@ namespace {
         }
     }
 
-    bool FlowConditionHolds(const Level& level, const FlowCondition& condition) {
+    // Object State is the flow's dispatch's own object (the call's Self).
+    bool FlowConditionHolds(const Level& level, const FlowCondition& condition, const EventOwnerKind callerKind,
+                            const ID callerID, const ID instigatorID) {
         return std::visit([&]<typename Kind>(const Kind& kind) {
-            if constexpr (std::is_same_v<Kind, FlowVariable>) return level.CheckCondition(kind.condition);
+            if constexpr (std::is_same_v<Kind, FlowVariable>)
+                return CheckOwnerCondition(level, kind.condition, callerKind, callerID, instigatorID);
             else if constexpr (std::is_same_v<Kind, FlowChance>)
                 return kind.chance >= 100.0f || MathFunctions::GetRandomFloat(0.0f, 100.0f) < kind.chance;
             else return true;
@@ -1268,7 +1312,8 @@ namespace {
         }
 
         for (const PendingFlow& pending : due) {
-            if (!FlowConditionHolds(level, pending.flow.condition)) continue;
+            if (!FlowConditionHolds(level, pending.flow.condition, pending.callerKind, pending.callerID, pending.instigatorID))
+                continue;
 
             const RealTimeChainScope scope(pending.realTime);
             RunCall(level, pending.flow.call, pending.callerKind, pending.callerID, pending.instigatorID);
@@ -3089,7 +3134,7 @@ namespace EventSystem {
                     const auto old = std::ranges::find(conditionWatches, handle, &ConditionWatch::event);
                     newWatches.push_back(old != conditionWatches.end()
                         ? *old
-                        : ConditionWatch{handle, level.CheckCondition(events[i].condition)});
+                        : ConditionWatch{handle, CheckOwnerCondition(level, events[i].condition, kind, ownerID, INVALID_ID)});
                 }
             }
         });
@@ -3625,6 +3670,7 @@ namespace EventSystem {
             [&](const PayloadDispatchResume&) {
                 if (hooks.resume) hooks.resume(level);
             },
+            [&](const PayloadDispatchClearSavedStates&) { ObjectStateSaves::ClearAll(level); },
             [&](const PayloadDispatchQuit&) {
                 if (hooks.quit) hooks.quit();
             },
@@ -3652,6 +3698,33 @@ namespace EventSystem {
             },
             [&](const PayloadDispatchChangeVariable& change) {
                 if (change.variable == 0) return;
+
+                // Object State: the dispatch's own object (a floor's own, not
+                // its sector's). Instigator State: the entity that started it.
+                // Worked out as a float, then rounded and kept in -128..127.
+                if (IsStateVariable(change.variable)) {
+                    int8_t* state = change.variable == OBJECT_STATE_VARIABLE
+                        ? ObjectStateOf(level, callerKind, callerID)
+                        : ObjectStateOf(level, EventOwnerKind::ENTITY, instigatorID);
+                    if (!state) return;
+
+                    float result = *state;
+                    switch (change.operation) {
+                        case PayloadDispatchChangeVariable::SET: result = change.value; break;
+                        case PayloadDispatchChangeVariable::ADD: result += change.value; break;
+                        case PayloadDispatchChangeVariable::SUBTRACT: result -= change.value; break;
+                        case PayloadDispatchChangeVariable::MULTIPLY: result *= change.value; break;
+                        case PayloadDispatchChangeVariable::DIVIDE:
+                            if (change.value == 0.0f) {
+                                spdlog::warn("Change Variable dispatch on owner {} divides by 0, skipped", ownerID);
+                                return;
+                            }
+                            result /= change.value;
+                            break;
+                    }
+                    *state = static_cast<int8_t>(std::clamp(std::round(result), -128.0f, 127.0f));
+                    return;
+                }
 
                 float* value = level.GetEventVariableValue(change.variable);
                 if (!value) {

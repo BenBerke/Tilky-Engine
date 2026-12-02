@@ -4,6 +4,7 @@
 
 #include "../../../../Headers/Runtime/Scripting/Lua/LuaScripting.hpp"
 
+#include "Headers/Runtime/ObjectStateSaves.hpp"
 #include "Headers/Engine/AssetFS.hpp"
 #include "Headers/Objects/Prefab.hpp"
 #include "Headers/Engine/BuildVariant.hpp"
@@ -1293,6 +1294,10 @@ namespace {
 
             // Before anything is torn down, so its own dispatches still run.
             EventSystem::FireEntityDestroyed(level, entityId);
+
+            // Its saved Object State goes with it.
+            if (const Entity* entity = level.GetEntity(entityId); entity != nullptr && entity->saveState)
+                ObjectStateSaves::ForgetEntity(level, entityId);
 
             for (ScriptInstance& instance : scriptInstances) {
                 // ownerID is a sector ID for sector scripts - it must never

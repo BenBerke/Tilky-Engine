@@ -2071,6 +2071,18 @@ struct ScriptEntity {
         LiveLevel()->SetEntityEnabled(*entity, value);
     }
 
+    // Object State, kept in -128..127. 0 on a destroyed Entity.
+    [[nodiscard]] int GetState() const {
+        const Entity* entity = GetEntity();
+        return entity != nullptr ? entity->state : 0;
+    }
+
+    void SetState(const int value) const {
+        Entity* entity = GetEntity();
+        if (entity == nullptr) return;
+        entity->state = static_cast<int8_t>(std::clamp(value, -128, 127));
+    }
+
     // Queues this Entity for destruction. Safe to call from anywhere in
     // a script's lifecycle (Start/Update/FixedUpdate/etc.) - the actual
     // removal (component teardown, OnDestroy on every attached script, then
@@ -2596,6 +2608,10 @@ struct ScriptWall {
     [[nodiscard]] bool GetBlocksSound() const { return CheckedWall().blocksSound; }
     void SetBlocksSound(const bool value) const { CheckedWall().blocksSound = value; }
 
+    // Object State, kept in -128..127.
+    [[nodiscard]] int GetState() const { return CheckedWall().state; }
+    void SetState(const int value) const { CheckedWall().state = static_cast<int8_t>(std::clamp(value, -128, 127)); }
+
     [[nodiscard]] Wall& CheckedWall() const {
         Wall* wall = GetWall();
         if (wall == nullptr) throw sol::error("Invalid Wall");
@@ -2737,6 +2753,20 @@ struct ScriptSectorFloor {
 
     [[nodiscard]] int GetIndex() const {
         return floorIndex + 1;
+    }
+
+    // This floor's Object State, kept in -128..127. Not passed on to child
+    // sectors: it's the floor's own, like its tags.
+    [[nodiscard]] int GetState() const {
+        const SectorFloor* floor = GetSectorFloor();
+        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        return floor->state;
+    }
+
+    void SetState(const int value) const {
+        SectorFloor* floor = GetSectorFloor();
+        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        floor->state = static_cast<int8_t>(std::clamp(value, -128, 127));
     }
 
     [[nodiscard]] bool IsValid() const {

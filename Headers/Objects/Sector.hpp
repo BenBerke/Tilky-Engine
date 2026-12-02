@@ -123,6 +123,12 @@ struct SectorFloor {
     // they all live on floors (old levels' sector ones load onto floor 1).
     // Event owner: EventOwnerKind::FLOOR. A new floor starts without any.
     std::vector<uint16_t> tagIds;
+    // Object State: a small number of its own that events read and set
+    // (Set Variable's Object State / Instigator State). Starts at 0.
+    int8_t state = 0;
+    // Save Permanently: changes made while playing are written to disk and
+    // come back when the level starts again (ObjectStateSaves).
+    bool saveState = false;
     std::vector<Event> events;
     std::vector<Dispatch> dispatches;
     SectorPresetLink presetLink;
@@ -130,6 +136,8 @@ struct SectorFloor {
     // Drops the layer (a copied floor that shouldn't keep it).
     void ClearLayer() {
         tagIds.clear();
+        state = 0;
+        saveState = false;
         events.clear();
         dispatches.clear();
         presetLink = {};

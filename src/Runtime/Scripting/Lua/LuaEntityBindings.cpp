@@ -199,6 +199,7 @@ namespace {
                 {.name = "isValid", .luaType = "boolean", .readOnly = true, .doc = "False once this Entity has been destroyed."},
                 {.name = "name", .luaType = "string", .doc = "The Entity's display name."},
                 {.name = "enabled", .luaType = "boolean", .doc = "Active state. False takes the entity out of the game: no scripts, drawing, physics, rays, sounds or events."},
+                {.name = "state", .luaType = "integer", .doc = "Object State: a whole number from -128 to 127 (set in the inspector under Information) that events read and Set Variable changes. Values outside are clamped."},
                 {.name = "hasTransform", .luaType = "boolean", .readOnly = true, .doc = "True if this Entity has a Transform."},
                 {.name = "transform", .luaType = "Transform?", .readOnly = true, .doc = "nil if this Entity has no Transform."},
                 {.name = "hasSprite", .luaType = "boolean", .readOnly = true, .doc = "True if this Entity has a Sprite."},
@@ -287,6 +288,9 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         // touching each script's own `enabled` flag.
         "enabled",
         sol::property(&ScriptEntity::GetEnabled, &ScriptEntity::SetEnabled),
+
+        "state",
+        sol::property(&ScriptEntity::GetState, &ScriptEntity::SetState),
 
         // Queues this Entity for destruction; the actual removal happens
         // once, after every script has finished running this frame.

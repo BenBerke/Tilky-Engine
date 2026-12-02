@@ -50,6 +50,7 @@ namespace {
             Prop("blocksPathfinders", "boolean", false, "Pathfinders won't step across this wall (Doom's block-monsters line)."),
             Prop("blocksSound", "boolean", false, "A Noise Alert crosses one of these walls and stops at the second (Doom's sound-block line)."),
             Prop("tagCount", "integer", true),
+            Prop("state", "integer", false, "Object State: a whole number from -128 to 127 that events read and Set Variable changes. Values outside are clamped."),
         };
 
         std::vector<MethodDoc> methods = {
@@ -216,6 +217,11 @@ void LuaScriptSystem::RegisterWallBindings(sol::state& lua) {
         "blocksSound", sol::property(
             &ScriptWall::GetBlocksSound,
             &ScriptWall::SetBlocksSound
+        ),
+
+        "state", sol::property(
+            &ScriptWall::GetState,
+            &ScriptWall::SetState
         ),
 
         "middleHasCollision", sol::property(

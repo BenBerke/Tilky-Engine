@@ -515,6 +515,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/LevelTransfer.cpp
         src/Runtime/EventSystem.cpp
         src/Runtime/SaveSystem.cpp
+        src/Runtime/ObjectStateSaves.cpp
 
         src/Runtime/Sound/SoundManager.cpp
         src/Runtime/Sound/AudioSystem.cpp

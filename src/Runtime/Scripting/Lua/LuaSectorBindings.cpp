@@ -31,6 +31,7 @@ namespace {
             Prop("floorTexture", "string"),
             Prop("ceilingTexture", "string"),
             Prop("tagCount", "integer", true, "This floor's own tags (set under the floor in the sector inspector)."),
+            Prop("state", "integer", false, "This floor's Object State: a whole number from -128 to 127 that events read and Set Variable changes. Values outside are clamped."),
         };
 
         std::vector<MethodDoc> floorMethods = {
@@ -162,6 +163,11 @@ void LuaScriptSystem::RegisterSectorBindings(sol::state& lua) {
 
         "isValid", sol::readonly_property(
             &ScriptSectorFloor::IsValid
+        ),
+
+        "state", sol::property(
+            &ScriptSectorFloor::GetState,
+            &ScriptSectorFloor::SetState
         ),
 
         "floorHeight", sol::property(

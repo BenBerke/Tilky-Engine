@@ -448,7 +448,7 @@ struct Level {
     std::optional<EventVariableID> CreateEventVariable(const std::string& name, const float value = 0.0f) {
         auto& w = worldSettings;
         if (name.empty() || IsEventVariableNameTaken(name)) return std::nullopt;
-        if (w.nextEventVariableID >= GLOBAL_EVENT_VARIABLE_BIT) return std::nullopt;
+        if (w.nextEventVariableID >= FIRST_RESERVED_EVENT_VARIABLE) return std::nullopt;
 
         const EventVariableID id = w.nextEventVariableID++;
         w.eventVariables[id] = value;
@@ -514,8 +514,11 @@ struct Level {
         return text.prefix + FormatEventNumber(it != values.end() ? it->second : 0.0f) + text.suffix;
     }
 
-    [[nodiscard]] bool CheckCondition(const Condition& condition) const {
-        return condition.Check(worldSettings.eventVariables, GlobalEventVariables::Values());
+    // `objectState` / `instigatorState`: what Object State and Instigator
+    // State read (EventSystem::ObjectState finds them).
+    [[nodiscard]] bool CheckCondition(const Condition& condition, const float objectState = 0.0f,
+                                      const float instigatorState = 0.0f) const {
+        return condition.Check(worldSettings.eventVariables, GlobalEventVariables::Values(), objectState, instigatorState);
     }
 
 private:

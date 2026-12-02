@@ -22,6 +22,7 @@
 #include "misc/cpp/imgui_stdlib.h"
 
 #include <array>
+#include <tuple>
 #include <optional>
 #include <cctype>
 #include <cfloat>
@@ -1297,6 +1298,30 @@ namespace ImGuiDrawFunctions {
         return pressed;
     }
 
+    // The Object State row under the tags in an Information section: a whole
+    // number in -128..127 that Set Variable's Object State / Instigator State
+    // and conditions read and change.
+    // Save Permanently, on the same row, keeps what play changes it to.
+    static void DrawObjectStateField(int8_t &state, bool &saveState) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(Get("object_state.label").c_str());
+        Tooltip(Get("editor.tooltip.object_state").c_str());
+        ImGui::SameLine();
+
+        const std::string saveLabel = Get("object_state.save_permanently");
+        const float checkboxWidth = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x +
+                                    ImGui::CalcTextSize(saveLabel.c_str(), nullptr, true).x + ImGui::GetStyle().ItemSpacing.x;
+
+        constexpr ImS8 step = 1;
+        FieldWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x - checkboxWidth));
+        ImGui::InputScalar("##ObjectState", ImGuiDataType_S8, &state, &step, nullptr, "%d");
+        Tooltip(Get("editor.tooltip.object_state").c_str());
+
+        ImGui::SameLine();
+        ImGui::Checkbox(saveLabel.c_str(), &saveState);
+        Tooltip(Get("editor.tooltip.object_state.save_permanently").c_str());
+    }
+
     static void DrawTagsEditor(std::vector<uint16_t> &tagIds) {
         int tagIndexToRemove = -1;
         const float rowRight = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
@@ -1805,6 +1830,8 @@ namespace ImGuiDrawFunctions {
     // none / missing.
     static std::string EventVariableLabel(const Level &level, const EventVariableID id) {
         if (id == 0) return Get("events.variable.none");
+        if (id == OBJECT_STATE_VARIABLE) return Get("events.variable.object_state");
+        if (id == INSTIGATOR_STATE_VARIABLE) return Get("events.variable.instigator_state");
 
         const auto name = level.GetEventVariableName(id);
         if (!name) return Get("events.variable.missing");
@@ -1814,8 +1841,11 @@ namespace ImGuiDrawFunctions {
 
     // A dropdown of the current level's variables, then the project's global
     // ones, each in ID order.
-    // `allowNone` starts the list with "(none)", which sets 0.
-    static bool DrawEventVariableCombo(const char *label, EventVariableID &id, const float width, const bool allowNone = false) {
+    // `allowNone` starts the list with "(none)", which sets 0. `allowStates`
+    // puts Object State and Instigator State at the top (Set Variable and
+    // conditions only: they aren't variables a UI Text or Set Field can use).
+    static bool DrawEventVariableCombo(const char *label, EventVariableID &id, const float width, const bool allowNone = false,
+                                       const bool allowStates = false) {
         const Level &level = LevelManager::CurrentLevel();
         bool changed = false;
 
@@ -1825,6 +1855,22 @@ namespace ImGuiDrawFunctions {
         if (allowNone && ImGui::Selectable(Get("events.variable.none").c_str(), id == 0)) {
             id = 0;
             changed = true;
+        }
+
+        if (allowStates) {
+            ImGui::SeparatorText(Get("events.variable.state_header").c_str());
+            for (const auto &[stateID, key, tooltipKey]: {
+                     std::tuple{OBJECT_STATE_VARIABLE, "events.variable.object_state", "editor.tooltip.events.variable.object_state"},
+                     std::tuple{INSTIGATOR_STATE_VARIABLE, "events.variable.instigator_state", "editor.tooltip.events.variable.instigator_state"}
+                 }) {
+                const bool selected = stateID == id;
+                if (ImGui::Selectable(Get(key).c_str(), selected)) {
+                    id = stateID;
+                    changed = true;
+                }
+                Tooltip(Get(tooltipKey).c_str());
+                if (selected) ImGui::SetItemDefaultFocus();
+            }
         }
 
         std::vector<std::pair<EventVariableID, std::string> > levelVariables(
@@ -1855,7 +1901,7 @@ namespace ImGuiDrawFunctions {
         drawGroup("events.variable.level_header", levelVariables);
         drawGroup("events.variable.global_header", globalVariables);
 
-        if (levelVariables.empty() && globalVariables.empty())
+        if (levelVariables.empty() && globalVariables.empty() && !allowStates)
             ImGui::TextDisabled("%s", Get("events.variable.none_available").c_str());
 
         ImGui::EndCombo();
@@ -1877,7 +1923,7 @@ namespace ImGuiDrawFunctions {
         if (!std::holds_alternative<EventVariableID>(condition.left)) condition.left = EventVariableID{0};
 
         Property(Get("events.condition.left").c_str());
-        DrawEventVariableCombo("##Left", std::get<EventVariableID>(condition.left), -FLT_MIN);
+        DrawEventVariableCombo("##Left", std::get<EventVariableID>(condition.left), -FLT_MIN, false, true);
 
         const bool rightIsNumber = std::holds_alternative<float>(condition.right);
         const std::string toggleLabel = Get(rightIsNumber ? "events.condition.to_variable" : "events.condition.to_number");
@@ -1889,7 +1935,7 @@ namespace ImGuiDrawFunctions {
             FieldWidth(rightWidth);
             ImGui::DragFloat("##Right", &std::get<float>(condition.right), 0.01f, 0.0f, 0.0f, "%.2f");
         }
-        else DrawEventVariableCombo("##Right", std::get<EventVariableID>(condition.right), rightWidth);
+        else DrawEventVariableCombo("##Right", std::get<EventVariableID>(condition.right), rightWidth, false, true);
 
         ImGui::SameLine();
         if (ImGui::Button(toggleLabel.c_str())) {
@@ -3385,7 +3431,8 @@ namespace ImGuiDrawFunctions {
                            !std::is_same_v<Payload, PayloadDispatchEntityEnable> &&
                            !std::is_same_v<Payload, PayloadDispatchPause> &&
                            !std::is_same_v<Payload, PayloadDispatchResume> &&
-                           !std::is_same_v<Payload, PayloadDispatchQuit>;
+                           !std::is_same_v<Payload, PayloadDispatchQuit> &&
+                           !std::is_same_v<Payload, PayloadDispatchClearSavedStates>;
                 }, dispatch.payload);
 
                 if (hasSettings) {
@@ -3645,7 +3692,7 @@ namespace ImGuiDrawFunctions {
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadDispatchChangeVariable>) {
                                 Property(Get("events.variable").c_str());
-                                DrawEventVariableCombo("##Variable", payload.variable, -FLT_MIN);
+                                DrawEventVariableCombo("##Variable", payload.variable, -FLT_MIN, false, true);
                                 Tooltip(Get("editor.tooltip.dispatches.variable").c_str());
 
                                 Property(Get("events.operation").c_str());
@@ -4919,7 +4966,7 @@ namespace ImGuiDrawFunctions {
                 ImGui::EndTabBar();
             }
 
-            // ── This floor's tags, events and dispatches ─────────────────────
+            // ── This floor's information (tags, state), events and dispatches ─
             {
                 const int layerCount = static_cast<int>(sectorFloor.tagIds.size() + sectorFloor.events.size() + sectorFloor.dispatches.size());
                 const std::string layerTitle = Get("sector.floor_layer") + " (" + std::to_string(layerCount) + ")###FloorLayer";
@@ -4930,12 +4977,14 @@ namespace ImGuiDrawFunctions {
                 if (layerOpen) {
                     const ID ownerID = FloorOwnerID(sector.id, floorTarget);
 
-                    ImGui::SeparatorText(Get("sector.tags").c_str());
+                    ImGui::SeparatorText(Get("inspector.information").c_str());
                     ImGui::PushID("FloorTags");
                     {
+                        // Tags and Object State are one preset unit (Information).
                         PresetMarkScope marks(layerMarks(SECTOR_PRESET_TAGS));
                         SectorPresetMark presetMark("tags", SECTOR_PRESET_TAGS);
                         DrawTagsEditor(sectorFloor.tagIds);
+                        DrawObjectStateField(sectorFloor.state, sectorFloor.saveState);
                     }
                     ImGui::PopID();
 
@@ -5595,10 +5644,11 @@ namespace ImGuiDrawFunctions {
 
         if (gatewayRequest != nullptr) DrawGatewaySection(wall, *gatewayRequest);
 
-        // ── Tags ─────────────────────────────────────────────────────────────
-        if (InspectorSection(Get("wall.tags"), "Tags", static_cast<int>(wall.tagIds.size()), false)) {
+        // ── Information: tags, Object State ──────────────────────────────────
+        if (InspectorSection(Get("inspector.information"), "Tags", static_cast<int>(wall.tagIds.size()), false)) {
             ImGui::PushID("WallTags");
             DrawTagsEditor(wall.tagIds);
+            DrawObjectStateField(wall.state, wall.saveState);
             ImGui::PopID();
         }
 
@@ -5681,6 +5731,13 @@ namespace ImGuiDrawFunctions {
         ImGui::Checkbox(Get("linedef.blocks_pathfinders").c_str(), &linedef.blocksPathfinders);
         Tooltip(Get("editor.tooltip.linedef.blocks_pathfinders").c_str());
         EndSection();
+
+        // ── Information: Object State (linedefs have no tags) ────────────────
+        if (InspectorSection(Get("inspector.information"), "Information", -1, false)) {
+            ImGui::PushID("LinedefInformation");
+            DrawObjectStateField(linedef.state, linedef.saveState);
+            ImGui::PopID();
+        }
 
         DrawEventSections(linedef.events, linedef.dispatches, EventOwnerKind::LINEDEF, linedef.id, draggable);
 
@@ -6494,12 +6551,16 @@ namespace ImGuiDrawFunctions {
             ImGui::PopID();
         }
 
-        // ── Tags ─────────────────────────────────────────────────────────────
-        if (InspectorSection(Get("entity.tags"), "Tags", static_cast<int>(entity.tagIds.size()), false)) {
+        // ── Information: tags, Object State ──────────────────────────────────
+        if (InspectorSection(Get("inspector.information"), "Tags", static_cast<int>(entity.tagIds.size()), false)) {
             ImGui::PushID("EntityTags");
             {
                 PrefabField prefabField("tags");
                 DrawTagsEditor(entity.tagIds);
+            }
+            {
+                PrefabField prefabField("state");
+                DrawObjectStateField(entity.state, entity.saveState);
             }
             ImGui::PopID();
         }

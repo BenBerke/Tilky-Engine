@@ -445,7 +445,7 @@ namespace {
                 const auto name = variable.at("name").get<std::string>();
                 const float value = variable.value("value", 0.0f);
 
-                if (id == 0 || IsGlobalEventVariable(id)) throw std::runtime_error("id is not a level event variable id");
+                if (id == 0 || id >= FIRST_RESERVED_EVENT_VARIABLE) throw std::runtime_error("id is not a level event variable id");
                 if (name.empty()) throw std::runtime_error("empty name");
                 if (worldSettings.eventVariables.contains(id)) throw std::runtime_error("duplicate id");
                 if (worldSettings.eventVariableIdsByName.contains(name)) throw std::runtime_error("duplicate name \"" + name + "\"");
@@ -478,6 +478,24 @@ namespace {
         }
 
         return variables;
+    }
+
+    // Object State ("state"): only written when it isn't 0, so objects that
+    // never use it save as before. Kept in -128..127 on load.
+    // "saveState" (Save Permanently) likewise, only when ticked.
+    template <typename Object>
+    void LoadObjectState(const json& objectJson, Object& object) {
+        object.state = 0;
+        const auto it = objectJson.find("state");
+        if (it != objectJson.end() && it->is_number())
+            object.state = static_cast<int8_t>(std::clamp(it->get<int>(), -128, 127));
+        object.saveState = objectJson.value("saveState", false);
+    }
+
+    template <typename Object>
+    void SaveObjectState(json& objectJson, const Object& object) {
+        if (object.state != 0) objectJson["state"] = static_cast<int>(object.state);
+        if (object.saveState) objectJson["saveState"] = true;
     }
 
     // Loads the "tagIds" array shared by sectors, walls and entities into
@@ -1949,6 +1967,7 @@ namespace {
             entity.attachedLevelId = level.id;
 
             LoadTagIds(entityJson, "Entity", entity.id, entity.tagIds);
+            LoadObjectState(entityJson, entity);
             LoadEventsAndDispatches(entityJson, "Entity", entity.id, entity.events, entity.dispatches);
 
             if (entityJson.contains("prefab")) entity.prefabLink = PrefabLinkFromJson(entityJson["prefab"]);
@@ -1973,6 +1992,7 @@ namespace {
                 {"tagIds", entity->tagIds}
             };
 
+            SaveObjectState(entityJson, *entity);
             if (entity->prefabLink.IsInstance()) entityJson["prefab"] = PrefabLinkToJson(entity->prefabLink);
             SaveEventsAndDispatches(entityJson, entity->events, entity->dispatches);
 
@@ -2202,6 +2222,7 @@ namespace {
             wall.name = wallJson.value("name", std::string{});
 
             LoadTagIds(wallJson, "Wall", wall.id, wall.tagIds);
+            LoadObjectState(wallJson, wall);
             LoadEventsAndDispatches(wallJson, "Wall", wall.id, wall.events, wall.dispatches);
 
             level.walls.push_back(std::move(wall));
@@ -2266,6 +2287,7 @@ namespace {
             // Only written on a wall next to a hole, which most never are.
             if (wall.frontVoid) wallJson["frontVoid"] = true;
             if (wall.backVoid) wallJson["backVoid"] = true;
+            SaveObjectState(wallJson, wall);
 
             SaveEventsAndDispatches(wallJson, wall.events, wall.dispatches);
             levelData["walls"].push_back(std::move(wallJson));
@@ -2306,6 +2328,7 @@ namespace {
             linedef.name = linedefJson.value("name", std::string{});
             linedef.enabled = linedefJson.value("enabled", true);
             linedef.blocksPathfinders = linedefJson.value("blocksPathfinders", false);
+            LoadObjectState(linedefJson, linedef);
             LoadEventsAndDispatches(linedefJson, "Linedef", linedef.id, linedef.events, linedef.dispatches);
 
             level.linedefs.push_back(std::move(linedef));
@@ -2327,6 +2350,7 @@ namespace {
                 {"blocksPathfinders", linedef.blocksPathfinders}
             };
 
+            SaveObjectState(linedefJson, linedef);
             SaveEventsAndDispatches(linedefJson, linedef.events, linedef.dispatches);
             levelData["linedefs"].push_back(std::move(linedefJson));
         }
@@ -2568,6 +2592,7 @@ namespace {
 
                     // The floor's own layer; levels from before it have none.
                     LoadTagIds(floorJson, "Sector floor", sector.id, sectorFloor.tagIds);
+                    LoadObjectState(floorJson, sectorFloor);
                     LoadEventsAndDispatches(floorJson, "Sector floor", sector.id, sectorFloor.events, sectorFloor.dispatches);
                     LoadPresetLink(floorJson, sectorFloor.presetLink);
 
@@ -2773,6 +2798,7 @@ namespace {
                 // Only written when there is something, so floors without a
                 // layer save as before.
                 if (!sectorFloor.tagIds.empty()) floorJson["tagIds"] = sectorFloor.tagIds;
+                SaveObjectState(floorJson, sectorFloor);
                 SaveEventsAndDispatches(floorJson, sectorFloor.events, sectorFloor.dispatches);
                 SavePresetLink(floorJson, sectorFloor.presetLink);
 

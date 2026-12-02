@@ -36,6 +36,7 @@
 #include "Headers/Runtime/Gameplay/MonsterAISystem.hpp"
 #include "Headers/Runtime/Gameplay/ParticleSystem.hpp"
 #include "Headers/Runtime/Gameplay/UIButtonSystem.hpp"
+#include "Headers/Runtime/ObjectStateSaves.hpp"
 #include "Headers/Runtime/Scripting/CSharp/CSharpScripting.hpp"
 
 namespace {
@@ -238,6 +239,10 @@ namespace LevelSystem {
 
         // Before the scripts start, so their Start callbacks change and show from here.
         CaptureStartingSettings(level);
+
+        // Saved Object States (Save Permanently) replace the level file's,
+        // before scripts and events see them.
+        ObjectStateSaves::Restore(level);
 
         // Also before them, so a script's Start can still change it.
         InputManager::SetCursorLockMode(level.worldSettings.lockCursorOnStart

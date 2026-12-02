@@ -2,6 +2,8 @@
 
 #include "Headers/Math/Vector/Vector3.hpp"
 #include "Headers/Runtime/SaveSystem.hpp"
+#include "Headers/Runtime/ObjectStateSaves.hpp"
+#include "Headers/Map/LevelManager.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
 
 #include <sol/sol.hpp>
@@ -172,6 +174,9 @@ namespace {
         methods.push_back(Method("DeleteFile", {Param("fileName", "string")}, "boolean",
                                  "Deletes the whole save file. False if there was none."));
         methods.push_back(Method("GetFiles", {}, "string[]", "The name of every save file, sorted."));
+        methods.push_back(Method("ClearSavedStates", {}, {},
+                                 "Forgets every Object State saved with Save Permanently, in every level (a New Game). "
+                                 "Objects keep their current state until their level loads again; changes from here on are saved."));
 
         RegisterType(GlobalTable("Saving",
             "Values that stay when the game closes, in named save files. Changes are written at the end of each frame.",
@@ -215,5 +220,9 @@ void LuaScriptSystem::RegisterSavingBindings(sol::state& lua) {
 
     saving.set_function("GetFiles", []() {
         return sol::as_table(SaveSystem::GetFiles());
+    });
+
+    saving.set_function("ClearSavedStates", []() {
+        if (LevelManager::HasCurrentLevel()) ObjectStateSaves::ClearAll(LevelManager::CurrentLevel());
     });
 }

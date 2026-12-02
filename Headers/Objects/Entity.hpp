@@ -20,6 +20,13 @@ struct Entity {
     // TagRegistry IDs; names are looked up with TagRegistry::GetName.
     std::vector<uint16_t> tagIds;
 
+    // Object State: a small number of its own that events read and set
+    // (Set Variable's Object State / Instigator State). Starts at 0.
+    int8_t state = 0;
+    // Save Permanently: changes made while playing are written to disk and
+    // come back when the level starts again (ObjectStateSaves).
+    bool saveState = false;
+
     // Entity-level active state (Lua: Entity.enabled / Entity:SetEnabled()).
     // Distinct from any single component's own enabled flag (e.g. ComponentScript::enabled):
     // a disabled entity is out of the game - no scripts, drawing, physics,

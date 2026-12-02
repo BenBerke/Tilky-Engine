@@ -41,6 +41,7 @@
 #include "Headers/Runtime/LevelSystem.hpp"
 #include "Headers/Runtime/LevelTransfer.hpp"
 #include "Headers/Runtime/SaveSystem.hpp"
+#include "Headers/Runtime/ObjectStateSaves.hpp"
 #include "Headers/Runtime/Sound/AudioSystem.hpp"
 #include "Headers/Runtime/Sound/MusicPlayer.hpp"
 
@@ -396,6 +397,8 @@ namespace {
 
     void ShutdownGameSystems(Level& level) {
         LevelSystem::Shutdown(level);
+        ObjectStateSaves::Sync(level);
+        ObjectStateSaves::Stop();
         SaveSystem::Flush();
         SaveSystem::Reset();
         // Stopping always leaves time running normally again.
@@ -1049,6 +1052,9 @@ namespace RuntimeSession {
             case STANDALONE: spdlog::critical("Invalid runtime type in Tilky_Engine"); break;
         }
 #endif
+
+        // Saved Object States changed this frame, before the level goes.
+        ObjectStateSaves::Sync(level);
 
         if (const std::optional<std::string> requestedLevel = LevelSystem::TakeRequestedLevel())
             SwitchRuntimeLevel(level, *requestedLevel);

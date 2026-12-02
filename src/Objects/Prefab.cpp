@@ -519,6 +519,8 @@ namespace {
 
         if (path == "entity/enabled") { root.enabled = instance.enabled; return; }
         if (path == "entity/tags") { root.tagIds = instance.tagIds; return; }
+        // Object State and its Save Permanently box are one row, one override.
+        if (path == "entity/state") { root.state = instance.state; root.saveState = instance.saveState; return; }
         if (path == "entity/persistent") { root.persistent = instance.persistent; return; }
         if (path == "entity/persistenceKey") { root.persistenceKey = instance.persistenceKey; return; }
         if (path == "entity/events") { root.events = instance.events; return; }
@@ -552,6 +554,8 @@ namespace {
         entity.name = source.name;
         entity.enabled = source.enabled;
         entity.tagIds = source.tagIds;
+        entity.state = source.state;
+        entity.saveState = source.saveState;
         entity.persistent = source.persistent;
         entity.persistenceKey = source.persistenceKey;
         entity.events = source.events;
@@ -736,6 +740,7 @@ namespace Prefab {
 
         if (instance.enabled != root.enabled) overrides.emplace_back("entity/enabled");
         if (instance.tagIds != root.tagIds) overrides.emplace_back("entity/tags");
+        if (instance.state != root.state || instance.saveState != root.saveState) overrides.emplace_back("entity/state");
         if (instance.persistent != root.persistent) overrides.emplace_back("entity/persistent");
         if (instance.persistenceKey != root.persistenceKey) overrides.emplace_back("entity/persistenceKey");
         if (instance.events != root.events) overrides.emplace_back("entity/events");
@@ -756,6 +761,10 @@ namespace Prefab {
 
         if (!HasOverride(link, "entity/enabled")) instance.enabled = root.enabled;
         if (!HasOverride(link, "entity/tags")) instance.tagIds = root.tagIds;
+        if (!HasOverride(link, "entity/state")) {
+            instance.state = root.state;
+            instance.saveState = root.saveState;
+        }
         if (!HasOverride(link, "entity/persistent")) instance.persistent = root.persistent;
         if (!HasOverride(link, "entity/persistenceKey")) instance.persistenceKey = root.persistenceKey;
         if (!HasOverride(link, "entity/events")) instance.events = root.events;
@@ -861,6 +870,7 @@ namespace Prefab {
         const Entity& root = RootOf(*prefab);
         if (instance.enabled != root.enabled) fields.emplace_back("enabled");
         if (instance.tagIds != root.tagIds) fields.emplace_back("tags");
+        if (instance.state != root.state || instance.saveState != root.saveState) fields.emplace_back("state");
         if (instance.persistent != root.persistent) fields.emplace_back("persistent");
         if (instance.persistenceKey != root.persistenceKey) fields.emplace_back("persistenceKey");
         if (instance.events != root.events) fields.emplace_back("events");

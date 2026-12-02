@@ -215,6 +215,8 @@ ID Level::CreateEntity(Entity& copy) {
     entity.sinceEpoch = LevelEpoch::current;
     entity.attachedLevelId = id;
     entity.tagIds = copy.tagIds;
+    entity.state = copy.state;
+    entity.saveState = copy.saveState;
     entity.dispatches = copy.dispatches;
     entity.events = copy.events;
 

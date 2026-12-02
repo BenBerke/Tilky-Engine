@@ -184,13 +184,17 @@ struct Condition {
     bool operator==(const Condition&) const = default;
 
     // A missing variable (deleted, or from another level) reads as 0.
-    // Level::CheckCondition passes the current tables.
+    // Level::CheckCondition passes the current tables, and the states that
+    // Object State / Instigator State read (0 where there is no such object).
     [[nodiscard]] bool Check(const std::unordered_map<EventVariableID, float>& levelVariables,
-                             const std::unordered_map<EventVariableID, float>& globalVariables) const {
+                             const std::unordered_map<EventVariableID, float>& globalVariables,
+                             const float objectState = 0.0f, const float instigatorState = 0.0f) const {
         auto to_float = [&](const InputField& field) -> float {
             if (const float* constant = std::get_if<float>(&field)) return *constant;
 
             const EventVariableID id = std::get<EventVariableID>(field);
+            if (id == OBJECT_STATE_VARIABLE) return objectState;
+            if (id == INSTIGATOR_STATE_VARIABLE) return instigatorState;
             const auto& variables = IsGlobalEventVariable(id) ? globalVariables : levelVariables;
             const auto it = variables.find(id);
             return it != variables.end() ? it->second : 0.0f;
@@ -1486,6 +1490,14 @@ struct PayloadDispatchChangeVariable {
     Operation operation = SET;
     float value = 0.0f;
 };
+// Forgets every Object State saved with Save Permanently (Lua:
+// Saving.ClearSavedStates), for a New Game button.
+struct PayloadDispatchClearSavedStates {
+    static constexpr EventOwnerMask owners = ALL_EVENT_OWNERS;
+    transKey translationKey = "event.dispatch.clear_saved_states";
+    transKey saveName = "dispatch.clear_saved_states"; // level file name, never change
+    bool operator==(const PayloadDispatchClearSavedStates&) const = default;
+};
 //endregion
 
 using EventPayload = std::variant<
@@ -1511,7 +1523,7 @@ using DispatchPayload = std::variant<
     PayloadDispatchEntitySetField, PayloadDispatchEntitySetSprite, PayloadDispatchEntityPathfinder,
     PayloadDispatchEntityMonsterAI, PayloadDispatchNoiseAlert,
     PayloadDispatchChangeTag, PayloadDispatchSpawnPrefab, PayloadDispatchPlaySound, PayloadDispatchShowMessage,
-    PayloadDispatchRelay, PayloadDispatchResetEvent, PayloadDispatchLoadLevel, PayloadDispatchChangeVariable,
+    PayloadDispatchRelay, PayloadDispatchResetEvent, PayloadDispatchLoadLevel, PayloadDispatchChangeVariable, PayloadDispatchClearSavedStates,
     PayloadDispatchPause, PayloadDispatchResume, PayloadDispatchQuit, PayloadDispatchSetUIText, PayloadDispatchMusic,
     PayloadDispatchEmitParticles>;
 
