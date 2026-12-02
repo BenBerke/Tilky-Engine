@@ -7,9 +7,9 @@
 -- Why this is a script: dispatches can't find what's nearby or vary the damage
 -- with distance.
 
-public number radius = 32       -- how far it reaches, in map units
+public number radius = 128      -- how far it reaches, in map units
 public number damage = 128      -- what something right at the centre takes
-public number knockback = 170   -- how hard it throws something at the centre, in units per second
+public number knockback = 680   -- how hard it throws something at the centre, in units per second
 public number lift = 0.45       -- how much of that throw goes upward
 public number shakeStrength = 1 -- how hard it shakes the view, up close
 public number shakeReach = 4    -- felt out to this many times its radius
@@ -19,7 +19,7 @@ local function Blast(attacker)
     local centre = entity.transform.position + Vector3(0, entity.transform.scale.z * 0.5, 0)
 
     for _, victim in ipairs(Game.OverlapSphere(centre, radius)) do
-        local aim = victim.transform.position + Vector3(0, 6, 0)
+        local aim = victim.transform.position + Vector3(0, 24, 0)
         -- Walls and shut doors shelter whatever is behind them. Triggers (pickups,
         -- switches) and corpses have nothing to hurt.
         if victim.id ~= entity.id and not victim.collider.isTrigger and Game.LineOfSight(centre, aim) then

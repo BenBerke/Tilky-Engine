@@ -3112,15 +3112,21 @@ namespace MapEditorInternal {
             const Vector2 oldStart = wall->start;
             const Vector2 oldEnd = wall->end;
 
-            // The second half starts its U at the split point, so its offset
-            // moves on by the length of the first half.
+            // Seen from the back, U starts at the wall's start: the second
+            // half starts its U at the split point, so its offset moves on by
+            // the length of the first half. Seen from the front U starts at
+            // the end, so the first half's offset moves on by the second's.
             Wall second = *wall;
             second.id = level.nextWallID++;
             second.start = splitPoint;
 
             for (const WallSurfaceSlot slot : WALL_SURFACE_SLOTS) {
-                second.Surface(slot).texture.ForEachFrame([&](TextureFrame& frame) {
-                    frame.textureOffset.x = WrapTextureOffset(frame, frame.textureOffset.x + USign(frame) * startDistance * frame.textureScale.x);
+                const bool seenFromFront = WallPieces::SeenFromFront(level, *wall, slot);
+                Wall& shifted = seenFromFront ? *wall : second;
+                const float shift = seenFromFront ? endDistance : startDistance;
+
+                shifted.Surface(slot).texture.ForEachFrame([&](TextureFrame& frame) {
+                    frame.textureOffset.x = WrapTextureOffset(frame, frame.textureOffset.x + USign(frame) * shift * frame.textureScale.x);
                 });
             }
 
@@ -3186,18 +3192,20 @@ namespace MapEditorInternal {
 
             const float secondLength = std::sqrt(Vector2Math::DistanceSquared(shared, secondFar));
 
-            if (firstEndShared) first->end = secondFar;
-            else {
-                // The start moves back, and U starts there, so the offset
-                // moves back by the same length to keep the texture still.
-                first->start = secondFar;
+            // U starts at the start seen from the back and at the end seen
+            // from the front. When the end it starts at moves back, the
+            // offset moves back by the same length to keep the texture still.
+            for (const WallSurfaceSlot slot : WALL_SURFACE_SLOTS) {
+                const bool seenFromFront = WallPieces::SeenFromFront(level, *first, slot);
+                if (seenFromFront != firstEndShared) continue;
 
-                for (const WallSurfaceSlot slot : WALL_SURFACE_SLOTS) {
-                    first->Surface(slot).texture.ForEachFrame([&](TextureFrame& frame) {
-                        frame.textureOffset.x = WrapTextureOffset(frame, frame.textureOffset.x - USign(frame) * secondLength * frame.textureScale.x);
-                    });
-                }
+                first->Surface(slot).texture.ForEachFrame([&](TextureFrame& frame) {
+                    frame.textureOffset.x = WrapTextureOffset(frame, frame.textureOffset.x - USign(frame) * secondLength * frame.textureScale.x);
+                });
             }
+
+            if (firstEndShared) first->end = secondFar;
+            else first->start = secondFar;
 
             first->RefreshDerived();
 
@@ -3260,24 +3268,27 @@ namespace MapEditorInternal {
 
         // Sets the frame so its U reads `entryU` where the walk enters the
         // wall and grows by `chainSign` per map unit along the walk. Returns
-        // the U where the walk leaves it.
-        float ContinueChain(TextureFrame& frame, const float length, const float direction, const float chainSign, const float entryU) {
-            const float sign = direction * chainSign;
+        // the U where the walk leaves it. Seen from the front, U is measured
+        // from the wall's end (WallPieces::UDistance).
+        float ContinueChain(TextureFrame& frame, const float length, const float direction, const bool seenFromFront, const float chainSign, const float entryU) {
+            const float sideSign = seenFromFront ? -1.0f : 1.0f;
+            const float sign = direction * chainSign * sideSign;
             frame.flipTextureX = sign < 0.0f;
 
             const float tile = SurfaceTile(frame).x;
             const float entryS = direction > 0.0f ? 0.0f : length;
-            frame.textureOffset.x = WrapTextureOffset(frame, tile * entryU - sign * entryS * frame.textureScale.x);
+            const float entryDistance = WallPieces::UDistance(length, entryS, seenFromFront);
+            frame.textureOffset.x = WrapTextureOffset(frame, tile * entryU - sign * entryDistance * frame.textureScale.x);
 
             return entryU + chainSign * length * frame.textureScale.x / tile;
         }
 
         // The same entry U on every frame of the surface; the walk goes on
         // from where its first frame leaves the wall.
-        float ContinueChain(WallSurface& surface, const float length, const float direction, const float chainSign, const float entryU) {
+        float ContinueChain(WallSurface& surface, const float length, const float direction, const bool seenFromFront, const float chainSign, const float entryU) {
             float exitU = entryU;
             for (size_t i = 0; i < surface.texture.frames.size(); ++i) {
-                const float u = ContinueChain(surface.texture.frames[i], length, direction, chainSign, entryU);
+                const float u = ContinueChain(surface.texture.frames[i], length, direction, seenFromFront, chainSign, entryU);
                 if (i == 0) exitU = u;
             }
             return exitU;
@@ -3577,10 +3588,13 @@ namespace MapEditorInternal {
                 const TextureFrame& first = primary->Surface(slot).texture.FirstFrame();
                 const auto alignFrameY = [&](TextureFrame& frame) { frame.textureOffset.y = first.textureOffset.y; };
 
-                // The walk keeps the primary's U direction the whole way round.
-                const float chainSign = USign(first);
+                // The walk keeps the primary's U direction the whole way
+                // round: chainSign is how U grows from its start to its end.
+                const bool primaryFromFront = WallPieces::SeenFromFront(level, *primary, slot);
+                const float chainSign = USign(first) * (primaryFromFront ? -1.0f : 1.0f);
                 const float firstTile = SurfaceTile(first).x;
-                const float startU = first.textureOffset.x / firstTile;
+                const float startU = first.textureOffset.x / firstTile +
+                    USign(first) * WallPieces::UDistance(primary->length, 0.0f, primaryFromFront) * first.textureScale.x / firstTile;
                 const float endU = startU + chainSign * primary->length * first.textureScale.x / firstTile;
 
                 float u = endU;
@@ -3588,7 +3602,7 @@ namespace MapEditorInternal {
                     Wall* wall = FindWall(level, step.wallID);
                     WallSurface& surface = wall->Surface(slot);
 
-                    if (alignX) u = ContinueChain(surface, wall->length, step.direction, chainSign, u);
+                    if (alignX) u = ContinueChain(surface, wall->length, step.direction, WallPieces::SeenFromFront(level, *wall, slot), chainSign, u);
                     if (alignY) surface.texture.ForEachFrame(alignFrameY);
                 }
 
@@ -3601,7 +3615,7 @@ namespace MapEditorInternal {
                     const TextureFrame& lead = surface.texture.FirstFrame();
 
                     const float entryU = u - chainSign * wall->length * lead.textureScale.x / SurfaceTile(lead).x;
-                    if (alignX) ContinueChain(surface, wall->length, step.direction, chainSign, entryU);
+                    if (alignX) ContinueChain(surface, wall->length, step.direction, WallPieces::SeenFromFront(level, *wall, slot), chainSign, entryU);
                     if (alignY) surface.texture.ForEachFrame(alignFrameY);
                     u = entryU;
                 }
@@ -4826,7 +4840,7 @@ namespace Editor {
         if (copy.floors.empty()) {
             copy.floors.push_back({
                 {0.0f, {1.0f, 1.0f, 1.0f, 1.0f}, {}},
-                {40.0f, {1.0f, 1.0f, 1.0f, 1.0f}, {}}
+                {DEFAULT_SECTOR_CEILING_HEIGHT, {1.0f, 1.0f, 1.0f, 1.0f}, {}}
             });
         }
 

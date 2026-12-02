@@ -170,13 +170,13 @@ colliders are all inactive falls through the floor.
 | **Is Active** | `isActive` | on | |
 | **Collider Type** | `type` | Capsule | Sphere, AABB or Capsule. |
 | **Is Trigger** | `isTrigger` | off | See [Triggers](#triggers). |
-| **Radius** (sphere, capsule) / **Height** (capsule) / **Scale** (AABB) | `scale` | `0.1875, 0.5, 0.1875` | Radius is `scale.x`, a capsule's height `scale.y`, a box's size all three. Multiplied by the Transform's scale: `6, 16, 6` at the default scale of 32. See [Size and scale](#size-and-scale). |
-| **Step Height** | `stepSize` | `15` | See [Step Height](#step-height). |
+| **Radius** (sphere, capsule) / **Height** (capsule) / **Scale** (AABB) | `scale` | `0.25, 0.875, 0.25` | Radius is `scale.x`, a capsule's height `scale.y`, a box's size all three. Multiplied by the Transform's scale: `16, 56, 16` at the default scale of 64, Doom's player. See [Size and scale](#size-and-scale). |
+| **Step Height** | `stepSize` | `24` | See [Step Height](#step-height). |
 | **Max Slope** | `maxSlope` | `45` | Degrees, `0` to `90`. See [Max Slope](#max-slope). |
 | **Offset** | `offset` | `0, 0, 0` | Where the collider's bottom sits. See [Where the collider sits](#where-the-collider-sits). |
 
-The default capsule is 16 tall, taller than the [Player Controller](PlayerController.md)'s default
-Eye Height of 12, so the camera stays inside the body.
+The default capsule is 56 tall, taller than the [Player Controller](PlayerController.md)'s default
+Eye Height of 41, so the camera stays inside the body.
 
 ## Scripting
 

@@ -701,7 +701,7 @@ struct PayloadDispatchSectorMoveFloorToCeiling {
     transKey saveName = "dispatch.sector.move_floor_to_ceiling"; // level file name, never change
     bool operator==(const PayloadDispatchSectorMoveFloorToCeiling&) const = default;
 
-    float gap = .0f, speed = 10.0f;
+    float gap = .0f, speed = 35.0f; // Doom's FLOORSPEED: 1 unit a tic
     int floorIndex = 0; // which of the sector's floors (slabs) moves
 
     SectorCollision collisionType = SECTOR_RETRACT;
@@ -713,7 +713,7 @@ struct PayloadDispatchSectorMoveCeilingToFloor {
     transKey saveName = "dispatch.sector.move_ceiling_to_floor"; // level file name, never change
     bool operator==(const PayloadDispatchSectorMoveCeilingToFloor&) const = default;
 
-    float gap = .0f, speed = 10.0f;
+    float gap = .0f, speed = 35.0f; // Doom's CEILSPEED: 1 unit a tic
     int floorIndex = 0; // which of the sector's floors (slabs) moves
 
     SectorCollision collisionType = SECTOR_RETRACT;
@@ -745,7 +745,7 @@ struct PayloadDispatchSectorMoveToHeight {
     bool ceiling = false; // which surface moves
     SectorHeightMode mode = SectorHeightMode::ABSOLUTE_HEIGHT;
     float height = 0.0f; // the height, or the offset (see SectorHeightMode)
-    float speed = 10.0f;
+    float speed = 35.0f; // Doom's FLOORSPEED: 1 unit a tic
     int floorIndex = 0;
 
     SectorCollision collisionType = SECTOR_RETRACT;
@@ -800,9 +800,10 @@ struct PayloadDispatchSectorDoor {
     float floorLip = 0.0f;
     float floorOpenHeight = 0.0f;
 
-    float openSpeed = 40.0f;
-    float closeSpeed = 40.0f;
-    float wait = 3.0f; // seconds open (Close, Wait, Open: seconds shut)
+    // Doom's VDOORSPEED (2 units a tic) and VDOORWAIT (150 tics).
+    float openSpeed = 70.0f;
+    float closeSpeed = 70.0f;
+    float wait = 150.0f / 35.0f; // seconds open (Close, Wait, Open: seconds shut)
 
     int floorIndex = 0;
     SectorCollision closeCollision = SECTOR_RETRACT; // while closing; opening never checks
@@ -881,8 +882,8 @@ struct PayloadDispatchSectorLift {
     float highLip = 0.0f;
     float highHeight = 0.0f;
 
-    float speed = 40.0f;
-    float wait = 3.0f; // seconds at the far end (Perpetual: at each end)
+    float speed = 140.0f; // Doom's lift: PLATSPEED * 4, 4 units a tic
+    float wait = 3.0f; // seconds at the far end (Perpetual: at each end), Doom's PLATWAIT
 
     int floorIndex = 0;
     SectorCollision collision = SECTOR_RETRACT; // while rising; going down never hits anything
@@ -917,7 +918,7 @@ struct PayloadDispatchSectorRaiseStairs {
     bool operator==(const PayloadDispatchSectorRaiseStairs&) const = default;
 
     float stepHeight = 8.0f;
-    float speed = 10.0f;
+    float speed = 8.75f; // Doom's stairs: FLOORSPEED / 4
     int floorIndex = 0; // the floor that rises, on every step
     bool ignoreTexture = false; // any single neighbour is the next step
     SectorCollision collision = SECTOR_STOP;
@@ -1098,7 +1099,7 @@ struct PayloadDispatchEntityMoveTo {
     bool relative = false; // `position` is an offset from where it is when the dispatch runs
 
     bool useDuration = false; // false = `speed` units per second, true = takes `duration` seconds
-    float speed = 10.0f;
+    float speed = 35.0f;
     float duration = 1.0f;
 
     bool rotate = false;

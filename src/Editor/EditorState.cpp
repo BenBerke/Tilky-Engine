@@ -88,7 +88,7 @@ namespace MapEditorInternal {
     std::string floorTexture;
 
     float floorHeight = .0f;
-    float ceilHeight = 40.0f;
+    float ceilHeight = DEFAULT_SECTOR_CEILING_HEIGHT;
 
     Vector3 lightValue = {255.0f, 255.0f, 255.0f};
 
@@ -131,7 +131,7 @@ namespace MapEditorInternal {
 
     float staircaseStepHeight = 8.0f;
     float staircaseStepLength = 32.0f;
-    float staircaseTargetFloorHeight = 40.0f;
+    float staircaseTargetFloorHeight = 32.0f; // 4 steps of 8
     int staircaseStepCount = 4;
 
     // Geometry / Wall Edit Mode — selection, hover and drag state
@@ -230,7 +230,7 @@ namespace MapEditorInternal {
     int filteredAlpha = 60;
 
     float cameraSpeed = 1.0f;
-    float cameraStepSize = 50.0f;
+    float cameraStepSize = 128.0f;
 
     float runtimeCameraFov = DEFAULT_RUNTIME_CAMERA_FOV;
     int middleScrollGraceMs = DEFAULT_MIDDLE_SCROLL_GRACE_MS;
@@ -430,8 +430,8 @@ namespace MapEditorInternal {
     SDL_Scancode comboBindings[COMBO_COUNT][COMBO_SLOTS] = {};
 
     const RuntimeStepInfo RUNTIME_STEP_INFO[RT_STEP_COUNT] = {
-        {"height",              "runtime_editor.step.height",              1.0f,   0.01f,   64.0f, "%.2f"},
-        {"fine_height",         "runtime_editor.step.fine_height",         0.1f,   0.01f,   64.0f, "%.2f"},
+        {"height",              "runtime_editor.step.height",              8.0f,   0.01f,   256.0f, "%.2f"},
+        {"fine_height",         "runtime_editor.step.fine_height",         1.0f,   0.01f,   256.0f, "%.2f"},
         {"texture_scale",       "runtime_editor.step.texture_scale",       0.01f,  0.0001f, 1.0f,  "%.4f"},
         {"fine_texture_scale",  "runtime_editor.step.fine_texture_scale",  0.001f, 0.0001f, 1.0f,  "%.4f"},
         {"brightness",          "runtime_editor.step.brightness",          8.0f,   0.1f,    64.0f, "%.1f"},

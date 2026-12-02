@@ -30,6 +30,7 @@ enum class WallTextureAnchor : int {
     TopEdge = 1,
     BottomEdge = 2,
     World = 3,      // world height 0: the texture never moves
+    SectorCeiling = 4, // the ceiling of the sector the piece faces (Doom's lower unpegged)
 };
 
 // Which sides of a two-sided wall go through its gateway. Saved by name.
@@ -53,6 +54,7 @@ inline constexpr std::array WALL_TEXTURE_ANCHORS = {
     WallTextureAnchorInfo{WallTextureAnchor::TopEdge, "TopEdge", "wall.anchor.top_edge", "editor.tooltip.wall.anchor.top_edge"},
     WallTextureAnchorInfo{WallTextureAnchor::BottomEdge, "BottomEdge", "wall.anchor.bottom_edge", "editor.tooltip.wall.anchor.bottom_edge"},
     WallTextureAnchorInfo{WallTextureAnchor::World, "World", "wall.anchor.world", "editor.tooltip.wall.anchor.world"},
+    WallTextureAnchorInfo{WallTextureAnchor::SectorCeiling, "SectorCeiling", "wall.anchor.sector_ceiling", "editor.tooltip.wall.anchor.sector_ceiling"},
 };
 
 inline const WallTextureAnchorInfo* FindWallTextureAnchor(const WallTextureAnchor anchor) {

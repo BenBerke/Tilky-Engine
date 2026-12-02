@@ -15,10 +15,10 @@ namespace ProjectManager {
     // Window height UI Text's Font Size is measured at, when a project doesn't set one.
     inline constexpr float DEFAULT_UI_REFERENCE_HEIGHT = 1080.0f;
 
-    // Texture pixels per world unit at texture scale 1, when a project doesn't
-    // set one. A 128px wall texture is 32 units tall.
-    inline constexpr float DEFAULT_TEXELS_PER_UNIT = 4.0f;
-    inline constexpr float MIN_TEXELS_PER_UNIT = 0.01f;
+    // Texture pixels per world unit at texture scale to this, when a project doesn't
+    // set one. 1 = Doom units: a 128px wall texture is 128 units tall.
+    inline constexpr float DEFAULT_TEXELS_PER_UNIT = 32.0f;
+    inline constexpr float MIN_TEXELS_PER_UNIT = 0.0000001f;
 
     // Launches the engine executable with --project <projectFile>. Returns true if
     // the process was successfully spawned.

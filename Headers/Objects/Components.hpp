@@ -417,7 +417,7 @@ struct ComponentRigidbody {
 
     bool isStatic = false;
     float mass = 1.0f;
-    float gravityScale = 9.8f;
+    float gravityScale = 1.0f; // times the level's gravity (World Settings)
     float friction  = 1.0f;
 
     Vector3 velocity = {.0f, .0f, .0f};
@@ -473,10 +473,11 @@ struct ComponentCollider {
     // Box: the AABB's size. Sphere: x is the radius (scaled by scale.x only).
     // Capsule: x is the radius (scaled by scale.x), y the total height
     // (scaled by scale.y, caps included, at least 2 * radius).
-    Vector3 scale = {0.1875f, 0.5f, 0.1875f};
+    // Defaults: Doom's player (radius 16, 56 tall) on the default Transform scale 64.
+    Vector3 scale = {0.25f, 0.875f, 0.25f};
 
     // World units, not scaled by the Transform.
-    float stepSize = 15.0f;
+    float stepSize = 24.0f; // Doom's step height
 
     // Steepest floor, in degrees, the body can stand on. On a steeper one it
     // isn't grounded and slides down.
@@ -515,15 +516,17 @@ struct ComponentPlayerController {
     bool isActive = false;
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
 
-    float speed = 46.0f;
-    float runningSpeed = 90.0f;
+    // Doom's top speeds: thrust 25 (walk) or 50 (run) / 32 units a tic
+    // against friction 0.90625 settles at 8.33 or 16.67 units a tic.
+    float speed = 291.67f;
+    float runningSpeed = 583.33f;
 
-    float jumpPower = 30.0f;
+    float jumpPower = 280.0f; // ZDoom's jump: 8 units a tic
 
     unsigned int jumpBufferMs = 5;
 
     // Eye height above the current floor.
-    float eyeHeight = 12.0f;
+    float eyeHeight = 41.0f; // Doom's VIEWHEIGHT
 
     float sensitivityX = .5f, sensitivityY = .5f;
 
@@ -531,14 +534,15 @@ struct ComponentPlayerController {
     float minPitch = -89.0f, maxPitch = 89.0f;
     float minYaw =  .0f, maxYaw = 360.0f;
 
-    float acceleration = 480.f;
-    float deceleration = 570.0f;
+    // Doom's walking thrust, 0.78125 units a tic each tic.
+    float acceleration = 957.0f;
+    float deceleration = 957.0f;
     float airControl = .3f;
 
     // Pressing useKey casts a ray of useRayType from the eye along the view,
     // up to useReach, firing the Receive Ray events of what it hits.
     SDL_Scancode useKey = SDL_SCANCODE_E;
-    float useReach = 16.0f;
+    float useReach = 64.0f; // Doom's USERANGE
     RayType useRayType = RayType::INTERACT;
 
     SDL_Scancode forward = SDL_SCANCODE_W, backwards = SDL_SCANCODE_S, left = SDL_SCANCODE_A, right = SDL_SCANCODE_D;
@@ -571,7 +575,7 @@ struct ComponentCamera {
     float fov = 90.0f;
     float aspectRatio = 1680.0f / 960.0f;
     float nearPlane = 0.1f;
-    float farPlane = 10000.0f;
+    float farPlane = 32768.0f;
 
     bool smoothStep = true; // When true, smoothly move up/down steps instead of teleporting
     float smoothingStrength = 4.8f;
@@ -853,7 +857,7 @@ struct ComponentTransform {
 
     float relativeHeight = 0.0f;
 
-    Vector3 scale = {32.0f, 32.0f, 32.0f};
+    Vector3 scale = {64.0f, 64.0f, 64.0f};
 
     int sectorIndex = -1; // Stores the index of the sector in level.sectors vector. Allows for fast lookup
     ID sectorId = std::numeric_limits<ID>::max(); // Stores the absoulete ID of the sector, this should be for things like scripting
@@ -982,15 +986,15 @@ struct ComponentParticleEmitter {
     Vector3 offset = {0.0f, 0.0f, 0.0f}; // turned with the entity's rotation
     Vector3 direction = {0.0f, 1.0f, 0.0f};
     float spread = 45.0f;       // degrees either side of direction
-    float speedMin = 20.0f;
-    float speedMax = 60.0f;
-    float gravity = 300.0f;     // units per second, each second
+    float speedMin = 68.0f;
+    float speedMax = 205.0f;
+    float gravity = 1225.0f;    // units per second, each second (Doom's: 1 a tic, each tic)
     float drag = 0.0f;          // share of its speed lost per second
 
     float lifetimeMin = 0.4f;
     float lifetimeMax = 0.8f;
-    float sizeMin = 1.0f;
-    float sizeMax = 2.0f;
+    float sizeMin = 3.5f;
+    float sizeMax = 7.0f;
     float sizeEnd = 1.0f;       // size at the end of its life, times its start size
     Vector4 colorStart = {1.0f, 1.0f, 1.0f, 1.0f};
     Vector4 colorEnd = {1.0f, 1.0f, 1.0f, 1.0f};
@@ -1001,8 +1005,8 @@ struct ComponentParticleEmitter {
     // Left where a particle meets a surface.
     std::vector<std::string> stainTextures;
     float stainChance = 1.0f;   // 0 to 1
-    float stainSizeMin = 2.0f;
-    float stainSizeMax = 4.0f;
+    float stainSizeMin = 7.0f;
+    float stainSizeMax = 14.0f;
     float stainLifetime = 0.0f; // seconds, 0 = until the World Settings cap removes it
     Vector4 stainColor = {1.0f, 1.0f, 1.0f, 1.0f};
     TagId noStainTag = NO_TAG;  // no stain on the floor or ceiling of sectors with this tag

@@ -104,7 +104,7 @@ struct MusicSettings {
 };
 
 struct WorldSettings {
-    float gravity = 9.8f;
+    float gravity = 1225.0f; // units per second, each second: Doom's 1 a tic, each tic
 
     // Most physics sub-steps per frame. A frame where something moves fast
     // for its size is split into up to this many, so it can't skip through

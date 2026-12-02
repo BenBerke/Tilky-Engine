@@ -117,10 +117,10 @@ namespace MapEditorInternal {
 
     extern float editorZoom;
     extern double GRID_SIZE; // fixed world-space grid/snap spacing - NOT affected by editorZoom. Adjustable at runtime via the Grid & Snapping panel.
-    constexpr float MIN_EDITOR_ZOOM = 0.0001f;
-    constexpr float MAX_EDITOR_ZOOM = 100000.00f;
-    constexpr double MIN_GRID_SIZE = .001;
-    constexpr double DEFAULT_GRID_SIZE = 12.0;
+    constexpr float MIN_EDITOR_ZOOM = std::numeric_limits<float>::min();
+    constexpr float MAX_EDITOR_ZOOM = std::numeric_limits<float>::max();
+    constexpr double MIN_GRID_SIZE = std::numeric_limits<float>::min();
+    constexpr double DEFAULT_GRID_SIZE = 1.0;
 
     constexpr float ENTITY_SIZE = 10.0f;
 
@@ -1881,9 +1881,9 @@ namespace MapEditorInternal {
     // Runtime editor gravity mode: while on, the camera sits eyeHeight above
     // the floor under it, like a play-mode camera. Saved with the user
     // settings.
-    constexpr float DEFAULT_RUNTIME_EYE_HEIGHT = 12.0f; // ComponentPlayerController's default
+    constexpr float DEFAULT_RUNTIME_EYE_HEIGHT = 41.0f; // ComponentPlayerController's default
     constexpr float MIN_RUNTIME_EYE_HEIGHT = 0.0f;
-    constexpr float MAX_RUNTIME_EYE_HEIGHT = 64.0f;
+    constexpr float MAX_RUNTIME_EYE_HEIGHT = 256.0f;
     extern bool runtimeGravityMode;
     extern float runtimeEyeHeight;
     extern SDL_Scancode keyBindings[KEYBIND_COUNT][KEYBIND_SLOTS];

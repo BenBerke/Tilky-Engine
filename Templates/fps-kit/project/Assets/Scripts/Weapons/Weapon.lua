@@ -32,7 +32,7 @@ public int pellets = 1
 public number spread = 0            -- degrees either side of the crosshair
 public int damageMin = 5
 public int damageMax = 15
-public number range = 2000
+public number range = 8000
 public number berserkMultiplier = 1 -- damage multiplier while Berserk isn't 0
 
 -- Projectile.
@@ -130,7 +130,7 @@ end
 
 local function FireProjectile()
     local direction = ViewDirection(0, 0)
-    local start = owner.camera:GetEyePosition() + direction * 6
+    local start = owner.camera:GetEyePosition() + direction * 24
     local shot = Game.CreateEntity(projectilePrefab)
     shot.transform.position = start - Vector3(0, shot.transform.scale.z * 0.5, 0)
     Global.LaunchOrders = Global.LaunchOrders or {}
@@ -156,7 +156,7 @@ local function Shoot()
         local yaw = mathT.DegToRad(owner.camera.yaw)
         local forward = Vector3(math.sin(yaw), 0, math.cos(yaw))
         local right = Vector3(forward.z, 0, -forward.x)
-        Game.EmitParticles(casingPrefab, eye + forward * 5 + right * 2.5 - Vector3(0, 2.5, 0), right + Vector3(0, 0.6, 0))
+        Game.EmitParticles(casingPrefab, eye + forward * 20 + right * 10 - Vector3(0, 10, 0), right + Vector3(0, 0.6, 0))
     end
 
     if attackType == 2 then
@@ -213,8 +213,8 @@ function Update()
     if owner ~= nil and owner.rigidbody ~= nil then
         local velocity = owner.rigidbody.velocity
         local speed = math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z)
-        if speed > 1 and cooldown <= 0 then bobTime = bobTime + dt * 11 end
-        local amount = bobAmount * size.y * math.min(speed / 80, 1)
+        if speed > 4 and cooldown <= 0 then bobTime = bobTime + dt * 11 end
+        local amount = bobAmount * size.y * math.min(speed / 320, 1)
         offset = offset + Vector2(math.cos(bobTime) * amount, math.abs(math.sin(bobTime)) * amount)
     end
     view:ShowAt(offset)

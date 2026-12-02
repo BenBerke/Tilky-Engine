@@ -10,21 +10,21 @@ To follow along, double-click **Prefabs/Player/Player** in the Asset Browser and
 
 | I want to... | Change this |
 |---|---|
-| Walk faster | **Player Controller > Speed** (100) |
-| Run faster | **Player Controller > Running Speed** (132) |
-| Stop faster or slower, like ice | **Player Controller > Deceleration** (280). Lower is more slippery. |
-| Start moving faster | **Player Controller > Acceleration** (520) |
+| Walk faster | **Player Controller > Speed** (291.67) |
+| Run faster | **Player Controller > Running Speed** (583.33) |
+| Stop faster or slower, like ice | **Player Controller > Deceleration** (957). Lower is more slippery. |
+| Start moving faster | **Player Controller > Acceleration** (957) |
 | Steer more in the air | **Player Controller > Air Control** (0.25) |
-| Jump higher | **Player Controller > Jump Strength** (40) |
+| Jump higher | **Player Controller > Jump Strength** (280) |
 | Remove jumping | Set **Jump Strength** to 0 |
-| Change how far you can press a switch | **Player Controller > Use Reach** (20) |
+| Change how far you can press a switch | **Player Controller > Use Reach** (64) |
 | Change the Use key | **Player Controller > Use Key** |
-| Be taller or shorter | **Player Controller > Eye Height** (10.25) |
+| Be taller or shorter | **Player Controller > Eye Height** (41) |
 | Turn off the walking bob | **ViewFeel** script **> Bob Amount** set to 0 |
 | Change how much explosions and big guns shake the view | **ViewFeel** script **> Shake Degrees** (1.4) |
 | Change the kick or grenade key | **QuickActions** script **> Kick Key** (F), **Grenade Key** (G) |
-| Change how hard a kick hits | **QuickActions** script **> Kick Damage Min**, **Max** (6, 14) and **Kick Force** (170) |
-| Throw grenades further | **QuickActions** script **> Throw Speed** (170) |
+| Change how hard a kick hits | **QuickActions** script **> Kick Damage Min**, **Max** (6, 14) and **Kick Force** (680) |
+| Throw grenades further | **QuickActions** script **> Throw Speed** (680) |
 | Make everything bleed more or less | **Fx** script **> Extra Gore Scale**, and the prefabs in `Prefabs/Effects` |
 | Make armor stronger | **PlayerHealth** script **> Green Armor Absorbs** (0.333) and **Blue Armor Absorbs** (0.5) |
 | Start with more ammo or health | The **Pistol Start** dispatches, below |
@@ -173,9 +173,9 @@ explains how it's used.
 | **Set Field** Speed = 0 | Stop walking |
 | **Set Field** Running Speed = 0 | Stop running |
 | **Set Field** Jump Strength = 0 | Stop jumping |
-| **Set Field** Eye Height = 2.5, over time | The camera sinks to the floor |
+| **Set Field** Eye Height = 10, over time | The camera sinks to the floor |
 
-**Try it:** set the Eye Height row's value to 6 and your dead body stays higher up. Raise its speed and you
+**Try it:** set the Eye Height row's value to 24 and your dead body stays higher up. Raise its speed and you
 drop faster.
 
 ## Kicking and grenades

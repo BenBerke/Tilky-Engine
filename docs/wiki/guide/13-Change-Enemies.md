@@ -37,24 +37,24 @@ Here's every enemy's starting point:
 
 | Enemy | Health | Speed | Pain chance | Attack |
 |---|---|---|---:|---|
-| Zombie | 20 | 17.5 | 78 | Bullet, 9. Drops a Clip. |
-| Shotgun Zombie | 30 | 17.5 | 66 | Bullet, 18. Drops a Shotgun. |
-| Minigun Zombie | 70 | 17.5 | 66 | Bullet, 8. Drops a Minigun. |
-| Sailor | 50 | 17.5 | 66 | Bullet, 9. Drops a Clip. |
-| Serpentipede | 60 | 23 | 78 | Melee 12, Fireball |
-| Flesh Worm | 150 | 44 | 70 | Melee 22 |
-| Stealth Worm | 150 | 44 | 70 | Melee 22 |
-| Deadflare | 100 | 30 | 100 | Flies, melee 15 |
-| Trilobite | 400 | 23 | 50 | Flies, melee 30, Green Ball |
-| Hangman | 300 | 44 | 39 | Melee 30, homing Tracer |
-| Combat Slug | 600 | 17.5 | 31 | 3 Slug Balls in a fan |
-| Technospider | 500 | 35 | 50 | Spider Plasma |
-| Matribite | 400 | 23 | 50 | Flies, spits Deadflares |
-| Pain Bringer | 500 | 23 | 20 | Melee 40, Red Ball |
-| Pain Lord | 1000 | 23 | 20 | Melee 40, Red Ball |
-| Necromancer | 700 | 33 | 4 | Fire on the target, then a blast: 20 + up to 70 nearby. Raises the dead. |
-| Assault Tripod | 4000 | 47 | 8 | Rockets |
-| Large Technospider | 3000 | 35 | 16 | Bullet, 15 |
+| Zombie | 20 | 70 | 78 | Bullet, 9. Drops a Clip. |
+| Shotgun Zombie | 30 | 70 | 66 | Bullet, 18. Drops a Shotgun. |
+| Minigun Zombie | 70 | 70 | 66 | Bullet, 8. Drops a Minigun. |
+| Sailor | 50 | 70 | 66 | Bullet, 9. Drops a Clip. |
+| Serpentipede | 60 | 92 | 78 | Melee 12, Fireball |
+| Flesh Worm | 150 | 176 | 70 | Melee 22 |
+| Stealth Worm | 150 | 176 | 70 | Melee 22 |
+| Deadflare | 100 | 120 | 100 | Flies, melee 15 |
+| Trilobite | 400 | 92 | 50 | Flies, melee 30, Green Ball |
+| Hangman | 300 | 176 | 39 | Melee 30, homing Tracer |
+| Combat Slug | 600 | 70 | 31 | 3 Slug Balls in a fan |
+| Technospider | 500 | 140 | 50 | Spider Plasma |
+| Matribite | 400 | 92 | 50 | Flies, spits Deadflares |
+| Pain Bringer | 500 | 92 | 20 | Melee 40, Red Ball |
+| Pain Lord | 1000 | 92 | 20 | Melee 40, Red Ball |
+| Necromancer | 700 | 131 | 4 | Fire on the target, then a blast: 20 + up to 70 nearby. Raises the dead. |
+| Assault Tripod | 4000 | 188 | 8 | Rockets |
+| Large Technospider | 3000 | 140 | 16 | Bullet, 15 |
 | Captive Pod | 100 | 0 | 100 | None |
 | Boss Brain | 250 | 0 | 100 | None |
 
@@ -127,18 +127,18 @@ The damage is on the projectile, in its **Projectile** script:
 
 | Projectile | Speed | Damage |
 |---|---:|---:|
-| Fireball | 87.5 | 3 to 24 |
-| Green Ball | 87.5 | 5 to 40 |
-| Tracer | 87.5 | 10 to 80, homing |
-| Red Ball | 131 | 8 to 64 |
-| Slug Ball | 175 | 8 to 64 |
-| Rocket | 175 | 20 to 160 |
-| Spider Plasma | 218 | 5 to 40 |
-| Plasma | 218 | 5 to 40 |
-| SKAG Ball | 218 | 100 to 800 |
+| Fireball | 350 | 3 to 24 |
+| Green Ball | 350 | 5 to 40 |
+| Tracer | 350 | 10 to 80, homing |
+| Red Ball | 524 | 8 to 64 |
+| Slug Ball | 700 | 8 to 64 |
+| Rocket | 700 | 20 to 160 |
+| Spider Plasma | 872 | 5 to 40 |
+| Plasma | 872 | 5 to 40 |
+| SKAG Ball | 872 | 100 to 800 |
 
 Its **Impact Prefab** is what appears when it hits. For explosions, that prefab has an **Explosion** script with
-a **Radius** and **Damage**. A rocket's reach is 32 and its damage 128.
+a **Radius** and **Damage**. A rocket's reach is 128 and its damage 128.
 
 ## Monster AI's settings
 
@@ -162,7 +162,7 @@ Let's make a **Fire Zombie**, tougher than a Zombie, that throws fireballs inste
 1. Right-click **Prefabs/Enemies/Serpentipede** and choose **Duplicate**. It already has a projectile attack.
    Name the copy **Fire Zombie**.
 2. Double-click it, and in **Monster AI**, set **Walking**, **Attacking** and **Dying** to the Zombie's flipbooks.
-3. Set **Health** to 40 and **Pathfinder > Speed** to 17.5.
+3. Set **Health** to 40 and **Pathfinder > Speed** to 70.
 4. Turn off **Has Melee**, so that it only throws.
 5. Change the sounds in **Sight Sound**, **Flinch**, and **Die** to whatever fits.
 6. Save with **Ctrl + S**, drag it into a level and press **P**.

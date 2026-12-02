@@ -1,6 +1,11 @@
 -- Test only, never shipped: plays through the whole Classic FPS Kit.
 -- Talks to the harness through an entity named "BOT:<keys>|<command>;<command>".
 
+-- The routes were written in the kit's old quarter-Doom units; their
+-- literal points are multiplied by U once, below. Points worked out by a
+-- function are already world positions.
+local U = 4
+
 -- The routes below call these, so they're declared first.
 local ignored, log, V, FxReport, Barrel, NearestEnemy, KickProbe
 
@@ -24,7 +29,7 @@ local ROUTES = {
         { go = { 0, 88 } }, { face = { 0, 100 } }, { use = true }, { wait = 1.2 }, { shot = "l1_door" },
         { go = { 0, 130 } }, { go = { 0, 190 } }, { shot = "l1_hall" }, { wait = 0.1 }, { shot = "thumb" },
         { go = { 0, 200 } }, { report = "shotgun" }, { wait = 0.6 }, { shot = "l1_shotgun" },
-        { go = { 0, 270 } }, { face = { 0, 300 } }, { use = true }, { wait = 2.5 }, { shot = "l1_lift_down" },
+        { go = { 0, 278 } }, { face = { 0, 300 } }, { use = true }, { wait = 2.5 }, { shot = "l1_lift_down" },
         { go = { 0, 304 } }, { wait = 5 }, { shot = "l1_lift_up" }, { report = "lift" },
         { go = { 0, 345 } }, { go = { 0, 370 } }, { face = { 0, 380 } }, { use = true }, { wait = 1.2 },
         { go = { 0, 395 } }, { go = { 0, 416 } }, { face = { 0, 432 } }, { shot = "l1_exit" }, { use = true }, { wait = 0.5 },
@@ -59,7 +64,7 @@ local ROUTES = {
         { go = { 0, 150 } }, { go = { 0, 190 } }, { report = "key" }, { wait = 1.5 }, { shot = "l3_trap" },
         { go = { 0, 125 } }, { go = { 0, 95 } }, { go = { -120, 95 } }, { go = { -130, 245 } }, { go = { -108, 248 } }, { face = { -108, 262 } }, { use = true }, { wait = 2.5 },
         { go = { -108, 268 } }, { wait = 5 }, { go = { -130, 300 } }, { report = "rockets" }, { shot = "l3_ledge" },
-        { go = { -108, 268 } }, { wait = 3 }, { go = { -108, 248 } }, { go = { 130, 250 } }, { go = { 136, 314 } }, { face = { 136, 324 } }, { use = true }, { wait = 1.2 },
+        { go = { -108, 268 } }, { wait = 3 }, { go = { -108, 248 } }, { wait = 0.4 }, { go = { 130, 250 } }, { go = { 136, 314 } }, { face = { 136, 324 } }, { use = true }, { wait = 1.2 },
         { go = { 136, 340 } }, { go = { 136, 360 } }, { face = { 136, 376 } }, { shot = "l3_exit_switch" }, { use = true }, { wait = 0.5 },
         { report = "intermission" }, { shot = "l3_intermission" }, { click = { 0.5, 0.66 } }, { wait = 0.3 }, { click = { 0.5, 0.66 } }, { wait = 1 },
     },
@@ -92,14 +97,14 @@ local ROUTES = {
         { face = { 0, 524 } }, { pitch = -8 }, { key = "G" }, { wait = 0.6 }, { shot = "fx_grenade_water" }, { wait = 2.6 }, { pitch = 0 },
 
         -- Kicking a barrel away.
-        { go = function() local b = Barrel(); return { b.transform.position.x, 316 } end }, { wait = 0.5 },
+        { go = function() local b = Barrel(); return { b.transform.position.x, 316 * U } end }, { wait = 0.5 },
         { face = function() local p = Barrel().transform.position; return { p.x, p.z } end },
         { call = function() local b = Barrel(); log("barrel before", b.transform.position.x, b.transform.position.z, "static", b.rigidbody.isStatic) end },
         { call = function() KickProbe() end }, { key = "F" }, { wait = 0.1 }, { shot = "fx_kick" }, { wait = 0.15 },
         { call = function() local b = Barrel(); log("barrel kicked", "static", b.rigidbody.isStatic, "speed", b.rigidbody.velocity.length, "y", b.transform.position.y) end },
         { wait = 0.8 },
         { call = function() local b = Barrel(); log("barrel after", b.transform.position.x, b.transform.position.y, b.transform.position.z, "vel", b.rigidbody.velocity.y, "grav", b.rigidbody.gravityScale, "floor", Game.GetSectorAt(b.transform.position):GetFloorHeightAt(b.transform.position), "mass", b.rigidbody.mass) end }, { shot = "fx_kick_after" },
-        { go = function() local p = Barrel().transform.position; local e = entity.transform.position; local d = (e - p); local l = d.length; return { p.x + d.x / l * 24, p.z + d.z / l * 24 } end }, { wait = 0.6 },
+        { go = function() local p = Barrel().transform.position; local e = entity.transform.position; local d = (e - p); local l = d.length; return { p.x + d.x / l * 96, p.z + d.z / l * 96 } end }, { wait = 0.6 },
         { face = function() local p = Barrel().transform.position; return { p.x, p.z } end }, { wait = 0.1 }, { shot = "fx_barrel_close" },
         { call = function() local b = Barrel(); log("barrel close", b.transform.position.y, "sprite", b.sprite.isActive, "scale", b.transform.scale.x, b.transform.scale.y, b.transform.scale.z, "eye", entity.camera:GetEyePosition().y) end },
 
@@ -119,7 +124,7 @@ local ROUTES = {
 
         -- Kicking a monster: damage and a shove.
         { call = function() local t = NearestEnemy(); t.monsterAI.isActive = true; Global.fxKicked = t; log("kicking", t.name, "health", t.monsterAI.health, "at", t.transform.position.x, t.transform.position.z, "body", t.rigidbody ~= nil) end },
-        { aim = function() return Global.fxKicked end }, { go = function() local p = Global.fxKicked.transform.position; return { p.x, p.z + 14 } end }, { wait = 0.5 },
+        { aim = function() return Global.fxKicked end }, { go = function() local p = Global.fxKicked.transform.position; return { p.x, p.z + 56 } end }, { wait = 0.5 },
         { aim = function() return Global.fxKicked end }, { call = function() KickProbe() end }, { key = "F" }, { wait = 0.3 },
         { call = function() local t = Global.fxKicked; log("kicked", t.name, "health", t.monsterAI.health, "at", t.transform.position.x, t.transform.position.z) end },
 
@@ -131,9 +136,9 @@ local ROUTES = {
 
         -- Blood on the screen, and every Gore level.
         { call = function() Global.ScreenBlood(60) end }, { wait = 0.1 }, { shot = "fx_screen_blood" }, { wait = 2.5 },
-        { call = function() Game.SetVariable("GoreLevel", 0); log("gore off", Global.Fx.GoreOn()); Global.Fx.Blood(entity.transform.position + Vector3(0, 8, 0), Vector3(0, 0, 1)); Global.ScreenBlood(60) end },
+        { call = function() Game.SetVariable("GoreLevel", 0); log("gore off", Global.Fx.GoreOn()); Global.Fx.Blood(entity.transform.position + Vector3(0, 32, 0), Vector3(0, 0, 1)); Global.ScreenBlood(60) end },
         { wait = 0.05 }, { shot = "fx_gore_off" }, { call = function() FxReport("gore off") end },
-        { call = function() Game.SetVariable("GoreLevel", 2); log("gore extra", Global.Fx.GoreOn()); Global.Fx.Blood(entity.transform.position + Vector3(0, 8, 8), Vector3(0, 0, 1)) end },
+        { call = function() Game.SetVariable("GoreLevel", 2); log("gore extra", Global.Fx.GoreOn()); Global.Fx.Blood(entity.transform.position + Vector3(0, 32, 32), Vector3(0, 0, 1)) end },
         { wait = 0.05 }, { shot = "fx_gore_extra" }, { call = function() FxReport("gore extra"); Game.SetVariable("GoreLevel", 1) end },
 
         -- Options, from the pause menu.
@@ -145,7 +150,7 @@ local ROUTES = {
 
         -- How much a lot of particles costs.
         { wait = 1 },
-        { call = function() local y = math.rad(entity.camera.yaw); local f = Vector3(math.sin(y), 0, math.cos(y)); for i = 1, 12 do Global.Fx.Blood(entity.transform.position + f * 25 + Vector3(i * 2 - 12, 30, 0), Vector3(0, -1, 0), 4) end end },
+        { call = function() local y = math.rad(entity.camera.yaw); local f = Vector3(math.sin(y), 0, math.cos(y)); for i = 1, 12 do Global.Fx.Blood(entity.transform.position + f * 100 + Vector3((i * 2 - 12) * 4, 120, 0), Vector3(0, -1, 0), 4) end end },
         { wait = 1 }, { wait = 0.1 }, { shot = "fx_stress" }, { wait = 1 }, { call = function() FxReport("end") end },
         { done = true },
     },
@@ -172,6 +177,14 @@ local ROUTES = {
     },
     ["Blank Base Level"] = { { wait = 0.5 }, { shot = "blank" }, { load = "Prefab Gallery" } },
 }
+
+for _, list in pairs(ROUTES) do
+    for _, s in ipairs(list) do
+        for _, key in ipairs({ "go", "face", "through" }) do
+            if type(s[key]) == "table" then s[key] = { s[key][1] * U, s[key][2] * U } end
+        end
+    end
+end
 
 local req
 local route, step = nil, 1
@@ -215,14 +228,14 @@ end
 local fxBarrel = nil
 function Barrel()
     if fxBarrel == nil or not fxBarrel.isValid then
-        fxBarrel = Game.FindNearestWithTag("Kickable", Vector3(0, 0, 300))
+        fxBarrel = Game.FindNearestWithTag("Kickable", Vector3(0, 0, 300 * U))
     end
     return fxBarrel
 end
 
 function KickProbe()
     local eye, y, p = entity.camera:GetEyePosition(), math.rad(entity.camera.yaw), math.rad(entity.camera.pitch)
-    local hit = Game.Raycast(eye, Vector3(math.sin(y) * math.cos(p), math.sin(p), math.cos(y) * math.cos(p)), 24, entity.id, true)
+    local hit = Game.Raycast(eye, Vector3(math.sin(y) * math.cos(p), math.sin(p), math.cos(y) * math.cos(p)), 24 * U, entity.id, true)
     log("kick probe from", eye.x, eye.y, eye.z, "yaw", entity.camera.yaw, "pitch", entity.camera.pitch, "hit", hit and hit.type, hit and hit.distance, hit and hit.entity and hit.entity.name)
 end
 
@@ -238,7 +251,7 @@ function NearestEnemy()
 end
 
 local function FindTarget()
-    local best, bestDist = nil, 300
+    local best, bestDist = nil, 300 * U
     local eye = Eye()
     for _, e in ipairs(enemies) do
         if Alive(e) and not ignored[e.id] then
@@ -252,7 +265,7 @@ end
 function Start()
     req = Game.CreateEntity()
     -- Far away: the Use ray hits any entity's box, and this one would sit at the origin.
-    req.transform.position = Vector3(0, -5000, 0)
+    req.transform.position = Vector3(0, -5000 * U, 0)
     route = ROUTES[Game.levelName]
     -- Back at the menu after winning: finish with the two levels the route skips.
     if Game.levelName == "Main Menu" and Global.sawVictory then
@@ -373,7 +386,7 @@ function Update()
         advance = true
     elseif s.through then
         local p = entity.transform.position
-        if s.last ~= nil and math.abs(s.last.x - p.x) + math.abs(s.last.z - p.z) > 40 then
+        if s.last ~= nil and math.abs(s.last.x - p.x) + math.abs(s.last.z - p.z) > 40 * U then
             log("THROUGH from", s.last.x, s.last.y, s.last.z, "to", p.x, p.y, p.z, "yaw", entity.camera.yaw)
             advance = true
         else
@@ -389,14 +402,14 @@ function Update()
     elseif s.go then
         local p = entity.transform.position
         local dx, dz = s.go[1] - p.x, s.go[2] - p.z
-        if math.sqrt(dx * dx + dz * dz) < 4 then
+        if math.sqrt(dx * dx + dz * dz) < 4 * U then
             advance = true
         else
             entity.camera.yaw = math.deg(math.atan(dx, dz))
             entity.camera.pitch = 0
             keys[#keys + 1] = "W"
             -- Blocked: a door that closed behind us. A player would press Use.
-            if lastPos ~= nil and math.abs(lastPos.x - p.x) + math.abs(lastPos.z - p.z) < 0.01 then
+            if lastPos ~= nil and math.abs(lastPos.x - p.x) + math.abs(lastPos.z - p.z) < 0.01 * U then
                 blocked = blocked + dt
                 if blocked > 0.5 then
                     blocked = 0

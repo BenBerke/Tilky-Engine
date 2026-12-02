@@ -81,12 +81,16 @@ namespace ObjExport {
         }
 
         // The wall's UV at distance `along` from its start and world height
-        // `height`, as the shader works it out.
-        Vector2 WallUV(const WallSurface& surface, const WallPieces::WallPiece& piece, const float along, const float height) {
+        // `height`, as the shader works it out seen from the piece's own
+        // side (a middle texture from the back).
+        Vector2 WallUV(const Wall& wall, const WallSurface& surface, const WallPieces::WallPiece& piece, const float along, const float height) {
             const TextureFrame& frame = surface.texture.FirstFrame();
             const Vector2 tile = TextureTiling::GetTileSize(frame.texture);
 
-            Vector2 uv = {along / tile.x * frame.textureScale.x, (piece.anchorHeight - height) / tile.y * frame.textureScale.y};
+            const bool seenFromFront = piece.frontFacing && piece.slot != WallSurfaceSlot::Middle;
+            const float distance = WallPieces::UDistance(wall.length, along, seenFromFront);
+
+            Vector2 uv = {distance / tile.x * frame.textureScale.x, (piece.anchorHeight - height) / tile.y * frame.textureScale.y};
             if (frame.flipTextureX) uv.x = -uv.x;
             if (frame.flipTextureY) uv.y = -uv.y;
 
@@ -116,10 +120,10 @@ namespace ObjExport {
                 const float startAlong = piece.startT * wall.length;
                 const float endAlong = piece.endT * wall.length;
 
-                const Vertex bottomStart = {{start.x, piece.bottomStart, start.y}, WallUV(surface, piece, startAlong, piece.bottomStart)};
-                const Vertex topStart = {{start.x, piece.topStart, start.y}, WallUV(surface, piece, startAlong, piece.topStart)};
-                const Vertex bottomEnd = {{end.x, piece.bottomEnd, end.y}, WallUV(surface, piece, endAlong, piece.bottomEnd)};
-                const Vertex topEnd = {{end.x, piece.topEnd, end.y}, WallUV(surface, piece, endAlong, piece.topEnd)};
+                const Vertex bottomStart = {{start.x, piece.bottomStart, start.y}, WallUV(wall, surface, piece, startAlong, piece.bottomStart)};
+                const Vertex topStart = {{start.x, piece.topStart, start.y}, WallUV(wall, surface, piece, startAlong, piece.topStart)};
+                const Vertex bottomEnd = {{end.x, piece.bottomEnd, end.y}, WallUV(wall, surface, piece, endAlong, piece.bottomEnd)};
+                const Vertex topEnd = {{end.x, piece.topEnd, end.y}, WallUV(wall, surface, piece, endAlong, piece.topEnd)};
 
                 const bool facesLeft = piece.facingSector != nullptr && leftSector >= 0 && &level.sectors[leftSector] == piece.facingSector;
                 const Vector3 wanted = facesLeft ? Vector3{normal.x, 0.0f, normal.y} : Vector3{-normal.x, 0.0f, -normal.y};

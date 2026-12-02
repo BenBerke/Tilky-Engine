@@ -16,17 +16,17 @@ press **E** on it, the ceiling rises.
 
 ## Build one
 
-**You'll need two rooms with a gap between them.** Make the gap 8 wide.
+**You'll need two rooms with a gap between them.** Make the gap 32 wide.
 
 1. Press **R** for Sector Mode, then **2** for the Rectangle Tool.
-2. Draw a thin rectangle that fills part of the gap. It should touch both rooms, and be about 32 wide
+2. Draw a thin rectangle that fills part of the gap. It should touch both rooms, and be about 128 wide
    so the player fits through easily.
 3. **Right-click the new sector.**
 4. In the inspector, find the **Name** field and call it `My Door`. A name makes it easy to find later.
 5. Set its **Floor Height** to match the rooms on both sides.
 6. Click **Make Door...**
 7. A small window asks for two numbers and four textures:
-   - **Lip**: how far below the rooms' ceilings the door stops when it opens. `2` looks right.
+   - **Lip**: how far below the rooms' ceilings the door stops when it opens. `8` looks right.
    - **Wait**: how many seconds it stays open. `3` is the usual choice.
    - **Door**, **Track**, **Ceiling** and **Floor**: the door's look (see below). They start with
      the ones set in Project Settings > **Default Assets**. An empty box leaves that part alone.
@@ -91,7 +91,7 @@ open a door with a switch.
 
 | What you see | What to check |
 |---|---|
-| Nothing happens when you press E | Get closer, within about 20 units, and look straight at the door. Something else in front of the door also blocks the press, so move any decorations out of the way. |
+| Nothing happens when you press E | Get closer, within about 64 units, and look straight at the door. Something else in front of the door also blocks the press, so move any decorations out of the way. |
 | The door opens only a tiny bit | Its neighbours have low ceilings. A door opens up to the lowest ceiling next to it, so check both rooms. |
 | You can't fit through when it's open | Make it wider, or raise the ceilings on both sides. |
 | Enemies open it when you don't want them to | Untick **Pathfinders Can Open** in the Door dispatch. |

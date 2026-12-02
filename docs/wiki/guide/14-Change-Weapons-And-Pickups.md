@@ -52,8 +52,8 @@ Here are the starting numbers:
 
 | Weapon | Slot | Ammo | Per shot | Pellets | Spread | Damage |
 |---|---:|---|---:|---:|---:|---|
-| Fist | 1 | None | | | | 2 to 20, range 16 |
-| Chainsaw | 1 | None | | | | 2 to 20, range 16 |
+| Fist | 1 | None | | | | 2 to 20, range 64 |
+| Chainsaw | 1 | None | | | | 2 to 20, range 64 |
 | Pistol | 2 | Bullets | 1 | 1 | 2.8 | 5 to 15 |
 | Shotgun | 3 | Shells | 1 | 7 | 5.6 | 5 to 15 each |
 | Super Shotgun | 3 | Shells | 2 | 20 | 11.2 | 5 to 15 each |

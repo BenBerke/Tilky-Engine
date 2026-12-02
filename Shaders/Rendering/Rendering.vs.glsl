@@ -748,9 +748,23 @@ void renderWall() {
     float topEndV = GetWallV(topEndHeight, textureAnchorHeight, tileSize.y);
 
     // U runs along the whole wall, so the pieces of a wall cut at a slope
-    // crossing line up.
-    float leftU = wall.data3.z / tileSize.x;
-    float rightU = (wall.data3.z + wallLength) / tileSize.x;
+    // crossing line up. Like Doom's sidedefs, it starts at the end on the
+    // viewer's left, so a texture never reads mirrored: from the back side
+    // (the one the normal (-dir.y, dir.x) points to) that is the wall's
+    // start, from the front its end. The camera decides the side, so a
+    // middle texture seen from both reads right from both.
+    // WallPieces::SeenFromFront / WallUAlong mirror this on the CPU.
+    vec3 cameraPosition = -transpose(mat3(uView)) * uView[3].xyz;
+    vec2 wallDirection = wallEnd2D - wallStart2D;
+    vec2 wallNormal = vec2(-wallDirection.y, wallDirection.x);
+    bool seenFromFront = dot(cameraPosition.xz - wallStart2D, wallNormal) < 0.0;
+
+    float wholeLength = wall.data3.w;
+    float startAlong = seenFromFront ? wholeLength - wall.data3.z : wall.data3.z;
+    float endAlong = seenFromFront ? startAlong - wallLength : startAlong + wallLength;
+
+    float leftU = startAlong / tileSize.x;
+    float rightU = endAlong / tileSize.x;
 
     vec2 uvOffset = wall.data2.xy / tileSize;
 

@@ -11,7 +11,7 @@ public Entity projectilePrefab = nil
 public int shots = 1              -- several at once, fanned out
 public number fanDegrees = 0      -- how far apart they are
 public number delay = 0.3         -- seconds from the decision to the shot, to match the animation
-public number muzzleHeight = 8    -- height above its feet the shot starts from
+public number muzzleHeight = 32   -- height above its feet the shot starts from
 public string fireSound = ""
 
 local function Fire(target)
@@ -31,7 +31,7 @@ local function Fire(target)
         local direction = mathT.QuaternionRotate(mathT.QuaternionAngleAxis(Vector3(0, 1, 0), angle), toTarget)
 
         local shot = Game.CreateEntity(projectilePrefab)
-        shot.transform.position = start + direction * 4 - Vector3(0, shot.transform.scale.z * 0.5, 0)
+        shot.transform.position = start + direction * 16 - Vector3(0, shot.transform.scale.z * 0.5, 0)
         Global.LaunchOrders = Global.LaunchOrders or {}
         Global.LaunchOrders[shot.id] = { owner = entity, direction = direction, target = target }
     end

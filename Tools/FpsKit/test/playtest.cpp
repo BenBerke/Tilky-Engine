@@ -203,7 +203,8 @@ static void AddNewEnemiesTest() {
     const auto put = [&](const char* prefab, const float x, const float y, const float z) {
         const ID id = Prefab::Instantiate(level, prefab);
         if (id == INVALID_ID) { std::printf("[newenemies] can't place %s\n", prefab); return; }
-        level.GetEntity(id)->GetComponent<ComponentTransform>()->position = {x, y, z};
+        // The points are in the kit's old quarter-Doom units.
+        level.GetEntity(id)->GetComponent<ComponentTransform>()->position = {x * 4.0f, y * 4.0f, z * 4.0f};
     };
     // A project whose gallery predates these enemies (NE_PLACE=1) gets them too.
     if (std::getenv("NE_PLACE") != nullptr) {
@@ -311,10 +312,10 @@ static void CheckEmitters() {
 
     auto editorView = renderer->GetEditorCameraTransform();
     auto editorCamera = renderer->GetEditorCamera();
-    editorView->position = {0.0f, 30.0f, 400.0f};
+    editorView->position = {0.0f, 120.0f, 1600.0f};
     editorCamera->yaw = 0.0f;
     editorCamera->pitch = -15.0f;
-    hostTransform->position = {0.0f, 30.0f, 450.0f};
+    hostTransform->position = {0.0f, 120.0f, 1800.0f};
 
     auto* looping = host.AddComponent<ComponentParticleEmitter>();
     looping->textures = {"Sprites/FX/Debris/Spark.png"};
@@ -603,11 +604,11 @@ int main(int argc, char** argv) {
                 const int index = MapQueries::FindSectorContainingPoint(corpseLevel.sectors, {transform->position.x, transform->position.z}, -1);
                 if (index < 0) { std::printf("[corpse] outside the map: entity %d\n", static_cast<int>(ai.ownerID)); continue; }
                 const float floorHeight = corpseLevel.sectors[index].floors[0].floor.height;
-                if (transform->position.y < floorHeight - 1.0f)
+                if (transform->position.y < floorHeight - 4.0f)
                     std::printf("[corpse] BELOW FLOOR: entity %d at y %.1f, floor %.1f, in %s\n", static_cast<int>(ai.ownerID),
                                 transform->position.y, floorHeight, corpseLevel.name.c_str());
                 static std::map<ID, int> corpseAge;
-                if (++corpseAge[ai.ownerID] > 12 && transform->position.y > floorHeight + 1.0f)
+                if (++corpseAge[ai.ownerID] > 12 && transform->position.y > floorHeight + 4.0f)
                     std::printf("[corpse] FLOATING: entity %d at y %.1f, floor %.1f, in %s\n", static_cast<int>(ai.ownerID),
                                 transform->position.y, floorHeight, corpseLevel.name.c_str());
                 static int corpseReports = 0;

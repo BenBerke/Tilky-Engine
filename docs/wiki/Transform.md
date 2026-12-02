@@ -64,7 +64,7 @@ Transform section.
 | [Model](Model.md) | Multiplies the model on each axis. |
 | [Collider](Collider.md) | Multiplies its size and offset: a radius by `scale.x`, a capsule's height by `scale.y`, a box on each axis. See [Size and scale](Collider.md#size-and-scale). |
 
-New entities start at `32, 32, 32`.
+New entities start at `64, 64, 64`.
 
 ### Rotation
 
@@ -88,7 +88,7 @@ It does not move the camera. The camera has its own `yaw` and `pitch` (see [Came
 |---|---|---|---|
 | **Position** (X, Y, Z) | `position` | `0, 0, 0` | World position of the entity's pivot. |
 | **Rotation** (X, Y, Z) | `rotation` | `0, 0, 0` | Degrees in the inspector, a quaternion in Lua. |
-| **Scale** (X, Y, Z) | `scale` | `32, 32, 32` | See [Scale](#scale). |
+| **Scale** (X, Y, Z) | `scale` | `64, 64, 64` | See [Scale](#scale). |
 | **Height Mode** | `heightMode` | Free | Under the Snap to Wall button. See [Height Mode](#height-mode). |
 
 ## Scripting

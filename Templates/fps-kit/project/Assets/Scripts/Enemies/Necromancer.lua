@@ -20,11 +20,11 @@
 public Entity firePrefab = nil
 public number fireDamage = 20       -- to the target, when the fire goes off
 public number blastDamage = 70      -- right at the fire, less further away
-public number blastRadius = 17.5
-public number throwUp = 87          -- upward speed given to the target, units per second
+public number blastRadius = 70
+public number throwUp = 348         -- upward speed given to the target, units per second
 public number fireAfter = 0.29      -- seconds from deciding to attack to the fire appearing
 public number blastAfter = 1.7      -- seconds from deciding to attack to the fire going off
-public number raiseReach = 14       -- how close a body must be
+public number raiseReach = 56       -- how close a body must be
 public string healFlipbook = ""     -- arms up while a body gets up
 public number healSeconds = 0.86
 public string attackSound = ""
@@ -55,7 +55,7 @@ local function FireSpot(target)
     local at = target.transform.position
     local toMe = entity.transform.position - at
     toMe.y = 0
-    if toMe.length > 0.01 then at = at + mathT.Vector3Normalize(toMe) * 6 end
+    if toMe.length > 0.01 then at = at + mathT.Vector3Normalize(toMe) * 24 end
     return at
 end
 
@@ -80,8 +80,8 @@ local function Blast(which, target)
     PutOutFire()
     if not Alive() or target == nil or not target.isValid or at == nil then return end
 
-    local eye = entity.transform.position + Vector3(0, 12, 0)
-    if not Game.LineOfSight(eye, target.transform.position + Vector3(0, 8, 0)) then return end
+    local eye = entity.transform.position + Vector3(0, 48, 0)
+    if not Game.LineOfSight(eye, target.transform.position + Vector3(0, 32, 0)) then return end
 
     if blastSound ~= "" then Audio.PlayAt(blastSound, at) end
     Global.ApplyDamage(target, fireDamage, entity)
@@ -89,10 +89,10 @@ local function Blast(which, target)
     if body ~= nil and not body.isStatic then body.velocity = body.velocity + Vector3(0, throwUp, 0) end
 
     -- Doom's radius attack: full damage at the fire, none at blastRadius.
-    local centre = at + Vector3(0, 4, 0)
+    local centre = at + Vector3(0, 16, 0)
     for _, victim in ipairs(Game.OverlapSphere(centre, blastRadius)) do
         if victim.id ~= entity.id and not victim.collider.isTrigger then
-            local aim = victim.transform.position + Vector3(0, 6, 0)
+            local aim = victim.transform.position + Vector3(0, 24, 0)
             if Game.LineOfSight(centre, aim) then
                 local closeness = math.max(0, 1 - (aim - centre).length / blastRadius)
                 Global.ApplyDamage(victim, math.floor(blastDamage * closeness), entity)
@@ -125,8 +125,8 @@ end
 -- ── Bringing the dead back ──
 
 local function RoomFor(body)
-    local spot = body.transform.position + Vector3(0, 7, 0)
-    for _, other in ipairs(Game.OverlapSphere(spot, 5)) do
+    local spot = body.transform.position + Vector3(0, 28, 0)
+    for _, other in ipairs(Game.OverlapSphere(spot, 20)) do
         if other.id ~= body.id and other.id ~= entity.id and not other.collider.isTrigger then return false end
     end
     return true

@@ -469,7 +469,7 @@ namespace SectorPreset {
         // (the bottom one for the whole sector).
         SectorFloor look;
         look.floor.height = 0.0f;
-        look.ceiling.height = 40.0f;
+        look.ceiling.height = DEFAULT_SECTOR_CEILING_HEIGHT;
         if (!sector.floors.empty()) {
             const SectorFloor& from = sector.floors[target.IsFloor() ? static_cast<size_t>(floor) : 0];
             CopyLook(look.floor, from.floor);

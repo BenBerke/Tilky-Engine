@@ -338,14 +338,46 @@ namespace WallPieces {
             return spans;
         }
 
+        // The ceiling of the facing sector's floor layer the piece is in:
+        // the highest floor at or below the piece's bottom, else the lowest
+        // one. Taken at the wall's middle, so a sloped ceiling gives one
+        // height for the whole piece.
+        float FacingCeilingHeight(const Wall& wall, const WallPiece& piece) {
+            const Sector* sector = piece.facingSector;
+            if (sector == nullptr || sector->floors.empty()) return std::max(piece.topStart, piece.topEnd);
+
+            constexpr float TOLERANCE = 0.01f;
+            const Vector2 middle = (wall.start + wall.end) * 0.5f;
+            const float pieceBottom = std::min(piece.bottomStart, piece.bottomEnd);
+
+            const SectorFloor* layer = &sector->floors.front();
+            float layerFloor = MapQueries::SurfaceHeightAt(*sector, layer->floor, middle);
+
+            for (const SectorFloor& candidate : sector->floors) {
+                const float floorHeight = MapQueries::SurfaceHeightAt(*sector, candidate.floor, middle);
+                const bool layerBelow = layerFloor <= pieceBottom + TOLERANCE;
+                const bool candidateBelow = floorHeight <= pieceBottom + TOLERANCE;
+
+                if ((candidateBelow && (!layerBelow || floorHeight > layerFloor)) ||
+                    (!candidateBelow && !layerBelow && floorHeight < layerFloor)) {
+                    layer = &candidate;
+                    layerFloor = floorHeight;
+                }
+            }
+
+            return MapQueries::SurfaceHeightAt(*sector, layer->ceiling, middle);
+        }
+
         float ResolveAnchorHeight(
             const WallTextureAnchor anchor,
             const WallTextureAnchor autoAnchor,
+            const Wall& wall,
             const WallPiece& piece
         ) {
             switch (anchor == WallTextureAnchor::Auto ? autoAnchor : anchor) {
                 case WallTextureAnchor::BottomEdge: return std::min(piece.bottomStart, piece.bottomEnd);
                 case WallTextureAnchor::World: return 0.0f;
+                case WallTextureAnchor::SectorCeiling: return FacingCeilingHeight(wall, piece);
                 case WallTextureAnchor::TopEdge:
                 case WallTextureAnchor::Auto:
                 default: return std::max(piece.topStart, piece.topEnd);
@@ -413,7 +445,7 @@ namespace WallPieces {
             // solid wall.
             if (side == WallSpanSide::Opening) {
                 piece.slot = WallSurfaceSlot::Middle;
-                piece.anchorHeight = ResolveAnchorHeight(wall.middle.anchor, WallTextureAnchor::TopEdge, wholeWall);
+                piece.anchorHeight = ResolveAnchorHeight(wall.middle.anchor, WallTextureAnchor::TopEdge, wall, wholeWall);
                 pieces.push_back(piece);
                 return;
             }
@@ -432,7 +464,7 @@ namespace WallPieces {
                 ? WallTextureAnchor::BottomEdge
                 : WallTextureAnchor::TopEdge;
 
-            piece.anchorHeight = ResolveAnchorHeight(wall.Surface(piece.slot).anchor, autoAnchor, wholeWall);
+            piece.anchorHeight = ResolveAnchorHeight(wall.Surface(piece.slot).anchor, autoAnchor, wall, wholeWall);
 
             pieces.push_back(piece);
         }
@@ -519,5 +551,22 @@ namespace WallPieces {
         }
 
         return WallSurfaceSlot::Top;
+    }
+
+    bool SeenFromFront(const Level& level, const Wall& wall, const WallSurfaceSlot slot) {
+        if (slot == WallSurfaceSlot::Middle) return false;
+
+        SectorBoundsCache boundsCache;
+        std::vector<WallPiece> pieces;
+        Build(level, wall, boundsCache, pieces);
+
+        bool any = false;
+        for (const WallPiece& piece : pieces) {
+            if (piece.slot != slot) continue;
+            if (!piece.frontFacing) return false;
+            any = true;
+        }
+
+        return any;
     }
 }

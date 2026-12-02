@@ -14,7 +14,7 @@ The player entity needs:
 |---|---|
 | [Transform](Transform.md) | Where the player is. |
 | [Rigidbody](Rigidbody.md) | **Required.** The controller moves the player by setting the Rigidbody's velocity. Without one the controller is skipped and an error is logged. Leave **Is Static** off. |
-| [Collider](Collider.md), Capsule | The player's body: needed to stand on floors, bump into walls and ceilings and climb steps. Keep its offset at `0, 0, 0` so the player's position is at the bottom of the capsule, and make it taller than **Eye Height**. Give it a **Step Height** (e.g. `8`) so the player can walk up stairs. |
+| [Collider](Collider.md), Capsule | The player's body: needed to stand on floors, bump into walls and ceilings and climb steps. Keep its offset at `0, 0, 0` so the player's position is at the bottom of the capsule, and make it taller than **Eye Height**. Give it a **Step Height** (e.g. `24`, Doom's) so the player can walk up stairs. |
 | [Camera](Camera.md) | What you see through. It is normally on the same entity, so the view sits at **Eye Height** above the player's position. |
 | Player Controller | Tick **Is Active**. |
 
@@ -76,8 +76,8 @@ it is remembered for **Jump Buffer Milliseconds**, and the jump happens as soon 
 touches down.
 
 How high a jump goes depends on Jump Strength and gravity. Gravity is the level's **Gravity**
-setting × the Rigidbody's **Gravity Scale**, about 96 units/s² with the defaults. With the default
-Jump Strength of 100, a jump peaks at roughly `100² / (2 × 96) ≈ 52` units.
+setting × the Rigidbody's **Gravity Scale**, 1225 units/s² with the defaults. With the default
+Jump Strength of 280, a jump peaks at roughly `280² / (2 × 1225) = 32` units.
 
 ### Looking
 
@@ -100,13 +100,13 @@ the player's eye position, facing where they look.
 | Field | Lua | Default | Notes |
 |---|---|---|---|
 | **Is Active** | `isActive` | off | Must be ticked for the controller to do anything. |
-| **Speed** | `speed` | `46` | Walking speed, units per second. |
-| **Running Speed** | `runningSpeed` | `90` | Speed while holding Left Shift + W. |
-| **Jump Strength** | `jumpPower` | `100` | Upward speed at the start of a jump. |
+| **Speed** | `speed` | `291.67` | Walking speed, units per second. Doom's. |
+| **Running Speed** | `runningSpeed` | `583.33` | Speed while holding Left Shift + W. |
+| **Jump Strength** | `jumpPower` | `280` | Upward speed at the start of a jump. |
 | **Jump Buffer Milliseconds** | | `5` | How early before landing a jump press is kept. Editor only. |
-| **Eye Height** | `eyeHeight` | `12` | Camera height above the player's position. |
-| **Acceleration** | `acceleration` | `80` | Units/s² the player speeds up while a movement key is held. See [Movement](#movement). |
-| **Deceleration** | `deceleration` | `60` | Units/s² the player slows down with no movement key held. |
+| **Eye Height** | `eyeHeight` | `41` | Camera height above the player's position. |
+| **Acceleration** | `acceleration` | `957` | Units/s² the player speeds up while a movement key is held. See [Movement](#movement). |
+| **Deceleration** | `deceleration` | `957` | Units/s² the player slows down with no movement key held. |
 | **Air Control** | `airControl` | `0.3` | Multiplies both rates while airborne. `1` = full control, `0` = none. |
 | **Sensitivity X** / **Y** | `sensitivityX` / `sensitivityY` | `0.5` | Degrees per mouse unit. |
 | **Min Pitch** / **Max Pitch** | | `-89` / `89` | Editor only. |
@@ -140,8 +140,8 @@ Whatever you aim "from the player's eyes" (raycasts, projectiles) should start a
 
 ```lua
 -- Scripts/Player/Crouch.lua (on the player)
-public number crouchEyeHeight = 6
-public number crouchSpeed = 20
+public number crouchEyeHeight = 24
+public number crouchSpeed = 100
 
 local standEye, standSpeed
 
@@ -155,7 +155,7 @@ function Update()
     local crouching = Input.GetKey(Key.LCtrl)
 
     local wantedEye = crouching and crouchEyeHeight or standEye
-    pc.eyeHeight = mathT.MoveTowards(pc.eyeHeight, wantedEye, 40 * GameTime.deltaTime)
+    pc.eyeHeight = mathT.MoveTowards(pc.eyeHeight, wantedEye, 160 * GameTime.deltaTime)
     pc.speed = crouching and crouchSpeed or standSpeed
 end
 ```

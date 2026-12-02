@@ -12,19 +12,19 @@
 --     Global.ShakeView(strength)     -- explosions, big guns. 1 is a good thump.
 --     Global.KickView(degrees)       -- the view jumps up, then settles back. Recoil.
 
-public number bobAmount = 1.2         -- how far the view moves, in world units
+public number bobAmount = 4.8         -- how far the view moves, in world units
 public number bobSpeed = 11           -- Doom's pace of about two steps a second
-public number fullBobAtSpeed = 60     -- moving this fast bobs the full amount
-public number hardLandingSpeed = 60   -- falling this fast (units per second) grunts
+public number fullBobAtSpeed = 240    -- moving this fast bobs the full amount
+public number hardLandingSpeed = 240  -- falling this fast (units per second) grunts
 public number landingDip = 0.04       -- world units of dip per unit per second of fall
-public number maxDip = 4
+public number maxDip = 16
 public string landSound = "Sounds/Player/oof.wav"
 public string jumpSound = "Sounds/Player/jump.wav"
 public number shakeDegrees = 1.4      -- how far a strength 1 shake moves the view
 public number shakeFade = 2.6         -- how much strength it loses per second
 public number kickRecovery = 7        -- how fast a recoil kick settles back
 
-local DIP_RECOVERY = 14 -- world units per second, back up to normal
+local DIP_RECOVERY = 56 -- world units per second, back up to normal
 
 local baseEyeHeight = nil
 local bobTime = 0
@@ -83,7 +83,7 @@ function Update()
     if body.isGrounded and not wasGrounded then
         dip = math.min(lastFallSpeed * landingDip, maxDip)
         if lastFallSpeed >= hardLandingSpeed then Audio.Play2D(landSound) end
-    elseif wasGrounded and not body.isGrounded and velocity.y > 1 then
+    elseif wasGrounded and not body.isGrounded and velocity.y > 4 then
         Audio.Play2D(jumpSound)
     end
     wasGrounded = body.isGrounded

@@ -265,7 +265,7 @@ namespace MapEditorInternal {
 #endif
 
             cameraSpeed = settings.value("cameraSpeed", 1.0f);
-            cameraStepSize = settings.value("cameraStepSize", 50.0f);
+            cameraStepSize = settings.value("cameraStepSize", 128.0f);
             runtimeCameraFov = std::clamp(
                 settings.value("runtimeCameraFov", DEFAULT_RUNTIME_CAMERA_FOV),
                 MIN_RUNTIME_CAMERA_FOV,

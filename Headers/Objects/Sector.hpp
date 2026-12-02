@@ -110,6 +110,10 @@ struct SectorPresetLink {
     bool operator==(const SectorPresetLink&) const = default;
 };
 
+// Ceiling height of a new sector (its floor is at 0): Ultimate Doom
+// Builder's default.
+inline constexpr float DEFAULT_SECTOR_CEILING_HEIGHT = 128.0f;
+
 struct SectorFloor {
     SectorSurface floor;
     SectorSurface ceiling;
@@ -312,7 +316,7 @@ struct Sector {
     std::vector<SectorFloor> floors = {
         {
             {0.0f, {1.0f, 1.0f, 1.0f, 1.0f}, {}},
-            {40.0f, {1.0f, 1.0f, 1.0f, 1.0f}, {}}
+            {DEFAULT_SECTOR_CEILING_HEIGHT, {1.0f, 1.0f, 1.0f, 1.0f}, {}}
         }
     };
 

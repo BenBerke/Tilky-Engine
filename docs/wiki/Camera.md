@@ -102,7 +102,7 @@ height instead, and does the same when stepping down.
 | **FOV** | `fov` | `90` | Vertical field of view, degrees. |
 | **Aspect Ratio** | `aspectRatio` | `1.75` | Overwritten from the window size while playing. |
 | **Near Plane** | `nearPlane` | `0.1` | |
-| **Far Plane** | `farPlane` | `10000` | |
+| **Far Plane** | `farPlane` | `32768` | |
 | **Smooth Stepping** | | on | Editor only. |
 | **Smoothing Strength** | | `1` | Editor only. |
 

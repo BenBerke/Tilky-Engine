@@ -11,11 +11,11 @@
 --     Global.LaunchOrders[grenade.id] = { owner = owner, velocity = velocity }
 
 public number fuse = 2.5            -- seconds until it goes off
-public number gravity = 260         -- units per second, each second
+public number gravity = 1040        -- units per second, each second
 public number bounciness = 0.45     -- share of its speed off a surface it keeps
 public number rollFriction = 0.7    -- share of its speed along a surface it keeps
-public number stopSpeed = 16        -- slower than this on a floor, it stops
-public number radius = 1.2
+public number stopSpeed = 64        -- slower than this on a floor, it stops
+public number radius = 4.8
 public string bounceSound = "Sounds/FX/grenade bounce.wav"
 public Entity explosionPrefab = nil
 
@@ -64,7 +64,7 @@ local function Bounce(hit)
     velocity = along * rollFriction - normal * (into * bounciness)
     PutCentreAt(hit.position + normal * radius)
 
-    if speed > 25 then Audio.PlayAt(bounceSound, hit.position, math.min(1, speed / 120)) end
+    if speed > 100 then Audio.PlayAt(bounceSound, hit.position, math.min(1, speed / 480)) end
 
     -- In a liquid it splashes and stays down.
     local isFloor = hit.type == "SectorFloor"
@@ -96,7 +96,7 @@ function Update()
         local sector = Game.GetSectorAt(position)
         if sector ~= nil then
             local floor = sector:GetFloorHeightAt(position)
-            if position.y > floor + 0.5 then
+            if position.y > floor + 2 then
                 resting = false
             else
                 position.y = floor

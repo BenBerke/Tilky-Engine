@@ -16,7 +16,7 @@ Press **P** to try it. You can walk around the empty room. Press **Shift + F1** 
 ## Change the room
 
 1. **Right-click the room.** Its settings open in the inspector.
-2. Find **Ceiling Height** and change it to `80`.
+2. Find **Ceiling Height** and change it to `320`.
 3. In the Asset Browser, open **Textures > Flats**. Drag any picture onto **Floor Texture**.
 4. Press **P** to see the difference.
 
@@ -49,11 +49,11 @@ opening and the piece below it. Those only show when the two rooms have differen
 
 Doing this once will make sectors click.
 
-1. Draw a thin rectangle, 8 deep, touching your room.
-2. **Right-click it** and set **Floor Height** to `4`.
-3. Draw another thin one touching it, and set its floor to `8`.
-4. Draw a third at `12`, then a room beyond it at `16`.
-5. Make each ceiling high enough to walk under: at least 20 above that sector's floor.
+1. Draw a thin rectangle, 32 deep, touching your room.
+2. **Right-click it** and set **Floor Height** to `16`.
+3. Draw another thin one touching it, and set its floor to `32`.
+4. Draw a third at `48`, then a room beyond it at `64`.
+5. Make each ceiling high enough to walk under: at least 80 above that sector's floor.
 
 The **Staircase Tool** (**6**) can draw a whole staircase in one go, but it's worth doing it by hand
 the first time so you see how it works.
@@ -70,7 +70,7 @@ Every level needs exactly one player.
 | What you see | What to check |
 |---|---|
 | You can't walk between two rooms | Check they really touch. Zoom in: they should share an edge, with no gap. |
-| You can't climb a step | The step is taller than 6. |
+| You can't climb a step | The step is taller than 24. |
 | You bump your head and can't get through | The opening is too low. Raise the ceiling. |
 | You fall into nothing or see no floor | The player was placed outside any sector. Drag it inside. |
 | A wall is plain white or a flat colour | It has no texture yet. |

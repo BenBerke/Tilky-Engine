@@ -151,6 +151,9 @@ int main(int argc, char** argv) {
     FinishReservedTags();
     WriteSettings(project);
 
-    std::cout << (gErrors == 0 ? "OK\n" : "FAILED: " + std::to_string(gErrors) + " errors\n");
+    // The kit is still built in its old quarter-Doom units (4 texels per unit);
+    // Tools/FpsKit/doom_units.py turns the result into Doom units afterwards.
+    std::cout << (gErrors == 0 ? "OK. Now run: python -I Tools/FpsKit/doom_units.py <template project folder>\n"
+                               : "FAILED: " + std::to_string(gErrors) + " errors\n");
     return gErrors == 0 ? 0 : 3;
 }

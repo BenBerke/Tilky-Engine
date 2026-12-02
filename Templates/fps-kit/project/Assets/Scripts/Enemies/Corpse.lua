@@ -20,7 +20,7 @@ public Entity raisePrefab = nil   -- what a Necromancer turns this body back int
 public string raiseFlipbook = ""  -- getting up: the death frames backwards
 public number raiseSeconds = 0    -- how long that takes
 
-local FALL_ACCELERATION = 300 -- units per second, each second
+local FALL_ACCELERATION = 1200 -- units per second, each second
 
 local dead = false
 local fallSpeed = 0

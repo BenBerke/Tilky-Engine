@@ -39,7 +39,7 @@ end
 
 local function Place(e, x, z)
     local p = e.transform.position
-    e.transform.position = Vector3(x, p.y, z)
+    e.transform.position = Vector3(x * 4, p.y, z * 4) -- the points are in the kit's old quarter-Doom units
 end
 
 local function Wake(e)
@@ -182,7 +182,7 @@ local STEPS = {
         for _, s in ipairs(signals) do if s == "Captive Pods Freed" then got = true end end
         check("captive pod died", pod.monsterAI.state == MonsterAIState.Dead)
         check("Captive Pods Freed signal fired", got)
-        check("dead pod still hangs", math.abs(pod.transform.position.y - notes.podY) < 0.5, notes.podY .. " -> " .. pod.transform.position.y)
+        check("dead pod still hangs", math.abs(pod.transform.position.y - notes.podY) < 2, notes.podY .. " -> " .. pod.transform.position.y)
         Shot("ne_pod_after")
         -- 6. Boss: stand where the Spitter can see you.
         Place(entity, 0, 380)

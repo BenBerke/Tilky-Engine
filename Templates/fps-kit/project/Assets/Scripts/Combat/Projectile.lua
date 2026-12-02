@@ -14,7 +14,7 @@
 -- It doesn't use physics. Each frame it casts a short ray along the way it's about
 -- to go, so even a very fast rocket can't skip through a thin wall.
 
-public number speed = 87
+public number speed = 348
 public int damageMin = 3
 public int damageMax = 24
 public number lifetime = 8          -- seconds before it disappears by itself
@@ -46,7 +46,7 @@ local function Explode(hit)
 
     if hit ~= nil then
         -- Back out of the wall, so the flash isn't drawn inside it.
-        at = hit.position - direction * 2
+        at = hit.position - direction * 8
 
         -- Monsters of one kind never hurt each other with missiles, as in Doom.
         local ownerAlive = owner ~= nil and owner.isValid
@@ -78,14 +78,14 @@ function Update()
 
     -- Homing: bend a little toward the target each frame.
     if homing > 0 and target ~= nil and target.isValid then
-        local wanted = mathT.Vector3Normalize(target.transform.position + Vector3(0, 8, 0) - Centre())
+        local wanted = mathT.Vector3Normalize(target.transform.position + Vector3(0, 32, 0) - Centre())
         local turn = math.min(1, mathT.DegToRad(homing) * dt)
         direction = mathT.Vector3Normalize(direction + (wanted - direction) * turn)
     end
 
     local step = speed * dt
     local ignored = owner ~= nil and owner.isValid and owner.id or 0
-    local hit = Game.Raycast(Centre(), direction, step + 1, ignored, true, RayType.Bullet)
+    local hit = Game.Raycast(Centre(), direction, step + 4, ignored, true, RayType.Bullet)
     if hit ~= nil then
         Explode(hit)
     else

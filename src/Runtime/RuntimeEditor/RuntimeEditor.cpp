@@ -69,17 +69,17 @@ namespace {
     SDL_Window* editorWindow = nullptr;
 
     constexpr float MOUSE_SENSITIVITY = 0.5f;
-    constexpr float BASE_MOVE_SPEED = 50.0f;
-    constexpr float RAY_LENGTH = 10000.0f;
+    constexpr float BASE_MOVE_SPEED = 170.0f;
+    constexpr float RAY_LENGTH = 32768.0f;
 
-    float moveSpeed = 50.0f;
+    float moveSpeed = BASE_MOVE_SPEED;
 
     // Toolbar layout and its camera speed slider range. Q/E and Shift
     // still change and reset the speed directly.
     constexpr float TOOLBAR_BUTTON_SIZE = 32.0f;
     constexpr float TOOLBAR_SLIDER_WIDTH = 140.0f;
     constexpr float MIN_SLIDER_MOVE_SPEED = 1.0f;
-    constexpr float MAX_SLIDER_MOVE_SPEED = 1000.0f;
+    constexpr float MAX_SLIDER_MOVE_SPEED = 3000.0f;
 
     Vector3 GetCameraForward(const ComponentCamera& camera) {
         const float yawRadians = camera.yaw * std::numbers::pi_v<float> / 180.0f;
@@ -2378,6 +2378,11 @@ namespace {
         if (frame.flipTextureX) textureSlide = -textureSlide;
         if (frame.textureScale.x < 0.0f) textureSlide = -textureSlide;
 
+        // Seen from the front, U runs from the wall's end (like Doom's back
+        // sidedef, see Rendering.vs.glsl), so the texture slides the other way.
+        const float cameraSide = (cameraPosition.x - wall.start.x) * -dirY + (cameraPosition.z - wall.start.y) * dirX;
+        if (cameraSide < 0.0f) textureSlide = -textureSlide;
+
         return (screenSlide > 0.0f ? 1.0f : -1.0f) * textureSlide;
     }
 
@@ -3061,8 +3066,8 @@ namespace RuntimeEditor {
             if (GetKeyBind(KEYBIND_RT_FLY_UP)) movement.y += 1.0f;
             if (GetKeyBind(KEYBIND_RT_FLY_DOWN)) movement.y -= 1.0f;
 
-            if (GetKeyBindDown(KEYBIND_RT_SPEED_UP)) moveSpeed += 3.0f;
-            if (GetKeyBindDown(KEYBIND_RT_SPEED_DOWN)) moveSpeed -= 3.0f;
+            if (GetKeyBindDown(KEYBIND_RT_SPEED_UP)) moveSpeed += 10.0f;
+            if (GetKeyBindDown(KEYBIND_RT_SPEED_DOWN)) moveSpeed -= 10.0f;
             if (GetKeyBind(KEYBIND_RT_RESET_SPEED)) moveSpeed = BASE_MOVE_SPEED;
 
             moveSpeed = std::fmax(moveSpeed, 0.0001f);

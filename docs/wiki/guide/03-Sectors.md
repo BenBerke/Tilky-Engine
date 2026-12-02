@@ -10,7 +10,7 @@ The engine builds the 3D walls for you.
 ```
    Seen from above:              Seen from the side:
 
-   +-----------+                 ceiling 48  -------------
+   +-----------+                 ceiling 192 -------------
    |           |                             |           |
    |  a sector |                             |  a sector |
    |           |                             |           |
@@ -32,12 +32,12 @@ These sizes are used all through the kit, so they're worth remembering:
 
 | Thing | Size |
 |---|---|
-| The player's eyes | About 10 above the floor |
-| The player's height | 14 |
-| A room with a low ceiling | 48 |
-| A big room | 72 to 96 |
-| The tallest step the player can climb | 6 |
-| A door opening | 32 wide |
+| The player's eyes | 41 above the floor |
+| The player's height | 56 |
+| A room with a low ceiling | 192 |
+| A big room | 288 to 384 |
+| The tallest step the player can climb | 24 |
+| A door opening | 128 wide |
 
 ## Where two sectors touch
 
@@ -51,11 +51,11 @@ walk through. The engine works out what wall to draw from the difference in heig
                        ------------------
    ---------------
                        ------------------
-   floor 0         |   floor 4
+   floor 0         |   floor 16
    ---------------     (the step you see)
 ```
 
-If the difference is 6 or less, the player can walk up it. That's a stair. Higher than that and it's
+If the difference is 24 or less, the player can walk up it. That's a stair. Higher than that and it's
 a ledge the player can't climb.
 
 Almost everything in a Doom map is this trick:

@@ -84,6 +84,21 @@ namespace WallPieces {
     // The texture slot showing at `height` on the wall, at map point `point`
     // (projected onto the wall). Top when no piece covers that height.
     WallSurfaceSlot SlotAtHeight(const Level& level, const Wall& wall, const Vector2& point, float height);
+
+    // A wall texture's U starts at the end on the viewer's left, like Doom's
+    // sidedefs: the wall's start seen from its back side (the side its
+    // normal points to), its end seen from the front. Rendering.vs.glsl
+    // picks the side from the camera; on the CPU it comes from the pieces.
+    // True when the slot's texture is seen from the front: every piece
+    // showing it faces the front sector. A Middle texture is seen from both
+    // sides; tools treat it as seen from the back.
+    bool SeenFromFront(const Level& level, const Wall& wall, WallSurfaceSlot slot);
+
+    // The distance U is measured over at `along` map units from the wall's
+    // start: `along` from the back, the rest of the wall from the front.
+    [[nodiscard]] inline float UDistance(const float wallLength, const float along, const bool seenFromFront) {
+        return seenFromFront ? wallLength - along : along;
+    }
 }
 
 #endif //TILKY_ENGINE_WALLPIECES_HPP

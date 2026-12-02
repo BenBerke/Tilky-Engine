@@ -31,9 +31,9 @@ top of the component list, or remove the first one from a script.
 
 ### Gravity
 
-The level's **Gravity** (the Physics section of the level settings, default `9.8`) is multiplied by the
-Rigidbody's **Gravity Scale** (default `9.8`). So a default body falls with an acceleration of about
-**96 units/s²**. To make one thing float or fall slowly, lower its Gravity Scale. `0` means no gravity.
+The level's **Gravity** (the Physics section of the level settings, default `1225`, Doom's) is multiplied by the
+Rigidbody's **Gravity Scale** (default `1`). So a default body falls with an acceleration of
+**1225 units/s²**. To make one thing float or fall slowly, lower its Gravity Scale. `0` means no gravity.
 
 Gravity only applies inside a sector and while the body isn't grounded. Only a Collider can ground
 a body, so give falling things a collider or they fall through the floor.
@@ -64,7 +64,7 @@ moves a heavy body less than a light one.
 |---|---|---|---|
 | **Is Static** | `isStatic` | off | Frozen in place. |
 | **Mass** | `mass` | `1` | Only used by `AddImpulse`. |
-| **Gravity Scale** | `gravityScale` | `9.8` | Multiplies the level's gravity. |
+| **Gravity Scale** | `gravityScale` | `1` | Multiplies the level's gravity. |
 | **Friction** | `friction` | `1` | Horizontal slow-down, units/s per second. |
 
 `velocity` isn't shown in the inspector. It starts at zero.

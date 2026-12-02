@@ -149,7 +149,7 @@ which is great for keeping them in their area.
 ## Sound
 
 **World Settings > Listener Settings** decides how sound fades with distance, for each level. The kit's levels use
-a reference distance of 40 and a maximum of 350, which matches Doom's feel. A new level uses the engine's defaults, so copy these numbers.
+a reference distance of 160 and a maximum of 1400, which matches Doom's feel. A new level uses the engine's defaults, so copy these numbers.
 
 An **Audio Source** component plays a sound from where its entity stands. Turn on **Looping** for machines or
 torches, and it keeps going with no dispatches needed.

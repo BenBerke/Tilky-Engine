@@ -37,7 +37,7 @@ public string waterSound = "Sounds/FX/splash water.wav"
 public string nukageSound = "Sounds/FX/splash goo.wav"
 public string lavaSound = "Sounds/FX/splash lava.wav"
 
-public number holeSize = 1.5
+public number holeSize = 6
 public number flashSeconds = 0.14           -- how long a muzzle flash takes to fade
 
 local HOLE_PICTURE = "Sprites/FX/Marks/Bullet Hole.png"
@@ -82,9 +82,9 @@ end
 
 -- A shot that reached a wall, floor or ceiling, or something that doesn't bleed.
 function Global.Fx.BulletHit(from, direction, hit)
-    if puffPrefab ~= nil then Game.EmitParticles(puffPrefab, hit.position + hit.normal * 0.6, hit.normal) end
+    if puffPrefab ~= nil then Game.EmitParticles(puffPrefab, hit.position + hit.normal * 2.4, hit.normal) end
     if hit.entity == nil then
-        Game.StainSurface(from, direction, hit.distance + 1, HOLE_PICTURE, holeSize, WHITE, 0, NO_STAINS_ON)
+        Game.StainSurface(from, direction, hit.distance + 4, HOLE_PICTURE, holeSize, WHITE, 0, NO_STAINS_ON)
     end
 end
 
@@ -98,22 +98,22 @@ function Global.Fx.Gib(target)
     local centre = position + Vector3(0, target.transform.scale.z * 0.5, 0)
     if bloodBurstPrefab ~= nil then Game.EmitParticles(bloodBurstPrefab, centre, nil, scale) end
     if gibPrefab ~= nil then Game.EmitParticles(gibPrefab, centre, nil, scale) end
-    Game.StainSurface(centre, Vector3(0, -1, 0), 200, Pick(STAIN_PICTURES), target.transform.scale.x * 1.6, WHITE, 0, NO_STAINS_ON)
+    Game.StainSurface(centre, Vector3(0, -1, 0), 800, Pick(STAIN_PICTURES), target.transform.scale.x * 1.6, WHITE, 0, NO_STAINS_ON)
     Audio.PlayAt(gibSound, position)
 
     if target.sprite ~= nil then target.sprite.isActive = false end
 
     -- Close enough to get some on your visor.
     local away = (position - entity.transform.position).length
-    if away < 40 and Global.ScreenBlood ~= nil then Global.ScreenBlood(50) end
+    if away < 160 and Global.ScreenBlood ~= nil then Global.ScreenBlood(50) end
     return true
 end
 
 -- A body's pool of blood on the floor under it.
 function Global.Fx.Pool(target)
     if GoreScale() <= 0 or not target:HasTag("Bleeds") then return end
-    local above = target.transform.position + Vector3(0, 4, 0)
-    Game.StainSurface(above, Vector3(0, -1, 0), 400, Pick(STAIN_PICTURES), target.transform.scale.x * 0.9, WHITE, 0, NO_STAINS_ON)
+    local above = target.transform.position + Vector3(0, 16, 0)
+    Game.StainSurface(above, Vector3(0, -1, 0), 1600, Pick(STAIN_PICTURES), target.transform.scale.x * 0.9, WHITE, 0, NO_STAINS_ON)
 end
 
 -- What an explosion leaves: burnt surfaces on every side in reach, and flying debris.
@@ -137,8 +137,8 @@ function Global.Fx.Splash(position, sector, big, floor)
         if sector:HasTag(liquid.tag, floor) then
             local surface = Vector3(position.x, sector:GetFloorHeightAt(position, floor), position.z)
             local prefab = liquid.prefab()
-            if prefab ~= nil then Game.EmitParticles(prefab, surface + Vector3(0, 0.5, 0), nil, big and 1 or 0.35) end
-            Game.StainSurface(surface + Vector3(0, 3, 0), Vector3(0, -1, 0), 8, liquid.ripple, big and 12 or 6, WHITE, 0.7)
+            if prefab ~= nil then Game.EmitParticles(prefab, surface + Vector3(0, 2, 0), nil, big and 1 or 0.35) end
+            Game.StainSurface(surface + Vector3(0, 12, 0), Vector3(0, -1, 0), 32, liquid.ripple, big and 48 or 24, WHITE, 0.7)
             Audio.PlayAt(liquid.sound(), position, big and 1 or 0.45)
             return
         end

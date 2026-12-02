@@ -7,30 +7,30 @@ it comes down, waits for you to step on, and carries you up.
    Seen from the side:
 
                           +--------+---------------------
-                          |  Lift  |  Ledge (floor 40)
+                          |  Lift  |  Ledge (floor 160)
    -----------------------+  floor +---------------------
-     Room (floor 0)       |  40    |
+     Room (floor 0)       |  160   |
    -----------------------+--------+
 
    Press E: the lift comes down to floor 0.
-   Step on and wait: it rises back to 40.
+   Step on and wait: it rises back to 160.
 ```
 
 ## Build one
 
-**First, a room to reach.** The player can only step up 6 units, so a floor at 40 is out of reach
+**First, a room to reach.** The player can only step up 24 units, so a floor at 160 is out of reach
 without the lift.
 
-1. Start with an ordinary room with its floor at `0`. Make sure its ceiling is high, at `96` or more,
+1. Start with an ordinary room with its floor at `0`. Make sure its ceiling is high, at `384` or more,
    so there's headroom on the way up.
-2. Press **R**, then **2**. Leave a gap of 32 beyond the room, then draw another room beyond the gap.
-3. **Right-click the far room.** Set its **Floor Height** to `40` and its **Ceiling Height** to `96`.
+2. Press **R**, then **2**. Leave a gap of 128 beyond the room, then draw another room beyond the gap.
+3. **Right-click the far room.** Set its **Floor Height** to `160` and its **Ceiling Height** to `384`.
    This is your ledge.
 
 **Now the lift itself.**
 
-4. Draw a rectangle in the gap, 32 wide and 32 deep. It must touch both rooms.
-5. **Right-click it.** Name it `My Lift`, set its **Floor Height** to `40` and **Ceiling Height** to `96`.
+4. Draw a rectangle in the gap, 128 wide and 128 deep. It must touch both rooms.
+5. **Right-click it.** Name it `My Lift`, set its **Floor Height** to `160` and **Ceiling Height** to `384`.
    That's the same as the ledge: the lift starts at the top.
 6. Click **Make Lift...**
 7. Choose how it moves, under **Motion**:

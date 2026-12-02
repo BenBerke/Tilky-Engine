@@ -65,7 +65,7 @@ namespace MapTopology {
         std::vector<SectorFloor> floors = {
             {
                 {0.0f, {1.0f, 1.0f, 1.0f, 1.0f}, {}},
-                {40.0f, {1.0f, 1.0f, 1.0f, 1.0f}, {}}
+                {DEFAULT_SECTOR_CEILING_HEIGHT, {1.0f, 1.0f, 1.0f, 1.0f}, {}}
             }
         };
 

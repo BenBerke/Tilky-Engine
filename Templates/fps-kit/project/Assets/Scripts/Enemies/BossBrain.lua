@@ -10,7 +10,7 @@
 
 public Entity explosionPrefab = nil
 public number explosionSeconds = 3.2  -- how long it keeps bursting
-public number spread = 40             -- how far from its middle the bursts go
+public number spread = 160            -- how far from its middle the bursts go
 public string painFlipbook = ""
 public string painSound = ""
 public string burstSound = ""

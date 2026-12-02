@@ -9,7 +9,7 @@
 --     Global.CubeOrders[cube.id] = { to = position, monster = prefab }
 -- As in Doom, the monster doesn't add to the level's total of monsters.
 
-public number speed = 87.5
+public number speed = 350
 public Entity fogPrefab = nil
 public string flySound = ""
 public string arriveSound = ""

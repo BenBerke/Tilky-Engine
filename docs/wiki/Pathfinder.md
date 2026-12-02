@@ -65,7 +65,7 @@ It never uses a closing type of door, and it leaves a locked door shut unless it
 tag, without playing the locked sound or showing the message. To keep Pathfinders out of a door
 altogether, untick the door's **Pathfinders Can Open**.
 
-Without a Collider the entity is treated as a point with the default Step Height of `15`.
+Without a Collider the entity is treated as a point with the default Step Height of `24`.
 
 ### Arriving
 

@@ -28,7 +28,7 @@ public bool cheatsInExportedGame = false
 
 public Key flyUpKey = Key.Space
 public Key flyDownKey = Key.C
-public number flySpeed = 120            -- up and down, in units per second
+public number flySpeed = 480            -- up and down, in units per second
 
 -- The level each idclev number goes to. Empty: no such map.
 public string map1 = "Level 1 - Outpost"

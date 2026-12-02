@@ -18,9 +18,9 @@ public Key grenadeKey = Key.G
 public int kickDamageMin = 6
 public int kickDamageMax = 14
 public number berserkMultiplier = 5     -- damage multiplier while Berserk isn't 0
-public number kickRange = 24
-public number kickForce = 170           -- how hard it shoves, in units per second
-public number kickLift = 30             -- and how much of that goes upward
+public number kickRange = 96
+public number kickForce = 680           -- how hard it shoves, in units per second
+public number kickLift = 120            -- and how much of that goes upward
 public number kickTime = 0.5            -- seconds before you can kick again
 public number kickHitDelay = 0.14       -- seconds from the key to the boot landing
 public FlipbookAsset kickFlipbook = nil
@@ -32,8 +32,8 @@ public string kickFleshSound = "Sounds/FX/blood hit.wav"
 -- Grenade.
 public Entity grenadePrefab = nil
 public string ammoVariable = "Grenades"
-public number throwSpeed = 170
-public number throwLift = 40            -- extra speed upward, for the arc
+public number throwSpeed = 680
+public number throwLift = 160           -- extra speed upward, for the arc
 public number throwTime = 0.7           -- seconds before you can throw again
 public number throwReleaseDelay = 0.16  -- seconds from the key to it leaving your hand
 public FlipbookAsset throwFlipbook = nil
@@ -129,7 +129,7 @@ local function LandKick()
 
     if target:HasTag("Bleeds") then
         Audio.Play2D(kickFleshSound)
-        if Global.Fx ~= nil then Global.Fx.Blood(hit.position - direction, direction, 0.6) end
+        if Global.Fx ~= nil then Global.Fx.Blood(hit.position - direction * 4, direction, 0.6) end
     else
         Audio.Play2D(kickHitSound)
     end
@@ -140,7 +140,7 @@ local function ThrowGrenade()
 
     local direction = ViewDirection(0, 0)
     local grenade = Game.CreateEntity(grenadePrefab)
-    local start = entity.camera:GetEyePosition() + direction * 5
+    local start = entity.camera:GetEyePosition() + direction * 20
     grenade.transform.position = start - Vector3(0, grenade.transform.scale.z * 0.5, 0)
 
     Global.LaunchOrders = Global.LaunchOrders or {}
