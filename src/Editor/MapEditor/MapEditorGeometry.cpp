@@ -2005,6 +2005,7 @@ namespace MapEditorInternal {
         topologyParams.floors = params.floors;
         topologyParams.lightValue = params.lightValue;
         topologyParams.wallColor = params.wallColor;
+        topologyParams.inheritLowestNeighbourHeights = true;
 
         // Taken unconditionally, before we know whether the edit will be
         // accepted - cheap to discard if MapTopology::ApplyDrawnGeometry

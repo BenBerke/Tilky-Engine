@@ -983,15 +983,19 @@ inline void MakeDecorations() {
 inline void MakeLevelLogic() {
     // A flat picture of a switch that goes on a wall (Snap to Wall in the inspector).
     // You press it with Use, then something happens. It has no collider, so it doesn't
-    // stick out of the wall: the Use ray hits an entity's Transform box without one, so
-    // the box's depth is what you can reach it through.
-    const auto useSwitch = [](const Str& name, const float widthPx, const float heightPx, const Str& offTexture, const Str& onTexture, const Str& sound,
+    // stick out of the wall: the Use ray hits an entity's Transform box without one.
+    // The picture is drawn at its true size (scale z is the drawn height, the width
+    // follows the picture) and `raisePx` above the entity's feet; the box reaches from
+    // the floor to the picture's top, so the switch is pressable wherever you aim at it.
+    const auto useSwitch = [](const Str& name, const float widthPx, const float heightPx, const float raisePx,
+                              const Str& offTexture, const Str& onTexture, const Str& sound,
                               const std::function<void(Entity&, std::vector<DirectCall>&)>& extra, const uint32_t maxTriggers) {
         MakePrefab("Prefabs/Level Logic/" + name + ".prefab", false, [&](Level&, Entity& e) {
             auto* sprite = AddSprite(e, widthPx, heightPx, false);
             sprite->isStatic = true;
-            sprite->textureFileNames.fill(TexturePath("wall", offTexture));
-            e.GetComponent<ComponentTransform>()->scale.z = 16.0f;
+            sprite->textureFileNames.fill(offTexture);
+            sprite->offset.y = raisePx * 0.25f;
+            e.GetComponent<ComponentTransform>()->scale.y = (raisePx + heightPx) * 0.25f;
 
             PayloadReceiveRay use;
             use.rayType = RayType::INTERACT;
@@ -1002,20 +1006,24 @@ inline void MakeLevelLogic() {
             e.events.push_back(Ev(use, calls, {}, maxTriggers));
 
             PayloadDispatchEntitySetSprite on;
-            on.textures.fill(TexturePath("wall", onTexture));
+            on.textures.fill(onTexture);
             e.dispatches.push_back(Dp("Press", on));
             e.dispatches.push_back(Dp("Press", Play(sound)));
         });
     };
 
-    useSwitch("Exit Switch", 48, 108, "SW1EXIT", "SW2EXIT", "World/switch exit", [](Entity&, std::vector<DirectCall>& calls) {
+    // Just the switch plate from Doom's exit switch (Sprites/Switch Plates), at eye height.
+    const Str exitOff = "Sprites/Switch Plates/Screen Panel Off.png", exitOn = "Sprites/Switch Plates/Screen Panel On.png";
+    useSwitch("Exit Switch", 32, 32, 24, exitOff, exitOn, "World/switch exit", [](Entity&, std::vector<DirectCall>& calls) {
         calls.push_back(Tagged("Intermission", "Show"));
     }, 1);
-    useSwitch("End Game Switch", 48, 108, "SW1EXIT", "SW2EXIT", "World/switch exit", [](Entity&, std::vector<DirectCall>& calls) {
+    useSwitch("End Game Switch", 32, 32, 24, exitOff, exitOn, "World/switch exit", [](Entity&, std::vector<DirectCall>& calls) {
         calls.push_back(Tagged("Victory", "Show"));
     }, 1);
     // Fires the event tag "Switch 1": anything that listens on it reacts.
-    useSwitch("Switch", 64, 128, "SW1COMP", "SW2COMP", "World/switch on", [](Entity&, std::vector<DirectCall>&) {}, 0);
+    // Just the switch plate (Sprites/Switch Plates), at eye height.
+    useSwitch("Switch", 32, 32, 24, "Sprites/Switch Plates/Panel Lever Off.png", "Sprites/Switch Plates/Panel Lever On.png",
+              "World/switch on", [](Entity&, std::vector<DirectCall>&) {}, 0);
     {
         // Same as above, plus the link tag on its one event.
         const Str reference = "Prefabs/Level Logic/Switch.prefab";

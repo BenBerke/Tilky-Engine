@@ -71,6 +71,13 @@ namespace MapTopology {
 
         Vector3 lightValue = {255.0f, 255.0f, 255.0f};
         Vector4 wallColor = {1.0f, 1.0f, 1.0f, 1.0f};
+
+        // A brand-new sector that touches existing sectors takes the
+        // bottom floor + ceiling heights of the neighbour whose bottom
+        // floor is lowest, instead of the heights in `floors`. Only used
+        // when `floors` has exactly one floor; with no existing neighbour
+        // `floors` is used as given.
+        bool inheritLowestNeighbourHeights = false;
     };
 
     struct ApplyResult {

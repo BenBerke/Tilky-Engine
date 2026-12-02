@@ -1093,6 +1093,49 @@ namespace {
         return voidFaces;
     }
 
+    // Brand-new sectors (no source sector) take the bottom floor and
+    // ceiling heights of the bordering pre-existing sector with the lowest
+    // bottom floor. Neighbours are found through the walls' sides, so an
+    // enclosing sector a new one is drawn inside counts too. New sectors
+    // never inherit from each other: one with only new neighbours keeps
+    // the given heights.
+    void InheritLowestNeighbourHeights(
+        std::vector<Sector>& sectors,
+        const std::vector<ReconciledFace>& reconciled,
+        const std::vector<Wall>& walls
+    ) {
+        std::unordered_map<ID, int> indexOfID;
+        for (int i = 0; i < static_cast<int>(sectors.size()); ++i) indexOfID[sectors[i].id] = i;
+
+        for (std::size_t i = 0; i < sectors.size(); ++i) {
+            if (reconciled[i].source != nullptr) continue;
+
+            Sector& fresh = sectors[i];
+            const Sector* lowest = nullptr;
+
+            for (const Wall& wall : walls) {
+                ID other = INVALID_ID;
+                if (wall.frontSector == fresh.id) other = wall.backSector;
+                else if (wall.backSector == fresh.id) other = wall.frontSector;
+                if (other == INVALID_ID || other == fresh.id) continue;
+
+                const auto it = indexOfID.find(other);
+                if (it == indexOfID.end() || reconciled[it->second].source == nullptr) continue;
+
+                const Sector& neighbour = sectors[it->second];
+                if (neighbour.floors.empty()) continue;
+
+                if (lowest == nullptr || neighbour.floors.front().floor.height < lowest->floors.front().floor.height)
+                    lowest = &neighbour;
+            }
+
+            if (lowest == nullptr || fresh.floors.empty()) continue;
+
+            fresh.floors.front().floor.height = lowest->floors.front().floor.height;
+            fresh.floors.front().ceiling.height = lowest->floors.front().ceiling.height;
+        }
+    }
+
     // ---- Orchestration --------------------------------------------------------
 
     struct PassResult {
@@ -1159,6 +1202,9 @@ namespace {
         const std::vector<ID> sectorIDOfFace =
             BuildFaceSectorIDs(allFaces, sectorFaceIndices, reconciled, negativeIndices, parentOfNegative);
         AssignAllWallSides(walls, halfEdges, sectorIDOfFace, voidFaces);
+
+        if (params.inheritLowestNeighbourHeights && params.floors.size() == 1)
+            InheritLowestNeighbourHeights(result.resultSectors, reconciled, walls);
 
         result.resultWalls = std::move(walls);
         result.resultNextWallID = nextWallID;
