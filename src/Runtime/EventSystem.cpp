@@ -1497,9 +1497,21 @@ namespace {
             return;
         }
 
-        const auto existing = std::ranges::find_if(doors, [&](const DoorState& door) {
+        auto existing = std::ranges::find_if(doors, [&](const DoorState& door) {
             return door.sectorID == sectorID && door.floorIndex == settings.floorIndex;
         });
+
+        // Another door dispatch on the same floor (Make Door's Open / Close /
+        // Shut Down next to its Door) takes over from where the door is now,
+        // keeping where the door was shut and open: a door caught halfway
+        // still closes to its floor. The same one again goes on below, by
+        // its type and retrigger.
+        std::optional<DoorState> replaced;
+        if (existing != doors.end() && !(existing->settings == settings)) {
+            replaced = *existing;
+            doors.erase(existing);
+            existing = doors.end();
+        }
 
         if (existing == doors.end()) {
             const bool closeType = settings.type == Door::CLOSE_WAIT_OPEN || settings.type == Door::CLOSE_STAY;
@@ -1507,6 +1519,19 @@ namespace {
 
             std::optional<DoorState> door = NewDoor(level, sectorID, *floor, settings);
             if (!door) return;
+
+            if (replaced) {
+                const bool opensFirst = settings.type == Door::OPEN_WAIT_CLOSE || settings.type == Door::OPEN_STAY ||
+                                        (settings.type == Door::OPEN_CLOSE_TOGGLE && IsDoorShut(*floor));
+                if (opensFirst) {
+                    door->closedCeiling = replaced->closedCeiling;
+                    door->closedFloor = replaced->closedFloor;
+                }
+                else {
+                    door->openCeiling = replaced->openCeiling;
+                    door->openFloor = replaced->openFloor;
+                }
+            }
 
             const bool open = settings.type == Door::OPEN_WAIT_CLOSE || settings.type == Door::OPEN_STAY ||
                               (settings.type == Door::OPEN_CLOSE_TOGGLE && IsDoorShut(*floor));
@@ -2087,12 +2112,7 @@ namespace {
     // `instigatorID` lacks the required tag. Runs without an instigator
     // entity are never locked out.
     template <typename Settings>
-    bool SectorDispatchLocked(const Level& level, const ID sectorID, const Settings& settings, const ID instigatorID) {
-        if (!settings.locked) return false;
-
-        const Entity* instigator = level.GetEntity(instigatorID);
-        if (!instigator || std::ranges::find(instigator->tagIds, settings.requiredTag) != instigator->tagIds.end()) return false;
-
+    void PlayLockedFeedback(const Level& level, const ID sectorID, const Settings& settings) {
         if (!settings.lockedSound.empty()) {
             PayloadDispatchPlaySound play;
             play.sound = settings.lockedSound;
@@ -2104,11 +2124,33 @@ namespace {
         if (!settings.lockedMessage.empty())
             ShowMessage(level.worldSettings.messageStyle, settings.lockedMessage,
                         settings.lockedMessageColor * 255.0f, settings.lockedMessageDuration);
+    }
 
+    template <typename Settings>
+    bool SectorDispatchLocked(const Level& level, const ID sectorID, const Settings& settings, const ID instigatorID) {
+        if (!settings.locked) return false;
+
+        const Entity* instigator = level.GetEntity(instigatorID);
+        if (!instigator || std::ranges::find(instigator->tagIds, settings.requiredTag) != instigator->tagIds.end()) return false;
+
+        PlayLockedFeedback(level, sectorID, settings);
         return true;
     }
 
+    // Locked While State Is 1: the Object State of the floor the door moves.
+    bool DoorStateLocked(const Level& level, const ID sectorID, const PayloadDispatchSectorDoor& settings) {
+        if (!settings.lockedByState) return false;
+
+        const Sector* sector = level.GetSector(sectorID);
+        return sector && settings.floorIndex >= 0 && settings.floorIndex < static_cast<int>(sector->floors.size()) &&
+               sector->floors[static_cast<size_t>(settings.floorIndex)].state == 1;
+    }
+
     bool DoorLocked(const Level& level, const ID sectorID, const PayloadDispatchSectorDoor& settings, const ID instigatorID) {
+        if (DoorStateLocked(level, sectorID, settings)) {
+            PlayLockedFeedback(level, sectorID, settings);
+            return true;
+        }
         return SectorDispatchLocked(level, sectorID, settings, instigatorID);
     }
 
@@ -3953,6 +3995,7 @@ namespace EventSystem {
             if (door->type == Door::CLOSE_WAIT_OPEN || door->type == Door::CLOSE_STAY) continue;
 
             if (door->locked && (!walker || std::ranges::find(walker->tagIds, door->requiredTag) == walker->tagIds.end())) continue;
+            if (DoorStateLocked(level, sectorID, *door)) continue;
 
             const auto existing = std::ranges::find_if(doors, [&](const DoorState& state) {
                 return state.sectorID == sectorID && state.floorIndex == floorIndex;
@@ -3995,6 +4038,7 @@ namespace EventSystem {
 
             const Entity* walker = level.GetEntity(request.walkerID);
             if (door->locked && (!walker || std::ranges::find(walker->tagIds, door->requiredTag) == walker->tagIds.end())) continue;
+            if (DoorStateLocked(level, request.sectorID, *door)) continue;
 
             const Dispatch copy = dispatch; // running it can move the sector's dispatches
             ExecuteDispatch(level, copy, EventOwnerKind::SECTOR, request.sectorID, request.walkerID);

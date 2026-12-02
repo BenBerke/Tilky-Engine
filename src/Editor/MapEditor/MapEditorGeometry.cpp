@@ -1760,11 +1760,61 @@ namespace MapEditorInternal {
         door.wait = wait;
         door.floorIndex = floorIndex;
 
+        // The walls' use: locked while the floor's Object State is 1.
+        PayloadDispatchSectorDoor used = door;
+        used.lockedByState = true;
+
+        std::vector<Dispatch>& dispatches = sector->floors[static_cast<size_t>(floorIndex)].dispatches;
+
         Dispatch dispatch;
-        dispatch.payload = door;
+        dispatch.payload = used;
         dispatch.tagId = link;
         dispatch.name = Localisation::Get(GetTranslationKey(dispatch.payload));
-        sector->floors[static_cast<size_t>(floorIndex)].dispatches.push_back(dispatch);
+        dispatches.push_back(dispatch);
+
+        // Helpers, run by name (a switch's or trigger's direct call, Lua).
+        // Open / Close force the door whatever the lock; pathfinders never
+        // use them, or a locked door would open for a monster.
+        const auto helper = [](const char* nameKey, DispatchPayload payload) {
+            Dispatch d;
+            d.payload = std::move(payload);
+            d.useTag = false;
+            d.name = Localisation::Get(nameKey);
+            return d;
+        };
+        const auto doorOf = [&](const PayloadDispatchSectorDoor::Type type) {
+            PayloadDispatchSectorDoor moved = door;
+            moved.type = type;
+            moved.pathfindersCanOpen = false;
+            return moved;
+        };
+        const auto setState = [](const float value) {
+            PayloadDispatchChangeVariable change;
+            change.variable = OBJECT_STATE_VARIABLE;
+            change.operation = PayloadDispatchChangeVariable::SET;
+            change.value = value;
+            return change;
+        };
+        // Then, the next frame, this floor's dispatch named `nameKey`.
+        const auto then = [](Dispatch& d, const char* nameKey) {
+            DispatchFlow flow;
+            flow.call.target = CallTarget::SELF;
+            flow.call.dispatch = Localisation::Get(nameKey);
+            d.flows.push_back(std::move(flow));
+        };
+
+        dispatches.push_back(helper("door_helpers.open", doorOf(PayloadDispatchSectorDoor::OPEN_STAY)));
+        dispatches.push_back(helper("door_helpers.close", doorOf(PayloadDispatchSectorDoor::CLOSE_STAY)));
+        dispatches.push_back(helper("door_helpers.lock", setState(1.0f)));
+        dispatches.push_back(helper("door_helpers.unlock", setState(0.0f)));
+
+        Dispatch shutDown = helper("door_helpers.shut_down", doorOf(PayloadDispatchSectorDoor::CLOSE_STAY));
+        then(shutDown, "door_helpers.lock");
+        dispatches.push_back(std::move(shutDown));
+
+        Dispatch unlockAndOpen = helper("door_helpers.unlock_and_open", setState(0.0f));
+        then(unlockAndOpen, "door_helpers.open");
+        dispatches.push_back(std::move(unlockAndOpen));
 
         PushGeometryUndoSnapshot(std::move(before), "editor.history.make_door");
         hasUnsavedChanges = true;

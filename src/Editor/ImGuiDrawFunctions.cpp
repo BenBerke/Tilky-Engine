@@ -3846,7 +3846,14 @@ namespace ImGuiDrawFunctions {
                                     Property(Get("events.door.required_tag").c_str());
                                     DrawTagCombo("##RequiredTag", payload.requiredTag, TagRegistry::TagKind::NORMAL);
                                     Tooltip(Get("editor.tooltip.dispatches.door_required_tag").c_str());
+                                }
 
+                                Property(Get("events.door.locked_by_state").c_str());
+                                ImGui::Checkbox("##LockedByState", &payload.lockedByState);
+                                Tooltip(Get("editor.tooltip.dispatches.door_locked_by_state").c_str());
+
+                                // What a locked-out try plays, for either kind of lock.
+                                if (payload.locked || payload.lockedByState) {
                                     DrawAssetRow("events.door.locked_sound", payload.lockedSound, AssetKind::Sound, "editor.tooltip.dispatches.door_locked_sound");
 
                                     Property(Get("events.door.locked_message").c_str());

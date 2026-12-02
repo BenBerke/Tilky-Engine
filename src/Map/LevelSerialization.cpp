@@ -1262,6 +1262,7 @@ namespace {
             j["soundPitch"] = payload.soundPitch;
             j["locked"] = payload.locked;
             j["requiredTag"] = payload.requiredTag;
+            if (payload.lockedByState) j["lockedByState"] = true;
             j["lockedSound"] = payload.lockedSound;
             j["lockedMessage"] = payload.lockedMessage;
             j["lockedMessageDuration"] = payload.lockedMessageDuration;
@@ -1576,6 +1577,7 @@ namespace {
             ReadOptional(j, "lockedMessage", payload.lockedMessage);
             ReadOptional(j, "lockedMessageDuration", payload.lockedMessageDuration);
             ReadOptionalVector3(j, "lockedMessageColor", payload.lockedMessageColor);
+            ReadOptional(j, "lockedByState", payload.lockedByState);
             ReadOptional(j, "pathfindersCanOpen", payload.pathfindersCanOpen);
         }
 

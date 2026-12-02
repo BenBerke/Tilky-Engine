@@ -820,6 +820,10 @@ struct PayloadDispatchSectorDoor {
     // entity (timers, Level Start, ...) always move it.
     bool locked = false;
     TagId requiredTag = 0;
+    // Locked While State Is 1: while the Object State of the floor it moves
+    // (`floorIndex`) is exactly 1, nothing moves it, instigator or not, and
+    // the locked sound / message play. Make Door's Lock / Unlock set it.
+    bool lockedByState = false;
     std::string lockedSound;
     std::string lockedMessage; // empty: none
     float lockedMessageDuration = 2.0f;
