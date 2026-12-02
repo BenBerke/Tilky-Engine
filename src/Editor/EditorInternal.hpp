@@ -31,7 +31,7 @@ namespace Editor2D {
 
 class IRenderer;
 
-namespace ImGuiDrawFunctions { struct MakeDoorRequest; }
+namespace ImGuiDrawFunctions { struct MakeDoorRequest; struct MakeDoorTextures; }
 
 namespace MapEditorInternal {
     inline constexpr float UI_FONT_SIZE = 34.0f;
@@ -1383,8 +1383,12 @@ namespace MapEditorInternal {
     // "Door <sector name>" (numbered when taken), a Receive Ray event
     // (Interact rays from entities tagged Player) on every wall of the
     // sector, and a Door dispatch on the sector for `floorIndex`, all linked
-    // by that tag. Returns the tag's name, empty when the sector is gone.
-    std::string MakeDoor(Level& level, ID sectorID, int floorIndex, float lip, float wait);
+    // by that tag. `textures` (null: none) retextures the door: its
+    // two-sided walls, one-sided walls (the track), and that floor's ceiling
+    // and floor; an empty one leaves that part alone. Returns the tag's
+    // name, empty when the sector is gone.
+    std::string MakeDoor(Level& level, ID sectorID, int floorIndex, float lip, float wait,
+                         const ImGuiDrawFunctions::MakeDoorTextures* textures = nullptr);
 
     // Sector presets (SectorPreset.hpp), each as one undo step. Applies the
     // preset to the sectors (`floor`: SectorPreset::kWholeSector, or that

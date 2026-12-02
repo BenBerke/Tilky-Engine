@@ -42,6 +42,15 @@ namespace DefaultAssets {
         std::string sectorWallBottomTexture;
         std::string sectorCeilingTexture;
         std::string sectorFloorTexture;
+
+        // Make Door's textures (as the texture fields store them); empty:
+        // that part keeps what it has. The window fills them in each time it
+        // opens: door = walls with a sector behind them, track = one-sided
+        // walls, ceiling / floor = the door floor's own surfaces.
+        std::string doorTexture;
+        std::string doorTrackTexture;
+        std::string doorCeilingTexture;
+        std::string doorFloorTexture;
     };
 
     Settings& Current();

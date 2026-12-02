@@ -37,6 +37,10 @@ namespace {
         {"sectorWallBottomTexture", &Settings::sectorWallBottomTexture, Kind::TEXTURE},
         {"sectorCeilingTexture", &Settings::sectorCeilingTexture, Kind::TEXTURE},
         {"sectorFloorTexture", &Settings::sectorFloorTexture, Kind::TEXTURE},
+        {"doorTexture", &Settings::doorTexture, Kind::TEXTURE},
+        {"doorTrackTexture", &Settings::doorTrackTexture, Kind::TEXTURE},
+        {"doorCeilingTexture", &Settings::doorCeilingTexture, Kind::TEXTURE},
+        {"doorFloorTexture", &Settings::doorFloorTexture, Kind::TEXTURE},
     };
 
     bool Rename(const Kind kind, const std::string& oldReference, const std::string& newReference) {

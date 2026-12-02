@@ -67,10 +67,21 @@ namespace ImGuiDrawFunctions {
     // true on the frame the button is pressed.
     // Make Door, picked on one of the sector's floors with its settings.
     // The caller makes the door (MapEditorInternal::MakeDoor).
+    // Make Door's textures (texture field form). Empty: that part keeps
+    // what it has. Door: walls with a sector behind them (their Top);
+    // track: one-sided walls (their Top); ceiling / floor: the door floor's.
+    struct MakeDoorTextures {
+        std::string door;
+        std::string track;
+        std::string ceiling;
+        std::string floor;
+    };
+
     struct MakeDoorRequest {
         int floorIndex = -1; // -1: nothing picked
         float lip = 4.0f;
         float wait = 3.0f;
+        MakeDoorTextures textures;
 
         // Make Teleporter, on the same inspector. Its destination is picked
         // on the 2D map, so only an inspector there sets teleporterAllowed.

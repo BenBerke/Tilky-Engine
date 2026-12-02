@@ -25,16 +25,19 @@ press **E** on it, the ceiling rises.
 4. In the inspector, find the **Name** field and call it `My Door`. A name makes it easy to find later.
 5. Set its **Floor Height** to match the rooms on both sides.
 6. Click **Make Door...**
-7. A small window asks for two numbers:
+7. A small window asks for two numbers and four textures:
    - **Lip**: how far below the rooms' ceilings the door stops when it opens. `2` looks right.
    - **Wait**: how many seconds it stays open. `3` is the usual choice.
+   - **Door**, **Track**, **Ceiling** and **Floor**: the door's look (see below). They start with
+     the ones set in Project Settings > **Default Assets**. An empty box leaves that part alone.
 8. Click **Make Door**. The sector's ceiling drops onto its floor, so the door starts shut.
 
 Press **P**, walk up to it and press **E**. It opens, waits, and closes again.
 
 ## Make it look like a door
 
-Now it works, so give it the right look. Each wall of the door sector can have its own texture.
+Now it works, so give it the right look. If you filled in the textures in the Make Door window, it
+already has one; this is how to do it by hand. Each wall of the door sector can have its own texture.
 
 1. **Right-click the wall facing Room A.** Drag a door picture onto its **top** texture. In
    `Textures/Doors`, look for `DOOR1`, `BIGDOOR1` or `BIGDOOR2`.

@@ -247,9 +247,17 @@ end
 
 ### Make Door
 
-In the editor, every floor of the sector inspector has a **Make Door...** button. It asks for a
-**Lip** and a **Wait** (seconds), then turns that floor into a door you open with Use. It shuts
-the door (the floor's ceiling drops to its floor height) and adds:
+In the editor, every floor of the sector inspector has a **Make Door...** button. It opens a small
+window that asks for a **Lip**, a **Wait** (seconds) and four textures, then turns that floor into
+a door you open with Use. The textures start from Project Settings > **Default Assets** (Default
+Door / Door Track / Door Ceiling / Door Floor Texture); drag one from the Asset Browser onto a box
+to change it, and an empty box leaves that part as it is:
+
+- **Door**: the Top texture of every wall with another sector behind it.
+- **Track**: the Top texture of every one-sided wall (the sides the door slides in).
+- **Ceiling** and **Floor**: that floor's ceiling and floor textures.
+
+It shuts the door (the floor's ceiling drops to its floor height) and adds:
 
 - A new event tag, `Door <sector name>` (`Door 2`, ... when taken; `Door #<id>` for an unnamed
   sector), in Project Settings > **Event Tags**.

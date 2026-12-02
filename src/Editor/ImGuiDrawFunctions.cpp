@@ -4787,40 +4787,97 @@ namespace ImGuiDrawFunctions {
                 EndProperties();
             }
 
-            // ── Make Door: its settings in a small popup first ───────────────
+            // ── Make Door: its settings in a small window first ──────────────
+            // A window, not a popup: a popup closes as soon as a texture is
+            // dragged in from the Asset Browser.
             if (makeDoorRequest != nullptr) {
-                // Kept between doors, so a row of doors is quick to make.
-                static float doorLip = 4.0f;
-                static float doorWait = 3.0f;
+                // Lip and Wait are kept between doors, so a row of doors is
+                // quick to make. The textures start from Project Settings >
+                // Default Assets each time the window opens.
+                struct MakeDoorWindow {
+                    bool open = false;
+                    ID sectorID = INVALID_ID;
+                    int floorIndex = -1;
+                    float lip = 4.0f;
+                    float wait = 3.0f;
+                    MakeDoorTextures textures;
+                    bool justOpened = false; // placed at the mouse when it opens
+                };
+                static MakeDoorWindow doorWindow;
 
                 // Make Door, Make Teleporter and Make Lift share a row, at one fixed width.
                 constexpr float MAKE_BUTTON_WIDTH = 130.0f;
 
-                if (ImGui::Button(Get("sector.make_door").c_str(), ImVec2(MAKE_BUTTON_WIDTH, 0.0f))) ImGui::OpenPopup("make_door");
+                if (ImGui::Button(Get("sector.make_door").c_str(), ImVec2(MAKE_BUTTON_WIDTH, 0.0f))) {
+                    const DefaultAssets::Settings& defaults = DefaultAssets::Current();
+                    doorWindow.open = true;
+                    doorWindow.sectorID = sector.id;
+                    doorWindow.floorIndex = static_cast<int>(floorIndex);
+                    doorWindow.textures = {defaults.doorTexture, defaults.doorTrackTexture,
+                                           defaults.doorCeilingTexture, defaults.doorFloorTexture};
+                    doorWindow.justOpened = true;
+                }
                 Tooltip(Get("editor.tooltip.sector.make_door").c_str());
 
-                ImGui::SetNextWindowSize(ImVec2(240.0f, 0.0f));
-                if (ImGui::BeginPopup("make_door")) {
-                    if (BeginProperties("##MakeDoor")) {
-                        Property(Get("events.door.lip").c_str());
-                        if (ImGui::DragFloat("##Lip", &doorLip, 0.25f, 0.0f, 10000.0f, "%.2f")) doorLip = std::max(0.0f, doorLip);
-                        Tooltip(Get("editor.tooltip.dispatches.door_lip").c_str());
+                // Another sector in the inspector: the window was for the old one.
+                if (doorWindow.open && doorWindow.sectorID != sector.id) doorWindow.open = false;
 
-                        Property(Get("events.door.wait").c_str());
-                        if (ImGui::DragFloat("##Wait", &doorWait, 0.05f, 0.0f, 10000.0f, "%.2f s")) doorWait = std::max(0.0f, doorWait);
-                        Tooltip(Get("editor.tooltip.dispatches.door_wait").c_str());
-
-                        EndProperties();
+                if (doorWindow.open && doorWindow.floorIndex == static_cast<int>(floorIndex)) {
+                    const std::string title = Get("sector.make_door_window") + " - " +
+                                              (sector.name.empty() ? "#" + std::to_string(sector.id) : sector.name) +
+                                              "###MakeDoorWindow";
+                    if (doorWindow.justOpened) {
+                        ImGui::SetNextWindowPos(ImGui::GetMousePos(), ImGuiCond_Always);
+                        ImGui::SetNextWindowFocus();
+                        doorWindow.justOpened = false;
                     }
+                    if (ImGui::Begin(title.c_str(), &doorWindow.open,
+                                     ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse |
+                                     ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings)) {
+                        if (BeginProperties("##MakeDoor")) {
+                            Property(Get("events.door.lip").c_str());
+                            ImGui::SetNextItemWidth(160.0f);
+                            if (ImGui::DragFloat("##Lip", &doorWindow.lip, 0.25f, 0.0f, 10000.0f, "%.2f"))
+                                doorWindow.lip = std::max(0.0f, doorWindow.lip);
+                            Tooltip(Get("editor.tooltip.dispatches.door_lip").c_str());
 
-                    if (ImGui::Button(Get("sector.make_door_confirm").c_str(), ImVec2(-FLT_MIN, 0.0f))) {
-                        makeDoorRequest->floorIndex = static_cast<int>(floorIndex);
-                        makeDoorRequest->lip = doorLip;
-                        makeDoorRequest->wait = doorWait;
-                        ImGui::CloseCurrentPopup();
+                            Property(Get("events.door.wait").c_str());
+                            ImGui::SetNextItemWidth(160.0f);
+                            if (ImGui::DragFloat("##Wait", &doorWindow.wait, 0.05f, 0.0f, 10000.0f, "%.2f s"))
+                                doorWindow.wait = std::max(0.0f, doorWindow.wait);
+                            Tooltip(Get("editor.tooltip.dispatches.door_wait").c_str());
+
+                            EndProperties();
+                        }
+
+                        ImGui::Spacing();
+                        ImGui::TextUnformatted(Get("sector.make_door_textures").c_str());
+                        Tooltip(Get("editor.tooltip.sector.make_door_textures").c_str());
+
+                        // Four boxes in a row, each with its name under it.
+                        constexpr float BOX_SIZE = 48.0f;
+                        const std::pair<const char*, std::string*> boxes[] = {
+                            {"sector.make_door_texture_door", &doorWindow.textures.door},
+                            {"sector.make_door_texture_track", &doorWindow.textures.track},
+                            {"sector.make_door_texture_ceiling", &doorWindow.textures.ceiling},
+                            {"sector.make_door_texture_floor", &doorWindow.textures.floor},
+                        };
+                        for (std::size_t i = 0; i < std::size(boxes); ++i) {
+                            if (i > 0) ImGui::SameLine(0.0f, 12.0f);
+                            MapEditorInternal::DrawAssetField(Get(boxes[i].first).c_str(), *boxes[i].second, AssetKind::Texture, BOX_SIZE);
+                            Tooltip(Get(std::string("editor.tooltip.") + boxes[i].first).c_str());
+                        }
+
+                        ImGui::Spacing();
+                        if (ImGui::Button(Get("sector.make_door_confirm").c_str(), ImVec2(-FLT_MIN, 0.0f))) {
+                            makeDoorRequest->floorIndex = doorWindow.floorIndex;
+                            makeDoorRequest->lip = doorWindow.lip;
+                            makeDoorRequest->wait = doorWindow.wait;
+                            makeDoorRequest->textures = doorWindow.textures;
+                            doorWindow.open = false;
+                        }
                     }
-
-                    ImGui::EndPopup();
+                    ImGui::End();
                 }
 
                 // ── Make Teleporter: the destination is clicked on the map ──

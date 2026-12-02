@@ -3250,6 +3250,10 @@ namespace {
         }
 
         if (group("editor.project.default_assets.doors_lifts", "DoorsLifts")) {
+            assetRow("editor.project.default_door_texture", settings.doorTexture, AssetKind::Texture);
+            assetRow("editor.project.default_door_track_texture", settings.doorTrackTexture, AssetKind::Texture);
+            assetRow("editor.project.default_door_ceiling_texture", settings.doorCeilingTexture, AssetKind::Texture);
+            assetRow("editor.project.default_door_floor_texture", settings.doorFloorTexture, AssetKind::Texture);
             assetRow("editor.project.default_door_open_sound", settings.doorOpenSound, AssetKind::Sound);
             assetRow("editor.project.default_door_close_sound", settings.doorCloseSound, AssetKind::Sound);
             assetRow("editor.project.default_lift_start_sound", settings.liftStartSound, AssetKind::Sound);
@@ -5276,7 +5280,8 @@ namespace {
         // Its own undo step, after the inspector's edit is recorded and
         // passed on, so neither the selection nor the children get the door.
         if (makeDoorRequest.floorIndex >= 0) {
-            const std::string tagName = MakeDoor(level, sector.id, makeDoorRequest.floorIndex, makeDoorRequest.lip, makeDoorRequest.wait);
+            const std::string tagName = MakeDoor(level, sector.id, makeDoorRequest.floorIndex, makeDoorRequest.lip,
+                                                 makeDoorRequest.wait, &makeDoorRequest.textures);
             if (!tagName.empty()) ShowNotification((Get("sector.make_door_done") + " " + tagName).c_str(), false);
         }
 

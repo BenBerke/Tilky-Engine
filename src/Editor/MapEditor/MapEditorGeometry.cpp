@@ -1724,7 +1724,8 @@ namespace MapEditorInternal {
         MarkUnsavedChanges();
     }
 
-    std::string MakeDoor(Level& level, const ID sectorID, const int floorIndex, const float lip, const float wait) {
+    std::string MakeDoor(Level& level, const ID sectorID, const int floorIndex, const float lip, const float wait,
+                         const ImGuiDrawFunctions::MakeDoorTextures* textures) {
         Sector* sector = level.GetSector(sectorID);
         if (sector == nullptr || floorIndex < 0 || floorIndex >= static_cast<int>(sector->floors.size())) return {};
 
@@ -1752,6 +1753,21 @@ namespace MapEditorInternal {
         if (floorIndex >= 0 && floorIndex < static_cast<int>(sector->floors.size())) {
             SectorFloor& floor = sector->floors[floorIndex];
             floor.ceiling.height = floor.floor.height;
+        }
+
+        // Its look. A wall with a sector behind it is the door itself (the
+        // Top piece that drops down when it shuts); a one-sided wall is the
+        // track the door slides in. Gateways are left alone.
+        if (textures != nullptr) {
+            SectorFloor& floor = sector->floors[static_cast<size_t>(floorIndex)];
+            if (!textures->ceiling.empty()) floor.ceiling.texture.Set(textures->ceiling);
+            if (!textures->floor.empty()) floor.floor.texture.Set(textures->floor);
+
+            for (Wall* wall : sector->walls) {
+                if (wall == nullptr || wall->gatewayTarget != INVALID_ID) continue;
+                const std::string& texture = wall->IsPortal() ? textures->door : textures->track;
+                if (!texture.empty()) wall->top.texture.Set(texture);
+            }
         }
 
         PayloadDispatchSectorDoor door;
