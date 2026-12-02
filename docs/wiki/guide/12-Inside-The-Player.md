@@ -241,7 +241,7 @@ sector, stays dry. The
 
 ### A floor that hurts
 
-The kit comes with three sector presets, in `Presets`:
+The kit comes with three hurting floor presets, in `Presets` (the fourth, **Secret**, is [below](#a-secret)):
 
 | Preset | What it gives a floor |
 |---|---|
@@ -277,11 +277,22 @@ A preset holds ordinary events and dispatches, so you can build the same floor b
 
 Leave out the condition and the floor hurts even with a suit.
 
+### A secret
+
+A secret is a floor, as in Doom. Draw the hidden room, click it, and on its floor pick **Secret** from **Presets...**
+(or drag `Presets/Secret` onto it). The floor gets the `Secret` tag and two events: **On Start** counts it into
+`TotalSecrets`, and the first time the player stands on the floor it adds 1 to `Secrets`, shows "A secret is
+revealed!" and plays a sound. The Intermission shows the result. Hide the way in with a door that looks like the wall
+around it, as in Levels 1 and 2.
+
+Standing counts, flying or jumping over doesn't: the event is **Entity Grounded In Sector**, filtered to `Player`,
+with **Max Triggers** 1.
+
 ### A secret that gives you bullets
 
-1. Duplicate `Prefabs/Level Logic/Secret Spot`.
-2. Double-click the copy and add a dispatch named **Found**: **Change Variable**, `Bullets`, Add, 20.
-3. Save it and place it in a level.
+1. Put the **Secret** preset on a floor, as above.
+2. On that floor, add a dispatch named **Found**: **Change Variable**, `Bullets`, Add, 20. It turns blue: only this
+   floor has it. Right-click it and **Apply to Preset** to give it to every secret instead.
 
 The event already calls **Found**, so your new row runs with the others. You don't need to check for too many bullets,
 because the player's ammo cap takes care of that.

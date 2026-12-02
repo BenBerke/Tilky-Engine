@@ -40,7 +40,8 @@ Everything is in your project's `Assets` folder.
 | `Prefabs/Weapons/Pickups` | The weapons lying on the floor, which give you the one in your hands |
 | `Prefabs/Pickups` | Ammo, health, armor, keys and powerups |
 | `Prefabs/Decorations` | Torches, pillars, trees, lamps, gore and other scenery |
-| `Prefabs/Level Logic` | Switches, triggers, secrets and teleporters |
+| `Prefabs/Level Logic` | Switches, triggers and teleporters |
+| `Presets` | Floor presets: Toxic Floor, Nukage, Lava, and Secret |
 | `UI Layouts` | The HUD and all the menu screens |
 | `Scripts` | The kit's Lua scripts, for the few jobs dispatches can't do |
 | `Animations` | Flipbooks: the animation frames for enemies and weapons |

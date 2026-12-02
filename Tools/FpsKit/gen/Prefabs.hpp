@@ -1054,14 +1054,7 @@ inline void MakeLevelLogic() {
         e.events.push_back(Ev(playerTouch, {Self("Press"), Tagged("Intermission", "Show")}, {}, 1));
         e.dispatches.push_back(Dp("Press", Play("World/switch exit")));
     });
-    trigger("Secret Spot", 12, 32, [&](Entity& e) {
-        e.events.push_back(Ev(PayloadOnStart{}, {Self("Count Me")}));
-        e.dispatches.push_back(Dp("Count Me", AddVar("TotalSecrets", 1), 0.05f));
-        e.events.push_back(Ev(playerTouch, {Self("Found")}, {}, 1));
-        e.dispatches.push_back(Dp("Found", AddVar("Secrets", 1)));
-        e.dispatches.push_back(Dp("Found", Msg("A secret is revealed!")));
-        e.dispatches.push_back(Dp("Found", Play("World/radio")));
-    });
+    // Secrets are a floor preset (Presets/Secret), made by LevelB::MakeSecret.
     trigger("Walk Over Trigger", 16, 32, [&](Entity& e) {
         // Fires the event tag "Trigger 1" once, when the player walks here.
         Event linked = Ev(playerTouch, {}, {}, 1);

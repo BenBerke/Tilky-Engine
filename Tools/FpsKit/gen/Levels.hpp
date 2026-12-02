@@ -316,6 +316,26 @@ struct LevelB {
         floor.dispatches.push_back(Dp("Set Toxic Damage", SetVar("IncomingDamage", damage), 0.0f, {Then(Inst("Take Damage"))}));
     }
 
+    // A secret, Doom style: the bottom floor carries the "Secret" tag, counts
+    // itself into TotalSecrets when the level starts, and counts as found the
+    // first time the player stands on it. Saved as the "Secret" floor preset.
+    void MakeSecret(const Str& name) {
+        Sector* sector = Find(name);
+        if (sector == nullptr) return;
+        SectorFloor& floor = sector->floors.front();
+        floor.tagIds.push_back(Tag("Secret"));
+        // The delay lets the level-start reset of the variables run first.
+        floor.events.push_back(Ev(PayloadOnStart{}, {Self("Count Me")}));
+        floor.dispatches.push_back(Dp("Count Me", AddVar("TotalSecrets", 1), 0.05f));
+        PayloadSectorEntityGrounded grounded;
+        grounded.filter = Only("Player");
+        floor.events.push_back(Ev(grounded, {Self("Found")}, {}, 1));
+        floor.dispatches.push_back(Dp("Found", AddVar("Secrets", 1)));
+        floor.dispatches.push_back(Dp("Found", Msg("A secret is revealed!")));
+        floor.dispatches.push_back(Dp("Found", Play("World/radio")));
+        Preset(name, "Secret", SECTOR_PRESET_EVENTS | SECTOR_PRESET_TAGS);
+    }
+
     // Splashes when things land in or wade through it (LiquidSplashes.lua), and takes no
     // blood stains. kind is Water, Nukage or Lava. Tags the bottom floor, like MakeToxic.
     void MakeLiquid(const Str& name, const Str& kind) {
@@ -493,6 +513,7 @@ inline void Level1(LevelB& b) {
 
     b.LightFx("Corridor", PayloadDispatchSectorLightEffect::FLICKER, 60.0f);
     b.MakeDoor("Secret Door");
+    b.MakeSecret("Secret Closet");
     b.MakeDoor("Door 1");
     b.MakeDoor("Door 2");
     b.MakeLift("Lift");
@@ -508,7 +529,6 @@ inline void Level1(LevelB& b) {
     for (const float z : {108.0f, 118.0f, 128.0f}) b.Put("Pickups/Health/Health Bonus", 10, z);
     for (const float x : {-70.0f, -60.0f, -50.0f}) b.Put("Pickups/Armor/Armor Bonus", x, 276);
     b.Put("Pickups/Armor/Green Armor", 104, 240);
-    b.Put("Level Logic/Secret Spot", 96, 240);
 
     b.Put("Enemies/Zombie", -6, 140);
     b.Put("Enemies/Zombie", 6, 156);
@@ -546,7 +566,8 @@ inline void Level1(LevelB& b) {
                      "This hall is a big rectangle with a higher ceiling.");
     b.Note(-40, 228, "PILLARS AND LAMPS are small sectors drawn inside this one. A pillar's floor and ceiling are the same height. "
                      "A lamp is just brighter, with a light texture on a slightly higher ceiling.");
-    b.Note(74, 240, "A SECRET: this bit of wall is a door. Its Secret Spot prefab counts it on the Intermission.");
+    b.Note(74, 240, "A SECRET: this bit of wall is a door. The closet behind it uses the Secret preset (Presets) on its floor: "
+                    "standing on it counts the secret on the Intermission.");
     b.Note(-10, 112, "FLICKERING LIGHT: select this corridor. Its On Start event runs a Light Effect dispatch.");
     b.Note(30, 300, "A LIFT: this sector's floor starts up high. Face its wall and press E, it comes down, step on and ride up. "
                     "Made with Make Lift in the sector inspector.");
@@ -609,6 +630,7 @@ inline void Level2(LevelB& b) {
     b.MakeDoor("Blue Door", "BlueKey", "You need a blue key to open this door.");
     b.MakeDoor("Exit Door");
     b.MakeDoor("Secret Door");
+    b.MakeSecret("Secret Closet");
     // Saved as floor presets for people's own levels: "Toxic Floor" is only the
     // hurting, "Nukage" adds the splashes and the floor. The pool's floor stays
     // linked to Nukage.
@@ -670,7 +692,6 @@ inline void Level2(LevelB& b) {
     b.PutOnWall("Level Logic/Exit Switch", 256, 64, 240, 64);
 
     b.Put("Pickups/Health/Soul Sphere", 0, -30);
-    b.Put("Level Logic/Secret Spot", 0, -24);
 
     b.Note(0, 110, "THIS HUB shows how keys work: the west room has the red key, the red door hides the blue key, the blue door hides the exit.");
     b.Note(-100, 40, "An unlocked door. Enemies can open these too.");
@@ -682,7 +703,8 @@ inline void Level2(LevelB& b) {
                      "Stairs follow neighbouring sectors with the same floor texture.");
     b.Note(56, 260, "A TELEPORTER: Prefabs/Level Logic/Teleport Trigger. Its Destination field holds the Teleport Destination at the hub. "
                     "Drag it there in the inspector.");
-    b.Note(0, -4, "A SECRET: this door looks like the wall around it, and the Secret Spot prefab behind it counts it on the Intermission.");
+    b.Note(0, -4, "A SECRET: this door looks like the wall around it. The closet's floor uses the Secret preset, so standing on it "
+                   "counts the secret on the Intermission.");
     b.Music("Heavy Battle 2", 0.35f);
     b.Finish();
 }

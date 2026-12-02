@@ -58,8 +58,8 @@ on its title.
 A **Collider** can be one of two things, and the **Is Trigger** setting decides which:
 
 - **Off, solid:** you bump into it. Walls, enemies, columns.
-- **On, a trigger:** you walk through it, but the game notices. Pickups, walk-over triggers, secret
-  spots.
+- **On, a trigger:** you walk through it, but the game notices. Pickups, walk-over triggers,
+  teleporters.
 
 ## Making a new weapon
 

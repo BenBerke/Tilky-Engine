@@ -86,9 +86,11 @@ These are what make a level into a game:
 | **End Game Switch** | Finishes the whole game and shows the Victory screen. Use it in your last level. |
 | **Switch** | Press it to fire the event tag "Switch 1", see [page 9](09-Events-And-Dispatches.md) |
 | **Walk Over Trigger** | Walk through it to fire the event tag "Trigger 1" |
-| **Secret Spot** | Counts as a found secret when you step on it |
 | **Teleport Trigger** and **Teleport Destination** | Step on the trigger to go to the destination. See below. |
 | **Boss Spitter** and **Boss Target** | The Boss Brain's helpers. Once the Spitter sees you, it throws a cube at each Boss Target in turn, and every cube becomes a random monster. It stops when no Boss Brain is left. Put several Targets around your arena. |
+
+Secrets aren't prefabs: a secret is a floor with the **Secret** preset, see
+[page 12](12-Inside-The-Player.md#a-secret).
 
 Switches are flat pictures that belong on a wall. After dragging one in, click **Snap to Wall** in its
 inspector and right-click the wall.

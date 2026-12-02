@@ -262,7 +262,7 @@
     ],
     "formatVersion": 1,
     "nextEventVariableId": 49,
-    "nextTagId": 41,
+    "nextTagId": 42,
     "tagToId": {
         "Bleeds": 3,
         "BlueKey": 5,
@@ -299,6 +299,7 @@
         "Pickup": 2,
         "Player": 0,
         "RedKey": 4,
+        "Secret": 41,
         "Switch 1": 20,
         "Trap": 35,
         "Trigger 1": 21,

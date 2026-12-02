@@ -63,6 +63,33 @@ namespace {
         std::ofstream(project / "ProjectSettings.json") << settings.dump(4);
     }
 
+    // Tags get the next free ID when first made, and levels and prefabs store
+    // IDs, so a tag added to the kit later is given a fixed ID past every older
+    // tag: the older ones keep theirs. FinishReservedTags checks nothing else
+    // took that ID and moves the counter past it.
+    constexpr TagId kSecretTagId = 41;
+    std::vector<TagId> gReservedTags;
+
+    void ReserveTag(const Str& name, const TagId id) {
+        TagRegistry::TagMap tags = TagRegistry::GetAll();
+        tags.emplace(name, id);
+        TagRegistry::Load(tags, TagRegistry::GetNextId(), TagRegistry::GetEventTagIds());
+        gReservedTags.push_back(id);
+    }
+
+    void FinishReservedTags() {
+        uint32_t next = TagRegistry::GetNextId();
+        for (const TagId reserved : gReservedTags) {
+            int holders = 0;
+            for (const auto& [name, id] : TagRegistry::GetAll())
+                if (id == reserved) ++holders;
+            if (holders != 1 || TagRegistry::GetNextId() > reserved)
+                Fail("tag ID " + std::to_string(reserved) + " is reserved but a newer tag reached it: raise the reserved ID");
+            next = std::max(next, static_cast<uint32_t>(reserved) + 1);
+        }
+        TagRegistry::Load(TagRegistry::GetAll(), next, TagRegistry::GetEventTagIds());
+    }
+
     // Removes everything this tool writes, so a rename leaves nothing behind.
     void ClearGenerated(const fs::path& assets) {
         for (const char* folder : {"Prefabs", "Animations", "UI Layouts", "Levels", "Presets"}) fs::remove_all(assets / folder);
@@ -96,6 +123,7 @@ int main(int argc, char** argv) {
     for (const char* tag : {"Player", "Enemy", "Pickup", "Bleeds", "RedKey", "BlueKey", "YellowKey",
                             "HUD", "Pause Menu", "Death Screen", "Intermission", "Victory", "Level List",
                             "Options Menu", "Gore Setting", "Kickable", "Liquid", "Water", "Nukage", "Lava"}) Tag(tag);
+    ReserveTag("Secret", kSecretTagId);
 
     MakeEffects();
     MakeParticleEffects();
@@ -120,6 +148,7 @@ int main(int argc, char** argv) {
     BuildLevel("Prefab Gallery", layouts, LevelGallery);
     BuildLevel("Gateway Showcase", layouts, LevelGateways);
 
+    FinishReservedTags();
     WriteSettings(project);
 
     std::cout << (gErrors == 0 ? "OK\n" : "FAILED: " + std::to_string(gErrors) + " errors\n");
