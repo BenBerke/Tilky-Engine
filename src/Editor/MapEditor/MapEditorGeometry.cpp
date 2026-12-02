@@ -1763,6 +1763,7 @@ namespace MapEditorInternal {
         Dispatch dispatch;
         dispatch.payload = door;
         dispatch.tagId = link;
+        dispatch.name = Localisation::Get(GetTranslationKey(dispatch.payload));
         sector->floors[static_cast<size_t>(floorIndex)].dispatches.push_back(dispatch);
 
         PushGeometryUndoSnapshot(std::move(before), "editor.history.make_door");
@@ -1849,6 +1850,7 @@ namespace MapEditorInternal {
             dispatch.payload = move;
         }
 
+        dispatch.name = Localisation::Get(GetTranslationKey(dispatch.payload));
         sector->floors[static_cast<size_t>(floorIndex)].dispatches.push_back(dispatch);
 
         PushGeometryUndoSnapshot(std::move(before), "editor.history.make_lift");
@@ -1925,6 +1927,7 @@ namespace MapEditorInternal {
         Dispatch dispatch;
         dispatch.payload = teleport;
         dispatch.tagId = link;
+        dispatch.name = Localisation::Get(GetTranslationKey(dispatch.payload));
         sector->floors[static_cast<size_t>(floorIndex)].dispatches.push_back(dispatch);
 
         PushGeometryUndoSnapshot(std::move(before), "editor.history.make_teleporter");

@@ -2005,7 +2005,11 @@ namespace ImGuiDrawFunctions {
             if (!eventTags.empty()) entry.tagId = eventTags.front().second;
 
             // A new dispatch listens on nothing until a tag is picked.
-            if constexpr (std::is_same_v<Entry, Dispatch>) entry.useTag = false;
+            // It starts named after its type, so direct calls can pick it right away.
+            if constexpr (std::is_same_v<Entry, Dispatch>) {
+                entry.useTag = false;
+                entry.name = Get(Payload::translationKey);
+            }
 
             entries.push_back(std::move(entry));
         });
@@ -2132,7 +2136,9 @@ namespace ImGuiDrawFunctions {
     // "Name  (Type)  ->  Tag" for a named dispatch, then "  ->  2 next" for its flow.
     static std::string DispatchHeader(const Dispatch &dispatch, const char *idSuffix) {
         const std::string type = EntryHeader(GetTranslationKey(dispatch.payload), dispatch.useTag, dispatch.tagId, 0, "");
-        std::string header = dispatch.name.empty() ? type : dispatch.name + "  (" + type + ")";
+        // A name still equal to the type (the default) isn't repeated.
+        const bool plainName = dispatch.name.empty() || dispatch.name == Get(GetTranslationKey(dispatch.payload));
+        std::string header = plainName ? type : dispatch.name + "  (" + type + ")";
         if (!dispatch.flows.empty())
             header += "  ->  " + std::to_string(dispatch.flows.size()) + " " + Get("events.header.next");
         return header + idSuffix;
