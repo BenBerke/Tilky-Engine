@@ -28,7 +28,8 @@ namespace ImGuiDrawFunctions {
         bool allowDelete = true;
         // A Snap to Floor button, for inspectors of a level's entities. It
         // only sets snapToFloorRequested; the caller does the snapping and
-        // clears it.
+        // clears it. Centralise on Sector comes with it, the same way
+        // (centreInSectorRequested).
         bool allowSnapToFloor = true;
         // Play and Stop on Particle Emitters. Only where the view can show them.
         bool allowParticlePreview = false;
@@ -36,6 +37,7 @@ namespace ImGuiDrawFunctions {
         // which always stays open).
         bool closeButton = true;
         bool snapToFloorRequested = false;
+        bool centreInSectorRequested = false;
 
         // Snap to Wall (Headers/Editor/WallSnap.hpp), shown with Snap to Floor.
         // The caller fills in wallSnapStatus and wallSnapGap every frame

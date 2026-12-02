@@ -29,6 +29,16 @@ namespace MapQueries {
     // the sector under it. False, leaving it alone, outside every sector.
     bool SnapToFloor(Level& level, ComponentTransform& transform);
 
+    // A point at the middle of sectors[sectorIndex] (map X and Z): the
+    // area-weighted centroid of its triangles (holes left out), or, when that
+    // falls outside it (an L, a ring), the centre of its largest triangle.
+    [[nodiscard]] Vector2 SectorCentre(const std::vector<Sector>& sectors, int sectorIndex);
+
+    // Moves the transform to SectorCentre of the sector under it, keeping its
+    // height above the floor it is in. False, leaving it alone, outside
+    // every sector.
+    bool CentreInSector(Level& level, ComponentTransform& transform);
+
     // Height of the entity's visible top above its feet: the highest active
     // sprite (Transform scale z tall) or solid collider. Transform scale y
     // when it has neither (model sizes aren't known outside the renderer).

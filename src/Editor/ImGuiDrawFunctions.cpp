@@ -6138,26 +6138,51 @@ namespace ImGuiDrawFunctions {
                 : state.wallSnapStatus == WallSnapStatus::Snapped ? "entity.disable_wall_snap"
                 : "entity.snap_to_wall");
             const std::string floorLabel = Get("entity.snap_to_floor");
+            const std::string centreLabel = Get("entity.centre_in_sector");
 
-            // Side by side, splitting the row.
-            const int buttonCount = (state.allowSnapToWall ? 1 : 0) + (state.allowSnapToFloor ? 1 : 0);
-            const float buttonWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * static_cast<float>(buttonCount - 1)) /
-                                      static_cast<float>(buttonCount);
-
-            if (state.allowSnapToWall) {
-                if (ImGui::Button(wallLabel.c_str(), ImVec2(buttonWidth, 0.0f))) state.wallSnapButtonRequested = true;
-                Tooltip(Get(
+            // Side by side, each as wide as its label plus an even share of
+            // the spare room. Centralise on Sector comes with Snap to Floor;
+            // when the row can't fit every label it goes on a row of its own.
+            struct SnapButton { const std::string* label; const char* tooltip; bool* request; };
+            std::vector<SnapButton> buttons;
+            if (state.allowSnapToWall)
+                buttons.push_back({&wallLabel,
                     state.wallSnapStatus == WallSnapStatus::Picking ? "editor.tooltip.entity.snap_to_wall_cancel"
                     : state.wallSnapStatus == WallSnapStatus::Snapped ? "editor.tooltip.entity.disable_wall_snap"
-                    : "editor.tooltip.entity.snap_to_wall").c_str());
-
-                if (state.allowSnapToFloor) ImGui::SameLine();
-            }
-
+                    : "editor.tooltip.entity.snap_to_wall",
+                    &state.wallSnapButtonRequested});
             if (state.allowSnapToFloor) {
-                if (ImGui::Button(floorLabel.c_str(), ImVec2(buttonWidth, 0.0f))) state.snapToFloorRequested = true;
-                Tooltip(Get("editor.tooltip.entity.snap_to_floor").c_str());
+                buttons.push_back({&floorLabel, "editor.tooltip.entity.snap_to_floor", &state.snapToFloorRequested});
+                buttons.push_back({&centreLabel, "editor.tooltip.entity.centre_in_sector", &state.centreInSectorRequested});
             }
+
+            const ImGuiStyle& style = ImGui::GetStyle();
+            const auto LabelWidth = [&](const SnapButton& button) {
+                return ImGui::CalcTextSize(button.label->c_str()).x + style.FramePadding.x * 2.0f;
+            };
+
+            const auto DrawRow = [&](const size_t first, const size_t last) {
+                const float available = ImGui::GetContentRegionAvail().x;
+                float needed = style.ItemSpacing.x * static_cast<float>(last - first - 1);
+                for (size_t i = first; i < last; ++i) needed += LabelWidth(buttons[i]);
+                const float extra = std::max(0.0f, available - needed) / static_cast<float>(last - first);
+
+                for (size_t i = first; i < last; ++i) {
+                    if (i > first) ImGui::SameLine();
+                    if (ImGui::Button(buttons[i].label->c_str(), ImVec2(LabelWidth(buttons[i]) + extra, 0.0f)))
+                        *buttons[i].request = true;
+                    Tooltip(Get(buttons[i].tooltip).c_str());
+                }
+            };
+
+            float rowNeeded = style.ItemSpacing.x * static_cast<float>(buttons.size() - 1);
+            for (const SnapButton& button : buttons) rowNeeded += LabelWidth(button);
+
+            if (buttons.size() > 1 && rowNeeded > ImGui::GetContentRegionAvail().x) {
+                DrawRow(0, buttons.size() - 1);
+                DrawRow(buttons.size() - 1, buttons.size());
+            }
+            else DrawRow(0, buttons.size());
 
             // A second row while snapped: Gap, Switch Sides.
             if (state.allowSnapToWall && state.wallSnapStatus == WallSnapStatus::Snapped && BeginProperties("##WallSnap")) {

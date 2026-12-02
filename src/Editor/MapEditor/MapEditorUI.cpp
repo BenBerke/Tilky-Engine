@@ -5500,6 +5500,29 @@ namespace {
             }
         }
 
+        if (entityInspectorState.centreInSectorRequested) {
+            entityInspectorState.centreInSectorRequested = false;
+
+            EntityTransformUndo before;
+            int centred = 0;
+
+            for (const ID entityID : multiEdit ? selectedEntities : std::vector<ID>{entity.id}) {
+                ComponentTransform* transform = level.transforms.Get(entityID);
+                if (transform == nullptr) continue;
+
+                const Vector3 position = transform->position;
+                if (!MapQueries::CentreInSector(level, *transform)) continue;
+
+                before.positions.emplace_back(entityID, position);
+                ++centred;
+            }
+
+            if (centred > 0) {
+                PushEntityPositionsUndo(std::move(before), "editor.history.centre_in_sector", centred);
+                hasUnsavedChanges = true;
+            }
+        }
+
         const std::vector<ID> wallSnapTargets = multiEdit ? selectedEntities : std::vector<ID>{entity.id};
 
         if (entityInspectorState.wallSnapButtonRequested) {

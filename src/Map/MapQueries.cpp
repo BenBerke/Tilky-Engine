@@ -96,6 +96,74 @@ namespace MapQueries {
         return true;
     }
 
+    Vector2 SectorCentre(const std::vector<Sector>& sectors, const int sectorIndex) {
+        const Sector& sector = sectors[sectorIndex];
+
+        const auto TriangleCentre = [](const Triangle& t) {
+            return Vector2{(t.a.x + t.b.x + t.c.x) / 3.0f, (t.a.y + t.b.y + t.c.y) / 3.0f};
+        };
+        const auto TriangleArea = [](const Triangle& t) {
+            return std::abs((t.b.x - t.a.x) * (t.c.y - t.a.y) - (t.c.x - t.a.x) * (t.b.y - t.a.y)) * 0.5f;
+        };
+
+        // Area-weighted over the hole-aware triangles.
+        double totalArea = 0.0, x = 0.0, z = 0.0;
+        const Triangle* largest = nullptr;
+        float largestArea = 0.0f;
+
+        for (const Triangle& triangle : sector.triangles) {
+            const float area = TriangleArea(triangle);
+            const Vector2 centre = TriangleCentre(triangle);
+            totalArea += area;
+            x += area * centre.x;
+            z += area * centre.y;
+            if (largest == nullptr || area > largestArea) { largest = &triangle; largestArea = area; }
+        }
+
+        if (totalArea <= 0.0) {
+            if (sector.vertices.empty()) return {0.0f, 0.0f};
+            Vector2 sum = {0.0f, 0.0f};
+            for (const Vector2& vertex : sector.vertices) sum = {sum.x + vertex.x, sum.y + vertex.y};
+            const auto count = static_cast<float>(sector.vertices.size());
+            return {sum.x / count, sum.y / count};
+        }
+
+        const Vector2 centroid = {static_cast<float>(x / totalArea), static_cast<float>(z / totalArea)};
+
+        // An L, a ring or a sector with a hole can have its centroid outside
+        // itself: then its largest triangle's centre, which is always inside.
+        if (FindSectorContainingPoint(sectors, centroid, sectorIndex) == sectorIndex) return centroid;
+        return TriangleCentre(*largest);
+    }
+
+    bool CentreInSector(Level& level, ComponentTransform& transform) {
+        const Vector2 point = {transform.position.x, transform.position.z};
+        const int hint = transform.sectorIndex >= 0 && transform.sectorIndex < static_cast<int>(level.sectors.size())
+            ? transform.sectorIndex
+            : -1;
+
+        const int sectorIndex = FindSectorContainingPoint(level.sectors, point, hint);
+        if (sectorIndex < 0) return false;
+
+        const Sector& sector = level.sectors[sectorIndex];
+        const Vector2 centre = SectorCentre(level.sectors, sectorIndex);
+
+        // Same height above the floor it is in, so a sloped floor doesn't
+        // swallow it or leave it hanging.
+        float height = transform.position.y;
+        const int floorIndex = FindFloorAtHeight(sector, point, transform.position.y);
+        if (floorIndex >= 0) {
+            const SectorSurface& floor = sector.floors[floorIndex].floor;
+            height += SurfaceHeightAt(sector, floor, centre) - SurfaceHeightAt(sector, floor, point);
+        }
+
+        transform.SetPosition({centre.x, height, centre.y});
+        transform.isDirty = true;
+        transform.UpdateObjectSectorAndFloor(level.sectors);
+
+        return true;
+    }
+
     float EntityTopAboveFeet(const Level& level, const ComponentTransform& transform) {
         bool found = false;
         float top = 0.0f;
