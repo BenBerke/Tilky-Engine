@@ -254,6 +254,7 @@ struct LevelB {
         Sector* sector = Find(name);
         if (sector == nullptr) return;
         MapEditorInternal::MakeDoor(level, sector->id, 0, 2.0f, 3.0f);
+        OldDefaults::Doors(sector->floors.front().dispatches);
         auto* door = DoorOf(*sector);
         door->openSound = Sound("World/door open");
         door->closeSound = Sound("World/door close");
@@ -277,6 +278,8 @@ struct LevelB {
         door.lip = 0.0f;
         door.openSound = Sound("World/door open");
         door.openSpeed = 40.0f;
+        door.closeSpeed = OldDefaults::kDoorSpeed;
+        door.wait = OldDefaults::kDoorWait;
         door.pathfindersCanOpen = false;
         Dispatch dispatch;
         dispatch.payload = door;
@@ -377,6 +380,19 @@ struct LevelB {
         if (saved.insert(reference).second) {
             if (!SectorPreset::CreateFromSector(level, *sector, floor, reference, parts, nullptr, &error))
                 Fail("sector preset " + reference + ": " + error);
+            // The parts it doesn't hold keep a fresh sector's values: the old ones.
+            if (const SectorPreset::Data* made = SectorPreset::Get(reference)) {
+                SectorPreset::Data data = *made;
+                bool changed = false;
+                for (auto& f : data.sector.floors) {
+                    if (f.ceiling.height == DEFAULT_SECTOR_CEILING_HEIGHT) {
+                        f.ceiling.height = OldDefaults::kSectorCeiling;
+                        changed = true;
+                    }
+                }
+                if (changed && !SectorPreset::Save(reference, data, level, &error))
+                    Fail("sector preset " + reference + ": " + error);
+            }
         }
         else if (!SectorPreset::Apply(*sector, floor, reference)) {
             Fail("sector preset " + reference + " can't be applied");
@@ -447,6 +463,7 @@ inline void BuildLevel(const Str& name, const LayoutIDs& layouts, const std::fun
     LevelManager::currentLevelIndex = 0;
     Level& level = LevelManager::loadedLevels[0];
     level.name = name;
+    level.worldSettings.gravity = OldDefaults::kLevelGravity;
     LevelB b{level, layouts};
     fill(b);
 }
@@ -460,7 +477,9 @@ inline void LevelMainMenu(LevelB& b) {
     Entity& e = *b.level.GetEntity(camera);
     e.name = "Menu Camera";
     e.GetComponent<ComponentTransform>()->position = {0, 10, 0};
-    b.level.ActivateCamera(*e.AddComponent<ComponentCamera>());
+    e.GetComponent<ComponentTransform>()->scale = {OldDefaults::kTransformScale, OldDefaults::kTransformScale,
+                                                   OldDefaults::kTransformScale};
+    b.level.ActivateCamera(*AddCamera(e));
 
     b.level.worldSettings.lockCursorOnStart = false;
     b.level.worldSettings.hideCursorOnStart = false;

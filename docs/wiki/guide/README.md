@@ -31,7 +31,7 @@ whenever you need them, in any order, though page 11 helps with all the others.
 | # | Page | What you'll learn |
 |---|---|---|
 | 11 | [How the kit works](11-How-The-Kit-Works.md) | The map of the kit: its folders, variables and tags, and how damage and levels flow |
-| 12 | [Inside the player](12-Inside-The-Player.md) | What all 65 of the player's dispatches do, and how to change them |
+| 12 | [Inside the player](12-Inside-The-Player.md) | What all 67 of the player's dispatches do, and how to change them |
 | 13 | [Change the enemies](13-Change-Enemies.md) | Read an enemy's events, change its attacks, and make a new one |
 | 14 | [Change the weapons and pickups](14-Change-Weapons-And-Pickups.md) | Tune weapons, and add new weapons, ammo and pickups |
 | 15 | [Change the UI](15-Change-The-UI.md) | How the HUD and menus are wired, and how to add to them |

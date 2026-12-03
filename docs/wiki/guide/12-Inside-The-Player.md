@@ -1,6 +1,6 @@
 # 12. Inside the Player
 
-The player prefab has 65 dispatches, which can look scary. Don't worry: most of them are one-line jobs like "set
+The player prefab has 67 dispatches, which can look scary. Don't worry: most of them are one-line jobs like "set
 Bullets to 50". They come in a few groups, and this page explains each group.
 
 To follow along, double-click **Prefabs/Player/Player** in the Asset Browser and look at its **Events** and
@@ -12,8 +12,8 @@ To follow along, double-click **Prefabs/Player/Player** in the Asset Browser and
 |---|---|
 | Walk faster | **Player Controller > Speed** (291.67) |
 | Run faster | **Player Controller > Running Speed** (583.33) |
-| Stop faster or slower, like ice | **Player Controller > Deceleration** (957). Lower is more slippery. |
-| Start moving faster | **Player Controller > Acceleration** (957) |
+| Strafe faster | **Player Controller > Strafe Speed** (280) and **Running Strafe Speed** (466.67) |
+| Start, stop and turn faster or slower | **Player Controller > Friction** (3.445, Doom's). Higher is snappier, lower is more slippery. |
 | Steer more in the air | **Player Controller > Air Control** (0.25) |
 | Jump higher | **Player Controller > Jump Strength** (280) |
 | Remove jumping | Set **Jump Strength** to 0 |
@@ -31,12 +31,12 @@ To follow along, double-click **Prefabs/Player/Player** in the Asset Browser and
 | Let cheats work in your exported game | **Cheats** script **> Cheats In Exported Game** (off) |
 | Change where `idclev01` to `idclev09` go | **Cheats** script **> Map 1** to **Map 9** |
 
-The run key only works while you're also holding forward. That's how the engine works, and there's no
-setting for it.
+The run key works in every direction, like Doom. Tick **Player Controller > Can Only Run Forwards**
+if running should only work while you're holding forward.
 
 ## The events: what starts the dispatches
 
-The player has only a few events. All 65 dispatches are started by these, or called from other things.
+The player has only a few events. All 67 dispatches are started by these, or called from other things.
 
 | Event | Calls | When |
 |---|---|---|
@@ -164,7 +164,7 @@ effect. The powerup needs nothing more.
 A **Call Function** that runs `TakeIncomingDamage` on the `PlayerHealth` script. [Page 11](11-How-The-Kit-Works.md)
 explains how it's used.
 
-### Die (6 dispatches)
+### Die (8 dispatches)
 
 | Dispatch | Why |
 |---|---|
@@ -172,6 +172,8 @@ explains how it's used.
 | **Change Variable** `MenuState` = 2 | So Esc can't open the pause menu over the death screen |
 | **Set Field** Speed = 0 | Stop walking |
 | **Set Field** Running Speed = 0 | Stop running |
+| **Set Field** Strafe Speed = 0 | Stop strafing |
+| **Set Field** Running Strafe Speed = 0 | Stop strafing while running |
 | **Set Field** Jump Strength = 0 | Stop jumping |
 | **Set Field** Eye Height = 10, over time | The camera sinks to the floor |
 

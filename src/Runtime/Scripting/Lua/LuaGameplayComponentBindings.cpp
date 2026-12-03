@@ -345,14 +345,36 @@ void LuaScriptSystem::RegisterGameplayComponentBindings(sol::state& lua) {
             &ScriptPlayerController::SetEyeHeight
         ),
 
+        "strafeSpeed", sol::property(
+            &ScriptPlayerController::GetStrafeSpeed,
+            &ScriptPlayerController::SetStrafeSpeed
+        ),
+
+        "runningStrafeSpeed", sol::property(
+            &ScriptPlayerController::GetRunningStrafeSpeed,
+            &ScriptPlayerController::SetRunningStrafeSpeed
+        ),
+
+        "canOnlyRunForwards", sol::property(
+            &ScriptPlayerController::GetCanOnlyRunForwards,
+            &ScriptPlayerController::SetCanOnlyRunForwards
+        ),
+
+        "friction", sol::property(
+            &ScriptPlayerController::GetFriction,
+            &ScriptPlayerController::SetFriction
+        ),
+
+        // Old scripts may still set these: movement is Doom's friction now,
+        // so they read 0 and writes are ignored.
         "acceleration", sol::property(
-            &ScriptPlayerController::GetAcceleration,
-            &ScriptPlayerController::SetAcceleration
+            &ScriptPlayerController::GetRemovedRate,
+            &ScriptPlayerController::SetRemovedRate
         ),
 
         "deceleration", sol::property(
-            &ScriptPlayerController::GetDeceleration,
-            &ScriptPlayerController::SetDeceleration
+            &ScriptPlayerController::GetRemovedRate,
+            &ScriptPlayerController::SetRemovedRate
         ),
 
         "airControl", sol::property(

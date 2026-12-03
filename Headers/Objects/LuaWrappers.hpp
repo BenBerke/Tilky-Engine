@@ -1344,29 +1344,57 @@ struct ScriptPlayerController {
         pc->eyeHeight = eyeHeight;
     }
 
-    [[nodiscard]] float GetAcceleration() const {
+    [[nodiscard]] float GetStrafeSpeed() const {
         const ComponentPlayerController* pc = GetComponent();
-        if (pc == nullptr) return 80.0f;
-        return pc->acceleration;
+        if (pc == nullptr) return 280.0f;
+        return pc->strafeSpeed;
     }
 
-    void SetAcceleration(const float acceleration) const {
+    void SetStrafeSpeed(const float speed) const {
         ComponentPlayerController* pc = GetComponent();
         if (pc == nullptr) return;
-        pc->acceleration = acceleration;
+        pc->strafeSpeed = speed;
     }
 
-    [[nodiscard]] float GetDeceleration() const {
+    [[nodiscard]] float GetRunningStrafeSpeed() const {
         const ComponentPlayerController* pc = GetComponent();
-        if (pc == nullptr) return 60.0f;
-        return pc->deceleration;
+        if (pc == nullptr) return 466.67f;
+        return pc->runningStrafeSpeed;
     }
 
-    void SetDeceleration(const float deceleration) const {
+    void SetRunningStrafeSpeed(const float speed) const {
         ComponentPlayerController* pc = GetComponent();
         if (pc == nullptr) return;
-        pc->deceleration = deceleration;
+        pc->runningStrafeSpeed = speed;
     }
+
+    [[nodiscard]] bool GetCanOnlyRunForwards() const {
+        const ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr) return false;
+        return pc->canOnlyRunForwards;
+    }
+
+    void SetCanOnlyRunForwards(const bool value) const {
+        ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr) return;
+        pc->canOnlyRunForwards = value;
+    }
+
+    [[nodiscard]] float GetFriction() const {
+        const ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr) return 3.445f;
+        return pc->friction;
+    }
+
+    void SetFriction(const float friction) const {
+        ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr) return;
+        pc->friction = friction;
+    }
+
+    // The removed acceleration/deceleration, kept so old scripts still run.
+    [[nodiscard]] float GetRemovedRate() const { return 0.0f; }
+    void SetRemovedRate(const float) const {}
 
     [[nodiscard]] float GetAirControl() const {
         const ComponentPlayerController* pc = GetComponent();

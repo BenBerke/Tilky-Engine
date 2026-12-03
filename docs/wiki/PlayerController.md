@@ -44,27 +44,32 @@ Every frame, while it is active:
 |---|---|
 | **W** / **S** | Walk forward / backward. |
 | **A** / **D** | Strafe left / right. |
-| **Left Shift + W** | Run at **Running Speed**. It only works while moving forward. |
+| **Left Shift** + a movement key | Run at **Running Speed** / **Running Strafe Speed**. With **Can Only Run Forwards** ticked, running only works while W is held. |
 | **Space** | Jump, if the Rigidbody is on the ground. |
 | Mouse | Look around. |
 
 - "Forward" is the direction the player's **own** [Camera](Camera.md) faces (its `yaw`), flattened
   onto the ground, even while another entity's camera is in use. A player without a Camera of its
   own uses the active camera's instead.
-- The keys give a **target** horizontal velocity: `speed` (or `runningSpeed`) in the direction of
-  the keys, or zero when no movement key is held.
-- Every frame the Rigidbody's **horizontal** velocity moves toward that target by at most
-  **Acceleration** × `deltaTime` while a movement key is held, or **Deceleration** × `deltaTime`
-  when none is. It changes at a steady rate and stops exactly on the target, without overshooting
-  it. With the defaults, reaching walking speed (`46`) from a standstill takes about `46 / 80 ≈
-  0.6` seconds, and stopping from it takes about `46 / 60 ≈ 0.8` seconds.
-- While the Rigidbody isn't grounded, both rates are multiplied by **Air Control**. Below `1` the
+- The keys give a **target** horizontal velocity: `speed` (or `runningSpeed`) forward or backward,
+  plus `strafeSpeed` (or `runningStrafeSpeed`) sideways, or zero when no movement key is held.
+  Like Doom, the two add up rather than being capped, so moving diagonally is faster than either
+  alone (Doom's "straferunning").
+- Movement works like Doom's thrust and friction. Every frame the Rigidbody's **horizontal**
+  velocity closes a share of the gap to the target: after one second the gap has shrunk to
+  `e^-Friction` of what it was. The default Friction `3.445` is Doom's (it keeps `0.90625` of its
+  velocity every 1/35 s tic). So the player gets half way to full speed in about 0.2 seconds,
+  brakes hardest when moving fastest, and an old direction fades as quickly as a stop, which
+  makes turning crisp.
+- With no movement key held, the player stops dead once slower than Doom's stop speed (1/16 unit
+  a tic at Doom's walk, scaled with **Speed**).
+- Higher Friction is snappier, lower is more slippery. `1` feels like ice.
+- While the Rigidbody isn't grounded, Friction is multiplied by **Air Control**. Below `1` the
   player keeps most of their momentum in the air and can only steer a little. `0` gives no control
-  at all until they land.
-- For the old instant start and stop, set Acceleration and Deceleration very high (e.g. `100000`).
+  at all until they land, like Doom.
 - Other things can push the player sideways (knockback, explosions, conveyor belts): the push is
-  added to the velocity, then pulled back toward the target at the same rates. A small
-  Deceleration lets a push carry the player further.
+  added to the velocity, then pulled back toward the target by Friction. A small Friction lets a
+  push carry the player further.
 - **Vertical** velocity is left alone, apart from jumping. Gravity, falling, jump pads and
   launches all work normally.
 
@@ -101,13 +106,15 @@ the player's eye position, facing where they look.
 |---|---|---|---|
 | **Is Active** | `isActive` | off | Must be ticked for the controller to do anything. |
 | **Speed** | `speed` | `291.67` | Walking speed, units per second. Doom's. |
-| **Running Speed** | `runningSpeed` | `583.33` | Speed while holding Left Shift + W. |
+| **Running Speed** | `runningSpeed` | `583.33` | Forward speed while holding Left Shift. Doom's. |
+| **Strafe Speed** | `strafeSpeed` | `280` | Sideways walking speed. Doom's. |
+| **Running Strafe Speed** | `runningStrafeSpeed` | `466.67` | Sideways speed while holding Left Shift. Doom's. |
+| **Can Only Run Forwards** | `canOnlyRunForwards` | off | Running only works while W is held. Levels saved before this setting existed have it ticked. |
+| **Friction** | `friction` | `3.445` | Per second. How quickly the player reaches the keys' velocity, stops and turns. See [Movement](#movement). |
 | **Jump Strength** | `jumpPower` | `280` | Upward speed at the start of a jump. |
 | **Jump Buffer Milliseconds** | | `5` | How early before landing a jump press is kept. Editor only. |
 | **Eye Height** | `eyeHeight` | `41` | Camera height above the player's position. |
-| **Acceleration** | `acceleration` | `957` | Units/s² the player speeds up while a movement key is held. See [Movement](#movement). |
-| **Deceleration** | `deceleration` | `957` | Units/s² the player slows down with no movement key held. |
-| **Air Control** | `airControl` | `0.3` | Multiplies both rates while airborne. `1` = full control, `0` = none. |
+| **Air Control** | `airControl` | `0.3` | Multiplies Friction while airborne. `1` = full control, `0` = none (Doom). |
 | **Sensitivity X** / **Y** | `sensitivityX` / `sensitivityY` | `0.5` | Degrees per mouse unit. |
 | **Min Pitch** / **Max Pitch** | | `-89` / `89` | Editor only. |
 | **Min Yaw** / **Max Yaw** | | `0` / `360` | Editor only. |
@@ -122,12 +129,15 @@ the player's eye position, facing where they look.
 | `runningSpeed` | number | read/write | |
 | `jumpPower` | number | read/write | |
 | `eyeHeight` | number | read/write | Takes effect on the next frame. |
-| `acceleration` | number | read/write | Units/s². |
-| `deceleration` | number | read/write | Units/s². |
+| `strafeSpeed` | number | read/write | |
+| `runningStrafeSpeed` | number | read/write | |
+| `canOnlyRunForwards` | boolean | read/write | |
+| `friction` | number | read/write | Per second. |
 | `airControl` | number | read/write | Multiplier while airborne. |
 | `sensitivityX` | number | read/write | |
 | `sensitivityY` | number | read/write | |
 | `currentSpeed` | number | read-only | `speed` or `runningSpeed`, whichever was used this frame. |
+| `acceleration`, `deceleration` | number | | Removed: movement uses `friction` now. Kept so old scripts still run; they read `0` and writing does nothing. |
 | `velocity` | Vector3 | read-only | Always `0,0,0`. Read `entity.rigidbody.velocity` for the real velocity. |
 | `currentEyeHeight` | number | read-only | Always `0`. Use `eyeHeight`. |
 

@@ -3099,6 +3099,9 @@ namespace LevelSerialization {
             {"speed", c.speed},
             {"jumpPower", c.jumpPower},
             {"runningSpeed", c.runningSpeed},
+            {"strafeSpeed", c.strafeSpeed},
+            {"runningStrafeSpeed", c.runningStrafeSpeed},
+            {"canOnlyRunForwards", c.canOnlyRunForwards},
             {"eyeHeight", c.eyeHeight},
             {"sensitivityX", c.sensitivityX},
             {"sensitivityY", c.sensitivityY},
@@ -3107,8 +3110,7 @@ namespace LevelSerialization {
             {"minYaw", c.minYaw},
             {"maxYaw", c.maxYaw},
             {"jumpBufferMs", c.jumpBufferMs},
-            {"acceleration", c.acceleration},
-            {"deceleration", c.deceleration},
+            {"friction", c.friction},
             {"airControl", c.airControl},
             {"useKey", static_cast<int>(c.useKey)},
             {"forwardKey", static_cast<int>(c.forward)},
@@ -3126,6 +3128,12 @@ namespace LevelSerialization {
         c.isActive = j.value("isActive", true);
         c.speed = j.value("speed", 46.0f);
         c.runningSpeed = j.value("runningSpeed", 90.0f);
+        // Files from before strafing had its own speeds: Doom's side/forward
+        // ratios (24/25 walking, 40/50 running), and running stays forward
+        // only, as it was then.
+        c.strafeSpeed = j.value("strafeSpeed", c.speed * (24.0f / 25.0f));
+        c.runningStrafeSpeed = j.value("runningStrafeSpeed", c.runningSpeed * (40.0f / 50.0f));
+        c.canOnlyRunForwards = j.value("canOnlyRunForwards", true);
         c.jumpPower = j.value("jumpPower", 100.0f);
         c.eyeHeight = j.value("eyeHeight", 12.0f);
         c.sensitivityX = j.value("sensitivityX", 0.5f);
@@ -3135,8 +3143,9 @@ namespace LevelSerialization {
         c.maxYaw = j.value("maxYaw", 360.0f);
         c.minYaw = j.value("minYaw", .0f);
         c.jumpBufferMs = j.value("jumpBufferMs", 100.0f);
-        c.acceleration = j.value("acceleration", 80.0f);
-        c.deceleration = j.value("deceleration", 60.0f);
+        // Older files' acceleration/deceleration are ignored: movement is
+        // Doom's friction now.
+        c.friction = j.value("friction", 3.445f);
         c.airControl = j.value("airControl", .3f);
         c.useKey = static_cast<SDL_Scancode>(j.value("useKey", static_cast<int>(SDL_SCANCODE_E)));
         c.forward = static_cast<SDL_Scancode>(j.value("forwardKey", static_cast<int>(SDL_SCANCODE_W)));

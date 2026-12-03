@@ -91,8 +91,8 @@ moves a heavy body less than a light one.
 copy, so assign it back after changing it.
 
 On the **player**, the [Player Controller](PlayerController.md#movement) pulls the horizontal
-velocity back toward what the movement keys ask for every frame, at its Acceleration /
-Deceleration rate, so horizontal pushes fade out. Vertical changes (jump pads, launches) work
+velocity back toward what the movement keys ask for every frame, at its Friction rate, so
+horizontal pushes fade out. Vertical changes (jump pads, launches) work
 normally.
 
 ## Examples

@@ -232,7 +232,7 @@ end
 
 Pushing the **player** sideways works, but only briefly: the built-in
 [Player Controller](PlayerController.md#movement) pulls the player's horizontal velocity back toward
-what the movement keys ask for, at its Acceleration / Deceleration rate. Upward velocity is kept,
+what the movement keys ask for, at its Friction rate. Upward velocity is kept,
 so launches and jump pads work.
 
 ---

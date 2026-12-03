@@ -198,6 +198,56 @@ inline Str Book(const Str& reference, const std::vector<Frame>& frames, Flipbook
     return reference;
 }
 
+// ── Old engine defaults ─────────────────────────────────────────────────────
+// The kit is built in the old quarter-Doom units and doom_units.py scales it
+// up afterwards. The engine's defaults are Doom units now, so anything the kit
+// used to leave at a default must get the OLD default here, or the converter
+// would scale an already-Doom value a second time.
+namespace OldDefaults {
+    inline constexpr float kTransformScale = 32.0f;
+    inline constexpr float kLevelGravity = 9.8f;
+    inline constexpr float kGravityScale = 9.8f;
+    inline constexpr float kCameraFarPlane = 10000.0f;
+    inline constexpr float kSectorCeiling = 40.0f;
+    inline constexpr float kDoorSpeed = 40.0f;
+    inline constexpr float kDoorWait = 3.0f;
+
+    inline void Emitter(ComponentParticleEmitter& emitter) {
+        emitter.speedMin = 20.0f;
+        emitter.speedMax = 60.0f;
+        emitter.gravity = 300.0f;
+        emitter.sizeMin = 1.0f;
+        emitter.sizeMax = 2.0f;
+        emitter.stainSizeMin = 2.0f;
+        emitter.stainSizeMax = 4.0f;
+    }
+
+    // Doors the editor's Make Door made: their speeds and wait, where the
+    // engine's new defaults were used.
+    inline void Doors(std::vector<Dispatch>& dispatches) {
+        const PayloadDispatchSectorDoor fresh;
+        for (Dispatch& d : dispatches) {
+            auto* door = std::get_if<PayloadDispatchSectorDoor>(&d.payload);
+            if (door == nullptr) continue;
+            if (door->openSpeed == fresh.openSpeed) door->openSpeed = kDoorSpeed;
+            if (door->closeSpeed == fresh.closeSpeed) door->closeSpeed = kDoorSpeed;
+            if (door->wait == fresh.wait) door->wait = kDoorWait;
+        }
+    }
+}
+
+inline ComponentParticleEmitter* AddEmitter(Entity& entity) {
+    auto* emitter = entity.AddComponent<ComponentParticleEmitter>();
+    OldDefaults::Emitter(*emitter);
+    return emitter;
+}
+
+inline ComponentCamera* AddCamera(Entity& entity) {
+    auto* camera = entity.AddComponent<ComponentCamera>();
+    camera->farPlane = OldDefaults::kCameraFarPlane;
+    return camera;
+}
+
 // ── Prefabs ─────────────────────────────────────────────────────────────────
 
 // Builds Assets/<reference> from an empty prefab. Returns the reference.
@@ -206,6 +256,8 @@ inline Str MakePrefab(const Str& reference, const bool uiEntity, const std::func
     Level prefab = Prefab::MakeEmpty(name, uiEntity);
     {
         LevelManager::ScopedCurrentLevel scope(prefab);
+        if (auto* transform = prefab.entities[0].GetComponent<ComponentTransform>())
+            transform->scale = {OldDefaults::kTransformScale, OldDefaults::kTransformScale, OldDefaults::kTransformScale};
         fill(prefab, prefab.entities[0]);
     }
     const fs::path file = gAssets / reference;
@@ -245,6 +297,7 @@ inline ComponentCollider* AddCapsule(Level& level, Entity& entity, const float r
 
 inline ComponentRigidbody* AddBody(Entity& entity, const bool isStatic, const float mass = 1.0f) {
     auto* body = entity.AddComponent<ComponentRigidbody>();
+    body->gravityScale = OldDefaults::kGravityScale;
     body->isStatic = isStatic;
     body->mass = mass;
     return body;

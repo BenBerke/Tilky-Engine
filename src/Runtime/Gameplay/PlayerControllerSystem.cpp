@@ -57,11 +57,10 @@ namespace PlayerControllerSystem {
 
         if (jumpBufferAge > jumpBufferSeconds) jumpPressedTimeStamp = -std::numeric_limits<double>::infinity();
 
-        controller.currentSpeed =
-            InputManager::GetKey(controller.run) &&
-            InputManager::GetKey(controller.forward)
-                ? controller.runningSpeed
-                : controller.speed;
+        const bool running = InputManager::GetKey(controller.run) &&
+                             (!controller.canOnlyRunForwards || InputManager::GetKey(controller.forward));
+        controller.currentSpeed = running ? controller.runningSpeed : controller.speed;
+        const float currentStrafeSpeed = running ? controller.runningStrafeSpeed : controller.strafeSpeed;
 
         // Mouse look only while the player's own camera is the one in use,
         // and the cursor is locked: a free cursor is for pointing at things.
@@ -91,29 +90,29 @@ namespace PlayerControllerSystem {
         const Vector2 forward = {yawSin, yawCos};
         const Vector2 right = {yawCos, -yawSin};
 
-        // Smooth horizontal movement: accelerate toward the target velocity,
-        // decelerate toward zero when there's no input.
+        // Doom's movement: the keys push toward a target velocity and friction
+        // eats a fixed share of the velocity, so the gap to the target shrinks
+        // by the same fraction every moment. Fast at first, it brakes hardest
+        // at full speed and an old direction fades as quickly as a stop.
+        // Like Doom, forward and side speeds add up rather than being
+        // normalised, so a diagonal is faster than either alone.
         const Vector2 currentVelocity = {rigidbody.velocity.x, rigidbody.velocity.z};
-        Vector2 targetVelocity = {0.0f, 0.0f};
+        const Vector2 targetVelocity =
+            forward * (input.y * controller.currentSpeed) + right * (input.x * currentStrafeSpeed);
 
         const bool hasInput = input.x != 0.0f || input.y != 0.0f;
-        if (hasInput) {
-            const Vector2 moveDirection = Vector2Math::Normalized(right * input.x + forward * input.y);
-            targetVelocity = moveDirection * controller.currentSpeed;
-        }
-
-        const float rate = hasInput ? controller.acceleration : controller.deceleration;
         const float control = rigidbody.isGrounded ? 1.0f : controller.airControl;
         const float dt = GameTime::deltaTime;
-        const float maxDelta = rate * control * dt;
+        const float keep = std::exp(-std::max(controller.friction, 0.0f) * std::max(control, 0.0f) * dt);
 
-        // Move velocity toward the target by at most maxDelta.
-        // Constant-rate approach (not a lerp), so it doesn't get mushy near the target.
-        const Vector2 diff = targetVelocity - currentVelocity;
-        const float diffLen = std::sqrt(diff.x * diff.x + diff.y * diff.y);
+        Vector2 newVelocity = targetVelocity + (currentVelocity - targetVelocity) * keep;
 
-        Vector2 newVelocity = targetVelocity;
-        if (diffLen > maxDelta && diffLen > 0.0f) newVelocity = currentVelocity + diff * (maxDelta / diffLen);
+        // Friction alone never quite reaches zero: like Doom's STOPSPEED
+        // (1/16 unit a tic against a walk of 8.33), stop dead when slow enough.
+        const float stopSpeed = std::abs(controller.speed) * (0.0625f / 8.3333f);
+        if (!hasInput && rigidbody.isGrounded &&
+            newVelocity.x * newVelocity.x + newVelocity.y * newVelocity.y < stopSpeed * stopSpeed)
+            newVelocity = {0.0f, 0.0f};
 
         // Sliding down a slope too steep to stand on, the controller steers
         // but never brakes the slide: braking toward the target is stronger

@@ -87,7 +87,7 @@ inline void MakeParticleEffects() {
 
     MakeParticleEffect("Blood", [](Entity& e) {
         // Doom's own puff of blood, at the hit.
-        auto* puff = e.AddComponent<ComponentParticleEmitter>();
+        auto* puff = AddEmitter(e);
         puff->textures = ArtPics(Art("effects", "Blood"), "ABC");
         puff->animate = true;
         puff->burstMin = puff->burstMax = 1;
@@ -98,7 +98,7 @@ inline void MakeParticleEffects() {
         puff->sizeMin = puff->sizeMax = 5.0f;
 
         // Droplets, thrown on past the target. Those that land leave stains.
-        auto* drops = e.AddComponent<ComponentParticleEmitter>();
+        auto* drops = AddEmitter(e);
         drops->textures = FxPics("Blood", "Drop", 4);
         drops->burstMin = 6;
         drops->burstMax = 11;
@@ -120,7 +120,7 @@ inline void MakeParticleEffects() {
     });
 
     MakeParticleEffect("Blood Burst", [](Entity& e) {
-        auto* drops = e.AddComponent<ComponentParticleEmitter>();
+        auto* drops = AddEmitter(e);
         drops->textures = FxPics("Blood", "Drop", 4);
         drops->burstMin = 45;
         drops->burstMax = 65;
@@ -142,7 +142,7 @@ inline void MakeParticleEffects() {
     });
 
     MakeParticleEffect("Gib Chunks", [](Entity& e) {
-        auto* chunks = e.AddComponent<ComponentParticleEmitter>();
+        auto* chunks = AddEmitter(e);
         chunks->textures = FxPics("Gibs", "Chunk", 6);
         chunks->burstMin = 8;
         chunks->burstMax = 12;
@@ -165,7 +165,7 @@ inline void MakeParticleEffects() {
     });
 
     MakeParticleEffect("Puff", [](Entity& e) {
-        auto* puff = e.AddComponent<ComponentParticleEmitter>();
+        auto* puff = AddEmitter(e);
         puff->textures = ArtPics(Art("effects", "Puff"), "ABCD");
         puff->animate = true;
         puff->burstMin = puff->burstMax = 1;
@@ -175,7 +175,7 @@ inline void MakeParticleEffects() {
         puff->lifetimeMin = puff->lifetimeMax = 0.4f;
         puff->sizeMin = puff->sizeMax = 4.0f;
 
-        auto* sparks = e.AddComponent<ComponentParticleEmitter>();
+        auto* sparks = AddEmitter(e);
         sparks->textures = {"Sprites/FX/Debris/Spark.png"};
         sparks->burstMin = 2;
         sparks->burstMax = 5;
@@ -191,7 +191,7 @@ inline void MakeParticleEffects() {
     });
 
     MakeParticleEffect("Explosion Debris", [](Entity& e) {
-        auto* rocks = e.AddComponent<ComponentParticleEmitter>();
+        auto* rocks = AddEmitter(e);
         rocks->textures = FxPics("Debris", "Rock", 3);
         rocks->burstMin = 12;
         rocks->burstMax = 18;
@@ -206,7 +206,7 @@ inline void MakeParticleEffects() {
         rocks->collision = C::BOUNCE;
         rocks->bounciness = 0.35f;
 
-        auto* sparks = e.AddComponent<ComponentParticleEmitter>();
+        auto* sparks = AddEmitter(e);
         sparks->textures = {"Sprites/FX/Debris/Spark.png"};
         sparks->burstMin = 16;
         sparks->burstMax = 26;
@@ -220,7 +220,7 @@ inline void MakeParticleEffects() {
         sparks->sizeMax = 0.9f;
         sparks->collision = C::DIE;
 
-        auto* smoke = e.AddComponent<ComponentParticleEmitter>();
+        auto* smoke = AddEmitter(e);
         smoke->textures = FxPics("Debris", "Smoke", 3);
         smoke->burstMin = 6;
         smoke->burstMax = 9;
@@ -240,7 +240,7 @@ inline void MakeParticleEffects() {
 
     const auto casing = [](const Str& name, const Str& picture, const float size) {
         MakeParticleEffect(name, [&](Entity& e) {
-            auto* shell = e.AddComponent<ComponentParticleEmitter>();
+            auto* shell = AddEmitter(e);
             shell->textures = {"Sprites/FX/Casings/" + picture + ".png"};
             shell->burstMin = shell->burstMax = 1;
             shell->spread = 22.0f;
@@ -260,7 +260,7 @@ inline void MakeParticleEffects() {
 
     for (const Str& liquid : {Str("Water"), Str("Nukage"), Str("Lava")}) {
         MakeParticleEffect("Splash " + liquid, [&](Entity& e) {
-            auto* drops = e.AddComponent<ComponentParticleEmitter>();
+            auto* drops = AddEmitter(e);
             drops->textures = FxPics("Splash", liquid + " Drop", 3);
             drops->burstMin = 12;
             drops->burstMax = 20;
@@ -1079,14 +1079,17 @@ inline void MakePlayer(const std::vector<Str>& weaponViews) {
         auto* transform = e.GetComponent<ComponentTransform>();
         transform->scale = {1, 1, 1};
 
-        level.ActivateCamera(*e.AddComponent<ComponentCamera>());
+        level.ActivateCamera(*AddCamera(e));
         auto* controller = e.AddComponent<ComponentPlayerController>();
         level.ActivatePlayerController(*controller);
-        // Doom's pace at this kit's scale, with its quick start and short slide.
+        // Doom's pace at this kit's scale. doom_units.py then sets Doom's own
+        // numbers; friction is per second, so it needs no scaling.
         controller->speed = 100.0f;
         controller->runningSpeed = 132.0f;
-        controller->acceleration = 520.0f;
-        controller->deceleration = 280.0f;
+        controller->strafeSpeed = 96.0f;
+        controller->runningStrafeSpeed = 105.6f;
+        controller->canOnlyRunForwards = false;
+        controller->friction = 3.445f;
         controller->airControl = 0.25f;
         controller->eyeHeight = 10.25f;
         controller->useReach = 20.0f;
@@ -1193,6 +1196,8 @@ inline void MakePlayer(const std::vector<Str>& weaponViews) {
         add(Dp("Die", SetVar("MenuState", 2)));
         add(Dp("Die", SetF(FieldComponent::PLAYER_CONTROLLER, "speed", Num(0))));
         add(Dp("Die", SetF(FieldComponent::PLAYER_CONTROLLER, "runningSpeed", Num(0))));
+        add(Dp("Die", SetF(FieldComponent::PLAYER_CONTROLLER, "strafeSpeed", Num(0))));
+        add(Dp("Die", SetF(FieldComponent::PLAYER_CONTROLLER, "runningStrafeSpeed", Num(0))));
         add(Dp("Die", SetF(FieldComponent::PLAYER_CONTROLLER, "jumpPower", Num(0))));
         {
             auto sink = SetF(FieldComponent::PLAYER_CONTROLLER, "eyeHeight", Num(2.5f));

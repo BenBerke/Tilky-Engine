@@ -2716,8 +2716,16 @@ namespace {
                 if (field == "runningSpeed") { Access(c->runningSpeed, read, write); return true; }
                 if (field == "jumpPower") { Access(c->jumpPower, read, write); return true; }
                 if (field == "eyeHeight") { Access(c->eyeHeight, read, write); return true; }
-                if (field == "acceleration") { Access(c->acceleration, read, write); return true; }
-                if (field == "deceleration") { Access(c->deceleration, read, write); return true; }
+                if (field == "strafeSpeed") { Access(c->strafeSpeed, read, write); return true; }
+                if (field == "runningStrafeSpeed") { Access(c->runningStrafeSpeed, read, write); return true; }
+                if (field == "friction") { Access(c->friction, read, write); return true; }
+                // Removed when movement became Doom's friction: old levels'
+                // Set Field rows still run, reading 0 and changing nothing.
+                if (field == "acceleration" || field == "deceleration") {
+                    float removed = 0.0f;
+                    Access(removed, read, write);
+                    return true;
+                }
                 if (field == "airControl") { Access(c->airControl, read, write); return true; }
                 if (field == "sensitivityX") { Access(c->sensitivityX, read, write); return true; }
                 if (field == "sensitivityY") { Access(c->sensitivityY, read, write); return true; }

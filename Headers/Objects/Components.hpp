@@ -518,8 +518,14 @@ struct ComponentPlayerController {
 
     // Doom's top speeds: thrust 25 (walk) or 50 (run) / 32 units a tic
     // against friction 0.90625 settles at 8.33 or 16.67 units a tic.
+    // Strafing is Doom's sidemove 24 (walk) or 40 (run), and like Doom the
+    // forward and side speeds add up, so moving diagonally is faster.
     float speed = 291.67f;
     float runningSpeed = 583.33f;
+    float strafeSpeed = 280.0f;
+    float runningStrafeSpeed = 466.67f;
+    // true: the run key only works while the forward key is held.
+    bool canOnlyRunForwards = false;
 
     float jumpPower = 280.0f; // ZDoom's jump: 8 units a tic
 
@@ -534,10 +540,11 @@ struct ComponentPlayerController {
     float minPitch = -89.0f, maxPitch = 89.0f;
     float minYaw =  .0f, maxYaw = 360.0f;
 
-    // Doom's walking thrust, 0.78125 units a tic each tic.
-    float acceleration = 957.0f;
-    float deceleration = 957.0f;
-    float airControl = .3f;
+    // How quickly the horizontal velocity closes in on the velocity the keys
+    // ask for, per second: each second the gap shrinks to e^-friction of
+    // itself. Doom keeps 0.90625 of its velocity each tic: -ln(0.90625) * 35.
+    float friction = 3.445f;
+    float airControl = .3f; // multiplies friction while airborne; Doom: 0
 
     // Pressing useKey casts a ray of useRayType from the eye along the view,
     // up to useReach, firing the Receive Ray events of what it hits.

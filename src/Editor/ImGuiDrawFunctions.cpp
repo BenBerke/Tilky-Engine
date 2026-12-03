@@ -6935,18 +6935,31 @@ namespace ImGuiDrawFunctions {
                 }
                 FieldWidth(160.0f);
                 {
-                    PrefabField prefabField("acceleration");
-                    InputOrDrag(Get("component.player_controller.acceleration").c_str(), &c->acceleration, draggable);
+                    PrefabField prefabField("strafeSpeed");
+                    InputOrDrag(Get("component.player_controller.strafe_speed").c_str(), &c->strafeSpeed, draggable);
+                    Tooltip(Get("editor.tooltip.component.player_controller.strafe_speed").c_str());
                 }
                 FieldWidth(160.0f);
                 {
-                    PrefabField prefabField("deceleration");
-                    InputOrDrag(Get("component.player_controller.deceleration").c_str(), &c->deceleration, draggable);
+                    PrefabField prefabField("runningStrafeSpeed");
+                    InputOrDrag(Get("component.player_controller.running_strafe_speed").c_str(), &c->runningStrafeSpeed, draggable);
+                }
+                {
+                    PrefabField prefabField("canOnlyRunForwards");
+                    ImGui::Checkbox(Get("component.player_controller.can_only_run_forwards").c_str(), &c->canOnlyRunForwards);
+                    Tooltip(Get("editor.tooltip.component.player_controller.can_only_run_forwards").c_str());
+                }
+                FieldWidth(160.0f);
+                {
+                    PrefabField prefabField("friction");
+                    InputOrDrag(Get("component.player_controller.friction").c_str(), &c->friction, draggable);
+                    Tooltip(Get("editor.tooltip.component.player_controller.friction").c_str());
                 }
                 FieldWidth(160.0f);
                 {
                     PrefabField prefabField("airControl");
                     InputOrDrag(Get("component.player_controller.air_control").c_str(), &c->airControl, draggable);
+                    Tooltip(Get("editor.tooltip.component.player_controller.air_control").c_str());
                 }
 
                 EndSection();
