@@ -345,6 +345,7 @@ namespace MapEditorInternal {
         {"rt_nudge_texture_left",  "editor.key.rt_nudge_texture_left",  "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LEFT}},
         {"rt_nudge_texture_right", "editor.key.rt_nudge_texture_right", "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_RIGHT}},
         {"rt_big_texture_nudge",   "editor.key.rt_big_texture_nudge",   "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT}},
+        {"rt_texel_drag",          "editor.key.rt_texel_drag",          "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL}},
         {"rt_previous_texture", "editor.key.rt_previous_texture", "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_LEFTBRACKET}},
         {"rt_next_texture",     "editor.key.rt_next_texture",     "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_RIGHTBRACKET}},
         {"rt_fullbright",       "editor.key.rt_fullbright",       "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_L}},

@@ -1801,6 +1801,7 @@ namespace MapEditorInternal {
         KEYBIND_RT_NUDGE_TEXTURE_LEFT,  // texture offset x - 1
         KEYBIND_RT_NUDGE_TEXTURE_RIGHT,
         KEYBIND_RT_BIG_TEXTURE_NUDGE,   // held with a nudge key
+        KEYBIND_RT_TEXEL_DRAG,          // held while dragging a texture
         KEYBIND_RT_PREVIOUS_TEXTURE,
         KEYBIND_RT_NEXT_TEXTURE,
         KEYBIND_RT_FULLBRIGHT,

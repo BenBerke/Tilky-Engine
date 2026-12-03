@@ -379,6 +379,10 @@ namespace {
 
     FlatUvDrag flatUvDrag;
 
+    // Drag movement not yet applied while the texel drag key is held: the
+    // offset then only moves in whole texels, and this keeps the rest.
+    Vector2 uvTexelDragRemainder = {0.0f, 0.0f};
+
     // The transform gizmo on the entity being edited. Chosen with the
     // toolbar's buttons or the 1/2/3 keys; shared with the 2D map's gizmo.
     TransformGizmo::Tool& gizmoTool = MapEditorInternal::entityGizmoTool;
@@ -920,6 +924,63 @@ namespace {
             default:
                 return false;
         }
+    }
+
+    // The first frame's offset of `surface` (the one AddUvOffset moves with
+    // the rest), or nothing for entities and stale indices.
+    std::optional<Vector2> GetUvOffset(const Level& level, const SurfaceRef& surface) {
+        switch (surface.type) {
+            case RayHitType::Wall:
+                if (surface.wallIndex < 0 ||
+                    surface.wallIndex >= static_cast<int>(level.walls.size())) return std::nullopt;
+
+                return level.walls[surface.wallIndex].Surface(surface.wallSlot).texture.FirstFrame().textureOffset;
+
+            case RayHitType::SectorFloor:
+            case RayHitType::SectorCeiling: {
+                if (surface.sectorIndex < 0 ||
+                    surface.sectorIndex >= static_cast<int>(level.sectors.size())) return std::nullopt;
+
+                const Sector& sector = level.sectors[surface.sectorIndex];
+
+                if (surface.floorIndex < 0 ||
+                    surface.floorIndex >= static_cast<int>(sector.floors.size())) return std::nullopt;
+
+                const SectorFloor& sectorFloor = sector.floors[surface.floorIndex];
+
+                return (surface.type == RayHitType::SectorFloor ? sectorFloor.floor : sectorFloor.ceiling)
+                    .texture.FirstFrame().textureOffset;
+            }
+
+            default:
+                return std::nullopt;
+        }
+    }
+
+    // Adds `delta` to the drag's remainder and moves the texture only in
+    // whole texels, onto the texel grid. The offset is added after the
+    // scale and divided by the tile size (image pixels / texels per unit),
+    // so one texel of offset is 1 / texels per unit at any scale or image
+    // size. An axis with nothing to add is left alone, so the X / Y locks
+    // don't snap the other axis.
+    void AddUvOffsetInTexels(Level& level, const SurfaceRef& surface, const Vector2 delta) {
+        const std::optional<Vector2> current = GetUvOffset(level, surface);
+        if (!current) return;
+
+        const float texel = 1.0f / (std::max)(ProjectManager::MIN_TEXELS_PER_UNIT, ProjectManager::GetTexelsPerUnit());
+
+        uvTexelDragRemainder += delta;
+
+        const auto snapAxis = [&](const float offset, float& remainder) {
+            if (remainder == 0.0f) return 0.0f;
+
+            const float step = std::round((offset + remainder) / texel) * texel - offset;
+            remainder -= step;
+            return step;
+        };
+
+        const Vector2 step = {snapAxis(current->x, uvTexelDragRemainder.x), snapAxis(current->y, uvTexelDragRemainder.y)};
+        if (step.x != 0.0f || step.y != 0.0f) AddUvOffset(level, surface, step);
     }
 
     // Calls fn(surface) with the WallSurface or SectorSurface under the
@@ -3445,6 +3506,7 @@ namespace RuntimeEditor {
 
             uvDragSurface = hoveredSurface;
             draggingUv = true;
+            uvTexelDragRemainder = {0.0f, 0.0f};
 
             // Decided once here and held for the whole drag. Floors and
             // ceilings keep the raw delta.
@@ -3526,22 +3588,32 @@ namespace RuntimeEditor {
                 const bool xOnly = MapEditorInternal::GetKeyBind(MapEditorInternal::KEYBIND_RT_TEXTURE_X_ONLY);
                 const bool yOnly = !xOnly && MapEditorInternal::GetKeyBind(MapEditorInternal::KEYBIND_RT_TEXTURE_Y_ONLY);
 
+                Vector2 delta;
+
                 // The axis locks are mouse directions, so on a floor or
                 // ceiling they lock whichever texture axis that direction drives.
                 if (uvDragSurface.type == RayHitType::SectorFloor || uvDragSurface.type == RayHitType::SectorCeiling) {
                     const float horizontal = yOnly ? 0.0f : mouseDelta.x * flatUvDrag.horizontalSign * dragSpeed;
                     const float vertical = xOnly ? 0.0f : mouseDelta.y * flatUvDrag.verticalSign * dragSpeed;
 
-                    AddUvOffset(level, uvDragSurface, flatUvDrag.horizontalAxis == 0
+                    delta = flatUvDrag.horizontalAxis == 0
                         ? Vector2{horizontal, vertical}
-                        : Vector2{vertical, horizontal});
+                        : Vector2{vertical, horizontal};
                 }
                 else if (xOnly)
-                    AddUvOffset(level, uvDragSurface, {deltaX, 0});
+                    delta = {deltaX, 0};
                 else if (yOnly)
-                    AddUvOffset(level, uvDragSurface, {0, deltaY});
+                    delta = {0, deltaY};
                 else
-                    AddUvOffset(level, uvDragSurface, {deltaX, deltaY});
+                    delta = {deltaX, deltaY};
+
+                // Held, the texture moves in whole texels.
+                if (MapEditorInternal::GetKeyBind(MapEditorInternal::KEYBIND_RT_TEXEL_DRAG))
+                    AddUvOffsetInTexels(level, uvDragSurface, delta);
+                else {
+                    uvTexelDragRemainder = {0.0f, 0.0f};
+                    AddUvOffset(level, uvDragSurface, delta);
+                }
             }
         }
 

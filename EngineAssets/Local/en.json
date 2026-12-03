@@ -172,6 +172,7 @@
   "editor.key.rt_nudge_texture_left": "Move Texture Left (Offset X - 1)",
   "editor.key.rt_nudge_texture_right": "Move Texture Right (Offset X + 1)",
   "editor.key.rt_big_texture_nudge": "Move Texture by 8 (Hold)",
+  "editor.key.rt_texel_drag": "Texture Drag in Whole Texels (Hold)",
   "editor.key.rt_previous_texture": "Previous Texture in Folder",
   "editor.key.rt_next_texture": "Next Texture in Folder",
   "editor.key.rt_fullbright": "Toggle Fullbright",
