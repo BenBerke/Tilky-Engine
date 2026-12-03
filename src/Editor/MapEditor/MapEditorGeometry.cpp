@@ -3562,9 +3562,37 @@ namespace MapEditorInternal {
     }
 
     namespace {
+        // World height where the slot's texture V = 0 sits on `wall`, as the
+        // renderer resolves the anchor. A wall cut by stacked floors has a
+        // piece per opening; the one whose anchor is nearest `near` wins
+        // (the first piece without it). Nothing when the slot shows no piece.
+        std::optional<float> SlotAnchorHeight(const Level& level, const Wall& wall, const WallSurfaceSlot slot,
+                                              const std::optional<float> near = std::nullopt) {
+            WallPieces::SectorBoundsCache boundsCache;
+            std::vector<WallPieces::WallPiece> pieces;
+            WallPieces::Build(level, wall, boundsCache, pieces);
+
+            std::optional<float> best;
+            for (const WallPieces::WallPiece& piece : pieces) {
+                if (piece.slot != slot) continue;
+                if (!near.has_value()) return piece.anchorHeight;
+
+                if (!best.has_value() || std::fabs(piece.anchorHeight - *near) < std::fabs(*best - *near))
+                    best = piece.anchorHeight;
+            }
+
+            return best;
+        }
+
+        // +1, or -1 when Flip Y reverses V.
+        float VSign(const TextureFrame& frame) {
+            return frame.flipTextureY ? -1.0f : 1.0f;
+        }
+
         // AlignSelectedWallTextures with a choice of axes: X continues the
-        // texture across each corner, Y copies the primary's vertical
-        // offset. `onlySlot` limits it to one of the three textures.
+        // texture across each corner, Y lines the texture up with the
+        // primary's at the same world height, whatever each wall's anchor.
+        // `onlySlot` limits it to one of the three textures.
         int AlignSelectedWallChain(const bool alignX, const bool alignY, const std::optional<WallSurfaceSlot> onlySlot, const char* labelKey) {
             if (selectedWalls.empty() || (!alignX && !alignY)) return 0;
 
@@ -3587,7 +3615,31 @@ namespace MapEditorInternal {
 
                 // The primary's first frame sets the line every frame follows.
                 const TextureFrame& first = primary->Surface(slot).texture.FirstFrame();
-                const auto alignFrameY = [&](TextureFrame& frame) { frame.textureOffset.y = first.textureOffset.y; };
+
+                // V at world height h is sign * (anchor - h) * scale / tile +
+                // offset / tile. Each frame gets the offset that gives it the
+                // primary's V at its own wall's anchor, so walls anchored at
+                // different heights (top edges of walls of different
+                // heights) still line up. With no piece to read an anchor
+                // from, the primary's offset is copied as it is.
+                const std::optional<float> primaryAnchor = alignY ? SlotAnchorHeight(level, *primary, slot) : std::nullopt;
+                const float firstTileY = SurfaceTile(first).y;
+
+                const auto alignWallY = [&](const Wall& wall, WallSurface& surface) {
+                    const std::optional<float> anchor = primaryAnchor.has_value()
+                        ? SlotAnchorHeight(level, wall, slot, primaryAnchor)
+                        : std::nullopt;
+
+                    if (!anchor.has_value() || firstTileY <= 0.0f) {
+                        surface.texture.ForEachFrame([&](TextureFrame& frame) { frame.textureOffset.y = first.textureOffset.y; });
+                        return;
+                    }
+
+                    const float primaryV = VSign(first) * (*primaryAnchor - *anchor) * first.textureScale.y / firstTileY +
+                                           first.textureOffset.y / firstTileY;
+
+                    surface.texture.ForEachFrame([&](TextureFrame& frame) { frame.textureOffset.y = primaryV * SurfaceTile(frame).y; });
+                };
 
                 // The walk keeps the primary's U direction the whole way
                 // round: chainSign is how U grows from its start to its end.
@@ -3604,7 +3656,7 @@ namespace MapEditorInternal {
                     WallSurface& surface = wall->Surface(slot);
 
                     if (alignX) u = ContinueChain(surface, wall->length, step.direction, WallPieces::SeenFromFront(level, *wall, slot), chainSign, u);
-                    if (alignY) surface.texture.ForEachFrame(alignFrameY);
+                    if (alignY) alignWallY(*wall, surface);
                 }
 
                 // Backwards each wall is left at the known U, so its entry U
@@ -3617,7 +3669,7 @@ namespace MapEditorInternal {
 
                     const float entryU = u - chainSign * wall->length * lead.textureScale.x / SurfaceTile(lead).x;
                     if (alignX) ContinueChain(surface, wall->length, step.direction, WallPieces::SeenFromFront(level, *wall, slot), chainSign, entryU);
-                    if (alignY) surface.texture.ForEachFrame(alignFrameY);
+                    if (alignY) alignWallY(*wall, surface);
                     u = entryU;
                 }
             }

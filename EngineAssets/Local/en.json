@@ -2155,7 +2155,7 @@
   "editor.tooltip.geometry.batch": "Writes the ticked values to every selected wall. Unticked values are left alone.",
   "editor.geometry.align": "Texture Alignment",
   "editor.geometry.align.chain": "Align Along Chain",
-  "editor.tooltip.geometry.align.chain": "Starts at the wall you clicked last and follows the connected selected walls, so the texture continues across each corner. Walls running the other way get Flip X. Vertical offsets are copied from the first wall.",
+  "editor.tooltip.geometry.align.chain": "Starts at the wall you clicked last and follows the connected selected walls, so the texture continues across each corner. Walls running the other way get Flip X. Vertical offsets are set so the texture lines up with the first wall at the same height, even on walls of different heights.",
   "editor.geometry.align.chain_done": "Aligned %d wall(s)",
   "editor.geometry.align.chain_nothing": "No selected wall connects to the first one.",
   "editor.geometry.align.reset": "Reset Offsets",
