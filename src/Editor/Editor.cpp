@@ -494,6 +494,7 @@ namespace Editor {
             // Whichever panel has the keys (Map, Scene, or a clicked
             // inspector); it changes neither.
             if (!keyboardBlockedByImgui && GetKeyBindDown(KEYBIND_SHOW_EDITOR_PANEL)) ShowEditorPanel();
+            if (!keyboardBlockedByImgui && GetKeyBindDown(KEYBIND_SHOW_INSPECTOR)) ShowInspector();
 
             // After everything that moves entities, so a snapped one is
             // drawn back on its wall.

@@ -97,6 +97,7 @@ namespace MapEditorInternal {
     // its dock node, without taking keyboard focus or the keys from the
     // Map / Scene panel.
     void ShowEditorPanel();
+    void ShowInspector();
 
     // Run once per ImGui frame, after NewFrame (Editor.cpp): moves the keys
     // to the panel under the mouse and applies a FocusEditorPanel request.
@@ -1727,6 +1728,7 @@ namespace MapEditorInternal {
         KEYBIND_SECTOR_MODE,
         KEYBIND_TOGGLE_UI_EDITOR,
         KEYBIND_SHOW_EDITOR_PANEL, // brings the Editor panel's tab to the front; works over any panel
+        KEYBIND_SHOW_INSPECTOR,    // the same for the Inspector panel
         KEYBIND_TOGGLE_TEXTURE_VIEW,
         KEYBIND_SAVE_AND_PLAY,
 

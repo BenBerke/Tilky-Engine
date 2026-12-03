@@ -89,6 +89,7 @@
   "editor.key.sector_mode": "Sector Mode",
   "editor.key.toggle_ui_editor": "UI Editor / Back",
   "editor.key.show_editor_panel": "Show Editor Panel",
+  "editor.key.show_inspector": "Show Inspector",
   "editor.key.toggle_texture_view": "Cycle Texture View",
   "editor.key.save_and_play": "Save & Play",
   "editor.key.place_entity": "Place Entity",

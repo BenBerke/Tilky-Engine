@@ -7372,14 +7372,16 @@ namespace MapEditorInternal {
     }
 
     namespace {
-        // A ShowEditorPanel request, applied once the panel has been drawn.
+        // A ShowEditorPanel / ShowInspector request, applied once the panel
+        // has been drawn.
         bool editorPanelShowPending = false;
+        bool inspectorShowPending = false;
 
-        // Selects the Editor panel's tab and lifts a floating panel above
-        // other floating windows. No FocusWindow: the focused window and the
+        // Selects a panel's tab and lifts a floating panel above other
+        // floating windows. No FocusWindow: the focused window and the
         // keyboard panel stay as they are.
-        void ApplyShowEditorPanel() {
-            ImGuiWindow* window = ImGui::FindWindowByName("###EditorPanel");
+        void ApplyShowPanel(const char* windowName) {
+            ImGuiWindow* window = ImGui::FindWindowByName(windowName);
             if (window == nullptr) return;
 
             ImGuiDockNode* node = window->DockIsActive ? window->DockNode : nullptr;
@@ -7388,7 +7390,7 @@ namespace MapEditorInternal {
             // ImGui re-selects the focused window's tab every frame, so a
             // focused tab in the same node (a clicked Inspector) would take
             // it straight back. Its tab is hidden now: drop the focus rather
-            // than moving it to the Editor panel, which would give it the
+            // than moving it to the shown panel, which would give it the
             // arrow keys (keyboard nav). The Map / Scene keys don't follow
             // ImGui focus.
             if (node != nullptr) {
@@ -7409,6 +7411,11 @@ namespace MapEditorInternal {
     void ShowEditorPanel() {
         editorPanelVisible = true;
         editorPanelShowPending = true;
+    }
+
+    // The Inspector always stays open, so this only brings it to the front.
+    void ShowInspector() {
+        inspectorShowPending = true;
     }
 
     void UpdateKeyboardPanel(const bool sceneRunning) {
@@ -7459,13 +7466,18 @@ namespace MapEditorInternal {
         // After the Begin above, so a panel just reopened exists.
         if (editorPanelShowPending) {
             editorPanelShowPending = false;
-            ApplyShowEditorPanel();
+            ApplyShowPanel("###EditorPanel");
         }
 
         // ---- Inspector ----------------------------------------------------
         // Each inspector is a window of its own, so they stay up even when
         // the Editor Panel is hidden.
         DrawSelectionInspectors(level);
+
+        if (inspectorShowPending) {
+            inspectorShowPending = false;
+            ApplyShowPanel((std::string("###") + MAP_INSPECTOR_WINDOW_ID).c_str());
+        }
 
         // ---- Other panels -------------------------------------------------
         if (worldSettingsVisible) DrawWorldSettings();
