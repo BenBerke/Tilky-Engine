@@ -233,6 +233,7 @@ namespace {
             Prop("strafeSpeed", "number", false, "Top speed sideways while walking. Forward and side speeds add up, like Doom."),
             Prop("runningStrafeSpeed", "number", false, "Top speed sideways while running."),
             Prop("canOnlyRunForwards", "boolean", false, "When true, the run key only works while the forward key is held."),
+            Prop("alwaysRun", "boolean", false, "When true, the player runs without the run key, and holding it walks."),
             Prop("jumpPower", "number"),
             Prop("eyeHeight", "number"),
             Prop("viewBob", "boolean", false, "Doom's view bob: the camera rises and falls while walking on the ground."),

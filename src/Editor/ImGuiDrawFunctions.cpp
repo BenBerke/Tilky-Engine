@@ -6949,6 +6949,11 @@ namespace ImGuiDrawFunctions {
                     ImGui::Checkbox(Get("component.player_controller.can_only_run_forwards").c_str(), &c->canOnlyRunForwards);
                     Tooltip(Get("editor.tooltip.component.player_controller.can_only_run_forwards").c_str());
                 }
+                {
+                    PrefabField prefabField("alwaysRun");
+                    ImGui::Checkbox(Get("component.player_controller.always_run").c_str(), &c->alwaysRun);
+                    Tooltip(Get("editor.tooltip.component.player_controller.always_run").c_str());
+                }
                 FieldWidth(160.0f);
                 {
                     PrefabField prefabField("friction");
@@ -7123,8 +7128,9 @@ namespace ImGuiDrawFunctions {
                     Tooltip(Get("editor.tooltip.component.camera.smooth_step").c_str());
                 }
                 {
-                    PrefabField prefabField("smoothingStrength");
-                    InputOrDrag(Get("component.camera.smoothing_strength").c_str(), &c->smoothingStrength, draggable);
+                    PrefabField prefabField("smoothingSpeed");
+                    InputOrDrag(Get("component.camera.smoothing_speed").c_str(), &c->smoothingSpeed, draggable);
+                    Tooltip(Get("editor.tooltip.component.camera.smoothing_speed").c_str());
                 }
             } else { ImGui::TextDisabled("Camera component missing"); }
         }

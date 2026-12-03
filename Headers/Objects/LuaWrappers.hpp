@@ -1415,6 +1415,18 @@ struct ScriptPlayerController {
         pc->canOnlyRunForwards = value;
     }
 
+    [[nodiscard]] bool GetAlwaysRun() const {
+        const ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr) return false;
+        return pc->alwaysRun;
+    }
+
+    void SetAlwaysRun(const bool value) const {
+        ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr) return;
+        pc->alwaysRun = value;
+    }
+
     [[nodiscard]] float GetFriction() const {
         const ComponentPlayerController* pc = GetComponent();
         if (pc == nullptr) return 3.445f;

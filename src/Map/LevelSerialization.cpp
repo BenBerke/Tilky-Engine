@@ -3105,6 +3105,7 @@ namespace LevelSerialization {
             {"strafeSpeed", c.strafeSpeed},
             {"runningStrafeSpeed", c.runningStrafeSpeed},
             {"canOnlyRunForwards", c.canOnlyRunForwards},
+            {"alwaysRun", c.alwaysRun},
             {"eyeHeight", c.eyeHeight},
             {"viewBob", c.viewBob},
             {"viewBobAmount", c.viewBobAmount},
@@ -3140,6 +3141,8 @@ namespace LevelSerialization {
         c.strafeSpeed = j.value("strafeSpeed", c.speed * (24.0f / 25.0f));
         c.runningStrafeSpeed = j.value("runningStrafeSpeed", c.runningSpeed * (40.0f / 50.0f));
         c.canOnlyRunForwards = j.value("canOnlyRunForwards", true);
+        // Off for files from before Always Run, so they play the same.
+        c.alwaysRun = j.value("alwaysRun", false);
         c.jumpPower = j.value("jumpPower", 100.0f);
         c.eyeHeight = j.value("eyeHeight", 12.0f);
         // Off for files from before the view bob, so they look the same.
@@ -3183,7 +3186,7 @@ namespace LevelSerialization {
             {"nearPlane", c.nearPlane},
             {"farPlane", c.farPlane},
             {"smoothStep", c.smoothStep},
-            {"smoothingStrength", c.smoothingStrength}
+            {"smoothingSpeed", c.smoothingSpeed}
         };
     }
 
@@ -3198,7 +3201,9 @@ namespace LevelSerialization {
         c.nearPlane = j.value("nearPlane", 0.1f);
         c.farPlane = j.value("farPlane", 10000.0f);
         c.smoothStep = j.value("smoothStep", false);
-        c.smoothingStrength = j.value("smoothingStrength", 4.8f);
+        // Replaces "smoothingStrength" (an exponential rate, default 4.8),
+        // which has no Doom equivalent: old levels get Doom's speed.
+        c.smoothingSpeed = j.value("smoothingSpeed", 1.0f);
         return true;
     }
 

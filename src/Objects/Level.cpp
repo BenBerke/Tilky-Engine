@@ -123,15 +123,15 @@ namespace {
 
     void ResetCopiedRuntimeState(ComponentCamera& camera) {
         camera.isActive = false; // the original stays the active one
-        camera.isStepping = false;
         camera.stepOffsetY = 0.0f;
-        camera.hasPreviousTransformY = false;
+        camera.stepOffsetSpeed = 0.0f;
     }
 
     void ResetCopiedRuntimeState(ComponentRigidbody& rigidbody) {
         rigidbody.velocity = {};
         rigidbody.isGrounded = false;
         rigidbody.slideNormal = {};
+        rigidbody.steppedThisFrame = 0.0f;
     }
 
     void ResetCopiedRuntimeState(ComponentUITransform& transform) {

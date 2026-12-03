@@ -48,6 +48,7 @@ inline constexpr EventFieldInfo EVENT_FIELDS[] = {
     {FieldComponent::PLAYER_CONTROLLER, "viewBobAmount", "events.field.view_bob_amount", FieldValueKind::FLOAT},
     {FieldComponent::PLAYER_CONTROLLER, "strafeSpeed", "events.field.strafe_speed", FieldValueKind::FLOAT},
     {FieldComponent::PLAYER_CONTROLLER, "runningStrafeSpeed", "events.field.running_strafe_speed", FieldValueKind::FLOAT},
+    {FieldComponent::PLAYER_CONTROLLER, "alwaysRun", "events.field.always_run", FieldValueKind::BOOL},
     {FieldComponent::PLAYER_CONTROLLER, "friction", "events.field.friction", FieldValueKind::FLOAT},
     {FieldComponent::PLAYER_CONTROLLER, "airControl", "events.field.air_control", FieldValueKind::FLOAT},
     {FieldComponent::PLAYER_CONTROLLER, "sensitivityX", "events.field.sensitivity_x", FieldValueKind::FLOAT},

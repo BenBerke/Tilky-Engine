@@ -713,6 +713,18 @@ namespace {
         return body.radius * (1.0f / std::cos(angle) - 1.0f);
     }
 
+    // How much a grounded body's height can change in one step by walking
+    // along a floor of `gradient` (rise per unit), moving onto or off it,
+    // plus however far the floor itself moved. Height changes past that are
+    // steps, which the camera smooths (Camera Smooth Stepping).
+    float FloorFollowAllowance(const Body& body, const float horizontalSpeed, const float deltaTime,
+                               const float gradient, const float floorMove) {
+        const float steepness = std::abs(gradient);
+        const float slopeLift = steepness > 0.0f ? MaxSlopeLift(body, std::atan(steepness)) : 0.0f;
+
+        return horizontalSpeed * deltaTime * steepness + slopeLift + floorMove + GROUND_CONTACT_SLOP;
+    }
+
     // The lowest the body's bottom can go over this floor.
     float RestingFloorHeight(
         const SectorSurface& floor,
@@ -1223,6 +1235,10 @@ namespace {
             body.base.y += verticalCorrection;
             from.y += verticalCorrection;
 
+            // A falling body landing on the step's edge isn't stepping up:
+            // like Doom, landings aren't smoothed.
+            if (rigidbody.velocity.y >= 0.0f) rigidbody.steppedThisFrame += verticalCorrection;
+
             if (rigidbody.velocity.y < 0.0f) rigidbody.velocity.y = 0.0f;
 
             rigidbody.isGrounded = true;
@@ -1639,6 +1655,7 @@ namespace PhysicsSystem {
                 const SectorSurface* ground = &floor.floor;
                 const SectorBounds* groundBounds = &sectorBounds;
                 float groundDrop = std::max(0.0f, -floor.floorDelta);
+                float groundRise = std::max(0.0f, floor.floorDelta);
                 float floorHeight = RestingFloorHeight(floor.floor, sectorBounds, basePoint, selfBody);
 
                 // The body touches a sloped plane uphill of its centre (a
@@ -1682,6 +1699,7 @@ namespace PhysicsSystem {
                         ground = &candidate;
                         groundBounds = &neighbourBounds;
                         groundDrop = std::max(0.0f, -neighbour->floors[neighbourFloorIndex].floorDelta);
+                        groundRise = std::max(0.0f, neighbour->floors[neighbourFloorIndex].floorDelta);
                         floorHeight = candidateHeight;
                     }
                 }
@@ -1706,12 +1724,25 @@ namespace PhysicsSystem {
                 float correctedBottomHeight = bottomHeight;
                 float correctedTopHeight = topHeight;
 
+                const size_t rigidbodyIndex = static_cast<size_t>(selfRigidbody - level.rigidbodies.components.data());
+                const bool wasGrounded = rigidbodyIndex < groundedBeforeRun.size() && groundedBeforeRun[rigidbodyIndex] != 0;
+
                 if (correctedBottomHeight < floorHeight) {
                     const float correction = floorHeight - correctedBottomHeight;
 
                     if (floorIsWalkable) {
                         // Straight up, so a body standing on a slope doesn't slide.
                         selfTransform->AddPosition({0.0f, correction, 0.0f});
+
+                        // Walking onto a higher floor without touching its
+                        // riser (the centre crossed first) is a step too. A
+                        // landing isn't: the body wasn't on the ground.
+                        if (wasGrounded && isBase) {
+                            const float step = correction -
+                                FloorFollowAllowance(selfBody, horizontalSpeed, deltaTime, floorGradient, groundRise);
+
+                            if (step > 0.0f) selfRigidbody->steppedThisFrame += step;
+                        }
 
                         correctedBottomHeight += correction;
                         correctedTopHeight += correction;
@@ -1883,9 +1914,6 @@ namespace PhysicsSystem {
                 // flat floor. Going faster than that, or off a ledge, it
                 // still falls. A floor lowering under it (a lift going down)
                 // carries it down by however far the floor dropped this frame.
-                const size_t rigidbodyIndex = static_cast<size_t>(selfRigidbody - level.rigidbodies.components.data());
-                const bool wasGrounded = rigidbodyIndex < groundedBeforeRun.size() && groundedBeforeRun[rigidbodyIndex] != 0;
-
                 if (wasGrounded &&
                     floorIsWalkable &&
                     groundDistance > GROUND_CONTACT_SLOP &&
@@ -1929,7 +1957,11 @@ namespace PhysicsSystem {
 
                         if (groundSeparatingSpeed < 0.0f) selfRigidbody->velocity.y = 0.0f;
                     }
-                    else if (groundDistance <= snapDistance) {
+                    // Like Doom: only following the floor (its slope, or the
+                    // floor itself lowering) snaps. A drop past that, such as
+                    // walking down stairs, isn't snapped: the body falls.
+                    else if (groundDistance <= std::min(snapDistance,
+                                 FloorFollowAllowance(selfBody, horizontalSpeed, deltaTime, floorGradient, groundDrop))) {
                         selfTransform->AddPosition({0.0f, -groundDistance, 0.0f});
 
                         correctedBottomHeight -= groundDistance;

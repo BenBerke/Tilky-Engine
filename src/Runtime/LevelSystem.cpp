@@ -124,9 +124,8 @@ namespace {
                 camera->yaw = crossed->MapYaw(camera->yaw);
 
                 // The height jump is the gateway's, not a step to smooth.
-                camera->hasPreviousTransformY = false;
-                camera->isStepping = false;
                 camera->stepOffsetY = 0.0f;
+                camera->stepOffsetSpeed = 0.0f;
             }
         }
 
@@ -134,6 +133,97 @@ namespace {
         // exit's before the next run.
         transform.UpdateObjectSectorAndFloor(level.sectors);
         PhysicsSystem::MarkTeleported(transform.ownerID);
+    }
+
+    // Camera Smooth Stepping, done the way Doom's P_CalcHeight does it, in
+    // continuous time (Doom runs 35 tics a second):
+    // - Stepping up drops the view by the step, so it starts where it was,
+    //   and it rises back at 1/8 of the gap per tic, speeding up by 1/4
+    //   unit per tic every tic. It is never more than half the eye height
+    //   below the body, so climbing stairs fast it can't fall behind.
+    // - Stepping down, Doom's player falls onto the lower step at 1 unit
+    //   per tic per tic. The body here is put on it at once, so the view
+    //   falls that way instead.
+    // Steps come from physics (ComponentRigidbody::steppedThisFrame), so
+    // slopes, lifts, jumps, falls and teleports never smooth.
+    constexpr float DOOM_TICS_PER_SECOND = 35.0f;
+    constexpr float DOOM_VIEW_HEIGHT = 41.0f;
+    constexpr float DOOM_STEP_UP_CATCH_UP = 1.0f / 8.0f;                                            // of the gap, per tic
+    constexpr float DOOM_STEP_UP_ACCELERATION = 0.25f * DOOM_TICS_PER_SECOND * DOOM_TICS_PER_SECOND; // units/s^2
+    constexpr float DOOM_GRAVITY = 1.0f * DOOM_TICS_PER_SECOND * DOOM_TICS_PER_SECOND;               // units/s^2
+
+    void UpdateStepSmoothing(Level& level, const float deltaTime) {
+        for (ComponentRigidbody& rigidbody : level.rigidbodies.components) {
+            const float stepped = rigidbody.steppedThisFrame;
+            rigidbody.steppedThisFrame = 0.0f;
+
+            if (level.rigidbodies.Get(rigidbody.ownerID) != &rigidbody) continue;
+
+            Entity* owner = level.GetEntity(rigidbody.ownerID);
+            if (owner == nullptr) continue;
+
+            // Doom's limit is half its view height.
+            float eyeHeight = DOOM_VIEW_HEIGHT;
+            for (const ComponentPlayerController* controller : owner->GetComponents<ComponentPlayerController>()) {
+                if (controller->isActive && controller->eyeHeight > 0.0f) {
+                    eyeHeight = controller->eyeHeight;
+                    break;
+                }
+            }
+            const float maxOffset = eyeHeight * 0.5f;
+
+            for (ComponentCamera* camera : owner->GetComponents<ComponentCamera>()) {
+                if (!camera->smoothStep) {
+                    camera->stepOffsetY = 0.0f;
+                    camera->stepOffsetSpeed = 0.0f;
+                    continue;
+                }
+
+                float& offset = camera->stepOffsetY;
+                float& speed = camera->stepOffsetSpeed;
+                const float wasOffset = offset;
+
+                offset -= stepped;
+
+                if (stepped > 0.0f && offset < 0.0f) {
+                    // Doom: deltaviewheight = (VIEWHEIGHT - viewheight) >> 3.
+                    speed = -offset * DOOM_STEP_UP_CATCH_UP * DOOM_TICS_PER_SECOND;
+                }
+                else if (stepped < 0.0f && offset > 0.0f && wasOffset <= 0.0f) {
+                    speed = 0.0f; // starts falling
+                }
+
+                offset = std::clamp(offset, -maxOffset, maxOffset);
+
+                if (offset == 0.0f) {
+                    speed = 0.0f;
+                    continue;
+                }
+
+                // A higher Smoothing Speed plays Doom's motion faster.
+                const float dt = deltaTime * std::max(camera->smoothingSpeed, 0.0f);
+                if (dt <= 0.0f) continue;
+
+                if (offset < 0.0f) {
+                    offset += speed * dt + 0.5f * DOOM_STEP_UP_ACCELERATION * dt * dt;
+                    speed += DOOM_STEP_UP_ACCELERATION * dt;
+
+                    if (offset >= 0.0f) {
+                        offset = 0.0f;
+                        speed = 0.0f;
+                    }
+                }
+                else {
+                    offset -= speed * dt + 0.5f * DOOM_GRAVITY * dt * dt;
+                    speed += DOOM_GRAVITY * dt;
+
+                    if (offset <= 0.0f) {
+                        offset = 0.0f;
+                        speed = 0.0f;
+                    }
+                }
+            }
+        }
     }
 
     // At level start a camera looks where its entity faces: the entity's
@@ -608,9 +698,13 @@ namespace LevelSystem {
                 // Every moved entity updates its sector, not only physics
                 // bodies: a script moving a plain entity has to show up in
                 // Sector:ContainsEntity and OnEntityEnter too.
-                const int oldSectorIndex = transform.sectorIndex;
+                [[maybe_unused]] const int oldSectorIndex = transform.sectorIndex;
                 transform.UpdateObjectSectorAndFloor(level.sectors);
 
+                // Step-down snap disabled to match Doom: a body walking off
+                // onto a lower sector falls with gravity instead of being
+                // teleported down onto the floor.
+#if 0
                 const int newSectorIndex = transform.sectorIndex;
 
                 // Step-down below is for physics bodies only, and needs a
@@ -654,8 +748,6 @@ namespace LevelSystem {
 
                     if (!canStepDown) continue;
 
-                    const float previousTransformY = transform.position.y;
-
                     transform.AddPosition({
                         0.0f,
                         -distanceToStep,
@@ -664,24 +756,17 @@ namespace LevelSystem {
 
                     transform.relativeHeight = 0.0f;
 
-                    for (ComponentCamera* camera : owner->GetComponents<ComponentCamera>()) {
-                        if (!camera->smoothStep) continue;
-
-                        float currentVisualY =
-                            previousTransformY;
-
-                        if (camera->isStepping)
-                            currentVisualY =
-                                camera->smoothStepStartY + camera->stepOffsetY + (previousTransformY - camera->smoothStepTargetY);
-
-                        camera->smoothStepStartY = currentVisualY;
-                        camera->smoothStepTargetY = transform.position.y;
-
-                        camera->stepOffsetY = 0.0f;
-                        camera->isStepping = true;
-                    }
+                    if (ComponentRigidbody* rigidbody = level.rigidbodies.Get(transform.ownerID))
+                        rigidbody->steppedThisFrame -= distanceToStep;
                 }
+#endif
             }
+        }
+
+        {
+            // After every step of the frame, physics' and the step-down above.
+            ZoneScopedN("Step Smoothing");
+            UpdateStepSmoothing(level, GameTime::deltaTime);
         }
 
         {

@@ -57,8 +57,10 @@ namespace PlayerControllerSystem {
 
         if (jumpBufferAge > jumpBufferSeconds) jumpPressedTimeStamp = -std::numeric_limits<double>::infinity();
 
-        const bool running = InputManager::GetKey(controller.run) &&
+        // Always Run flips the run key: holding it walks.
+        const bool running = (InputManager::GetKey(controller.run) != controller.alwaysRun) &&
                              (!controller.canOnlyRunForwards || InputManager::GetKey(controller.forward));
+
         controller.currentSpeed = running ? controller.runningSpeed : controller.speed;
         const float currentStrafeSpeed = running ? controller.runningStrafeSpeed : controller.strafeSpeed;
 

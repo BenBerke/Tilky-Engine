@@ -429,6 +429,12 @@ struct ComponentRigidbody {
     // down, zero when it isn't sliding. Set by physics each run.
     Vector3 slideNormal = {.0f, .0f, .0f};
 
+    // Runtime only: how far physics stepped the body this frame, up (+) or
+    // down (-), sub-steps added up. Slopes, lifts, jumps and falls aren't in
+    // it. LevelSystem hands it to the entity's cameras (Smooth Stepping) and
+    // zeroes it every frame.
+    float steppedThisFrame = 0.0f;
+
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
 
     void AddVelocity(const Vector3 &_velocity);
@@ -526,6 +532,8 @@ struct ComponentPlayerController {
     float runningStrafeSpeed = 466.67f;
     // true: the run key only works while the forward key is held.
     bool canOnlyRunForwards = false;
+    // true: the run key walks instead, so the player runs by default.
+    bool alwaysRun = true;
 
     float jumpPower = 280.0f; // ZDoom's jump: 8 units a tic
 
@@ -595,15 +603,15 @@ struct ComponentCamera {
     float farPlane = 32768.0f;
 
     bool smoothStep = true; // When true, smoothly move up/down steps instead of teleporting
-    float smoothingStrength = 4.8f;
+    // How fast the view catches up after a step, times Doom's (1 = Doom).
+    float smoothingSpeed = 1.0f;
 
-    // Read-only, do not change in game via scripts
-    float smoothStepStartY = 0.0f;
-    float smoothStepTargetY = 0.0f;
+    // Runtime only, do not change in game via scripts. How far the view is
+    // from the body's real height (negative: below it, after a step up) and
+    // how fast it is closing that gap, units per second. See
+    // LevelSystem::UpdateStepSmoothing.
     float stepOffsetY = 0.0f;
-    bool isStepping = false;
-    float previousTransformY = 0.0f;
-    bool hasPreviousTransformY = false;
+    float stepOffsetSpeed = 0.0f;
     // Runtime only: the entity's rotation was added to yaw/pitch at level
     // start (LevelSystem). Until then the editor's camera gizmo adds it itself.
     bool entityRotationApplied = false;

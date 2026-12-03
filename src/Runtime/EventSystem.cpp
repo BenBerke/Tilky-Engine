@@ -2720,6 +2720,7 @@ namespace {
                 if (field == "viewBobAmount") { Access(c->viewBobAmount, read, write); return true; }
                 if (field == "strafeSpeed") { Access(c->strafeSpeed, read, write); return true; }
                 if (field == "runningStrafeSpeed") { Access(c->runningStrafeSpeed, read, write); return true; }
+                if (field == "alwaysRun") { Access(c->alwaysRun, read, write); return true; }
                 if (field == "friction") { Access(c->friction, read, write); return true; }
                 // Removed when movement became Doom's friction: old levels'
                 // Set Field rows still run, reading 0 and changing nothing.
