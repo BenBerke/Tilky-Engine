@@ -317,6 +317,7 @@ namespace MapEditorInternal {
             autoSaveInSeconds = std::max(0.0, settings.value("autoSaveInSeconds", autoSaveInSeconds));
             filteredAlpha = settings.value("filteredAlpha", 60);
             showColliderOutlines = settings.value("showColliderOutlines", true);
+            gridScalesWithZoom = settings.value("gridScalesWithZoom", true);
             colliderOutlineThickness = std::clamp(
                 settings.value("colliderOutlineThickness", DEFAULT_COLLIDER_OUTLINE_THICKNESS),
                 MIN_COLLIDER_OUTLINE_THICKNESS,
@@ -601,6 +602,7 @@ namespace MapEditorInternal {
                 {"filteredAlpha", filteredAlpha},
                 {"eventLinkThickness", eventLinkThickness},
                 {"showColliderOutlines", showColliderOutlines},
+                {"gridScalesWithZoom", gridScalesWithZoom},
                 {"colliderOutlineThickness", colliderOutlineThickness},
                 {"linedefThickness", linedefThickness},
                 {"linedefEndpointSize", linedefEndpointSize}

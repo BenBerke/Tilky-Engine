@@ -2973,6 +2973,9 @@ namespace {
 
             ImGui::SliderInt(Get("editor.user_settings.filtered_alpha").c_str(), &filteredAlpha, 0, 255);
 
+            ImGui::Checkbox(Get("editor.user_settings.grid_scales_with_zoom").c_str(), &gridScalesWithZoom);
+            HoverTooltip(Get("editor.tooltip.user_settings.grid_scales_with_zoom").c_str());
+
             ImGui::Checkbox(Get("editor.user_settings.show_collider_outlines").c_str(), &showColliderOutlines);
             HoverTooltip(Get("editor.tooltip.user_settings.show_collider_outlines").c_str());
 
@@ -6022,18 +6025,31 @@ namespace MapEditorInternal {
         SectionHeader(Get("editor.grid.title").c_str());
         ImGui::Spacing();
 
-        ImGui::SetNextItemWidth(110.0f);
-        if (ImGui::DragScalar(
-            (Get("editor.grid.size") + "##EditorGridSize").c_str(), ImGuiDataType_Double,
-            &GRID_SIZE, 1.0f, nullptr, nullptr, "%.1f"))
-            GRID_SIZE = std::max(GRID_SIZE, MIN_GRID_SIZE);
+        if (gridScalesWithZoom) {
+            // Read-only: the zoom decides the size (User Settings > Grid Scales With Zoom).
+            double zoomSize = ZoomGridSize();
+            ImGui::BeginDisabled();
+            ImGui::SetNextItemWidth(110.0f);
+            ImGui::DragScalar((Get("editor.grid.size") + "##EditorGridSize").c_str(), ImGuiDataType_Double,
+                              &zoomSize, 1.0f, nullptr, nullptr, "%g");
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%s", Get("editor.tooltip.grid.size_follows_zoom").c_str());
+        }
+        else {
+            ImGui::SetNextItemWidth(110.0f);
+            if (ImGui::DragScalar(
+                (Get("editor.grid.size") + "##EditorGridSize").c_str(), ImGuiDataType_Double,
+                &GRID_SIZE, 1.0f, nullptr, nullptr, "%.1f"))
+                GRID_SIZE = std::max(GRID_SIZE, MIN_GRID_SIZE);
 
-        HoverTooltip(FormatKeyBinds(Get("editor.tooltip.grid.size")).c_str());
+            HoverTooltip(FormatKeyBinds(Get("editor.tooltip.grid.size")).c_str());
 
-        ImGui::SameLine();
-        ImGui::BeginDisabled(GRID_SIZE == DEFAULT_GRID_SIZE);
-        if (ImGui::Button((Get("editor.user_settings.default") + "##EditorGridSizeDefault").c_str())) GRID_SIZE = DEFAULT_GRID_SIZE;
-        ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::BeginDisabled(GRID_SIZE == DEFAULT_GRID_SIZE);
+            if (ImGui::Button((Get("editor.user_settings.default") + "##EditorGridSizeDefault").c_str())) GRID_SIZE = DEFAULT_GRID_SIZE;
+            ImGui::EndDisabled();
+        }
 
         {
             // Same order as GridStyle.

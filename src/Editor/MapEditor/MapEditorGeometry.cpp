@@ -43,18 +43,25 @@ namespace fs = std::filesystem;
 // plus (after the editor revamp) the Sector Mode chain workflow, the internal
 // Dot lifecycle, and Geometry Mode's wall picking/selection/editing.
 namespace MapEditorInternal {
+    double ZoomGridSize() {
+        // The power of two whose on-screen spacing is closest to this many
+        // pixels: 32 units at zoom 1, 16 at zoom 2, 64 at zoom 0.5...
+        // Depends on editorZoom alone, never on GRID_SIZE.
+        constexpr double TARGET_PIXEL_SPACING = 32.0;
+        constexpr double MAX_ZOOM_GRID_SIZE = 1.0e30;
+
+        const double zoom = std::max(static_cast<double>(editorZoom), static_cast<double>(MIN_EDITOR_ZOOM));
+        const double size = std::exp2(std::round(std::log2(TARGET_PIXEL_SPACING / zoom)));
+        if (!std::isfinite(size)) return MAX_ZOOM_GRID_SIZE;
+        return std::clamp(size, MIN_GRID_SIZE, MAX_ZOOM_GRID_SIZE);
+    }
+
+    double SnapGridSize() {
+        return gridScalesWithZoom ? ZoomGridSize() : std::max(GRID_SIZE, MIN_GRID_SIZE);
+    }
+
     float GetActiveGridSize() {
-        constexpr float minPixelSpacing = 24.0f;
-
-        float activeGridSize = GRID_SIZE;
-
-        const float safeZoom = std::max(editorZoom, 0.0001f);
-
-        while (activeGridSize * safeZoom < minPixelSpacing) {
-            activeGridSize *= 2.0f;
-        }
-
-        return activeGridSize;
+        return static_cast<float>(SnapGridSize());
     }
 
     bool SamePoint(const Vector2& a, const Vector2& b) {
@@ -167,16 +174,10 @@ namespace MapEditorInternal {
         };
     }
 
-    // BUG FIX: this used to snap against GetActiveGridSize(), which
-    // doubles as the camera zooms out (to keep DrawGrid() from
-    // rendering an unreadably dense mass of dots). That's exactly right
-    // for *rendering*, but using the same value here meant the actual
-    // snapping interval silently changed with zoom - panning/zooming
-    // out would make everything snap to a coarser grid than what was
-    // used a moment ago at a closer zoom. Snapping must always use the
-    // fixed, user-set GRID_SIZE, independent of editorZoom.
+    // Snaps to exactly the grid that is drawn: GRID_SIZE, or the zoom-only
+    // size while "Grid Scales With Zoom" is on (see SnapGridSize).
     Vector2 SnapToGrid(const Vector2& worldPos) {
-        const float gridSize = std::max(GRID_SIZE, MIN_GRID_SIZE);
+        const float gridSize = static_cast<float>(SnapGridSize());
         const Vector2 gridPos = WorldToGrid(worldPos);
 
         return GridToWorld({

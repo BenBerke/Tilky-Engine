@@ -28,7 +28,8 @@ namespace MapEditorInternal {
 
     float editorZoom = 1.0f;
     TransformGizmo::Tool entityGizmoTool = TransformGizmo::Tool::Move;
-    double GRID_SIZE = DEFAULT_GRID_SIZE; // fixed world-space grid/snap spacing; adjustable at runtime via the Grid & Snapping panel (see DrawEditorUI)
+    double GRID_SIZE = DEFAULT_GRID_SIZE; // world-space grid/snap spacing; adjustable at runtime via the Grid & Snapping panel (see DrawEditorUI)
+    bool gridScalesWithZoom = true;
 
     Vector2 cameraPos = {0.0f, 0.0f};
 

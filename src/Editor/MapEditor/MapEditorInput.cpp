@@ -1793,8 +1793,8 @@ namespace MapEditorInternal {
         if (anchor == nullptr) return;
 
         const Vector2 target = {
-            static_cast<float>(anchor->position.x + GRID_SIZE),
-            static_cast<float>(anchor->position.z + GRID_SIZE)
+            static_cast<float>(anchor->position.x + SnapGridSize()),
+            static_cast<float>(anchor->position.z + SnapGridSize())
         };
 
         // Through the paste, without touching what Ctrl+C copied.
@@ -1897,7 +1897,7 @@ namespace MapEditorInternal {
         // the largest one - on the grid.
         const Vector2 now = {mouseWorld.x - primary->position.x, mouseWorld.y - primary->position.z};
         const bool snapToGrid = gridSnapEnabled && GetKeyBind(KEYBIND_DISABLE_SNAP);
-        const float gridSize = static_cast<float>(std::max(GRID_SIZE, MIN_GRID_SIZE));
+        const float gridSize = static_cast<float>(SnapGridSize());
 
         Vector3 factor = {1.0f, 1.0f, 1.0f};
 
@@ -3047,8 +3047,11 @@ namespace MapEditorInternal {
             const bool gridSmaller = GetKeyBindDown(KEYBIND_GRID_SMALLER);
             const bool gridLarger = GetKeyBindDown(KEYBIND_GRID_LARGER);
 
-            if (gridSmaller != gridLarger) {
-                constexpr double MAX_GRID_SIZE = 2048.0;
+            if (gridSmaller != gridLarger && gridScalesWithZoom) {
+                // The zoom decides the grid; the stored size isn't used, so don't change it.
+                ImGuiDrawFunctions::ShowNotification(Localisation::Get("editor.toast.grid_size_follows_zoom").c_str(), false, 1.5f);
+            }
+            else if (gridSmaller != gridLarger) {
                 // Refuse a step past the limits instead of clamping: a clamped
                 // value (e.g. 0.001) leaves the size x 2^n chain, so stepping
                 // back up never returns to the original size (12 -> 8.192).

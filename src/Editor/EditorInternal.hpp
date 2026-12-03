@@ -116,11 +116,20 @@ namespace MapEditorInternal {
     void StartRuntimeView();
 
     extern float editorZoom;
-    extern double GRID_SIZE; // fixed world-space grid/snap spacing - NOT affected by editorZoom. Adjustable at runtime via the Grid & Snapping panel.
+    extern double GRID_SIZE; // the user's grid/snap spacing (Grid & Snapping panel). Ignored on the 2D map while gridScalesWithZoom is on; read SnapGridSize() there.
     constexpr float MIN_EDITOR_ZOOM = std::numeric_limits<float>::min();
     constexpr float MAX_EDITOR_ZOOM = std::numeric_limits<float>::max();
     constexpr double MIN_GRID_SIZE = std::numeric_limits<float>::min();
-    constexpr double DEFAULT_GRID_SIZE = 1.0;
+    constexpr double MAX_GRID_SIZE = 2048.0;
+    constexpr double DEFAULT_GRID_SIZE = 16.0;
+
+    // User Setting "Grid Scales With Zoom" (UDB's dynamic grid). On: the 2D
+    // map grid (drawn and snapped) is ZoomGridSize(), worked out from
+    // editorZoom alone; GRID_SIZE is left untouched and ignored there.
+    // Off: the grid is GRID_SIZE at every zoom.
+    extern bool gridScalesWithZoom;
+    double ZoomGridSize();
+    double SnapGridSize(); // what the 2D map draws and snaps to right now
 
     constexpr float ENTITY_SIZE = 10.0f;
 
@@ -1034,13 +1043,7 @@ namespace MapEditorInternal {
 
     [[nodiscard]] bool IsPointInsidePolygon(const std::vector<Vector2>& polygon, const Vector2& point);
 
-    // Render-only: the grid-dot spacing DrawGrid() should iterate
-    // at, so dots don't smear into an unreadable mass when zoomed out.
-    // This is GRID_SIZE doubled as many times as needed to keep the
-    // on-screen spacing above a minimum pixel threshold - it deliberately
-    // changes with editorZoom. NOT used for snapping (see SnapToGrid,
-    // which uses the fixed GRID_SIZE directly) and NOT a substitute for
-    // the true, always-fixed grid unit.
+    // The grid spacing BuildGrid() draws: SnapGridSize() as a float.
     float GetActiveGridSize();
 
     // The whole map editor canvas - sectors, walls, linedefs, entities,

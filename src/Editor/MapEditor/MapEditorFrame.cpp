@@ -1030,7 +1030,7 @@ namespace MapEditorInternal {
         constexpr int MAJOR_GRID_LINE_INTERVAL = 8;
 
         bool IsOnMajorGridLine(const float worldCoord) {
-            const float stepsFromOrigin = worldCoord / GRID_SIZE;
+            const float stepsFromOrigin = worldCoord / static_cast<float>(SnapGridSize());
             const float rounded = std::round(stepsFromOrigin);
             if (std::fabs(stepsFromOrigin - rounded) > 0.01f) return false;
             return std::llround(rounded) % MAJOR_GRID_LINE_INTERVAL == 0;
@@ -1042,7 +1042,31 @@ namespace MapEditorInternal {
             constexpr float minorDotSize = 3.0f;
             constexpr float majorDotSize = 5.0f;
 
+            const auto drawOriginCross = [] {
+                constexpr float ORIGIN_CROSS_HALF_SIZE = 8.0f;
+                const Vector2 origin = Screen({0.0f, 0.0f});
+                canvas.SetColor(themeTextColor.r, themeTextColor.g, themeTextColor.b, 200);
+                canvas.Line({origin.x - ORIGIN_CROSS_HALF_SIZE, origin.y}, {origin.x + ORIGIN_CROSS_HALF_SIZE, origin.y});
+                canvas.Line({origin.x, origin.y - ORIGIN_CROSS_HALF_SIZE}, {origin.x, origin.y + ORIGIN_CROSS_HALF_SIZE});
+            };
+
             const float activeGridSize = GetActiveGridSize();
+
+            // Grid Scales With Zoom off and zoomed far out: the marks would
+            // overlap into one solid sheet (and cost millions of draws), so
+            // draw that sheet directly instead of hiding or resizing the grid.
+            const float pixelSpacing = activeGridSize * editorZoom;
+            const float denseBelowPixels = gridStyle == GridStyle::Lines ? 1.0f : minorDotSize + 1.0f;
+            if (!(pixelSpacing >= denseBelowPixels)) {
+                constexpr float DENSE_GRID_ALPHA_SCALE = 0.5f;
+                canvas.SetBlend(true);
+                canvas.SetColor(gridColor.r * 255.0f, gridColor.g * 255.0f, gridColor.b * 255.0f,
+                                gridColor.a * DENSE_GRID_ALPHA_SCALE * 255.0f);
+                canvas.FillRect({0.0f, 0.0f, static_cast<float>(screenWidth), static_cast<float>(screenHeight)});
+                drawOriginCross();
+                canvas.SetBlend(false);
+                return;
+            }
 
             const float visibleHalfWidthWorld = (screenWidth * 0.5f) / editorZoom;
             const float visibleHalfHeightWorld = (screenHeight * 0.5f) / editorZoom;
@@ -1108,11 +1132,7 @@ namespace MapEditorInternal {
                 }
             }
 
-            constexpr float ORIGIN_CROSS_HALF_SIZE = 8.0f;
-            const Vector2 origin = Screen({0.0f, 0.0f});
-            canvas.SetColor(themeTextColor.r, themeTextColor.g, themeTextColor.b, 200);
-            canvas.Line({origin.x - ORIGIN_CROSS_HALF_SIZE, origin.y}, {origin.x + ORIGIN_CROSS_HALF_SIZE, origin.y});
-            canvas.Line({origin.x, origin.y - ORIGIN_CROSS_HALF_SIZE}, {origin.x, origin.y + ORIGIN_CROSS_HALF_SIZE});
+            drawOriginCross();
 
             canvas.SetBlend(false);
         }
