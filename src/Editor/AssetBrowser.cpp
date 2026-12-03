@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <initializer_list>
 #include <string_view>
 #include <system_error>
 #include <tuple>
@@ -29,6 +30,7 @@
 #include "Headers/Objects/UILayouts.hpp"
 #include "Headers/Objects/SectorPreset.hpp"
 #include "Headers/Editor/ImGuiDrawFunctions.hpp"
+#include "Headers/Editor/EditorTextureCache.hpp"
 #include "Headers/Project/AssetSets.hpp"
 #include "Headers/Project/DefaultAssets.hpp"
 #include "Headers/Project/ProjectManager.hpp"
@@ -41,6 +43,21 @@
 namespace fs = std::filesystem;
 
 namespace {
+    const std::string& Loc(const char* key) { return Localisation::Get(key); }
+
+    // The localised text for `key` with each "%s" replaced by the next arg.
+    std::string LocFmt(const char* key, const std::initializer_list<std::string> args) {
+        std::string text = Localisation::Get(key);
+        std::size_t position = 0;
+        for (const std::string& arg : args) {
+            position = text.find("%s", position);
+            if (position == std::string::npos) break;
+            text.replace(position, 2, arg);
+            position += arg.size();
+        }
+        return text;
+    }
+
     // Breaks `text` into lines of at most `width` characters at spaces, so
     // a long doc string doesn't stretch a tooltip across the screen.
     std::string WrapText(const std::string& text, const std::size_t width = 80) {
@@ -92,11 +109,11 @@ namespace {
             };
 
             const std::vector<std::string> fieldTypes = LuaScriptCompiler::FieldTypeNames();
-            for (const std::string& type : fieldTypes) addIdentifier(type, "Field type");
+            for (const std::string& type : fieldTypes) addIdentifier(type, Loc("editor.asset_browser.script.field_type"));
 
             for (const LuaBindingMetadata::TypeDoc& type : LuaBindingMetadata::AllTypes()) {
-                std::string declaration = WrapText(type.doc.empty() ? "Engine type." : type.doc);
-                if (std::ranges::find(fieldTypes, type.name) != fieldTypes.end()) declaration = "Field type\n" + declaration;
+                std::string declaration = WrapText(type.doc.empty() ? Loc("editor.asset_browser.script.engine_type") : type.doc);
+                if (std::ranges::find(fieldTypes, type.name) != fieldTypes.end()) declaration = Loc("editor.asset_browser.script.field_type") + "\n" + declaration;
                 addIdentifier(type.name, declaration);
             }
 
@@ -198,34 +215,34 @@ namespace {
 
     bool IsValidNewFileSystemName(const std::string& name, std::string& outError) {
         if (name.empty()) {
-            outError = "Name cannot be empty.";
+            outError = Loc("editor.asset_browser.error.name_empty");
             return false;
         }
 
         if (name == "." || name == "..") {
-            outError = "\".\" and \"..\" are not valid names.";
+            outError = Loc("editor.asset_browser.error.name_dots");
             return false;
         }
 
         if (name.find('/') != std::string::npos || name.find('\\') != std::string::npos) {
-            outError = "Name cannot contain path separators.";
+            outError = Loc("editor.asset_browser.error.name_separators");
             return false;
         }
 
         static constexpr std::string_view kInvalidChars = "<>:\"|?*";
         for (const unsigned char c : name) {
             if (c < 0x20) {
-                outError = "Name contains an invalid control character.";
+                outError = Loc("editor.asset_browser.error.name_control_char");
                 return false;
             }
             if (kInvalidChars.find(static_cast<char>(c)) != std::string_view::npos) {
-                outError = "Name contains a character that is not allowed: " + std::string(1, static_cast<char>(c));
+                outError = LocFmt("editor.asset_browser.error.name_bad_char", {std::string(1, static_cast<char>(c))});
                 return false;
             }
         }
 
         if (name.back() == ' ' || name.back() == '.') {
-            outError = "Name cannot end with a space or a period.";
+            outError = Loc("editor.asset_browser.error.name_trailing");
             return false;
         }
 
@@ -237,7 +254,7 @@ namespace {
 
         const std::string stemUpper = UpperCopy(fs::path(name).stem().string());
         if (std::ranges::find(kReservedWindowsNames, stemUpper) != kReservedWindowsNames.end()) {
-            outError = "\"" + name + "\" is a reserved system name.";
+            outError = LocFmt("editor.asset_browser.error.name_reserved", {name});
             return false;
         }
 
@@ -252,7 +269,7 @@ namespace {
 
         std::error_code destEc;
         if (!fs::exists(destinationDirectory, destEc) || !fs::is_directory(destinationDirectory, destEc)) {
-            errorMessage = "Destination folder no longer exists.";
+            errorMessage = Loc("editor.asset_browser.error.destination_missing");
             return false;
         }
 
@@ -260,13 +277,13 @@ namespace {
 
         std::error_code existsEc;
         if (fs::exists(destination, existsEc)) {
-            errorMessage = "An item with that name already exists.";
+            errorMessage = Loc("editor.asset_browser.error.item_exists");
             return false;
         }
 
         std::error_code createEc;
         if (!fs::create_directory(destination, createEc) || createEc) {
-            errorMessage = createEc ? ("Could not create folder: " + createEc.message()) : "Could not create folder.";
+            errorMessage = createEc ? LocFmt("editor.asset_browser.error.create_folder_reason", {createEc.message()}) : Loc("editor.asset_browser.error.create_folder");
             return false;
         }
 
@@ -285,7 +302,7 @@ namespace {
 
         std::error_code existsEc;
         if (!fs::exists(targetPath, existsEc)) {
-            errorMessage = "This item no longer exists.";
+            errorMessage = Loc("editor.asset_browser.error.item_missing");
             return false;
         }
 
@@ -313,7 +330,7 @@ namespace {
             for (const fs::path& existing : LevelSerialization::FindLevelFiles(destination.stem().string())) {
                 std::error_code equivEc;
                 if (!fs::equivalent(existing, targetPath, equivEc) || equivEc) {
-                    errorMessage = "A level with that name already exists.";
+                    errorMessage = Loc("editor.asset_browser.error.level_exists");
                     return false;
                 }
             }
@@ -329,7 +346,7 @@ namespace {
             std::error_code equivEc;
             const bool sameUnderlyingFile = fs::equivalent(destination, targetPath, equivEc) && !equivEc;
             if (!sameUnderlyingFile) {
-                errorMessage = "An item with that name already exists.";
+                errorMessage = Loc("editor.asset_browser.error.item_exists");
                 return false;
             }
         }
@@ -337,7 +354,7 @@ namespace {
         std::error_code renameEc;
         fs::rename(targetPath, destination, renameEc);
         if (renameEc) {
-            errorMessage = "Could not rename: " + renameEc.message();
+            errorMessage = LocFmt("editor.asset_browser.error.rename", {renameEc.message()});
             return false;
         }
 
@@ -353,7 +370,7 @@ namespace {
 
         std::error_code existsEc;
         if (!fs::exists(targetPath, existsEc)) {
-            errorMessage = "This item no longer exists.";
+            errorMessage = Loc("editor.asset_browser.error.item_missing");
             return false;
         }
 
@@ -362,7 +379,7 @@ namespace {
         else fs::remove(targetPath, opEc);
 
         if (opEc) {
-            errorMessage = "Could not delete: " + opEc.message();
+            errorMessage = LocFmt("editor.asset_browser.error.delete", {opEc.message()});
             return false;
         }
 
@@ -384,13 +401,13 @@ namespace {
 
         std::error_code existsEc;
         if (!fs::exists(sourcePath, existsEc)) {
-            errorMessage = "This item no longer exists.";
+            errorMessage = Loc("editor.asset_browser.error.item_missing");
             return false;
         }
 
         std::error_code destExistsEc;
         if (!fs::exists(destinationDirectory, destExistsEc) || !fs::is_directory(destinationDirectory, destExistsEc)) {
-            errorMessage = "Destination folder no longer exists.";
+            errorMessage = Loc("editor.asset_browser.error.destination_missing");
             return false;
         }
 
@@ -448,7 +465,7 @@ namespace {
         std::error_code renameEc;
         fs::rename(sourcePath, destination, renameEc);
         if (renameEc) {
-            errorMessage = "Could not move: " + renameEc.message();
+            errorMessage = LocFmt("editor.asset_browser.error.move", {renameEc.message()});
             return false;
         }
 
@@ -494,12 +511,12 @@ namespace {
 
         std::error_code ec;
         if (!fs::exists(sourcePath, ec)) {
-            errorMessage = "This item no longer exists.";
+            errorMessage = Loc("editor.asset_browser.error.item_missing");
             return false;
         }
 
         if (!fs::is_directory(destinationDirectory, ec)) {
-            errorMessage = "Destination folder no longer exists.";
+            errorMessage = Loc("editor.asset_browser.error.destination_missing");
             return false;
         }
 
@@ -518,7 +535,7 @@ namespace {
         else fs::copy_file(sourcePath, destination, fs::copy_options::none, ec);
 
         if (ec) {
-            errorMessage = "Could not copy: " + ec.message();
+            errorMessage = LocFmt("editor.asset_browser.error.copy", {ec.message()});
             std::error_code ignored;
             fs::remove_all(destination, ignored);
             return false;
@@ -577,7 +594,7 @@ namespace {
 
         std::error_code destEc;
         if (!fs::exists(destinationDirectory, destEc) || !fs::is_directory(destinationDirectory, destEc)) {
-            errorMessage = "Destination folder no longer exists.";
+            errorMessage = Loc("editor.asset_browser.error.destination_missing");
             return false;
         }
 
@@ -588,7 +605,7 @@ namespace {
         // free project-wide, not just in this folder.
         std::error_code existsEc;
         if (fs::exists(destination, existsEc) || !LevelSerialization::FindLevelFiles(destination.stem().string()).empty()) {
-            errorMessage = "A level with that name already exists.";
+            errorMessage = Loc("editor.asset_browser.error.level_exists");
             return false;
         }
 
@@ -623,7 +640,7 @@ namespace {
         std::error_code destEc;
         if (!fs::exists(destinationDirectory, destEc) ||
             !fs::is_directory(destinationDirectory, destEc)) {
-            errorMessage = "Destination folder no longer exists.";
+            errorMessage = Loc("editor.asset_browser.error.destination_missing");
             return false;
         }
 
@@ -631,13 +648,13 @@ namespace {
 
         std::error_code existsEc;
         if (fs::exists(destination, existsEc)) {
-            errorMessage = "A file with that name already exists.";
+            errorMessage = Loc("editor.asset_browser.error.file_exists");
             return false;
         }
 
         std::ofstream file(destination, std::ios::binary);
         if (!file.is_open()) {
-            errorMessage = "Could not create the file.";
+            errorMessage = Loc("editor.asset_browser.error.create_file");
             return false;
         }
 
@@ -687,7 +704,7 @@ end
         }
 
         if (!file.good()) {
-            errorMessage = "Could not write to the file.";
+            errorMessage = Loc("editor.asset_browser.error.write_file");
             file.close();
 
             std::error_code removeEc;
@@ -711,13 +728,13 @@ end
     [[nodiscard]] bool OpenLevelAsset(const fs::path& levelPath, std::string& errorMessage) {
         std::error_code existsEc;
         if (!fs::exists(levelPath, existsEc) || existsEc) {
-            errorMessage = "Level file no longer exists: " + levelPath.string();
+            errorMessage = LocFmt("editor.asset_browser.error.level_missing", {levelPath.string()});
             return false;
         }
 
         std::error_code regularEc;
         if (!fs::is_regular_file(levelPath, regularEc) || regularEc) {
-            errorMessage = "Level path is not a regular file: " + levelPath.string();
+            errorMessage = LocFmt("editor.asset_browser.error.level_not_file", {levelPath.string()});
             return false;
         }
 
@@ -885,21 +902,21 @@ bool AssetBrowser::IsPlainTextFile(const std::filesystem::path& path) {
 
 void AssetBrowser::RequestOpenScript(const std::filesystem::path& absolutePath) {
     if (!IsPathWithinRoot(absolutePath)) {
-        lastOperationError = "Refused to open a file outside the asset root: " + absolutePath.string();
+        lastOperationError = LocFmt("editor.asset_browser.error.file_outside_root", {absolutePath.string()});
         return;
     }
 
     const bool isLua = LowerCopy(absolutePath.extension().string()) == ".lua";
 
     if (!isLua && !IsPlainTextFile(absolutePath)) {
-        lastOperationError = "Only Lua scripts and text files (.txt, .md, .json) can be opened.";
+        lastOperationError = Loc("editor.asset_browser.error.not_text_file");
         return;
     }
 
     std::ifstream file(absolutePath, std::ios::binary);
     if (!file.is_open()) {
         lastOperationError =
-            "Could not open file: " + absolutePath.string();
+            LocFmt("editor.asset_browser.error.open_file", {absolutePath.string()});
         return;
     }
 
@@ -946,14 +963,14 @@ void AssetBrowser::SaveOpenScript() {
     std::ofstream file(openScriptPath, std::ios::binary | std::ios::trunc);
 
     if (!file.is_open()) {
-        lastOperationError = "Could not save file: " + openScriptPath.string();
+        lastOperationError = LocFmt("editor.asset_browser.error.save_file", {openScriptPath.string()});
         return;
     }
 
     file << scriptEditor.GetText();
 
     if (!file.good()) {
-        lastOperationError = "Failed while writing file: " + openScriptPath.string();
+        lastOperationError = LocFmt("editor.asset_browser.error.write_failed", {openScriptPath.string()});
         return;
     }
 
@@ -987,15 +1004,15 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
     bool saveRequested = false;
 
     if (ImGui::BeginMenuBar()) {
-        if (ImGui::BeginMenu("File")) {
-            if (ImGui::MenuItem("Save", "Ctrl+S", false, scriptEditorDirty)) saveRequested = true;
+        if (ImGui::BeginMenu(Loc("editor.asset_browser.script.menu.file").c_str())) {
+            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.save").c_str(), "Ctrl+S", false, scriptEditorDirty)) saveRequested = true;
 
             ImGui::EndMenu();
         }
 
-        if (ImGui::BeginMenu("Edit")) {
-            if (ImGui::MenuItem("Toggle Line Comment", "Ctrl+/", false, openFileIsLua)) ToggleLineComment();
-            if (ImGui::MenuItem("Duplicate Line", "Ctrl+D")) DuplicateCurrentLine();
+        if (ImGui::BeginMenu(Loc("editor.asset_browser.script.menu.edit").c_str())) {
+            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.toggle_comment").c_str(), "Ctrl+/", false, openFileIsLua)) ToggleLineComment();
+            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.duplicate_line").c_str(), "Ctrl+D")) DuplicateCurrentLine();
 
             ImGui::EndMenu();
         }
@@ -1278,11 +1295,11 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
 
     const TextEditor::Coordinates statusCursor = scriptEditor.GetCursorPosition();
     ImGui::TextDisabled(
-        "Ln %d, Col %d  |  %d lines  |  %s",
+        Loc("editor.asset_browser.script.status").c_str(),
         statusCursor.mLine + 1,
         statusCursor.mColumn + 1,
         scriptEditor.GetTotalLines(),
-        scriptEditorDirty ? "unsaved changes" : "saved"
+        Loc(scriptEditorDirty ? "editor.asset_browser.script.unsaved" : "editor.asset_browser.script.saved").c_str()
     );
 
     if (openFileIsLua && !syntaxErrors.empty()) {
@@ -1950,23 +1967,23 @@ void DirectoryEntry::OnDoubleClick(AssetBrowser& browser) {
 }
 
 void DirectoryEntry::DrawContextMenu(AssetBrowser& browser) {
-    if (ImGui::MenuItem("Open")) browser.RequestNavigate(GetPath());
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.open").c_str())) browser.RequestNavigate(GetPath());
     ImGui::Separator();
     browser.DrawClipboardMenuItems(*this);
-    if (ImGui::MenuItem("Paste Into Folder", nullptr, false, browser.CanPaste())) browser.RequestPaste(GetPath());
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.paste_into_folder").c_str(), nullptr, false, browser.CanPaste())) browser.RequestPaste(GetPath());
     ImGui::Separator();
-    if (ImGui::MenuItem("Rename")) browser.RequestRename(GetPath(), true);
-    if (ImGui::MenuItem("Delete")) browser.RequestDelete(GetPath(), true);
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.rename").c_str())) browser.RequestRename(GetPath(), true);
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.delete").c_str())) browser.RequestDelete(GetPath(), true);
 
     ImGui::Separator();
 
-    if (ImGui::MenuItem("Create Folder")) browser.RequestCreateFolder(GetPath());
-    if (ImGui::MenuItem("Create Level")) browser.RequestCreateLevel(GetPath());
-    if (ImGui::BeginMenu("Create File")) {
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.create_folder").c_str())) browser.RequestCreateFolder(GetPath());
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.create_level").c_str())) browser.RequestCreateLevel(GetPath());
+    if (ImGui::BeginMenu(Loc("editor.asset_browser.menu.create_file").c_str())) {
         browser.DrawCreateFileSubmenuItems(GetPath());
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("Prefabs")) {
+    if (ImGui::BeginMenu(Loc("editor.asset_browser.menu.prefabs").c_str())) {
         browser.DrawCreatePrefabSubmenuItems(GetPath());
         ImGui::EndMenu();
     }
@@ -2011,17 +2028,17 @@ void GenericFileEntry::OnCtrlLeftClick(AssetBrowser& browser) {
 void GenericFileEntry::DrawRenameAndDeleteMenuItems(AssetBrowser& browser) const {
     browser.DrawClipboardMenuItems(*this);
     ImGui::Separator();
-    if (ImGui::MenuItem("Rename")) browser.RequestRename(GetPath(), false);
-    if (ImGui::MenuItem("Delete")) browser.RequestDelete(GetPath(), false);
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.rename").c_str())) browser.RequestRename(GetPath(), false);
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.delete").c_str())) browser.RequestDelete(GetPath(), false);
 }
 
 void GenericFileEntry::DrawContextMenu(AssetBrowser& browser) {
     if (kind == AssetKind::Script || AssetBrowser::IsPlainTextFile(GetPath())) {
-        if (ImGui::MenuItem("Open in Text Editor")) browser.RequestOpenScript(GetPath());
+        if (ImGui::MenuItem(Loc("editor.asset_browser.menu.open_text_editor").c_str())) browser.RequestOpenScript(GetPath());
         ImGui::Separator();
     }
     if (kind == AssetKind::UILayout) {
-        if (ImGui::MenuItem("Open in UI Editor")) browser.RequestOpenUILayout(GetPath());
+        if (ImGui::MenuItem(Loc("editor.asset_browser.menu.open_ui_editor").c_str())) browser.RequestOpenUILayout(GetPath());
         ImGui::Separator();
     }
     DrawRenameAndDeleteMenuItems(browser);
@@ -2032,7 +2049,15 @@ TextureEntry::TextureEntry(std::filesystem::path absolutePath, std::filesystem::
     , textureReference(AssetBrowser::ToAssetReference(absolutePath, AssetKind::Texture)) {}
 
 void TextureEntry::DrawContextMenu(AssetBrowser& browser) {
-    if (ImGui::MenuItem("Copy Texture Reference")) {
+    // Size in pixels, greyed: information, not an action. The cache may
+    // still be loading it (or it failed to decode), hence the fallback.
+    if (const EditorTextureCache::Texture* texture = EditorTextureCache::Get(textureReference))
+        ImGui::TextDisabled(Loc("editor.asset_browser.menu.texture_size").c_str(), texture->width, texture->height);
+    else
+        ImGui::TextDisabled("%s", Loc("editor.asset_browser.menu.texture_size_unknown").c_str());
+    ImGui::Separator();
+
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.copy_texture_reference").c_str())) {
         ImGui::SetClipboardText(textureReference.c_str());
     }
     ImGui::Separator();
@@ -2059,7 +2084,7 @@ void LevelEntry::OnDoubleClick(AssetBrowser& browser) {
 }
 
 void LevelEntry::DrawContextMenu(AssetBrowser& browser) {
-    if (ImGui::MenuItem("Open Level")) browser.RequestOpenLevel(GetPath());
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.open_level").c_str())) browser.RequestOpenLevel(GetPath());
     ImGui::Separator();
     DrawRenameAndDeleteMenuItems(browser);
 }
@@ -2340,7 +2365,7 @@ bool AssetBrowser::ImportExternalFile(const std::filesystem::path& sourceAbsolut
 
     std::error_code existsEc;
     if (!fs::exists(sourceAbsolutePath, existsEc) || existsEc) {
-        lastOperationError = "Dropped item no longer exists: " + sourceAbsolutePath.string();
+        lastOperationError = LocFmt("editor.asset_browser.error.dropped_missing", {sourceAbsolutePath.string()});
         spdlog::warn("Asset browser: {}", lastOperationError);
         return false;
     }
@@ -2365,7 +2390,7 @@ bool AssetBrowser::ImportExternalFile(const std::filesystem::path& sourceAbsolut
 
 
     if (copyEc) {
-        lastOperationError = "Failed to import \"" + sourceAbsolutePath.filename().string() + "\": " + copyEc.message();
+        lastOperationError = LocFmt("editor.asset_browser.error.import", {sourceAbsolutePath.filename().string(), copyEc.message()});
         spdlog::error("Asset browser: {}", lastOperationError);
         return false;
     }
@@ -2388,7 +2413,7 @@ void AssetBrowser::ImportModelDependencies(const std::filesystem::path& sourceMo
     // Resolved against the source folder only: the model is not inside the
     // project yet, so the project's Assets folder says nothing about it.
     if (!ModelLoader::CollectDependencies(sourceModel, {}, dependencies, errorMessage)) {
-        lastOperationError = "Imported \"" + importedModel.filename().string() + "\", but it could not be read: " + errorMessage;
+        lastOperationError = LocFmt("editor.asset_browser.error.model_unreadable", {importedModel.filename().string(), errorMessage});
         spdlog::error("Asset browser: {}", lastOperationError);
         return;
     }
@@ -2434,8 +2459,8 @@ void AssetBrowser::ImportModelDependencies(const std::filesystem::path& sourceMo
     std::string list;
     for (const std::string& name : missing) list += (list.empty() ? "" : ", ") + name;
 
-    lastOperationError = "Imported \"" + importedModel.filename().string() + "\" with " + std::to_string(copied) +
-        " dependency file(s), but these were not found and will be missing: " + list;
+    lastOperationError = LocFmt("editor.asset_browser.error.model_dependencies_missing",
+                                {importedModel.filename().string(), std::to_string(copied), list});
     spdlog::warn("Asset browser: {}", lastOperationError);
 }
 
@@ -2548,7 +2573,8 @@ void AssetBrowser::DrawBreadcrumbs() {
         // rest in the normal font, laid out by hand inside the frame.
         const ImVec2 cursor = ImGui::GetCursorScreenPos();
         const float iconSize = ImGui::GetFontSize() * 0.75f;
-        const ImVec2 textSize = ImGui::CalcTextSize("Up");
+        const std::string& upLabel = Loc("editor.asset_browser.up");
+        const ImVec2 textSize = ImGui::CalcTextSize(upLabel.c_str());
         const ImVec2 padding = ImGui::GetStyle().FramePadding;
         const float gap = 5.0f;
 
@@ -2559,9 +2585,9 @@ void AssetBrowser::DrawBreadcrumbs() {
         drawList->AddText(iconFont, iconSize,
                           ImVec2(cursor.x + padding.x, cursor.y + (ImGui::GetFrameHeight() - iconSize) * 0.5f),
                           textColor, ICON_FA_ARROW_UP);
-        drawList->AddText(ImVec2(cursor.x + padding.x + iconSize + gap, cursor.y + padding.y), textColor, "Up");
+        drawList->AddText(ImVec2(cursor.x + padding.x + iconSize + gap, cursor.y + padding.y), textColor, upLabel.c_str());
     }
-    else upPressed = ImGui::Button("^ Up");
+    else upPressed = ImGui::Button(("^ " + Loc("editor.asset_browser.up") + "##Up").c_str());
 
     if (upPressed)
         NavigateToParent();
@@ -2660,7 +2686,7 @@ void AssetBrowser::DrawSearchBar() {
     const float clearSize = ImGui::GetFrameHeight();
 
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - clearSize - 4.0f);
-    ImGui::InputTextWithHint("##AssetBrowserSearch", "Search this folder...", searchBuffer, sizeof(searchBuffer));
+    ImGui::InputTextWithHint("##AssetBrowserSearch", Loc("editor.asset_browser.search_hint").c_str(), searchBuffer, sizeof(searchBuffer));
 
     ImGui::SameLine(0.0f, 4.0f);
 
@@ -2728,7 +2754,7 @@ void AssetBrowser::PerformPendingPrefab() {
     const fs::path created = MapEditorInternal::CreatePrefabFromEntity(pending.entityID, pending.destinationDirectory, &error);
 
     if (created.empty()) {
-        lastOperationError = "Could not create the prefab: " + error;
+        lastOperationError = LocFmt("editor.asset_browser.error.create_prefab", {error});
         spdlog::error("Asset browser: {}", lastOperationError);
         return;
     }
@@ -2832,9 +2858,9 @@ void AssetBrowser::RequestPaste(const std::filesystem::path& destinationDirector
 }
 
 void AssetBrowser::DrawClipboardMenuItems(const AssetEntry& entry) {
-    if (ImGui::MenuItem("Copy", "Ctrl+C")) RequestCopy(entry);
-    if (ImGui::MenuItem("Cut", "Ctrl+X")) RequestCut(entry);
-    if (ImGui::MenuItem("Duplicate", "Ctrl+D")) RequestDuplicate(entry.GetPath());
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.copy").c_str(), "Ctrl+C")) RequestCopy(entry);
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.cut").c_str(), "Ctrl+X")) RequestCut(entry);
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.duplicate").c_str(), "Ctrl+D")) RequestDuplicate(entry.GetPath());
 }
 
 // See this function's declaration in AssetBrowser.hpp for the full
@@ -3153,26 +3179,26 @@ void AssetBrowser::DrawEmptySpaceContextMenu() {
     // BeginPopupContextItem instead).
     if (ImGui::BeginPopupContextWindow("AssetBrowserEmptySpaceContext",
                                         ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
-        if (ImGui::MenuItem("Create Folder")) RequestCreateFolder(currentDirectory);
-        if (ImGui::MenuItem("Create Level")) RequestCreateLevel(currentDirectory);
-        if (ImGui::BeginMenu("Create File")) {
+        if (ImGui::MenuItem(Loc("editor.asset_browser.menu.create_folder").c_str())) RequestCreateFolder(currentDirectory);
+        if (ImGui::MenuItem(Loc("editor.asset_browser.menu.create_level").c_str())) RequestCreateLevel(currentDirectory);
+        if (ImGui::BeginMenu(Loc("editor.asset_browser.menu.create_file").c_str())) {
             DrawCreateFileSubmenuItems(currentDirectory);
             ImGui::EndMenu();
         }
-        if (ImGui::BeginMenu("Prefabs")) {
+        if (ImGui::BeginMenu(Loc("editor.asset_browser.menu.prefabs").c_str())) {
             DrawCreatePrefabSubmenuItems(currentDirectory);
             ImGui::EndMenu();
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Paste", "Ctrl+V", false, CanPaste())) RequestPaste(currentDirectory);
-        if (ImGui::MenuItem("Refresh")) Refresh();
+        if (ImGui::MenuItem(Loc("editor.asset_browser.menu.paste").c_str(), "Ctrl+V", false, CanPaste())) RequestPaste(currentDirectory);
+        if (ImGui::MenuItem(Loc("editor.asset_browser.refresh").c_str())) Refresh();
         ImGui::EndPopup();
     }
 }
 
 void AssetBrowser::DrawEntries(const ThumbnailProvider& thumbnailProvider) {
     if (scanFailed) {
-        ImGui::TextDisabled("%s", "This asset folder could not be read.");
+        ImGui::TextDisabled("%s", Loc("editor.asset_browser.folder_unreadable").c_str());
         DrawEmptySpaceContextMenu();
         return;
     }
@@ -3205,8 +3231,8 @@ void AssetBrowser::DrawEntries(const ThumbnailProvider& thumbnailProvider) {
         isFirstInRow = (nextTileRight > rightEdge);
     }
 
-    if (entries.empty()) ImGui::TextDisabled("%s", "This folder is empty.");
-    else if (!anyVisible) ImGui::TextDisabled("%s", "No items match your search.");
+    if (entries.empty()) ImGui::TextDisabled("%s", Loc("editor.asset_browser.folder_empty").c_str());
+    else if (!anyVisible) ImGui::TextDisabled("%s", Loc("editor.asset_browser.no_search_match").c_str());
 
     // Clicking truly empty space (not any tile, not a popup) clears the
     // selection.
@@ -3234,15 +3260,16 @@ AssetBrowserModalAction AssetBrowser::DrawNameEntryModalBody(const std::string& 
     ImGui::Spacing();
 
     AssetBrowserModalAction action = AssetBrowserModalAction::None;
-    if (ImGui::Button("Create") || enterPressed) action = AssetBrowserModalAction::Confirmed;
+    if (ImGui::Button(Loc("editor.asset_browser.modal.create").c_str()) || enterPressed) action = AssetBrowserModalAction::Confirmed;
     ImGui::SameLine();
-    if (ImGui::Button("Cancel")) action = AssetBrowserModalAction::Cancelled;
+    if (ImGui::Button(Loc("editor.asset_browser.modal.cancel").c_str())) action = AssetBrowserModalAction::Cancelled;
 
     return action;
 }
 
 void AssetBrowser::DrawCreateFolderModal() {
-    constexpr const char* kPopupId = "Create Folder##AssetBrowserModal";
+    const std::string popupId = Loc("editor.asset_browser.modal.create_folder_title") + "##AssetBrowserModal";
+    const char* kPopupId = popupId.c_str();
 
     if (activeModal.kind == AssetBrowserModalKind::CreateFolder && activeModal.justOpened) {
         ImGui::OpenPopup(kPopupId);
@@ -3252,7 +3279,7 @@ void AssetBrowser::DrawCreateFolderModal() {
     if (!ImGui::BeginPopupModal(kPopupId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
 
     if (activeModal.kind == AssetBrowserModalKind::CreateFolder) {
-        const std::string description = "New folder in \"" + DisplayRelative(activeModal.destinationDirectory) + "\":";
+        const std::string description = LocFmt("editor.asset_browser.modal.new_folder_in", {DisplayRelative(activeModal.destinationDirectory)});
         const AssetBrowserModalAction action = DrawNameEntryModalBody(description);
 
         if (action == AssetBrowserModalAction::Confirmed) {
@@ -3277,7 +3304,8 @@ void AssetBrowser::DrawCreateFolderModal() {
 }
 
 void AssetBrowser::DrawCreateLevelModal() {
-    constexpr const char* kPopupId = "Create Level##AssetBrowserModal";
+    const std::string popupId = Loc("editor.asset_browser.modal.create_level_title") + "##AssetBrowserModal";
+    const char* kPopupId = popupId.c_str();
 
     if (activeModal.kind == AssetBrowserModalKind::CreateLevel && activeModal.justOpened) {
         ImGui::OpenPopup(kPopupId);
@@ -3287,8 +3315,7 @@ void AssetBrowser::DrawCreateLevelModal() {
     if (!ImGui::BeginPopupModal(kPopupId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
 
     if (activeModal.kind == AssetBrowserModalKind::CreateLevel) {
-        const std::string description = "New level in \"" + DisplayRelative(activeModal.destinationDirectory) +
-                                         "\" (" + std::string(kLevelFileExtension) + " is added automatically):";
+        const std::string description = LocFmt("editor.asset_browser.modal.new_level_in", {DisplayRelative(activeModal.destinationDirectory), std::string(kLevelFileExtension)});
         const AssetBrowserModalAction action = DrawNameEntryModalBody(description);
 
         if (action == AssetBrowserModalAction::Confirmed) {
@@ -3315,7 +3342,8 @@ void AssetBrowser::DrawCreateLevelModal() {
 }
 
 void AssetBrowser::DrawCreateFileModal() {
-    constexpr const char* kPopupId = "Create File##AssetBrowserModal";
+    const std::string popupId = Loc("editor.asset_browser.modal.create_file_title") + "##AssetBrowserModal";
+    const char* kPopupId = popupId.c_str();
 
     if (activeModal.kind == AssetBrowserModalKind::CreateFile && activeModal.justOpened) {
         ImGui::OpenPopup(kPopupId);
@@ -3324,11 +3352,10 @@ void AssetBrowser::DrawCreateFileModal() {
 
     if (!ImGui::BeginPopupModal(kPopupId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
 
-    //TILKY(TODO) translation json
     if (activeModal.kind == AssetBrowserModalKind::CreateFile) {
         const std::string description = activeModal.forcedExtension.empty()
-            ? ("New file in \"" + DisplayRelative(activeModal.destinationDirectory) + "\" (include an extension):")
-            : ("New " + activeModal.forcedExtension + " file in \"" + DisplayRelative(activeModal.destinationDirectory) + "\":");
+            ? LocFmt("editor.asset_browser.modal.new_file_in", {DisplayRelative(activeModal.destinationDirectory)})
+            : LocFmt("editor.asset_browser.modal.new_typed_file_in", {activeModal.forcedExtension, DisplayRelative(activeModal.destinationDirectory)});
 
         const AssetBrowserModalAction action = DrawNameEntryModalBody(description);
 
@@ -3385,7 +3412,8 @@ void AssetBrowser::DrawCreateFileModal() {
 }
 
 void AssetBrowser::DrawRenameModal() {
-    constexpr const char* kPopupId = "Rename##AssetBrowserModal";
+    const std::string popupId = Loc("editor.asset_browser.modal.rename_title") + "##AssetBrowserModal";
+    const char* kPopupId = popupId.c_str();
 
     if (activeModal.kind == AssetBrowserModalKind::Rename && activeModal.justOpened) {
         ImGui::OpenPopup(kPopupId);
@@ -3395,7 +3423,7 @@ void AssetBrowser::DrawRenameModal() {
     if (!ImGui::BeginPopupModal(kPopupId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
 
     if (activeModal.kind == AssetBrowserModalKind::Rename) {
-        ImGui::Text("Renaming \"%s\"", activeModal.targetPath.filename().string().c_str());
+        ImGui::TextUnformatted(LocFmt("editor.asset_browser.modal.renaming", {activeModal.targetPath.filename().string()}).c_str());
         ImGui::Spacing();
 
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
@@ -3410,9 +3438,9 @@ void AssetBrowser::DrawRenameModal() {
             ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.35f, 1.0f), "%s", activeModal.errorMessage.c_str());
 
         ImGui::Spacing();
-        const bool renamePressed = ImGui::Button("Rename") || enterPressed;
+        const bool renamePressed = ImGui::Button(Loc("editor.asset_browser.modal.rename").c_str()) || enterPressed;
         ImGui::SameLine();
-        const bool cancelPressed = ImGui::Button("Cancel");
+        const bool cancelPressed = ImGui::Button(Loc("editor.asset_browser.modal.cancel").c_str());
 
         if (renamePressed) {
             fs::path newPath;
@@ -3448,7 +3476,8 @@ void AssetBrowser::DrawRenameModal() {
 }
 
 void AssetBrowser::DrawDeleteConfirmModal() {
-    constexpr const char* kPopupId = "Confirm Delete##AssetBrowserModal";
+    const std::string popupId = Loc("editor.asset_browser.modal.delete_title") + "##AssetBrowserModal";
+    const char* kPopupId = popupId.c_str();
 
     if (activeModal.kind == AssetBrowserModalKind::DeleteConfirm && activeModal.justOpened) {
         ImGui::OpenPopup(kPopupId);
@@ -3460,20 +3489,20 @@ void AssetBrowser::DrawDeleteConfirmModal() {
     if (activeModal.kind == AssetBrowserModalKind::DeleteConfirm) {
         const std::string relative = DisplayRelative(activeModal.targetPath);
 
-        ImGui::TextColored(ImVec4(0.95f, 0.6f, 0.3f, 1.0f), "This cannot be undone.");
-        ImGui::TextWrapped("Delete \"%s\"?", relative.c_str());
+        ImGui::TextColored(ImVec4(0.95f, 0.6f, 0.3f, 1.0f), Loc("editor.asset_browser.modal.cannot_undo").c_str());
+        ImGui::TextWrapped("%s", LocFmt("editor.asset_browser.modal.delete_question", {relative}).c_str());
 
         std::error_code emptyEc;
         if (activeModal.targetIsDirectory && !fs::is_empty(activeModal.targetPath, emptyEc) && !emptyEc)
-            ImGui::TextWrapped("This folder is not empty - everything inside it will be deleted too.");
+            ImGui::TextWrapped("%s", Loc("editor.asset_browser.modal.folder_not_empty").c_str());
 
         if (!activeModal.errorMessage.empty())
             ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.35f, 1.0f), "%s", activeModal.errorMessage.c_str());
 
         ImGui::Spacing();
-        const bool deletePressed = ImGui::Button("Delete");
+        const bool deletePressed = ImGui::Button(Loc("editor.asset_browser.modal.delete").c_str());
         ImGui::SameLine();
-        const bool cancelPressed = ImGui::Button("Cancel");
+        const bool cancelPressed = ImGui::Button(Loc("editor.asset_browser.modal.cancel").c_str());
 
         if (deletePressed) {
             std::string error;
@@ -3574,7 +3603,7 @@ void AssetBrowser::Draw(const ThumbnailProvider& thumbnailProvider, const Assign
         ImGui::TextWrapped("%s", lastOperationError.c_str());
         ImGui::PopStyleColor();
         ImGui::SameLine();
-        if (ImGui::SmallButton("Dismiss##AssetBrowserError")) lastOperationError.clear();
+        if (ImGui::SmallButton((Loc("editor.asset_browser.dismiss") + "##AssetBrowserError").c_str())) lastOperationError.clear();
         ImGui::Spacing();
     }
 
@@ -3712,7 +3741,7 @@ void AssetBrowser::RequestCreateFile(const std::filesystem::path& destinationDir
 
 void AssetBrowser::RequestOpenFlipbook(const std::filesystem::path& absolutePath) {
     if (!IsPathWithinRoot(absolutePath)) {
-        lastOperationError = "Refused to open a flipbook outside the asset root: " + absolutePath.string();
+        lastOperationError = LocFmt("editor.asset_browser.error.flipbook_outside_root", {absolutePath.string()});
         return;
     }
 
@@ -3725,7 +3754,7 @@ void AssetBrowser::DrawFlipbookEditorWindows() {
 
 void AssetBrowser::RequestOpenPrefab(const std::filesystem::path& absolutePath) {
     if (!IsPathWithinRoot(absolutePath)) {
-        lastOperationError = "Refused to open a prefab outside the asset root: " + absolutePath.string();
+        lastOperationError = LocFmt("editor.asset_browser.error.prefab_outside_root", {absolutePath.string()});
         return;
     }
 
@@ -3738,7 +3767,7 @@ void AssetBrowser::DrawPrefabEditorWindows() {
 
 void AssetBrowser::RequestOpenLevel(const std::filesystem::path& absolutePath) {
     if (!IsPathWithinRoot(absolutePath)) {
-        lastOperationError = "Refused to open a level outside the asset root: " + absolutePath.string();
+        lastOperationError = LocFmt("editor.asset_browser.error.level_outside_root", {absolutePath.string()});
         spdlog::warn("Asset browser: {}", lastOperationError);
         return;
     }
@@ -3764,16 +3793,16 @@ bool AssetBrowser::RequestAssignToEditTarget(const AssetKind kind, const std::fi
 }
 
 void AssetBrowser::DrawCreateFileSubmenuItems(const std::filesystem::path &destinationDirectory) {
-    if (ImGui::MenuItem("Script (.lua)")) RequestCreateFile(destinationDirectory, ".lua");
-    if (ImGui::MenuItem("Flipbook (.fpk)")) RequestCreateFile(destinationDirectory, std::string(FlipbookIO::kExtension));
-    if (ImGui::MenuItem("UI Layout (.uilayout)")) RequestCreateFile(destinationDirectory, std::string(UILayouts::kExtension));
-    if (ImGui::MenuItem("Text (.txt)")) RequestCreateFile(destinationDirectory, ".txt");
-    if (ImGui::MenuItem("Custom...")) RequestCreateFile(destinationDirectory, "");
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_script").c_str())) RequestCreateFile(destinationDirectory, ".lua");
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_flipbook").c_str())) RequestCreateFile(destinationDirectory, std::string(FlipbookIO::kExtension));
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_ui_layout").c_str())) RequestCreateFile(destinationDirectory, std::string(UILayouts::kExtension));
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_text").c_str())) RequestCreateFile(destinationDirectory, ".txt");
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_custom").c_str())) RequestCreateFile(destinationDirectory, "");
 }
 
 void AssetBrowser::DrawCreatePrefabSubmenuItems(const std::filesystem::path& destinationDirectory) {
-    if (ImGui::MenuItem("Empty Prefab")) RequestCreatePrefab(destinationDirectory, false);
-    if (ImGui::MenuItem("Empty UI Prefab")) RequestCreatePrefab(destinationDirectory, true);
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.empty_prefab").c_str())) RequestCreatePrefab(destinationDirectory, false);
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.empty_ui_prefab").c_str())) RequestCreatePrefab(destinationDirectory, true);
 }
 
 void AssetBrowser::RequestOpenUILayout(const std::filesystem::path& absolutePath) {
