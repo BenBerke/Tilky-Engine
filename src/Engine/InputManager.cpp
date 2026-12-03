@@ -435,6 +435,15 @@ namespace InputManager {
         return GetKey(key) && GetKey(keyTwo);
     }
 
+    bool GetTripleKeyDown(const SDL_Scancode key, const SDL_Scancode keyTwo, const SDL_Scancode keyThree) {
+        const bool allHeld = GetKey(key) && GetKey(keyTwo) && GetKey(keyThree);
+        const bool anyFirstFrame = GetKeyDown(key) || GetKeyDown(keyTwo) || GetKey(keyThree);
+        return allHeld && anyFirstFrame;
+    }
+    bool GetTripleKey(const SDL_Scancode key, const SDL_Scancode keyTwo, const SDL_Scancode keyThree) {
+        return GetKey(key) && GetKey(keyTwo) && GetKey(keyThree);
+    }
+
     bool GetMouseButtonDown(const Uint32 button) {
         return (mouseState & SDL_BUTTON_MASK(button)) && !(prevMouseState & SDL_BUTTON_MASK(button));
     }

@@ -30,6 +30,9 @@ namespace InputManager {
     bool GetDoubleKeyDown(SDL_Scancode key, SDL_Scancode keyTwo);
     bool GetDoubleKey(SDL_Scancode key, SDL_Scancode keyTwo);
 
+    bool GetTripleKeyDown(SDL_Scancode key, SDL_Scancode keyTwo, SDL_Scancode keyThree);
+    bool GetTripleKey(SDL_Scancode key, SDL_Scancode keyTwo, SDL_Scancode keyThree);
+
     bool GetMouseButtonDown(Uint32 button);
     bool GetMouseButton(Uint32 button);
     bool GetMouseButtonUp(Uint32 button);

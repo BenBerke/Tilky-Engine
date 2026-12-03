@@ -1794,8 +1794,11 @@ namespace MapEditorInternal {
         KEYBIND_RT_ADD_TO_SELECTION,
         KEYBIND_RT_TEXTURE_X_ONLY,
         KEYBIND_RT_TEXTURE_Y_ONLY,
-        KEYBIND_RT_FLIP_TEXTURE_X,
-        KEYBIND_RT_FLIP_TEXTURE_Y,
+        KEYBIND_RT_NUDGE_TEXTURE_UP,    // texture offset y + 1
+        KEYBIND_RT_NUDGE_TEXTURE_DOWN,
+        KEYBIND_RT_NUDGE_TEXTURE_LEFT,  // texture offset x - 1
+        KEYBIND_RT_NUDGE_TEXTURE_RIGHT,
+        KEYBIND_RT_BIG_TEXTURE_NUDGE,   // held with a nudge key
         KEYBIND_RT_PREVIOUS_TEXTURE,
         KEYBIND_RT_NEXT_TEXTURE,
         KEYBIND_RT_FULLBRIGHT,
@@ -1935,6 +1938,8 @@ namespace MapEditorInternal {
         COMBO_RT_ALIGN_TEXTURES_X,
         COMBO_RT_ALIGN_TEXTURES_Y,
         COMBO_RT_FLOOD_FILL_TEXTURE,
+        COMBO_RT_FLIP_TEXTURE_X,
+        COMBO_RT_FLIP_TEXTURE_Y,
 
         // Selection groups, both the 2D and the runtime editor. Held with
         // the assign key, they store the selection instead.

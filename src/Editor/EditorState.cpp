@@ -339,8 +339,11 @@ namespace MapEditorInternal {
         {"rt_add_to_selection", "editor.key.rt_add_to_selection", "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL}},
         {"rt_texture_x_only",   "editor.key.rt_texture_x_only",   "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_X}},
         {"rt_texture_y_only",   "editor.key.rt_texture_y_only",   "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_Y}},
-        {"rt_flip_texture_x",   "editor.key.rt_flip_texture_x",   "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_X}},
-        {"rt_flip_texture_y",   "editor.key.rt_flip_texture_y",   "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_Y}},
+        {"rt_nudge_texture_up",    "editor.key.rt_nudge_texture_up",    "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_UP}},
+        {"rt_nudge_texture_down",  "editor.key.rt_nudge_texture_down",  "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_DOWN}},
+        {"rt_nudge_texture_left",  "editor.key.rt_nudge_texture_left",  "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LEFT}},
+        {"rt_nudge_texture_right", "editor.key.rt_nudge_texture_right", "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_RIGHT}},
+        {"rt_big_texture_nudge",   "editor.key.rt_big_texture_nudge",   "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT}},
         {"rt_previous_texture", "editor.key.rt_previous_texture", "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_LEFTBRACKET}},
         {"rt_next_texture",     "editor.key.rt_next_texture",     "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_RIGHTBRACKET}},
         {"rt_fullbright",       "editor.key.rt_fullbright",       "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_L}},
@@ -395,7 +398,9 @@ namespace MapEditorInternal {
         {"delete_leave_void",   "editor.combo.delete_leave_void",   "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_DELETE, SDL_SCANCODE_RCTRL, SDL_SCANCODE_DELETE}},
 
         {"rt_undo",          "editor.combo.rt_undo",          "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_Z, SDL_SCANCODE_RCTRL, SDL_SCANCODE_Z}},
-        {"rt_redo",          "editor.combo.rt_redo",          "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_Y, SDL_SCANCODE_RCTRL, SDL_SCANCODE_Y}},
+        // Ctrl+Shift+Z, since Ctrl+Y flips textures. A new save name, so a
+        // settings file holding the old Ctrl+Y doesn't bring it back.
+        {"rt_redo_shift",    "editor.combo.rt_redo",          "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_Z, SDL_SCANCODE_RCTRL, SDL_SCANCODE_Z}, true},
         {"rt_copy_texture",  "editor.combo.rt_copy_texture",  "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_C, SDL_SCANCODE_RCTRL, SDL_SCANCODE_C}},
         {"rt_copy_texture_placement", "editor.combo.rt_copy_texture_placement", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_C, SDL_SCANCODE_RALT, SDL_SCANCODE_C}},
         {"rt_paste_texture", "editor.combo.rt_paste_texture", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_V, SDL_SCANCODE_RCTRL, SDL_SCANCODE_V}},
@@ -408,6 +413,8 @@ namespace MapEditorInternal {
         {"rt_align_textures_x", "editor.combo.rt_align_textures_x", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_X, SDL_SCANCODE_RALT, SDL_SCANCODE_X}},
         {"rt_align_textures_y", "editor.combo.rt_align_textures_y", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_Y, SDL_SCANCODE_RALT, SDL_SCANCODE_Y}},
         {"rt_flood_fill_texture", "editor.combo.rt_flood_fill_texture", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_F, SDL_SCANCODE_RALT, SDL_SCANCODE_F}},
+        {"rt_flip_texture_x", "editor.combo.rt_flip_texture_x", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_X, SDL_SCANCODE_RCTRL, SDL_SCANCODE_X}},
+        {"rt_flip_texture_y", "editor.combo.rt_flip_texture_y", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_Y, SDL_SCANCODE_RCTRL, SDL_SCANCODE_Y}},
 
         {"select_group_1", "editor.combo.select_group_1", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_1, SDL_SCANCODE_RALT, SDL_SCANCODE_1}},
         {"select_group_2", "editor.combo.select_group_2", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_2, SDL_SCANCODE_RALT, SDL_SCANCODE_2}},

@@ -1230,6 +1230,93 @@ namespace {
         CommitUndo(std::move(step));
     }
 
+    // Arrow keys move the selected (else hovered) surfaces' texture offset by
+    // 1, or 8 with the big nudge key: up y + 1, left x - 1. Held, they
+    // repeat; presses close together are one undo step.
+    constexpr float TEXTURE_NUDGE = 1.0f;
+    constexpr float TEXTURE_BIG_NUDGE = 8.0f;
+    constexpr Uint64 TEXTURE_NUDGE_REPEAT_DELAY_MS = 400;
+    constexpr Uint64 TEXTURE_NUDGE_REPEAT_INTERVAL_MS = 40;
+    constexpr Uint64 TEXTURE_NUDGE_UNDO_MERGE_MS = 800;
+
+    constexpr MapEditorInternal::EditorKeyBind TEXTURE_NUDGE_BINDS[4] = {
+        MapEditorInternal::KEYBIND_RT_NUDGE_TEXTURE_UP,
+        MapEditorInternal::KEYBIND_RT_NUDGE_TEXTURE_DOWN,
+        MapEditorInternal::KEYBIND_RT_NUDGE_TEXTURE_LEFT,
+        MapEditorInternal::KEYBIND_RT_NUDGE_TEXTURE_RIGHT
+    };
+
+    Uint64 textureNudgeHeldSince[4] = {};
+    Uint64 textureNudgeLastRepeat[4] = {};
+    bool textureNudgeHeld[4] = {};
+    Uint64 textureNudgeLastTicks = 0;
+    std::size_t textureNudgeUndoSize = 0;
+
+    bool AnyTextureNudgeKeyHeld() {
+        for (const auto bind : TEXTURE_NUDGE_BINDS)
+            if (MapEditorInternal::GetKeyBind(bind)) return true;
+        return false;
+    }
+
+    void ResetTextureNudgeRepeat() {
+        for (bool& held : textureNudgeHeld) held = false;
+    }
+
+    int NudgeTextures(Level& level, const Vector2 delta, const bool hoverAllowed) {
+        using MapEditorInternal::undoSteps;
+
+        const Uint64 now = SDL_GetTicks();
+        const bool merge = now - textureNudgeLastTicks < TEXTURE_NUDGE_UNDO_MERGE_MS && !undoSteps.empty() &&
+                           undoSteps.size() == textureNudgeUndoSize &&
+                           std::strcmp(undoSteps.back().labelKey, "runtime_editor.history.nudge_texture") == 0;
+
+        std::optional<UndoStep> before;
+        if (!merge) before = CaptureGeometry(level, "runtime_editor.history.nudge_texture");
+
+        const int count = ForEachTargetSurface(level, hoverAllowed, [&](auto& surface) {
+            surface.texture.ForEachFrame([&](TextureFrame& frame) { frame.textureOffset += delta; });
+        });
+
+        if (count <= 0) return 0;
+
+        if (before) CommitUndoIf(std::move(*before), count);
+
+        textureNudgeLastTicks = now;
+        textureNudgeUndoSize = undoSteps.size();
+        MapEditorInternal::MarkUnsavedChanges();
+        return count;
+    }
+
+    void HandleTextureNudgeKeys(Level& level, const bool hoverAllowed) {
+        const Vector2 directions[4] = {{0.0f, 1.0f}, {0.0f, -1.0f}, {-1.0f, 0.0f}, {1.0f, 0.0f}};
+
+        const float step = MapEditorInternal::GetKeyBind(MapEditorInternal::KEYBIND_RT_BIG_TEXTURE_NUDGE)
+            ? TEXTURE_BIG_NUDGE
+            : TEXTURE_NUDGE;
+        const Uint64 now = SDL_GetTicks();
+
+        for (int i = 0; i < 4; ++i) {
+            bool nudge = false;
+
+            if (MapEditorInternal::GetKeyBindDown(TEXTURE_NUDGE_BINDS[i])) {
+                textureNudgeHeldSince[i] = now;
+                textureNudgeLastRepeat[i] = now;
+                textureNudgeHeld[i] = true;
+                nudge = true;
+            }
+            else if (!MapEditorInternal::GetKeyBind(TEXTURE_NUDGE_BINDS[i]))
+                textureNudgeHeld[i] = false;
+            else if (textureNudgeHeld[i] &&
+                     now - textureNudgeHeldSince[i] >= TEXTURE_NUDGE_REPEAT_DELAY_MS &&
+                     now - textureNudgeLastRepeat[i] >= TEXTURE_NUDGE_REPEAT_INTERVAL_MS) {
+                textureNudgeLastRepeat[i] = now;
+                nudge = true;
+            }
+
+            if (nudge) NudgeTextures(level, {directions[i].x * step, directions[i].y * step}, hoverAllowed);
+        }
+    }
+
     // Call before adding or removing entities.
     UndoStep CaptureEntities(const Level& level, const char* labelKey) {
         (void)level;
@@ -3064,7 +3151,9 @@ namespace RuntimeEditor {
             if (GetKeyBind(KEYBIND_RT_FLY_LEFT)) movement = movement + left;
             if (GetKeyBind(KEYBIND_RT_FLY_RIGHT)) movement = movement - left;
             if (GetKeyBind(KEYBIND_RT_FLY_UP)) movement.y += 1.0f;
-            if (GetKeyBind(KEYBIND_RT_FLY_DOWN)) movement.y -= 1.0f;
+            // Not while an arrow nudges a texture: Shift there means a big
+            // nudge, and the camera mustn't sink with it.
+            if (GetKeyBind(KEYBIND_RT_FLY_DOWN) && !AnyTextureNudgeKeyHeld()) movement.y -= 1.0f;
 
             if (GetKeyBindDown(KEYBIND_RT_SPEED_UP)) moveSpeed += 10.0f;
             if (GetKeyBindDown(KEYBIND_RT_SPEED_DOWN)) moveSpeed -= 10.0f;
@@ -3456,21 +3545,26 @@ namespace RuntimeEditor {
             }
         }
 
-        // Flip texture. Not while left is held: X / Y are the axis locks of
-        // the texture drag above, and pressing one mid-drag mustn't flip.
+        // Flip texture (Ctrl+X / Ctrl+Y) and arrow-key texture nudges. Not
+        // while left is held: X / Y are the axis locks of the texture drag
+        // above, and a key mid-drag mustn't flip or nudge.
         if (windowFocused &&
             !keyboardBlockedByImGui &&
             !InputManager::GetMouseButton(SDL_BUTTON_LEFT) &&
             !TransformGizmo::IsDragging()) {
-            const bool flipX = MapEditorInternal::GetKeyBindDown(MapEditorInternal::KEYBIND_RT_FLIP_TEXTURE_X);
-            const bool flipY = MapEditorInternal::GetKeyBindDown(MapEditorInternal::KEYBIND_RT_FLIP_TEXTURE_Y);
+            const bool flipX = MapEditorInternal::GetComboDown(MapEditorInternal::COMBO_RT_FLIP_TEXTURE_X);
+            const bool flipY = MapEditorInternal::GetComboDown(MapEditorInternal::COMBO_RT_FLIP_TEXTURE_Y);
 
             // The hovered fallback needs the cursor on the view, not a panel.
             if (flipX || flipY) {
                 UndoStep before = CaptureGeometry(level, "runtime_editor.history.flip_texture");
                 CommitUndoIf(std::move(before), FlipTextures(level, flipX, flipY, !mouseBlockedByImGui));
             }
+
+            HandleTextureNudgeKeys(level, !mouseBlockedByImGui);
         }
+        else
+            ResetTextureNudgeRepeat();
 
         if (windowFocused && !keyboardBlockedByImGui) {
             using MapEditorInternal::GetComboDown;
