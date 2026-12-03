@@ -691,7 +691,7 @@ namespace {
 
         const bool mouseClickAllowed = ignoreImGuiMouseBlocking || !mouseBlockedByImGui;
 
-        if (InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT) &&
+        if (InputManager::GetMouseButtonDown(InputManager::MouseButton::LEFT) &&
             !relativeMouseMode &&
             mouseClickAllowed) [[unlikely]] {
             SetRelativeMouseMode(true);

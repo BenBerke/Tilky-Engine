@@ -1,5 +1,6 @@
 #include "EditorInternal.hpp"
 
+#include <algorithm>
 #include <string_view>
 
 #include "Headers/Engine/InputManager.hpp"
@@ -384,55 +385,56 @@ namespace MapEditorInternal {
     // In EditorCombo order. Set B is the same shortcut on the right-hand
     // modifier.
     const EditorComboInfo COMBO_INFO[COMBO_COUNT] = {
-        {"undo",             "editor.combo.undo",             "editor.key_group.shortcuts",         KEYSCOPE_MAP,     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_Z, SDL_SCANCODE_RCTRL, SDL_SCANCODE_Z}},
-        {"redo",             "editor.combo.redo",             "editor.key_group.shortcuts",         KEYSCOPE_MAP,     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_Y, SDL_SCANCODE_RCTRL, SDL_SCANCODE_Y}},
-        {"copy_entities",    "editor.combo.copy_entities",    "editor.key_group.shortcuts",         KEYSCOPE_MAP,     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_C, SDL_SCANCODE_RCTRL, SDL_SCANCODE_C}},
-        {"paste_entities",   "editor.combo.paste_entities",   "editor.key_group.shortcuts",         KEYSCOPE_MAP,     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_V, SDL_SCANCODE_RCTRL, SDL_SCANCODE_V}},
-        {"select_all",       "editor.combo.select_all",       "editor.key_group.shortcuts",         KEYSCOPE_MAP,     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_A, SDL_SCANCODE_RCTRL, SDL_SCANCODE_A}},
-        {"duplicate",        "editor.combo.duplicate",        "editor.key_group.shortcuts",         KEYSCOPE_MAP,     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_D, SDL_SCANCODE_RCTRL, SDL_SCANCODE_D}},
-        {"save",             "editor.combo.save",             "editor.key_group.shortcuts",         KEYSCOPE_MAP,     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_S, SDL_SCANCODE_RCTRL, SDL_SCANCODE_S}},
-        {"copy_sector_events",  "editor.combo.copy_sector_events",  "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_C, SDL_SCANCODE_RALT, SDL_SCANCODE_C}},
-        {"paste_sector_events", "editor.combo.paste_sector_events", "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_V, SDL_SCANCODE_RALT, SDL_SCANCODE_V}},
-        {"copy_sector_all",     "editor.combo.copy_sector_all",     "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_C, SDL_SCANCODE_RSHIFT, SDL_SCANCODE_C}},
-        {"paste_sector_all",    "editor.combo.paste_sector_all",    "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_V, SDL_SCANCODE_RSHIFT, SDL_SCANCODE_V}},
-        {"delete_leave_void",   "editor.combo.delete_leave_void",   "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_DELETE, SDL_SCANCODE_RCTRL, SDL_SCANCODE_DELETE}},
+        {"undo",             "editor.combo.undo",             "editor.key_group.shortcuts",         KEYSCOPE_MAP,     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Z, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Z}},
+        {"redo_shift",       "editor.combo.redo",             "editor.key_group.shortcuts",         KEYSCOPE_MAP,     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_LSHIFT, SDL_SCANCODE_Z, SDL_SCANCODE_RCTRL, SDL_SCANCODE_RSHIFT, SDL_SCANCODE_Z}},
+        {"copy_entities",    "editor.combo.copy_entities",    "editor.key_group.shortcuts",         KEYSCOPE_MAP,     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C}},
+        {"paste_entities",   "editor.combo.paste_entities",   "editor.key_group.shortcuts",         KEYSCOPE_MAP,     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V}},
+        {"select_all",       "editor.combo.select_all",       "editor.key_group.shortcuts",         KEYSCOPE_MAP,     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_A, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_A}},
+        {"duplicate",        "editor.combo.duplicate",        "editor.key_group.shortcuts",         KEYSCOPE_MAP,     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_D, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_D}},
+        {"save",             "editor.combo.save",             "editor.key_group.shortcuts",         KEYSCOPE_MAP,     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_S, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_S}},
+        {"copy_sector_events",  "editor.combo.copy_sector_events",  "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C}},
+        {"paste_sector_events", "editor.combo.paste_sector_events", "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V}},
+        {"copy_sector_all",     "editor.combo.copy_sector_all",     "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C, SDL_SCANCODE_RSHIFT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C}},
+        {"paste_sector_all",    "editor.combo.paste_sector_all",    "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V, SDL_SCANCODE_RSHIFT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V}},
+        {"delete_leave_void",   "editor.combo.delete_leave_void",   "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_DELETE, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_DELETE}},
 
-        {"rt_undo",          "editor.combo.rt_undo",          "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_Z, SDL_SCANCODE_RCTRL, SDL_SCANCODE_Z}},
-        // Ctrl+Shift+Z, since Ctrl+Y flips textures. A new save name, so a
-        // settings file holding the old Ctrl+Y doesn't bring it back.
-        {"rt_redo_shift",    "editor.combo.rt_redo",          "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_Z, SDL_SCANCODE_RCTRL, SDL_SCANCODE_Z}, true},
-        {"rt_copy_texture",  "editor.combo.rt_copy_texture",  "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_C, SDL_SCANCODE_RCTRL, SDL_SCANCODE_C}},
-        {"rt_copy_texture_placement", "editor.combo.rt_copy_texture_placement", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_C, SDL_SCANCODE_RALT, SDL_SCANCODE_C}},
-        {"rt_paste_texture", "editor.combo.rt_paste_texture", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_V, SDL_SCANCODE_RCTRL, SDL_SCANCODE_V}},
-        {"rt_paste_texture_placement", "editor.combo.rt_paste_texture_placement", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_V, SDL_SCANCODE_RALT, SDL_SCANCODE_V}},
-        {"rt_copy_properties", "editor.combo.rt_copy_properties", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_R, SDL_SCANCODE_RCTRL, SDL_SCANCODE_R}},
-        {"rt_paste_properties", "editor.combo.rt_paste_properties", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_F, SDL_SCANCODE_RCTRL, SDL_SCANCODE_F}},
-        {"rt_reset_placement", "editor.combo.rt_reset_placement", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_R, SDL_SCANCODE_RALT, SDL_SCANCODE_R}},
-        {"rt_align_textures", "editor.combo.rt_align_textures", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_G, SDL_SCANCODE_RCTRL, SDL_SCANCODE_G}},
-        {"rt_fit_textures",  "editor.combo.rt_fit_textures",  "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_G, SDL_SCANCODE_RALT, SDL_SCANCODE_G}},
-        {"rt_align_textures_x", "editor.combo.rt_align_textures_x", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_X, SDL_SCANCODE_RALT, SDL_SCANCODE_X}},
-        {"rt_align_textures_y", "editor.combo.rt_align_textures_y", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_Y, SDL_SCANCODE_RALT, SDL_SCANCODE_Y}},
-        {"rt_flood_fill_texture", "editor.combo.rt_flood_fill_texture", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_F, SDL_SCANCODE_RALT, SDL_SCANCODE_F}},
-        {"rt_flip_texture_x", "editor.combo.rt_flip_texture_x", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_X, SDL_SCANCODE_RCTRL, SDL_SCANCODE_X}},
-        {"rt_flip_texture_y", "editor.combo.rt_flip_texture_y", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_Y, SDL_SCANCODE_RCTRL, SDL_SCANCODE_Y}},
+        {"rt_undo",          "editor.combo.rt_undo",          "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Z, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Z}},
+        // Redo is Ctrl+Shift+Z in every editor (Ctrl+Y flips textures in
+        // the runtime editor). New save names, so a settings file holding
+        // the old Ctrl+Y doesn't bring it back.
+        {"rt_redo_shift",    "editor.combo.rt_redo",          "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_LSHIFT, SDL_SCANCODE_Z, SDL_SCANCODE_RCTRL, SDL_SCANCODE_RSHIFT, SDL_SCANCODE_Z}},
+        {"rt_copy_texture",  "editor.combo.rt_copy_texture",  "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C}},
+        {"rt_copy_texture_placement", "editor.combo.rt_copy_texture_placement", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C}},
+        {"rt_paste_texture", "editor.combo.rt_paste_texture", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V}},
+        {"rt_paste_texture_placement", "editor.combo.rt_paste_texture_placement", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V}},
+        {"rt_copy_properties", "editor.combo.rt_copy_properties", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_R, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_R}},
+        {"rt_paste_properties", "editor.combo.rt_paste_properties", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_F, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_F}},
+        {"rt_reset_placement", "editor.combo.rt_reset_placement", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_R, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_R}},
+        {"rt_align_textures", "editor.combo.rt_align_textures", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_G, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_G}},
+        {"rt_fit_textures",  "editor.combo.rt_fit_textures",  "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_G, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_G}},
+        {"rt_align_textures_x", "editor.combo.rt_align_textures_x", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_X, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_X}},
+        {"rt_align_textures_y", "editor.combo.rt_align_textures_y", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Y, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Y}},
+        {"rt_flood_fill_texture", "editor.combo.rt_flood_fill_texture", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_F, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_F}},
+        {"rt_flip_texture_x", "editor.combo.rt_flip_texture_x", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_X, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_X}},
+        {"rt_flip_texture_y", "editor.combo.rt_flip_texture_y", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Y, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Y}},
 
-        {"select_group_1", "editor.combo.select_group_1", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_1, SDL_SCANCODE_RALT, SDL_SCANCODE_1}},
-        {"select_group_2", "editor.combo.select_group_2", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_2, SDL_SCANCODE_RALT, SDL_SCANCODE_2}},
-        {"select_group_3", "editor.combo.select_group_3", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_3, SDL_SCANCODE_RALT, SDL_SCANCODE_3}},
-        {"select_group_4", "editor.combo.select_group_4", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_4, SDL_SCANCODE_RALT, SDL_SCANCODE_4}},
-        {"select_group_5", "editor.combo.select_group_5", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_5, SDL_SCANCODE_RALT, SDL_SCANCODE_5}},
-        {"select_group_6", "editor.combo.select_group_6", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_6, SDL_SCANCODE_RALT, SDL_SCANCODE_6}},
-        {"select_group_7", "editor.combo.select_group_7", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_7, SDL_SCANCODE_RALT, SDL_SCANCODE_7}},
-        {"select_group_8", "editor.combo.select_group_8", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_8, SDL_SCANCODE_RALT, SDL_SCANCODE_8}},
-        {"select_group_9", "editor.combo.select_group_9", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_9, SDL_SCANCODE_RALT, SDL_SCANCODE_9}},
-        {"select_group_10", "editor.combo.select_group_10", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_0, SDL_SCANCODE_RALT, SDL_SCANCODE_0}},
+        {"select_group_1", "editor.combo.select_group_1", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_1, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_1}},
+        {"select_group_2", "editor.combo.select_group_2", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_2, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_2}},
+        {"select_group_3", "editor.combo.select_group_3", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_3, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_3}},
+        {"select_group_4", "editor.combo.select_group_4", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_4, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_4}},
+        {"select_group_5", "editor.combo.select_group_5", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_5, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_5}},
+        {"select_group_6", "editor.combo.select_group_6", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_6, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_6}},
+        {"select_group_7", "editor.combo.select_group_7", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_7, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_7}},
+        {"select_group_8", "editor.combo.select_group_8", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_8, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_8}},
+        {"select_group_9", "editor.combo.select_group_9", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_9, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_9}},
+        {"select_group_10", "editor.combo.select_group_10", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_0, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_0}},
 
-        {"command_palette",  "editor.combo.command_palette",  "editor.key_group.all_editors",        KEYSCOPE_MAP,     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_P, SDL_SCANCODE_RCTRL, SDL_SCANCODE_P}, true},
+        {"command_palette",  "editor.combo.command_palette",  "editor.key_group.all_editors",        KEYSCOPE_MAP,     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_LSHIFT, SDL_SCANCODE_P, SDL_SCANCODE_RCTRL, SDL_SCANCODE_RSHIFT, SDL_SCANCODE_P}},
 
-        {"ui_undo",          "editor.combo.ui_undo",          "editor.key_group.ui_shortcuts",      KEYSCOPE_UI,      {SDL_SCANCODE_LCTRL, SDL_SCANCODE_Z, SDL_SCANCODE_RCTRL, SDL_SCANCODE_Z}},
-        {"ui_redo",          "editor.combo.ui_redo",          "editor.key_group.ui_shortcuts",      KEYSCOPE_UI,      {SDL_SCANCODE_LCTRL, SDL_SCANCODE_Y, SDL_SCANCODE_RCTRL, SDL_SCANCODE_Y}},
-        {"ui_duplicate",     "editor.combo.ui_duplicate",     "editor.key_group.ui_shortcuts",      KEYSCOPE_UI,      {SDL_SCANCODE_LCTRL, SDL_SCANCODE_D, SDL_SCANCODE_RCTRL, SDL_SCANCODE_D}},
-        {"ui_select_all",    "editor.combo.ui_select_all",    "editor.key_group.ui_shortcuts",      KEYSCOPE_UI,      {SDL_SCANCODE_LCTRL, SDL_SCANCODE_A, SDL_SCANCODE_RCTRL, SDL_SCANCODE_A}},
+        {"ui_undo",          "editor.combo.ui_undo",          "editor.key_group.ui_shortcuts",      KEYSCOPE_UI,      {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Z, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Z}},
+        {"ui_redo_shift",    "editor.combo.ui_redo",          "editor.key_group.ui_shortcuts",      KEYSCOPE_UI,      {SDL_SCANCODE_LCTRL, SDL_SCANCODE_LSHIFT, SDL_SCANCODE_Z, SDL_SCANCODE_RCTRL, SDL_SCANCODE_RSHIFT, SDL_SCANCODE_Z}},
+        {"ui_duplicate",     "editor.combo.ui_duplicate",     "editor.key_group.ui_shortcuts",      KEYSCOPE_UI,      {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_D, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_D}},
+        {"ui_select_all",    "editor.combo.ui_select_all",    "editor.key_group.ui_shortcuts",      KEYSCOPE_UI,      {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_A, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_A}},
     };
 
     SDL_Scancode comboBindings[COMBO_COUNT][COMBO_SLOTS] = {};
@@ -489,26 +491,60 @@ namespace MapEditorInternal {
             }
         }
 
-        // `key` is the second key of a combo used in `scope` whose first key
-        // is held right now.
-        bool ShiftHeld() {
-            return InputManager::GetKey(SDL_SCANCODE_LSHIFT) || InputManager::GetKey(SDL_SCANCODE_RSHIFT);
+        // How many held keys the set of `combo` starting at slot `set` has
+        // (0-2, empty slots left out), or -1 when one of them isn't held.
+        int HeldKeysOfSet(const int combo, const int set) {
+            int count = 0;
+
+            for (int slot = set; slot < set + COMBO_SET_KEYS - 1; ++slot) {
+                const SDL_Scancode key = comboBindings[combo][slot];
+                if (key == SDL_SCANCODE_UNKNOWN) continue;
+                if (!InputManager::GetKey(key)) return -1;
+                ++count;
+            }
+
+            return count;
         }
 
+        SDL_Scancode LastKeyOfSet(const int combo, const int set) {
+            return comboBindings[combo][set + COMBO_SET_KEYS - 1];
+        }
+
+        // `key` is the last key of a combo used in `scope` whose held keys
+        // (at least one) are held right now.
         bool IsKeyTakenByCombo(const SDL_Scancode key, const KeyBindScope scope) {
             for (int combo = 0; combo < COMBO_COUNT; ++combo) {
                 if (!ComboUsedInScope(combo, scope)) continue;
-                if (COMBO_INFO[combo].needsShift && !ShiftHeld()) continue;
 
-                for (int set = 0; set < COMBO_SLOTS; set += 2) {
-                    const SDL_Scancode first = comboBindings[combo][set];
-                    const SDL_Scancode second = comboBindings[combo][set + 1];
-
-                    if (second == key && first != SDL_SCANCODE_UNKNOWN && InputManager::GetKey(first)) return true;
-                }
+                for (int set = 0; set < COMBO_SLOTS; set += COMBO_SET_KEYS)
+                    if (LastKeyOfSet(combo, set) == key && HeldKeysOfSet(combo, set) > 0) return true;
             }
 
             return false;
+        }
+
+        // The most held keys of a set of `combo` whose last key is `key`,
+        // pressed this frame, with its held keys held; -1 when none fires.
+        int FiringHeldKeys(const int combo, const SDL_Scancode key) {
+            int best = -1;
+
+            for (int set = 0; set < COMBO_SLOTS; set += COMBO_SET_KEYS) {
+                if (LastKeyOfSet(combo, set) != key) continue;
+
+                // An empty held slot takes the other held key (Ctrl+Z is
+                // Ctrl, Ctrl, Z), or the last key when both are empty.
+                SDL_Scancode first = comboBindings[combo][set];
+                SDL_Scancode second = comboBindings[combo][set + 1];
+                int heldCount = (first != SDL_SCANCODE_UNKNOWN) + (second != SDL_SCANCODE_UNKNOWN);
+
+                if (first == SDL_SCANCODE_UNKNOWN) first = second;
+                if (second == SDL_SCANCODE_UNKNOWN) second = first;
+                if (first == SDL_SCANCODE_UNKNOWN) first = second = key;
+
+                if (InputManager::GetTripleKeyShortcut(first, second, key)) best = std::max(best, heldCount);
+            }
+
+            return best;
         }
     }
 
@@ -572,14 +608,23 @@ namespace MapEditorInternal {
              InputManager::GetKeyDown(SDL_SCANCODE_V) || InputManager::GetKeyDown(SDL_SCANCODE_D)))
             return false;
 
-        if (COMBO_INFO[combo].needsShift && !ShiftHeld()) return false;
+        const KeyBindScope scope = COMBO_INFO[combo].scope;
 
-        for (int set = 0; set < COMBO_SLOTS; set += 2) {
-            const SDL_Scancode first = comboBindings[combo][set];
-            const SDL_Scancode second = comboBindings[combo][set + 1];
+        for (int set = 0; set < COMBO_SLOTS; set += COMBO_SET_KEYS) {
+            const SDL_Scancode last = LastKeyOfSet(combo, set);
+            if (last == SDL_SCANCODE_UNKNOWN || !InputManager::GetKeyDown(last)) continue;
 
-            if (second == SDL_SCANCODE_UNKNOWN || !InputManager::GetKeyDown(second)) continue;
-            if (first == SDL_SCANCODE_UNKNOWN || InputManager::GetKey(first)) return true;
+            const int held = FiringHeldKeys(combo, last);
+            if (held < 0) continue;
+
+            // A longer combo on the same key wins: Ctrl+Shift+Z is Redo, not
+            // also Undo.
+            bool beaten = false;
+
+            for (int other = 0; other < COMBO_COUNT && !beaten; ++other)
+                if (other != combo && ComboUsedInScope(other, scope) && FiringHeldKeys(other, last) > held) beaten = true;
+
+            if (!beaten) return true;
         }
 
         return false;
@@ -593,16 +638,20 @@ namespace MapEditorInternal {
     }
 
     std::string ComboName(const EditorCombo combo) {
-        for (int set = 0; set < COMBO_SLOTS; set += 2) {
-            const SDL_Scancode first = comboBindings[combo][set];
-            const SDL_Scancode second = comboBindings[combo][set + 1];
+        for (int set = 0; set < COMBO_SLOTS; set += COMBO_SET_KEYS) {
+            if (LastKeyOfSet(combo, set) == SDL_SCANCODE_UNKNOWN) continue;
 
-            if (second == SDL_SCANCODE_UNKNOWN) continue;
+            std::string name;
 
-            const std::string shift = COMBO_INFO[combo].needsShift ? Localisation::Get("editor.user_settings.key_shift") + "+" : std::string();
+            for (int slot = set; slot < set + COMBO_SET_KEYS; ++slot) {
+                const SDL_Scancode key = comboBindings[combo][slot];
+                if (key == SDL_SCANCODE_UNKNOWN) continue;
 
-            if (first == SDL_SCANCODE_UNKNOWN) return shift + InputManager::ScancodeToString(second);
-            return InputManager::ScancodeToString(first) + "+" + shift + InputManager::ScancodeToString(second);
+                if (!name.empty()) name += "+";
+                name += InputManager::ScancodeToString(key);
+            }
+
+            return name;
         }
 
         return Localisation::Get("editor.user_settings.key_none");

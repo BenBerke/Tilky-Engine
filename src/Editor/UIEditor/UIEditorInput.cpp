@@ -689,9 +689,9 @@ namespace {
     }
 
     void HandleCanvasMouse(Level& level, const Vector2& mouseScreen, const Vector2& mouseCanvas) {
-        if (InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT)) HandleMousePress(level, mouseScreen, mouseCanvas);
+        if (InputManager::GetMouseButtonDown(InputManager::MouseButton::LEFT)) HandleMousePress(level, mouseScreen, mouseCanvas);
 
-        if (InputManager::GetMouseButton(SDL_BUTTON_LEFT)) {
+        if (InputManager::GetMouseButton(InputManager::MouseButton::LEFT)) {
             if (uiDragMode == UIDragMode::PendingClick &&
                 !NearScreenPoint(mouseScreen, uiDragStartMouseScreen, UI_CLICK_DRAG_THRESHOLD)) {
                 if (uiPendingClickEntity != INVALID_ID) BeginDrag(level, UIDragMode::Move, UI_GIZMO_BODY);
@@ -707,7 +707,7 @@ namespace {
             }
         }
 
-        if (InputManager::GetMouseButtonUp(SDL_BUTTON_LEFT)) {
+        if (InputManager::GetMouseButtonUp(InputManager::MouseButton::LEFT)) {
             if (uiDragMode == UIDragMode::PendingClick) {
                 uiDragMode = UIDragMode::None;
                 HandleClick(level, mouseScreen, mouseCanvas);
@@ -721,7 +721,7 @@ namespace {
 
         // Right click: the canvas context menu (drawn by UIEditorUI.cpp). On
         // an element that isn't selected it selects that element first.
-        if (uiDragMode == UIDragMode::None && InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT)) {
+        if (uiDragMode == UIDragMode::None && InputManager::GetMouseButtonDown(InputManager::MouseButton::RIGHT)) {
             const std::vector<ID> stack = UIEntitiesAtCanvasPoint(level, mouseCanvas);
 
             uiContextMenuOnElement = !stack.empty();
@@ -1145,7 +1145,7 @@ namespace MapEditorInternal {
         if (!keyboardBlockedByImgui) HandleCanvasKeys(level);
 
         if (!mouseBlockedByImGui || dragging) {
-            if (!dragging && InputManager::GetMouseButton(SDL_BUTTON_MIDDLE)) {
+            if (!dragging && InputManager::GetMouseButton(InputManager::MouseButton::MIDDLE)) {
                 const Vector2 mouseDelta = InputManager::GetMouseDelta();
                 uiCanvasPan.x -= mouseDelta.x / uiCanvasZoom;
                 uiCanvasPan.y -= mouseDelta.y / uiCanvasZoom;

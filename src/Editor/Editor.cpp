@@ -178,8 +178,8 @@ namespace {
         const bool mayHaveNewTexture =
             undoHistoryVersion != checkedUndoVersion ||
             InputManager::GetAnyKeyDown() != SDL_SCANCODE_UNKNOWN ||
-            InputManager::GetMouseButtonUp(SDL_BUTTON_LEFT) ||
-            InputManager::GetMouseButtonUp(SDL_BUTTON_RIGHT);
+            InputManager::GetMouseButtonUp(InputManager::MouseButton::LEFT) ||
+            InputManager::GetMouseButtonUp(InputManager::MouseButton::RIGHT);
 
         checkedUndoVersion = undoHistoryVersion;
 
@@ -472,7 +472,7 @@ namespace Editor {
 
         // Held from the frame the middle button pans the map (the canvas has
         // the mouse) until it goes up; off in the UI editor.
-        SetPanCursorLocked(currentState == STATE_MAP && InputManager::GetMouseButton(SDL_BUTTON_MIDDLE) &&
+        SetPanCursorLocked(currentState == STATE_MAP && InputManager::GetMouseButton(InputManager::MouseButton::MIDDLE) &&
                            (panCursorLocked || !mouseBlockedByImGui));
 
         if (currentState == STATE_MAP) {

@@ -1904,10 +1904,10 @@ namespace MapEditorInternal {
     [[nodiscard]] bool GetKeyBindDown(EditorKeyBind bind);
     [[nodiscard]] bool GetKeyBind(EditorKeyBind bind);
 
-    // Two-key shortcuts: hold the first key, press the second. Each has two
-    // sets of two keys (COMBO_SLOTS: set A is slots 0-1, set B slots 2-3),
-    // either of which triggers it. A set with an empty first key is just
-    // its second key; one with an empty second key is off.
+    // Shortcuts of up to three keys: hold the first two, press the third.
+    // Each has two sets of three keys (COMBO_SLOTS: set A is slots 0-2, set
+    // B slots 3-5), either of which triggers it. Empty held keys are left
+    // out (Ctrl+Z is Ctrl, none, Z); a set with an empty last key is off.
     enum EditorCombo {
         // 2D editor
         COMBO_UNDO,
@@ -1958,7 +1958,8 @@ namespace MapEditorInternal {
         COMBO_COUNT
     };
 
-    constexpr int COMBO_SLOTS = 4;
+    constexpr int COMBO_SET_KEYS = 3; // two held, then the one pressed
+    constexpr int COMBO_SLOTS = 2 * COMBO_SET_KEYS;
 
     struct EditorComboInfo {
         const char* saveName;
@@ -1966,16 +1967,14 @@ namespace MapEditorInternal {
         const char* groupKey;
         KeyBindScope scope;
         SDL_Scancode defaults[COMBO_SLOTS];
-
-        // Shift has to be held too: a third key, fixed, on top of the two
-        // rebindable ones (Ctrl+Shift+P).
-        bool needsShift = false;
     };
 
     extern const EditorComboInfo COMBO_INFO[COMBO_COUNT];
     extern SDL_Scancode comboBindings[COMBO_COUNT][COMBO_SLOTS];
 
-    // A set's first key held and its second pressed this frame.
+    // A set's held keys held and its last key pressed this frame. When a
+    // longer combo of the same editor with the same last key fires too
+    // (Ctrl+Shift+Z over Ctrl+Z), only the longer one does.
     [[nodiscard]] bool GetComboDown(EditorCombo combo);
 
     // The asset browser calls this every frame it has keyboard focus: its

@@ -360,18 +360,26 @@ namespace MapEditorInternal {
                 }
             }
 
-            // Same for the combos, four slots each.
+            // Same for the combos, six slots each. Older files have four (two
+            // keys a set): each set's middle key then keeps its default, the
+            // fixed Shift those combos used to have (Ctrl+Shift+P).
             if (const auto combosIt = settings.find("comboBindings"); combosIt != settings.end() && combosIt->is_object()) {
                 for (int combo = 0; combo < COMBO_COUNT; ++combo) {
                     const auto it = combosIt->find(COMBO_INFO[combo].saveName);
                     if (it == combosIt->end() || !it->is_array()) continue;
 
-                    for (int slot = 0; slot < COMBO_SLOTS && slot < static_cast<int>(it->size()); ++slot) {
+                    constexpr int OLD_COMBO_SLOTS = 4;
+                    constexpr int OLD_TO_NEW_SLOT[OLD_COMBO_SLOTS] = {0, 2, 3, 5};
+                    const bool oldFormat = it->size() == OLD_COMBO_SLOTS;
+                    const int slotCount = oldFormat ? OLD_COMBO_SLOTS : COMBO_SLOTS;
+
+                    for (int slot = 0; slot < slotCount && slot < static_cast<int>(it->size()); ++slot) {
                         const nlohmann::json& value = (*it)[slot];
                         if (!value.is_number_integer()) continue;
 
                         const int code = value.get<int>();
-                        if (code >= SDL_SCANCODE_UNKNOWN && code < SDL_SCANCODE_COUNT) comboBindings[combo][slot] = static_cast<SDL_Scancode>(code);
+                        const int target = oldFormat ? OLD_TO_NEW_SLOT[slot] : slot;
+                        if (code >= SDL_SCANCODE_UNKNOWN && code < SDL_SCANCODE_COUNT) comboBindings[combo][target] = static_cast<SDL_Scancode>(code);
                     }
                 }
             }
@@ -421,7 +429,7 @@ namespace MapEditorInternal {
         return bindings;
     }
 
-    // {"undo": [224, 29, 228, 29], ...} - set A then set B, 0 = empty.
+    // {"undo": [224, 0, 29, 228, 0, 29], ...} - set A then set B, 0 = empty.
     nlohmann::json SerializeComboBindings() {
         nlohmann::json bindings = nlohmann::json::object();
 

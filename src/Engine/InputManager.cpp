@@ -437,23 +437,29 @@ namespace InputManager {
 
     bool GetTripleKeyDown(const SDL_Scancode key, const SDL_Scancode keyTwo, const SDL_Scancode keyThree) {
         const bool allHeld = GetKey(key) && GetKey(keyTwo) && GetKey(keyThree);
-        const bool anyFirstFrame = GetKeyDown(key) || GetKeyDown(keyTwo) || GetKey(keyThree);
+        const bool anyFirstFrame = GetKeyDown(key) || GetKeyDown(keyTwo) || GetKeyDown(keyThree);
         return allHeld && anyFirstFrame;
     }
+
+    bool GetTripleKeyShortcut(const SDL_Scancode key, const SDL_Scancode keyTwo, const SDL_Scancode lastKey) {
+        const bool firstTwo = GetKey(key) && GetKey(keyTwo);
+        return firstTwo && GetKey(lastKey);
+    }
+
     bool GetTripleKey(const SDL_Scancode key, const SDL_Scancode keyTwo, const SDL_Scancode keyThree) {
         return GetKey(key) && GetKey(keyTwo) && GetKey(keyThree);
     }
 
-    bool GetMouseButtonDown(const Uint32 button) {
-        return (mouseState & SDL_BUTTON_MASK(button)) && !(prevMouseState & SDL_BUTTON_MASK(button));
+    bool GetMouseButtonDown(const MouseButton button) {
+        return (mouseState & SDL_BUTTON_MASK(static_cast<uint32_t>(button))) && !(prevMouseState & SDL_BUTTON_MASK(static_cast<uint32_t>(button)));
     }
 
-    bool GetMouseButton(const Uint32 button) {
-        return (mouseState & SDL_BUTTON_MASK(button)) != 0;
+    bool GetMouseButton(const MouseButton button) {
+        return (mouseState & SDL_BUTTON_MASK(static_cast<uint32_t>(button))) != 0;
     }
 
-    bool GetMouseButtonUp(Uint32 button) {
-        return !(mouseState & SDL_BUTTON_MASK(button)) && (prevMouseState & SDL_BUTTON_MASK(button));
+    bool GetMouseButtonUp(const MouseButton button) {
+        return !(mouseState & SDL_BUTTON_MASK(static_cast<uint32_t>(button))) && (prevMouseState & SDL_BUTTON_MASK(static_cast<uint32_t>(button)));
     }
 
     SDL_Scancode GetAnyKey() {

@@ -3097,7 +3097,7 @@ namespace RuntimeEditor {
 
         //region look
 
-        const bool middleHeld = InputManager::GetMouseButton(SDL_BUTTON_MIDDLE);
+        const bool middleHeld = InputManager::GetMouseButton(InputManager::MouseButton::MIDDLE);
 
         // The Scene test gates only the *start* of a look. Once the cursor is
         // hidden ImGui keeps reporting the position it froze at, so re-testing
@@ -3343,7 +3343,7 @@ namespace RuntimeEditor {
         }
 
         if (TransformGizmo::IsDragging() &&
-            (gizmoTarget == nullptr || !haveGizmoView || !InputManager::GetMouseButton(SDL_BUTTON_LEFT) || !windowFocused)) {
+            (gizmoTarget == nullptr || !haveGizmoView || !InputManager::GetMouseButton(InputManager::MouseButton::LEFT) || !windowFocused)) {
             TransformGizmo::EndDrag();
 
             if (gizmoChangedTransform) {
@@ -3355,7 +3355,7 @@ namespace RuntimeEditor {
             gizmoChangedTransform = false;
         }
 
-        if (InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT) &&
+        if (InputManager::GetMouseButtonDown(InputManager::MouseButton::LEFT) &&
             gizmoTarget != nullptr &&
             haveGizmoView &&
             windowFocused &&
@@ -3428,11 +3428,11 @@ namespace RuntimeEditor {
             : -1;
 
         const bool slopeDragTakesMouse = haveGizmoView && UpdateSlopeDrag(level, gizmoView,
-            InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT) && windowFocused && !mouseBlockedByImGui && !dragDropActive && !cameraLooking,
-            InputManager::GetMouseButton(SDL_BUTTON_LEFT) && windowFocused,
+            InputManager::GetMouseButtonDown(InputManager::MouseButton::LEFT) && windowFocused && !mouseBlockedByImGui && !dragDropActive && !cameraLooking,
+            InputManager::GetMouseButton(InputManager::MouseButton::LEFT) && windowFocused,
             MapEditorInternal::GetKeyBind(MapEditorInternal::KEYBIND_RT_DISABLE_SNAP));
 
-        if (InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT) &&
+        if (InputManager::GetMouseButtonDown(InputManager::MouseButton::LEFT) &&
             windowFocused &&
             !mouseBlockedByImGui &&
             !dragDropActive &&
@@ -3490,7 +3490,7 @@ namespace RuntimeEditor {
         }
 
         if (draggingUv &&
-            (!InputManager::GetMouseButton(SDL_BUTTON_LEFT) || !windowFocused)) {
+            (!InputManager::GetMouseButton(InputManager::MouseButton::LEFT) || !windowFocused)) {
             draggingUv = false;
             uvDragSurface = {};
             SetCursorLocked(cameraLooking || draggingUv);
@@ -3550,7 +3550,7 @@ namespace RuntimeEditor {
         // above, and a key mid-drag mustn't flip or nudge.
         if (windowFocused &&
             !keyboardBlockedByImGui &&
-            !InputManager::GetMouseButton(SDL_BUTTON_LEFT) &&
+            !InputManager::GetMouseButton(InputManager::MouseButton::LEFT) &&
             !TransformGizmo::IsDragging()) {
             const bool flipX = MapEditorInternal::GetComboDown(MapEditorInternal::COMBO_RT_FLIP_TEXTURE_X);
             const bool flipY = MapEditorInternal::GetComboDown(MapEditorInternal::COMBO_RT_FLIP_TEXTURE_Y);
@@ -3797,7 +3797,7 @@ namespace RuntimeEditor {
 
             if (pick && !keyboardBlockedByImGui && InputManager::GetKeyDown(SDL_SCANCODE_ESCAPE))
                 MapEditorInternal::CancelObjectPick();
-            else if (pick && InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT) && !mouseBlockedByImGui) {
+            else if (pick && InputManager::GetMouseButtonDown(InputManager::MouseButton::RIGHT) && !mouseBlockedByImGui) {
                 rightClickTaken = true;
 
                 const std::optional<RayHit> geometryHit = pick->kind == ObjectPickKind::ENTITY
@@ -3832,7 +3832,7 @@ namespace RuntimeEditor {
         if (WallSnap::IsPicking() && !keyboardBlockedByImGui && InputManager::GetKeyDown(SDL_SCANCODE_ESCAPE))
             WallSnap::CancelPicking();
 
-        if (!rightClickTaken && WallSnap::IsPicking() && InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT) && !mouseBlockedByImGui) {
+        if (!rightClickTaken && WallSnap::IsPicking() && InputManager::GetMouseButtonDown(InputManager::MouseButton::RIGHT) && !mouseBlockedByImGui) {
             rightClickTaken = true;
 
             const std::optional<RayHit> wallHit = GameFunctions::RaycastGeometry(level, rayOrigin, rayDirection, RAY_LENGTH);
@@ -3865,7 +3865,7 @@ namespace RuntimeEditor {
         // the by-height one.
         const bool selectConnectedHeld = MapEditorInternal::GetKeyBind(MapEditorInternal::KEYBIND_RT_SELECT_CONNECTED);
 
-        if (!rightClickTaken && InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT) && !mouseBlockedByImGui && selectConnectedHeld) {
+        if (!rightClickTaken && InputManager::GetMouseButtonDown(InputManager::MouseButton::RIGHT) && !mouseBlockedByImGui && selectConnectedHeld) {
             rightClickTaken = true;
 
             const bool byHeight = MapEditorInternal::GetKeyBind(MapEditorInternal::KEYBIND_RT_CONNECTED_BY_HEIGHT);
@@ -3878,12 +3878,12 @@ namespace RuntimeEditor {
         // Select by texture: its key held while right clicking.
         const bool selectByTextureHeld = MapEditorInternal::GetKeyBind(MapEditorInternal::KEYBIND_RT_SELECT_BY_TEXTURE);
 
-        if (!rightClickTaken && InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT) && !mouseBlockedByImGui && selectByTextureHeld && SelectAllWithHoveredTexture(level))
+        if (!rightClickTaken && InputManager::GetMouseButtonDown(InputManager::MouseButton::RIGHT) && !mouseBlockedByImGui && selectByTextureHeld && SelectAllWithHoveredTexture(level))
             ShowToastf("runtime_editor.toast.selected_by_texture", static_cast<int>(SelectionCount()));
 
         //endregion
 
-        if (!rightClickTaken && InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT) && !mouseBlockedByImGui && !selectByTextureHeld) {
+        if (!rightClickTaken && InputManager::GetMouseButtonDown(InputManager::MouseButton::RIGHT) && !mouseBlockedByImGui && !selectByTextureHeld) {
             if (!hit.has_value()) {
                 spdlog::info("Runtime editor ray missed");
                 return;
@@ -3986,7 +3986,7 @@ namespace RuntimeEditor {
 
         const float wheel = InputManager::GetMouseWheelScroll();
 
-        const bool middleHeldNow = InputManager::GetMouseButton(SDL_BUTTON_MIDDLE);
+        const bool middleHeldNow = InputManager::GetMouseButton(InputManager::MouseButton::MIDDLE);
 
         if (middleHeldNow) lastMiddleHeldTicks = SDL_GetTicks();
 
@@ -4080,7 +4080,7 @@ namespace RuntimeEditor {
         // An edit may have pointed a surface at an image the atlas doesn't
         // have yet. Not a full refresh: that rescans Assets and froze a frame
         // at the end of every inspector edit or UV drag.
-        if (InputManager::GetMouseButtonUp(SDL_BUTTON_LEFT)) runtimeRenderer->RefreshTexturesIfLevelNeedsNew();
+        if (InputManager::GetMouseButtonUp(InputManager::MouseButton::LEFT)) runtimeRenderer->RefreshTexturesIfLevelNeedsNew();
 
         // Clears the shared selection (pushed below).
         if (!keyboardBlockedByImGui && InputManager::GetKeyDown(SDL_SCANCODE_ESCAPE)) {

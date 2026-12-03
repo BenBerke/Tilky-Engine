@@ -1145,7 +1145,7 @@ namespace MapEditorInternal {
 
             const Vector2 mouseScreen = MapMousePosition();
 
-            if (InputManager::GetMouseButton(SDL_BUTTON_LEFT)) {
+            if (InputManager::GetMouseButton(InputManager::MouseButton::LEFT)) {
                 const float dx = mouseScreen.x - boxSelectStartScreen.x;
                 const float dy = mouseScreen.y - boxSelectStartScreen.y;
 
@@ -1198,7 +1198,7 @@ namespace MapEditorInternal {
             // Right click (dropping a half-drawn linedef, or opening what is
             // under the cursor) is handled in HandleEditorInput, for every mode.
 
-            if (InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT)) {
+            if (InputManager::GetMouseButtonDown(InputManager::MouseButton::LEFT)) {
                 // While a linedef is half drawn every click places its end.
                 // A click on its own start does nothing.
                 if (drawingLinedef) {
@@ -1277,7 +1277,7 @@ namespace MapEditorInternal {
 
             if (!draggingLinedefGeometry) return;
 
-            if (InputManager::GetMouseButton(SDL_BUTTON_LEFT)) UpdateLinedefDrag(mouseWorld);
+            if (InputManager::GetMouseButton(InputManager::MouseButton::LEFT)) UpdateLinedefDrag(mouseWorld);
             else EndLinedefDrag();
         }
 
@@ -1303,7 +1303,7 @@ namespace MapEditorInternal {
 
             // Right click is handled in HandleEditorInput, for every mode.
 
-            if (InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT)) {
+            if (InputManager::GetMouseButtonDown(InputManager::MouseButton::LEFT)) {
                 // Alt+click splits the wall under the cursor at that point,
                 // snapped along the wall to the grid unless Ctrl is held.
                 if (SplitModifierHeld()) {
@@ -1376,7 +1376,7 @@ namespace MapEditorInternal {
 
             if (!draggingWallGeometry) return;
 
-            if (InputManager::GetMouseButton(SDL_BUTTON_LEFT)) UpdateWallDrag(mouseWorld);
+            if (InputManager::GetMouseButton(InputManager::MouseButton::LEFT)) UpdateWallDrag(mouseWorld);
             else EndWallDrag();
         }
     }
@@ -1970,7 +1970,7 @@ namespace MapEditorInternal {
         bool UpdateSceneCameraDrag(Level& level, const Vector2& mouseWorld, const Vector2& mouseScreen,
                                    const bool mouseBlockedByImGui) {
             if (draggingSceneCamera) {
-                if (!InputManager::GetMouseButton(SDL_BUTTON_LEFT) || !RuntimeSession::EditorViewRunning()) {
+                if (!InputManager::GetMouseButton(InputManager::MouseButton::LEFT) || !RuntimeSession::EditorViewRunning()) {
                     draggingSceneCamera = false;
                     return false;
                 }
@@ -1988,7 +1988,7 @@ namespace MapEditorInternal {
                 return true;
             }
 
-            if (mouseBlockedByImGui || !InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT) ||
+            if (mouseBlockedByImGui || !InputManager::GetMouseButtonDown(InputManager::MouseButton::LEFT) ||
                 IsPaintSelectActive(mouseBlockedByImGui) || !PickSceneCameraIcon(mouseScreen))
                 return false;
 
@@ -2559,8 +2559,8 @@ namespace MapEditorInternal {
         // its release doesn't select or end anything there.
         static bool swallowingClick = false;
         if (swallowingClick) {
-            const bool stillPressed = InputManager::GetMouseButton(SDL_BUTTON_LEFT) || InputManager::GetMouseButton(SDL_BUTTON_RIGHT) ||
-                                      InputManager::GetMouseButtonUp(SDL_BUTTON_LEFT) || InputManager::GetMouseButtonUp(SDL_BUTTON_RIGHT);
+            const bool stillPressed = InputManager::GetMouseButton(InputManager::MouseButton::LEFT) || InputManager::GetMouseButton(InputManager::MouseButton::RIGHT) ||
+                                      InputManager::GetMouseButtonUp(InputManager::MouseButton::LEFT) || InputManager::GetMouseButtonUp(InputManager::MouseButton::RIGHT);
             if (stillPressed) return true;
             swallowingClick = false;
         }
@@ -2585,7 +2585,7 @@ namespace MapEditorInternal {
         const Vector2 mouseWorld = ScreenToWorld(MapMousePosition(), cameraPos);
         teleporterPickHoveredSectorID = SectorIDAt(mouseWorld);
 
-        if (!InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT) && !InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT)) return false;
+        if (!InputManager::GetMouseButtonDown(InputManager::MouseButton::LEFT) && !InputManager::GetMouseButtonDown(InputManager::MouseButton::RIGHT)) return false;
 
         swallowingClick = true;
         const TeleporterPick pick = *teleporterPick;
@@ -2713,8 +2713,8 @@ namespace MapEditorInternal {
         // its release doesn't select or end anything there.
         static bool swallowingClick = false;
         if (swallowingClick) {
-            const bool stillPressed = InputManager::GetMouseButton(SDL_BUTTON_LEFT) || InputManager::GetMouseButton(SDL_BUTTON_RIGHT) ||
-                                      InputManager::GetMouseButtonUp(SDL_BUTTON_LEFT) || InputManager::GetMouseButtonUp(SDL_BUTTON_RIGHT);
+            const bool stillPressed = InputManager::GetMouseButton(InputManager::MouseButton::LEFT) || InputManager::GetMouseButton(InputManager::MouseButton::RIGHT) ||
+                                      InputManager::GetMouseButtonUp(InputManager::MouseButton::LEFT) || InputManager::GetMouseButtonUp(InputManager::MouseButton::RIGHT);
             if (stillPressed) return true;
             swallowingClick = false;
         }
@@ -2742,7 +2742,7 @@ namespace MapEditorInternal {
         const Vector2 mouseWorld = ScreenToWorld(MapMousePosition(), cameraPos);
         objectPickHoveredID = ObjectPickTargetAt(objectPick->kind, mouseWorld);
 
-        if (!InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT) && !InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT)) return false;
+        if (!InputManager::GetMouseButtonDown(InputManager::MouseButton::LEFT) && !InputManager::GetMouseButtonDown(InputManager::MouseButton::RIGHT)) return false;
 
         swallowingClick = true;
         TryFinishObjectPick(objectPickHoveredID);
@@ -2809,7 +2809,7 @@ namespace MapEditorInternal {
             SceneCameraDrag::UpdateSceneCameraDrag(level, mouseWorld, mouseScreen, mouseBlockedByImGui);
 
         if (!mouseBlockedByImGui && !sceneCameraHasMouse) {
-            if (InputManager::GetMouseButton(SDL_BUTTON_MIDDLE)) {
+            if (InputManager::GetMouseButton(InputManager::MouseButton::MIDDLE)) {
                 const Vector2 mouseDelta = InputManager::GetMouseDelta();
 
                 cameraPos.x -= mouseDelta.x / editorZoom;
@@ -2820,13 +2820,13 @@ namespace MapEditorInternal {
             else if (IsPaintSelectActive(mouseBlockedByImGui)) {
                 const bool ctrlHeld = InputManager::GetKey(SDL_SCANCODE_LCTRL) || InputManager::GetKey(SDL_SCANCODE_RCTRL);
 
-                if (InputManager::GetMouseButton(SDL_BUTTON_LEFT)) PaintSelectAt(level, mouseWorld, ctrlHeld);
-                else if (paintSelectTool && InputManager::GetMouseButton(SDL_BUTTON_RIGHT)) PaintSelectAt(level, mouseWorld, true);
+                if (InputManager::GetMouseButton(InputManager::MouseButton::LEFT)) PaintSelectAt(level, mouseWorld, ctrlHeld);
+                else if (paintSelectTool && InputManager::GetMouseButton(InputManager::MouseButton::RIGHT)) PaintSelectAt(level, mouseWorld, true);
             }
             else if (currentMode == MODE_GEOMETRY) {
                 HandleGeometryModeMouse(mouseWorld);
             }
-            else if (InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT)) {
+            else if (InputManager::GetMouseButtonDown(InputManager::MouseButton::LEFT)) {
                 if (currentMode == MODE_SECTOR) {
                     // Dispatches to whichever drawing tool is active
                     // (Freehand/Rectangle/Polygon/Circle/Curve); each one
@@ -2898,7 +2898,7 @@ namespace MapEditorInternal {
             // linedef, a drag); otherwise it opens what is under the cursor,
             // whatever the mode.
             if (IsPaintSelectActive(mouseBlockedByImGui)) {}
-            else if (InputManager::GetMouseButtonDown(SDL_BUTTON_RIGHT)) {
+            else if (InputManager::GetMouseButtonDown(InputManager::MouseButton::RIGHT)) {
                 const bool freehandHasPlacedPoints =
                     currentMode == MODE_SECTOR && currentDrawTool == DRAWTOOL_FREEHAND &&
                     (manualSectorMode ? !manualSectorDots.empty() : !sectorBeingCreated.empty());
@@ -2911,11 +2911,11 @@ namespace MapEditorInternal {
                 else HandleCanvasRightClick(mouseWorld);
             }
 
-            if (InputManager::GetMouseButton(SDL_BUTTON_LEFT) && holdingEntity && currentMode == MODE_ENTITY &&
+            if (InputManager::GetMouseButton(InputManager::MouseButton::LEFT) && holdingEntity && currentMode == MODE_ENTITY &&
                 IsScaleGizmoPart(activeGizmoPart)) {
                 UpdateCanvasScaleDrag(level, mouseWorld);
             }
-            else if (InputManager::GetMouseButton(SDL_BUTTON_LEFT) && holdingEntity && currentMode == MODE_ENTITY) {
+            else if (InputManager::GetMouseButton(InputManager::MouseButton::LEFT) && holdingEntity && currentMode == MODE_ENTITY) {
                 if (auto* t = selectedEntity.GetComponent<ComponentTransform>()) [[likely]] {
                     // The primary snaps to the cursor exactly as before;
                     // everything else in the selection moves by the same
@@ -2948,7 +2948,7 @@ namespace MapEditorInternal {
                 else [[unlikely]] spdlog::error("Entity does not have transform component");
             }
 
-            if (InputManager::GetMouseButtonUp(SDL_BUTTON_LEFT)) {
+            if (InputManager::GetMouseButtonUp(InputManager::MouseButton::LEFT)) {
                 if (holdingEntity) PushCanvasEntityDragUndo(level);
 
                 holdingEntity = false;

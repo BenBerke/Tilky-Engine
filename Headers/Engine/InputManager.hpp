@@ -18,6 +18,14 @@ namespace InputManager {
         Vector2 position;
     };
 
+    enum class MouseButton : uint32_t {
+        LEFT = 1,
+        MIDDLE = 2,
+        RIGHT = 3,
+        X1 = 4,
+        X2 = 5,
+    };
+
     void Initialize(SDL_Window* window); // Helps reduce the branch count, must be called once before the loop
     void BeginFrame(); // Must be called at the start of every frame
     unsigned long long FrameNumber(); // How many times BeginFrame has run
@@ -33,9 +41,12 @@ namespace InputManager {
     bool GetTripleKeyDown(SDL_Scancode key, SDL_Scancode keyTwo, SDL_Scancode keyThree);
     bool GetTripleKey(SDL_Scancode key, SDL_Scancode keyTwo, SDL_Scancode keyThree);
 
-    bool GetMouseButtonDown(Uint32 button);
-    bool GetMouseButton(Uint32 button);
-    bool GetMouseButtonUp(Uint32 button);
+    // lastKey has to be the last key pressed
+    bool GetTripleKeyShortcut(SDL_Scancode key, SDL_Scancode keyTwo, SDL_Scancode lastKey);
+
+    bool GetMouseButtonDown(MouseButton button);
+    bool GetMouseButton(MouseButton button);
+    bool GetMouseButtonUp(MouseButton button);
 
     // Returns 0 (SDL_SCANCODE_UNKNOWN) if false
     SDL_Scancode GetAnyKey();

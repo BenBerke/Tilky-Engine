@@ -220,7 +220,7 @@ namespace UIButtonSystem {
         // Exits before enters, so moving from one button to the next reads in order.
         std::ranges::stable_partition(toFire, [](const auto& entry) { return entry.second == UIButtonEvent::HOVER_EXIT; });
 
-        if (hoveredID && InputManager::GetMouseButtonDown(SDL_BUTTON_LEFT)) {
+        if (hoveredID && InputManager::GetMouseButtonDown(InputManager::MouseButton::LEFT)) {
             if (ComponentUIButton* button = level.ui_buttons.GetInstance(*hoveredID)) {
                 button->pressed = true;
                 toFire.emplace_back(*hoveredID, UIButtonEvent::CLICK);
@@ -228,7 +228,7 @@ namespace UIButtonSystem {
         }
 
         // The release goes to the button that was clicked, wherever the cursor is.
-        if (InputManager::GetMouseButtonUp(SDL_BUTTON_LEFT)) {
+        if (InputManager::GetMouseButtonUp(InputManager::MouseButton::LEFT)) {
             for (const ComponentInstanceID instanceID : buttons) {
                 ComponentUIButton* button = level.ui_buttons.GetInstance(instanceID);
                 if (button == nullptr || !button->pressed) continue;

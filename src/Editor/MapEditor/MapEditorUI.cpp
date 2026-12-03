@@ -2679,11 +2679,12 @@ namespace {
                 ImGui::PopID();
             };
 
-            constexpr float comboKeyColumnWidth = 84.0f;
+            constexpr float comboKeyColumnWidth = 76.0f;
             constexpr float comboSetGap = 12.0f; // extra space between set A and set B
 
-            // One row of a combo table: label, set A's two keys, a gap, set
-            // B's two keys, and Default, which resets all four.
+            // One row of a combo table: label, set A's three keys, a gap, set
+            // B's three keys, and Default, which resets all six. Empty held
+            // keys are left out, so Ctrl+Z is Ctrl, None, Z.
             const auto DrawComboSelect = [&](const EditorCombo combo) {
                 keyBindRowDrawn = true;
 
@@ -2696,13 +2697,13 @@ namespace {
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextUnformatted(Get(info.labelKey).c_str());
 
-                // Columns 1-2 set A, 3 the gap, 4-5 set B.
+                // Columns 1-3 set A, 4 the gap, 5-7 set B.
                 for (int slot = 0; slot < COMBO_SLOTS; ++slot) {
-                    ImGui::TableSetColumnIndex(slot < 2 ? 1 + slot : 2 + slot);
+                    ImGui::TableSetColumnIndex(slot < COMBO_SET_KEYS ? 1 + slot : 2 + slot);
                     DrawKeySlot(slot, &comboBindings[combo][slot], comboKeyColumnWidth);
                 }
 
-                ImGui::TableSetColumnIndex(6);
+                ImGui::TableSetColumnIndex(2 + COMBO_SLOTS);
 
                 if (ImGui::SmallButton(defaultLabel.c_str())) {
                     for (int slot = 0; slot < COMBO_SLOTS; ++slot) {
@@ -3076,15 +3077,17 @@ namespace {
 
                     ImGui::SeparatorText(Get(groupKey).c_str());
 
-                    const bool tableOpen = ImGui::BeginTable(groupKey, 7, tableFlags);
+                    const bool tableOpen = ImGui::BeginTable(groupKey, 3 + COMBO_SLOTS, tableFlags);
 
                     if (tableOpen) {
                         ImGui::TableSetupColumn("##Setting", ImGuiTableColumnFlags_WidthStretch);
                         ImGui::TableSetupColumn("##A1", ImGuiTableColumnFlags_WidthFixed, comboKeyColumnWidth);
                         ImGui::TableSetupColumn("##A2", ImGuiTableColumnFlags_WidthFixed, comboKeyColumnWidth);
+                        ImGui::TableSetupColumn("##A3", ImGuiTableColumnFlags_WidthFixed, comboKeyColumnWidth);
                         ImGui::TableSetupColumn("##Gap", ImGuiTableColumnFlags_WidthFixed, comboSetGap);
                         ImGui::TableSetupColumn("##B1", ImGuiTableColumnFlags_WidthFixed, comboKeyColumnWidth);
                         ImGui::TableSetupColumn("##B2", ImGuiTableColumnFlags_WidthFixed, comboKeyColumnWidth);
+                        ImGui::TableSetupColumn("##B3", ImGuiTableColumnFlags_WidthFixed, comboKeyColumnWidth);
                         ImGui::TableSetupColumn("##Default", ImGuiTableColumnFlags_WidthFixed, resetColumnWidth);
                     }
 

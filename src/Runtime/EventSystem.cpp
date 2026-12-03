@@ -725,7 +725,7 @@ namespace {
         }
 
         const Uint32 button = MouseButtonOf(payload.input);
-        return press ? InputManager::GetMouseButtonDown(button) : InputManager::GetMouseButtonUp(button);
+        return press ? InputManager::GetMouseButtonDown(static_cast<InputManager::MouseButton>(button)) : InputManager::GetMouseButtonUp(static_cast<InputManager::MouseButton>(button));
     }
 
     bool HasKeyEvent(const std::vector<Event>& events) {
@@ -743,7 +743,7 @@ namespace {
                          InputManager::GetAnyKeyUp() != SDL_SCANCODE_UNKNOWN;
 
         for (const Uint32 button : {SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT, SDL_BUTTON_MIDDLE, SDL_BUTTON_X1, SDL_BUTTON_X2})
-            anyChange = anyChange || InputManager::GetMouseButtonDown(button) || InputManager::GetMouseButtonUp(button);
+            anyChange = anyChange || InputManager::GetMouseButtonDown(static_cast<InputManager::MouseButton>(button)) || InputManager::GetMouseButtonUp(static_cast<InputManager::MouseButton>(button));
 
         if (!anyChange) return;
 

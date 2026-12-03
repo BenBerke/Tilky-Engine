@@ -234,15 +234,15 @@ void LuaScriptSystem::RegisterInputBindings(sol::state& lua) {
     });
 
     inputManager.set_function("GetMouseButtonDown", [](const int button) -> bool {
-        return InputManager::GetMouseButtonDown(button);
+        return InputManager::GetMouseButtonDown(static_cast<InputManager::MouseButton>(button));
     });
 
     inputManager.set_function("GetMouseButton", [](const int button) -> bool {
-        return InputManager::GetMouseButton(button);
+        return InputManager::GetMouseButton(static_cast<InputManager::MouseButton>(button));
     });
 
     inputManager.set_function("GetMouseButtonUp", [](const int button) -> bool {
-        return InputManager::GetMouseButtonUp(button);
+        return InputManager::GetMouseButtonUp(static_cast<InputManager::MouseButton>(button));
     });
 
     inputManager.set_function("GetMousePosition", []() -> Vector2 {
