@@ -1344,6 +1344,41 @@ struct ScriptPlayerController {
         pc->eyeHeight = eyeHeight;
     }
 
+    [[nodiscard]] bool GetViewBob() const {
+        const ComponentPlayerController* pc = GetComponent();
+        return pc != nullptr && pc->viewBob;
+    }
+
+    void SetViewBob(const bool value) const {
+        ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr) return;
+        pc->viewBob = value;
+    }
+
+    [[nodiscard]] float GetViewBobAmount() const {
+        const ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr) return 8.0f;
+        return pc->viewBobAmount;
+    }
+
+    void SetViewBobAmount(const float value) const {
+        ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr) return;
+        pc->viewBobAmount = value;
+    }
+
+    [[nodiscard]] float GetViewBobSpeed() const {
+        const ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr) return 1.75f;
+        return pc->viewBobSpeed;
+    }
+
+    void SetViewBobSpeed(const float value) const {
+        ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr) return;
+        pc->viewBobSpeed = value;
+    }
+
     [[nodiscard]] float GetStrafeSpeed() const {
         const ComponentPlayerController* pc = GetComponent();
         if (pc == nullptr) return 280.0f;

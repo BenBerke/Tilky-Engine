@@ -979,7 +979,7 @@ ComponentTransform RendererCore::ComputeRenderCameraTransform(Level& level, Comp
             if (!controller.isActive) continue;
 
             if (controller.ownerID == camera->ownerID) {
-                eyeHeight = controller.eyeHeight;
+                eyeHeight = controller.eyeHeight + (controller.viewBob ? controller.viewBobOffset : 0.0f);
                 break;
             }
         }

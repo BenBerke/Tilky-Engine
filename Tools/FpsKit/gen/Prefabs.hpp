@@ -1090,6 +1090,9 @@ inline void MakePlayer(const std::vector<Str>& weaponViews) {
         controller->runningStrafeSpeed = 105.6f;
         controller->canOnlyRunForwards = false;
         controller->friction = 3.445f;
+        controller->viewBob = true;
+        controller->viewBobAmount = 2.0f; // Doom's 8 after doom_units.py
+        controller->viewBobSpeed = 1.75f;
         controller->airControl = 0.25f;
         controller->eyeHeight = 10.25f;
         controller->useReach = 20.0f;

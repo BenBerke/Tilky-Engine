@@ -116,6 +116,9 @@ namespace {
         controller.velocity = {};
         controller.currentSpeed = 0.0f;
         controller.currentEyeHeight = 0.0f;
+        controller.viewBobTime = 0.0f;
+        controller.viewBobCurrent = 0.0f;
+        controller.viewBobOffset = 0.0f;
     }
 
     void ResetCopiedRuntimeState(ComponentCamera& camera) {

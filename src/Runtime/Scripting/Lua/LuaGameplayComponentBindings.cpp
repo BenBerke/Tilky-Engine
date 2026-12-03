@@ -340,6 +340,21 @@ void LuaScriptSystem::RegisterGameplayComponentBindings(sol::state& lua) {
             &ScriptPlayerController::SetJumpPower
         ),
 
+        "viewBob", sol::property(
+            &ScriptPlayerController::GetViewBob,
+            &ScriptPlayerController::SetViewBob
+        ),
+
+        "viewBobAmount", sol::property(
+            &ScriptPlayerController::GetViewBobAmount,
+            &ScriptPlayerController::SetViewBobAmount
+        ),
+
+        "viewBobSpeed", sol::property(
+            &ScriptPlayerController::GetViewBobSpeed,
+            &ScriptPlayerController::SetViewBobSpeed
+        ),
+
         "eyeHeight", sol::property(
             &ScriptPlayerController::GetEyeHeight,
             &ScriptPlayerController::SetEyeHeight

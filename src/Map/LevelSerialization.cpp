@@ -3103,6 +3103,9 @@ namespace LevelSerialization {
             {"runningStrafeSpeed", c.runningStrafeSpeed},
             {"canOnlyRunForwards", c.canOnlyRunForwards},
             {"eyeHeight", c.eyeHeight},
+            {"viewBob", c.viewBob},
+            {"viewBobAmount", c.viewBobAmount},
+            {"viewBobSpeed", c.viewBobSpeed},
             {"sensitivityX", c.sensitivityX},
             {"sensitivityY", c.sensitivityY},
             {"minPitch", c.minPitch},
@@ -3136,6 +3139,10 @@ namespace LevelSerialization {
         c.canOnlyRunForwards = j.value("canOnlyRunForwards", true);
         c.jumpPower = j.value("jumpPower", 100.0f);
         c.eyeHeight = j.value("eyeHeight", 12.0f);
+        // Off for files from before the view bob, so they look the same.
+        c.viewBob = j.value("viewBob", false);
+        c.viewBobAmount = j.value("viewBobAmount", 8.0f);
+        c.viewBobSpeed = j.value("viewBobSpeed", 1.75f);
         c.sensitivityX = j.value("sensitivityX", 0.5f);
         c.sensitivityY = j.value("sensitivityY", 0.5f);
         c.maxPitch = j.value("maxPitch", 89.0f);

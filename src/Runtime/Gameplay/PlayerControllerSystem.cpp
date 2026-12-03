@@ -130,5 +130,23 @@ namespace PlayerControllerSystem {
 
         rigidbody.velocity.x = newVelocity.x;
         rigidbody.velocity.z = newVelocity.y;
+
+        // Doom's view bob: its size grows with the square of the speed up to
+        // the cap, and only with feet on the ground. Eased so leaving or
+        // touching the ground doesn't snap the view.
+        float bob = 0.0f;
+        if (controller.viewBob) {
+            const float fullSpeed = std::max(std::abs(controller.speed), 1.0f);
+            const float share = (newVelocity.x * newVelocity.x + newVelocity.y * newVelocity.y) / (fullSpeed * fullSpeed);
+            const float wanted = rigidbody.isGrounded ? std::min(share, 1.0f) * controller.viewBobAmount : 0.0f;
+            controller.viewBobCurrent += (wanted - controller.viewBobCurrent) * std::min(dt * 10.0f, 1.0f);
+            controller.viewBobTime = std::fmod(controller.viewBobTime + dt * controller.viewBobSpeed, 1.0f);
+            bob = std::sin(controller.viewBobTime * 2.0f * std::numbers::pi_v<float>) * controller.viewBobCurrent;
+        }
+        else {
+            controller.viewBobCurrent = 0.0f;
+        }
+        controller.viewBobOffset = bob;
+        controller.currentEyeHeight = controller.eyeHeight + bob;
     }
 }

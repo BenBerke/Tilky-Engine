@@ -84,6 +84,17 @@ How high a jump goes depends on Jump Strength and gravity. Gravity is the level'
 setting × the Rigidbody's **Gravity Scale**, 1225 units/s² with the defaults. With the default
 Jump Strength of 280, a jump peaks at roughly `280² / (2 × 1225) = 32` units.
 
+### View bob
+
+With **View Bob** ticked, the camera rises and falls while the player walks on the ground, like
+Doom's. Its size grows with the square of the horizontal speed, reaching **View Bob Amount**
+(Doom's `8` units each way) at **Speed** and above, and it eases in and out when the player starts,
+stops, leaves the ground or lands. **View Bob Speed** is how many bobs a second (Doom's `1.75`, one
+every 20 tics). Only the drawn view moves: the use ray and the sound listener stay at Eye Height.
+`currentEyeHeight` gives the height the camera is drawn from this frame.
+
+Levels saved before View Bob existed load with it off.
+
 ### Looking
 
 Moving the mouse turns the player's own camera, **only while it is the active camera** and the
@@ -114,6 +125,9 @@ the player's eye position, facing where they look.
 | **Jump Strength** | `jumpPower` | `280` | Upward speed at the start of a jump. |
 | **Jump Buffer Milliseconds** | | `5` | How early before landing a jump press is kept. Editor only. |
 | **Eye Height** | `eyeHeight` | `41` | Camera height above the player's position. |
+| **View Bob** | `viewBob` | on | The camera bobs while walking. See [View bob](#view-bob). |
+| **View Bob Amount** | `viewBobAmount` | `8` | Units up and down at full speed. Doom's. |
+| **View Bob Speed** | `viewBobSpeed` | `1.75` | Bobs a second. Doom's. |
 | **Air Control** | `airControl` | `0.3` | Multiplies Friction while airborne. `1` = full control, `0` = none (Doom). |
 | **Sensitivity X** / **Y** | `sensitivityX` / `sensitivityY` | `0.5` | Degrees per mouse unit. |
 | **Min Pitch** / **Max Pitch** | | `-89` / `89` | Editor only. |
@@ -129,6 +143,9 @@ the player's eye position, facing where they look.
 | `runningSpeed` | number | read/write | |
 | `jumpPower` | number | read/write | |
 | `eyeHeight` | number | read/write | Takes effect on the next frame. |
+| `viewBob` | boolean | read/write | |
+| `viewBobAmount` | number | read/write | |
+| `viewBobSpeed` | number | read/write | |
 | `strafeSpeed` | number | read/write | |
 | `runningStrafeSpeed` | number | read/write | |
 | `canOnlyRunForwards` | boolean | read/write | |
@@ -139,7 +156,7 @@ the player's eye position, facing where they look.
 | `currentSpeed` | number | read-only | `speed` or `runningSpeed`, whichever was used this frame. |
 | `acceleration`, `deceleration` | number | | Removed: movement uses `friction` now. Kept so old scripts still run; they read `0` and writing does nothing. |
 | `velocity` | Vector3 | read-only | Always `0,0,0`. Read `entity.rigidbody.velocity` for the real velocity. |
-| `currentEyeHeight` | number | read-only | Always `0`. Use `eyeHeight`. |
+| `currentEyeHeight` | number | read-only | `eyeHeight` plus this frame's view bob. |
 
 Whatever you aim "from the player's eyes" (raycasts, projectiles) should start at
 `transform.position.y + playerController.eyeHeight`, not at the Transform position.

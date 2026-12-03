@@ -40,7 +40,11 @@ public Entity projectilePrefab = nil
 
 -- How it looks while moving.
 public number raiseTime = 0.2       -- seconds to come up or go down
-public number bobAmount = 0.035     -- sway while walking, as a share of the weapon's height
+-- Doom's sway: the weapon swings side to side and dips at the middle of each swing,
+-- 16 Doom pixels each way at full speed, one full swing every 64 tics.
+public number bobAmount = 0.095     -- how far it dips, as a share of the Weapon View's height
+public number bobSpeed = 3.44       -- radians a second: Doom's one swing per 64 tics
+public number fullBobAtSpeed = 280  -- moving this fast sways the full amount (Doom: 8 units a tic)
 
 -- How it feels to fire. All 0 for a quiet weapon.
 public number recoil = 0            -- degrees the view jumps up
@@ -55,6 +59,7 @@ local wanted = 0        -- which way it's heading
 local cooldown = 0
 local shotTimer = -1    -- seconds until the queued shot, below 0 when there's none
 local bobTime = 0
+local bobOffset = Vector2(0, 0) -- held while firing, like Doom
 local showing = false   -- is this the weapon on the Weapon View?
 local kickBack = 0      -- how far the picture is jumped down, 0 to 1 of spriteKick
 
@@ -211,11 +216,17 @@ function Update()
     local size = view:GetSize()
     local offset = Vector2(0, (1 - holder + kickBack * spriteKick) * size.y)
     if owner ~= nil and owner.rigidbody ~= nil then
+        -- Doom's bob grows with the square of the speed up to its cap, and its clock
+        -- always runs. While firing the weapon holds where it was, as in Doom.
         local velocity = owner.rigidbody.velocity
-        local speed = math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z)
-        if speed > 4 and cooldown <= 0 then bobTime = bobTime + dt * 11 end
-        local amount = bobAmount * size.y * math.min(speed / 320, 1)
-        offset = offset + Vector2(math.cos(bobTime) * amount, math.abs(math.sin(bobTime)) * amount)
+        local share = (velocity.x * velocity.x + velocity.z * velocity.z) / (fullBobAtSpeed * fullBobAtSpeed)
+        local amount = bobAmount * size.y * math.min(share, 1)
+        bobTime = bobTime + dt * bobSpeed
+        if cooldown <= 0 then
+            -- Doom's pixels are narrower than tall (320 x 200 on a 4:3 screen).
+            bobOffset = Vector2(math.cos(bobTime) * amount * (200 / 240), math.abs(math.sin(bobTime)) * amount)
+        end
+        offset = offset + bobOffset
     end
     view:ShowAt(offset)
 end

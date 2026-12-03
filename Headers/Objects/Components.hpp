@@ -534,6 +534,13 @@ struct ComponentPlayerController {
     // Eye height above the current floor.
     float eyeHeight = 41.0f; // Doom's VIEWHEIGHT
 
+    // Doom's view bob: while on the ground the camera rises and falls by up
+    // to viewBobAmount, growing with the square of the speed until `speed`.
+    // Only the camera moves: the use ray and the listener stay at eyeHeight.
+    bool viewBob = true;
+    float viewBobAmount = 8.0f;   // Doom: half its 16-unit MAXBOB
+    float viewBobSpeed = 1.75f;   // bobs a second; Doom: one every 20 tics
+
     float sensitivityX = .5f, sensitivityY = .5f;
 
     //todo TILKYTODO Max-Min pitch is acting weirdly
@@ -560,7 +567,10 @@ struct ComponentPlayerController {
     Vector3 velocity = {0.0f, 0.0f, 0.0f};
 
     float currentSpeed = 0.0f;
-    float currentEyeHeight = 0.0f;
+    float currentEyeHeight = 0.0f; // eyeHeight plus this frame's view bob: where the camera is
+    float viewBobTime = 0.0f;
+    float viewBobCurrent = 0.0f;   // the bob's size right now, eased toward the wanted size
+    float viewBobOffset = 0.0f;    // this frame's camera offset from eyeHeight
 };
 
 struct ComponentCamera {

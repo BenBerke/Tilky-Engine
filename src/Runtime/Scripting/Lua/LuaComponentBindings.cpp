@@ -235,13 +235,16 @@ namespace {
             Prop("canOnlyRunForwards", "boolean", false, "When true, the run key only works while the forward key is held."),
             Prop("jumpPower", "number"),
             Prop("eyeHeight", "number"),
+            Prop("viewBob", "boolean", false, "Doom's view bob: the camera rises and falls while walking on the ground."),
+            Prop("viewBobAmount", "number", false, "How far the view bob moves the camera up and down, in world units. Doom: 8."),
+            Prop("viewBobSpeed", "number", false, "View bobs a second. Doom: 1.75."),
             Prop("friction", "number", false, "Per second: how quickly the horizontal velocity closes in on the velocity the keys ask for. Each second the gap shrinks to e^-friction of itself. Doom: 3.445."),
             Prop("airControl", "number", false, "Multiplies friction while airborne. 1 = full control, 0 = none (Doom)."),
             Prop("sensitivityX", "number"),
             Prop("sensitivityY", "number"),
             Prop("velocity", "Vector3", true),
             Prop("currentSpeed", "number", true),
-            Prop("currentEyeHeight", "number", true),
+            Prop("currentEyeHeight", "number", true, "eyeHeight plus this frame's view bob: where the camera is drawn from."),
         }));
 
         RegisterType(Type("Camera", "Perspective camera component.", {

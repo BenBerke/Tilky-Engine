@@ -22,7 +22,7 @@ Assets:
   - Gravity: the level's becomes Doom's 1225 units/s^2 and every Rigidbody's
     Gravity Scale is divided by 9.8 (the old level gravity), so 9.8 -> 1.
   - The player (any Player Controller): Doom's numbers, the engine defaults:
-    eye 41, walk 291.67, run 583.33, strafe 280/466.67, friction 3.445, jump 280,
+    eye 41, walk 291.67, run 583.33, strafe 280/466.67, friction 3.445, view bob 8, jump 280,
     use reach 64, and its collider is made Doom's 16 radius x 56 tall.
   - project.tilky gets "texelsPerUnit": 1. A project with a level whose
     gravity is over 100 is refused (the old kit's is 9.8), so nothing is
@@ -50,6 +50,9 @@ DOOM_PLAYER = {
     'runningStrafeSpeed': 466.67,
     'friction': 3.445,
     'canOnlyRunForwards': False,
+    'viewBob': True,
+    'viewBobAmount': 8.0,
+    'viewBobSpeed': 1.75,
     'jumpPower': 280.0,
     'useReach': 64.0,
 }
@@ -79,7 +82,7 @@ SET_FIELD_LENGTHS = {
     'sprite': {'offset'},
     'audio_source': {'offset', 'referenceDistance', 'maxDistance'},
     'player_controller': {'eyeHeight', 'speed', 'runningSpeed', 'strafeSpeed',
-                          'runningStrafeSpeed', 'jumpPower', 'useReach'},
+                          'runningStrafeSpeed', 'jumpPower', 'useReach', 'viewBobAmount'},
     'camera': {'nearPlane', 'farPlane'},
     'collider': {'stepSize'},
     'rigidbody': {'velocity', 'friction'},
@@ -123,8 +126,8 @@ SCRIPT_LENGTHS = {
     'LiquidSplashes': {'watchRadius', 'wadeSpeed', 'surfaceReach'},
     'Cheats': {'flySpeed'},
     'QuickActions': {'kickRange', 'kickForce', 'kickLift', 'throwSpeed', 'throwLift'},
-    'ViewFeel': {'bobAmount', 'fullBobAtSpeed', 'hardLandingSpeed', 'maxDip'},
-    'Weapon': {'range'},
+    'ViewFeel': {'hardLandingSpeed', 'maxDip'},
+    'Weapon': {'range', 'fullBobAtSpeed'},
 }
 
 warnings = []

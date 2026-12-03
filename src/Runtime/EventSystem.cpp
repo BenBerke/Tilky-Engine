@@ -2716,6 +2716,8 @@ namespace {
                 if (field == "runningSpeed") { Access(c->runningSpeed, read, write); return true; }
                 if (field == "jumpPower") { Access(c->jumpPower, read, write); return true; }
                 if (field == "eyeHeight") { Access(c->eyeHeight, read, write); return true; }
+                if (field == "viewBob") { Access(c->viewBob, read, write); return true; }
+                if (field == "viewBobAmount") { Access(c->viewBobAmount, read, write); return true; }
                 if (field == "strafeSpeed") { Access(c->strafeSpeed, read, write); return true; }
                 if (field == "runningStrafeSpeed") { Access(c->runningStrafeSpeed, read, write); return true; }
                 if (field == "friction") { Access(c->friction, read, write); return true; }

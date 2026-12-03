@@ -20,7 +20,7 @@ To follow along, double-click **Prefabs/Player/Player** in the Asset Browser and
 | Change how far you can press a switch | **Player Controller > Use Reach** (64) |
 | Change the Use key | **Player Controller > Use Key** |
 | Be taller or shorter | **Player Controller > Eye Height** (41) |
-| Turn off the walking bob | **ViewFeel** script **> Bob Amount** set to 0 |
+| Turn off the walking bob | Untick **Player Controller > View Bob**, or change **View Bob Amount** (8) |
 | Change how much explosions and big guns shake the view | **ViewFeel** script **> Shake Degrees** (1.4) |
 | Change the kick or grenade key | **QuickActions** script **> Kick Key** (F), **Grenade Key** (G) |
 | Change how hard a kick hits | **QuickActions** script **> Kick Damage Min**, **Max** (6, 14) and **Kick Force** (680) |

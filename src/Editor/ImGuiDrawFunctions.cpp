@@ -6985,6 +6985,25 @@ namespace ImGuiDrawFunctions {
                     InputOrDrag(Get("component.player_controller.eye_height").c_str(), &c->eyeHeight, draggable);
                     Tooltip(Get("editor.tooltip.component.player_controller.eye_height").c_str());
                 }
+                {
+                    PrefabField prefabField("viewBob");
+                    ImGui::Checkbox(Get("component.player_controller.view_bob").c_str(), &c->viewBob);
+                    Tooltip(Get("editor.tooltip.component.player_controller.view_bob").c_str());
+                }
+                if (c->viewBob) {
+                    FieldWidth(160.0f);
+                    {
+                        PrefabField prefabField("viewBobAmount");
+                        InputOrDrag(Get("component.player_controller.view_bob_amount").c_str(), &c->viewBobAmount, draggable);
+                        Tooltip(Get("editor.tooltip.component.player_controller.view_bob_amount").c_str());
+                    }
+                    FieldWidth(160.0f);
+                    {
+                        PrefabField prefabField("viewBobSpeed");
+                        InputOrDrag(Get("component.player_controller.view_bob_speed").c_str(), &c->viewBobSpeed, draggable);
+                        Tooltip(Get("editor.tooltip.component.player_controller.view_bob_speed").c_str());
+                    }
+                }
                 FieldWidth(160.0f);
                 {
                     PrefabField prefabField("sensitivityX");
