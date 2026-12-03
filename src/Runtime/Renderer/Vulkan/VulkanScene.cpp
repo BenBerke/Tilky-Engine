@@ -209,6 +209,7 @@ void Vulkan::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     SetFloat("uDistanceLightStart", renderer.distanceLightStart);
     SetFloat("uDistanceLightEnd", std::max(renderer.distanceLightEnd, renderer.distanceLightStart + 1.0f));
     SetFloat("uDistanceLightDarkest", renderer.distanceLightDarkest);
+    SetFloat("uWallEdgeShading", renderer.wallEdgeShading);
 
     SetVec2("uViewportSize", static_cast<float>(screenWidth), static_cast<float>(screenHeight));
 }

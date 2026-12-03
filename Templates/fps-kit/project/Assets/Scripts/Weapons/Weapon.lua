@@ -42,7 +42,7 @@ public Entity projectilePrefab = nil
 public number raiseTime = 0.2       -- seconds to come up or go down
 -- Doom's sway: the weapon swings side to side and dips at the middle of each swing,
 -- 16 Doom pixels each way at full speed, one full swing every 64 tics.
-public number bobAmount = 0.095     -- how far it dips, as a share of the Weapon View's height
+public number bobAmount = 0.08      -- how far it dips, as a share of the Weapon View's height
 public number bobSpeed = 3.44       -- radians a second: Doom's one swing per 64 tics
 public number fullBobAtSpeed = 280  -- moving this fast sways the full amount (Doom: 8 units a tic)
 

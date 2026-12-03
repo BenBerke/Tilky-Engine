@@ -1989,6 +1989,14 @@ namespace {
         }
 
         {
+            const std::string tooltip = Get("settings.rendering.tooltip.wall_edge_shading");
+            SettingRow(Get("settings.rendering.wall_edge_shading"), tooltip.c_str());
+            if (ImGui::SliderFloat("##WallEdgeShading", &level.rendererSettings.wallEdgeShading, 0.0f, 1.0f, "%.2f"))
+                hasUnsavedChanges = true;
+            HoverTooltip(tooltip.c_str());
+        }
+
+        {
             const std::string tooltip = Get("settings.rendering.tooltip.max_particles");
             SettingRow(Get("settings.rendering.max_particles"), tooltip.c_str());
             if (ImGui::DragInt("##MaxParticles", &level.rendererSettings.maxParticles)) {

@@ -107,6 +107,7 @@ void OpenGL::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     glUniform1f(distanceLightStartUniform, renderer.distanceLightStart);
     glUniform1f(distanceLightEndUniform, std::max(renderer.distanceLightEnd, renderer.distanceLightStart + 1.0f));
     glUniform1f(distanceLightDarkestUniform, renderer.distanceLightDarkest);
+    glUniform1f(wallEdgeShadingUniform, renderer.wallEdgeShading);
 
     glUniform2f(viewportSizeUniform, static_cast<float>(screenWidth), static_cast<float>(screenHeight));
 }

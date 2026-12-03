@@ -105,8 +105,9 @@ EFFECTS = {
     "Necromancer Fire": ("FIRE", "ABCDEFGH"), "Spawn Cube": ("BOSF", "ABCD"), "SKAG Splash": ("BFE2", "ABCD"),
 }
 
-# Player weapons: drawn on a 320x168 canvas the way Doom draws them above its
-# status bar. name -> {frame name: [lumps, drawn in order]}.
+# Player weapons: drawn on Doom's full 320x200 screen the way Doom draws them. The
+# HUD's Weapon View covers the whole screen height under the status bar, so the
+# part of a gun below the bar is there when the gun is raised. name -> {frame name: [lumps, drawn in order]}.
 WEAPONS = {
     "Fist": {"Ready": ["PUNGA0"], "B": ["PUNGB0"], "C": ["PUNGC0"], "D": ["PUNGD0"]},
     "Chainsaw": {"Ready1": ["SAWGC0"], "Ready2": ["SAWGD0"], "Fire1": ["SAWGA0"], "Fire2": ["SAWGB0"]},
@@ -124,8 +125,10 @@ WEAPONS = {
     "SKAG 1337": {"Ready": ["BFGGA0"], "B": ["BFGGB0"], "C": ["BFGGC0"], "Flash1": ["BFGFA0", "BFGGB0"], "Flash2": ["BFGFB0", "BFGGB0"]},
 }
 
-# Pixels a weapon sits above Doom's spot. Freedoom's Super Shotgun is drawn so low
+# Pixels a weapon sits above Doom's spot. Every weapon is lifted WEAPON_RAISE so
+# less of it hides behind the status bar. Freedoom's Super Shotgun is drawn so low
 # that the status bar hides most of it, and firing's picture kick pushes it off screen.
+WEAPON_RAISE = 10
 WEAPON_LIFT = {"Super Shotgun": 12}
 
 WALLS = """STARTAN1 STARTAN2 STARTAN3 STARG1 STARG2 STARG3 STARGR1 STARBR1 BROWN1 BROWN96 BROWN144 BROWNGRN BROWNHUG
@@ -456,7 +459,7 @@ def extract_actor(wad, prefix, letters, out_dir, reference, centred=False, extra
 
 def extract_weapon(wad, frames, out_dir, lift=0):
     for frame, lumps in frames.items():
-        cw, ch = 320, 168
+        cw, ch = 320, 200
         canvas = [-1] * (cw * ch)
         for lump in lumps:
             pic = wad.picture(lump)
@@ -642,7 +645,8 @@ def main():
         manifest["effects"][name] = extract_actor(wad, prefix, letters, os.path.join(assets, ref), ref, centred=True)
 
     for name, frames in WEAPONS.items():
-        extract_weapon(wad, frames, os.path.join(assets, "Sprites", "Weapons", name), WEAPON_LIFT.get(name, 0))
+        extract_weapon(wad, frames, os.path.join(assets, "Sprites", "Weapons", name),
+                       WEAPON_RAISE + WEAPON_LIFT.get(name, 0))
 
     missing = []
     # Textures/<folder>/<name>.png, folders from texture_folders.py. The old

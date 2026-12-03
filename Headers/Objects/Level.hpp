@@ -164,6 +164,10 @@ struct RendererSettings {
     float distanceLightEnd = 1536.0f;
     float distanceLightDarkest = 0.18f;
 
+    // How much walls darken toward their edges (fake contact shadow), as a
+    // fraction of their light at the very edge. 0 turns it off.
+    float wallEdgeShading = 0.28f;
+
     // How many Particle Emitter particles and stains can exist at once. Over
     // the cap, the oldest are removed to make room.
     int maxParticles = 2048;

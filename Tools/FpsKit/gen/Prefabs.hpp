@@ -725,16 +725,17 @@ inline Str MakeWeaponView(const WeaponSpec& s) {
     const Str readyBook = Book("Animations/Weapons/" + s.name + " Ready.fpk", ready, FlipbookLoopMode::Loop);
     const Str fireBook = Book("Animations/Weapons/" + s.name + " Fire.fpk", fire, FlipbookLoopMode::Once);
 
-    // How it feels to fire: recoil degrees, shake, picture kick, room flash, casing.
+    // How it feels to fire: recoil degrees, shake, picture kick (a share of the
+    // Weapon View's height, Doom's 200 px screen), room flash, casing.
     struct Feel { float recoil, shake, kick, flash; Str casing; };
     static const std::map<Str, Feel> kFeel = {
-        {"Pistol", {0.5f, 0.0f, 0.03f, 40.0f, "Bullet Casing"}},
-        {"Shotgun", {1.6f, 0.35f, 0.08f, 70.0f, "Shell Casing"}},
-        {"Super Shotgun", {2.8f, 0.7f, 0.12f, 90.0f, "Shell Casing"}},
-        {"Minigun", {0.3f, 0.12f, 0.03f, 45.0f, "Bullet Casing"}},
-        {"Rocket Launcher", {1.3f, 0.3f, 0.07f, 60.0f, ""}},
-        {"Plasma Rifle", {0.2f, 0.05f, 0.02f, 30.0f, ""}},
-        {"SKAG 1337", {3.0f, 1.0f, 0.12f, 120.0f, ""}},
+        {"Pistol", {0.5f, 0.0f, 0.025f, 40.0f, "Bullet Casing"}},
+        {"Shotgun", {1.6f, 0.35f, 0.067f, 70.0f, "Shell Casing"}},
+        {"Super Shotgun", {2.8f, 0.7f, 0.1f, 90.0f, "Shell Casing"}},
+        {"Minigun", {0.3f, 0.12f, 0.025f, 45.0f, "Bullet Casing"}},
+        {"Rocket Launcher", {1.3f, 0.3f, 0.059f, 60.0f, ""}},
+        {"Plasma Rifle", {0.2f, 0.05f, 0.017f, 30.0f, ""}},
+        {"SKAG 1337", {3.0f, 1.0f, 0.1f, 120.0f, ""}},
     };
 
     return MakePrefab("Prefabs/Weapons/In Hand/" + s.name + ".prefab", true, [&](Level&, Entity& e) {

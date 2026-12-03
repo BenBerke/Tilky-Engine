@@ -708,6 +708,8 @@ namespace {
                 rendererSettingsJson.value("distanceLightEnd", RendererSettings{}.distanceLightEnd), 0.0f);
             rendererSettings.distanceLightDarkest = std::clamp(
                 rendererSettingsJson.value("distanceLightDarkest", RendererSettings{}.distanceLightDarkest), 0.0f, 1.0f);
+            rendererSettings.wallEdgeShading = std::clamp(
+                rendererSettingsJson.value("wallEdgeShading", RendererSettings{}.wallEdgeShading), 0.0f, 1.0f);
             rendererSettings.maxParticles = std::max(rendererSettingsJson.value("maxParticles", RendererSettings{}.maxParticles), 0);
             rendererSettings.maxStains = std::max(rendererSettingsJson.value("maxStains", RendererSettings{}.maxStains), 0);
             rendererSettings.gatewayDepth = std::clamp(
@@ -754,6 +756,7 @@ namespace {
                     {"distanceLightStart", rendererSettings.distanceLightStart},
                     {"distanceLightEnd", rendererSettings.distanceLightEnd},
                     {"distanceLightDarkest", rendererSettings.distanceLightDarkest},
+                    {"wallEdgeShading", rendererSettings.wallEdgeShading},
                     {"maxParticles", rendererSettings.maxParticles},
                     {"maxStains", rendererSettings.maxStains},
                     {"gatewayDepth", rendererSettings.gatewayDepth}

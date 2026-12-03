@@ -178,6 +178,7 @@ bool OpenGL::CreateMap() {
     distanceLightStartUniform = glGetUniformLocation(projectionShader->ID, "uDistanceLightStart");
     distanceLightEndUniform = glGetUniformLocation(projectionShader->ID, "uDistanceLightEnd");
     distanceLightDarkestUniform = glGetUniformLocation(projectionShader->ID, "uDistanceLightDarkest");
+    wallEdgeShadingUniform = glGetUniformLocation(projectionShader->ID, "uWallEdgeShading");
     viewportSizeUniform = glGetUniformLocation(projectionShader->ID, "uViewportSize");
     modelInstanceOffsetUniform = glGetUniformLocation(projectionShader->ID, "uModelInstanceOffset");
     flatInstanceOffsetUniform = glGetUniformLocation(projectionShader->ID, "uFlatInstanceOffset");

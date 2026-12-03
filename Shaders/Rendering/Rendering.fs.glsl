@@ -50,15 +50,15 @@ uniform int uFullbright; // runtime editor: no distance light or wall AO
 uniform float uDistanceLightStart;
 uniform float uDistanceLightEnd;
 uniform float uDistanceLightDarkest;
+uniform float uWallEdgeShading; // World Settings: how dark wall edges get, 0 = off
 
 // Fixed directional shading so a model's shape reads. The level has no light
 // sources; sector light and distance light still apply on top of this.
 const vec3 MODEL_LIGHT_DIRECTION = vec3(0.3713907, 0.7427814, 0.5570860);
 const float MODEL_AMBIENT = 0.55;
 
-// Approximate contact occlusion along wall boundaries.
+// Approximate contact occlusion along wall boundaries; strength is uWallEdgeShading.
 const float WALL_AO_DISTANCE = 12.0;
-const float WALL_AO_STRENGTH = 0.28;
 
 // Runtime editor highlights, mixed over the lit colour. Hover goes on top,
 // so a selected surface under the cursor still reads as hovered.
@@ -132,7 +132,7 @@ float GetWallAmbientOcclusion() {
     float nearestEdge = min(edgeDistance.x, edgeDistance.y);
     float visibility = smoothstep(0.0, WALL_AO_DISTANCE, nearestEdge);
 
-    return mix(1.0 - WALL_AO_STRENGTH, 1.0, visibility);
+    return mix(1.0 - uWallEdgeShading, 1.0, visibility);
 }
 
 vec4 ApplyLighting(vec4 color, bool applyWallAO) {

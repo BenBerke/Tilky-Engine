@@ -180,11 +180,11 @@ inline void BuildLayout(const Str& fileName, uint64_t& outID, const std::functio
 
 // ── HUD ─────────────────────────────────────────────────────────────────────
 
-// The one picture of the weapon in the player's hands, above the status bar. Empty
-// until a weapon gives it a flipbook. Below 0 puts it under the rest of the HUD, the
-// screen flashes and the menus.
+// The one picture of the weapon in the player's hands: Doom's whole 320x200 screen,
+// so the status bar hides the bottom of the gun. Empty until a weapon gives it a
+// flipbook. Below 0 puts it under the rest of the HUD, the screen flashes and the menus.
 inline void AddWeaponView(LayoutB& h) {
-    const ID entityID = h.Image("Weapon View", {0.125f, 0.0f}, {0.875f, 0.84f}, "");
+    const ID entityID = h.Image("Weapon View", {0.125f, 0.0f}, {0.875f, 1.0f}, "");
     Entity& e = h.At(entityID);
     e.GetComponent<ComponentUITransform>()->pivot = {0.5f, 0.5f};
 

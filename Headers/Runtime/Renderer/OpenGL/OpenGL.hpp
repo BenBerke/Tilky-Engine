@@ -212,6 +212,7 @@ private:
     GLint distanceLightStartUniform = -1;
     GLint distanceLightEndUniform = -1;
     GLint distanceLightDarkestUniform = -1;
+    GLint wallEdgeShadingUniform = -1;
     GLint viewportSizeUniform = -1;
 
     GLint flatInstanceOffsetUniform = -1;
