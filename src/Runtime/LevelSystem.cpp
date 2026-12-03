@@ -144,18 +144,33 @@ namespace {
     // - Stepping down, Doom's player falls onto the lower step at 1 unit
     //   per tic per tic. The body here is put on it at once, so the view
     //   falls that way instead.
+    // - Landing hard (falling faster than 8 tics of gravity), Doom squats
+    //   the view: it drops at 1/8 of the landing speed, then the same
+    //   acceleration as a step up brings it back. Never below half the eye
+    //   height either.
     // Steps come from physics (ComponentRigidbody::steppedThisFrame), so
-    // slopes, lifts, jumps, falls and teleports never smooth.
+    // slopes, lifts, jumps, falls and teleports never smooth. Landings come
+    // from ComponentRigidbody::landedSpeedThisFrame.
     constexpr float DOOM_TICS_PER_SECOND = 35.0f;
     constexpr float DOOM_VIEW_HEIGHT = 41.0f;
     constexpr float DOOM_STEP_UP_CATCH_UP = 1.0f / 8.0f;                                            // of the gap, per tic
     constexpr float DOOM_STEP_UP_ACCELERATION = 0.25f * DOOM_TICS_PER_SECOND * DOOM_TICS_PER_SECOND; // units/s^2
     constexpr float DOOM_GRAVITY = 1.0f * DOOM_TICS_PER_SECOND * DOOM_TICS_PER_SECOND;               // units/s^2
+    constexpr float DOOM_SQUAT_GRAVITY_TICS = 8.0f;  // momz < -GRAVITY*8 squats
+    constexpr float DOOM_SQUAT_FRACTION = 1.0f / 8.0f; // deltaviewheight = momz >> 3
 
     void UpdateStepSmoothing(Level& level, const float deltaTime) {
         for (ComponentRigidbody& rigidbody : level.rigidbodies.components) {
             const float stepped = rigidbody.steppedThisFrame;
             rigidbody.steppedThisFrame = 0.0f;
+
+            const float landedSpeed = rigidbody.landedSpeedThisFrame;
+            rigidbody.landedSpeedThisFrame = 0.0f;
+
+            // Doom's threshold is 8 tics of its gravity; this level's gravity
+            // stands in for Doom's, so other unit scales squat alike.
+            const float squatSpeed = std::abs(level.worldSettings.gravity) * DOOM_SQUAT_GRAVITY_TICS / DOOM_TICS_PER_SECOND;
+            const bool squats = squatSpeed > 0.0f && landedSpeed > squatSpeed;
 
             if (level.rigidbodies.Get(rigidbody.ownerID) != &rigidbody) continue;
 
@@ -193,9 +208,17 @@ namespace {
                     speed = 0.0f; // starts falling
                 }
 
+                if (squats) {
+                    // Doom: deltaviewheight = momz >> 3, replacing whatever
+                    // the view was doing.
+                    if (offset > 0.0f) offset = 0.0f;
+                    speed = -landedSpeed * DOOM_SQUAT_FRACTION; // per tic in Doom, per second here: same ratio
+                }
+
                 offset = std::clamp(offset, -maxOffset, maxOffset);
 
-                if (offset == 0.0f) {
+                // A squat starts at offset 0 going down.
+                if (offset == 0.0f && speed >= 0.0f) {
                     speed = 0.0f;
                     continue;
                 }
@@ -204,13 +227,18 @@ namespace {
                 const float dt = deltaTime * std::max(camera->smoothingSpeed, 0.0f);
                 if (dt <= 0.0f) continue;
 
-                if (offset < 0.0f) {
+                if (offset < 0.0f || speed < 0.0f) {
                     offset += speed * dt + 0.5f * DOOM_STEP_UP_ACCELERATION * dt * dt;
                     speed += DOOM_STEP_UP_ACCELERATION * dt;
 
                     if (offset >= 0.0f) {
                         offset = 0.0f;
                         speed = 0.0f;
+                    }
+                    else if (offset < -maxOffset) {
+                        // Doom: viewheight stops at VIEWHEIGHT/2 and starts back up.
+                        offset = -maxOffset;
+                        speed = std::max(speed, 0.0f);
                     }
                 }
                 else {

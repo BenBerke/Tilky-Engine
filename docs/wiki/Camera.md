@@ -89,14 +89,17 @@ smoothing, the view would jump up. With **Smooth Stepping** on, the view moves t
 - **Up a step**, the view starts where it was and rises back to the eye, quickly at first and
   speeding up: a 24-unit step takes about a fifth of a second. Climbing stairs fast, the view is
   never more than half the **Eye Height** below the body (Doom's limit), so it can't fall behind.
-- **Down a step**, the view falls onto the lower step under gravity, the way a Doom player drops
-  off one.
+- **Down a step**, nothing is smoothed: as in Doom, the body walks off the edge and falls onto the
+  lower step under gravity, and the view goes with it.
+- **Landing hard** (falling faster than 8 Doom tics of the level's **Gravity**, about 280 units a
+  second at Doom's gravity), the view squats like Doom's: it dips at an eighth of the landing speed,
+  never below half the **Eye Height**, then rises back the same way it does after a step up.
 - It only applies to a camera whose entity has a [Rigidbody](Rigidbody.md) and a
   [Collider](Collider.md) with a **Step Height** above 0, which is how a player is normally set up.
 - **Smoothing Speed** plays that motion faster or slower: `1` is Doom's speed, `2` twice as fast,
   `0.5` half as fast.
 - Walking up and down slopes, riding lifts, jumping, falling and teleporting are never smoothed.
-  Only steps are.
+  Only steps up and hard landings are.
 
 ## In the editor
 

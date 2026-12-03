@@ -135,7 +135,17 @@ end
 
 local function FireProjectile()
     local direction = ViewDirection(0, 0)
-    local start = owner.camera:GetEyePosition() + direction * 24
+    local eye = owner.camera:GetEyePosition()
+
+    -- The shot starts a little ahead of the eye. Pressed against a wall (or a
+    -- monster) that point is already past it, and the shot flew on from behind
+    -- the wall: start it just short of whatever is in the way instead, so it
+    -- hits that.
+    local ahead = 24
+    local blocked = Game.Raycast(eye, direction, ahead + 8, owner.id, true, RayType.Bullet)
+    if blocked ~= nil then ahead = math.max(0, blocked.distance - 8) end
+
+    local start = eye + direction * ahead
     local shot = Game.CreateEntity(projectilePrefab)
     shot.transform.position = start - Vector3(0, shot.transform.scale.z * 0.5, 0)
     Global.LaunchOrders = Global.LaunchOrders or {}

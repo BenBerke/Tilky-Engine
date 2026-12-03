@@ -435,6 +435,12 @@ struct ComponentRigidbody {
     // zeroes it every frame.
     float steppedThisFrame = 0.0f;
 
+    // Runtime only: how fast (units per second, positive) the body was
+    // falling when physics stopped it on a floor this frame, 0 when it didn't
+    // land. LevelSystem hands it to the entity's cameras (Doom's landing
+    // squat) and zeroes it every frame.
+    float landedSpeedThisFrame = 0.0f;
+
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
 
     void AddVelocity(const Vector3 &_velocity);

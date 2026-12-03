@@ -132,6 +132,7 @@ namespace {
         rigidbody.isGrounded = false;
         rigidbody.slideNormal = {};
         rigidbody.steppedThisFrame = 0.0f;
+        rigidbody.landedSpeedThisFrame = 0.0f;
     }
 
     void ResetCopiedRuntimeState(ComponentUITransform& transform) {

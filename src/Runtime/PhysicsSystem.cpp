@@ -1239,7 +1239,10 @@ namespace {
             // like Doom, landings aren't smoothed.
             if (rigidbody.velocity.y >= 0.0f) rigidbody.steppedThisFrame += verticalCorrection;
 
-            if (rigidbody.velocity.y < 0.0f) rigidbody.velocity.y = 0.0f;
+            if (rigidbody.velocity.y < 0.0f) {
+                rigidbody.landedSpeedThisFrame = std::max(rigidbody.landedSpeedThisFrame, -rigidbody.velocity.y);
+                rigidbody.velocity.y = 0.0f;
+            }
 
             rigidbody.isGrounded = true;
             rigidbody.groundNormal = {0.0f, 1.0f, 0.0f};
@@ -1814,7 +1817,11 @@ namespace PhysicsSystem {
                     // A steep one stops uphill movement like a wall and keeps
                     // the downhill part, which is what slides it.
                     if (floorIsWalkable) {
-                        if (selfRigidbody->velocity.y < 0.0f) selfRigidbody->velocity.y = 0.0f;
+                        if (selfRigidbody->velocity.y < 0.0f) {
+                            selfRigidbody->landedSpeedThisFrame =
+                                std::max(selfRigidbody->landedSpeedThisFrame, -selfRigidbody->velocity.y);
+                            selfRigidbody->velocity.y = 0.0f;
+                        }
                     }
                     else {
                         if (uphillSpeed > 0.0f) {
@@ -1977,7 +1984,11 @@ namespace PhysicsSystem {
                     selfRigidbody->isGrounded = true;
                     selfRigidbody->groundNormal = floorNormal;
 
-                    if (groundSeparatingSpeed < 0.0f) selfRigidbody->velocity.y = 0.0f;
+                    if (groundSeparatingSpeed < 0.0f) {
+                        selfRigidbody->landedSpeedThisFrame =
+                            std::max(selfRigidbody->landedSpeedThisFrame, -groundSeparatingSpeed);
+                        selfRigidbody->velocity.y = 0.0f;
+                    }
                 }
                 else if (!floorIsWalkable && groundDistance <= GROUND_CONTACT_SLOP) selfRigidbody->slideNormal = floorNormal;
 

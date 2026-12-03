@@ -541,6 +541,8 @@ int main(int argc, char** argv) {
     else if (newEnemies) AddNewEnemiesTest();
     // --cheats: CheatsTest.lua on the player types every cheat and checks it.
     else if (argc > 5 && std::strcmp(argv[5], "--cheats") == 0) AddPlayerTestScript("CheatsTest");
+    // --rocketwall: RocketWallTest.lua fires a rocket pressed against a wall.
+    else if (argc > 5 && std::strcmp(argv[5], "--rocketwall") == 0) AddPlayerTestScript("RocketWallTest");
     else AddBot();
     if (!Localisation::LoadLanguage("en")) return 3;
     if (!Editor::LoadLevel(argv[2])) return 4;

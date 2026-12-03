@@ -9,7 +9,7 @@
 
 public number radius = 128      -- how far it reaches, in map units
 public number damage = 128      -- what something right at the centre takes
-public number knockback = 680   -- how hard it throws something at the centre, in units per second
+public number knockback = 340   -- how hard it throws something at the centre, in units per second
 public number lift = 0.45       -- how much of that throw goes upward
 public number shakeStrength = 1 -- how hard it shakes the view, up close
 public number shakeReach = 4    -- felt out to this many times its radius

@@ -1737,7 +1737,7 @@
   "editor.tooltip.flipbook_editor.frame_row": "Click to show it in the preview. Drag to reorder. Double-click to rename. Right-click for more.",
   "editor.tooltip.flipbook_editor.duration": "How long this frame stays on screen, in seconds. 0 uses the flipbook's frames per second.",
   "editor.tooltip.flipbook_editor.event": "A function in the entity's scripts called when playback reaches this frame, e.g. Footstep. It gets the frame's name. Leave empty for no event.",
-  "editor.tooltip.component.camera.smooth_step": "When active, the camera will smoothly step up/down the sector instead of abruptly teleporting",
+  "editor.tooltip.component.camera.smooth_step": "When active, the view glides up after stepping up a step instead of jumping, and squats on hard landings, like Doom.",
   "editor.tooltip.component.camera.smoothing_speed": "How fast the view catches up after a step. 1 is Doom's speed, 2 twice as fast, 0.5 half as fast.",
   "sector.floor": "Floor",
   "sector.add_floor": "Add Floor",
