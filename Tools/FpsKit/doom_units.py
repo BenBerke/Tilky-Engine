@@ -117,7 +117,7 @@ SCRIPT_LENGTHS = {
     'Explosion': {'radius', 'knockback'},
     'Fx': {'holeSize'},
     'Grenade': {'gravity', 'stopSpeed', 'radius'},
-    'Projectile': {'speed'},
+    'Projectile': {'speed', 'radius'},
     'BossBrain': {'spread'},
     'BossCube': {'speed'},
     'BossSpitter': {'sightRange'},

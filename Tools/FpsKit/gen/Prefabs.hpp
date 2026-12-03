@@ -2,6 +2,7 @@
 // pickups, decorations, level logic and the player.
 #pragma once
 
+#include <functional>
 #include <set>
 #include <tuple>
 
@@ -10,7 +11,8 @@
 // ── Effects: a picture that plays once and removes itself ───────────────────
 
 inline Str MakeEffect(const Str& name, const Str& artName, const Str& letters, const float frameSeconds,
-                      const Str& sound = "", const float blastRadius = 0.0f, const float blastDamage = 0.0f) {
+                      const Str& sound = "", const float blastRadius = 0.0f, const float blastDamage = 0.0f,
+                      const std::function<void(Entity&)>& extra = {}) {
     const json& art = Art("effects", artName);
     const auto frames = ArtFrames(art, letters, frameSeconds);
     const Str book = Book("Animations/Effects/" + name + ".fpk", frames, FlipbookLoopMode::Once);
@@ -28,6 +30,7 @@ inline Str MakeEffect(const Str& name, const Str& artName, const Str& letters, c
             blast.publicValues["radius"] = blastRadius;
             blast.publicValues["damage"] = blastDamage;
         }
+        if (extra) extra(e);
     });
 }
 
@@ -40,7 +43,13 @@ inline void MakeEffects() {
     MakeEffect("Tracer Hit", "Tracer Hit", "ABC", 0.12f, "Weapons/rocket explode");
     MakeEffect("Rocket Explosion", "Rocket", "BCD", 0.14f, "Weapons/rocket explode", 32.0f, 128.0f);
     MakeEffect("Slug Explosion", "Rocket", "BCD", 0.14f, "Weapons/rocket explode", 16.0f, 40.0f);
-    MakeEffect("SKAG Explosion", "SKAG Hit", "ABCDEF", 0.14f, "Weapons/rocket explode", 90.0f, 600.0f);
+    // Doom's BFG: the ball has no splash. SkagSpray.lua fans 40 tracers out from
+    // the player a moment after it bursts, and puts a SKAG Splash on each monster hit.
+    MakeEffect("SKAG Splash", "SKAG Splash", "ABCD", 8.0f / 35.0f);
+    MakeEffect("SKAG Explosion", "SKAG Hit", "ABCDEF", 0.14f, "Weapons/rocket explode", 0.0f, 0.0f, [](Entity& e) {
+        ComponentScript& spray = AddLua(e, "Scripts/Combat/SkagSpray");
+        spray.publicValues["splashPrefab"] = PrefabRef("Prefabs/Effects/SKAG Splash.prefab");
+    });
     MakeEffect("Barrel Explosion", "Barrel Explosion", "ABCDE", 0.14f, "World/barrel explode", 32.0f, 128.0f);
     MakeEffect("Grenade Explosion", "Rocket", "BCD", 0.14f, "Weapons/rocket explode", 44.0f, 120.0f);
     MakeEffect("Teleport Fog", "Teleport Fog", "ABCDEFGHIJ", 0.1f);
@@ -280,7 +289,8 @@ inline void MakeParticleEffects() {
 // ── Projectiles ─────────────────────────────────────────────────────────────
 
 inline Str MakeProjectile(const Str& name, const Str& artName, const Str& letters, const float speed, const int damageMin,
-                          const int damageMax, const Str& impact, const float homing = 0.0f) {
+                          const int damageMax, const Str& impact, const float homing = 0.0f,
+                          const int damageMultipleOf = 0, const float radius = 0.0f) {
     const json& art = Art("effects", artName);
     const auto frames = ArtFrames(art, letters, 0.12f);
     const Str book = Book("Animations/Projectiles/" + name + ".fpk", frames, FlipbookLoopMode::Loop);
@@ -294,6 +304,8 @@ inline Str MakeProjectile(const Str& name, const Str& artName, const Str& letter
         script.publicValues["damageMin"] = damageMin;
         script.publicValues["damageMax"] = damageMax;
         script.publicValues["homing"] = homing;
+        if (damageMultipleOf > 0) script.publicValues["damageMultipleOf"] = damageMultipleOf;
+        if (radius > 0.0f) script.publicValues["radius"] = radius;
         script.publicValues["impactPrefab"] = PrefabRef("Prefabs/Effects/" + impact + ".prefab");
     });
 }
@@ -307,7 +319,9 @@ inline void MakeProjectiles() {
     MakeProjectile("Spider Plasma", "Spider Plasma", "AB", 218.0f, 5, 40, "Spider Plasma Hit");
     MakeProjectile("Rocket", "Rocket", "A", 175.0f, 20, 160, "Rocket Explosion");
     MakeProjectile("Plasma", "Plasma", "AB", 218.0f, 5, 40, "Plasma Hit");
-    MakeProjectile("SKAG Ball", "SKAG Ball", "AB", 218.0f, 100, 800, "SKAG Explosion");
+    // Doom's BFG ball: 25 units a tic, (1d8) x 100 damage, radius 13 (these are the
+    // generator's quarter units; doom_units.py makes them 875 and 13).
+    MakeProjectile("SKAG Ball", "SKAG Ball", "AB", 218.75f, 100, 800, "SKAG Explosion", 0.0f, 100, 13.0f / 4.0f);
 
     // Bounces and goes off on a fuse, so it has its own script: Grenade.lua.
     std::vector<Frame> spin;
@@ -782,7 +796,7 @@ inline std::vector<Str> MakeWeaponViews() {
     specs.push_back({"Minigun", 0, 4, "HasMinigun", "Bullets", 1, true, {{"Flash1", 2}, {"Flash2", 2}}, 4, 0, "", "Weapons/pistol", "", 1, 5.6f, 5, 15, 512, 1});
     specs.push_back({"Rocket Launcher", 2, 5, "HasRocketLauncher", "Rockets", 1, false, {{"Flash1", 3}, {"Flash2", 4}, {"Flash3", 4}, {"Flash4", 4}, {"B", 5}}, 20, 8, "", "Weapons/rocket launcher", "", 1, 0, 0, 0, 0, 1, "Rocket"});
     specs.push_back({"Plasma Rifle", 2, 6, "HasPlasmaRifle", "Cells", 1, true, {{"Flash1", 2}, {"Flash2", 2}}, 4, 0, "", "Weapons/plasma", "", 1, 0, 0, 0, 0, 1, "Plasma"});
-    specs.push_back({"SKAG 1337", 2, 7, "HasSKAG", "Cells", 40, false, {{"B", 20}, {"Flash1", 8}, {"Flash2", 8}, {"C", 14}}, 50, 26, "Weapons/skag charge", "Weapons/rocket launcher", "", 1, 0, 0, 0, 0, 1, "SKAG Ball"});
+    specs.push_back({"SKAG 1337", 2, 7, "HasSKAG", "Cells", 40, false, {{"B", 20}, {"Flash1", 10}, {"Flash2", 10}, {"C", 20}}, 60, 30, "Weapons/skag charge", "", "", 1, 0, 0, 0, 0, 1, "SKAG Ball"}); // Doom's BFG only sounds when charging
 
     std::vector<Str> references;
     for (const WeaponSpec& s : specs) references.push_back(MakeWeaponView(s));

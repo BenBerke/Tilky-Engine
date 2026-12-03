@@ -543,6 +543,8 @@ int main(int argc, char** argv) {
     else if (argc > 5 && std::strcmp(argv[5], "--cheats") == 0) AddPlayerTestScript("CheatsTest");
     // --rocketwall: RocketWallTest.lua fires a rocket pressed against a wall.
     else if (argc > 5 && std::strcmp(argv[5], "--rocketwall") == 0) AddPlayerTestScript("RocketWallTest");
+    // --skag: SkagTest.lua fires the SKAG 1337 at frozen monsters in the Prefab Gallery.
+    else if (argc > 5 && std::strcmp(argv[5], "--skag") == 0) AddPlayerTestScript("SkagTest");
     else AddBot();
     if (!Localisation::LoadLanguage("en")) return 3;
     if (!Editor::LoadLevel(argv[2])) return 4;

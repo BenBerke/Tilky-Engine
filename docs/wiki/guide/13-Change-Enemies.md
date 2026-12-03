@@ -135,10 +135,20 @@ The damage is on the projectile, in its **Projectile** script:
 | Rocket | 700 | 20 to 160 |
 | Spider Plasma | 872 | 5 to 40 |
 | Plasma | 872 | 5 to 40 |
-| SKAG Ball | 872 | 100 to 800 |
+| SKAG Ball | 875 | 100 to 800, in hundreds |
 
 Its **Impact Prefab** is what appears when it hits. For explosions, that prefab has an **Explosion** script with
 a **Radius** and **Damage**. A rocket's reach is 128 and its damage 128.
+
+Two more settings copy Doom's missiles. **Damage Multiple Of** only rolls multiples of it: the SKAG Ball's 100
+gives 100, 200 ... 800, like Doom's BFG. **Radius** makes the projectile a ball that size (the SKAG Ball is 13):
+it bursts as soon as its edge touches a wall or a monster, so it can't slip past one's side. Both are off (0)
+on the other projectiles.
+
+The **SKAG Explosion** is different, because it works like Doom's BFG: the ball has no splash. Its
+**SkagSpray** script waits a moment after the ball bursts, then fans 40 tracers across 90 degrees **from the
+player**, the way the ball was flying. Every monster a tracer reaches takes 15 rolls of 1 to 8 damage, once
+per tracer, so big monsters up close take the most. **Tracers**, **Arc**, **Reach** and **Rolls** change it.
 
 ## Monster AI's settings
 
