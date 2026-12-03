@@ -118,4 +118,97 @@ namespace SoundDecoders {
 
         return ok;
     }
+
+    bool ReadInfo(const std::filesystem::path& path, Info& out, std::string& error) {
+        std::vector<unsigned char> bytes;
+        if (!ReadFile(path, bytes, error)) return false;
+
+        const std::string extension = Lower(path.extension().string());
+        out = {};
+
+        if (extension == ".mp3") {
+            drmp3 mp3;
+            if (!drmp3_init_memory(&mp3, bytes.data(), bytes.size(), nullptr)) {
+                error = "not a valid MP3";
+                return false;
+            }
+            out.channels = static_cast<int>(mp3.channels);
+            out.sampleRate = static_cast<int>(mp3.sampleRate);
+            out.frames = drmp3_get_pcm_frame_count(&mp3);
+            drmp3_uninit(&mp3);
+            return true;
+        }
+
+        if (extension == ".flac") {
+            drflac* flac = drflac_open_memory(bytes.data(), bytes.size(), nullptr);
+            if (flac == nullptr) {
+                error = "not a valid FLAC";
+                return false;
+            }
+            out.channels = static_cast<int>(flac->channels);
+            out.sampleRate = static_cast<int>(flac->sampleRate);
+            out.frames = flac->totalPCMFrameCount;
+            drflac_close(flac);
+            return true;
+        }
+
+        if (extension == ".ogg") {
+            int vorbisError = 0;
+            stb_vorbis* vorbis = stb_vorbis_open_memory(bytes.data(), static_cast<int>(bytes.size()), &vorbisError, nullptr);
+            if (vorbis == nullptr) {
+                error = "not a valid OGG Vorbis";
+                return false;
+            }
+            const stb_vorbis_info info = stb_vorbis_get_info(vorbis);
+            out.channels = info.channels;
+            out.sampleRate = static_cast<int>(info.sample_rate);
+            out.frames = stb_vorbis_stream_length_in_samples(vorbis);
+            stb_vorbis_close(vorbis);
+            return true;
+        }
+
+        if (extension == ".wav") {
+            // RIFF chunks: "fmt " has the format, "data" the samples.
+            const auto u16 = [&](const size_t at) { return static_cast<std::uint32_t>(bytes[at] | bytes[at + 1] << 8); };
+            const auto u32 = [&](const size_t at) { return u16(at) | u16(at + 2) << 16; };
+            const auto is = [&](const size_t at, const char* id) { return std::equal(id, id + 4, bytes.begin() + static_cast<std::ptrdiff_t>(at)); };
+
+            if (bytes.size() < 12 || !is(0, "RIFF") || !is(8, "WAVE")) {
+                error = "not a valid WAV";
+                return false;
+            }
+
+            std::uint32_t blockAlign = 0;
+            std::uint64_t dataSize = 0;
+            bool foundData = false;
+
+            for (size_t position = 12; position + 8 <= bytes.size();) {
+                const size_t body = position + 8;
+                const std::uint64_t length = u32(position + 4);
+
+                if (is(position, "fmt ") && length >= 16 && body + 16 <= bytes.size()) {
+                    out.channels = static_cast<int>(u16(body + 2));
+                    out.sampleRate = static_cast<int>(u32(body + 4));
+                    blockAlign = u16(body + 12);
+                }
+                else if (is(position, "data")) {
+                    dataSize = std::min<std::uint64_t>(length, bytes.size() - body);
+                    foundData = true;
+                }
+
+                position = body + static_cast<size_t>(length + (length & 1));
+            }
+
+            if (out.sampleRate <= 0 || blockAlign == 0 || !foundData) {
+                error = "not a valid WAV";
+                return false;
+            }
+
+            out.frames = dataSize / blockAlign;
+            return true;
+        }
+
+        error = "not a WAV, MP3, OGG or FLAC file";
+        return false;
+    }
 }

@@ -37,6 +37,7 @@
 #include "Headers/Engine/InputManager.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
+#include "Headers/Runtime/Sound/SoundDecoders.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
 #include "Headers/TagRegistry.hpp"
 
@@ -2032,7 +2033,113 @@ void GenericFileEntry::DrawRenameAndDeleteMenuItems(AssetBrowser& browser) const
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.delete").c_str())) browser.RequestDelete(GetPath(), false);
 }
 
+namespace {
+    std::string FormatFileSize(const std::uintmax_t bytes) {
+        if (bytes < 1024) return LocFmt("editor.asset_browser.info.size_bytes", {std::to_string(bytes)});
+
+        static constexpr const char* unitKeys[] = {
+            "editor.asset_browser.info.size_kb",
+            "editor.asset_browser.info.size_mb",
+            "editor.asset_browser.info.size_gb",
+        };
+
+        double value = static_cast<double>(bytes) / 1024.0;
+        std::size_t unit = 0;
+        while (value >= 1024.0 && unit + 1 < std::size(unitKeys)) {
+            value /= 1024.0;
+            ++unit;
+        }
+
+        char number[32];
+        std::snprintf(number, sizeof(number), "%.1f", value);
+        return LocFmt(unitKeys[unit], {number});
+    }
+
+    std::string CountLines(const fs::path& path) {
+        std::ifstream file(path, std::ios::binary);
+        if (!file.is_open()) return {};
+
+        std::size_t newlines = 0;
+        bool anyText = false;
+        char lastChar = '\n';
+        char buffer[64 * 1024];
+        while (file.read(buffer, sizeof(buffer)) || file.gcount() > 0) {
+            const std::streamsize read = file.gcount();
+            anyText = true;
+            newlines += static_cast<std::size_t>(std::count(buffer, buffer + read, '\n'));
+            lastChar = buffer[read - 1];
+        }
+
+        // Same count as the script editor: a last line without a newline still counts.
+        const std::size_t lines = !anyText ? 0 : newlines + (lastChar != '\n' ? 1 : 0);
+        return LocFmt("editor.asset_browser.info.lines", {std::to_string(lines)});
+    }
+
+    void AddSoundInfo(const fs::path& path, std::vector<std::string>& lines) {
+        SoundDecoders::Info info;
+        std::string error;
+        if (!SoundDecoders::ReadInfo(path, info, error) || info.sampleRate <= 0) {
+            lines.push_back(Loc("editor.asset_browser.info.sound_unreadable"));
+            return;
+        }
+
+        char seconds[32];
+        std::snprintf(seconds, sizeof(seconds), "%.2f", static_cast<double>(info.frames) / info.sampleRate);
+        lines.push_back(LocFmt("editor.asset_browser.info.length", {seconds}));
+
+        const std::string channels =
+            info.channels == 1 ? Loc("editor.asset_browser.info.mono")
+            : info.channels == 2 ? Loc("editor.asset_browser.info.stereo")
+            : LocFmt("editor.asset_browser.info.channels", {std::to_string(info.channels)});
+        lines.push_back(LocFmt("editor.asset_browser.info.sound_format", {std::to_string(info.sampleRate), channels}));
+    }
+
+    void AddModelInfo(const fs::path& path, std::vector<std::string>& lines) {
+        std::string error;
+        const std::optional<ModelLoader::ModelData> model =
+            ModelLoader::Load(AssetBrowser::ToAssetReference(path, AssetKind::Model), error);
+        if (!model.has_value()) {
+            lines.push_back(Loc("editor.asset_browser.info.model_unreadable"));
+            return;
+        }
+
+        std::size_t vertices = 0;
+        std::size_t triangles = 0;
+        for (const ModelLoader::ModelMesh& mesh : model->meshes) {
+            vertices += mesh.vertices.size();
+            triangles += mesh.indices.size() / 3;
+        }
+
+        lines.push_back(LocFmt("editor.asset_browser.info.model_geometry", {std::to_string(vertices), std::to_string(triangles)}));
+        lines.push_back(LocFmt("editor.asset_browser.info.model_parts",
+                               {std::to_string(model->meshes.size()), std::to_string(model->materials.size()), std::to_string(model->textures.size())}));
+    }
+}
+
+void GenericFileEntry::DrawInfoLines() const {
+    if (!infoLines.has_value()) {
+        std::vector<std::string> lines;
+
+        std::error_code sizeEc;
+        const std::uintmax_t bytes = fs::file_size(GetPath(), sizeEc);
+        if (!sizeEc) lines.push_back(FormatFileSize(bytes));
+
+        if (kind == AssetKind::Script || AssetBrowser::IsPlainTextFile(GetPath())) {
+            if (std::string count = CountLines(GetPath()); !count.empty()) lines.push_back(std::move(count));
+        }
+        else if (kind == AssetKind::Sound) AddSoundInfo(GetPath(), lines);
+        else if (kind == AssetKind::Model) AddModelInfo(GetPath(), lines);
+
+        infoLines = std::move(lines);
+    }
+
+    for (const std::string& line : *infoLines) ImGui::TextDisabled("%s", line.c_str());
+}
+
 void GenericFileEntry::DrawContextMenu(AssetBrowser& browser) {
+    DrawInfoLines();
+    ImGui::Separator();
+
     if (kind == AssetKind::Script || AssetBrowser::IsPlainTextFile(GetPath())) {
         if (ImGui::MenuItem(Loc("editor.asset_browser.menu.open_text_editor").c_str())) browser.RequestOpenScript(GetPath());
         ImGui::Separator();
@@ -2055,6 +2162,7 @@ void TextureEntry::DrawContextMenu(AssetBrowser& browser) {
         ImGui::TextDisabled(Loc("editor.asset_browser.menu.texture_size").c_str(), texture->width, texture->height);
     else
         ImGui::TextDisabled("%s", Loc("editor.asset_browser.menu.texture_size_unknown").c_str());
+    DrawInfoLines();
     ImGui::Separator();
 
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.copy_texture_reference").c_str())) {
@@ -2084,6 +2192,9 @@ void LevelEntry::OnDoubleClick(AssetBrowser& browser) {
 }
 
 void LevelEntry::DrawContextMenu(AssetBrowser& browser) {
+    DrawInfoLines();
+    ImGui::Separator();
+
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.open_level").c_str())) browser.RequestOpenLevel(GetPath());
     ImGui::Separator();
     DrawRenameAndDeleteMenuItems(browser);

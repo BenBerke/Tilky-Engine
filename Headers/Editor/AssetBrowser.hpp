@@ -179,8 +179,15 @@ protected:
     // LevelEntry) so Rename/Delete are defined exactly once.
     void DrawRenameAndDeleteMenuItems(AssetBrowser& browser) const;
 
+    // Greyed, read-only lines at the top of the context menu: file size for
+    // every file, plus line count (scripts, text), length and format
+    // (sounds), and mesh stats (models). Worked out the first time the menu
+    // opens and kept until the browser rescans (entries are rebuilt then).
+    void DrawInfoLines() const;
+
 private:
     AssetKind kind;
+    mutable std::optional<std::vector<std::string>> infoLines;
 };
 
 // Texture-kind files - .png/.jpg/.jpeg, see the extension registry in

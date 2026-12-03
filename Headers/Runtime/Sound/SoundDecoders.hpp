@@ -25,6 +25,15 @@ namespace SoundDecoders {
 
     // False with `error` set when the file can't be read or decoded.
     bool Decode(const std::filesystem::path& path, PCM& out, std::string& error);
+
+    // Length and format without decoding the sound (headers, or an MP3 frame
+    // scan). Any of .wav/.mp3/.ogg/.flac. Seconds = frames / sampleRate.
+    struct Info {
+        std::uint64_t frames = 0;
+        int channels = 0;
+        int sampleRate = 0;
+    };
+    bool ReadInfo(const std::filesystem::path& path, Info& out, std::string& error);
 }
 
 #endif //TILKY_ENGINE_SOUNDDECODERS_HPP
