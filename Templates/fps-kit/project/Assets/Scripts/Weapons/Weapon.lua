@@ -59,7 +59,7 @@ local wanted = 0        -- which way it's heading
 local cooldown = 0
 local shotTimer = -1    -- seconds until the queued shot, below 0 when there's none
 local bobTime = 0
-local bobOffset = Vector2(0, 0) -- held while firing, like Doom
+local bobOffset = Vector2(0, 0) -- back to the centre while firing
 local showing = false   -- is this the weapon on the Weapon View?
 local kickBack = 0      -- how far the picture is jumped down, 0 to 1 of spriteKick
 
@@ -227,7 +227,7 @@ function Update()
     local offset = Vector2(0, (1 - holder + kickBack * spriteKick) * size.y)
     if owner ~= nil and owner.rigidbody ~= nil then
         -- Doom's bob grows with the square of the speed up to its cap, and its clock
-        -- always runs. While firing the weapon holds where it was, as in Doom.
+        -- always runs. While firing the weapon sits in the centre, not bobbing.
         local velocity = owner.rigidbody.velocity
         local share = (velocity.x * velocity.x + velocity.z * velocity.z) / (fullBobAtSpeed * fullBobAtSpeed)
         local amount = bobAmount * size.y * math.min(share, 1)
@@ -235,6 +235,8 @@ function Update()
         if cooldown <= 0 then
             -- Doom's pixels are narrower than tall (320 x 200 on a 4:3 screen).
             bobOffset = Vector2(math.cos(bobTime) * amount * (200 / 240), math.abs(math.sin(bobTime)) * amount)
+        else
+            bobOffset = Vector2(0, 0)
         end
         offset = offset + bobOffset
     end
