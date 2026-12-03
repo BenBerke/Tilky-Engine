@@ -1,4 +1,5 @@
 #include "Headers/Objects/UILayouts.hpp"
+#include "Headers/Engine/AssetFileIndex.hpp"
 #include "Headers/Engine/AssetFS.hpp"
 
 #include <algorithm>
@@ -70,7 +71,6 @@ namespace UILayouts {
 
         const fs::path assets = ProjectManager::GetAssetsPath();
         std::vector<Info> found;
-        std::error_code error;
 
         std::vector<fs::path> layoutFiles;
         if (AssetFS::IsPacked()) {
@@ -78,8 +78,8 @@ namespace UILayouts {
                 if (LowerExtension(file) == kExtension) layoutFiles.push_back(std::move(file));
         }
         else {
-            for (auto it = fs::recursive_directory_iterator(assets, error); !error && it != fs::recursive_directory_iterator(); it.increment(error))
-                if (it->is_regular_file() && LowerExtension(it->path()) == kExtension) layoutFiles.push_back(it->path());
+            for (const fs::path& file : *AssetFileIndex::Files(assets))
+                if (LowerExtension(file) == kExtension) layoutFiles.push_back(file);
         }
 
         for (const fs::path& layoutFile : layoutFiles) {

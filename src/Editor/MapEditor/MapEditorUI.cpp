@@ -3,6 +3,7 @@
 //
 
 #include "Headers/Runtime/RuntimeSession.hpp"
+#include "Headers/Engine/AssetFileIndex.hpp"
 #include "Headers/Runtime/RuntimeEditor/RuntimeEditor.hpp"
 #include "Headers/Runtime/Renderer/IRenderer.hpp"
 #include "Headers/Runtime/SaveSystem.hpp"
@@ -6431,11 +6432,10 @@ namespace MapEditorInternal {
         const fs::path assets = ProjectManager::GetAssetsPath();
         std::error_code ec;
 
-        for (fs::recursive_directory_iterator it(assets, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
-            if (ec) break;
-            if (!it->is_regular_file(ec) || it->path().extension() != Prefab::kExtension) continue;
+        for (const fs::path& file : *AssetFileIndex::Files(assets)) {
+            if (file.extension() != Prefab::kExtension) continue;
 
-            const std::string reference = fs::relative(it->path(), assets, ec).generic_string();
+            const std::string reference = fs::relative(file, assets, ec).generic_string();
             if (ec) continue;
 
             // UI prefabs belong in the UI editor.

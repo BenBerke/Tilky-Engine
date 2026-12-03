@@ -17,6 +17,7 @@
 // • DrawRuntimeHUD: compact transparent overlay with keybind hints
 
 #include "Headers/Editor/ImGuiDrawFunctions.hpp"
+#include "Headers/Engine/AssetFileIndex.hpp"
 
 #include "imgui.h"
 #include "misc/cpp/imgui_stdlib.h"
@@ -4464,12 +4465,9 @@ namespace ImGuiDrawFunctions {
     static std::vector<std::string> ScanSectorPresets() {
         std::vector<std::string> found;
         const std::filesystem::path root = ProjectManager::GetAssetsPath();
-        std::error_code ec;
-
-        for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
-            if (!it->is_regular_file(ec)) continue;
-            if (it->path().extension() != SectorPreset::kExtension) continue;
-            found.push_back(it->path().lexically_relative(root).generic_string());
+        for (const std::filesystem::path& file : *AssetFileIndex::Files(root)) {
+            if (file.extension() != SectorPreset::kExtension) continue;
+            found.push_back(file.lexically_relative(root).generic_string());
         }
 
         std::ranges::sort(found);

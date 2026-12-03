@@ -1,5 +1,6 @@
 #include "Headers/Map/LevelSerialization.hpp"
 #include "Headers/Engine/AssetFS.hpp"
+#include "Headers/Engine/AssetFileIndex.hpp"
 #include "Headers/Engine/BuildVariant.hpp"
 
 #include <algorithm>
@@ -3905,10 +3906,8 @@ namespace LevelSerialization {
                 if (file.extension() == ".bson") levelFiles.push_back(std::move(file));
         }
         else {
-            std::error_code ec;
-            for (fs::recursive_directory_iterator it(assetsPath, ec), end; !ec && it != end; it.increment(ec)) {
-                if (it->is_regular_file() && it->path().extension() == ".bson") levelFiles.push_back(it->path());
-            }
+            for (const fs::path& file : *AssetFileIndex::Files(assetsPath))
+                if (file.extension() == ".bson") levelFiles.push_back(file);
         }
 
         std::ranges::sort(levelFiles);

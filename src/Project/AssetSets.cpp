@@ -1,4 +1,5 @@
 #include "Headers/Project/AssetSets.hpp"
+#include "Headers/Engine/AssetFileIndex.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -348,10 +349,8 @@ Collector::Collector(const fs::path& assetsRoot) : state(std::make_unique<State>
     State& s = *state;
     s.assetsRoot = assetsRoot;
 
-    std::error_code ec;
-    for (fs::recursive_directory_iterator it(assetsRoot, ec), end; !ec && it != end; it.increment(ec)) {
-        if (!it->is_regular_file()) continue;
-        const std::string file = it->path().lexically_relative(assetsRoot).generic_string();
+    for (const fs::path& path : *AssetFileIndex::Files(assetsRoot)) {
+        const std::string file = path.lexically_relative(assetsRoot).generic_string();
         s.files.push_back(file);
         s.exact.emplace(file, file);
         s.exactLower.emplace(Lower(file), file);

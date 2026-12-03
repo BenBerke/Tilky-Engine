@@ -1,4 +1,5 @@
 #include "Headers/Editor/AssetBrowser.hpp"
+#include "Headers/Engine/AssetFileIndex.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1475,13 +1476,7 @@ void AssetBrowser::RescanProjectFiles() {
     projectSoundNames.clear();
 
     const fs::path assets = ProjectManager::GetAssetsPath();
-    std::vector<fs::path> files;
-    std::error_code ec;
-    for (fs::recursive_directory_iterator it(assets, ec), end; !ec && it != end; it.increment(ec))
-        if (it->is_regular_file(ec)) files.push_back(it->path());
-    std::ranges::sort(files);
-
-    for (const fs::path& file : files) {
+    for (const fs::path& file : *AssetFileIndex::Files(assets)) {
         const std::string extension = LowerCopy(file.extension().string());
         if (extension == ".lua") projectScriptPaths.emplace(file.stem().string(), file);
         else if (extension == kLevelFileExtension) projectLevelNames.push_back(file.stem().string());

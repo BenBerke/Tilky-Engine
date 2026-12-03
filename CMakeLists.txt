@@ -491,6 +491,8 @@ set(TILKY_RUNTIME_SOURCES
 
         src/Engine/GameTime.cpp
         src/Engine/FolderWatcher.cpp
+        src/Engine/AssetFileIndex.cpp
+        Headers/Engine/AssetFileIndex.hpp
         src/Engine/InputManager.cpp
 
         src/Objects/Entity.cpp

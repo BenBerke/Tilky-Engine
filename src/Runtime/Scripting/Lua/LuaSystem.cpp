@@ -3,6 +3,7 @@
 //
 
 #include "../../../../Headers/Runtime/Scripting/Lua/LuaScripting.hpp"
+#include "Headers/Engine/AssetFileIndex.hpp"
 
 #include "Headers/Runtime/ObjectStateSaves.hpp"
 #include "Headers/Engine/AssetFS.hpp"
@@ -312,7 +313,6 @@ namespace {
         const fs::path extension = BuildVariant::IsStandalone() ? ".luac" : ".lua";
         const fs::path assets = ProjectManager::GetAssetsPath();
         std::vector<std::string> matches;
-        std::error_code error;
 
         if (AssetFS::IsPacked()) {
             for (const fs::path& file : AssetFS::ListPackedFiles(assets, true)) {
@@ -323,10 +323,10 @@ namespace {
             }
         }
         else {
-            for (auto it = fs::recursive_directory_iterator(assets, error); !error && it != fs::recursive_directory_iterator(); it.increment(error)) {
-                if (!it->is_regular_file() || it->path().extension() != extension) continue;
+            for (const fs::path& file : *AssetFileIndex::Files(assets)) {
+                if (file.extension() != extension) continue;
 
-                const std::string id = NormalizeScriptId(it->path().lexically_relative(assets).generic_string());
+                const std::string id = NormalizeScriptId(file.lexically_relative(assets).generic_string());
                 if (id.ends_with("/" + name)) matches.push_back(id);
             }
         }
