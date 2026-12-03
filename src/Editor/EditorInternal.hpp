@@ -1696,8 +1696,10 @@ namespace MapEditorInternal {
 
     // ---- Key bindings (EditorState.cpp) ---------------------------------
     // Every single-key shortcut and held modifier of both editors. Each
-    // has KEYBIND_SLOTS keys (a primary and an alternate), either of which
-    // triggers it; SDL_SCANCODE_UNKNOWN is an empty slot. Two-key shortcuts
+    // has two sets of three keys (KEYBIND_SLOTS: set A is slots 0-2, set B
+    // slots 3-5), either of which triggers it: hold the first two, press
+    // the last. SDL_SCANCODE_UNKNOWN is an empty slot; empty held keys are
+    // left out, so a plain key is None, None, key. Two-key shortcuts
     // (Ctrl+Z, Shift+C, ...) are EditorCombo below. Only Escape (cancel)
     // stays fixed.
     //
@@ -1837,7 +1839,9 @@ namespace MapEditorInternal {
         KEYBIND_COUNT
     };
 
-    constexpr int KEYBIND_SLOTS = 2;
+    constexpr int KEYBIND_SET_KEYS = 3; // two held, then the one pressed
+    constexpr int KEYBIND_SLOTS = 2 * KEYBIND_SET_KEYS;
+    constexpr int KEYBIND_DEFAULT_KEYS = 2; // the default last key of set A and of set B
 
     // Which editor a binding belongs to. A combo only takes its key away
     // from the single-key bindings of its own editor (see GetKeyBind).
@@ -1852,10 +1856,14 @@ namespace MapEditorInternal {
         const char* labelKey;   // en.json
         const char* groupKey;   // en.json; rows sharing one are drawn under one heading
         KeyBindScope scope;
-        SDL_Scancode defaults[KEYBIND_SLOTS];
+        SDL_Scancode defaults[KEYBIND_DEFAULT_KEYS]; // no default has held keys
     };
 
     extern const EditorKeyBindInfo KEY_BIND_INFO[KEYBIND_COUNT];
+
+    // The default of one of a binding's KEYBIND_SLOTS: its default key in
+    // each set's last slot, empty held slots.
+    [[nodiscard]] SDL_Scancode KeyBindDefault(int bind, int slot);
 
     // Runtime editor step sizes, set from its toolbar's Steps menu and saved
     // with the user settings. The fine ones replace the normal ones while

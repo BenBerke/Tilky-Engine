@@ -459,7 +459,7 @@ namespace MapEditorInternal {
         const bool keyBindingsInitialized = [] {
             for (int bind = 0; bind < KEYBIND_COUNT; ++bind)
                 for (int slot = 0; slot < KEYBIND_SLOTS; ++slot)
-                    keyBindings[bind][slot] = KEY_BIND_INFO[bind].defaults[slot];
+                    keyBindings[bind][slot] = KeyBindDefault(bind, slot);
 
             for (int combo = 0; combo < COMBO_COUNT; ++combo)
                 for (int slot = 0; slot < COMBO_SLOTS; ++slot)
@@ -491,60 +491,99 @@ namespace MapEditorInternal {
             }
         }
 
-        // How many held keys the set of `combo` starting at slot `set` has
-        // (0-2, empty slots left out), or -1 when one of them isn't held.
-        int HeldKeysOfSet(const int combo, const int set) {
+        // Key bindings and combos both store sets of three keys: two held,
+        // then the last one. `set` points at a set's first key.
+        static_assert(KEYBIND_SET_KEYS == COMBO_SET_KEYS);
+        constexpr int SET_KEYS = COMBO_SET_KEYS;
+
+        SDL_Scancode LastKey(const SDL_Scancode* set) {
+            return set[SET_KEYS - 1];
+        }
+
+        int HeldKeyCount(const SDL_Scancode* set) {
             int count = 0;
-
-            for (int slot = set; slot < set + COMBO_SET_KEYS - 1; ++slot) {
-                const SDL_Scancode key = comboBindings[combo][slot];
-                if (key == SDL_SCANCODE_UNKNOWN) continue;
-                if (!InputManager::GetKey(key)) return -1;
-                ++count;
-            }
-
+            for (int slot = 0; slot < SET_KEYS - 1; ++slot) count += set[slot] != SDL_SCANCODE_UNKNOWN;
             return count;
         }
 
-        SDL_Scancode LastKeyOfSet(const int combo, const int set) {
-            return comboBindings[combo][set + COMBO_SET_KEYS - 1];
+        // All of a set's keys are held now, its last key included. An empty
+        // held slot takes the other held key (Ctrl+Z is checked as Ctrl,
+        // Ctrl, Z), or the last key when both are empty.
+        bool SetKeysHeld(const SDL_Scancode* set) {
+            const SDL_Scancode last = LastKey(set);
+            if (last == SDL_SCANCODE_UNKNOWN) return false;
+
+            SDL_Scancode first = set[0];
+            SDL_Scancode second = set[1];
+
+            if (first == SDL_SCANCODE_UNKNOWN) first = second;
+            if (second == SDL_SCANCODE_UNKNOWN) second = first;
+            if (first == SDL_SCANCODE_UNKNOWN) first = second = last;
+
+            return InputManager::GetTripleKeyShortcut(first, second, last);
         }
 
-        // `key` is the last key of a combo used in `scope` whose held keys
-        // (at least one) are held right now.
-        bool IsKeyTakenByCombo(const SDL_Scancode key, const KeyBindScope scope) {
-            for (int combo = 0; combo < COMBO_COUNT; ++combo) {
-                if (!ComboUsedInScope(combo, scope)) continue;
+        // The held keys of the set of `combo` (or key binding) are held: how
+        // many it has, or -1 when it isn't. Only sets ending in `key`.
+        int MostHeldKeys(const SDL_Scancode* slots, const int slotCount, const SDL_Scancode key) {
+            int best = -1;
 
-                for (int set = 0; set < COMBO_SLOTS; set += COMBO_SET_KEYS)
-                    if (LastKeyOfSet(combo, set) == key && HeldKeysOfSet(combo, set) > 0) return true;
+            for (int set = 0; set < slotCount; set += SET_KEYS) {
+                const SDL_Scancode* keys = slots + set;
+                if (LastKey(keys) == key && SetKeysHeld(keys)) best = std::max(best, HeldKeyCount(keys));
+            }
+
+            return best;
+        }
+
+        int FiringHeldKeys(const int combo, const SDL_Scancode key) {
+            return MostHeldKeys(comboBindings[combo], COMBO_SLOTS, key);
+        }
+
+        // A combo or key binding of `scope` ending in `key` with more held
+        // keys than `heldCount` is held right now, so the shorter one yields:
+        // Ctrl+A doesn't also pan left, Ctrl+Shift+Z isn't also Undo.
+        bool IsKeyTakenByLonger(const SDL_Scancode key, const int heldCount, const KeyBindScope scope, const int skipCombo = -1) {
+            for (int combo = 0; combo < COMBO_COUNT; ++combo)
+                if (combo != skipCombo && ComboUsedInScope(combo, scope) && FiringHeldKeys(combo, key) > heldCount) return true;
+
+            for (int bind = 0; bind < KEYBIND_COUNT; ++bind)
+                if (KEY_BIND_INFO[bind].scope == scope && MostHeldKeys(keyBindings[bind], KEYBIND_SLOTS, key) > heldCount) return true;
+
+            return false;
+        }
+
+        // A set of `bind` whose keys are all held (last one pressed this
+        // frame with `pressed`) and no longer shortcut takes.
+        bool KeyBindSetFires(const EditorKeyBind bind, const bool pressed) {
+            for (int set = 0; set < KEYBIND_SLOTS; set += KEYBIND_SET_KEYS) {
+                const SDL_Scancode* keys = keyBindings[bind] + set;
+                const SDL_Scancode last = LastKey(keys);
+
+                if (last == SDL_SCANCODE_UNKNOWN || !SetKeysHeld(keys)) continue;
+                if (pressed && !InputManager::GetKeyDown(last)) continue;
+                if (IsKeyTakenByLonger(last, HeldKeyCount(keys), KEY_BIND_INFO[bind].scope)) continue;
+
+                return true;
             }
 
             return false;
         }
 
-        // The most held keys of a set of `combo` whose last key is `key`,
-        // pressed this frame, with its held keys held; -1 when none fires.
-        int FiringHeldKeys(const int combo, const SDL_Scancode key) {
-            int best = -1;
+        // "Left Ctrl+Z" for a set with a last key, else empty.
+        std::string SetName(const SDL_Scancode* set) {
+            if (LastKey(set) == SDL_SCANCODE_UNKNOWN) return {};
 
-            for (int set = 0; set < COMBO_SLOTS; set += COMBO_SET_KEYS) {
-                if (LastKeyOfSet(combo, set) != key) continue;
+            std::string name;
 
-                // An empty held slot takes the other held key (Ctrl+Z is
-                // Ctrl, Ctrl, Z), or the last key when both are empty.
-                SDL_Scancode first = comboBindings[combo][set];
-                SDL_Scancode second = comboBindings[combo][set + 1];
-                int heldCount = (first != SDL_SCANCODE_UNKNOWN) + (second != SDL_SCANCODE_UNKNOWN);
+            for (int slot = 0; slot < SET_KEYS; ++slot) {
+                if (set[slot] == SDL_SCANCODE_UNKNOWN) continue;
 
-                if (first == SDL_SCANCODE_UNKNOWN) first = second;
-                if (second == SDL_SCANCODE_UNKNOWN) second = first;
-                if (first == SDL_SCANCODE_UNKNOWN) first = second = key;
-
-                if (InputManager::GetTripleKeyShortcut(first, second, key)) best = std::max(best, heldCount);
+                if (!name.empty()) name += "+";
+                name += InputManager::ScancodeToString(set[slot]);
             }
 
-            return best;
+            return name;
         }
     }
 
@@ -581,15 +620,16 @@ namespace MapEditorInternal {
     bool GetKeyBindDown(const EditorKeyBind bind) {
         if (TakePress(pressedKeyBind, bind, KEYBIND_COUNT)) return true;
 
-        for (const SDL_Scancode key : keyBindings[bind])
-            if (key != SDL_SCANCODE_UNKNOWN && InputManager::GetKeyDown(key) && !IsKeyTakenByCombo(key, KEY_BIND_INFO[bind].scope)) return true;
-        return false;
+        return KeyBindSetFires(bind, true);
     }
 
     bool GetKeyBind(const EditorKeyBind bind) {
-        for (const SDL_Scancode key : keyBindings[bind])
-            if (key != SDL_SCANCODE_UNKNOWN && InputManager::GetKey(key) && !IsKeyTakenByCombo(key, KEY_BIND_INFO[bind].scope)) return true;
-        return false;
+        return KeyBindSetFires(bind, false);
+    }
+
+    SDL_Scancode KeyBindDefault(const int bind, const int slot) {
+        if (slot % KEYBIND_SET_KEYS != KEYBIND_SET_KEYS - 1) return SDL_SCANCODE_UNKNOWN;
+        return KEY_BIND_INFO[bind].defaults[slot / KEYBIND_SET_KEYS];
     }
 
     static unsigned long long assetBrowserKeyboardFrame = 0;
@@ -611,48 +651,30 @@ namespace MapEditorInternal {
         const KeyBindScope scope = COMBO_INFO[combo].scope;
 
         for (int set = 0; set < COMBO_SLOTS; set += COMBO_SET_KEYS) {
-            const SDL_Scancode last = LastKeyOfSet(combo, set);
+            const SDL_Scancode last = LastKey(comboBindings[combo] + set);
             if (last == SDL_SCANCODE_UNKNOWN || !InputManager::GetKeyDown(last)) continue;
 
             const int held = FiringHeldKeys(combo, last);
             if (held < 0) continue;
 
-            // A longer combo on the same key wins: Ctrl+Shift+Z is Redo, not
-            // also Undo.
-            bool beaten = false;
-
-            for (int other = 0; other < COMBO_COUNT && !beaten; ++other)
-                if (other != combo && ComboUsedInScope(other, scope) && FiringHeldKeys(other, last) > held) beaten = true;
-
-            if (!beaten) return true;
+            // A longer shortcut on the same key wins: Ctrl+Shift+Z is Redo,
+            // not also Undo.
+            if (!IsKeyTakenByLonger(last, held, scope, combo)) return true;
         }
 
         return false;
     }
 
     std::string KeyBindName(const EditorKeyBind bind) {
-        for (const SDL_Scancode key : keyBindings[bind])
-            if (key != SDL_SCANCODE_UNKNOWN) return InputManager::ScancodeToString(key);
+        for (int set = 0; set < KEYBIND_SLOTS; set += KEYBIND_SET_KEYS)
+            if (std::string name = SetName(keyBindings[bind] + set); !name.empty()) return name;
 
         return Localisation::Get("editor.user_settings.key_none");
     }
 
     std::string ComboName(const EditorCombo combo) {
-        for (int set = 0; set < COMBO_SLOTS; set += COMBO_SET_KEYS) {
-            if (LastKeyOfSet(combo, set) == SDL_SCANCODE_UNKNOWN) continue;
-
-            std::string name;
-
-            for (int slot = set; slot < set + COMBO_SET_KEYS; ++slot) {
-                const SDL_Scancode key = comboBindings[combo][slot];
-                if (key == SDL_SCANCODE_UNKNOWN) continue;
-
-                if (!name.empty()) name += "+";
-                name += InputManager::ScancodeToString(key);
-            }
-
-            return name;
-        }
+        for (int set = 0; set < COMBO_SLOTS; set += COMBO_SET_KEYS)
+            if (std::string name = SetName(comboBindings[combo] + set); !name.empty()) return name;
 
         return Localisation::Get("editor.user_settings.key_none");
     }

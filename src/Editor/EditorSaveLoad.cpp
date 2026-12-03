@@ -350,12 +350,19 @@ namespace MapEditorInternal {
                     const auto it = keysIt->find(KEY_BIND_INFO[bind].saveName);
                     if (it == keysIt->end() || !it->is_array()) continue;
 
-                    for (int slot = 0; slot < KEYBIND_SLOTS && slot < static_cast<int>(it->size()); ++slot) {
+                    // Older files have two slots, a primary and an alternate
+                    // key: they become the last key of set A and of set B.
+                    constexpr int OLD_KEYBIND_SLOTS = 2;
+                    const bool oldFormat = it->size() == OLD_KEYBIND_SLOTS;
+                    const int slotCount = oldFormat ? OLD_KEYBIND_SLOTS : KEYBIND_SLOTS;
+
+                    for (int slot = 0; slot < slotCount && slot < static_cast<int>(it->size()); ++slot) {
                         const nlohmann::json& value = (*it)[slot];
                         if (!value.is_number_integer()) continue;
 
                         const int code = value.get<int>();
-                        if (code >= SDL_SCANCODE_UNKNOWN && code < SDL_SCANCODE_COUNT) keyBindings[bind][slot] = static_cast<SDL_Scancode>(code);
+                        const int target = oldFormat ? slot * KEYBIND_SET_KEYS + KEYBIND_SET_KEYS - 1 : slot;
+                        if (code >= SDL_SCANCODE_UNKNOWN && code < SDL_SCANCODE_COUNT) keyBindings[bind][target] = static_cast<SDL_Scancode>(code);
                     }
                 }
             }
