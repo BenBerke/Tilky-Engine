@@ -308,8 +308,8 @@ namespace ProjectManager {
 
         {
             MidiSettings midi;
-            midi.synth = projectData.value("midiSynth", std::string(MIDI_SYNTH_OPL));
-            if (midi.synth != MIDI_SYNTH_SOUNDFONT) midi.synth = MIDI_SYNTH_OPL;
+            midi.synth = projectData.value("midiSynth", std::string(MIDI_SYNTH_SOUNDFONT));
+            if (midi.synth != MIDI_SYNTH_OPL) midi.synth = MIDI_SYNTH_SOUNDFONT;
             midi.soundFont = projectData.value("midiSoundFont", std::string());
             midi.oplBank = projectData.value("midiOplBank", std::string());
 
@@ -751,7 +751,7 @@ namespace ProjectManager {
         }
 
         MidiSettings value = settings;
-        if (value.synth != MIDI_SYNTH_SOUNDFONT) value.synth = MIDI_SYNTH_OPL;
+        if (value.synth != MIDI_SYNTH_OPL) value.synth = MIDI_SYNTH_SOUNDFONT;
 
         json projectData;
         {

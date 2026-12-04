@@ -914,7 +914,7 @@ static void RemoveUnusedMidiBanks(const fs::path& metadataPath, const fs::path& 
     if (!metadata.is_object()) metadata = nlohmann::json::object();
 
     // Same defaults as ProjectManager::GetMidiSettings.
-    const bool soundFontSynth = metadata.value("midiSynth", std::string("opl")) == "soundfont";
+    const bool soundFontSynth = metadata.value("midiSynth", std::string("soundfont")) != "opl";
     const bool defaultSoundFont = hasMidi && soundFontSynth && metadata.value("midiSoundFont", std::string()).empty();
     const bool defaultOplBank = hasMidi && !soundFontSynth && metadata.value("midiOplBank", std::string()).empty();
 

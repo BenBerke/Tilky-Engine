@@ -331,9 +331,14 @@ namespace {
             const Instrument& instrument = *voice.instrument;
             const Channel& channel = channels[voice.channel];
 
-            const int note = ((instrument.flags & FLAG_FIXED_PITCH) ? instrument.fixedNote : voice.key) +
-                             instrument.voices[voice.part].noteOffset;
-            double semitones = note + channel.bend / 8192.0 * channel.bendRange;
+            int note = ((instrument.flags & FLAG_FIXED_PITCH) ? instrument.fixedNote : voice.key) +
+                       instrument.voices[voice.part].noteOffset;
+            // DMX folds notes into its 8 octaves...
+            while (note < 0) note += 12;
+            while (note > 95) note -= 12;
+            // ...and its note 0 is C0 (16.35 Hz), MIDI note 12: GENMIDI banks
+            // are tuned for that, so everything sounds an octave up from MIDI.
+            double semitones = note + 12 + channel.bend / 8192.0 * channel.bendRange;
             if (voice.part == 1) semitones += (instrument.fineTune / 2 - 64) / 32.0;
 
             const double hertz = 440.0 * std::pow(2.0, (semitones - 69.0) / 12.0);

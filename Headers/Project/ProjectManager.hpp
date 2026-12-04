@@ -313,9 +313,9 @@ namespace ProjectManager {
 
     // How the project's .mid / .midi sounds are played (project.tilky
     // "midiSynth", "midiSoundFont", "midiOplBank"). Projects without the keys
-    // use OPL with the engine's GENMIDI.
+    // use the SoundFont synth with the engine's GeneralUser GS.
     struct MidiSettings {
-        std::string synth = MIDI_SYNTH_OPL;
+        std::string synth = MIDI_SYNTH_SOUNDFONT;
         // Paths in Assets; empty: the engine's default bank.
         std::string soundFont; // .sf2 / .sf3, SoundFont synth
         std::string oplBank;   // GENMIDI lump (.op2), OPL synth
