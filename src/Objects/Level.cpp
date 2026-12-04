@@ -152,6 +152,7 @@ namespace {
         flipbook.playing = false;
         flipbook.applyPending = false;
         flipbook.eventPending = false;
+        flipbook.started = false;
     }
 
     void ResetCopiedRuntimeState(ComponentPathfinder& pathfinder) {

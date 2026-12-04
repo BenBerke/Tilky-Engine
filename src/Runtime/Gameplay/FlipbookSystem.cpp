@@ -83,6 +83,7 @@ namespace FlipbookSystem {
             RewindFlipbook(flipbook);
             flipbook.playing = false;
             flipbook.eventPending = false;
+            flipbook.started = true;
 
             const FlipbookAsset* asset = FlipbookLibrary::Get(flipbook.flipbookFileName);
             if (asset == nullptr || !asset->playOnStart) continue;
@@ -101,6 +102,17 @@ namespace FlipbookSystem {
 
             const FlipbookAsset* asset = FlipbookLibrary::Get(flipbook.flipbookFileName);
             if (asset == nullptr || asset->frames.empty()) continue;
+
+            // Spawned during play (a prefab, a copy): Play On Start applies now,
+            // as it did for the level's own flipbooks when the level started.
+            if (!flipbook.started) {
+                flipbook.started = true;
+                if (asset->playOnStart) {
+                    RewindFlipbook(flipbook);
+                    flipbook.playing = true;
+                    flipbook.eventPending = true;
+                }
+            }
 
             const int frameCount = static_cast<int>(asset->frames.size());
 
@@ -169,6 +181,7 @@ namespace FlipbookSystem {
     }
 
     void Play(ComponentFlipbook& flipbook, const std::string& fileName, const bool restart) {
+        flipbook.started = true; // a script's choice wins over Play On Start
         if (!fileName.empty() && fileName != flipbook.flipbookFileName) {
             flipbook.flipbookFileName = fileName;
             RewindFlipbook(flipbook);
@@ -200,14 +213,17 @@ namespace FlipbookSystem {
     }
 
     void Pause(ComponentFlipbook& flipbook) {
+        flipbook.started = true;
         flipbook.playing = false;
     }
 
     void Resume(ComponentFlipbook& flipbook) {
+        flipbook.started = true;
         flipbook.playing = true;
     }
 
     void Stop(ComponentFlipbook& flipbook) {
+        flipbook.started = true;
         flipbook.playing = false;
         flipbook.eventPending = false;
         RewindFlipbook(flipbook);
@@ -216,6 +232,7 @@ namespace FlipbookSystem {
     void SetFlipbookFileName(ComponentFlipbook& flipbook, const std::string& fileName) {
         if (fileName == flipbook.flipbookFileName) return;
 
+        flipbook.started = true;
         flipbook.flipbookFileName = fileName;
         flipbook.eventPending = false;
         RewindFlipbook(flipbook);
@@ -227,6 +244,7 @@ namespace FlipbookSystem {
 
         const int index = asset->FindFrame(frameName);
         if (index == -1) return false;
+        flipbook.started = true;
 
         flipbook.currentFrame = index;
         flipbook.frameTime = 0.0f;

@@ -34,6 +34,37 @@ inline Str MakeEffect(const Str& name, const Str& artName, const Str& letters, c
     });
 }
 
+// Doom's barrel death (S_BEXP): A 5 tics, B 5 with the boom sound (A_Scream), C 5,
+// D 10 with the blast (A_Explode), E 10. Explosion.lua waits for the "Explode" frame
+// event on D, so the damage lands with the big fireball, 15 tics after the barrel dies.
+inline void MakeBarrelExplosion() {
+    const json& art = Art("effects", "Barrel Explosion");
+    auto frames = ArtFrames(art, "ABCDE", 0.0f);
+    const float tics[] = {5, 5, 5, 10, 10};
+    for (size_t i = 0; i < frames.size(); ++i) frames[i].seconds = tics[i] / 35.0f;
+    frames[3].event = "Explode";
+    const Str book = Book("Animations/Effects/Barrel Explosion.fpk", frames, FlipbookLoopMode::Once);
+
+    MakePrefab("Prefabs/Effects/Barrel Explosion.prefab", false, [&](Level&, Entity& e) {
+        auto* sprite = AddSprite(e, art["w"], art["h"], false);
+        SetSpriteFrame(sprite, frames[0]);
+        // It appears at the barrel's feet, but its pictures are centred on Doom's origin
+        // (extract.py), so the picture is lowered by half its height to stand where the
+        // barrel stood. Only the picture: Explosion.lua's blast still comes from the middle.
+        sprite->offset.y = -e.GetComponent<ComponentTransform>()->scale.z * 0.5f;
+        e.AddComponent<ComponentFlipbook>()->flipbookFileName = book;
+
+        e.events.push_back(Ev(PayloadOnStart{}, {Self("Remove"), Self("Sound")}));
+        e.dispatches.push_back(Dp("Remove", PayloadDispatchEntityDestroy{}, TotalTime(frames)));
+        e.dispatches.push_back(Dp("Sound", Play("World/barrel explode"), frames[0].seconds));
+
+        ComponentScript& blast = AddLua(e, "Scripts/Combat/Explosion");
+        blast.publicValues["radius"] = 32.0f;
+        blast.publicValues["damage"] = 128.0f;
+        blast.publicValues["waitForFrameEvent"] = true;
+    });
+}
+
 inline void MakeEffects() {
     MakeEffect("Fireball Hit", "Fireball", "CDE", 0.12f, "World/fireball explode");
     MakeEffect("Red Ball Hit", "Plasma Ball Red", "CDE", 0.12f, "World/fireball explode");
@@ -50,7 +81,7 @@ inline void MakeEffects() {
         ComponentScript& spray = AddLua(e, "Scripts/Combat/SkagSpray");
         spray.publicValues["splashPrefab"] = PrefabRef("Prefabs/Effects/SKAG Splash.prefab");
     });
-    MakeEffect("Barrel Explosion", "Barrel Explosion", "ABCDE", 0.14f, "World/barrel explode", 32.0f, 128.0f);
+    MakeBarrelExplosion();
     MakeEffect("Grenade Explosion", "Rocket", "BCD", 0.14f, "Weapons/rocket explode", 44.0f, 120.0f);
     MakeEffect("Teleport Fog", "Teleport Fog", "ABCDEFGHIJ", 0.1f);
     MakeEffect("Item Fog", "Item Fog", "ABCDE", 0.14f, "Items/item respawn");

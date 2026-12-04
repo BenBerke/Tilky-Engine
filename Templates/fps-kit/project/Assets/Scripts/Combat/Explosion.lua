@@ -4,6 +4,10 @@
 -- it is, and shakes the view. The burn marks and debris are in Fx.lua. The picture, the
 -- sound and removing it afterwards are done by the prefab's own Flipbook and events.
 --
+-- With Wait For Frame Event on, it goes off when its flipbook reaches a frame whose
+-- Event Function is Explode, not the moment it appears. Doom's barrel works that way:
+-- the barrel swells for 15 tics and the blast comes with the big fireball.
+--
 -- Why this is a script: dispatches can't find what's nearby or vary the damage
 -- with distance.
 
@@ -13,6 +17,7 @@ public number knockback = 340   -- how hard it throws something at the centre, i
 public number lift = 0.45       -- how much of that throw goes upward
 public number shakeStrength = 1 -- how hard it shakes the view, up close
 public number shakeReach = 4    -- felt out to this many times its radius
+public bool waitForFrameEvent = false -- go off on the flipbook's Explode frame event, not at once
 
 local function Blast(attacker)
     -- The Transform's position is at the sprite's bottom, so go up to its middle.
@@ -37,11 +42,15 @@ local function Blast(attacker)
     end
 end
 
--- A rocket leaves its owner here, so monsters know who to blame.
-function Start()
-    local attackers = Global.BlastAttackers
-    Blast(attackers and attackers[entity.id])
-    if attackers then attackers[entity.id] = nil end
+local attacker = nil
+local exploded = false
+
+-- Called at once, or by the flipbook's Explode frame event (not public: frame events
+-- call it without the hidden handle).
+function Explode()
+    if exploded then return end
+    exploded = true
+    Blast(attacker)
 
     local centre = entity.transform.position + Vector3(0, entity.transform.scale.z * 0.5, 0)
     if Global.Fx ~= nil then Global.Fx.Blast(centre, radius) end
@@ -53,4 +62,12 @@ function Start()
         local away = (viewer.transform.position - centre).length
         if away < reach then Global.ShakeView(shakeStrength * (1 - away / reach)) end
     end
+end
+
+-- A rocket leaves its owner here, so monsters know who to blame.
+function Start()
+    local attackers = Global.BlastAttackers
+    attacker = attackers and attackers[entity.id]
+    if attackers then attackers[entity.id] = nil end
+    if not waitForFrameEvent then Explode() end
 end

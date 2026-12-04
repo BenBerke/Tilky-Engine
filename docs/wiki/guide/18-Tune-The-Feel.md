@@ -198,6 +198,9 @@ enemy adds that script to the drop for you, so change these numbers in the scrip
 
 Each explosion is on the **Explosion** script of its prefab in `Prefabs/Effects`: **Radius** (128), **Damage**
 (128, Doom's), **Knockback** (340), **Lift** (0.45), and the shake fields [above](#screen-shake-and-recoil).
+**Wait For Frame Event** makes it go off when its flipbook reaches a frame whose **Event Function** is `Explode`,
+instead of the moment it appears. The Barrel Explosion has it on: as in Doom, the barrel swells for 15 tics
+(frames A, B and C, 5 tics each, with the boom on B) and the blast lands with the big fireball (frame D).
 
 ## Menus and the score screen
 

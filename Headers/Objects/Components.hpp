@@ -972,6 +972,10 @@ struct ComponentFlipbook {
     bool playing = false;
     bool applyPending = false;  // copy currentFrame to the sprite on the next update
     bool eventPending = false;  // fire currentFrame's event on the next update
+    // Play On Start has been applied, or a script took charge first. False on a
+    // copy spawned during play, so it starts on its first update like the
+    // level's own flipbooks did when the level started.
+    bool started = false;
 
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
 };

@@ -134,6 +134,7 @@ inline PayloadDispatchEntitySetField SetF(FieldComponent component, const Str& f
 struct Frame {
     std::array<Str, 8> textures;
     float seconds = 0.1f;
+    Str event; // the frame's Event Function, called on the entity's scripts when it's reached
 };
 
 inline Frame Pic(const Str& texture, float seconds) {
@@ -193,6 +194,7 @@ inline Str Book(const Str& reference, const std::vector<Frame>& frames, Flipbook
         ++index;
         out.textures = frame.textures;
         out.duration = frame.seconds;
+        out.eventFunction = frame.event;
         asset.frames.push_back(std::move(out));
     }
     const fs::path file = gAssets / reference;
