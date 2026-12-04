@@ -55,6 +55,7 @@ enum class AssetKind {
     Prefab,
     UILayout, // a .uilayout: opens in the UI editor; levels name it by ID, not path
     SectorPreset, // a .sectorpreset: dropped on a sector to apply it
+    SoundBank, // .sf2 / .sf3 SoundFont or .op2 GENMIDI: instruments for the project's MIDI sounds
     Other // shown for transparency, but not draggable/thumbnailed
 };
 

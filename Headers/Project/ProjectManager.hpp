@@ -26,6 +26,14 @@ namespace ProjectManager {
     inline constexpr float MIN_FIXED_UPDATE_RATE = 1.0f;
     inline constexpr float MAX_FIXED_UPDATE_RATE = 1000.0f;
 
+    // MidiSettings::synth values.
+    inline constexpr const char* MIDI_SYNTH_OPL = "opl";
+    inline constexpr const char* MIDI_SYNTH_SOUNDFONT = "soundfont";
+
+    // The engine's banks (FindAssetPath paths), used when a project names none.
+    inline constexpr const char* DEFAULT_MIDI_SOUNDFONT = "EngineAssets/Midi/GeneralUser-GS.sf2";
+    inline constexpr const char* DEFAULT_MIDI_OPL_BANK = "EngineAssets/Midi/Freedoom-GENMIDI.op2";
+
     // Launches the engine executable with --project <projectFile>. Returns true if
     // the process was successfully spawned.
     // engineDirectory selects which installed copy of the engine to run:
@@ -302,6 +310,24 @@ namespace ProjectManager {
     // same one-field patch as SetTexelsPerUnit(). Clamped to
     // MIN_FIXED_UPDATE_RATE..MAX_FIXED_UPDATE_RATE. Used from the next Play.
     bool SetFixedUpdateRate(float rate);
+
+    // How the project's .mid / .midi sounds are played (project.tilky
+    // "midiSynth", "midiSoundFont", "midiOplBank"). Projects without the keys
+    // use OPL with the engine's GENMIDI.
+    struct MidiSettings {
+        std::string synth = MIDI_SYNTH_OPL;
+        // Paths in Assets; empty: the engine's default bank.
+        std::string soundFont; // .sf2 / .sf3, SoundFont synth
+        std::string oplBank;   // GENMIDI lump (.op2), OPL synth
+    };
+
+    // A copy; safe on any thread (sounds render on worker threads).
+    MidiSettings GetMidiSettings();
+
+    // Patches the three keys into the loaded project's project.tilky, the
+    // same one-field patch as SetTexelsPerUnit(). Sounds already loaded keep
+    // the old rendering until SoundManager::InvalidateMidiSounds().
+    bool SetMidiSettings(const MidiSettings& settings);
 
     // The graphics API the project's editor and game draw with ("renderer"
     // in project.tilky: "opengl" or "vulkan"). Projects without the key use

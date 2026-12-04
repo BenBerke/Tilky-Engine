@@ -299,6 +299,42 @@ target_link_libraries(glad PUBLIC
 )
 
 # ============================================================
+# MIDI synths: ymfm (OPL3 emulator, BSD-3-Clause) and TinySoundFont
+# (tsf.h MIT, tml.h zlib; header-only, implemented in MidiSynth.cpp)
+# ============================================================
+
+add_library(tilky_midi_libs STATIC
+        External/ymfm/ymfm_opl.cpp
+        External/ymfm/ymfm_adpcm.cpp
+        External/ymfm/ymfm_pcm.cpp
+)
+
+target_include_directories(tilky_midi_libs PUBLIC
+        External/ymfm
+        External/TinySoundFont
+)
+
+# Songs are synthesized when they load: unoptimized, a 90 s song takes
+# 30+ s on OPL. These stay optimized in Debug too (GCC/Clang; MSVC's Debug
+# /RTC1 can't be mixed with /O2).
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(tilky_midi_libs PRIVATE -O2)
+    set(TILKY_MIDI_SOURCE_OPTIONS -O2)
+else()
+    set(TILKY_MIDI_SOURCE_OPTIONS "")
+endif()
+
+# TinySoundFont's implementation lives in MidiSynth.cpp; keep it out of unity batches.
+set_source_files_properties(
+        src/Runtime/Sound/MidiSynth.cpp
+        src/Runtime/Sound/OplMidi.cpp
+        PROPERTIES
+        SKIP_UNITY_BUILD_INCLUSION ON
+        SKIP_PRECOMPILE_HEADERS ON
+        COMPILE_OPTIONS "${TILKY_MIDI_SOURCE_OPTIONS}"
+)
+
+# ============================================================
 # Dear ImGui
 # ============================================================
 
@@ -523,6 +559,8 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/Sound/AudioSystem.cpp
         src/Runtime/Sound/MusicPlayer.cpp
         src/Runtime/Sound/SoundDecoders.cpp
+        src/Runtime/Sound/MidiSynth.cpp
+        src/Runtime/Sound/OplMidi.cpp
 
         src/Runtime/Scripting/Lua/LuaWallBindings.cpp
         src/Runtime/Scripting/Lua/LuaSectorBindings.cpp
@@ -1191,6 +1229,7 @@ function(configure_tilky_engine_executable target_name)
             $<IF:$<TARGET_EXISTS:SDL3_image::SDL3_image-shared>,SDL3_image::SDL3_image-shared,SDL3_image::SDL3_image-static>
             Freetype::Freetype
             glad
+            tilky_midi_libs
             Tilky_Project
             Tilky_Local
             nlohmann_json::nlohmann_json
@@ -1500,6 +1539,7 @@ foreach(engine_asset_subdirectory
         Local
         Fonts
         AutoComplete
+        Midi
 )
     if(EXISTS
             "${CMAKE_CURRENT_SOURCE_DIR}/EngineAssets/${engine_asset_subdirectory}")

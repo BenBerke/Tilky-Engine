@@ -6,6 +6,7 @@
 
 #include "Headers/Runtime/Sound/SoundDecoders.hpp"
 #include "Headers/Engine/AssetFS.hpp"
+#include "Headers/Runtime/Sound/MidiSynth.hpp"
 
 #define DR_MP3_IMPLEMENTATION
 #include <dr_mp3.h>
@@ -95,7 +96,7 @@ namespace {
 namespace SoundDecoders {
     bool IsCompressedExtension(const std::string& extension) {
         const std::string lower = Lower(extension);
-        return lower == ".mp3" || lower == ".ogg" || lower == ".flac";
+        return lower == ".mp3" || lower == ".ogg" || lower == ".flac" || MidiSynth::IsMidiExtension(lower);
     }
 
     bool Decode(const std::filesystem::path& path, PCM& out, std::string& error) {
@@ -109,7 +110,8 @@ namespace SoundDecoders {
         if (extension == ".mp3") ok = DecodeMP3(bytes, out, error);
         else if (extension == ".flac") ok = DecodeFLAC(bytes, out, error);
         else if (extension == ".ogg") ok = DecodeOGG(bytes, out, error);
-        else error = "not an MP3, OGG or FLAC file";
+        else if (MidiSynth::IsMidiExtension(extension)) ok = MidiSynth::Render(bytes, out, error);
+        else error = "not an MP3, OGG, FLAC or MIDI file";
 
         if (ok && out.samples.empty()) {
             error = "it has no sound in it";
@@ -167,6 +169,8 @@ namespace SoundDecoders {
             return true;
         }
 
+        if (MidiSynth::IsMidiExtension(extension)) return MidiSynth::ReadInfo(bytes, out, error);
+
         if (extension == ".wav") {
             // RIFF chunks: "fmt " has the format, "data" the samples.
             const auto u16 = [&](const size_t at) { return static_cast<std::uint32_t>(bytes[at] | bytes[at + 1] << 8); };
@@ -208,7 +212,7 @@ namespace SoundDecoders {
             return true;
         }
 
-        error = "not a WAV, MP3, OGG or FLAC file";
+        error = "not a WAV, MP3, OGG, FLAC or MIDI file";
         return false;
     }
 }

@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <string>
 #include <system_error>
 
@@ -39,6 +40,8 @@ namespace {
     float currentTexelsPerUnit = ProjectManager::DEFAULT_TEXELS_PER_UNIT;
     float currentFixedUpdateRate = ProjectManager::DEFAULT_FIXED_UPDATE_RATE;
     std::string currentRenderer = "opengl";
+    std::mutex midiSettingsMutex;
+    ProjectManager::MidiSettings currentMidiSettings;
     std::vector<std::string> currentLevelOrder;
     bool currentHasLevelOrder = false;
 }
@@ -302,6 +305,17 @@ namespace ProjectManager {
 
         currentRenderer = projectData.value("renderer", std::string("opengl"));
         if (currentRenderer != "vulkan") currentRenderer = "opengl";
+
+        {
+            MidiSettings midi;
+            midi.synth = projectData.value("midiSynth", std::string(MIDI_SYNTH_OPL));
+            if (midi.synth != MIDI_SYNTH_SOUNDFONT) midi.synth = MIDI_SYNTH_OPL;
+            midi.soundFont = projectData.value("midiSoundFont", std::string());
+            midi.oplBank = projectData.value("midiOplBank", std::string());
+
+            std::lock_guard lock(midiSettingsMutex);
+            currentMidiSettings = std::move(midi);
+        }
 
         const std::string assetsFolder = projectData.value("assetsFolder", "Assets");
 
@@ -722,6 +736,53 @@ namespace ProjectManager {
         outFile.close();
 
         currentFixedUpdateRate = clamped;
+        return true;
+    }
+
+    MidiSettings GetMidiSettings() {
+        std::lock_guard lock(midiSettingsMutex);
+        return currentMidiSettings;
+    }
+
+    bool SetMidiSettings(const MidiSettings& settings) {
+        if (currentProjectFile.empty()) {
+            spdlog::error("Cannot set the MIDI settings - no project is currently loaded.");
+            return false;
+        }
+
+        MidiSettings value = settings;
+        if (value.synth != MIDI_SYNTH_SOUNDFONT) value.synth = MIDI_SYNTH_OPL;
+
+        json projectData;
+        {
+            std::ifstream inFile(currentProjectFile);
+            if (!inFile.is_open()) {
+                spdlog::error("Cannot set the MIDI settings - failed to open project file: {}", currentProjectFile.string());
+                return false;
+            }
+
+            try { inFile >> projectData; }
+            catch (const std::exception& e) {
+                spdlog::error("Cannot set the MIDI settings - failed to parse project file '{}': {}", currentProjectFile.string(), e.what());
+                return false;
+            }
+        }
+
+        projectData["midiSynth"] = value.synth;
+        projectData["midiSoundFont"] = value.soundFont;
+        projectData["midiOplBank"] = value.oplBank;
+
+        std::ofstream outFile(currentProjectFile);
+        if (!outFile.is_open()) {
+            spdlog::error("Cannot set the MIDI settings - failed to open project file for writing: {}", currentProjectFile.string());
+            return false;
+        }
+
+        outFile << projectData.dump(4);
+        outFile.close();
+
+        std::lock_guard lock(midiSettingsMutex);
+        currentMidiSettings = std::move(value);
         return true;
     }
 

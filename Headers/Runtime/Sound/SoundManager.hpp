@@ -28,6 +28,10 @@ namespace SoundManager {
 
     void GenerateSounds();
 
+    // The project's MIDI settings changed: .mid / .midi sounds render again
+    // with them at the next BeginSession (Play) or GenerateSounds. Main thread.
+    void InvalidateMidiSounds();
+
     // An exported game's level change: frees the sounds the new level
     // doesn't need (not the playing or paused ones: the music, a carried
     // entity's) and loads its set. Does nothing without per-level sets.
@@ -71,7 +75,7 @@ namespace SoundManager {
     bool IsSourcePlaying(const std::string& sourceName);
 
     // True if this sound (a path inside Assets with its extension: .wav,
-    // .mp3, .ogg or .flac) is loaded.
+    // .mp3, .ogg, .flac, .mid or .midi) is loaded.
     [[nodiscard]] bool HasSound(const std::string& soundFileName);
 
     // Stop rewinds; Pause keeps the place so ResumeSource can continue from it.

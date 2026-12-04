@@ -3236,6 +3236,66 @@ namespace {
     }
 
     // Project Settings > Default Assets: what new objects start with.
+    // Project Settings > MIDI: the synth and its instrument bank. Saved to
+    // project.tilky at once; loaded MIDI sounds render again with it.
+    void DrawMidiSettings() {
+        ProjectManager::MidiSettings midi = ProjectManager::GetMidiSettings();
+        bool changed = false;
+
+        const bool soundFontSynth = midi.synth == ProjectManager::MIDI_SYNTH_SOUNDFONT;
+        const std::string oplLabel = Get("editor.project.midi_synth.opl");
+        const std::string soundFontLabel = Get("editor.project.midi_synth.soundfont");
+
+        ImGui::SetNextItemWidth(180.0f);
+        if (ImGui::BeginCombo(Get("editor.project.midi_synth").c_str(), soundFontSynth ? soundFontLabel.c_str() : oplLabel.c_str())) {
+            if (ImGui::Selectable(oplLabel.c_str(), !soundFontSynth) && soundFontSynth) {
+                midi.synth = ProjectManager::MIDI_SYNTH_OPL;
+                changed = true;
+            }
+            if (ImGui::Selectable(soundFontLabel.c_str(), soundFontSynth) && !soundFontSynth) {
+                midi.synth = ProjectManager::MIDI_SYNTH_SOUNDFONT;
+                changed = true;
+            }
+            ImGui::EndCombo();
+        }
+        HoverTooltip(Get("editor.tooltip.project.midi_synth").c_str());
+
+        // The bank field for the chosen synth; a dropped file of the other
+        // synth's kind is refused.
+        const auto bankField = [&](const char* labelKey, const char* tooltipKey, const char* defaultKey, const char* wrongKey,
+                                   std::string& value, std::initializer_list<const char*> extensions) {
+            std::string edited = value;
+            if (DrawAssetField(Get(labelKey).c_str(), edited, AssetKind::SoundBank)) {
+                std::string extension = std::filesystem::path(edited).extension().string();
+                std::ranges::transform(extension, extension.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+                if (!edited.empty() && std::ranges::none_of(extensions, [&](const char* allowed) { return extension == allowed; }))
+                    ShowNotification(Get(wrongKey).c_str(), /*isError=*/true);
+                else {
+                    value = edited;
+                    changed = true;
+                }
+            }
+            HoverTooltip(Get(tooltipKey).c_str());
+            if (value.empty()) ImGui::TextDisabled("%s", Get(defaultKey).c_str());
+        };
+
+        if (midi.synth == ProjectManager::MIDI_SYNTH_SOUNDFONT)
+            bankField("editor.project.midi_soundfont", "editor.tooltip.project.midi_soundfont", "editor.project.midi_default_soundfont",
+                      "editor.project.midi_wrong_soundfont", midi.soundFont, {".sf2", ".sf3"});
+        else
+            bankField("editor.project.midi_opl_bank", "editor.tooltip.project.midi_opl_bank", "editor.project.midi_default_opl_bank",
+                      "editor.project.midi_wrong_opl_bank", midi.oplBank, {".op2"});
+
+        if (!changed) return;
+
+        if (!ProjectManager::SetMidiSettings(midi)) {
+            ShowNotification(Get("editor.project.midi_failed").c_str(), /*isError=*/true);
+            return;
+        }
+        SoundManager::InvalidateMidiSounds();
+    }
+
     void DrawDefaultAssetsSettings() {
         DefaultAssets::Settings& settings = DefaultAssets::Current();
         bool changed = false;
@@ -3443,6 +3503,17 @@ namespace {
             if (ImGui::IsItemDeactivatedAfterEdit() && !ProjectManager::SetFixedUpdateRate(fixedUpdateRateEdit))
                 ShowNotification(Get("editor.project.fixed_update_rate_failed").c_str(), /*isError=*/true);
             HoverTooltip(Get("editor.tooltip.project.fixed_update_rate").c_str());
+
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+
+            // ---- MIDI ---------------------------------------------------------------
+            SectionHeader(Get("editor.project.midi").c_str());
+            HoverTooltip(Get("editor.tooltip.project.midi").c_str());
+            ImGui::Separator();
+            ImGui::Spacing();
+            DrawMidiSettings();
 
             ImGui::Spacing();
             ImGui::Separator();

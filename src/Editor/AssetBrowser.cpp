@@ -750,7 +750,7 @@ end
 
     // --- Extension registry, backing CreateAssetEntry ------------------------
 
-    enum class RegisteredExtensionKind { Texture, Sound, Script, Model, Flipbook, Font, Prefab, UILayout, SectorPreset, Level };
+    enum class RegisteredExtensionKind { Texture, Sound, Script, Model, Flipbook, Font, Prefab, UILayout, SectorPreset, Level, SoundBank };
 
     // Extension -> first-class kind. Matching is case-insensitive (see
     // LowerCopy). Add an entry here (and, if it needs behavior beyond just
@@ -771,6 +771,11 @@ end
             { ".mp3",  RegisteredExtensionKind::Sound   },
             { ".ogg",  RegisteredExtensionKind::Sound   },
             { ".flac", RegisteredExtensionKind::Sound   },
+            { ".mid",  RegisteredExtensionKind::Sound   },
+            { ".midi", RegisteredExtensionKind::Sound   },
+            { ".sf2",  RegisteredExtensionKind::SoundBank },
+            { ".sf3",  RegisteredExtensionKind::SoundBank },
+            { ".op2",  RegisteredExtensionKind::SoundBank },
             { ".lua",  RegisteredExtensionKind::Script  },
             { ".ttf",  RegisteredExtensionKind::Font    },
             { ".otf",  RegisteredExtensionKind::Font    },
@@ -804,6 +809,7 @@ end
             case AssetKind::UILayout: return "ui layout";
             case AssetKind::SectorPreset: return "preset";
             case AssetKind::Font: return LowerCopy(entry.GetPath().extension().string());
+            case AssetKind::SoundBank: return LowerCopy(entry.GetPath().extension().string()).substr(1);
             default: return "file";
         }
     }
@@ -821,6 +827,7 @@ end
             case AssetKind::UILayout: return ICON_FA_LAYER_GROUP;
             case AssetKind::SectorPreset: return ICON_FA_VECTOR_SQUARE;
             case AssetKind::Font: return ICON_FA_FONT;
+            case AssetKind::SoundBank: return ICON_FA_GUITAR;
             default: return ICON_FA_FILE;
         }
     }
@@ -837,6 +844,7 @@ end
             case AssetKind::UILayout: return IM_COL32(70, 90, 50, 255);
             case AssetKind::SectorPreset: return IM_COL32(95, 80, 40, 255);
             case AssetKind::Font: return IM_COL32(85, 85, 45, 255);
+            case AssetKind::SoundBank: return IM_COL32(45, 60, 100, 255);
             default: return IM_COL32(60, 60, 65, 255);
         }
     }
@@ -2234,6 +2242,8 @@ std::unique_ptr<AssetEntry> CreateAssetEntry(
             return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::SectorPreset);
         case RegisteredExtensionKind::Level:
             return std::make_unique<LevelEntry>(absolutePath, std::move(relativePath), std::move(displayName));
+        case RegisteredExtensionKind::SoundBank:
+            return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::SoundBank);
     }
 
     return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::Other);
@@ -2253,6 +2263,7 @@ const char* AssetBrowser::DragDropPayloadTypeFor(const AssetKind kind) {
         case AssetKind::Font:    return "TILKY_ASSET_FONT";
         case AssetKind::Prefab:  return "TILKY_ASSET_PREFAB";
         case AssetKind::SectorPreset: return "TILKY_ASSET_SECTOR_PRESET";
+        case AssetKind::SoundBank: return "TILKY_ASSET_SOUND_BANK";
         default:                 return "TILKY_ASSET_OTHER";
     }
 }
@@ -2274,6 +2285,8 @@ std::string AssetBrowser::ToAssetReference(const std::filesystem::path& absolute
         case AssetKind::Prefab: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
 
         case AssetKind::SectorPreset: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
+
+        case AssetKind::SoundBank: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
 
         // Sounds keep their extension: "open.wav" and "open.mp3" are two sounds.
         case AssetKind::Sound: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
@@ -2816,8 +2829,9 @@ bool AssetBrowser::DrawMoveDropTarget(const std::filesystem::path& destinationDi
     // offers more than one payload type at once - so probing all of them
     // here is how a drop target stays agnostic to which one a given
     // dragged entry happened to be offering.
-    static constexpr std::array<AssetKind, 6> kFieldReferenceKinds = {
-        AssetKind::Texture, AssetKind::Sound, AssetKind::Script, AssetKind::Model, AssetKind::Flipbook, AssetKind::Font
+    static constexpr std::array<AssetKind, 7> kFieldReferenceKinds = {
+        AssetKind::Texture, AssetKind::Sound, AssetKind::Script, AssetKind::Model, AssetKind::Flipbook, AssetKind::Font,
+        AssetKind::SoundBank
     };
 
     for (const AssetKind kind : kFieldReferenceKinds) {
@@ -3014,6 +3028,15 @@ void AssetBrowser::NotifyAssetReferenceRenamed(
             Prefab::Invalidate(oldReference);
             prefabEditor.OnFileMoved(oldAbsolutePath, newAbsolutePath);
             break;
+        case AssetKind::SoundBank: {
+            ProjectManager::MidiSettings midi = ProjectManager::GetMidiSettings();
+            bool renamed = false;
+            if (midi.soundFont == oldReference) { midi.soundFont = newReference; renamed = true; }
+            if (midi.oplBank == oldReference) { midi.oplBank = newReference; renamed = true; }
+            if (renamed && !ProjectManager::SetMidiSettings(midi))
+                spdlog::error("Couldn't save the renamed MIDI instrument bank to project.tilky");
+            break;
+        }
         case AssetKind::SectorPreset:
             if (LevelManager::HasCurrentLevel())
                 SectorPreset::RenameReference(LevelManager::CurrentLevel(), oldReference, newReference);

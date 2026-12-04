@@ -34,6 +34,7 @@
 #include "Headers/Objects/Loadables.hpp"
 #include "Headers/Project/AssetSets.hpp"
 #include "Headers/Project/ProjectManager.hpp"
+#include "Headers/Runtime/Sound/MidiSynth.hpp"
 #include "Headers/Runtime/Sound/SoundDecoders.hpp"
 
 namespace fs = std::filesystem;
@@ -51,7 +52,7 @@ namespace {
     // Counts sound files under Assets being added, removed, renamed or
     // written, so BeginSession() can skip GenerateSounds() while none were.
     // Its walk of Assets took ~0.6 s on a 2,300-file project, on every Play.
-    FolderWatcher soundWatcher({".wav", ".mp3", ".ogg", ".flac"});
+    FolderWatcher soundWatcher({".wav", ".mp3", ".ogg", ".flac", ".mid", ".midi"});
     std::uint64_t generatedSoundGeneration = 0;
 
     bool IsSupportedSoundExtension(std::string extension) {
@@ -144,7 +145,7 @@ namespace SoundManager {
         }
     };
 
-    // WAV through SDL, MP3 / OGG / FLAC through SoundDecoders. Safe on any thread.
+    // WAV through SDL, MP3 / OGG / FLAC / MIDI through SoundDecoders. Safe on any thread.
     bool DecodeSoundFile(const fs::path& path, DecodedSound& out) {
         const std::string pathText = path.string();
 
@@ -377,6 +378,7 @@ namespace SoundManager {
 
         DecodeBackgroundSounds(job);
         for (std::thread& helper : helpers) helper.join();
+        MidiSynth::ReleaseBanks();
 
         {
             std::lock_guard lock(job.mutex);
@@ -533,6 +535,8 @@ namespace SoundManager {
         for (auto &[fileName, buffer]: previousBuffers)
             if (buffer != 0) alDeleteBuffers(1, &buffer);
 
+        MidiSynth::ReleaseBanks();
+
         spdlog::info("Generated {} sound buffer(s), {} reused unchanged", buffers.size(), reusedCount);
         if (skippedCount > 0) spdlog::info("{} sound(s) aren't in this level's set and load when used", skippedCount);
     }
@@ -615,6 +619,7 @@ namespace SoundManager {
         const std::unique_ptr<LevelSoundPreload> job = std::move(levelPreload);
         for (std::thread& thread : job->threads)
             if (thread.joinable()) thread.join();
+        MidiSynth::ReleaseBanks();
 
         for (size_t i = 0; i < job->files.size(); ++i)
             if (job->decoded[i]) preDecodedSounds.insert_or_assign(job->files[i].fileName, std::move(*job->decoded[i]));
@@ -862,6 +867,38 @@ namespace SoundManager {
         sources.erase(iterator);
 
         spdlog::info("Destroyed OpenAL source '{}'", sourceName);
+    }
+
+    void InvalidateMidiSounds() {
+        // A background load still running could upload old renderings after this.
+        FinishBackgroundLoad();
+
+        // Drop the MIDI buffers now (stopping any source playing one), so a
+        // preview or the next Play renders them with the new settings.
+        bool any = false;
+        for (auto it = buffers.begin(); it != buffers.end();) {
+            if (!MidiSynth::IsMidiExtension(fs::path(it->first).extension().string())) {
+                ++it;
+                continue;
+            }
+
+            for (const ALuint source : sources | std::views::values) {
+                ALint attached = 0;
+                alGetSourcei(source, AL_BUFFER, &attached);
+                if (static_cast<ALuint>(attached) != it->second) continue;
+                alSourceStop(source);
+                alSourcei(source, AL_BUFFER, 0);
+            }
+
+            if (it->second != 0) alDeleteBuffers(1, &it->second);
+            bufferWriteTimes.erase(it->first);
+            it = buffers.erase(it);
+            any = true;
+        }
+
+        // BeginSession only regenerates when the watcher saw a change.
+        if (any) generatedSoundGeneration = ~std::uint64_t{0};
+        MidiSynth::ReleaseBanks();
     }
 
     void BeginSession() {

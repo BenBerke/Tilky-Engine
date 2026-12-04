@@ -141,7 +141,7 @@ Much of a level's behaviour can be built in the inspector without writing a scri
 
 ### Audio and Music
 
-* OpenAL positional audio, with WAV, MP3, OGG, and FLAC support.
+* OpenAL positional audio, with WAV, MP3, OGG, FLAC, and MIDI support (OPL FM or SoundFont synth).
 * Per-level music playlists in World Settings with Once, Loop, Ping-Pong, and Shuffle modes, volume, fades, and gaps.
 * Tracks that keep playing across levels that share a playlist.
 
@@ -373,7 +373,7 @@ New to the engine? [**Make a Doom-Style Game**](docs/wiki/guide/README.md) is a 
 | **Graphics**                  | OpenGL 4.5, GLAD, Vulkan, volk, VMA, vk-bootstrap, glslang, MoltenVK (macOS) |
 | **Framework**                 | SDL3                                  |
 | **UI**                        | Dear ImGui                            |
-| **Audio**                     | OpenAL, dr_libs, stb_vorbis           |
+| **Audio**                     | OpenAL, dr_libs, stb_vorbis, ymfm, TinySoundFont |
 | **Scripting**                 | Lua, sol2                             |
 | **Profiling**                 | Tracy                                 |
 | **Serialization**             | nlohmann/json                         |

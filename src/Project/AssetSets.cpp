@@ -53,7 +53,7 @@ namespace {
 
     const std::unordered_set<std::string>& KnownExtensions() {
         static const std::unordered_set<std::string> extensions = [] {
-            std::unordered_set<std::string> list = {".png", ".jpg", ".jpeg", ".wav", ".mp3", ".ogg", ".flac", ".lua", ".prefab", ".sectorpreset",
+            std::unordered_set<std::string> list = {".png", ".jpg", ".jpeg", ".wav", ".mp3", ".ogg", ".flac", ".mid", ".midi", ".lua", ".prefab", ".sectorpreset",
                                                     ".uilayout", ".fpk", ".bson", ".ttf", ".otf"};
             for (const std::string& model : ModelLoader::SupportedExtensions()) list.insert(model);
             return list;
@@ -426,7 +426,8 @@ bool IsImageFile(const std::string& assetPath) {
 
 bool IsSoundFile(const std::string& assetPath) {
     const std::string extension = ExtensionOf(Normalized(assetPath));
-    return extension == ".wav" || extension == ".mp3" || extension == ".ogg" || extension == ".flac";
+    return extension == ".wav" || extension == ".mp3" || extension == ".ogg" || extension == ".flac" || extension == ".mid" ||
+           extension == ".midi";
 }
 
 // ============================================================================

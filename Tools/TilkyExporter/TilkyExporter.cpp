@@ -894,6 +894,45 @@ static bool RehashMachOPages(const fs::path& executable, const size_t patchBegin
 // The game's data (the same on every platform)
 // ---------------------------------------------------------------------------
 
+// The engine's default MIDI banks (EngineAssets/Midi) go into the game only
+// when its MIDI sounds use them: GeneralUser GS alone is ~30 MB. A project
+// with no .mid / .midi under Assets needs neither.
+static void RemoveUnusedMidiBanks(const fs::path& metadataPath, const fs::path& projectDir, const fs::path& engineAssetsDest) {
+    bool hasMidi = false;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(projectDir / "Assets", ec), end; !ec && it != end && !hasMidi; it.increment(ec)) {
+        std::string extension = it->path().extension().string();
+        std::ranges::transform(extension, extension.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        hasMidi = it->is_regular_file() && (extension == ".mid" || extension == ".midi");
+    }
+
+    nlohmann::json metadata;
+    {
+        std::ifstream in(metadataPath);
+        metadata = nlohmann::json::parse(in, nullptr, false);
+    }
+    if (!metadata.is_object()) metadata = nlohmann::json::object();
+
+    // Same defaults as ProjectManager::GetMidiSettings.
+    const bool soundFontSynth = metadata.value("midiSynth", std::string("opl")) == "soundfont";
+    const bool defaultSoundFont = hasMidi && soundFontSynth && metadata.value("midiSoundFont", std::string()).empty();
+    const bool defaultOplBank = hasMidi && !soundFontSynth && metadata.value("midiOplBank", std::string()).empty();
+
+    const fs::path midiDest = engineAssetsDest / "Midi";
+    if (!defaultSoundFont) {
+        fs::remove(midiDest / "GeneralUser-GS.sf2", ec);
+        fs::remove(midiDest / "GeneralUser-GS-LICENSE.txt", ec);
+    }
+    if (!defaultOplBank) {
+        fs::remove(midiDest / "Freedoom-GENMIDI.op2", ec);
+        fs::remove(midiDest / "Freedoom-COPYING.txt", ec);
+    }
+    if (fs::is_empty(midiDest, ec)) fs::remove(midiDest, ec);
+
+    if (defaultSoundFont) std::cout << "MIDI sounds use the engine's SoundFont: GeneralUser GS is included\n";
+    if (defaultOplBank) std::cout << "MIDI sounds use the engine's OPL bank: Freedoom's GENMIDI is included\n";
+}
+
 static bool ExportGameData(const fs::path& metadataPath, const fs::path& projectDir, const fs::path& standaloneDir,
                            const fs::path& dataDir, const std::string& renderer, std::vector<std::string>& modelProblems) {
     // Copy project.tilky
@@ -962,6 +1001,7 @@ static bool ExportGameData(const fs::path& metadataPath, const fs::path& project
     if (!CopyDirRecursive(engineAssetsSrc, engineAssetsDest)) return false;
     std::cout << "Copied engine assets from "
               << engineAssetsSrc << " to " << engineAssetsDest << "\n";
+    RemoveUnusedMidiBanks(metadataDest, projectDir, engineAssetsDest);
 
     // No Shaders/: they're compiled into the runtime (EmbeddedShaders).
 
