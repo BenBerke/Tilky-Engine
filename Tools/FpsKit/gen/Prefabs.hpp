@@ -640,6 +640,9 @@ inline Str MakeWeaponView(const WeaponSpec& s) {
         v["hitSound"] = s.hitSound.empty() ? Str() : Sound(s.hitSound);
         v["pellets"] = s.pellets;
         v["spread"] = s.spread;
+        // Doom's bullets only scatter sideways, except the Super Shotgun's: its slope
+        // spread (up to 255 << 5 = 0.125, about 7 degrees) is 0.63 of its 11.2 sideways.
+        if (s.name == "Super Shotgun") v["verticalSpread"] = 0.63f;
         v["damageMin"] = s.damageMin;
         v["damageMax"] = s.damageMax;
         v["range"] = s.range;

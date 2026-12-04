@@ -10,10 +10,11 @@
 public string tickSound = "Sounds/Weapons/pistol.wav"
 public string doneSound = "Sounds/World/barrel explode.wav"
 
-local PERCENT_PER_SECOND = 70  -- Doom's speed
-local SECONDS_PER_SECOND = 90
-local TICK_SECONDS = 0.11
-local PAUSE_BETWEEN_LINES = 0.3
+-- Doom's speeds (wi_stuff.c).
+public number percentPerSecond = 70   -- kills, items and secrets count up 2 a tic
+public number secondsPerSecond = 105  -- the time and par count up 3 seconds a tic
+public number tickSeconds = 0.114     -- the rattle: one shot every 4 tics
+public number pauseBetweenLines = 1   -- a second between lines (TICRATE)
 
 local lines = nil
 local current = 1
@@ -35,10 +36,10 @@ end
 
 local function Begin()
     lines = {
-        { variable = "TallyKills", target = Percent("Kills", "TotalKills"), speed = PERCENT_PER_SECOND },
-        { variable = "TallyItems", target = Percent("Items", "TotalItems"), speed = PERCENT_PER_SECOND },
-        { variable = "TallySecrets", target = Percent("Secrets", "TotalSecrets"), speed = PERCENT_PER_SECOND },
-        { clock = true, target = math.floor(Game.GetVariable("Time")), speed = SECONDS_PER_SECOND },
+        { variable = "TallyKills", target = Percent("Kills", "TotalKills"), speed = percentPerSecond },
+        { variable = "TallyItems", target = Percent("Items", "TotalItems"), speed = percentPerSecond },
+        { variable = "TallySecrets", target = Percent("Secrets", "TotalSecrets"), speed = percentPerSecond },
+        { clock = true, target = math.floor(Game.GetVariable("Time")), speed = secondsPerSecond },
     }
     for _, name in ipairs({ "TallyKills", "TallyItems", "TallySecrets", "TallyMinutes", "TallySeconds", "TallyDone", "TallySkip" }) do
         Game.SetVariable(name, 0)
@@ -88,14 +89,14 @@ function Update()
 
     tick = tick - dt
     if tick <= 0 then
-        tick = TICK_SECONDS
+        tick = tickSeconds
         Audio.Play2D(tickSound)
     end
 
     if shown >= line.target then
         current = current + 1
         shown = 0
-        pause = PAUSE_BETWEEN_LINES
+        pause = pauseBetweenLines
         if current > #lines then Finish() end
     end
 end

@@ -12,7 +12,7 @@
 -- Getting up again (an Arch-vile) and the orders a spawned monster finds when it
 -- starts are DoomMonster.lua's job.
 
-local FALL_ACCELERATION = 1200 -- units per second, each second
+public number fallAcceleration = 1225 -- units per second, each second. Doom's gravity: 1 unit a tic, each tic
 
 local dead = false
 local fallSpeed = 0
@@ -36,7 +36,7 @@ function Update()
 
     local floor = sector:GetFloorHeightAt(position)
     if position.y > floor then
-        fallSpeed = fallSpeed + FALL_ACCELERATION * GameTime.deltaTime
+        fallSpeed = fallSpeed + fallAcceleration * GameTime.deltaTime
         position.y = math.max(floor, position.y - fallSpeed * GameTime.deltaTime)
     else
         fallSpeed = 0

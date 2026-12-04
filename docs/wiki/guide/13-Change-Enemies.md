@@ -53,6 +53,7 @@ script decides those.
 | Play its sounds from another folder | **DoomMonster > Sound Prefix**: `MyMod/` plays `MyMod/Sounds/...` instead of `Sounds/...` |
 | Stay dead when a Necromancer passes | Clear **DoomMonster > Raise Prefab** |
 | Not count on the Intermission screen | Delete its **Count Me** dispatch and the `Kills` row of its **Die** |
+| Change how high a drop hops | **DoomMonster > Drop Height** (16), **Drop Toss Up** (5), **Drop Toss Up Random** (4), **Drop Toss Sideways** (1). See [Tune the feel](18-Tune-The-Feel.md#dropped-items). |
 | Drop something when it dies | **DoomMonster > Drop Prefab**. It hops up and falls back down, as dropped items do in Doom source ports such as ZDoom. A **Spawn Prefab** dispatch named **Die** also works, without the hop. |
 | Be see-through | **Sprite**'s color alpha. The Stealth Worm uses 0.3. |
 

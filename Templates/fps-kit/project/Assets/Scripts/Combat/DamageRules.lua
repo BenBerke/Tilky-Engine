@@ -36,7 +36,7 @@ function Global.ApplyDamage(target, amount, attacker)
         else target.monsterAI:Hurt(attacker, amount) end
 
         -- Only what bleeds bursts, and only on the blow that killed it.
-        if health > 0 and amount - health >= startingHealth[target.id] * gibOverkill
+        if health > 0 and amount - health > startingHealth[target.id] * gibOverkill
            and target:HasTag("Bleeds") and Global.Fx ~= nil then
             Global.Fx.Gib(target)
         end

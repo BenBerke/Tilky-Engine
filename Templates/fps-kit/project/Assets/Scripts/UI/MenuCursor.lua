@@ -16,7 +16,7 @@ public string pictureOne = "UI/Pictures/M_SKULL1.png"
 public string pictureTwo = "UI/Pictures/M_SKULL2.png"
 public number gap = 0.008         -- space between the skull and the button, as a share of the screen
 
-local BLINK_SECONDS = 0.23
+public number blinkSeconds = 0.229 -- the skull swaps pictures every 8 tics, as Doom's does
 
 local items = nil
 local selected = 1
@@ -59,7 +59,7 @@ function Update()
     own.anchorMax = Vector2(x + width, y + height)
 
     blink = blink + GameTime.unscaledDeltaTime
-    if blink >= BLINK_SECONDS then
+    if blink >= blinkSeconds then
         blink = 0
         showingFirst = not showingFirst
         entity.uiSprite.textureIndex = showingFirst and pictureOne or pictureTwo

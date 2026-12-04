@@ -37,6 +37,7 @@ whenever you need them, in any order, though page 11 helps with all the others.
 | 15 | [Change the UI](15-Change-The-UI.md) | How the HUD and menus are wired, and how to add to them |
 | 16 | [More engine features](16-More-Engine-Features.md) | Every event and dispatch, chains, linedefs, lighting, sound and scripts |
 | 17 | [When something goes wrong](17-Troubleshooting.md) | Common problems and how to fix them |
+| 18 | [Tune the feel](18-Tune-The-Feel.md) | Every field for screen shake, view bob, weapon sway, screen blood, gore, the face and more |
 
 ## Words you'll meet
 

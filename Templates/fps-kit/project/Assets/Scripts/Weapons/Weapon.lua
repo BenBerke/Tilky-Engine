@@ -30,6 +30,7 @@ public string hitSound = ""         -- Melee only, played when it connects
 -- Bullets and Melee.
 public int pellets = 1
 public number spread = 0            -- degrees either side of the crosshair
+public number verticalSpread = 0    -- share of Spread that also goes up and down. Doom's: 0, its bullets only spread sideways
 public int damageMin = 5
 public int damageMax = 15
 public number range = 8000
@@ -37,6 +38,7 @@ public number berserkMultiplier = 1 -- damage multiplier while Berserk isn't 0
 
 -- Projectile.
 public Entity projectilePrefab = nil
+public number projectileStartAhead = 24 -- how far in front of the eye the shot starts
 
 -- How it looks while moving.
 -- Doom moves a weapon 6 pixels a tic over 96 of its 200 pixels: 16 tics (0.457 s)
@@ -54,7 +56,9 @@ public number recoil = 0            -- degrees the view jumps up
 public number shake = 0             -- how hard the view shakes
 public number spriteKick = 0        -- how far the picture jumps down, as a share of its height
 public number flashLight = 0        -- how much brighter the room gets for a moment
+public number spriteKickRecovery = 7 -- how fast the picture comes back up after Sprite Kick
 public Entity casingPrefab = nil    -- thrown out to the right with each shot
+public Vector3 casingOffset = Vector3(10, -10, 20) -- where casings come out: right, up, forward of the eye
 
 local owner = nil
 local holder = 0        -- 0 = down, 1 = up
@@ -113,7 +117,7 @@ local function ViewDirection(yawOffset, pitchOffset)
 end
 
 local function FireRay()
-    local direction = ViewDirection(mathT.RandomF(-spread, spread), mathT.RandomF(-spread, spread) * 0.3)
+    local direction = ViewDirection(mathT.RandomF(-spread, spread), mathT.RandomF(-spread, spread) * verticalSpread)
 
     -- RayType.Bullet also fires any Receive Ray (Bullet) events, so a wall can be
     -- a shootable switch. Only things with a solid collider stop a shot.
@@ -147,7 +151,7 @@ local function FireProjectile()
     -- monster) that point is already past it, and the shot flew on from behind
     -- the wall: start it just short of whatever is in the way instead, so it
     -- hits that.
-    local ahead = 24
+    local ahead = projectileStartAhead
     local blocked = Game.Raycast(eye, direction, ahead + 8, owner.id, true, RayType.Bullet)
     if blocked ~= nil then ahead = math.max(0, blocked.distance - 8) end
 
@@ -177,7 +181,8 @@ local function Shoot()
         local yaw = mathT.DegToRad(owner.camera.yaw)
         local forward = Vector3(math.sin(yaw), 0, math.cos(yaw))
         local right = Vector3(forward.z, 0, -forward.x)
-        Game.EmitParticles(casingPrefab, eye + forward * 20 + right * 10 - Vector3(0, 10, 0), right + Vector3(0, 0.6, 0))
+        Game.EmitParticles(casingPrefab, eye + forward * casingOffset.z + right * casingOffset.x + Vector3(0, casingOffset.y, 0),
+                           right + Vector3(0, 0.6, 0))
     end
 
     if attackType == 2 then
@@ -200,7 +205,7 @@ function Update()
     elseif cooldown <= 0 then holder = math.max(wanted, holder - step) end
 
     cooldown = cooldown - dt
-    kickBack = math.max(0, kickBack - dt * 7)
+    kickBack = math.max(0, kickBack - dt * spriteKickRecovery)
     if shotTimer >= 0 then
         shotTimer = shotTimer - dt
         -- A kick or a throw that started first cancels the shot: no bullet, no ammo used.

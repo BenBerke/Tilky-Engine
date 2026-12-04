@@ -138,3 +138,5 @@ save the file. See [Script](../Script.md).
 
 Build the smallest copy of your problem that you can: a new level, one room, one enemy. It often works there,
 and then the difference tells you what's wrong.
+
+Next: [Tune the feel](18-Tune-The-Feel.md)

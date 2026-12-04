@@ -37,10 +37,21 @@ public string waterSound = "Sounds/FX/splash water.wav"
 public string nukageSound = "Sounds/FX/splash goo.wav"
 public string lavaSound = "Sounds/FX/splash lava.wav"
 
+-- None of this is in Doom: the kit's own marks, splashes and light.
+public string holePicture = "Sprites/FX/Marks/Bullet Hole.png"
 public number holeSize = 6
+public number gibStainSize = 1.6            -- a burst body's stain, times the body's width
+public number poolStainSize = 0.9           -- a corpse's pool of blood, times the body's width
+public number gibScreenBloodReach = 160     -- bursting this close puts blood on your screen...
+public number gibScreenBloodDamage = 50     -- ...as much as a hit this big would
+public number scorchSize = 0.7              -- an explosion's burn marks, times its radius
+public number bigSplashSize = 48            -- the ripple when something lands in a liquid
+public number smallSplashSize = 24          -- the ripple when something wades through it
+public number smallSplashShare = 0.35       -- a wading splash's particles, as a share of a landing's
+public number smallSplashVolume = 0.45      -- and its sound's volume
 public number flashSeconds = 0.14           -- how long a muzzle flash takes to fade
+public number flashBlueShare = 0.8          -- a flash adds this much blue for each red and green (a warm light)
 
-local HOLE_PICTURE = "Sprites/FX/Marks/Bullet Hole.png"
 local SCORCH_PICTURES = { "Sprites/FX/Marks/Scorch 1.png", "Sprites/FX/Marks/Scorch 2.png", "Sprites/FX/Marks/Scorch 3.png" }
 local STAIN_PICTURES = { "Sprites/FX/Blood/Stain 1.png", "Sprites/FX/Blood/Stain 2.png", "Sprites/FX/Blood/Stain 3.png",
                          "Sprites/FX/Blood/Stain 4.png", "Sprites/FX/Blood/Stain 5.png" }
@@ -84,7 +95,7 @@ end
 function Global.Fx.BulletHit(from, direction, hit)
     if puffPrefab ~= nil then Game.EmitParticles(puffPrefab, hit.position + hit.normal * 2.4, hit.normal) end
     if hit.entity == nil then
-        Game.StainSurface(from, direction, hit.distance + 4, HOLE_PICTURE, holeSize, WHITE, 0, NO_STAINS_ON)
+        Game.StainSurface(from, direction, hit.distance + 4, holePicture, holeSize, WHITE, 0, NO_STAINS_ON)
     end
 end
 
@@ -98,14 +109,14 @@ function Global.Fx.Gib(target)
     local centre = position + Vector3(0, target.transform.scale.z * 0.5, 0)
     if bloodBurstPrefab ~= nil then Game.EmitParticles(bloodBurstPrefab, centre, nil, scale) end
     if gibPrefab ~= nil then Game.EmitParticles(gibPrefab, centre, nil, scale) end
-    Game.StainSurface(centre, Vector3(0, -1, 0), 800, Pick(STAIN_PICTURES), target.transform.scale.x * 1.6, WHITE, 0, NO_STAINS_ON)
+    Game.StainSurface(centre, Vector3(0, -1, 0), 800, Pick(STAIN_PICTURES), target.transform.scale.x * gibStainSize, WHITE, 0, NO_STAINS_ON)
     Audio.PlayAt(gibSound, position)
 
     if target.sprite ~= nil then target.sprite.isActive = false end
 
     -- Close enough to get some on your visor.
     local away = (position - entity.transform.position).length
-    if away < 160 and Global.ScreenBlood ~= nil then Global.ScreenBlood(50) end
+    if away < gibScreenBloodReach and Global.ScreenBlood ~= nil then Global.ScreenBlood(gibScreenBloodDamage) end
     return true
 end
 
@@ -113,13 +124,13 @@ end
 function Global.Fx.Pool(target)
     if GoreScale() <= 0 or not target:HasTag("Bleeds") then return end
     local above = target.transform.position + Vector3(0, 16, 0)
-    Game.StainSurface(above, Vector3(0, -1, 0), 1600, Pick(STAIN_PICTURES), target.transform.scale.x * 0.9, WHITE, 0, NO_STAINS_ON)
+    Game.StainSurface(above, Vector3(0, -1, 0), 1600, Pick(STAIN_PICTURES), target.transform.scale.x * poolStainSize, WHITE, 0, NO_STAINS_ON)
 end
 
 -- What an explosion leaves: burnt surfaces on every side in reach, and flying debris.
 function Global.Fx.Blast(centre, radius)
     if debrisPrefab ~= nil then Game.EmitParticles(debrisPrefab, centre) end
-    local size = radius * 0.7
+    local size = radius * scorchSize
     for _, direction in ipairs({ Vector3(0, -1, 0), Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1), Vector3(0, 1, 0) }) do
         Game.StainSurface(centre, direction, radius, Pick(SCORCH_PICTURES), size, WHITE, 0, NO_STAINS_ON)
     end
@@ -137,9 +148,9 @@ function Global.Fx.Splash(position, sector, big, floor)
         if sector:HasTag(liquid.tag, floor) then
             local surface = Vector3(position.x, sector:GetFloorHeightAt(position, floor), position.z)
             local prefab = liquid.prefab()
-            if prefab ~= nil then Game.EmitParticles(prefab, surface + Vector3(0, 2, 0), nil, big and 1 or 0.35) end
-            Game.StainSurface(surface + Vector3(0, 12, 0), Vector3(0, -1, 0), 32, liquid.ripple, big and 48 or 24, WHITE, 0.7)
-            Audio.PlayAt(liquid.sound(), position, big and 1 or 0.45)
+            if prefab ~= nil then Game.EmitParticles(prefab, surface + Vector3(0, 2, 0), nil, big and 1 or smallSplashShare) end
+            Game.StainSurface(surface + Vector3(0, 12, 0), Vector3(0, -1, 0), 32, liquid.ripple, big and bigSplashSize or smallSplashSize, WHITE, 0.7)
+            Audio.PlayAt(liquid.sound(), position, big and 1 or smallSplashVolume)
             return
         end
     end
@@ -157,6 +168,6 @@ function Global.Fx.Flash(position, amount)
         rest = sector.light
         flashingFrom[sector.id] = rest
     end
-    sector.light = Vector3(math.min(255, rest.x + amount), math.min(255, rest.y + amount), math.min(255, rest.z + amount * 0.8))
+    sector.light = Vector3(math.min(255, rest.x + amount), math.min(255, rest.y + amount), math.min(255, rest.z + amount * flashBlueShare))
     sector:FadeLight(rest, flashSeconds)
 end

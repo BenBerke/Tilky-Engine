@@ -12,12 +12,18 @@
 --     Global.ShakeView(strength)     -- explosions, big guns. 1 is a good thump.
 --     Global.KickView(degrees)       -- the view jumps up, then settles back. Recoil.
 
-public number hardLandingSpeed = 240  -- falling this fast (units per second) grunts
+public number hardLandingSpeed = 280  -- falling this fast (units per second) grunts. Doom's: 8 units a tic
 public string landSound = "Sounds/Player/oof.wav"
 public string jumpSound = "Sounds/Player/jump.wav"
+public number jumpSoundSpeed = 4      -- leaving the ground faster than this upward plays the jump sound
+
+-- Not in Doom: the kit's own screen shake and recoil kick.
 public number shakeDegrees = 1.4      -- how far a strength 1 shake moves the view
 public number shakeFade = 2.6         -- how much strength it loses per second
+public number maxShake = 2            -- shakes never add up past this strength
+public number shakeUpDown = 0.7       -- how much of the shake is up and down (1 = as much as side to side)
 public number kickRecovery = 7        -- how fast a recoil kick settles back
+public number maxKick = 8             -- kicks never add up past this many degrees
 
 local wasGrounded = true
 local lastFallSpeed = 0
@@ -27,11 +33,11 @@ local appliedYaw = 0    -- what's on the camera right now, to take off before mo
 local appliedPitch = 0
 
 function Global.ShakeView(strength)
-    shakeStrength = math.min(2, math.max(shakeStrength, strength))
+    shakeStrength = math.min(maxShake, math.max(shakeStrength, strength))
 end
 
 function Global.KickView(degrees)
-    kickUp = math.min(8, kickUp + degrees)
+    kickUp = math.min(maxKick, kickUp + degrees)
 end
 
 local function UpdateViewOffsets(dt)
@@ -44,7 +50,7 @@ local function UpdateViewOffsets(dt)
 
     local amount = shakeStrength * shakeDegrees
     appliedYaw = mathT.RandomF(-amount, amount)
-    appliedPitch = mathT.RandomF(-amount, amount) * 0.7 + kickUp
+    appliedPitch = mathT.RandomF(-amount, amount) * shakeUpDown + kickUp
 
     camera.yaw = camera.yaw + appliedYaw
     camera.pitch = camera.pitch + appliedPitch
@@ -61,7 +67,7 @@ function Update()
 
     if body.isGrounded and not wasGrounded then
         if lastFallSpeed >= hardLandingSpeed then Audio.Play2D(landSound) end
-    elseif wasGrounded and not body.isGrounded and velocity.y > 4 then
+    elseif wasGrounded and not body.isGrounded and velocity.y > jumpSoundSpeed then
         Audio.Play2D(jumpSound)
     end
     wasGrounded = body.isGrounded

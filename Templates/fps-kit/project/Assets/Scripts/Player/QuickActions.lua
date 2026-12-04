@@ -28,6 +28,8 @@ public number kickFlipbookSeconds = 0.36
 public string kickSwingSound = "Sounds/FX/kick swing.wav"
 public string kickHitSound = "Sounds/FX/kick hit.wav"
 public string kickFleshSound = "Sounds/FX/blood hit.wav"
+public number kickRecoil = 0.7          -- degrees the view jumps when the boot lands
+public number kickShake = 0.5           -- how hard the view shakes when it lands
 
 -- Grenade.
 public Entity grenadePrefab = nil
@@ -96,8 +98,8 @@ local function LandKick()
     Game.NoiseAlert(entity)
     if hit == nil then return end
 
-    if Global.KickView ~= nil then Global.KickView(0.7) end
-    if Global.ShakeView ~= nil then Global.ShakeView(0.5) end
+    if Global.KickView ~= nil then Global.KickView(kickRecoil) end
+    if Global.ShakeView ~= nil then Global.ShakeView(kickShake) end
 
     local target = hit.entity
     if target == nil then

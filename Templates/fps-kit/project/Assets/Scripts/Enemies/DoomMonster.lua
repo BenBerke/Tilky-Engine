@@ -27,6 +27,10 @@ public Entity raisePrefab = nil        -- what an Arch-vile turns its body back 
 public Entity skullPrefab = nil        -- Pain Elemental: the Lost Soul it spits
 public Entity firePrefab = nil         -- Arch-vile: the fire it lights under its target
 public Entity dropPrefab = nil         -- what it drops when it dies (a Zombie's clip); it hops up and falls
+public number dropHeight = 16          -- how far above its feet the drop appears (ZDoom: 32)
+public number dropTossUp = 5           -- units a tic the drop starts upward, at least (ZDoom's)
+public number dropTossUpRandom = 4     -- plus up to this much more, at random (ZDoom's)
+public number dropTossSideways = 1     -- up to this many units a tic sideways, either way (ZDoom's; 0 = straight up)
 public string soundPrefix = ""         -- put before every sound path: "Doom/" plays Doom/Sounds/... instead of Sounds/...
 
 -- ── Doom's numbers ──────────────────────────────────────────────────────────
@@ -1170,16 +1174,20 @@ function OnDeath(attacker)
     -- Doom shortens the first death picture by up to 3 tics at random.
     if tics > 0 then tics = math.max(1, tics - (P_Random() % 4)) end
 
-    -- Its drop (Doom's P_KillMobj), tossed the way source ports do: it starts 16
+    -- Its drop (Doom's P_KillMobj), tossed the way source ports do: it starts Drop Height
     -- units up and Scripts/World/DroppedItem.lua makes it hop and fall.
     if dropPrefab ~= nil then
         local p = entity.transform.position
-        local item = Game.CreateEntity(dropPrefab, Vector3(p.x, p.y + 16, p.z))
+        local item = Game.CreateEntity(dropPrefab, Vector3(p.x, p.y + dropHeight, p.z))
         if item ~= nil then
             -- Free now, or Height Mode would pull it to the floor before the toss starts.
             local backToFloor = item.transform.heightMode == HeightMode.Floor
             item.transform.heightMode = HeightMode.Free
-            item:AddComponent("Scripts/World/DroppedItem").backToFloor = backToFloor
+            local toss = item:AddComponent("Scripts/World/DroppedItem")
+            toss.backToFloor = backToFloor
+            toss.tossUp = dropTossUp
+            toss.tossUpRandom = dropTossUpRandom
+            toss.tossSideways = dropTossSideways
         end
     end
 end

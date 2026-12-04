@@ -12,12 +12,13 @@ public string healthVariable = "Health"
 public string invulnerableVariable = "Invulnerable"
 public string pictureFolder = "UI/Faces/"
 
-local LOOK_SECONDS = 0.6      -- how long it looks one way
-local FLINCH_SECONDS = 0.45   -- a small hit
-local OUCH_SECONDS = 1.0      -- a big hit
-local OUCH_DAMAGE = 20
-local GRIN_SECONDS = 1.5
-local SNARL_AFTER = 2.0       -- seconds of holding the trigger
+-- Doom's timings (st_stuff.c).
+public number lookSeconds = 0.5       -- how long it looks one way (ST_STRAIGHTFACECOUNT)
+public number flinchSeconds = 1.0     -- a small hit: it looks to one side (ST_TURNCOUNT)
+public number ouchSeconds = 1.0       -- a big hit (ST_TURNCOUNT)
+public int ouchDamage = 20            -- losing more than this in one go is a big hit (ST_MUCHPAIN)
+public number grinSeconds = 2.0       -- picking up a new weapon (ST_EVILGRINCOUNT)
+public number snarlAfter = 2.0        -- seconds of holding the trigger (ST_RAMPAGEDELAY)
 
 local lastHealth = nil
 local holdPicture = nil       -- a reaction being shown
@@ -49,18 +50,18 @@ function Update()
 
     -- What just happened?
     if lastHealth ~= nil and health < lastHealth then
-        if lastHealth - health >= OUCH_DAMAGE then
-            React("STFOUCH" .. band, OUCH_SECONDS)
+        if lastHealth - health > ouchDamage then
+            React("STFOUCH" .. band, ouchSeconds)
         else
             local side = math.random(2) == 1 and "STFTL" or "STFTR"
-            React(side .. band .. "0", FLINCH_SECONDS)
+            React(side .. band .. "0", flinchSeconds)
         end
     end
     lastHealth = health
 
     if Global.FaceGrin then
         Global.FaceGrin = false
-        React("STFEVL" .. band, GRIN_SECONDS)
+        React("STFEVL" .. band, grinSeconds)
     end
 
     if GameTime.timeScale > 0 and Input.GetMouseButton(Input.MouseLeft) then
@@ -73,12 +74,12 @@ function Update()
     holdTimer = holdTimer - dt
     if holdTimer > 0 and holdPicture ~= nil then
         Show(holdPicture)
-    elseif firingTime >= SNARL_AFTER then
+    elseif firingTime >= snarlAfter then
         Show("STFKILL" .. band)
     else
         lookTimer = lookTimer - dt
         if lookTimer <= 0 then
-            lookTimer = LOOK_SECONDS
+            lookTimer = lookSeconds
             look = math.random(0, 2)
         end
         Show("STFST" .. band .. look)

@@ -14,11 +14,16 @@
 -- stays Free, with Back To Floor off).
 
 public bool backToFloor = true
+-- The toss. DoomMonster.lua sets these from its own Drop fields when it adds this script.
+public number tossUp = 5          -- units a tic upward, at least (ZDoom's)
+public number tossUpRandom = 4    -- plus up to this much more, at random (ZDoom's)
+public number tossSideways = 1    -- up to this many units a tic sideways, either way (ZDoom's)
 
-local GRAVITY = 1           -- units per tic, per tic
-local FRICTION = 0.90625    -- Doom's FRICTION (0xE800 / 0x10000)
-local STOPSPEED = 1 / 16    -- Doom's STOPSPEED: slower than this stops
-local MAXSTEP = 24          -- the highest step it can slide up, as in P_TryMove
+-- Doom's physics, per tic.
+public number gravity = 1         -- units a tic it loses upward, each tic (Doom's GRAVITY)
+public number friction = 0.90625  -- share of its sideways speed kept each tic on the floor (Doom's FRICTION)
+public number stopSpeed = 0.0625  -- slower than this on the floor, it stops (Doom's STOPSPEED, 1/16)
+public number maxStep = 24        -- the highest step it can slide up (Doom's, in P_TryMove)
 
 local velocityX, velocityZ, velocityY = 0, 0, 0
 local landed = false
@@ -35,9 +40,9 @@ end
 
 function Start()
     entity.transform.heightMode = HeightMode.Free
-    velocityX = Random2() / 256
-    velocityZ = Random2() / 256
-    velocityY = 5 + math.random(0, 255) / 64
+    velocityX = Random2() / 256 * tossSideways
+    velocityZ = Random2() / 256 * tossSideways
+    velocityY = tossUp + math.random(0, 255) / 256 * tossUpRandom
 end
 
 function FixedUpdate()
@@ -48,7 +53,7 @@ function FixedUpdate()
         local to = Vector3(p.x + velocityX, p.y, p.z + velocityZ)
         local floorThere = FloorAt(to)
         local lift = Vector3(0, 4, 0)
-        if floorThere == nil or floorThere > p.y + MAXSTEP or not Game.LineOfSight(p + lift, to + lift) then
+        if floorThere == nil or floorThere > p.y + maxStep or not Game.LineOfSight(p + lift, to + lift) then
             velocityX, velocityZ = 0, 0
         else
             p = to
@@ -70,13 +75,13 @@ function FixedUpdate()
             velocityY = 0
             landed = true
         else
-            velocityY = velocityY - GRAVITY
+            velocityY = velocityY - gravity
         end
     else
         -- On the floor: friction.
-        velocityX = velocityX * FRICTION
-        velocityZ = velocityZ * FRICTION
-        if math.abs(velocityX) < STOPSPEED and math.abs(velocityZ) < STOPSPEED then
+        velocityX = velocityX * friction
+        velocityZ = velocityZ * friction
+        if math.abs(velocityX) < stopSpeed and math.abs(velocityZ) < stopSpeed then
             velocityX, velocityZ = 0, 0
         end
     end
