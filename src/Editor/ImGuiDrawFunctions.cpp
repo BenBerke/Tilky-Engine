@@ -6968,6 +6968,11 @@ namespace ImGuiDrawFunctions {
                 EndSection();
 
                 BeginSection("Jumping");
+                {
+                    PrefabField prefabField("canJump");
+                    ImGui::Checkbox(Get("component.player_controller.can_jump").c_str(), &c->canJump);
+                    Tooltip(Get("editor.tooltip.component.player_controller.can_jump").c_str());
+                }
                 FieldWidth(160.0f);
                 {
                     PrefabField prefabField("jumpPower");

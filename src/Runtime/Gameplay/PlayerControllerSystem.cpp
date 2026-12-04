@@ -40,7 +40,7 @@ namespace PlayerControllerSystem {
         if (InputManager::GetKey(controller.left)) input.x += 1.0f;
         if (InputManager::GetKey(controller.right)) input.x -= 1.0f;
 
-        if (InputManager::GetKeyDown(controller.jump)) jumpPressedTimeStamp = GameTime::timeInSeconds;
+        if (InputManager::GetKeyDown(controller.jump) && controller.canJump) jumpPressedTimeStamp = GameTime::timeInSeconds;
 
         const double jumpBufferSeconds = static_cast<double>(controller.jumpBufferMs) / 1000.0;
 

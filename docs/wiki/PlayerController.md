@@ -122,6 +122,7 @@ the player's eye position, facing where they look.
 | **Running Strafe Speed** | `runningStrafeSpeed` | `466.67` | Sideways speed while holding Left Shift. Doom's. |
 | **Can Only Run Forwards** | `canOnlyRunForwards` | off | Running only works while W is held. Levels saved before this setting existed have it ticked. |
 | **Always Run** | `alwaysRun` | on | Runs without holding Left Shift; holding it walks. Levels saved before this setting existed have it off. |
+| **Can Jump** | `canJump` | on | When off, the jump key does nothing. |
 | **Friction** | `friction` | `3.445` | Per second. How quickly the player reaches the keys' velocity, stops and turns. See [Movement](#movement). |
 | **Jump Strength** | `jumpPower` | `280` | Upward speed at the start of a jump. |
 | **Jump Buffer Milliseconds** | | `5` | How early before landing a jump press is kept. Editor only. |
@@ -151,6 +152,7 @@ the player's eye position, facing where they look.
 | `runningStrafeSpeed` | number | read/write | |
 | `canOnlyRunForwards` | boolean | read/write | |
 | `alwaysRun` | boolean | read/write | `true` runs without the run key; holding it walks. |
+| `canJump` | boolean | read/write | `false` makes the jump key do nothing. |
 | `friction` | number | read/write | Per second. |
 | `airControl` | number | read/write | Multiplier while airborne. |
 | `sensitivityX` | number | read/write | |

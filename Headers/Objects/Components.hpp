@@ -540,6 +540,7 @@ struct ComponentPlayerController {
     bool canOnlyRunForwards = false;
     // true: the run key walks instead, so the player runs by default.
     bool alwaysRun = true;
+    bool canJump = true;
 
     float jumpPower = 280.0f; // ZDoom's jump: 8 units a tic
 

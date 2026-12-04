@@ -1427,6 +1427,18 @@ struct ScriptPlayerController {
         pc->alwaysRun = value;
     }
 
+    [[nodiscard]] bool GetCanJump() const {
+        const ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr) return false;
+        return pc->canJump;
+    }
+
+    void SetCanJump(const bool value) const {
+        ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr) return;
+        pc->canJump = value;
+    }
+
     [[nodiscard]] float GetFriction() const {
         const ComponentPlayerController* pc = GetComponent();
         if (pc == nullptr) return 3.445f;

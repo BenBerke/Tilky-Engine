@@ -3107,6 +3107,7 @@ namespace LevelSerialization {
             {"runningStrafeSpeed", c.runningStrafeSpeed},
             {"canOnlyRunForwards", c.canOnlyRunForwards},
             {"alwaysRun", c.alwaysRun},
+            {"canJump", c.canJump},
             {"eyeHeight", c.eyeHeight},
             {"viewBob", c.viewBob},
             {"viewBobAmount", c.viewBobAmount},
@@ -3144,6 +3145,8 @@ namespace LevelSerialization {
         c.canOnlyRunForwards = j.value("canOnlyRunForwards", true);
         // Off for files from before Always Run, so they play the same.
         c.alwaysRun = j.value("alwaysRun", false);
+        // On for files from before Can Jump: they could always jump.
+        c.canJump = j.value("canJump", true);
         c.jumpPower = j.value("jumpPower", 100.0f);
         c.eyeHeight = j.value("eyeHeight", 12.0f);
         // Off for files from before the view bob, so they look the same.

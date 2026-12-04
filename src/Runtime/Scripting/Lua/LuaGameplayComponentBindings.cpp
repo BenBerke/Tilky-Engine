@@ -380,6 +380,11 @@ void LuaScriptSystem::RegisterGameplayComponentBindings(sol::state& lua) {
             &ScriptPlayerController::SetAlwaysRun
         ),
 
+        "canJump", sol::property(
+            &ScriptPlayerController::GetCanJump,
+            &ScriptPlayerController::SetCanJump
+        ),
+
         "friction", sol::property(
             &ScriptPlayerController::GetFriction,
             &ScriptPlayerController::SetFriction
