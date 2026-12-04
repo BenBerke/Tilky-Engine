@@ -425,7 +425,8 @@ inline void MakeEnemy(const EnemySpec& s) {
         e.events.push_back(Ev(PayloadMonsterDied{}, {Self("Die")}));
         if (s.counts) e.dispatches.push_back(Dp("Die", AddVar("Kills", 1)));
         e.dispatches.push_back(Dp("Die", PayloadDispatchEntityCallFunction{"BecomeCorpse"}));
-        if (!s.drop.empty()) e.dispatches.push_back(Dp("Die", Spawn(s.drop)));
+        // DoomMonster.lua drops it when it dies, tossed by Scripts/World/DroppedItem.lua.
+        if (!s.drop.empty()) e.GetScript(brainID)->publicValues["dropPrefab"] = PrefabRef(s.drop);
 
         if (s.extra) s.extra(level, e, *e.GetScript(brainID));
     });

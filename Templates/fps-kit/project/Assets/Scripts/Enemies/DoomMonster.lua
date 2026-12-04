@@ -26,6 +26,8 @@ public Entity projectilePrefab = nil   -- what its missile attack fires
 public Entity raisePrefab = nil        -- what an Arch-vile turns its body back into (its own prefab)
 public Entity skullPrefab = nil        -- Pain Elemental: the Lost Soul it spits
 public Entity firePrefab = nil         -- Arch-vile: the fire it lights under its target
+public Entity dropPrefab = nil         -- what it drops when it dies (a Zombie's clip); it hops up and falls
+public string soundPrefix = ""         -- put before every sound path: "Doom/" plays Doom/Sounds/... instead of Sounds/...
 
 -- ── Doom's numbers ──────────────────────────────────────────────────────────
 
@@ -364,6 +366,7 @@ local skullVelocity = nil  -- units per tic
 local lastPosition = nil
 local lastTime = 0
 local skullFrames = 0     -- frames measured since the charge began
+local standMoveCount = 0  -- Doom's movecount while the Pathfinder stands still
 local stoppedFlying = false
 local fire = nil           -- Arch-vile: its fire, while it burns
 local fireTics = 0
@@ -428,9 +431,10 @@ local function CheckSight(e)
     return Game.LineOfSight(eye, Vector3(b.x, b.y + math.min(4, h), b.z))
 end
 
-local function PlaySound(sound, everywhere)
+local function PlaySound(sound, everywhere, at)
     if sound == nil or sound == "" then return end
-    if everywhere then Audio.Play2D(sound) else Audio.PlayAt(sound, entity.transform.position) end
+    sound = soundPrefix .. sound
+    if everywhere then Audio.Play2D(sound) else Audio.PlayAt(sound, at or entity.transform.position) end
 end
 
 local function PickSound(list)
@@ -604,8 +608,19 @@ function Actions.Chase()
     end
 
     if def.missile then
+        -- Doom won't fire while movecount > 0: in the middle of a walk.
         local pf = Pathfinder()
-        local midStride = pf ~= nil and pf.holdTimeLeft > pf.chaseStep + 0.0001
+        local midStride
+        local dir = pf ~= nil and pf.moveDirection or Vector3(0, 0, 0)
+        if pf ~= nil and dir.x == 0 and dir.z == 0 then
+            -- Standing (pressed against its target, say), so the Pathfinder's step
+            -- timer is still. Doom's P_Move fails every tic then, and P_NewChaseDir
+            -- rolls a new movecount of 0 to 15 each time.
+            midStride = standMoveCount ~= 0
+            standMoveCount = P_Random() % 16
+        else
+            midStride = pf ~= nil and pf.holdTimeLeft > pf.chaseStep + 0.0001
+        end
         if not midStride and CheckMissileRange() then
             SetState("missile1")
             justAttacked = true
@@ -976,7 +991,7 @@ local function FireTic()
         return
     end
     if fireTics == 8 or fireTics == 36 or fireTics == 48 then
-        Audio.PlayAt(def.fireCrackle, fire.transform.position)
+        PlaySound(def.fireCrackle, false, fire.transform.position)
     end
     if fireVictim == nil or not fireVictim.isValid or not CheckSight(fireVictim) then return end
     local p = fireVictim.transform.position
@@ -995,7 +1010,7 @@ function Actions.VileTarget()
     fire = Game.CreateEntity(firePrefab, target.transform.position)
     if fire == nil then return end
     fireVictim = target
-    Audio.PlayAt(def.fireStart, target.transform.position)
+    PlaySound(def.fireStart, false, target.transform.position)
     fireTics = -1
     FireTic()
 end
@@ -1075,7 +1090,7 @@ function Actions.VileChase()
                         Actions.FaceTarget()
                         target = keep
                         SetState("heal1")
-                        Audio.PlayAt(def.raiseSound, p)
+                        PlaySound(def.raiseSound, false, p)
 
                         Global.DoomCorpses[id] = nil
                         local rotation = body.transform.rotation
@@ -1154,6 +1169,19 @@ function OnDeath(attacker)
     SetState("death1")
     -- Doom shortens the first death picture by up to 3 tics at random.
     if tics > 0 then tics = math.max(1, tics - (P_Random() % 4)) end
+
+    -- Its drop (Doom's P_KillMobj), tossed the way source ports do: it starts 16
+    -- units up and Scripts/World/DroppedItem.lua makes it hop and fall.
+    if dropPrefab ~= nil then
+        local p = entity.transform.position
+        local item = Game.CreateEntity(dropPrefab, Vector3(p.x, p.y + 16, p.z))
+        if item ~= nil then
+            -- Free now, or Height Mode would pull it to the floor before the toss starts.
+            local backToFloor = item.transform.heightMode == HeightMode.Floor
+            item.transform.heightMode = HeightMode.Free
+            item:AddComponent("Scripts/World/DroppedItem").backToFloor = backToFloor
+        end
+    end
 end
 
 -- The Monster AI noticed someone (Doom's A_Look succeeding).

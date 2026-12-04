@@ -50,9 +50,10 @@ script decides those.
 | Ignore noise unless you're in sight | **Monster AI > Ambush** |
 | Be awake from the start | **Monster AI > Start Awake** |
 | Fire something else | **DoomMonster > Projectile Prefab** |
+| Play its sounds from another folder | **DoomMonster > Sound Prefix**: `MyMod/` plays `MyMod/Sounds/...` instead of `Sounds/...` |
 | Stay dead when a Necromancer passes | Clear **DoomMonster > Raise Prefab** |
 | Not count on the Intermission screen | Delete its **Count Me** dispatch and the `Kills` row of its **Die** |
-| Drop something when it dies | Add a **Spawn Prefab** dispatch named **Die** |
+| Drop something when it dies | **DoomMonster > Drop Prefab**. It hops up and falls back down, as dropped items do in Doom source ports such as ZDoom. A **Spawn Prefab** dispatch named **Die** also works, without the hop. |
 | Be see-through | **Sprite**'s color alpha. The Stealth Worm uses 0.3. |
 
 Speed, pain chance and attacks are Doom's, and they live in the `KINDS` table at the top of
@@ -96,7 +97,7 @@ The brain plays the sounds and does the damage itself. An enemy only has events 
 | Event | When it fires | Dispatch it calls |
 |---|---|---|
 | **On Start** | The level begins | **Count Me**: adds 1 to `TotalKills` |
-| **Died** | Health ran out | **Die**: adds 1 to `Kills`, calls `BecomeCorpse`, and spawns what it drops |
+| **Died** | Health ran out | **Die**: adds 1 to `Kills` and calls `BecomeCorpse` |
 
 The Monster AI still fires its other events, such as **Target Spotted** and **Pain**, so you can add your own
 reactions to them.

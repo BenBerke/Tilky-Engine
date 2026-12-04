@@ -118,8 +118,16 @@ local STEPS = {
     end,
     function(t)
         local hits = DamageFrom(zombie, 0)
+        local s, _, tg = StateOf(zombie)
+        if s == "missile2" and notes.lastShotState ~= tic - 1 then notes.shots = (notes.shots or 0) + 1 end
+        if s == "missile2" then notes.lastShotState = tic end
         -- Doom's spread misses often: wait for a few hits.
         if #hits < 3 and t < 2000 then return false end
+        if #hits == 0 then
+            local zp, me = zombie.transform.position, entity.transform.position
+            log("zombie never hit:", (notes.shots or 0), "shots, state", s, "target", tg and tg.name or "nil",
+                string.format("zombie at %.0f %.0f %.0f, me at %.0f %.0f %.0f", zp.x - base.x, zp.y, zp.z - base.z, me.x - base.x, me.y, me.z - base.z))
+        end
         local ok = #hits > 0
         local seen = {}
         for _, d in ipairs(hits) do
