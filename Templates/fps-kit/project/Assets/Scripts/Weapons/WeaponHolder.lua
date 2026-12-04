@@ -113,7 +113,7 @@ function Update()
     -- Dead, or a menu is open: leave the weapon alone.
     if GameTime.timeScale == 0 or Game.GetVariable(healthVariable) <= 0 then
         waitForRelease = true
-        if current ~= nil and Game.GetVariable(healthVariable) <= 0 then current:Lower() end
+        if current ~= nil and Game.GetVariable(healthVariable) <= 0 then current:Drop() end
         return
     end
 

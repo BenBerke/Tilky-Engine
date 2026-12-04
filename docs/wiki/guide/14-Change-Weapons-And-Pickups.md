@@ -45,7 +45,8 @@ Double-click a prefab in `Prefabs/Weapons/In Hand` and look at its **Weapon** sc
 | **Projectile Prefab** | What it fires, for the `Projectile` type |
 | **Ready Flipbook**, **Fire Flipbook** | Its animations |
 | **Trigger Sound**, **Fire Sound**, **Hit Sound** | Its sounds |
-| **Raise Time** | How long it takes to swap to this weapon |
+| **Raise Time** | Seconds to go down or come up. The default 0.457 is Doom's, so a whole swap takes about 0.9 seconds. Like in Doom, a weapon waits for its shot to finish before it goes down, but drops at once when you die. |
+| **Lower Distance** | How far it sinks while swapping, as a share of the picture's height. The default 0.48 is Doom's 96 of 200 pixels. |
 | **Bob Amount** | How much it sways as you walk |
 
 Here are the starting numbers:

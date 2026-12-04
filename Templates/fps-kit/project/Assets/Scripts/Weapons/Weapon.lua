@@ -39,7 +39,10 @@ public number berserkMultiplier = 1 -- damage multiplier while Berserk isn't 0
 public Entity projectilePrefab = nil
 
 -- How it looks while moving.
-public number raiseTime = 0.2       -- seconds to come up or go down
+-- Doom moves a weapon 6 pixels a tic over 96 of its 200 pixels: 16 tics (0.457 s)
+-- down, then 16 up, so a whole swap takes 0.914 s.
+public number raiseTime = 0.457     -- seconds to come up or go down
+public number lowerDistance = 0.48  -- how far it sinks, as a share of the Weapon View's height (Doom: 96 of 200)
 -- Doom's sway: the weapon swings side to side and dips at the middle of each swing,
 -- 16 Doom pixels each way at full speed, one full swing every 64 tics.
 public number bobAmount = 0.08      -- how far it dips, as a share of the Weapon View's height
@@ -76,11 +79,14 @@ end
 
 public function SetOwner(newOwner) owner = newOwner end
 public function Raise() wanted = 1 end
+-- Like Doom, a weapon only starts going down once its shot is over.
 public function Lower() wanted = 0 end
+-- At once, even in the middle of a shot: Doom drops the weapon when the player dies.
+public function Drop() wanted = 0; cooldown = 0 end
 public function IsDown() return holder <= 0 end
 
--- Up, and not in the middle of a shot.
-public function IsReady() return holder >= 1 and cooldown <= 0 end
+-- Up, staying up, and not in the middle of a shot.
+public function IsReady() return holder >= 1 and wanted >= 1 and cooldown <= 0 end
 
 public function HasAmmo()
     return ammoVariable == "" or Game.GetVariable(ammoVariable) >= ammoPerShot
@@ -188,9 +194,10 @@ end
 function Update()
     local dt = GameTime.deltaTime
 
-    -- Up and down.
+    -- Up and down. Going down waits for the shot to finish.
     local step = raiseTime > 0 and dt / raiseTime or 1
-    holder = wanted > holder and math.min(wanted, holder + step) or math.max(wanted, holder - step)
+    if wanted > holder then holder = math.min(wanted, holder + step)
+    elseif cooldown <= 0 then holder = math.max(wanted, holder - step) end
 
     cooldown = cooldown - dt
     kickBack = math.max(0, kickBack - dt * 7)
@@ -224,7 +231,7 @@ function Update()
     -- Sink while lowered, sway while walking. UI positions are in pixels, so
     -- everything is measured against the size the picture currently has.
     local size = view:GetSize()
-    local offset = Vector2(0, (1 - holder + kickBack * spriteKick) * size.y)
+    local offset = Vector2(0, ((1 - holder) * lowerDistance + kickBack * spriteKick) * size.y)
     if owner ~= nil and owner.rigidbody ~= nil then
         -- Doom's bob grows with the square of the speed up to its cap, and its clock
         -- always runs. While firing the weapon sits in the centre, not bobbing.

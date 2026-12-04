@@ -177,9 +177,11 @@ static void AddBot() {
 }
 
 // Puts a test script (Scripts/Test/<name>.lua, copied in by the caller) on the
-// Player prefab.
+// Player prefab (env PT_PLAYER_PREFAB: another one, relative to Assets, such as
+// Test FPS's "Doom/Prefabs/Player/Player.prefab").
 static void AddPlayerTestScript(const char* name) {
-    const fs::path file = ProjectManager::GetAssetsPath() / "Prefabs/Player/Player.prefab";
+    const char* other = std::getenv("PT_PLAYER_PREFAB");
+    const fs::path file = ProjectManager::GetAssetsPath() / (other != nullptr && *other ? other : "Prefabs/Player/Player.prefab");
     std::string error;
     Level prefab;
     if (!LevelSerialization::LoadPrefabFromFile(file, prefab, &error)) std::printf("prefab: %s\n", error.c_str());
@@ -545,6 +547,8 @@ int main(int argc, char** argv) {
     else if (argc > 5 && std::strcmp(argv[5], "--rocketwall") == 0) AddPlayerTestScript("RocketWallTest");
     // --skag: SkagTest.lua fires the SKAG 1337 at frozen monsters in the Prefab Gallery.
     else if (argc > 5 && std::strcmp(argv[5], "--skag") == 0) AddPlayerTestScript("SkagTest");
+    // --weaponswitch: WeaponSwitchTest.lua times lowering and raising against Doom's.
+    else if (argc > 5 && std::strcmp(argv[5], "--weaponswitch") == 0) AddPlayerTestScript("WeaponSwitchTest");
     else AddBot();
     if (!Localisation::LoadLanguage("en")) return 3;
     if (!Editor::LoadLevel(argv[2])) return 4;
