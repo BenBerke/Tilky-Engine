@@ -1094,6 +1094,12 @@ struct ScriptPathfinder {
         return pathfinder != nullptr && pathfinder->stuck;
     }
 
+    // Seconds left holding the current direction (Doom's movecount, in time).
+    [[nodiscard]] float GetHoldTimeLeft() const {
+        const ComponentPathfinder* pathfinder = GetComponent();
+        return pathfinder != nullptr ? std::max(0.0f, pathfinder->moveTimer) : 0.0f;
+    }
+
     [[nodiscard]] Vector3 GetMoveDirection() const {
         const ComponentPathfinder* pathfinder = GetComponent();
         return pathfinder != nullptr ? PathfinderSystem::MoveDirection(*pathfinder) : Vector3{};

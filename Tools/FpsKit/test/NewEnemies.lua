@@ -1,4 +1,6 @@
 -- Test only, never shipped: checks the 2026-12-01 enemies in the Prefab Gallery.
+-- OUT OF DATE since 2026-12-04: it tests the old Monster AI wiring (Necromancer.lua,
+-- Global.Corpses). The kit's enemies now use DoomMonster.lua: see DoomMonsterTest.lua (--doommonsters).
 -- Run: playtest <project.tilky> "Prefab Gallery" <outDir> 6000 --newenemies
 -- (the harness adds a Boss Spitter and two Boss Targets, and this script to the player).
 -- Prints "NEWENEMY <check> PASS|FAIL ..." lines; the last line is "NEWENEMY done".

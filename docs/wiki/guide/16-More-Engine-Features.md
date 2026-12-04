@@ -186,6 +186,7 @@ The kit's scripts are a good place to learn, since each one has one job and expl
 | Bouncing something yourself | `Scripts/Combat/Grenade.lua` |
 | Particles and marks | `Scripts/Combat/Fx.lua` |
 | Reacting to a Monster AI decision | `Scripts/Enemies/FireProjectile.lua` |
+| A brain that runs 35 times a second, in `FixedUpdate` | `Scripts/Enemies/DoomMonster.lua` |
 
 A script's `public` values appear in the inspector, which is how the kit's scripts get their settings.
 A script can also talk to dispatches: it can read and set variables, and **Lua Signal** events catch what it sends with

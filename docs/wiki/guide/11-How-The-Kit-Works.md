@@ -88,7 +88,7 @@ Tags are labels on entities. You'll find them in **Project Settings > Tags**.
 | Tag | Who has it | What it's for |
 |---|---|---|
 | `Player` | The player | Pickups and triggers only react to this tag |
-| `Enemy` | Every enemy | An enemy's attacks use it to tell when they've hit another monster rather than the player |
+| `Enemy` | Every enemy | Marks it as a monster, for your own events and scripts |
 | `Bleeds` | Enemies with blood | A bullet makes blood instead of a puff, and big enough hits burst it into pieces |
 | `Kickable` | The Explosive Barrel | A kick shoves it instead of hurting it. It needs a Rigidbody. |
 | `Liquid`, with `Water`, `Nukage` or `Lava` | Sectors, or one floor of a sector | Makes it splash, and keeps blood and burn marks off it |
@@ -145,8 +145,9 @@ An event can't hand a number to a dispatch, so damage from dispatches takes two 
 Monsters' bites and toxic floors both work this way. Scripts can skip the variable, as explained at the
 end of [page 12](12-Inside-The-Player.md).
 
-Damage to **monsters** works in a different way. It goes straight to the enemy's **Monster AI** component, which
-has a **Health** field and handles its own pain and death.
+Damage to **monsters** works in a different way. It goes to the enemy's **DoomMonster** script, which rolls
+Doom's pain chance and decides whether to turn on whoever hurt it, then takes the damage off the **Health** of
+its **Monster AI** component.
 
 ## How the game flows from level to level
 

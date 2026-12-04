@@ -8,7 +8,7 @@ them for public fields.
 |---|:---:|:---:|---|
 | [`Start()`](#start) | ✓ | ✓ | Once, the first time the script is active |
 | [`Update()`](#update) | ✓ | ✓ | Every frame |
-| [`FixedUpdate()`](#fixedupdate) | ✓ | ✓ | On a fixed 60 Hz step |
+| [`FixedUpdate()`](#fixedupdate) | ✓ | ✓ | On a fixed step, 35 times a second by default |
 | [`OnEnable()`](#onenable--ondisable) | ✓ | ✓ | When the script becomes active |
 | [`OnDisable()`](#onenable--ondisable) | ✓ | ✓ | When the script stops being active |
 | [`OnDestroy()`](#ondestroy) | ✓ | ✓ | When the script is torn down |
@@ -118,11 +118,13 @@ end
 function FixedUpdate() end
 ```
 
-Runs on a fixed step of **1/60 s**, independent of the frame rate. `GameTime.fixedDeltaTime` is
-the step length.
+Runs on a fixed step, independent of the frame rate. `GameTime.fixedDeltaTime` is the step length.
 
-- The engine adds each frame's time to a counter and runs `FixedUpdate` once for every full 1/60 s
-  in it. A 30 fps frame runs it twice; a 144 fps frame often runs it zero times.
+- How often it runs is the project's **Fixed Update Rate** (Project Settings > Scripting). The default
+  is **35 Hz**, Doom's tic rate, so each call can stand for one Doom tic. Projects saved before the
+  setting existed get 35 Hz too.
+- The engine adds each frame's time to a counter and runs `FixedUpdate` once for every full step
+  in it. At 35 Hz, a 30 fps frame sometimes runs it twice; a 144 fps frame often runs it zero times.
 - It runs after every script's `Update` in the same frame.
 - At most **5 steps** run per frame, so a long stall doesn't cause a burst of hundreds of calls.
 - The engine's physics does **not** use this fixed step yet. It still steps once per frame.

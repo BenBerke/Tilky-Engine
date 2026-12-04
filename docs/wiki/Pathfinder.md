@@ -183,6 +183,7 @@ where it fits) and a [Rigidbody](Rigidbody.md) (so walls, other bodies and gravi
 | `isRangedEntity` | boolean | read/write | Arrives within `range`. |
 | `isMoving` | boolean | read-only | `true` while it is walking. |
 | `isStuck` | boolean | read-only | `true` once it has made no progress for `stuckTime`. |
+| `holdTimeLeft` | number | read-only | Seconds left before it chooses a direction again (Doom's `movecount`, in seconds). `0` when it isn't holding one. |
 | `moveDirection` | Vector3 | read-only | The way it is walking, one of 8 compass directions, or zero when it isn't. |
 
 The options in the table above can be read and written too. Negative numbers become `0`.

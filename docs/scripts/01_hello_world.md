@@ -32,7 +32,7 @@ function Update()
 end
 
 function FixedUpdate()
-    -- Runs at a fixed 60 Hz. Nothing to do here, it is only listed for completeness.
+    -- Runs at a fixed rate (35 Hz unless Project Settings say otherwise). Nothing to do here, it is only listed for completeness.
 end
 
 function OnDisable()

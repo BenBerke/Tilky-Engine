@@ -164,6 +164,7 @@ void LuaScriptSystem::RegisterGameplayComponentBindings(sol::state& lua) {
 
         "isMoving", sol::property(&ScriptPathfinder::GetIsMoving),
         "isStuck", sol::property(&ScriptPathfinder::GetIsStuck),
+        "holdTimeLeft", sol::property(&ScriptPathfinder::GetHoldTimeLeft),
         "moveDirection", sol::property(&ScriptPathfinder::GetMoveDirection),
 
         "keepMovingInRange", sol::property(

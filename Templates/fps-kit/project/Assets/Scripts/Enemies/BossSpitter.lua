@@ -1,9 +1,12 @@
 -- Scripts/Enemies/BossSpitter.lua
 --
--- ONE JOB: Doom's monster spawner for the Boss Brain level. It is invisible. Once
--- the player comes into view, it throws a Spawn Cube every `interval` seconds at the
--- next Boss Target in the level (they take turns), and each cube turns into a random
--- monster where it lands (BossCube.lua). It stops when no Boss Brain is alive.
+-- ONE JOB: Doom's monster spawner for the Boss Brain level. It is invisible. It
+-- looks for the player every 10 tics; once it sees them it calls out, waits 181
+-- tics, then throws a Spawn Cube every 150 tics at the next Boss Target in the
+-- level (they take turns), and each cube turns into a random monster where it lands
+-- (BossCube.lua). It stops when no Boss Brain is alive. All of that is Doom's
+-- A_Look, A_BrainAwake and A_BrainSpit, counted in tics: FixedUpdate runs at Doom's
+-- 35 tics a second.
 --
 -- To use it: put a Boss Brain where the player can shoot it, a Boss Spitter where
 -- the cubes should come from, and Boss Targets where monsters should appear.
@@ -14,7 +17,9 @@
 -- that monster out.
 
 public Entity cubePrefab = nil
-public number interval = 4.3        -- seconds between cubes (Doom: 150 tics)
+public int wakeTics = 181           -- tics from seeing the player to the first cube
+public int spitTics = 150           -- tics between cubes
+public int lookTics = 10            -- tics between looks while waiting
 public number sightRange = 6000     -- how far it can see the player from
 public string wakeSound = ""        -- heard everywhere when it wakes
 public string spitSound = ""
@@ -87,21 +92,24 @@ local function Spit()
     if spitSound ~= "" then Audio.PlayAt(spitSound, entity.transform.position) end
 end
 
-function Update()
+-- One Doom tic.
+function FixedUpdate()
+    wait = wait - 1
+    if wait > 0 then return end
+
     if not awake then
+        wait = lookTics
         local player = Game.FindNearestWithTag("Player", entity, sightRange)
         if player == nil then return end
         local from = entity.transform.position
         if not Game.LineOfSight(from, player.transform.position + Vector3(0, 40, 0)) then return end
         awake = true
-        -- Everywhere: right where the player stands.
-        if wakeSound ~= "" then Audio.PlayAt(wakeSound, player.transform.position) end
-        wait = interval * 0.5
+        -- Doom plays it at full volume, everywhere.
+        if wakeSound ~= "" then Audio.Play2D(wakeSound) end
+        wait = wakeTics
         return
     end
 
-    wait = wait - GameTime.deltaTime
-    if wait > 0 then return end
-    wait = interval
+    wait = spitTics
     if BrainAlive() then Spit() end
 end

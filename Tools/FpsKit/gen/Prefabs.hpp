@@ -57,10 +57,11 @@ inline void MakeEffects() {
     // Pictures only: the Boss Brain's death throes (BossBrain.lua plays the sounds).
     MakeEffect("Brain Explosion", "Rocket", "BCD", 0.14f);
 
-    // Burns in front of a Necromancer's target until Necromancer.lua removes it.
+    // Burns in front of a Necromancer's target for Doom's 60 tics, then DoomMonster.lua
+    // removes it. Doom's own picture order, 2 tics each.
     const json& fireArt = Art("effects", "Necromancer Fire");
-    const auto fire = ArtFrames(fireArt, "ABCDEFGH", 0.057f);
-    const Str fireBook = Book("Animations/Effects/Necromancer Fire.fpk", fire, FlipbookLoopMode::Loop);
+    const auto fire = ArtFrames(fireArt, "ABABCBCBCDCDCDEDEDEFEFEFGHGHGH", 2.0f / 35.0f);
+    const Str fireBook = Book("Animations/Effects/Necromancer Fire.fpk", fire, FlipbookLoopMode::Once);
     MakePrefab("Prefabs/Effects/Necromancer Fire.prefab", false, [&](Level&, Entity& e) {
         auto* sprite = AddSprite(e, fireArt["w"], fireArt["h"], false);
         SetSpriteFrame(sprite, fire[0]);
@@ -306,18 +307,22 @@ inline Str MakeProjectile(const Str& name, const Str& artName, const Str& letter
         script.publicValues["homing"] = homing;
         if (damageMultipleOf > 0) script.publicValues["damageMultipleOf"] = damageMultipleOf;
         if (radius > 0.0f) script.publicValues["radius"] = radius;
+        if (name == "Tracer") script.publicValues["tracerTics"] = 4;
         script.publicValues["impactPrefab"] = PrefabRef("Prefabs/Effects/" + impact + ".prefab");
     });
 }
 
 inline void MakeProjectiles() {
-    MakeProjectile("Fireball", "Fireball", "AB", 87.5f, 3, 24, "Fireball Hit");
-    MakeProjectile("Red Ball", "Plasma Ball Red", "AB", 131.0f, 8, 64, "Red Ball Hit");
-    MakeProjectile("Green Ball", "Plasma Ball Green", "AB", 87.5f, 5, 40, "Green Ball Hit");
-    MakeProjectile("Tracer", "Tracer", "AB", 87.5f, 10, 80, "Tracer Hit", 90.0f);
-    MakeProjectile("Slug Ball", "Slug Ball", "AB", 175.0f, 8, 64, "Slug Explosion");
-    MakeProjectile("Spider Plasma", "Spider Plasma", "AB", 218.0f, 5, 40, "Spider Plasma Hit");
-    MakeProjectile("Rocket", "Rocket", "A", 175.0f, 20, 160, "Rocket Explosion");
+    // Doom's missiles: (1d8) x damage, and their radius (a quarter here). Monsters
+    // fire them at Doom's speed whatever Speed says (DoomMonster.lua).
+    MakeProjectile("Fireball", "Fireball", "AB", 87.5f, 3, 24, "Fireball Hit", 0.0f, 3, 6.0f / 4.0f);
+    MakeProjectile("Red Ball", "Plasma Ball Red", "AB", 131.25f, 8, 64, "Red Ball Hit", 0.0f, 8, 6.0f / 4.0f);
+    MakeProjectile("Green Ball", "Plasma Ball Green", "AB", 87.5f, 5, 40, "Green Ball Hit", 0.0f, 5, 6.0f / 4.0f);
+    // Doom's A_Tracer: up to 16.875 degrees every 4 tics.
+    MakeProjectile("Tracer", "Tracer", "AB", 87.5f, 10, 80, "Tracer Hit", 16.875f, 10, 11.0f / 4.0f);
+    MakeProjectile("Slug Ball", "Slug Ball", "AB", 175.0f, 8, 64, "Slug Explosion", 0.0f, 8, 6.0f / 4.0f);
+    MakeProjectile("Spider Plasma", "Spider Plasma", "AB", 218.75f, 5, 40, "Spider Plasma Hit", 0.0f, 5, 13.0f / 4.0f);
+    MakeProjectile("Rocket", "Rocket", "A", 175.0f, 20, 160, "Rocket Explosion", 0.0f, 20);
     MakeProjectile("Plasma", "Plasma", "AB", 218.0f, 5, 40, "Plasma Hit");
     // Doom's BFG ball: 25 units a tic, (1d8) x 100 damage, radius 13 (these are the
     // generator's quarter units; doom_units.py makes them 875 and 13).
@@ -337,182 +342,92 @@ inline void MakeProjectiles() {
 }
 
 // ── Enemies ─────────────────────────────────────────────────────────────────
+// Every enemy thinks with Scripts/Enemies/DoomMonster.lua, which holds Doom's own
+// state tables (pictures, tics, actions) and numbers for its Kind. Its Monster AI
+// only keeps the health, looks and listens, and fires Died; its Pathfinder walks.
+// Sizes here are the generator's quarter units (doom_units.py multiplies by 4).
 
 struct EnemySpec {
     Str name;
-    float health, speed, radius, height, painChance;
-    Str walk;
-    float walkSeconds;
-    Str attack;
-    float attackSeconds;
-    Str pain;
-    Str die;
-
-    // What it does when its Monster AI decides to attack.
-    int meleeDamage = 0;
-    int bulletDamage = 0;            // hitscan, no projectile
-    float bulletChance = 60.0f;      // percent that a shot hits
-    Str projectile;                  // a prefab in Prefabs/Projectiles
-    int shots = 1;
-    float fan = 0.0f;
-    float muzzle = 8.0f;
-    Str spawnsEnemy;                 // instead of attacking, spits this out
-    float shootDelay = 0.3f;         // from the decision to the shot
-
-    Str sight, active, painSound, death, attackSound, meleeSound;
-    Str drop;                        // a prefab dropped on death
+    Str kind;            // DoomMonster.lua's Kind: Doom's monster
+    float health, radius, height;
+    float speed;         // Doom's speed per A_Chase x 35 / the chase state's tics (DoomMonster.lua sets the same)
+    Str stand;           // the picture shown in the editor
+    float spawnTics = 10.0f; // tics between looks while idle (Doom's spawn state)
+    Str projectile;      // a prefab in Prefabs/Projectiles
+    Str drop;            // a prefab dropped on death
     bool flies = false;
     bool bleeds = true;
     float alpha = 1.0f;
-    float missileScale = 4.0f;       // Doom's 1.0 at our map scale
-    float missileMin = 0.0f;
-    float missileMax = 0.0f;         // 0 = no limit
-    bool raisable = true;            // a Necromancer can bring its body back
-    bool scriptedMissile = false;    // a script of its own attacks (OnMissileReady)
-    std::function<void(Level&, Entity&, const json& art)> extra; // anything else, last
+    bool raisable = true; // an Arch-vile can bring its body back
+    bool counts = true;   // counts toward the level's kills (Doom's Lost Souls don't)
+    std::function<void(Level&, Entity&, ComponentScript& brain)> extra; // anything else, last
 };
 
 inline void MakeEnemy(const EnemySpec& s) {
     const json& art = Art("enemies", s.name == "Stealth Worm" ? "Flesh Worm" : s.name);
     const Str folder = "Animations/Enemies/" + s.name + "/";
-
-    const auto walk = ArtFrames(art, s.walk, s.walkSeconds);
-    const auto attack = ArtFrames(art, s.attack, s.attackSeconds);
-    const auto die = ArtFrames(art, s.die, 0.14f);
-    const Frame pain = ArtFrame(art, s.pain.substr(0, 1), 0.14f);
-
-    const Str walkBook = Book(folder + "Walk.fpk", walk, FlipbookLoopMode::Loop);
-    const Str attackBook = Book(folder + "Attack.fpk", attack, FlipbookLoopMode::Once);
-    const Str dieBook = Book(folder + "Die.fpk", die, FlipbookLoopMode::Once);
-    Str raiseBook;
-    if (s.raisable) raiseBook = Book(folder + "Raise.fpk", std::vector<Frame>(die.rbegin(), die.rend()), FlipbookLoopMode::Once);
+    const Str framesBook = FramesBook(folder + "Frames.fpk", art);
 
     MakePrefab("Prefabs/Enemies/" + s.name + ".prefab", false, [&](Level& level, Entity& e) {
         e.tagIds = {Tag("Enemy")};
         if (s.bleeds) e.tagIds.push_back(Tag("Bleeds"));
 
         auto* sprite = AddSprite(e, art["w"], art["h"], true);
-        SetSpriteFrame(sprite, walk[0]);
+        SetSpriteFrame(sprite, ArtFrame(art, s.stand, 1.0f));
         sprite->color.w = s.alpha;
-        e.AddComponent<ComponentFlipbook>()->flipbookFileName = walkBook;
+        e.AddComponent<ComponentFlipbook>()->flipbookFileName = framesBook;
 
         AddCapsule(level, e, s.radius, s.height);
         auto* body = AddBody(e, false, 10.0f);
         if (s.flies) body->gravityScale = 0.0f;
 
+        // DoomMonster.lua sets the speed and turning from Doom's tables when it starts.
         auto* path = e.AddComponent<ComponentPathfinder>();
         path->speed = s.speed;
         path->deadzone = 2.5f;
         path->floatSpeed = 35.0f;
         path->SetFlag(ComponentPathfinder::IS_AIR_ENTITY, s.flies);
 
+        // Health, sight and hearing only: attacks, pain and infighting are DoomMonster.lua's.
         auto* ai = e.AddComponent<ComponentMonsterAI>();
         ai->health = s.health;
-        ai->painChance = s.painChance;
-        ai->walkFlipbook = walkBook;
-        ai->attackFlipbook = attackBook;
-        ai->dieFlipbook = dieBook;
         ai->nearRange = 16.0f;
-        ai->meleeRange = 11.0f;
+        ai->meleeRange = 11.0f;            // unused (no Has Melee), but in quarter units like the rest
         ai->missileDistanceOffset = 16.0f;
-        ai->missileDistanceScale = s.missileScale;
-        ai->missileMinRange = s.missileMin;
-        ai->missileMaxRange = s.missileMax;
-        ai->attackPause = TotalTime(attack);
-        ai->hasMelee = s.meleeDamage > 0;
-        ai->hasMissile = s.bulletDamage > 0 || !s.projectile.empty() || !s.spawnsEnemy.empty() || s.scriptedMissile;
+        ai->missileDistanceScale = 4.0f;
+        ai->lookInterval = s.spawnTics / 35.0f;
+        ai->hasMelee = false;
+        ai->hasMissile = false;
+        ai->painChance = 0.0f;
+        ai->activeChance = 0.0f;
+        ai->infights = false;
+        ai->drivePathfinder = false;
+        ai->faceTargetOnAttack = false;
+
+        // Not kept as a reference: adding Corpse below moves the script list.
+        const ScriptInstanceID brainID = AddLua(e, "Scripts/Enemies/DoomMonster").instanceID;
+        ComponentScript& brain = *e.GetScript(brainID);
+        brain.publicValues["kind"] = s.kind;
+        if (!s.projectile.empty()) brain.publicValues["projectilePrefab"] = PrefabRef("Prefabs/Projectiles/" + s.projectile + ".prefab");
+        if (s.raisable) brain.publicValues["raisePrefab"] = PrefabRef("Prefabs/Enemies/" + s.name + ".prefab");
 
         // ── Counting ──
-        e.events.push_back(Ev(PayloadOnStart{}, {Self("Count Me")}));
-        e.dispatches.push_back(Dp("Count Me", AddVar("TotalKills", 1), 0.05f));
-
-        // ── Noises ──
-        if (!s.sight.empty()) {
-            e.events.push_back(Ev(PayloadMonsterTargetSpotted{}, {Self("Sight Sound")}));
-            e.dispatches.push_back(Dp("Sight Sound", Play(s.sight)));
+        if (s.counts) {
+            e.events.push_back(Ev(PayloadOnStart{}, {Self("Count Me")}));
+            e.dispatches.push_back(Dp("Count Me", AddVar("TotalKills", 1), 0.05f));
         }
-        if (!s.active.empty()) {
-            e.events.push_back(Ev(PayloadMonsterActive{}, {Self("Active Sound")}));
-            e.dispatches.push_back(Dp("Active Sound", Play(s.active)));
-        }
-
-        // ── Pain: flinch for a moment ──
-        e.events.push_back(Ev(PayloadMonsterPain{}, {Self("Flinch")}));
-        PayloadDispatchEntitySetSprite flinch;
-        flinch.textures = pain.textures;
-        e.dispatches.push_back(Dp("Flinch", flinch));
-        if (!s.painSound.empty()) e.dispatches.push_back(Dp("Flinch", Play(s.painSound)));
 
         // ── Death: the body stays on the floor, but nothing bumps into it or shoots it ──
         // (Corpse.lua also leaves a pool of blood under whatever bleeds, through Fx.lua.)
-        // A Necromancer can raise it: it gets up as a new copy of this prefab, playing
-        // its death backwards.
-        ComponentScript& corpse = AddLua(e, "Scripts/Enemies/Corpse");
-        if (s.raisable) {
-            corpse.publicValues["raisePrefab"] = PrefabRef("Prefabs/Enemies/" + s.name + ".prefab");
-            corpse.publicValues["raiseFlipbook"] = raiseBook;
-            corpse.publicValues["raiseSeconds"] = TotalTime(die);
-        }
+        // DoomMonster.lua plays the death pictures and scream at Doom's tics.
+        AddLua(e, "Scripts/Enemies/Corpse");
         e.events.push_back(Ev(PayloadMonsterDied{}, {Self("Die")}));
-        e.dispatches.push_back(Dp("Die", AddVar("Kills", 1)));
-        if (!s.death.empty()) e.dispatches.push_back(Dp("Die", Play(s.death)));
+        if (s.counts) e.dispatches.push_back(Dp("Die", AddVar("Kills", 1)));
         e.dispatches.push_back(Dp("Die", PayloadDispatchEntityCallFunction{"BecomeCorpse"}));
         if (!s.drop.empty()) e.dispatches.push_back(Dp("Die", Spawn(s.drop)));
 
-        // ── Attacks: the Monster AI decides, these events do the rest ──
-        // Being hit by another monster's bite or bullet.
-        PayloadDispatchEntityMonsterAI hurt;
-        hurt.action = MonsterAIAction::HURT;
-        hurt.damage = 12.0f;
-        e.dispatches.push_back(Dp("Hit By Monster", hurt));
-
-        const auto hurtPlayerSteps = [&](const Str& name, const int damage, const float delay) {
-            // Sets how much this hit does, then the player's Take Damage reads it.
-            e.dispatches.push_back(Dp(name, SetVar("IncomingDamage", static_cast<float>(damage)), delay, {Then(Inst("Take Damage"))}));
-        };
-
-        if (s.meleeDamage > 0) {
-            PayloadMonsterMeleeReady onPlayer, onEnemy;
-            onPlayer.filter = Only("Player");
-            onEnemy.filter = Only("Enemy");
-            e.events.push_back(Ev(onPlayer, {Self("Bite")}));
-            e.events.push_back(Ev(onEnemy, {Self("Bite Sound"), Inst("Hit By Monster")}));
-            hurtPlayerSteps("Bite", s.meleeDamage, s.attackSeconds);
-            if (!s.meleeSound.empty()) {
-                e.dispatches.push_back(Dp("Bite", Play(s.meleeSound), s.attackSeconds));
-                e.dispatches.push_back(Dp("Bite Sound", Play(s.meleeSound), s.attackSeconds));
-            }
-        }
-
-        if (s.bulletDamage > 0) {
-            PayloadMonsterMissileReady any, onPlayer, onEnemy;
-            onPlayer.filter = Only("Player");
-            onEnemy.filter = Only("Enemy");
-            e.events.push_back(Ev(any, {Self("Shot Sound")}));
-            e.events.push_back(Ev(onPlayer, {Self("Shoot")}, {}, 0, s.bulletChance));
-            e.events.push_back(Ev(onEnemy, {Inst("Hit By Monster")}, {}, 0, s.bulletChance));
-            hurtPlayerSteps("Shoot", s.bulletDamage, s.shootDelay);
-            e.dispatches.push_back(Dp("Shot Sound", Play(s.attackSound), s.shootDelay));
-        }
-
-        if (!s.projectile.empty()) {
-            ComponentScript& fire = AddLua(e, "Scripts/Enemies/FireProjectile");
-            fire.publicValues["projectilePrefab"] = PrefabRef("Prefabs/Projectiles/" + s.projectile + ".prefab");
-            fire.publicValues["shots"] = s.shots;
-            fire.publicValues["fanDegrees"] = s.fan;
-            fire.publicValues["delay"] = s.shootDelay;
-            fire.publicValues["muzzleHeight"] = s.muzzle;
-            fire.publicValues["fireSound"] = s.attackSound.empty() ? Str() : Sound(s.attackSound);
-        }
-
-        if (!s.spawnsEnemy.empty()) {
-            e.events.push_back(Ev(PayloadMonsterMissileReady{}, {Self("Spit")}, {}, 0, 50.0f));
-            Dispatch spit = Dp("Spit", Spawn("Prefabs/Enemies/" + s.spawnsEnemy + ".prefab", {0, 6, 0}), s.shootDelay);
-            spit.cooldown = 3.0f;
-            e.dispatches.push_back(spit);
-        }
-
-        if (s.extra) s.extra(level, e, art);
+        if (s.extra) s.extra(level, e, *e.GetScript(brainID));
     });
 }
 
@@ -521,73 +436,31 @@ inline void MakeEnemies() {
     const Str shotgun = "Prefabs/Weapons/Pickups/Shotgun.prefab";
     const Str minigun = "Prefabs/Weapons/Pickups/Minigun.prefab";
 
-    {EnemySpec s{"Zombie", 20, 17.5f, 5, 14, 78, "ABCD", 0.114f, "EF", 0.2f, "G", "HIJKL"};
-     s.bulletDamage = 9; s.sight = "Monsters/zombie sight 1"; s.active = "Monsters/zombie active"; s.painSound = "Monsters/zombie pain";
-     s.death = "Monsters/zombie death 1"; s.attackSound = "Weapons/pistol"; s.drop = clip; MakeEnemy(s);}
-    {EnemySpec s{"Shotgun Zombie", 30, 17.5f, 5, 14, 66, "ABCD", 0.086f, "EF", 0.2f, "G", "HIJKL"};
-     s.bulletDamage = 18; s.sight = "Monsters/zombie sight 2"; s.active = "Monsters/zombie active"; s.painSound = "Monsters/zombie pain";
-     s.death = "Monsters/zombie death 2"; s.attackSound = "Weapons/shotgun"; s.drop = shotgun; MakeEnemy(s);}
-    {EnemySpec s{"Minigun Zombie", 70, 17.5f, 5, 14, 66, "ABCD", 0.086f, "EF", 0.114f, "G", "HIJKLMN"};
-     s.bulletDamage = 8; s.bulletChance = 70; s.shootDelay = 0.1f; s.sight = "Monsters/zombie sight 3"; s.active = "Monsters/zombie active";
-     s.painSound = "Monsters/zombie pain"; s.death = "Monsters/zombie death 3"; s.attackSound = "Weapons/pistol"; s.drop = minigun; MakeEnemy(s);}
-    {EnemySpec s{"Serpentipede", 60, 23, 5, 14, 78, "ABCD", 0.086f, "EFG", 0.17f, "H", "IJKLM"};
-     s.meleeDamage = 12; s.projectile = "Fireball"; s.sight = "Monsters/serpentipede sight 1"; s.active = "Monsters/serpentipede active";
-     s.painSound = "Monsters/zombie pain"; s.death = "Monsters/serpentipede death 1"; s.attackSound = "World/fireball shoot"; s.meleeSound = "Monsters/claw"; MakeEnemy(s);}
-    {EnemySpec s{"Flesh Worm", 150, 44, 7.5f, 14, 70, "ABCD", 0.057f, "EFG", 0.114f, "H", "IJKLMN"};
-     s.meleeDamage = 22; s.sight = "Monsters/worm sight"; s.active = "Monsters/worm active"; s.painSound = "Monsters/worm pain";
-     s.death = "Monsters/worm death"; s.meleeSound = "Monsters/worm attack"; MakeEnemy(s);}
-    {EnemySpec s{"Stealth Worm", 150, 44, 7.5f, 14, 70, "ABCD", 0.057f, "EFG", 0.114f, "H", "IJKLMN"};
-     s.meleeDamage = 22; s.alpha = 0.3f; s.sight = "Monsters/worm sight"; s.active = "Monsters/worm active"; s.painSound = "Monsters/worm pain";
-     s.death = "Monsters/worm death"; s.meleeSound = "Monsters/worm attack"; MakeEnemy(s);}
-    {EnemySpec s{"Trilobite", 400, 23, 7.75f, 15.5f, 50, "A", 0.3f, "BCD", 0.14f, "E", "GHIJKL"};
-     s.meleeDamage = 30; s.projectile = "Green Ball"; s.flies = true; s.bleeds = false; s.muzzle = 9; s.sight = "Monsters/trilobite sight"; s.active = "Monsters/worm active";
-     s.painSound = "Monsters/worm pain"; s.death = "Monsters/trilobite death"; s.attackSound = "World/fireball shoot"; s.meleeSound = "Monsters/claw"; MakeEnemy(s);}
-    {EnemySpec s{"Deadflare", 100, 30, 4, 12, 100, "AB", 0.1f, "CD", 0.15f, "E", "FGHIJK"};
-     s.meleeDamage = 15; s.flies = true; s.bleeds = false; s.raisable = false; s.active = "Monsters/worm active"; s.painSound = "Monsters/worm pain"; s.death = "Monsters/deadflare death"; s.meleeSound = "Monsters/deadflare attack"; MakeEnemy(s);}
-    {EnemySpec s{"Pain Bringer", 500, 23, 6, 16, 20, "ABCD", 0.086f, "EFG", 0.2f, "H", "IJKLMNO"};
-     s.meleeDamage = 40; s.projectile = "Red Ball"; s.sight = "Monsters/pain bringer sight"; s.active = "Monsters/worm active"; s.painSound = "Monsters/worm pain";
-     s.death = "Monsters/pain bringer death"; s.attackSound = "World/fireball shoot"; s.meleeSound = "Monsters/claw"; MakeEnemy(s);}
-    {EnemySpec s{"Pain Lord", 1000, 23, 6, 16, 20, "ABCD", 0.086f, "EFG", 0.2f, "H", "IJKLMNO"};
-     s.meleeDamage = 40; s.projectile = "Red Ball"; s.sight = "Monsters/pain lord sight"; s.active = "Monsters/worm active"; s.painSound = "Monsters/worm pain";
-     s.death = "Monsters/pain lord death"; s.attackSound = "World/fireball shoot"; s.meleeSound = "Monsters/claw"; MakeEnemy(s);}
-    {EnemySpec s{"Hangman", 300, 44, 5, 14, 39, "ABCDEF", 0.057f, "JK", 0.3f, "L", "MNOPQ"};
-     s.meleeDamage = 30; s.projectile = "Tracer"; s.missileMin = 49; s.sight = "Monsters/hangman sight"; s.active = "Monsters/hangman active"; s.painSound = "Monsters/zombie pain";
-     s.death = "Monsters/hangman death"; s.attackSound = "Monsters/hangman shoot"; s.meleeSound = "Monsters/hangman punch"; s.bleeds = false; MakeEnemy(s);}
-    {EnemySpec s{"Combat Slug", 600, 17.5f, 12, 16, 31, "ABCDEF", 0.114f, "GHI", 0.28f, "J", "KLMNOPQRST"};
-     s.projectile = "Slug Ball"; s.shots = 3; s.fan = 12; s.sight = "Monsters/slug sight"; s.active = "Monsters/zombie active"; s.painSound = "Monsters/slug pain";
-     s.death = "Monsters/slug death"; s.attackSound = "Monsters/slug shoot"; MakeEnemy(s);}
-    {EnemySpec s{"Technospider", 500, 35, 16, 16, 50, "ABCDEF", 0.086f, "AGH", 0.1f, "I", "JKLMNOP"};
-     s.projectile = "Spider Plasma"; s.shootDelay = 0.15f; s.bleeds = false; s.missileScale = 3.0f; s.sight = "Monsters/spider sight"; s.active = "Monsters/spider active"; s.painSound = "Monsters/zombie pain";
-     s.death = "Monsters/spider death"; s.attackSound = "Weapons/plasma"; MakeEnemy(s);}
-    {EnemySpec s{"Matribite", 400, 23, 7.75f, 15.5f, 50, "ABC", 0.17f, "DEF", 0.14f, "G", "HIJKLM"};
-     s.spawnsEnemy = "Deadflare"; s.flies = true; s.bleeds = false; s.sight = "Monsters/matribite sight"; s.painSound = "Monsters/matribite pain";
-     s.death = "Monsters/matribite death"; MakeEnemy(s);}
-    {EnemySpec s{"Assault Tripod", 4000, 47, 10, 27, 8, "ABCD", 0.086f, "EF", 0.17f, "G", "HIJKLMNOP"};
-     s.projectile = "Rocket"; s.muzzle = 16; s.missileScale = 2.0f; s.bleeds = false; s.raisable = false; s.sight = "Monsters/tripod sight"; s.painSound = "Monsters/zombie pain";
-     s.death = "Monsters/tripod death"; s.attackSound = "Weapons/rocket launcher"; MakeEnemy(s);}
-    {EnemySpec s{"Large Technospider", 3000, 35, 24, 25, 16, "ABCDEF", 0.086f, "AGH", 0.1f, "I", "JKLMNOPQRS"};
-     s.bulletDamage = 15; s.bulletChance = 80; s.shootDelay = 0.1f; s.bleeds = false; s.raisable = false; s.missileScale = 2.0f; s.sight = "Monsters/large spider sight"; s.painSound = "Monsters/zombie pain";
-     s.death = "Monsters/large spider death"; s.attackSound = "Weapons/shotgun"; MakeEnemy(s);}
-    // Doom's SS: a zombie with a burst of hitscan shots.
-    {EnemySpec s{"Sailor", 50, 17.5f, 5, 14, 66, "ABCD", 0.086f, "EFGFG", 0.16f, "H", "IJKLM"};
-     s.bulletDamage = 9; s.bulletChance = 70; s.shootDelay = 0.32f; s.sight = "Monsters/sailor sight"; s.active = "Monsters/zombie active";
-     s.painSound = "Monsters/zombie pain"; s.death = "Monsters/sailor death"; s.attackSound = "Weapons/shotgun"; s.drop = clip; MakeEnemy(s);}
-    // Doom's Arch-vile: Necromancer.lua does its fire attack and raises the dead.
-    {EnemySpec s{"Necromancer", 700, 32.8f, 5, 14, 3.9f, "ABCDEF", 0.057f, "GHIJKLMNOP", 0.18f, "Q", "QRSTUVWXYZ"};
-     s.scriptedMissile = true; s.raisable = false; s.missileMax = 224; s.sight = "Monsters/necromancer sight";
-     s.active = "Monsters/necromancer active"; s.painSound = "Monsters/necromancer pain"; s.death = "Monsters/necromancer death";
-     const json& art = Art("enemies", "Necromancer");
-     const Str heal = Book("Animations/Enemies/Necromancer/Heal.fpk", ArtFrames(art, "123", 0.29f), FlipbookLoopMode::Once);
-     s.extra = [heal](Level&, Entity& e, const json&) {
-         ComponentScript& vile = AddLua(e, "Scripts/Enemies/Necromancer");
-         vile.publicValues["firePrefab"] = PrefabRef("Prefabs/Effects/Necromancer Fire.prefab");
-         vile.publicValues["healFlipbook"] = heal;
-         vile.publicValues["healSeconds"] = 0.87f;
-         vile.publicValues["attackSound"] = Sound("Monsters/necromancer attack");
-         vile.publicValues["fireStartSound"] = Sound("World/fire start");
-         vile.publicValues["fireSound"] = Sound("World/fire");
-         vile.publicValues["blastSound"] = Sound("World/barrel explode");
-         vile.publicValues["raiseSound"] = Sound("Player/gib");
+    // Doom's sizes, a quarter (doom_units.py): Zombieman 20x56 is 5x14 here.
+    {EnemySpec s{"Zombie", "Zombieman", 20, 5, 14, 17.5f, "A"}; s.drop = clip; MakeEnemy(s);}
+    {EnemySpec s{"Shotgun Zombie", "ShotgunGuy", 30, 5, 14, 23.333f, "A"}; s.drop = shotgun; MakeEnemy(s);}
+    {EnemySpec s{"Minigun Zombie", "Chaingunner", 70, 5, 14, 23.333f, "A"}; s.drop = minigun; MakeEnemy(s);}
+    {EnemySpec s{"Sailor", "WolfensteinSS", 50, 5, 14, 23.333f, "A"}; s.drop = clip; MakeEnemy(s);}
+    {EnemySpec s{"Serpentipede", "Imp", 60, 5, 14, 23.333f, "A"}; s.projectile = "Fireball"; MakeEnemy(s);}
+    {EnemySpec s{"Flesh Worm", "Demon", 150, 7.5f, 14, 43.75f, "A"}; MakeEnemy(s);}
+    {EnemySpec s{"Stealth Worm", "Spectre", 150, 7.5f, 14, 43.75f, "A"}; s.alpha = 0.3f; MakeEnemy(s);}
+    {EnemySpec s{"Deadflare", "LostSoul", 100, 4, 14, 11.667f, "A"}; s.flies = true; s.bleeds = false; s.raisable = false; s.counts = false; MakeEnemy(s);}
+    {EnemySpec s{"Trilobite", "Cacodemon", 400, 7.75f, 14, 23.333f, "A"}; s.projectile = "Green Ball"; s.flies = true; s.bleeds = false; MakeEnemy(s);}
+    {EnemySpec s{"Pain Bringer", "HellKnight", 500, 6, 16, 23.333f, "A"}; s.projectile = "Red Ball"; MakeEnemy(s);}
+    {EnemySpec s{"Pain Lord", "BaronOfHell", 1000, 6, 16, 23.333f, "A"}; s.projectile = "Red Ball"; MakeEnemy(s);}
+    {EnemySpec s{"Hangman", "Revenant", 300, 5, 14, 43.75f, "A"}; s.projectile = "Tracer"; s.bleeds = false; MakeEnemy(s);}
+    {EnemySpec s{"Combat Slug", "Mancubus", 600, 12, 16, 17.5f, "A"}; s.projectile = "Slug Ball"; s.spawnTics = 15; MakeEnemy(s);}
+    {EnemySpec s{"Technospider", "Arachnotron", 500, 16, 16, 35.0f, "A"}; s.projectile = "Spider Plasma"; s.bleeds = false; MakeEnemy(s);}
+    {EnemySpec s{"Matribite", "PainElemental", 400, 7.75f, 14, 23.333f, "A"}; s.flies = true; s.bleeds = false;
+     s.extra = [](Level&, Entity&, ComponentScript& brain) {
+         brain.publicValues["skullPrefab"] = PrefabRef("Prefabs/Enemies/Deadflare.prefab");
+     };
+     MakeEnemy(s);}
+    {EnemySpec s{"Assault Tripod", "Cyberdemon", 4000, 10, 27.5f, 46.667f, "A"}; s.projectile = "Rocket"; s.bleeds = false; s.raisable = false; MakeEnemy(s);}
+    {EnemySpec s{"Large Technospider", "SpiderMastermind", 3000, 32, 25, 35.0f, "A"}; s.bleeds = false; s.raisable = false; MakeEnemy(s);}
+    {EnemySpec s{"Necromancer", "ArchVile", 700, 5, 14, 65.625f, "A"}; s.raisable = false;
+     s.extra = [](Level&, Entity&, ComponentScript& brain) {
+         brain.publicValues["firePrefab"] = PrefabRef("Prefabs/Effects/Necromancer Fire.prefab");
      };
      MakeEnemy(s);}
 }
@@ -615,32 +488,27 @@ inline void MakeSpecialEnemies() {
     // Signal "Captive Pods Freed", for a door or anything else to listen for.
     {
         const json& art = Art("enemies", "Captive Pod");
-        const Str folder = "Animations/Enemies/Captive Pod/";
-        const Frame hang = ArtFrame(art, "A", 1.0f);
-        const Str hangBook = Book(folder + "Hang.fpk", {hang}, FlipbookLoopMode::Loop);
-        const Str painBook = Book(folder + "Pain.fpk", {ArtFrame(art, "M", 0.11f), ArtFrame(art, "A", 0.1f)}, FlipbookLoopMode::Once);
-        const Str dieBook = Book(folder + "Die.fpk", ArtFrames(art, "BCDEFGHIJKL", 0.17f), FlipbookLoopMode::Once);
+        const Str framesBook = FramesBook("Animations/Enemies/Captive Pod/Frames.fpk", art);
         MakePrefab("Prefabs/Enemies/Captive Pod.prefab", false, [&](Level& level, Entity& e) {
             e.tagIds = {Tag("Enemy"), Tag("Bleeds"), Tag("Captive Pod")};
             e.GetComponent<ComponentTransform>()->heightMode = HeightMode::CEILING;
             auto* sprite = AddSprite(e, art["w"], art["h"], false);
-            SetSpriteFrame(sprite, hang);
-            e.AddComponent<ComponentFlipbook>()->flipbookFileName = hangBook;
+            SetSpriteFrame(sprite, ArtFrame(art, "A", 1.0f));
+            e.AddComponent<ComponentFlipbook>()->flipbookFileName = framesBook;
             // As tall as the sprite: Height Mode hangs it by the taller of the two, so a
             // taller collider would lift the pod when it dies and its collider stops counting.
             AddCapsule(level, e, 4.0f, art["h"].get<float>() * 0.25f); // no Rigidbody: it stays where Height Mode puts it
 
-            AddTargetAI(e, 100.0f, 100.0f)->dieFlipbook = dieBook;
-            ComponentScript& pod = AddLua(e, "Scripts/Enemies/CaptivePod");
-            pod.publicValues["painFlipbook"] = painBook;
+            // Pain (always, as Doom's Keen) and its death are DoomMonster.lua's.
+            AddTargetAI(e, 100.0f, 0.0f);
+            ComponentScript& brain = AddLua(e, "Scripts/Enemies/DoomMonster");
+            brain.publicValues["kind"] = Str("CommanderKeen");
+            AddLua(e, "Scripts/Enemies/CaptivePod");
 
             e.events.push_back(Ev(PayloadOnStart{}, {Self("Count Me")}));
             e.dispatches.push_back(Dp("Count Me", AddVar("TotalKills", 1), 0.05f));
-            e.events.push_back(Ev(PayloadMonsterPain{}, {Self("Pain Sound")}));
-            e.dispatches.push_back(Dp("Pain Sound", Play("Monsters/captive pod pain")));
             e.events.push_back(Ev(PayloadMonsterDied{}, {Self("Die")}));
             e.dispatches.push_back(Dp("Die", AddVar("Kills", 1)));
-            e.dispatches.push_back(Dp("Die", Play("Monsters/captive pod death")));
         });
     }
 
@@ -648,7 +516,8 @@ inline void MakeSpecialEnemies() {
     // later, after BossBrain.lua's explosions.
     {
         const json& art = Art("enemies", "Boss Brain");
-        const Str painBook = Book("Animations/Enemies/Boss Brain/Pain.fpk", {ArtFrame(art, "B", 0.1f), ArtFrame(art, "A", 0.1f)},
+        // Doom's S_BRAIN_PAIN: B for 36 tics, then back to A.
+        const Str painBook = Book("Animations/Enemies/Boss Brain/Pain.fpk", {ArtFrame(art, "B", 36.0f / 35.0f), ArtFrame(art, "A", 0.1f)},
                                   FlipbookLoopMode::Once);
         const Str idleBook = Book("Animations/Enemies/Boss Brain/Idle.fpk", {ArtFrame(art, "A", 1.0f)}, FlipbookLoopMode::Loop);
         MakePrefab("Prefabs/Enemies/Boss Brain.prefab", false, [&](Level& level, Entity& e) {
@@ -657,7 +526,7 @@ inline void MakeSpecialEnemies() {
             SetSpriteFrame(sprite, ArtFrame(art, "A", 1.0f));
             e.AddComponent<ComponentFlipbook>()->flipbookFileName = idleBook;
             AddCapsule(level, e, 8.0f, 28.0f);
-            AddTargetAI(e, 250.0f, 100.0f);
+            AddTargetAI(e, 250.0f, 255.0f / 256.0f * 100.0f); // Doom: painchance 255
 
             ComponentScript& brain = AddLua(e, "Scripts/Enemies/BossBrain");
             brain.publicValues["explosionPrefab"] = PrefabRef("Prefabs/Effects/Brain Explosion.prefab");
@@ -666,7 +535,7 @@ inline void MakeSpecialEnemies() {
             brain.publicValues["burstSound"] = Sound("Weapons/rocket explode");
 
             e.events.push_back(Ev(PayloadMonsterDied{}, {Self("Brain Dies")}, {}, 1));
-            e.dispatches.push_back(Dp("Brain Dies", Play("Monsters/boss brain death"), 0.0f, {Then(Tagged("Intermission", "Show"), 3.5f)}));
+            e.dispatches.push_back(Dp("Brain Dies", Play("Monsters/boss brain death"), 0.0f, {Then(Tagged("Intermission", "Show"), 120.0f / 35.0f)}));
         });
     }
 

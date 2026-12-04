@@ -114,7 +114,7 @@ current weapon to `CurrentAmmo`.
 2. In its **Projectile** script, set **Speed**, **Damage Min** and **Damage Max**. **Homing** is how many degrees per
    second it turns toward its target, and 0 flies straight. **Lifetime** is how long it lasts.
 3. Set **Impact Prefab** to what appears when it hits.
-4. Pick it in an enemy's **FireProjectile** script or a weapon's **Projectile Prefab**.
+4. Pick it in an enemy's **DoomMonster** script or a weapon's **Projectile Prefab**.
 
 ## Changing pickups
 

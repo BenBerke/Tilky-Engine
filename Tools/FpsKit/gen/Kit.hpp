@@ -5,6 +5,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -178,15 +179,18 @@ inline float TotalTime(const std::vector<Frame>& frames) {
     return total;
 }
 
-// Writes Assets/<reference> and returns the reference.
-inline Str Book(const Str& reference, const std::vector<Frame>& frames, FlipbookLoopMode mode) {
+// Writes Assets/<reference> and returns the reference. `names` (optional, one per
+// frame) replaces the Frame1, Frame2... names.
+inline Str Book(const Str& reference, const std::vector<Frame>& frames, FlipbookLoopMode mode,
+                const std::vector<Str>& names = {}, const bool playOnStart = true) {
     FlipbookAsset asset;
     asset.loopMode = mode;
-    asset.playOnStart = true;
+    asset.playOnStart = playOnStart;
     int index = 1;
     for (const Frame& frame : frames) {
         FlipbookFrame out;
-        out.name = "Frame" + std::to_string(index++);
+        out.name = index - 1 < static_cast<int>(names.size()) ? names[index - 1] : "Frame" + std::to_string(index);
+        ++index;
         out.textures = frame.textures;
         out.duration = frame.seconds;
         asset.frames.push_back(std::move(out));
@@ -196,6 +200,23 @@ inline Str Book(const Str& reference, const std::vector<Frame>& frames, Flipbook
     Str error;
     if (!FlipbookIO::Save(file, asset, &error)) Fail("flipbook " + reference + ": " + error);
     return reference;
+}
+
+// Every picture of an actor as one paused flipbook, each frame named by its letter
+// ("A", "B", ... and "1" "2" "3" for Doom's [ \ ]). DoomMonster.lua shows them one
+// at a time with SetFrame, as Doom's state tables say.
+inline Str FramesBook(const Str& reference, const json& art) {
+    std::vector<Str> letters;
+    for (auto it = art["frames"].begin(); it != art["frames"].end(); ++it) letters.push_back(it.key());
+    std::ranges::sort(letters, [](const Str& a, const Str& b) {
+        const bool aDigit = !a.empty() && a[0] >= '0' && a[0] <= '9';
+        const bool bDigit = !b.empty() && b[0] >= '0' && b[0] <= '9';
+        if (aDigit != bDigit) return !aDigit; // letters first, then 1 2 3
+        return a < b;
+    });
+    std::vector<Frame> frames;
+    for (const Str& letter : letters) frames.push_back(ArtFrame(art, letter, 1.0f / 35.0f));
+    return Book(reference, frames, FlipbookLoopMode::Once, letters, false);
 }
 
 // ── Old engine defaults ─────────────────────────────────────────────────────

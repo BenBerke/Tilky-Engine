@@ -549,6 +549,10 @@ int main(int argc, char** argv) {
     else if (argc > 5 && std::strcmp(argv[5], "--skag") == 0) AddPlayerTestScript("SkagTest");
     // --weaponswitch: WeaponSwitchTest.lua times lowering and raising against Doom's.
     else if (argc > 5 && std::strcmp(argv[5], "--weaponswitch") == 0) AddPlayerTestScript("WeaponSwitchTest");
+    // --doommonsters: DoomMonsterTest.lua checks the kit's Doom monster brain in the Prefab Gallery.
+    else if (argc > 5 && std::strcmp(argv[5], "--doommonsters") == 0) AddPlayerTestScript("DoomMonsterTest");
+    // --lua <Name>: any Scripts/Test/<Name>.lua on the player (copied in by the caller).
+    else if (argc > 6 && std::strcmp(argv[5], "--lua") == 0) AddPlayerTestScript(argv[6]);
     else AddBot();
     if (!Localisation::LoadLanguage("en")) return 3;
     if (!Editor::LoadLevel(argv[2])) return 4;

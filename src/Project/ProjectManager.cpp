@@ -37,6 +37,7 @@ namespace {
     std::string currentLastOpenLevelName;
     float currentUIReferenceHeight = ProjectManager::DEFAULT_UI_REFERENCE_HEIGHT;
     float currentTexelsPerUnit = ProjectManager::DEFAULT_TEXELS_PER_UNIT;
+    float currentFixedUpdateRate = ProjectManager::DEFAULT_FIXED_UPDATE_RATE;
     std::string currentRenderer = "opengl";
     std::vector<std::string> currentLevelOrder;
     bool currentHasLevelOrder = false;
@@ -296,6 +297,8 @@ namespace ProjectManager {
         currentUIReferenceHeight = (std::max)(1.0f, projectData.value("uiReferenceHeight", DEFAULT_UI_REFERENCE_HEIGHT));
 
         currentTexelsPerUnit = (std::max)(MIN_TEXELS_PER_UNIT, projectData.value("texelsPerUnit", DEFAULT_TEXELS_PER_UNIT));
+
+        currentFixedUpdateRate = std::clamp(projectData.value("fixedUpdateRate", DEFAULT_FIXED_UPDATE_RATE), MIN_FIXED_UPDATE_RATE, MAX_FIXED_UPDATE_RATE);
 
         currentRenderer = projectData.value("renderer", std::string("opengl"));
         if (currentRenderer != "vulkan") currentRenderer = "opengl";
@@ -677,6 +680,48 @@ namespace ProjectManager {
         outFile.close();
 
         currentTexelsPerUnit = clamped;
+        return true;
+    }
+
+    float GetFixedUpdateRate() {
+        return currentFixedUpdateRate;
+    }
+
+    bool SetFixedUpdateRate(const float rate) {
+        if (currentProjectFile.empty()) {
+            spdlog::error("Cannot set the fixed update rate - no project is currently loaded.");
+            return false;
+        }
+
+        const float clamped = std::clamp(rate, MIN_FIXED_UPDATE_RATE, MAX_FIXED_UPDATE_RATE);
+        json projectData;
+
+        {
+            std::ifstream inFile(currentProjectFile);
+            if (!inFile.is_open()) {
+                spdlog::error("Cannot set the fixed update rate - failed to open project file: {}", currentProjectFile.string());
+                return false;
+            }
+
+            try { inFile >> projectData; }
+            catch (const std::exception& e) {
+                spdlog::error("Cannot set the fixed update rate - failed to parse project file '{}': {}", currentProjectFile.string(), e.what());
+                return false;
+            }
+        }
+
+        projectData["fixedUpdateRate"] = clamped;
+
+        std::ofstream outFile(currentProjectFile);
+        if (!outFile.is_open()) {
+            spdlog::error("Cannot set the fixed update rate - failed to open project file for writing: {}", currentProjectFile.string());
+            return false;
+        }
+
+        outFile << projectData.dump(4);
+        outFile.close();
+
+        currentFixedUpdateRate = clamped;
         return true;
     }
 

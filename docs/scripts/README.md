@@ -38,7 +38,7 @@ variables.
 | `OnEnable()` | When the script becomes active (before `Start` the first time) |
 | `Start()` | Once, the first time the script is active. All scripts already exist by now |
 | `Update()` | Every frame. Use `GameTime.deltaTime` (seconds) for anything time-based |
-| `FixedUpdate()` | On a fixed 60 Hz step. `GameTime.fixedDeltaTime` is the step length |
+| `FixedUpdate()` | On a fixed step (Project Settings > Fixed Update Rate, 35 Hz by default). `GameTime.fixedDeltaTime` is the step length |
 | `OnDisable()` | When the script or its Entity is disabled |
 | `OnDestroy()` | When the script is torn down (`Destroy()`, a level change). Not when the game ends |
 

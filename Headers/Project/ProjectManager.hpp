@@ -20,6 +20,12 @@ namespace ProjectManager {
     inline constexpr float DEFAULT_TEXELS_PER_UNIT = 32.0f;
     inline constexpr float MIN_TEXELS_PER_UNIT = 0.0000001f;
 
+    // How many times a second scripts' FixedUpdate runs, when a project doesn't
+    // set one. 35 is Doom's tic rate, so one FixedUpdate is one Doom tic.
+    inline constexpr float DEFAULT_FIXED_UPDATE_RATE = 35.0f;
+    inline constexpr float MIN_FIXED_UPDATE_RATE = 1.0f;
+    inline constexpr float MAX_FIXED_UPDATE_RATE = 1000.0f;
+
     // Launches the engine executable with --project <projectFile>. Returns true if
     // the process was successfully spawned.
     // engineDirectory selects which installed copy of the engine to run:
@@ -286,6 +292,16 @@ namespace ProjectManager {
     // same one-field patch as SetLastOpenLevelName(). Clamped to
     // MIN_TEXELS_PER_UNIT.
     bool SetTexelsPerUnit(float texelsPerUnit);
+
+    // FixedUpdate calls per second ("fixedUpdateRate" in project.tilky,
+    // default DEFAULT_FIXED_UPDATE_RATE, also for projects saved before the
+    // setting existed). GameTime.fixedDeltaTime is 1 / this.
+    float GetFixedUpdateRate();
+
+    // Patches "fixedUpdateRate" into the loaded project's project.tilky, the
+    // same one-field patch as SetTexelsPerUnit(). Clamped to
+    // MIN_FIXED_UPDATE_RATE..MAX_FIXED_UPDATE_RATE. Used from the next Play.
+    bool SetFixedUpdateRate(float rate);
 
     // The graphics API the project's editor and game draw with ("renderer"
     // in project.tilky: "opengl" or "vulkan"). Projects without the key use

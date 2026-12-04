@@ -3426,6 +3426,28 @@ namespace {
             ImGui::Separator();
             ImGui::Spacing();
 
+            // ---- Scripting ----------------------------------------------------------
+            SectionHeader(Get("editor.project.scripting").c_str());
+            ImGui::Separator();
+            ImGui::Spacing();
+
+            // Saved to project.tilky when the edit is finished, not every keystroke.
+            static float fixedUpdateRateEdit = ProjectManager::DEFAULT_FIXED_UPDATE_RATE;
+            static bool editingFixedUpdateRate = false;
+            if (!editingFixedUpdateRate) fixedUpdateRateEdit = ProjectManager::GetFixedUpdateRate();
+
+            ImGui::SetNextItemWidth(120.0f);
+            ImGui::DragFloat(Get("editor.project.fixed_update_rate").c_str(), &fixedUpdateRateEdit, 1.0f,
+                             ProjectManager::MIN_FIXED_UPDATE_RATE, ProjectManager::MAX_FIXED_UPDATE_RATE, "%.0f Hz");
+            editingFixedUpdateRate = ImGui::IsItemActive();
+            if (ImGui::IsItemDeactivatedAfterEdit() && !ProjectManager::SetFixedUpdateRate(fixedUpdateRateEdit))
+                ShowNotification(Get("editor.project.fixed_update_rate_failed").c_str(), /*isError=*/true);
+            HoverTooltip(Get("editor.tooltip.project.fixed_update_rate").c_str());
+
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+
             // ---- Default assets -----------------------------------------------------
             SectionHeader(Get("editor.project.default_assets").c_str());
             HoverTooltip(Get("editor.tooltip.project.default_assets").c_str());

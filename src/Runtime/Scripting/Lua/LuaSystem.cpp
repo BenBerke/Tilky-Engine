@@ -255,7 +255,9 @@ namespace {
     // step is a separate, larger change that has NOT been made as part of
     // this pass. FixedUpdate is available to scripts now; it just doesn't
     // yet drive physics.
-    constexpr float kFixedTimeStep = 1.0f / 60.0f;
+    // The step comes from the project's Fixed Update Rate (35 Hz, Doom's tic
+    // rate, unless the project sets another).
+    float FixedTimeStep() { return 1.0f / ProjectManager::GetFixedUpdateRate(); }
     constexpr int kMaxFixedStepsPerFrame = 5; // avoids a spiral of death after a long stall
     float fixedUpdateAccumulator = 0.0f;
 
@@ -444,7 +446,7 @@ namespace {
             {&ScriptInstance::updateFunction, {"Update", CallbackOwner::Any, {},
                 "Called every frame while the script is active. GameTime.deltaTime is the time since the last frame."}},
             {&ScriptInstance::fixedUpdateFunction, {"FixedUpdate", CallbackOwner::Any, {},
-                "Called on a fixed 60 Hz step while the script is active. GameTime.fixedDeltaTime is the step length."}},
+                "Called on a fixed step (the project's Fixed Update Rate, 35 Hz by default) while the script is active. GameTime.fixedDeltaTime is the step length."}},
             {&ScriptInstance::onEnableFunction, {"OnEnable", CallbackOwner::Any, {},
                 "Called when the script becomes active, including right before Start."}},
             {&ScriptInstance::onDisableFunction, {"OnDisable", CallbackOwner::Any, {},
@@ -1459,7 +1461,7 @@ namespace {
             LuaBindingMetadata::Prop("time", "number", true, "Seconds of game time since the game started, following timeScale."),
             LuaBindingMetadata::Prop("unscaledTime", "number", true, "Real seconds the game has run since it started, ignoring timeScale."),
             LuaBindingMetadata::Prop("frameCount", "integer", true, "Frames the game has run since it started."),
-            LuaBindingMetadata::Prop("fixedDeltaTime", "number", true, "The fixed step FixedUpdate() runs on."),
+            LuaBindingMetadata::Prop("fixedDeltaTime", "number", true, "The fixed step FixedUpdate() runs on: 1 / the project's Fixed Update Rate (1/35 by default)."),
             LuaBindingMetadata::Prop("osTime", "integer", true, "Wall-clock time: whole seconds since the Unix epoch (1970-01-01 UTC)."),
             LuaBindingMetadata::Prop("fps", "integer", true, "Get the current frames-per-second"),
             LuaBindingMetadata::Prop("timeInSeconds", "integer", true, "Get the time in seconds since the engine started")
@@ -1498,10 +1500,10 @@ namespace {
             sol::property([](const ScriptGameTime&) { return static_cast<std::int64_t>(GameTime::frameCount); }),
 
             // Matches Unity's Time.fixedDeltaTime - the fixed step FixedUpdate
-            // runs on. See the kFixedTimeStep comment above for why this is a
-            // local constant rather than something engine physics consumes yet.
+            // runs on. See the FixedTimeStep comment above for why engine
+            // physics doesn't use it yet.
             "fixedDeltaTime",
-            sol::property([](const ScriptGameTime&) { return kFixedTimeStep; }),
+            sol::property([](const ScriptGameTime&) { return FixedTimeStep(); }),
 
             "osTime",
             sol::property([](const ScriptGameTime&) {
@@ -1835,16 +1837,17 @@ void LuaScriptSystem::Update(Level& level) {
 
     {
         ZoneScopedN("Scripting::FixedUpdate");
+        const float fixedTimeStep = FixedTimeStep();
         fixedUpdateAccumulator += GameTime::deltaTime;
         int fixedSteps = 0;
 
-        while (fixedUpdateAccumulator >= kFixedTimeStep && fixedSteps < kMaxFixedStepsPerFrame) {
+        while (fixedUpdateAccumulator >= fixedTimeStep && fixedSteps < kMaxFixedStepsPerFrame) {
             for (ScriptInstance& instance : scriptInstances) {
                 if (instance.destroyed || !instance.enabled) continue;
                 CallLifecycle(instance, instance.fixedUpdateFunction, "FixedUpdate");
             }
 
-            fixedUpdateAccumulator -= kFixedTimeStep;
+            fixedUpdateAccumulator -= fixedTimeStep;
             ++fixedSteps;
         }
     }

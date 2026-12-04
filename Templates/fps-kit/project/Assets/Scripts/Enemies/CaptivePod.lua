@@ -8,24 +8,27 @@
 -- as Make Door's Open. Pods with a different signal name count separately, so one
 -- level can have several groups.
 --
--- It also makes the pod flinch (it has no walk flipbook to go back to) and leaves
--- the dead pod hanging where it was, out of the way of shots.
+-- Its pain and death pictures and timing are Doom's Commander Keen, played by its
+-- DoomMonster script. That script calls KeenDie near the end of the death, as Doom's
+-- A_KeenDie does, so the signal comes then. The dead pod stays hanging, out of the
+-- way of shots.
 
 public string signal = "Captive Pods Freed"
-public string painFlipbook = ""
+
+local lastAttacker = nil
 
 function Start()
     Global.CaptivePods = Global.CaptivePods or {}
     Global.CaptivePods[entity.id] = { pod = entity, signal = signal }
 end
 
-function OnPain(attacker)
-    if painFlipbook ~= "" and entity.monsterAI.state ~= MonsterAIState.Dead then entity.flipbook:Play(painFlipbook, true) end
-end
-
 function OnDeath(attacker)
     entity.collider.isTrigger = true
+    lastAttacker = attacker
+end
 
+-- Doom's A_KeenDie: once no pod of this group is alive any more, the signal.
+public function KeenDie()
     for id, entry in pairs(Global.CaptivePods or {}) do
         local pod = entry.pod
         if pod == nil or not pod.isValid then
@@ -34,5 +37,5 @@ function OnDeath(attacker)
             return -- another of this group still lives
         end
     end
-    Game.Signal(signal, attacker)
+    Game.Signal(signal, lastAttacker)
 end

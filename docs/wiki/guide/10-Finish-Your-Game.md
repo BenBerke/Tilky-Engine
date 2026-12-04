@@ -92,8 +92,8 @@ Drop files into the project's `Assets` folder, using the Asset Browser or your c
   a level's music, add your own `.mp3` or `.ogg` file to the project, then pick it in **World Settings > Music**.
   A copy of **Blank Base Level** starts with the Level 1 track. Long tracks make your project slower to open,
   because the whole file is loaded at the start.
-- **Enemy sprites:** a duplicated enemy needs new flipbooks in `Animations`. Open one to see how it's put
-  together. Each is a list of frames with the picture for each angle.
+- **Enemy sprites:** a duplicated enemy needs a new `Frames` flipbook in `Animations`. Open one to see how it's
+  put together. It's a list of frames named by picture letter, each with the picture for each angle.
 
 ## Testing
 

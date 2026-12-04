@@ -24,12 +24,16 @@ local startingHealth = {}
 function Global.ApplyDamage(target, amount, attacker)
     if target == nil or not target.isValid or amount <= 0 then return end
 
-    -- Enemies and barrels: the Monster AI subtracts the health, rolls for pain
-    -- and turns on the attacker (monster infighting comes from this).
+    -- Enemies and barrels: the Monster AI subtracts the health. A kit enemy's
+    -- DoomMonster script does the rest as Doom does: pain, and turning on the
+    -- attacker (monster infighting comes from this). Anything else (a barrel)
+    -- leaves that to its Monster AI.
     if target.monsterAI ~= nil then
         local health = target.monsterAI.health
         startingHealth[target.id] = startingHealth[target.id] or health
-        target.monsterAI:Hurt(attacker, amount)
+        local brain = target:GetScript("DoomMonster")
+        if brain.isValid then brain:Damage(amount, attacker)
+        else target.monsterAI:Hurt(attacker, amount) end
 
         -- Only what bleeds bursts, and only on the blow that killed it.
         if health > 0 and amount - health >= startingHealth[target.id] * gibOverkill

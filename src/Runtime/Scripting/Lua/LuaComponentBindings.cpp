@@ -144,6 +144,7 @@ namespace {
             Prop("stuckTime", "number", false, "Seconds without progress before it counts as stuck. 0 = never."),
             Prop("isMoving", "boolean", true, "True while it is walking."),
             Prop("isStuck", "boolean", true, "True once it has made no progress for stuckTime."),
+            Prop("holdTimeLeft", "number", true, "Seconds left before it chooses a direction again (Doom's movecount, in seconds). 0 when it isn't holding one."),
             Prop("moveDirection", "Vector3", true, "The way it is walking, one of 8 compass directions, or zero when it isn't."),
         }, {
             Method("SetDestination", {Param("position", "Vector3")}, {},
