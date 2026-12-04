@@ -31,6 +31,7 @@
 #include "Headers/Objects/UILayouts.hpp"
 #include "Headers/Objects/SectorPreset.hpp"
 #include "Headers/Editor/ImGuiDrawFunctions.hpp"
+#include "Headers/Editor/WadImport.hpp"
 #include "Headers/Editor/EditorTextureCache.hpp"
 #include "Headers/Project/AssetSets.hpp"
 #include "Headers/Project/DefaultAssets.hpp"
@@ -360,6 +361,7 @@ namespace {
             return false;
         }
 
+        WadAssets::OnRenamed(targetPath, destination);
         newPath = destination;
         return true;
     }
@@ -385,6 +387,7 @@ namespace {
             return false;
         }
 
+        WadAssets::OnDeleted(targetPath);
         return true;
     }
 
@@ -471,6 +474,7 @@ namespace {
             return false;
         }
 
+        WadAssets::OnRenamed(sourcePath, destination);
         newPath = destination;
         return true;
     }
@@ -542,6 +546,8 @@ namespace {
             fs::remove_all(destination, ignored);
             return false;
         }
+
+        WadAssets::OnCopied(sourcePath, destination);
 
         // Levels in a copied folder would share their names with the originals.
         if (sourceIsDirectory) {
@@ -2489,6 +2495,14 @@ bool AssetBrowser::ImportExternalFile(const std::filesystem::path& sourceAbsolut
         return false;
     }
 
+    // A WAD isn't copied in: its walls and flats are extracted (after a
+    // notice about whose they are) - see WadImport.
+    if (WadImport::IsWadFile(sourceAbsolutePath)) {
+        lastOperationError = WadImport::Begin(this, sourceAbsolutePath, rootDirectory);
+        if (!lastOperationError.empty()) spdlog::warn("Asset browser: {}", lastOperationError);
+        return lastOperationError.empty();
+    }
+
     std::error_code isDirEc;
     const bool sourceIsDirectory = fs::is_directory(sourceAbsolutePath, isDirEc);
 
@@ -3765,6 +3779,11 @@ void AssetBrowser::Draw(const ThumbnailProvider& thumbnailProvider, const Assign
     DrawCreateFileModal();
     DrawRenameModal();
     DrawDeleteConfirmModal();
+
+    if (const std::optional<fs::path> extracted = WadImport::DrawModal(this)) {
+        Refresh();
+        pendingNavigation = *extracted;
+    }
 
     HandleKeyboardShortcuts();
 

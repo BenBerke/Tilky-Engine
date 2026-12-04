@@ -1,0 +1,482 @@
+#include "Headers/Editor/WadImport.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <chrono>
+#include <fstream>
+#include <memory>
+#include <thread>
+#include <vector>
+
+#include <SDL3/SDL.h>
+#include <SDL3_image/SDL_image.h>
+#include <nlohmann/json.hpp>
+#include <spdlog/spdlog.h>
+
+#include "imgui.h"
+#include "Headers/Editor/WadReader.hpp"
+#include "Headers/Engine/Local/Local.hpp"
+#include "Headers/Project/ProjectManager.hpp"
+
+namespace fs = std::filesystem;
+using json = nlohmann::json;
+
+namespace {
+    const std::string& Loc(const char* key) { return Localisation::Get(key); }
+
+    std::string LocFmt(const char* key, const std::initializer_list<std::string> args) {
+        std::string text = Localisation::Get(key);
+        std::size_t position = 0;
+        for (const std::string& arg : args) {
+            position = text.find("%s", position);
+            if (position == std::string::npos) break;
+            text.replace(position, 2, arg);
+            position += arg.size();
+        }
+        return text;
+    }
+
+    std::string StatusName(const Wad::Status status) {
+        switch (status) {
+            case Wad::Status::Commercial: return "commercial";
+            case Wad::Status::Free: return "free";
+            case Wad::Status::Unknown: return "unknown";
+        }
+        return "unknown";
+    }
+}
+
+namespace {
+    // `path` relative to Assets with '/' separators, or empty if it isn't under Assets.
+    std::string AssetKey(const fs::path& path) {
+        const fs::path assets = ProjectManager::GetAssetsPath();
+        if (assets.empty()) return {};
+
+        const fs::path relative = path.lexically_normal().lexically_relative(assets.lexically_normal());
+        if (relative.empty() || *relative.begin() == ".." || relative == ".") return {};
+        return relative.generic_string();
+    }
+
+    json LoadRegistry() {
+        const fs::path file = WadAssets::RegistryPath();
+        std::error_code ec;
+        if (file.empty() || !fs::exists(file, ec)) return json::object();
+
+        std::ifstream in(file);
+        json registry = json::parse(in, nullptr, false);
+        if (registry.is_discarded() || !registry.is_object()) {
+            spdlog::error("WAD assets: {} is damaged; starting a new one", file.string());
+            return json::object();
+        }
+        return registry;
+    }
+
+    bool SaveRegistry(const json& registry) {
+        const fs::path file = WadAssets::RegistryPath();
+        if (file.empty()) return false;
+
+        const fs::path temporary = fs::path(file).concat(".tmp");
+        {
+            std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+            if (!out) {
+                spdlog::error("WAD assets: could not write {}", temporary.string());
+                return false;
+            }
+            out << registry.dump(2) << '\n';
+        }
+
+        std::error_code ec;
+        fs::rename(temporary, file, ec);
+        if (ec) {
+            spdlog::error("WAD assets: could not replace {}: {}", file.string(), ec.message());
+            return false;
+        }
+        return true;
+    }
+}
+
+// ============================================================
+// Registry
+// ============================================================
+
+namespace WadAssets {
+    namespace {
+        // Whether `key` is `prefix` itself or lies under the folder `prefix`.
+        bool IsUnder(const std::string& key, const std::string& prefix) {
+            return key == prefix || (key.size() > prefix.size() && key.compare(0, prefix.size(), prefix) == 0 && key[prefix.size()] == '/');
+        }
+
+        // Moves every asset under `from` to the same place under `to` (an
+        // empty `to` forgets them); `keepOld` keeps the old entries too (a copy).
+        void Remap(const fs::path& from, const fs::path& to, const bool keepOld) {
+            const std::string fromKey = AssetKey(from);
+            if (fromKey.empty()) return;
+            const std::string toKey = AssetKey(to); // empty = moved out of Assets: forget it
+
+            json registry = LoadRegistry();
+            if (!registry.contains("assets") || !registry["assets"].is_object()) return;
+
+            json& assets = registry["assets"];
+            std::vector<std::pair<std::string, json>> moved;
+            for (auto it = assets.begin(); it != assets.end(); ++it)
+                if (IsUnder(it.key(), fromKey)) moved.emplace_back(it.key(), it.value());
+
+            if (moved.empty()) return;
+
+            for (auto& [key, entry] : moved) {
+                if (!keepOld) assets.erase(key);
+                if (!toKey.empty()) assets[toKey + key.substr(fromKey.size())] = std::move(entry);
+            }
+
+            SaveRegistry(registry);
+        }
+    }
+
+    fs::path RegistryPath() {
+        const fs::path project = ProjectManager::GetProjectFolder();
+        return project.empty() ? fs::path() : project / "WadAssets.json";
+    }
+
+    std::optional<Origin> Find(const fs::path& assetAbsolutePath) {
+        const std::string key = AssetKey(assetAbsolutePath);
+        if (key.empty()) return std::nullopt;
+
+        const json registry = LoadRegistry();
+        if (!registry.contains("assets") || !registry["assets"].contains(key)) return std::nullopt;
+
+        const json& entry = registry["assets"][key];
+        Origin origin;
+        origin.wadMd5 = entry.value("wad", "");
+        origin.lump = entry.value("lump", "");
+        origin.kind = entry.value("kind", "");
+        origin.copyrighted = entry.value("copyrighted", true);
+        if (registry.contains("wads") && registry["wads"].contains(origin.wadMd5))
+            origin.wadFile = registry["wads"][origin.wadMd5].value("file", "");
+        return origin;
+    }
+
+    void OnRenamed(const fs::path& from, const fs::path& to) { Remap(from, to, false); }
+    void OnCopied(const fs::path& from, const fs::path& to) { Remap(from, to, true); }
+    void OnDeleted(const fs::path& path) { Remap(path, fs::path(), false); }
+}
+
+// ============================================================
+// Import
+// ============================================================
+
+namespace WadImport {
+    namespace {
+        enum class Phase { Confirm, Working, Done };
+
+        // Not movable (atomics, the worker): lives in place in `session`.
+        struct Session {
+            const void* owner = nullptr;
+            fs::path wadPath;
+            fs::path assetsRoot;
+            std::unique_ptr<Wad::File> wad;
+            Wad::Identity identity;
+            fs::path destination;
+            int unknownChoice = 0; // 0 = treat as copyrighted, 1 = free to redistribute
+            Phase phase = Phase::Confirm;
+            bool justOpened = true;
+            std::string summary;
+            std::string error;
+
+            // Extraction runs on `worker`; the dialog shows its progress.
+            std::thread worker;
+            std::atomic<int> progressDone{0};
+            std::atomic<int> progressTotal{0};
+            std::atomic<bool> workerFinished{false};
+
+            Session() = default;
+            Session(const Session&) = delete;
+            Session& operator=(const Session&) = delete;
+            ~Session() {
+                if (worker.joinable()) worker.join();
+            }
+        };
+
+        std::optional<Session> session;
+
+        // A WAD name as a file name: characters Windows refuses become '^'
+        // (SLADE's choice for the '\' in names like VILE\), and DOS device
+        // names get a '_' so Windows will create them.
+        std::string SafeFileName(const std::string& name) {
+            std::string safe;
+            for (const char c : name) {
+                const bool bad = static_cast<unsigned char>(c) < 32 || std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos;
+                safe += bad ? '^' : c;
+            }
+            while (!safe.empty() && (safe.back() == '.' || safe.back() == ' ')) safe.back() = '_';
+            if (safe.empty()) safe = "_";
+
+            std::string upper = safe;
+            std::ranges::transform(upper, upper.begin(), [](const unsigned char c) { return static_cast<char>(std::toupper(c)); });
+            static const std::vector<std::string> kDeviceNames = {
+                "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+                "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+            };
+            if (std::ranges::find(kDeviceNames, upper) != kDeviceNames.end()) safe += '_';
+            return safe;
+        }
+
+        // Assets/WAD/<WAD name>: the folder this WAD went to before (same
+        // file hash) is reused, otherwise a free one.
+        fs::path ChooseDestination(const fs::path& assetsRoot, const fs::path& wadPath, const std::string& wadMd5) {
+            const fs::path parent = assetsRoot / "WAD";
+            const std::string stem = SafeFileName(wadPath.stem().string());
+
+            for (int suffix = 1;; ++suffix) {
+                const fs::path candidate = parent / (suffix == 1 ? stem : stem + " (" + std::to_string(suffix) + ")");
+                std::error_code ec;
+                if (!fs::exists(candidate, ec)) return candidate;
+
+                // Taken: ours only if the registry says it holds this WAD's files.
+                const std::string folderKey = AssetKey(candidate);
+                const json registry = LoadRegistry();
+                bool sameWad = false;
+                if (!folderKey.empty() && registry.contains("assets") && registry["assets"].is_object())
+                    for (auto it = registry["assets"].begin(); it != registry["assets"].end() && !sameWad; ++it)
+                        sameWad = it.key().starts_with(folderKey + "/") && it.value().value("wad", "") == wadMd5;
+                if (sameWad) return candidate;
+            }
+        }
+
+        bool WritePng(const Wad::Image& image, const fs::path& path, std::string& error) {
+            SDL_Surface* surface = SDL_CreateSurfaceFrom(image.width, image.height, SDL_PIXELFORMAT_RGBA32,
+                                                         const_cast<std::uint8_t*>(image.rgba.data()), image.width * 4);
+            if (surface == nullptr) {
+                error = SDL_GetError();
+                return false;
+            }
+
+            const bool written = IMG_SavePNG(surface, path.string().c_str());
+            if (!written) error = SDL_GetError();
+            SDL_DestroySurface(surface);
+            return written;
+        }
+
+        std::string FileMd5(const fs::path& path) {
+            std::ifstream in(path, std::ios::binary);
+            const std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            return Wad::ToHex(Wad::ComputeMd5(bytes.data(), bytes.size()));
+        }
+
+        void Extract(Session& s) {
+            const auto started = std::chrono::steady_clock::now();
+            const bool copyrighted = s.identity.status == Wad::Status::Commercial ||
+                                     (s.identity.status == Wad::Status::Unknown && s.unknownChoice == 0);
+            const std::string wadMd5 = Wad::ToHex(s.wad->FileMd5());
+
+            std::vector<std::string> warnings;
+            const std::vector<Wad::Image> walls = Wad::DecodeWalls(*s.wad, warnings);
+            const std::vector<Wad::Image> flats = Wad::DecodeFlats(*s.wad, warnings);
+
+            std::error_code ec;
+            fs::create_directories(s.destination / "Walls", ec);
+            fs::create_directories(s.destination / "Flats", ec);
+            if (ec) {
+                s.error = LocFmt("editor.wad_import.error.write", {s.destination.string(), ec.message()});
+                return;
+            }
+
+            json registry = LoadRegistry();
+            registry["about"] = "Which assets were extracted from which WAD. Written by the editor's WAD import; Export reads it.";
+            registry["version"] = 1;
+
+            json& wadEntry = registry["wads"][wadMd5];
+            wadEntry["file"] = s.wadPath.filename().string();
+            wadEntry["size"] = s.wad->Bytes().size();
+            wadEntry["game"] = s.identity.gameName;
+            wadEntry["status"] = StatusName(s.identity.status);
+            wadEntry["copyrighted"] = copyrighted;
+            if (s.identity.status == Wad::Status::Unknown) wadEntry["userSaidFree"] = !copyrighted;
+
+
+            // Encoding PNGs is the slow part: spread it over a few threads.
+            struct Job {
+                const Wad::Image* image;
+                const char* kind;
+                fs::path file;
+                json entry;       // null when writing failed
+                std::string error;
+            };
+
+            std::vector<Job> jobs;
+            jobs.reserve(walls.size() + flats.size());
+            for (const Wad::Image& image : walls) jobs.push_back({&image, "wall", s.destination / "Walls" / (SafeFileName(image.name) + ".png"), {}, {}});
+            for (const Wad::Image& image : flats) jobs.push_back({&image, "flat", s.destination / "Flats" / (SafeFileName(image.name) + ".png"), {}, {}});
+            s.progressTotal = static_cast<int>(jobs.size());
+
+            std::atomic<std::size_t> next{0};
+            const auto work = [&] {
+                for (std::size_t i = next++; i < jobs.size(); i = next++) {
+                    Job& job = jobs[i];
+                    if (WritePng(*job.image, job.file, job.error))
+                        job.entry = {
+                            {"wad", wadMd5}, {"lump", job.image->name}, {"kind", job.kind}, {"copyrighted", copyrighted}, {"md5", FileMd5(job.file)},
+                        };
+                    ++s.progressDone;
+                }
+            };
+
+            const unsigned threadCount = std::clamp(std::thread::hardware_concurrency(), 2u, 9u) - 1;
+            std::vector<std::thread> threads;
+            for (unsigned t = 1; t < threadCount; ++t) threads.emplace_back(work);
+            work();
+            for (std::thread& thread : threads) thread.join();
+
+            for (const Job& job : jobs) {
+                if (job.entry.is_null()) {
+                    warnings.push_back("could not write " + job.file.string() + ": " + job.error);
+                    continue;
+                }
+                if (const std::string key = AssetKey(job.file); !key.empty()) registry["assets"][key] = job.entry;
+            }
+
+            if (!SaveRegistry(registry)) warnings.push_back("could not write " + WadAssets::RegistryPath().string());
+
+            for (const std::string& warning : warnings) spdlog::warn("WAD import ({}): {}", s.wadPath.filename().string(), warning);
+
+            const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
+            spdlog::info("WAD import: {} walls and {} flats from {} to {} in {} ms ({}, {})", walls.size(), flats.size(),
+                         s.wadPath.string(), s.destination.string(), milliseconds, StatusName(s.identity.status),
+                         copyrighted ? "copyrighted" : "free");
+
+            const std::string relative = s.destination.lexically_relative(s.assetsRoot).generic_string();
+            s.summary = LocFmt("editor.wad_import.done", {std::to_string(walls.size()), std::to_string(flats.size()), relative});
+            if (!warnings.empty()) s.summary += "\n\n" + LocFmt("editor.wad_import.done_warnings", {std::to_string(warnings.size())});
+        }
+    }
+
+    bool IsWadFile(const fs::path& path) {
+        std::string extension = path.extension().string();
+        std::ranges::transform(extension, extension.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        std::error_code ec;
+        return extension == ".wad" && fs::is_regular_file(path, ec);
+    }
+
+    std::string Begin(const void* owner, const fs::path& wadPath, const fs::path& assetsRoot) {
+        if (session.has_value()) return Loc("editor.wad_import.error.busy");
+
+        auto wad = std::make_unique<Wad::File>();
+        std::string error;
+        if (!wad->Open(wadPath, error)) return LocFmt("editor.wad_import.error.read", {wadPath.filename().string(), error});
+
+        if (const std::string reason = Wad::UnsupportedReasonKey(*wad); !reason.empty())
+            return LocFmt(reason.c_str(), {wadPath.filename().string()});
+
+        Session& s = session.emplace();
+        s.owner = owner;
+        s.wadPath = wadPath;
+        s.assetsRoot = assetsRoot;
+        s.identity = Wad::Identify(*wad);
+        s.destination = ChooseDestination(assetsRoot, wadPath, Wad::ToHex(wad->FileMd5()));
+        s.wad = std::move(wad);
+
+        spdlog::info("WAD import: {} is {} ({})", wadPath.string(), s.identity.gameName.empty() ? "unknown" : s.identity.gameName,
+                     StatusName(s.identity.status));
+        return {};
+    }
+
+    std::optional<fs::path> DrawModal(const void* owner) {
+        if (!session.has_value() || session->owner != owner) return std::nullopt;
+
+        Session& s = *session;
+        const std::string popupId = Loc("editor.wad_import.title") + "##WadImport";
+
+        if (s.justOpened) {
+            ImGui::OpenPopup(popupId.c_str());
+            s.justOpened = false;
+        }
+
+        if (!ImGui::BeginPopupModal(popupId.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            // Closed some other way (Escape): forget it.
+            if (!ImGui::IsPopupOpen(popupId.c_str())) session.reset();
+            return std::nullopt;
+        }
+
+        std::optional<fs::path> finished;
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 34.0f);
+
+        const std::string file = s.wadPath.filename().string();
+        const std::string folder = s.destination.lexically_relative(s.assetsRoot).generic_string();
+
+        if (s.phase == Phase::Confirm) {
+            switch (s.identity.status) {
+                case Wad::Status::Commercial:
+                    ImGui::TextWrapped("%s", LocFmt("editor.wad_import.commercial", {file, s.identity.gameName, folder}).c_str());
+                    ImGui::Spacing();
+                    ImGui::TextColored(ImVec4(0.95f, 0.6f, 0.3f, 1.0f), "%s", Loc("editor.wad_import.commercial_warning").c_str());
+                    break;
+                case Wad::Status::Free:
+                    ImGui::TextWrapped("%s", LocFmt("editor.wad_import.free", {file, s.identity.gameName, folder}).c_str());
+                    break;
+                case Wad::Status::Unknown:
+                    ImGui::TextWrapped("%s", LocFmt("editor.wad_import.unknown", {file, folder}).c_str());
+                    ImGui::Spacing();
+                    ImGui::RadioButton(Loc("editor.wad_import.unknown_restricted").c_str(), &s.unknownChoice, 0);
+                    ImGui::RadioButton(Loc("editor.wad_import.unknown_free").c_str(), &s.unknownChoice, 1);
+                    if (s.unknownChoice == 0) {
+                        ImGui::Spacing();
+                        ImGui::TextColored(ImVec4(0.95f, 0.6f, 0.3f, 1.0f), "%s", Loc("editor.wad_import.commercial_warning").c_str());
+                    }
+                    break;
+            }
+
+            if (!s.error.empty()) ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.35f, 1.0f), "%s", s.error.c_str());
+
+            ImGui::Spacing();
+            if (ImGui::Button(Loc("editor.wad_import.extract").c_str())) {
+                s.error.clear();
+                s.progressDone = 0;
+                s.progressTotal = 0;
+                s.workerFinished = false;
+                s.phase = Phase::Working;
+                s.worker = std::thread([&s] {
+                    Extract(s);
+                    s.workerFinished = true;
+                });
+            }
+            else {
+                ImGui::SameLine();
+                if (ImGui::Button(Loc("editor.asset_browser.modal.cancel").c_str())) {
+                    ImGui::CloseCurrentPopup();
+                    session.reset();
+                }
+            }
+        }
+        else if (s.phase == Phase::Working) {
+            ImGui::TextWrapped("%s", LocFmt("editor.wad_import.working", {file, folder}).c_str());
+            ImGui::Spacing();
+
+            const int total = s.progressTotal;
+            const float fraction = total > 0 ? static_cast<float>(s.progressDone) / static_cast<float>(total) : 0.0f;
+            const std::string label = std::to_string(s.progressDone.load()) + " / " + std::to_string(total);
+            ImGui::ProgressBar(fraction, ImVec2(ImGui::GetFontSize() * 34.0f, 0.0f), label.c_str());
+
+            if (s.workerFinished) {
+                s.worker.join();
+                if (s.error.empty()) {
+                    s.phase = Phase::Done;
+                    s.wad.reset(); // the bytes aren't needed any more
+                    finished = s.destination;
+                }
+                else s.phase = Phase::Confirm; // shows the error, can retry or cancel
+            }
+        }
+        else {
+            ImGui::TextWrapped("%s", s.summary.c_str());
+            ImGui::Spacing();
+            if (ImGui::Button(Loc("editor.wad_import.ok").c_str())) {
+                ImGui::CloseCurrentPopup();
+                session.reset();
+            }
+        }
+
+        ImGui::PopTextWrapPos();
+        ImGui::EndPopup();
+        return finished;
+    }
+}

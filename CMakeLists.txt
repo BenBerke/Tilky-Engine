@@ -857,6 +857,10 @@ set(TILKY_EDITOR_SOURCES
         Headers/Editor/Comments.hpp
         src/Editor/ObjExport.cpp
         Headers/Editor/ObjExport.hpp
+        src/Editor/WadReader.cpp
+        Headers/Editor/WadReader.hpp
+        src/Editor/WadImport.cpp
+        Headers/Editor/WadImport.hpp
         src/Editor/CommandPalette.cpp
         Headers/Editor/CommandPalette.hpp
         src/Editor/ScriptIntellisense.cpp
