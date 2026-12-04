@@ -330,6 +330,21 @@ namespace InputManager {
         return frameNumber;
     }
 
+    // SDL gives a drop's point relative to the window it is over. With
+    // ImGui's multi-viewports on (the editor's panels can be pulled out into
+    // windows of their own), ImGui positions are desktop coordinates, so the
+    // point is moved by that window's position to match them.
+    static Vector2 DropPointInImGuiSpace(const SDL_WindowID windowID, const float x, const float y) {
+#if TILKY_USE_IMGUI
+        if (ImGui::GetCurrentContext() != nullptr && (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable)) {
+            int windowX = 0, windowY = 0;
+            if (SDL_Window* dropWindow = SDL_GetWindowFromID(windowID); dropWindow != nullptr && SDL_GetWindowPosition(dropWindow, &windowX, &windowY))
+                return {x + static_cast<float>(windowX), y + static_cast<float>(windowY)};
+        }
+#endif
+        return {x, y};
+    }
+
     void BeginFrame() {
         ++frameNumber;
         mouseWheelScrollAmount = 0.0f;
@@ -364,14 +379,11 @@ namespace InputManager {
 
                 case SDL_EVENT_DROP_POSITION:
                     externalDragActive = true;
-                    externalDragPosition = {event.drop.x,event.drop.y};
+                    externalDragPosition = DropPointInImGuiSpace(event.drop.windowID, event.drop.x, event.drop.y);
                     break;
 
                 case SDL_EVENT_DROP_FILE:
-                    externalDragPosition = {
-                        event.drop.x,
-                        event.drop.y
-                    };
+                    externalDragPosition = DropPointInImGuiSpace(event.drop.windowID, event.drop.x, event.drop.y);
 
                     if (event.drop.data != nullptr) {
                         droppedFiles.push_back({

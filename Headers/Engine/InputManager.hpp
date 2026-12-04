@@ -15,7 +15,7 @@ namespace InputManager {
     };
     struct DroppedFile {
         std::filesystem::path path;
-        Vector2 position;
+        Vector2 position; // in ImGui's screen space: desktop coordinates when multi-viewports are on
     };
 
     enum class MouseButton : uint32_t {
