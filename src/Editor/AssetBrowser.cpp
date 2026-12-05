@@ -2383,6 +2383,10 @@ void AssetBrowser::SetRootDirectory(const std::filesystem::path& root) {
 }
 
 void AssetBrowser::Refresh() {
+    // The layout and level scans below each list Assets; one walk serves
+    // them all (three, each a full walk, right after a move or add).
+    const AssetFileIndex::ScopedReuse oneWalk;
+
     ScanCurrentDirectory();
 
     // A UI layout may have been made, moved, renamed or deleted.

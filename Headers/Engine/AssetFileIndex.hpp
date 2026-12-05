@@ -19,4 +19,17 @@ namespace AssetFileIndex {
     // folder; any other folder is walked each time. Safe from any thread; the
     // list returned never changes.
     [[nodiscard]] std::shared_ptr<const FileList> Files(const std::filesystem::path& root);
+
+    // For one batch of work right after files changed (the Asset Browser's
+    // Refresh): the first Files() call inside walks, every later one gets
+    // that same list. Without it each call walks again for a few seconds
+    // after a change (the folder times are too fresh to trust). Nothing in
+    // the scope may add or remove files under Assets and expect to see it.
+    class ScopedReuse {
+    public:
+        ScopedReuse();
+        ~ScopedReuse();
+        ScopedReuse(const ScopedReuse&) = delete;
+        ScopedReuse& operator=(const ScopedReuse&) = delete;
+    };
 }
