@@ -67,6 +67,8 @@ namespace LevelSystem {
     ComponentCamera* GetActiveCamera(Level& level);
 
     const std::vector<ScriptPublicField>* GetPublicFieldsForScript(const std::string& fileName);
+    // A script's `public function` names (the editor only).
+    const std::vector<std::string>* GetPublicFunctionsForScript(const std::string& fileName);
     bool ReconcileScriptPublicValues(ComponentScript& script);
     // Same for a script owned by something other than an entity (a sector).
     bool ReconcileScriptPublicValues(ScriptAttachmentData& script, const std::string& ownerLabel);

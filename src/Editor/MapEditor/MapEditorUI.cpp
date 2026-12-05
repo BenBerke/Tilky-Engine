@@ -260,6 +260,67 @@ namespace {
     // never starts with anything missing.
     bool playWhenLoaded = false;
 
+    // Save & Play: what Play loads - the level's asset set, as an export
+    // would keep it - is worked out on a thread, then its images and sounds
+    // decode in the background (IRenderer::BeginTexturePreload,
+    // SoundManager::BeginLevelPreload) while the wait dialog shows, so Play
+    // starts without the window freezing. Play picks them up in StartPlay.
+    struct PlayPreload {
+        std::thread worker;
+        std::atomic<bool> setReady{false};
+        std::vector<std::string> images; // written by the worker before setReady
+        std::vector<std::string> sounds;
+        std::set<std::string> set;       // all of it, for AssetSets::ProvideSimulatedSet
+        std::string levelKey;
+        bool decoding = false;           // main thread: the preloads are started
+
+        ~PlayPreload() {
+            if (worker.joinable()) worker.join();
+        }
+    };
+    std::unique_ptr<PlayPreload> playPreload;
+
+    void StartPlayPreload() {
+        const fs::path levelFile = LevelSerialization::FindLevelPath(LevelManager::CurrentLevel().name);
+        if (levelFile.empty()) return;
+
+        auto job = std::make_unique<PlayPreload>();
+        job->levelKey = AssetSets::LevelKey(levelFile);
+        job->worker = std::thread([raw = job.get(), levelFile, assets = ProjectManager::GetAssetsPath(),
+                                   settings = ProjectManager::GetProjectFolder() / "ProjectSettings.json"] {
+            AssetSets::Collector collector(assets);
+            std::set<std::string> set = collector.ForLevel(levelFile);
+            set.merge(collector.Always(settings));
+            for (const std::string& name : set) {
+                if (AssetSets::IsImageFile(name)) raw->images.push_back(name);
+                else if (AssetSets::IsSoundFile(name)) raw->sounds.push_back(name);
+            }
+            raw->set = std::move(set);
+            raw->setReady = true;
+        });
+        playPreload = std::move(job);
+    }
+
+    // Whether Play's preload is still going; starts the decoding once the set is known.
+    bool PlayPreloadPending() {
+        if (!playPreload) return false;
+        if (!playPreload->setReady) return true;
+
+        IRenderer* renderer = RuntimeSession::GetRenderer();
+        if (!playPreload->decoding) {
+            playPreload->worker.join();
+            playPreload->decoding = true;
+            // StartPlay's BeginLevel takes it instead of working it out again.
+            AssetSets::ProvideSimulatedSet(playPreload->levelKey, std::move(playPreload->set));
+            if (renderer != nullptr) renderer->BeginTexturePreload(playPreload->images);
+            SoundManager::BeginLevelPreload(playPreload->sounds);
+        }
+
+        const auto [texturesDone, texturesTotal] = renderer != nullptr ? renderer->TexturePreloadProgress() : std::pair<size_t, size_t>{};
+        const auto [soundsDone, soundsTotal] = SoundManager::LevelPreloadProgress();
+        return texturesDone < texturesTotal || soundsDone < soundsTotal;
+    }
+
     bool BackgroundLoadsPending() {
         const IRenderer* renderer = RuntimeSession::GetRenderer();
         return SoundManager::IsBackgroundLoading() || (renderer != nullptr && renderer->IsBackgroundLoading());
@@ -3665,10 +3726,12 @@ namespace {
             CancelActiveDrawing(); // don't leave a half-drawn shape pending while playing
 
             // DrawPlayWaitModal starts it once everything is in.
-            if (BackgroundLoadsPending()) {
+            StartPlayPreload();
+            if (BackgroundLoadsPending() || PlayPreloadPending()) {
                 playWhenLoaded = true;
                 return;
             }
+            playPreload.reset();
 
             quit = true;
             play = true;
@@ -4135,13 +4198,24 @@ namespace {
 
     // One bar for the sounds and the texture atlas loading in the background.
     void DrawBackgroundLoadBar(const float width) {
-        const SoundManager::BackgroundLoadProgress sounds = SoundManager::GetBackgroundLoadProgress();
+        SoundManager::BackgroundLoadProgress sounds = SoundManager::GetBackgroundLoadProgress();
         const IRenderer* renderer = RuntimeSession::GetRenderer();
-        const IRenderer::BackgroundLoadProgress textures =
+        IRenderer::BackgroundLoadProgress textures =
             renderer != nullptr ? renderer->GetBackgroundLoadProgress() : IRenderer::BackgroundLoadProgress{};
 
-        const bool soundsLoading = SoundManager::IsBackgroundLoading();
-        const bool texturesLoading = renderer != nullptr && renderer->IsBackgroundLoading();
+        bool soundsLoading = SoundManager::IsBackgroundLoading();
+        bool texturesLoading = renderer != nullptr && renderer->IsBackgroundLoading();
+
+        // Play's preload (once the background loads are in): the level's set.
+        bool preloadScanning = false;
+        if (playPreload && !soundsLoading && !texturesLoading) {
+            preloadScanning = !playPreload->decoding;
+            const auto [texturesDone, texturesTotal] = renderer != nullptr ? renderer->TexturePreloadProgress() : std::pair<size_t, size_t>{};
+            const auto [soundsDone, soundsTotal] = SoundManager::LevelPreloadProgress();
+            sounds = {!preloadScanning, soundsTotal, soundsDone};
+            textures = {!preloadScanning, texturesTotal, texturesDone};
+            soundsLoading = texturesLoading = true;
+        }
 
         // Until both folders are scanned the totals aren't known; the bar
         // sits at the start rather than jumping back.
@@ -4173,8 +4247,10 @@ namespace {
     void DrawPlayWaitModal() {
         if (!playWhenLoaded) return;
 
-        if (!BackgroundLoadsPending()) {
+        // The level's images and sounds decode once the background loads are in.
+        if (!BackgroundLoadsPending() && !PlayPreloadPending()) {
             playWhenLoaded = false;
+            playPreload.reset();
             quit = true;
             play = true;
             return;
@@ -4190,6 +4266,7 @@ namespace {
 
             if (ImGui::Button(Get("common.cancel").c_str())) {
                 playWhenLoaded = false;
+                playPreload.reset(); // what decoded stays for the next Play
                 ImGui::CloseCurrentPopup();
             }
 

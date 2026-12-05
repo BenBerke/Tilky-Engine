@@ -65,6 +65,14 @@ namespace SoundManager {
     void DestroySource(const std::string& sourceName);
 
     void PlaySoundOnSource(const std::string& sourceName, const std::string& soundFileName);
+
+    // Music: plays the sound from its start, decoding it a piece at a time on
+    // a thread of its own instead of loading it whole first, so it starts at
+    // once and a MIDI song needs no rendering up front. Doesn't loop (start it
+    // again when IsSourcePlaying turns false). Stop, Pause, Resume, gain and
+    // the other setters work as for a loaded sound. False if the file can't
+    // be read (logged).
+    bool PlayStreamOnSource(const std::string& sourceName, const std::string& soundFileName);
     void PlaySoundOnSourceIfNotPlaying(const std::string& sourceName, const std::string& soundFileName);
 
     // Plays a sound once on the editor's own unpositioned source, restarting
@@ -75,7 +83,8 @@ namespace SoundManager {
     bool IsSourcePlaying(const std::string& sourceName);
 
     // True if this sound (a path inside Assets with its extension: .wav,
-    // .mp3, .ogg, .flac, .mid or .midi) is loaded.
+    // .mp3, .ogg, .flac, .mid or .midi) is loaded, or is one loaded when
+    // first used (a MIDI song; in an exported game, one outside the level's set).
     [[nodiscard]] bool HasSound(const std::string& soundFileName);
 
     // Stop rewinds; Pause keeps the place so ResumeSource can continue from it.

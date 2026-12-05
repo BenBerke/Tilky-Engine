@@ -3112,6 +3112,72 @@ namespace ImGuiDrawFunctions {
         }
     }
 
+    // The Call Lua Function card: the owner's scripts (a floor's are its
+    // sector's), then the function's name with a pick list of the script's
+    // public functions. Problems show here; the game reports them as errors.
+    static void DrawCallLuaFunctionSettings(PayloadDispatchCallLuaFunction &call, const EventOwnerKind kind, const ID ownerID) {
+        Level &level = LevelManager::CurrentLevel();
+
+        // Each attached script once, in inspector order.
+        std::vector<std::string> scripts;
+        const auto add = [&](const std::string &fileName) {
+            if (!fileName.empty() && std::ranges::find(scripts, fileName) == scripts.end()) scripts.push_back(fileName);
+        };
+        if (kind == EventOwnerKind::ENTITY) {
+            for (const ComponentScript *script: level.scripts.GetAll(ownerID)) add(script->fileName);
+        }
+        else if (const Sector *sector = level.GetSector(kind == EventOwnerKind::FLOOR ? FloorOwnerSector(ownerID) : ownerID)) {
+            for (const SectorScript &script: sector->scripts) add(script.fileName);
+        }
+
+        const bool attached = std::ranges::find(scripts, call.script) != scripts.end();
+
+        Property(Get("events.call_lua.script").c_str());
+        const std::string preview = call.script.empty() ? Get("events.call_lua.no_script")
+                                    : attached ? call.script : call.script + " " + Get("events.field.missing");
+        if (ImGui::BeginCombo("##Script", preview.c_str())) {
+            for (const std::string &script: scripts)
+                if (ImGui::Selectable(script.c_str(), script == call.script)) call.script = script;
+            if (scripts.empty())
+                ImGui::TextDisabled("%s", Get(kind == EventOwnerKind::ENTITY ? "events.call_lua.no_scripts_entity"
+                                                                             : "events.call_lua.no_scripts_sector").c_str());
+            ImGui::EndCombo();
+        }
+        Tooltip(Get("editor.tooltip.dispatches.call_lua_script").c_str());
+
+        const std::vector<std::string> *functions = call.script.empty() ? nullptr : LevelSystem::GetPublicFunctionsForScript(call.script);
+
+        // Typed, or picked from the script's public functions.
+        Property(Get("events.function_name").c_str());
+        const float pickWidth = ImGui::GetFrameHeight();
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - pickWidth - ImGui::GetStyle().ItemInnerSpacing.x);
+        ImGui::InputText("##Function", &call.functionName);
+        Tooltip(Get("editor.tooltip.dispatches.call_lua_function").c_str());
+        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+        if (ImGui::BeginCombo("##PickFunction", "", ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft)) {
+            if (functions != nullptr)
+                for (const std::string &function: *functions)
+                    if (ImGui::Selectable(function.c_str(), function == call.functionName)) call.functionName = function;
+            if (functions == nullptr || functions->empty())
+                ImGui::TextDisabled("%s", Get("events.call_lua.no_public_functions").c_str());
+            ImGui::EndCombo();
+        }
+        Tooltip(Get("editor.tooltip.dispatches.call_lua_pick").c_str());
+
+        // What would go wrong in the game.
+        const char *problem = nullptr;
+        if (call.script.empty()) problem = "events.call_lua.warning.no_script";
+        else if (!attached) problem = "events.call_lua.warning.not_attached";
+        else if (call.functionName.empty()) problem = "events.call_lua.warning.no_function";
+        else if (functions != nullptr && std::ranges::find(*functions, call.functionName) == functions->end())
+            problem = "events.call_lua.warning.not_public";
+
+        if (problem != nullptr) {
+            Property("");
+            WarningText(Get(problem).c_str());
+        }
+    }
+
     static void DrawSetFieldSettings(PayloadDispatchEntitySetField &set, const ID ownerID, const bool draggable) {
         using Set = PayloadDispatchEntitySetField;
         Level &level = LevelManager::CurrentLevel();
@@ -3588,6 +3654,9 @@ namespace ImGuiDrawFunctions {
                                 Property(Get("events.function_name").c_str());
                                 ImGui::InputText("##Function", &payload.functionName);
                                 Tooltip(Get("editor.tooltip.dispatches.function_name").c_str());
+                            }
+                            else if constexpr (std::is_same_v<Payload, PayloadDispatchCallLuaFunction>) {
+                                DrawCallLuaFunctionSettings(payload, kind, ownerID);
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadDispatchEntityPathfinder>) {
                                 // A prefab has no level objects to pick.

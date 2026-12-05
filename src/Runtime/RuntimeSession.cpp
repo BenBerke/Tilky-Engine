@@ -753,8 +753,13 @@ namespace {
         LevelTransfer::AddLayouts(level);
         PrepareRuntimeLevel(level);
 
-        // Everything stays loaded; uses outside what an export would keep are reported.
+        // The level's set, as an export would keep it; uses outside it load
+        // on demand and are reported.
         AssetSets::BeginLevel(LevelSetKey(level), true);
+
+        // What Save & Play decoded in the background (MapEditorUI's PlayPreload).
+        if (renderer) renderer->FinishTexturePreload();
+        SoundManager::FinishLevelPreload();
 
         if (!StartRenderer(false)) {
             editorLevelSnapshot.reset();

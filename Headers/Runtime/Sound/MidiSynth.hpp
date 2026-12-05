@@ -5,6 +5,7 @@
 #ifndef TILKY_ENGINE_MIDISYNTH_HPP
 #define TILKY_ENGINE_MIDISYNTH_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -33,8 +34,15 @@ namespace MidiSynth {
     // Length without rendering: frames at the rate Render would use.
     bool ReadInfo(const std::vector<unsigned char>& midiBytes, SoundDecoders::Info& out, std::string& error);
 
+    // The song rendered a piece at a time as it plays (music streaming): the
+    // same sound as Render, except that a SoundFont song too loud for 16 bits
+    // is turned down from the moment it first gets too loud instead of as a
+    // whole. Null with `error` set if it can't be read.
+    std::unique_ptr<SoundDecoders::Stream> OpenStream(const std::vector<unsigned char>& midiBytes, std::string& error);
+
     // Frees the loaded instrument banks (a SoundFont is tens of MB). The
     // next Render loads them again. Called once a batch of loads is done.
+    // A playing stream keeps its own.
     void ReleaseBanks();
 }
 
@@ -50,6 +58,23 @@ namespace OplMidi {
     // Renders the parsed song (TinySoundFont's tml message list) to
     // interleaved stereo at SAMPLE_RATE, `lengthMs` long.
     void Render(const Bank& bank, const tml_message* firstMessage, unsigned lengthMs, std::vector<int16_t>& out);
+
+    // The same chip, fed one message at a time (MidiSynth's stream).
+    class Renderer {
+    public:
+        explicit Renderer(std::shared_ptr<const Bank> bank);
+        ~Renderer();
+        Renderer(const Renderer&) = delete;
+        Renderer& operator=(const Renderer&) = delete;
+
+        void Event(const tml_message& message);
+        // Interleaved stereo at SAMPLE_RATE.
+        void Generate(int16_t* out, std::size_t frames);
+
+    private:
+        struct Impl;
+        std::unique_ptr<Impl> impl;
+    };
 }
 
 #endif //TILKY_ENGINE_MIDISYNTH_HPP

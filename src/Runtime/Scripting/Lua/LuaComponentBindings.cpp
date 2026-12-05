@@ -493,6 +493,7 @@ void LuaScriptSystem::RegisterComponentBindings(sol::state& lua) {
     );
 
     RegisterGameplayComponentBindings(lua); // LuaGameplayComponentBindings.cpp
+    RegisterCharacterComponentBindings(lua); // LuaCharacterComponentBindings.cpp
 
     RegisterUIComponentBindings(lua); // LuaUIComponentBindings.cpp
 

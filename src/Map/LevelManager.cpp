@@ -251,6 +251,11 @@ namespace LevelManager {
         for (Sector& sector : level.sectors)
             for (SectorScript& script : sector.scripts)
                 if (script.fileName == oldReference) script.fileName = newReference;
+
+        ForEachDispatch(level, [&](Dispatch& dispatch) {
+            if (auto* call = std::get_if<PayloadDispatchCallLuaFunction>(&dispatch.payload); call && call->script == oldReference)
+                call->script = newReference;
+        });
     }
 
     void RenameModelReference(const std::string& oldReference, const std::string& newReference) {

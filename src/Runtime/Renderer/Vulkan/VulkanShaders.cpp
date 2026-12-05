@@ -37,6 +37,9 @@
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Renderer/EmbeddedShaders.hpp"
 
+// A hash of this file's source (cmake/VulkanTranslatorStamp.cmake), for the shader cache's key.
+extern const char* const TILKY_VULKAN_TRANSLATOR_STAMP;
+
 using namespace VulkanInternal;
 
 namespace {
@@ -497,8 +500,9 @@ namespace {
     // Translating and compiling every program took ~2 s of each engine
     // start. The engine keeps what it made under the user's Tilky Engine
     // folder and reuses it while the input is the same: the GLSL of both
-    // stages, the define, glslang's version and this file's build stamp (the
-    // translator above lives here, so rebuilding it starts the cache over).
+    // stages, the define, glslang's version and a hash of this file's source
+    // (the translator above lives here, so editing it starts the cache over;
+    // a rebuild that only touched a header it includes doesn't).
     // The exported game compiles as before: it doesn't write to the player's
     // Documents folder.
     //
@@ -526,7 +530,7 @@ namespace {
 
     std::string ShaderCacheInput(const std::string& name, const char* define, const std::string& vertexSource,
                                  const std::string& fragmentSource) {
-        std::string input = "build " __DATE__ " " __TIME__ "\n";
+        std::string input = std::string("translator ") + TILKY_VULKAN_TRANSLATOR_STAMP + "\n";
         input += "glslang " + std::to_string(GLSLANG_VERSION_MAJOR) + "." + std::to_string(GLSLANG_VERSION_MINOR) + "." +
                  std::to_string(GLSLANG_VERSION_PATCH) + GLSLANG_VERSION_FLAVOR + "\n";
         input += name;

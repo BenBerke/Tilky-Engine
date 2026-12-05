@@ -287,7 +287,8 @@ public:
     bool AddDecodedTexture(const std::string& fileName, const std::filesystem::path& path, const void* pixels, int width, int height) override;
 
     bool BuildTextureAtlasFromLevel();
-    const RendererGpu::DecodedImage* GetDecodedImage(const std::filesystem::path& path);
+    // Why it couldn't goes to `error`, or the log without one.
+    const RendererGpu::DecodedImage* GetDecodedImage(const std::filesystem::path& path, std::string* error = nullptr);
 
     void UpdateBackgroundLoad() override;
     void FinishBackgroundLoad() override;
@@ -354,7 +355,7 @@ protected:
     // Shared so the type can stay in that file; it joins its threads when destroyed.
     struct BackgroundAtlasLoad;
     std::shared_ptr<BackgroundAtlasLoad> backgroundAtlas;
-    bool backgroundAtlasStarted = false; // only the first build goes to the background
+    bool buildingAfterBackgroundLoad = false; // FinishBackgroundLoad's build: never back to the background
 
     // BeginTexturePreload's decode (RendererCoreTextures.cpp).
     struct TexturePreload;
@@ -385,6 +386,10 @@ protected:
     int atlasPageCount = 0;
     AtlasCursor atlasCursor;
     std::vector<std::string> lateTextures;
+    // The editor's: every image its atlas held since `keptAtlasLevel` was
+    // opened, so Play and back don't rebuild it (BuildTextureAtlasFromLevel).
+    std::vector<std::string> keptAtlasImages;
+    std::string keptAtlasLevel;
     std::uint64_t lateTexturesGeneration = 0; // AssetSets::SessionGeneration() they belong to
     mutable std::unordered_set<std::string> missedTextures;
     // Editor Play: each region checked against the level's set once (see GetTextureRegionIndex).

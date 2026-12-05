@@ -424,6 +424,8 @@ static bool PrecompileScripts(const fs::path& assetsDest, std::vector<std::strin
         }
 
         const sol::protected_function function = loaded;
+        // Not stripped: the Call Lua Function dispatch tells a public function
+        // by its first parameter's name (__self) in the debug info.
         const sol::bytecode bytecode = function.dump();
 
         fs::path bytecodePath = script;

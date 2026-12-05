@@ -44,6 +44,7 @@ public:
     // Parts of RegisterComponentBindings, in their own files only so each
     // compiles faster: LuaGameplayComponentBindings.cpp, LuaUIComponentBindings.cpp.
     static void RegisterGameplayComponentBindings(sol::state& lua);
+    static void RegisterCharacterComponentBindings(sol::state& lua); // LuaCharacterComponentBindings.cpp
     static void RegisterUIComponentBindings(sol::state& lua);
     void RegisterEntityBindings(sol::state& lua);
     void RegisterInputBindings(sol::state& lua);
@@ -84,6 +85,16 @@ public:
 
     // Same, with an Entity as the argument (nil if `argumentEntityID` doesn't exist).
     bool DispatchEntityEvent(Level& level, ID entityID, const std::string& functionName, ID argumentEntityID);
+
+    // The Call Lua Function dispatch: calls the public function
+    // `functionName()` in every enabled copy of `script` on the entity (or,
+    // with onSector, the sector). A missing script or function, or one that
+    // isn't public, is reported as a script error.
+    void CallPublicFunction(Level& level, bool onSector, ID ownerID, const std::string& script, const std::string& functionName);
+
+    // The `public function` names of a script, from its compiled source (the
+    // editor; empty in the exported game). nullptr if it can't be found.
+    const std::vector<std::string>* GetPublicFunctionsForScript(const std::string& fileName);
 
     // Calls OnClick / OnRelease / OnHoverEnter / OnHoverExit (no arguments)
     // on every enabled script of the UI Button's entity. From UIButtonSystem.

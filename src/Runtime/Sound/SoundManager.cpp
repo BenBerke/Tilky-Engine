@@ -4,11 +4,13 @@
 
 #include "Headers/Runtime/Sound/SoundManager.hpp"
 #include "Headers/Engine/AssetFS.hpp"
+#include "Headers/Engine/CpuThreads.hpp"
 
 #include <AL/al.h>
 #include <AL/alc.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <chrono>
@@ -18,6 +20,7 @@
 #include <mutex>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -25,11 +28,14 @@
 #include <utility>
 #include <vector>
 
+#include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <spdlog/spdlog.h>
 
 #include "Headers/Engine/BuildVariant.hpp"
 #include "Headers/Engine/FolderWatcher.hpp"
 #include "Headers/Map/LevelManager.hpp"
+#include "Headers/Map/LevelSerialization.hpp"
 #include "Headers/Math/Vector/Vector3.hpp"
 #include "Headers/Objects/Loadables.hpp"
 #include "Headers/Project/AssetSets.hpp"
@@ -73,6 +79,85 @@ namespace {
     std::string NormalizeSoundFileName(const std::string& fileName) {
         if (fileName.empty()) return {};
         return fs::path(fileName).lexically_normal().generic_string();
+    }
+
+    // MIDI songs aren't loaded with the other sounds: rendering one takes up
+    // to a second, and they are music, which streams (PlayStreamOnSource).
+    // Played as an ordinary sound, one is loaded then (FindOrLoadBuffer).
+    bool IsLoadedWhenUsed(const std::string& fileName) {
+        return MidiSynth::IsMidiExtension(fs::path(fileName).extension().string());
+    }
+
+    // A sound decoded a piece at a time onto a source's buffer queue by its
+    // own thread, so a long song needs no load and no big buffer
+    // (SoundManager::PlayStreamOnSource). OpenAL Soft allows calls from any
+    // thread. Destroying it stops the source and frees the queue.
+    struct SourceStream {
+        static constexpr int BUFFER_COUNT = 4; // a quarter of a second each
+
+        ALuint source = 0;
+        std::unique_ptr<SoundDecoders::Stream> decoder;
+        std::array<ALuint, BUFFER_COUNT> queueBuffers{};
+        ALenum format = 0;
+        size_t framesPerBuffer = 0;
+        std::vector<int16_t> scratch;
+
+        std::atomic<bool> stopping{false};
+        std::atomic<bool> ended{false}; // the decoder ran out; what's queued plays out
+        std::thread worker;
+
+        SourceStream() = default;
+        SourceStream(const SourceStream&) = delete;
+        SourceStream& operator=(const SourceStream&) = delete;
+
+        ~SourceStream() {
+            stopping = true;
+            if (worker.joinable()) worker.join();
+
+            alSourceStop(source);
+            alSourcei(source, AL_BUFFER, 0); // unqueues everything
+            alDeleteBuffers(BUFFER_COUNT, queueBuffers.data());
+        }
+
+        // The next piece into `buffer`; false once the sound has ended.
+        bool Fill(const ALuint buffer) {
+            const size_t frames = decoder->Read(scratch.data(), framesPerBuffer);
+            if (frames == 0) return false;
+
+            alBufferData(buffer, format, scratch.data(),
+                         static_cast<ALsizei>(frames * static_cast<size_t>(decoder->channels) * sizeof(int16_t)), decoder->sampleRate);
+            return true;
+        }
+
+        void Run() {
+            while (!stopping) {
+                ALint processed = 0;
+                alGetSourcei(source, AL_BUFFERS_PROCESSED, &processed);
+                for (; processed > 0 && !ended; --processed) {
+                    ALuint buffer = 0;
+                    alSourceUnqueueBuffers(source, 1, &buffer);
+                    if (Fill(buffer)) alSourceQueueBuffers(source, 1, &buffer);
+                    else ended = true;
+                }
+
+                // It ran dry (the computer was too busy): carry on. A paused
+                // source is AL_PAUSED, so this doesn't undo a pause.
+                ALint state = 0;
+                ALint queued = 0;
+                alGetSourcei(source, AL_SOURCE_STATE, &state);
+                alGetSourcei(source, AL_BUFFERS_QUEUED, &queued);
+                if (state == AL_STOPPED && !ended && queued > 0) alSourcePlay(source);
+
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+        }
+    };
+
+    std::unordered_map<ALuint, std::unique_ptr<SourceStream>> streams; // by source
+
+    // Before anything else plays on, stops or deletes `source`.
+    void EndStream(const ALuint source) {
+        streams.erase(source);
     }
 }
 
@@ -145,8 +230,9 @@ namespace SoundManager {
         }
     };
 
-    // WAV through SDL, MP3 / OGG / FLAC / MIDI through SoundDecoders. Safe on any thread.
-    bool DecodeSoundFile(const fs::path& path, DecodedSound& out) {
+    // WAV through SDL, MP3 / OGG / FLAC / MIDI through SoundDecoders. Safe on
+    // any thread. Why it failed goes to `error`; the caller reports it.
+    bool DecodeSoundFile(const fs::path& path, DecodedSound& out, std::string& error) {
         const std::string pathText = path.string();
 
         if (!SoundDecoders::IsCompressedExtension(path.extension().string())) {
@@ -162,7 +248,7 @@ namespace SoundManager {
             else loaded = SDL_LoadWAV(pathText.c_str(), &wavSpec, &out.wavData, &out.wavLength);
 
             if (!loaded) {
-                spdlog::error("SDL_LoadWAV failed for {}: {}", pathText, SDL_GetError());
+                error = fmt::format("SDL_LoadWAV failed: {}", SDL_GetError());
                 return false;
             }
 
@@ -170,12 +256,8 @@ namespace SoundManager {
             out.frequency = wavSpec.freq;
 
             if (out.format == 0) {
-                spdlog::error(
-                    "Unsupported WAV format. Channels: {}, Format: {}. "
-                    "Use 8-bit or 16-bit PCM mono/stereo WAV",
-                    wavSpec.channels,
-                    static_cast<int>(wavSpec.format)
-                );
+                error = fmt::format("unsupported WAV format (channels: {}, format: {}); use 8-bit or 16-bit PCM mono/stereo WAV",
+                                    wavSpec.channels, static_cast<int>(wavSpec.format));
                 return false;
             }
 
@@ -183,17 +265,13 @@ namespace SoundManager {
         }
 
         SoundDecoders::PCM pcm;
-        std::string error;
-        if (!SoundDecoders::Decode(path, pcm, error)) {
-            spdlog::error("Couldn't decode {}: {}", pathText, error);
-            return false;
-        }
+        if (!SoundDecoders::Decode(path, pcm, error)) return false;
 
         if (pcm.channels == 1) out.format = AL_FORMAT_MONO16;
         else if (pcm.channels == 2) out.format = AL_FORMAT_STEREO16;
 
         if (out.format == 0) {
-            spdlog::error("Unsupported sound {}: {} channels; use mono or stereo", pathText, pcm.channels);
+            error = fmt::format("{} channels; use mono or stereo", pcm.channels);
             return false;
         }
 
@@ -203,25 +281,33 @@ namespace SoundManager {
     }
 
     // Hands a decoded sound to a new buffer. Main thread.
-    bool UploadDecodedSound(const DecodedSound& sound, const fs::path& path, ALuint& buffer) {
+    bool UploadDecodedSound(const DecodedSound& sound, ALuint& buffer, std::string& error) {
         alGenBuffers(1, &buffer);
-        if (!CheckALErrors("alGenBuffers failed")) return false;
+        if (!CheckALErrors("alGenBuffers failed")) {
+            error = "OpenAL couldn't make a buffer";
+            return false;
+        }
 
         alBufferData(buffer, sound.format, sound.Data(), sound.Size(), sound.frequency);
 
         if (!CheckALErrors("alBufferData failed")) {
             alDeleteBuffers(1, &buffer);
             buffer = 0;
+            error = "OpenAL couldn't take the sound data";
             return false;
         }
 
-        spdlog::info("Loaded sound into OpenAL buffer: {}", path.string());
         return true;
     }
 
-    bool LoadSoundToOpenALBuffer(const fs::path& path, ALuint& buffer) {
+    bool LoadSoundToOpenALBuffer(const fs::path& path, ALuint& buffer, std::string& error) {
         DecodedSound sound;
-        return DecodeSoundFile(path, sound) && UploadDecodedSound(sound, path, buffer);
+        return DecodeSoundFile(path, sound, error) && UploadDecodedSound(sound, buffer, error);
+    }
+
+    // One error line for a batch of sounds that failed ("name (why)").
+    void ReportFailedSounds(const std::vector<std::string>& failed) {
+        if (!failed.empty()) spdlog::error("Couldn't load {} sound(s): {}", failed.size(), fmt::join(failed, "; "));
     }
 
     // A sound file under Assets, as GenerateSounds() and the background load find it.
@@ -248,7 +334,7 @@ namespace SoundManager {
 
         if (AssetFS::IsPacked()) {
             for (const fs::path& path : AssetFS::ListPackedFiles(assetsPath, true)) {
-                if (!IsSupportedSoundExtension(path.extension().string())) continue;
+                if (!IsSupportedSoundExtension(path.extension().string()) || IsLoadedWhenUsed(path.string())) continue;
 
                 SoundFile file;
                 file.fileName = NormalizeSoundFileName(path.lexically_relative(assetsPath).generic_string());
@@ -271,7 +357,7 @@ namespace SoundManager {
             const fs::directory_entry &entry = *iterator;
 
             if (!entry.is_regular_file()) continue;
-            if (!IsSupportedSoundExtension(entry.path().extension().string())) continue;
+            if (!IsSupportedSoundExtension(entry.path().extension().string()) || IsLoadedWhenUsed(entry.path().string())) continue;
 
             std::error_code relativeError;
             const fs::path relativePath = fs::relative(entry.path(), assetsPath, relativeError);
@@ -314,10 +400,14 @@ namespace SoundManager {
             size_t file = 0;
             bool decoded = false;
             DecodedSound sound;
+            std::string error;
         };
 
         fs::path assetsPath;            // set before the manager starts
-        std::vector<SoundFile> files;   // written by the manager before `listed`
+        fs::path levelFile;             // the open level's file; empty: none saved yet
+        fs::path projectSettingsFile;
+        std::vector<SoundFile> allFiles; // every sound under Assets, written by the manager before `listed`
+        std::vector<SoundFile> files;   // the ones it loads: the level's set
         std::atomic<bool> listed{false};
         std::atomic<size_t> nextFile{0};
         std::atomic<bool> cancelled{false};
@@ -332,6 +422,7 @@ namespace SoundManager {
         // Main thread only.
         size_t handled = 0;
         size_t loaded = 0;
+        std::vector<std::string> failed; // "name (why)", reported at the end
 
         BackgroundSoundLoad() = default;
         BackgroundSoundLoad(const BackgroundSoundLoad&) = delete;
@@ -354,7 +445,7 @@ namespace SoundManager {
 
             BackgroundSoundLoad::Result result;
             result.file = index;
-            result.decoded = DecodeSoundFile(job.files[index].path, result.sound);
+            result.decoded = DecodeSoundFile(job.files[index].path, result.sound, result.error);
 
             {
                 std::lock_guard lock(job.mutex);
@@ -365,12 +456,22 @@ namespace SoundManager {
     }
 
     void RunBackgroundSoundLoad(BackgroundSoundLoad& job) {
-        job.files = ListSoundFiles(job.assetsPath);
+        job.allFiles = ListSoundFiles(job.assetsPath);
+
+        // Only the open level's set (what an export would keep for it, Always
+        // Loaded included). The rest load when first played, or with their
+        // level's set at Play.
+        if (!job.levelFile.empty()) {
+            AssetSets::Collector collector(job.assetsPath);
+            std::set<std::string> wanted = collector.ForLevel(job.levelFile);
+            wanted.merge(collector.Always(job.projectSettingsFile));
+            for (const SoundFile& file : job.allFiles)
+                if (wanted.contains(file.fileName)) job.files.push_back(file);
+        }
         job.listed = true;
 
-        // Up to six threads, leaving cores for the editor and the atlas load.
-        const unsigned cores = std::max(2u, std::thread::hardware_concurrency());
-        const size_t helperCount = std::min<size_t>({cores - 2, 5, job.files.size() > 0 ? job.files.size() - 1 : 0});
+        // Half the CPU's threads (but the main thread's): the atlas load runs at the same time.
+        const size_t helperCount = CpuThreads::ForJob(job.files.size(), 1, 2) - 1;
 
         std::vector<std::thread> helpers;
         helpers.reserve(helperCount);
@@ -427,6 +528,10 @@ namespace SoundManager {
 
         CheckALErrors("Failed to get source state");
 
+        // A stream that ran dry for a moment is stopped until its thread restarts it.
+        if (const auto stream = streams.find(iterator->second); stream != streams.end() && state == AL_STOPPED)
+            return !stream->second->ended;
+
         return state == AL_PLAYING;
     }
 
@@ -443,6 +548,7 @@ namespace SoundManager {
             return;
         }
 
+        EndStream(iterator->second);
         alSourceStop(iterator->second);
         CheckALErrors("Failed to stop source");
     }
@@ -482,11 +588,53 @@ namespace SoundManager {
         backgroundLoad.reset();
     }
 
+    // The editor's last list of sound files (ListSoundFiles), current while
+    // the sound watcher sees no change: walking Assets on every Play took
+    // ~0.6 s on a big project.
+    std::vector<SoundFile> knownSounds;
+
+    // Decodes `files` on worker threads, then uploads them; failures go to
+    // `failed` as "name (why)". Returns how many were loaded.
+    size_t LoadSoundsInParallel(const std::vector<const SoundFile*>& files, std::vector<std::string>& failed) {
+        if (files.empty()) return 0;
+
+        std::vector<DecodedSound> decoded(files.size());
+        std::vector<std::string> errors(files.size());
+        std::vector<char> ok(files.size(), 0);
+        std::atomic<size_t> next{0};
+
+        const auto work = [&] {
+            for (size_t index = next.fetch_add(1); index < files.size(); index = next.fetch_add(1))
+                ok[index] = DecodeSoundFile(files[index]->path, decoded[index], errors[index]);
+        };
+
+        std::vector<std::thread> helpers;
+        for (unsigned i = 1; i < CpuThreads::ForJob(files.size()); ++i) helpers.emplace_back(work);
+        work();
+        for (std::thread& helper : helpers) helper.join();
+        MidiSynth::ReleaseBanks();
+
+        size_t loaded = 0;
+        for (size_t i = 0; i < files.size(); ++i) {
+            ALuint buffer = 0;
+            if (!ok[i] || !UploadDecodedSound(decoded[i], buffer, errors[i])) {
+                failed.push_back(fmt::format("{} ({})", files[i]->fileName, errors[i]));
+                continue;
+            }
+
+            buffers.insert_or_assign(files[i]->fileName, buffer);
+            if (files[i]->hasWriteTime) bufferWriteTimes.insert_or_assign(files[i]->fileName, files[i]->writeTime);
+            ++loaded;
+        }
+        return loaded;
+    }
+
     void GenerateSounds() {
         // A full reload replaces whatever the background load had left to do.
         CancelBackgroundLoad();
 
         for (const ALuint source: sources | std::views::values) {
+            EndStream(source);
             alSourceStop(source);
             alSourcei(source, AL_BUFFER, 0);
         }
@@ -500,12 +648,24 @@ namespace SoundManager {
         int reusedCount = 0;
 
         // An exported game with per-level sets loads the level's own; the
-        // rest come in the moment they're used (see FindOrLoadBuffer).
+        // rest come in the moment they're used (see FindOrLoadBuffer). The
+        // editor reloads the ones it had, and during Play loads the level's
+        // set the same way.
         const bool perLevel = AssetFS::IsPacked() && AssetSets::HasPackedSets();
+        const bool editor = !BuildVariant::IsStandalone();
         int skippedCount = 0;
+        std::vector<std::string> failed;
+        std::vector<const SoundFile*> toLoad;
 
-        for (const SoundFile& file : ListSoundFiles(ProjectManager::GetAssetsPath())) {
-            if (perLevel && !AssetSets::InCurrentSet(file.fileName)) {
+        if (editor) knownSounds = ListSoundFiles(ProjectManager::GetAssetsPath());
+        const std::vector<SoundFile> listed = editor ? std::vector<SoundFile>{} : ListSoundFiles(ProjectManager::GetAssetsPath());
+
+        for (const SoundFile& file : editor ? knownSounds : listed) {
+            const bool wanted = perLevel ? AssetSets::InCurrentSet(file.fileName)
+                              : editor   ? previousBuffers.contains(file.fileName) ||
+                                               (AssetSets::HasCurrentSet() && AssetSets::InCurrentSet(file.fileName))
+                                         : true;
+            if (!wanted) {
                 ++skippedCount;
                 continue;
             }
@@ -520,42 +680,43 @@ namespace SoundManager {
                 continue;
             }
 
-            ALuint buffer = 0;
-
-            if (!LoadSoundToOpenALBuffer(file.path, buffer)) {
-                spdlog::error("Failed to load sound '{}'", file.fileName);
-                continue;
-            }
-
-            buffers.emplace(file.fileName, buffer);
-            if (file.hasWriteTime) bufferWriteTimes.emplace(file.fileName, file.writeTime);
-            spdlog::info("Loaded sound '{}'", file.fileName);
+            toLoad.push_back(&file);
         }
 
+        // Changed files lose their old buffer before the new one comes in.
         for (auto &[fileName, buffer]: previousBuffers)
             if (buffer != 0) alDeleteBuffers(1, &buffer);
 
-        MidiSynth::ReleaseBanks();
+        LoadSoundsInParallel(toLoad, failed);
 
         spdlog::info("Generated {} sound buffer(s), {} reused unchanged", buffers.size(), reusedCount);
+        ReportFailedSounds(failed);
         if (skippedCount > 0) spdlog::info("{} sound(s) aren't in this level's set and load when used", skippedCount);
     }
 
-    // The buffer for a sound key; outside the level's set it is loaded now
-    // (exported) or just reported (editor Play). 0 if there's no such sound.
+    void LoadCurrentSetSounds(); // BeginSession, below
+
+    // The buffer for a sound key, loaded now if it isn't yet: the editor
+    // loads the open level's set up front, an exported game the level's set,
+    // and nothing loads MIDI songs up front (see IsLoadedWhenUsed). A use
+    // outside the level's set is reported. 0 if there's no such sound.
     static ALuint FindOrLoadBuffer(const std::string& normalizedFileName) {
         if (!AssetSets::InCurrentSet(normalizedFileName)) AssetSets::NoteOnDemandUse(normalizedFileName, "Sound");
 
         if (const auto it = buffers.find(normalizedFileName); it != buffers.end()) return it->second;
-        if (!AssetFS::IsPacked() || normalizedFileName.empty()) return 0;
+        if (normalizedFileName.empty()) return 0;
 
         const fs::path path = ProjectManager::GetAssetsPath() / normalizedFileName;
         if (!IsSupportedSoundExtension(path.extension().string()) || !AssetFS::IsFile(path)) return 0;
 
         ALuint buffer = 0;
-        if (!LoadSoundToOpenALBuffer(path, buffer)) return 0;
+        if (std::string error; !LoadSoundToOpenALBuffer(path, buffer, error)) {
+            spdlog::error("Couldn't load sound '{}': {}", normalizedFileName, error);
+            return 0;
+        }
 
         buffers.emplace(normalizedFileName, buffer);
+        if (fs::file_time_type writeTime; AssetFS::WriteTime(path, writeTime)) bufferWriteTimes.insert_or_assign(normalizedFileName, writeTime);
         spdlog::info("Loaded sound '{}' on demand", normalizedFileName);
         return buffer;
     }
@@ -584,7 +745,8 @@ namespace SoundManager {
 
         const std::unordered_set<std::string> wanted(needs.begin(), needs.end());
         auto job = std::make_unique<LevelSoundPreload>();
-        for (SoundFile& file : ListSoundFiles(ProjectManager::GetAssetsPath()))
+        // The editor keeps its list (walking a big Assets folder takes seconds).
+        for (SoundFile& file : BuildVariant::IsStandalone() || knownSounds.empty() ? ListSoundFiles(ProjectManager::GetAssetsPath()) : knownSounds)
             if (wanted.contains(file.fileName) && !buffers.contains(file.fileName)) job->files.push_back(std::move(file));
         if (job->files.empty()) return;
 
@@ -596,13 +758,14 @@ namespace SoundManager {
                 if (index >= raw->files.size()) return;
 
                 DecodedSound sound;
-                if (DecodeSoundFile(raw->files[index].path, sound)) raw->decoded[index] = std::move(sound);
+                std::string error; // a failed one is tried again, and reported, in PrepareForLevel
+                if (DecodeSoundFile(raw->files[index].path, sound, error)) raw->decoded[index] = std::move(sound);
                 raw->done.fetch_add(1);
             }
         };
 
-        const unsigned cores = std::max(2u, std::thread::hardware_concurrency());
-        const size_t threadCount = std::min<size_t>({cores - 1, 4, job->files.size()});
+        // Shares the CPU with the texture preload.
+        const size_t threadCount = CpuThreads::ForJob(job->files.size(), 1, 2);
         for (size_t i = 0; i < threadCount; ++i) job->threads.emplace_back(work);
 
         levelPreload = std::move(job);
@@ -668,15 +831,17 @@ namespace SoundManager {
 
         // The new level's set, loaded now rather than on first use.
         int loaded = 0;
+        std::vector<std::string> failed;
         for (const SoundFile& file : ListSoundFiles(ProjectManager::GetAssetsPath())) {
             if (buffers.contains(file.fileName) || !AssetSets::InCurrentSet(file.fileName)) continue;
 
             ALuint buffer = 0;
+            std::string error;
             const auto preDecoded = preDecodedSounds.find(file.fileName);
-            const bool uploaded = preDecoded != preDecodedSounds.end() ? UploadDecodedSound(preDecoded->second, file.path, buffer)
-                                                                       : LoadSoundToOpenALBuffer(file.path, buffer);
+            const bool uploaded = preDecoded != preDecodedSounds.end() ? UploadDecodedSound(preDecoded->second, buffer, error)
+                                                                       : LoadSoundToOpenALBuffer(file.path, buffer, error);
             if (!uploaded) {
-                spdlog::error("Failed to load sound '{}'", file.fileName);
+                failed.push_back(fmt::format("{} ({})", file.fileName, error));
                 continue;
             }
             buffers.emplace(file.fileName, buffer);
@@ -686,6 +851,7 @@ namespace SoundManager {
         preDecodedSounds.clear();
         CheckALErrors("Failed to swap the level's sounds");
         spdlog::info("Level sounds: {} loaded, {} freed, {} in memory", loaded, freed, buffers.size());
+        ReportFailedSounds(failed);
     }
 
     // Uploads the decoded sounds waiting for it, for at most `budget` of this
@@ -725,15 +891,14 @@ namespace SoundManager {
                 }
 
                 ALuint buffer = 0;
-                if (!result.decoded || !UploadDecodedSound(result.sound, file.path, buffer)) {
-                    spdlog::error("Failed to load sound '{}'", file.fileName);
+                if (!result.decoded || !UploadDecodedSound(result.sound, buffer, result.error)) {
+                    job.failed.push_back(fmt::format("{} ({})", file.fileName, result.error));
                     continue;
                 }
 
                 buffers.emplace(file.fileName, buffer);
                 if (file.hasWriteTime) bufferWriteTimes.emplace(file.fileName, file.writeTime);
                 ++job.loaded;
-                spdlog::info("Loaded sound '{}'", file.fileName);
             }
 
             // Results that came in while uploading go too, time allowing.
@@ -751,7 +916,9 @@ namespace SoundManager {
         }
 
         job.manager.join();
+        knownSounds = std::move(job.allFiles);
         spdlog::info("Generated {} sound buffer(s) in the background", job.loaded);
+        ReportFailedSounds(job.failed);
         backgroundLoad.reset();
     }
 
@@ -835,6 +1002,10 @@ namespace SoundManager {
         else {
             backgroundLoad = std::make_unique<BackgroundSoundLoad>();
             backgroundLoad->assetsPath = ProjectManager::GetAssetsPath();
+            // The open level's set; with none open, nothing until it's used.
+            if (LevelManager::HasCurrentLevel())
+                backgroundLoad->levelFile = LevelSerialization::FindLevelPath(LevelManager::CurrentLevel().name);
+            backgroundLoad->projectSettingsFile = ProjectManager::GetProjectFolder() / "ProjectSettings.json";
             backgroundLoad->manager = std::thread(RunBackgroundSoundLoad, std::ref(*backgroundLoad));
         }
 
@@ -861,6 +1032,7 @@ namespace SoundManager {
 
         const ALuint source = iterator->second;
 
+        EndStream(source);
         alSourceStop(source);
         alDeleteSources(1, &source);
 
@@ -901,6 +1073,39 @@ namespace SoundManager {
         MidiSynth::ReleaseBanks();
     }
 
+    // Editor Play: the level's set, where it isn't loaded yet (another level
+    // opened since, or sounds the level started using). What Save & Play
+    // decoded in the background (BeginLevelPreload) is only uploaded.
+    void LoadCurrentSetSounds() {
+        if (!AssetSets::HasCurrentSet()) return;
+
+        size_t loaded = 0;
+        std::vector<std::string> failed;
+        std::vector<const SoundFile*> toLoad;
+        for (const SoundFile& file : knownSounds) {
+            if (buffers.contains(file.fileName) || !AssetSets::InCurrentSet(file.fileName)) continue;
+
+            const auto preDecoded = preDecodedSounds.find(file.fileName);
+            if (preDecoded == preDecodedSounds.end()) {
+                toLoad.push_back(&file);
+                continue;
+            }
+
+            ALuint buffer = 0;
+            if (std::string error; !UploadDecodedSound(preDecoded->second, buffer, error)) failed.push_back(fmt::format("{} ({})", file.fileName, error));
+            else {
+                buffers.emplace(file.fileName, buffer);
+                if (file.hasWriteTime) bufferWriteTimes.insert_or_assign(file.fileName, file.writeTime);
+                ++loaded;
+            }
+        }
+        preDecodedSounds.clear();
+
+        loaded += LoadSoundsInParallel(toLoad, failed);
+        if (loaded > 0) spdlog::info("Loaded {} sound(s) of the level's set", loaded);
+        ReportFailedSounds(failed);
+    }
+
     void BeginSession() {
         // Play never starts with sounds missing.
         FinishBackgroundLoad();
@@ -910,8 +1115,10 @@ namespace SoundManager {
         if (const std::uint64_t generation = soundWatcher.Generation(ProjectManager::GetAssetsPath());
             generation != generatedSoundGeneration) {
             generatedSoundGeneration = generation;
-            GenerateSounds();
+            GenerateSounds(); // the editor's: with the level's set
         }
+        // Play waits only for the level's set; anything else loads when first played.
+        else if (!BuildVariant::IsStandalone()) LoadCurrentSetSounds();
 
         SetListenerPosition({0.0f, 0.0f, 0.0f});
         SetListenerVelocity({0.0f, 0.0f, 0.0f});
@@ -921,6 +1128,7 @@ namespace SoundManager {
     void EndSession() {
         // Sources a script made without an audio component outlive
         // AudioSystem::Shutdown, so clear whatever is left.
+        streams.clear();
         for (const ALuint source : sources | std::views::values) {
             alSourceStop(source);
             alDeleteSources(1, &source);
@@ -931,6 +1139,7 @@ namespace SoundManager {
 
     void DestroyOpenAL() {
         CancelBackgroundLoad();
+        streams.clear();
 
         for (ALuint source : sources | std::views::values) {
             alSourceStop(source);
@@ -966,8 +1175,8 @@ namespace SoundManager {
         const std::string name = NormalizeSoundFileName(soundFileName);
         if (buffers.contains(name)) return true;
 
-        // Exported: a sound outside the level's set isn't loaded, but is there.
-        if (!AssetFS::IsPacked() || name.empty()) return false;
+        // Not loaded yet (outside the level's set, or a MIDI song), but there.
+        if (name.empty()) return false;
         const fs::path path = ProjectManager::GetAssetsPath() / name;
         return IsSupportedSoundExtension(path.extension().string()) && AssetFS::IsFile(path);
     }
@@ -996,12 +1205,76 @@ namespace SoundManager {
 
         const ALuint source = sourceIterator->second;
 
+        EndStream(source);
         alSourceStop(source);
         alSourcei(source, AL_BUFFER, static_cast<ALint>(buffer));
         alSourcePlay(source);
 
         CheckALErrors("Failed to play sound on source");
         spdlog::info("Played sound '{}' on source '{}'", soundFileName, sourceName);
+    }
+
+    bool PlayStreamOnSource(const std::string& sourceName, const std::string& soundFileName) {
+        const auto sourceIterator = sources.find(sourceName);
+        if (sourceIterator == sources.end()) {
+            spdlog::error("Source not found: '{}'", sourceName);
+            return false;
+        }
+
+        const std::string normalizedFileName = NormalizeSoundFileName(soundFileName);
+        const ALuint source = sourceIterator->second;
+        EndStream(source);
+        alSourceStop(source);
+        alSourcei(source, AL_BUFFER, 0);
+        alSourcei(source, AL_LOOPING, AL_FALSE); // a queue can't loop; the caller starts it again
+
+        auto stream = std::make_unique<SourceStream>();
+        stream->source = source;
+
+        std::string error;
+        const fs::path path = ProjectManager::GetAssetsPath() / normalizedFileName;
+        if (normalizedFileName.empty() || !IsSupportedSoundExtension(path.extension().string())) error = "not a sound file";
+        else stream->decoder = SoundDecoders::OpenStream(path, error);
+
+        if (stream->decoder == nullptr) {
+            spdlog::error("Couldn't play sound '{}': {}", soundFileName, error);
+            return false;
+        }
+
+        stream->format = stream->decoder->channels == 2 ? AL_FORMAT_STEREO16 : AL_FORMAT_MONO16;
+        stream->framesPerBuffer = static_cast<size_t>(std::max(1, stream->decoder->sampleRate / 4));
+        stream->scratch.resize(stream->framesPerBuffer * static_cast<size_t>(stream->decoder->channels));
+
+        alGenBuffers(SourceStream::BUFFER_COUNT, stream->queueBuffers.data());
+        if (!CheckALErrors("alGenBuffers failed for a stream")) {
+            stream->queueBuffers = {};
+            return false;
+        }
+
+        int queued = 0;
+        for (const ALuint buffer : stream->queueBuffers) {
+            if (!stream->Fill(buffer)) {
+                stream->ended = true;
+                break;
+            }
+            alSourceQueueBuffers(source, 1, &buffer);
+            ++queued;
+        }
+
+        if (queued == 0) {
+            spdlog::error("Couldn't play sound '{}': it has no sound in it", soundFileName);
+            return false;
+        }
+
+        alSourcePlay(source);
+        if (!CheckALErrors("Failed to start a stream")) return false;
+
+        SourceStream* raw = stream.get();
+        if (!stream->ended) stream->worker = std::thread([raw] { raw->Run(); });
+        streams.emplace(source, std::move(stream));
+
+        spdlog::info("Streaming sound '{}' on source '{}'", soundFileName, sourceName);
+        return true;
     }
 
     void PlayPreviewSound(const std::string& soundFileName, const float pitch, const float gain) {
@@ -1016,9 +1289,10 @@ namespace SoundManager {
             const fs::path path = ProjectManager::GetAssetsPath() / normalizedFileName;
             ALuint buffer = 0;
 
+            std::string error = "not found";
             if (!IsSupportedSoundExtension(path.extension().string()) || !fs::is_regular_file(path) ||
-                !LoadSoundToOpenALBuffer(path, buffer)) {
-                spdlog::error("Sound not found: '{}'", soundFileName);
+                !LoadSoundToOpenALBuffer(path, buffer, error)) {
+                spdlog::error("Couldn't load sound '{}': {}", soundFileName, error);
                 return;
             }
 

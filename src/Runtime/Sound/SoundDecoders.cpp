@@ -8,6 +8,8 @@
 #include "Headers/Engine/AssetFS.hpp"
 #include "Headers/Runtime/Sound/MidiSynth.hpp"
 
+#include <SDL3/SDL.h>
+
 #define DR_MP3_IMPLEMENTATION
 #include <dr_mp3.h>
 
@@ -91,6 +93,101 @@ namespace {
         std::free(samples);
         return true;
     }
+
+    // The streams keep the file's bytes: the decoders read from them.
+    class Mp3Stream final : public SoundDecoders::Stream {
+    public:
+        std::vector<unsigned char> bytes;
+        drmp3 mp3{};
+        bool open = false;
+
+        ~Mp3Stream() override {
+            if (open) drmp3_uninit(&mp3);
+        }
+
+        size_t Read(int16_t* out, const size_t frames) override {
+            return static_cast<size_t>(drmp3_read_pcm_frames_s16(&mp3, frames, out));
+        }
+    };
+
+    class FlacStream final : public SoundDecoders::Stream {
+    public:
+        std::vector<unsigned char> bytes;
+        drflac* flac = nullptr;
+
+        ~FlacStream() override {
+            if (flac != nullptr) drflac_close(flac);
+        }
+
+        size_t Read(int16_t* out, const size_t frames) override {
+            return static_cast<size_t>(drflac_read_pcm_frames_s16(flac, frames, out));
+        }
+    };
+
+    class OggStream final : public SoundDecoders::Stream {
+    public:
+        std::vector<unsigned char> bytes;
+        stb_vorbis* vorbis = nullptr;
+
+        ~OggStream() override {
+            if (vorbis != nullptr) stb_vorbis_close(vorbis);
+        }
+
+        size_t Read(int16_t* out, const size_t frames) override {
+            size_t done = 0;
+            while (done < frames) {
+                const int got = stb_vorbis_get_samples_short_interleaved(
+                    vorbis, channels, out + done * static_cast<size_t>(channels), static_cast<int>((frames - done) * static_cast<size_t>(channels)));
+                if (got <= 0) break;
+                done += static_cast<size_t>(got);
+            }
+            return done;
+        }
+    };
+
+    // WAV is decoded whole (it is PCM already) and handed out in pieces.
+    class PcmStream final : public SoundDecoders::Stream {
+    public:
+        std::vector<int16_t> samples;
+        size_t frame = 0;
+
+        size_t Read(int16_t* out, const size_t frames) override {
+            const size_t total = samples.size() / static_cast<size_t>(channels);
+            const size_t count = std::min(frames, total - frame);
+            std::copy_n(samples.data() + frame * static_cast<size_t>(channels), count * static_cast<size_t>(channels), out);
+            frame += count;
+            return count;
+        }
+    };
+
+    bool OpenWav(const std::vector<unsigned char>& bytes, PcmStream& stream, std::string& error) {
+        SDL_IOStream* io = SDL_IOFromConstMem(bytes.data(), bytes.size());
+        SDL_AudioSpec spec{};
+        Uint8* data = nullptr;
+        Uint32 length = 0;
+        if (io == nullptr || !SDL_LoadWAV_IO(io, true, &spec, &data, &length)) {
+            error = std::string("not a valid WAV: ") + SDL_GetError();
+            return false;
+        }
+
+        // Any WAV sample format becomes 16-bit.
+        const SDL_AudioSpec target{SDL_AUDIO_S16, spec.channels, spec.freq};
+        Uint8* converted = nullptr;
+        int convertedLength = 0;
+        const bool ok = SDL_ConvertAudioSamples(&spec, data, static_cast<int>(length), &target, &converted, &convertedLength);
+        SDL_free(data);
+        if (!ok) {
+            error = std::string("couldn't convert the WAV: ") + SDL_GetError();
+            return false;
+        }
+
+        stream.channels = spec.channels;
+        stream.sampleRate = spec.freq;
+        stream.samples.assign(reinterpret_cast<const int16_t*>(converted),
+                              reinterpret_cast<const int16_t*>(converted) + convertedLength / static_cast<int>(sizeof(int16_t)));
+        SDL_free(converted);
+        return true;
+    }
 }
 
 namespace SoundDecoders {
@@ -119,6 +216,63 @@ namespace SoundDecoders {
         }
 
         return ok;
+    }
+
+    std::unique_ptr<Stream> OpenStream(const std::filesystem::path& path, std::string& error) {
+        std::vector<unsigned char> bytes;
+        if (!ReadFile(path, bytes, error)) return nullptr;
+
+        const std::string extension = Lower(path.extension().string());
+        std::unique_ptr<Stream> stream;
+
+        if (extension == ".mp3") {
+            auto mp3 = std::make_unique<Mp3Stream>();
+            mp3->bytes = std::move(bytes);
+            mp3->open = drmp3_init_memory(&mp3->mp3, mp3->bytes.data(), mp3->bytes.size(), nullptr);
+            if (!mp3->open) error = "not a valid MP3";
+            else {
+                mp3->channels = static_cast<int>(mp3->mp3.channels);
+                mp3->sampleRate = static_cast<int>(mp3->mp3.sampleRate);
+                stream = std::move(mp3);
+            }
+        }
+        else if (extension == ".flac") {
+            auto flac = std::make_unique<FlacStream>();
+            flac->bytes = std::move(bytes);
+            flac->flac = drflac_open_memory(flac->bytes.data(), flac->bytes.size(), nullptr);
+            if (flac->flac == nullptr) error = "not a valid FLAC";
+            else {
+                flac->channels = static_cast<int>(flac->flac->channels);
+                flac->sampleRate = static_cast<int>(flac->flac->sampleRate);
+                stream = std::move(flac);
+            }
+        }
+        else if (extension == ".ogg") {
+            auto ogg = std::make_unique<OggStream>();
+            ogg->bytes = std::move(bytes);
+            int vorbisError = 0;
+            ogg->vorbis = stb_vorbis_open_memory(ogg->bytes.data(), static_cast<int>(ogg->bytes.size()), &vorbisError, nullptr);
+            if (ogg->vorbis == nullptr) error = "not a valid OGG Vorbis";
+            else {
+                const stb_vorbis_info info = stb_vorbis_get_info(ogg->vorbis);
+                ogg->channels = info.channels;
+                ogg->sampleRate = static_cast<int>(info.sample_rate);
+                stream = std::move(ogg);
+            }
+        }
+        else if (MidiSynth::IsMidiExtension(extension)) stream = MidiSynth::OpenStream(bytes, error);
+        else if (extension == ".wav") {
+            auto wav = std::make_unique<PcmStream>();
+            if (OpenWav(bytes, *wav, error)) stream = std::move(wav);
+        }
+        else error = "not a WAV, MP3, OGG, FLAC or MIDI file";
+
+        if (stream != nullptr && (stream->channels < 1 || stream->channels > 2 || stream->sampleRate <= 0)) {
+            error = std::to_string(stream->channels) + " channels; use mono or stereo";
+            return nullptr;
+        }
+
+        return stream;
     }
 
     bool ReadInfo(const std::filesystem::path& path, Info& out, std::string& error) {

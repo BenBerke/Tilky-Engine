@@ -145,13 +145,20 @@ namespace {
         }
 
         void Generate(std::vector<int16_t>& out, size_t frames) {
+            const size_t start = out.size();
+            out.resize(start + frames * 2);
+            Generate(out.data() + start, frames);
+        }
+
+        // Interleaved stereo straight into `out`.
+        void Generate(int16_t* out, size_t frames) {
             std::array<ymfm::ymf262::output_data, 256> buffer;
             while (frames > 0) {
                 const size_t count = std::min(frames, buffer.size());
                 chip.generate(buffer.data(), static_cast<std::uint32_t>(count));
                 for (size_t i = 0; i < count; ++i) {
-                    out.push_back(static_cast<int16_t>(buffer[i].data[0]));
-                    out.push_back(static_cast<int16_t>(buffer[i].data[1]));
+                    *out++ = static_cast<int16_t>(buffer[i].data[0]);
+                    *out++ = static_cast<int16_t>(buffer[i].data[1]);
                 }
                 frames -= count;
             }
@@ -395,6 +402,19 @@ namespace OplMidi {
 
         return bank;
     }
+
+    struct Renderer::Impl {
+        std::shared_ptr<const Bank> bank;
+        Player player;
+
+        explicit Impl(std::shared_ptr<const Bank> bankIn) : bank(std::move(bankIn)), player(*bank) {}
+    };
+
+    Renderer::Renderer(std::shared_ptr<const Bank> bank) : impl(std::make_unique<Impl>(std::move(bank))) {}
+    Renderer::~Renderer() = default;
+
+    void Renderer::Event(const tml_message& message) { impl->player.Event(message); }
+    void Renderer::Generate(int16_t* out, const size_t frames) { impl->player.Generate(out, frames); }
 
     void Render(const Bank& bank, const tml_message* firstMessage, const unsigned lengthMs, std::vector<int16_t>& out) {
         const auto player = std::make_unique<Player>(bank);

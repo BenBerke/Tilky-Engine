@@ -1077,6 +1077,19 @@ struct PayloadDispatchEntityCallFunction {
     std::string functionName;
 };
 
+// Calls one `public function` (no arguments) in one script of the owner: the
+// entity's scripts, or for a floor its sector's. A missing script or function,
+// or one that isn't public, is a script runtime error when it runs.
+struct PayloadDispatchCallLuaFunction {
+    static constexpr EventOwnerMask owners = OwnerBit(EventOwnerKind::ENTITY) | OwnerBit(EventOwnerKind::FLOOR);
+    transKey translationKey = "event.dispatch.call_lua_function";
+    transKey saveName = "dispatch.call_lua_function"; // level file name, never change
+    bool operator==(const PayloadDispatchCallLuaFunction&) const = default;
+
+    std::string script;       // the attached script's file name; every copy of it on the owner is called
+    std::string functionName;
+};
+
 // The owner's Rigidbody velocity (a player controller moves its Rigidbody too).
 struct PayloadDispatchEntityChangeVelocity {
     static constexpr EventOwnerMask owners = OwnerBit(EventOwnerKind::ENTITY);
@@ -1523,7 +1536,7 @@ using DispatchPayload = std::variant<
     PayloadDispatchSectorDoor, PayloadDispatchSectorLift, PayloadDispatchSectorRaiseStairs,
     PayloadDispatchSectorStopMovement, PayloadDispatchSectorSetLight, PayloadDispatchSectorLightEffect, PayloadDispatchSectorSetTexture,
     PayloadDispatchSectorTeleportInside,
-    PayloadDispatchEntityCallFunction, PayloadDispatchEntityDestroy, PayloadDispatchEntityDisable, PayloadDispatchEntityEnable,
+    PayloadDispatchEntityCallFunction, PayloadDispatchCallLuaFunction, PayloadDispatchEntityDestroy, PayloadDispatchEntityDisable, PayloadDispatchEntityEnable,
     PayloadDispatchEntityTeleport, PayloadDispatchEntityChangeVelocity, PayloadDispatchEntityMoveTo, PayloadDispatchEntitySetComponent,
     PayloadDispatchEntitySetField, PayloadDispatchEntitySetSprite, PayloadDispatchEntityPathfinder,
     PayloadDispatchEntityMonsterAI, PayloadDispatchNoiseAlert,
@@ -1559,7 +1572,17 @@ template <typename Payload>
     return std::visit([](const auto& p) { return std::decay_t<decltype(p)>::translationKey; }, payload);
 }
 
+// Event and Dispatch copy, move, destroy and compare in Event.cpp, not
+// inline: their payload variants have ~45 types each, and every file that
+// generated that code itself made huge objects and compiled for minutes.
 struct Event {
+    Event();
+    ~Event();
+    Event(const Event&);
+    Event(Event&&) noexcept;
+    Event& operator=(const Event&);
+    Event& operator=(Event&&) noexcept;
+
     EventPayload payload;
 
     // Runs every dispatch listening on tagId, unless useTag is off.
@@ -1576,16 +1599,13 @@ struct Event {
     uint32_t triggerCount = 0; // runtime only: not saved, reset when play starts
 
     // Authored data only - triggerCount is left out.
-    [[nodiscard]] bool operator==(const Event& other) const {
-        return payload == other.payload && useTag == other.useTag && tagId == other.tagId && calls == other.calls &&
-               condition == other.condition && maxTriggers == other.maxTriggers && chance == other.chance;
-    }
+    [[nodiscard]] bool operator==(const Event& other) const;
 
-    [[nodiscard]] constexpr bool IsLine() const noexcept { return CanAttachTo(payload, EventOwnerKind::LINE); }
-    [[nodiscard]] constexpr bool IsSector() const noexcept { return CanAttachTo(payload, EventOwnerKind::SECTOR); }
-    [[nodiscard]] constexpr bool IsEntity() const noexcept { return CanAttachTo(payload, EventOwnerKind::ENTITY); }
-    [[nodiscard]] constexpr bool IsLinedef() const noexcept { return CanAttachTo(payload, EventOwnerKind::LINEDEF); }
-    [[nodiscard]] constexpr bool IsLevel() const noexcept { return CanAttachTo(payload, EventOwnerKind::LEVEL); }
+    [[nodiscard]] bool IsLine() const noexcept;
+    [[nodiscard]] bool IsSector() const noexcept;
+    [[nodiscard]] bool IsEntity() const noexcept;
+    [[nodiscard]] bool IsLinedef() const noexcept;
+    [[nodiscard]] bool IsLevel() const noexcept;
 };
 
 // What decides whether a flow step calls its next dispatch, checked once its
@@ -1631,6 +1651,13 @@ struct DispatchFlow {
 };
 
 struct Dispatch {
+    Dispatch();
+    ~Dispatch();
+    Dispatch(const Dispatch&);
+    Dispatch(Dispatch&&) noexcept;
+    Dispatch& operator=(const Dispatch&);
+    Dispatch& operator=(Dispatch&&) noexcept;
+
     DispatchPayload payload;
 
     // What direct calls run it by. Several dispatches of one object may
@@ -1653,13 +1680,13 @@ struct Dispatch {
     // What runs after it, each step on its own (several may be stacked).
     std::vector<DispatchFlow> flows;
 
-    bool operator==(const Dispatch&) const = default;
+    [[nodiscard]] bool operator==(const Dispatch&) const;
 
-    [[nodiscard]] constexpr bool IsLine() const noexcept { return CanAttachTo(payload, EventOwnerKind::LINE); }
-    [[nodiscard]] constexpr bool IsSector() const noexcept { return CanAttachTo(payload, EventOwnerKind::SECTOR); }
-    [[nodiscard]] constexpr bool IsEntity() const noexcept { return CanAttachTo(payload, EventOwnerKind::ENTITY); }
-    [[nodiscard]] constexpr bool IsLinedef() const noexcept { return CanAttachTo(payload, EventOwnerKind::LINEDEF); }
-    [[nodiscard]] constexpr bool IsLevel() const noexcept { return CanAttachTo(payload, EventOwnerKind::LEVEL); }
+    [[nodiscard]] bool IsLine() const noexcept;
+    [[nodiscard]] bool IsSector() const noexcept;
+    [[nodiscard]] bool IsEntity() const noexcept;
+    [[nodiscard]] bool IsLinedef() const noexcept;
+    [[nodiscard]] bool IsLevel() const noexcept;
 };
 
 #endif //TILKY_ENGINE_EVENT_HPP

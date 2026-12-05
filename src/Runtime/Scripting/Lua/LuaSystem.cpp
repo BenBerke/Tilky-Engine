@@ -94,6 +94,8 @@ namespace {
         fs::path path;
 
         std::vector<ScriptPublicField> publicFields;
+        // `public function` names; the editor only (compiled from source).
+        std::vector<std::string> publicFunctions;
 
         fs::file_time_type lastWriteTime {};
         std::uint64_t schemaHash = 0;
@@ -721,6 +723,7 @@ namespace {
 
         asset.compileError = fmt::format("{}", fmt::join(errors, "\n"));
         asset.publicFields = std::move(compiled.publicFields);
+        asset.publicFunctions = std::move(compiled.publicFunctions);
         asset.chunk = std::move(compiled.luaSource);
     }
 
@@ -1981,6 +1984,79 @@ bool LuaScriptSystem::DispatchEntityEvent(Level& level, const ID entityID, const
 }
 
 namespace {
+    // `public function F()` compiles to `function F(__self)`, so a function is
+    // public when its first parameter has that name. Read from the debug info,
+    // which the exporter's bytecode keeps.
+    bool IsPublicFunction(const sol::protected_function& function) {
+        lua_State* state = function.lua_state();
+        function.push(state);
+        const char* firstParameter = lua_getlocal(state, nullptr, 1); // pops the function
+        return firstParameter != nullptr && std::string_view(firstParameter) == LuaScriptCompiler::kSelfParameter;
+    }
+}
+
+void LuaScriptSystem::CallPublicFunction(Level& level, const bool onSector, const ID ownerID, const std::string& script,
+                                         const std::string& functionName) {
+    const ScriptOwnerKind ownerKind = onSector ? ScriptOwnerKind::Sector : ScriptOwnerKind::Entity;
+    const std::string where = fmt::format("Call Lua Function dispatch on {}", DescribeOwner(ownerKind, ownerID));
+
+    if (script.empty() || functionName.empty()) {
+        ReportScriptError(fmt::format("{}: {}", where, script.empty() ? "no script picked" : "no function name given"));
+        return;
+    }
+
+    // Every copy of the script on the owner, by instance ID (the handlers
+    // below can change the script lists).
+    const std::string scriptId = NormalizeScriptId(script);
+    std::vector<std::pair<ScriptInstanceID, bool>> attached; // instance, enabled
+
+    if (onSector) {
+        if (const Sector* sector = level.GetSector(ownerID))
+            for (const SectorScript& attachment : sector->scripts)
+                if (NormalizeScriptId(attachment.fileName) == scriptId) attached.emplace_back(attachment.instanceID, attachment.enabled);
+    }
+    else {
+        for (const ComponentScript* attachment : level.scripts.GetAll(ownerID))
+            if (NormalizeScriptId(attachment->fileName) == scriptId) attached.emplace_back(attachment->instanceID, attachment->enabled);
+    }
+
+    if (attached.empty()) {
+        ReportScriptError(fmt::format("{}: it has no script '{}'", where, script));
+        return;
+    }
+
+    for (const auto& [instanceID, attachmentEnabled] : attached) {
+        if (!attachmentEnabled) continue;
+
+        // By index: the instance list can grow while a handler runs.
+        for (size_t i = 0; i < scriptInstances.size(); ++i) {
+            const ScriptInstance& instance = scriptInstances[i];
+            if (instance.ownerKind != ownerKind || instance.ownerID != ownerID || instance.instanceID != instanceID) continue;
+            if (instance.destroyed || !instance.enabled) break;
+
+            const sol::object value = instance.environment[functionName];
+            if (value.get_type() != sol::type::function) {
+                ReportScriptError(fmt::format("{}: script '{}' has no function '{}'", where, script, functionName));
+                break;
+            }
+
+            const sol::protected_function function = value.as<sol::protected_function>();
+            if (!IsPublicFunction(function)) {
+                ReportScriptError(fmt::format("{}: '{}' in script '{}' is not a public function (declare it `public function {}()`)",
+                                              where, functionName, script, functionName));
+                break;
+            }
+
+            // Copied: the instance can move while the function runs. The
+            // hidden __self parameter gets nil, as the script's own calls do.
+            const ScriptInstance copy = instance;
+            CallLifecycle(copy, function, functionName.c_str(), sol::lua_nil);
+            break;
+        }
+    }
+}
+
+namespace {
     // The running instance of the entity's `scriptIndex`-th script, nullptr if there isn't one.
     ScriptInstance* FindEntityScriptInstance(Level& level, const ID entityID, const int scriptIndex,
                                              const ComponentScript** scriptOut) {
@@ -2269,6 +2345,16 @@ const std::vector<ScriptPublicField>* LuaScriptSystem::GetPublicFieldsForScript(
 
     ScriptAsset& asset = LoadOrRefreshScriptAsset(assetId, path);
     return &asset.publicFields;
+}
+
+const std::vector<std::string>* LuaScriptSystem::GetPublicFunctionsForScript(const std::string& fileName) {
+    const std::string assetId = NormalizeScriptId(fileName);
+    if (assetId.empty()) return nullptr;
+
+    const fs::path path = GetScriptPathFromId(assetId);
+    if (!AssetFS::Exists(path)) return nullptr;
+
+    return &LoadOrRefreshScriptAsset(assetId, path).publicFunctions;
 }
 
 bool LuaScriptSystem::ReconcileScriptPublicValues(ComponentScript& script) {

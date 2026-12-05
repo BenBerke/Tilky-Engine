@@ -311,6 +311,12 @@ namespace LevelSystem {
         return scriptingSystem.GetPublicFieldsForScript(fileName);
     }
 
+    const std::vector<std::string>* GetPublicFunctionsForScript(const std::string& fileName) {
+        if (!EnsureScriptingInitialized()) return nullptr;
+
+        return scriptingSystem.GetPublicFunctionsForScript(fileName);
+    }
+
     bool ReconcileScriptPublicValues(ComponentScript& script) {
         if (!EnsureScriptingInitialized()) return false;
 
@@ -463,6 +469,10 @@ namespace LevelSystem {
         EventSystem::Start(level, {
             .callFunction = [](Level& lvl, const ID entityID, const std::string& functionName, const ID instigatorID) {
                 scriptingSystem.DispatchEntityEvent(lvl, entityID, functionName, instigatorID);
+            },
+            .callLuaFunction = [](Level& lvl, const EventOwnerKind ownerKind, const ID ownerID, const std::string& script,
+                                  const std::string& functionName) {
+                scriptingSystem.CallPublicFunction(lvl, ownerKind == EventOwnerKind::SECTOR, ownerID, script, functionName);
             },
             .destroyEntity = [](const ID entityID) { LuaScriptRuntime::QueueEntityDestroy(entityID); },
             .spawnPrefab = [](Level& lvl, const std::string& prefab) {

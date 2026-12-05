@@ -1,4 +1,5 @@
 #include "Headers/Editor/WadImport.hpp"
+#include "Headers/Engine/CpuThreads.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -364,7 +365,7 @@ namespace WadImport {
                 }
             };
 
-            const unsigned threadCount = std::clamp(std::thread::hardware_concurrency(), 2u, 9u) - 1;
+            const unsigned threadCount = CpuThreads::ForJob(CpuThreads::Count());
             std::vector<std::thread> threads;
             for (unsigned t = 1; t < threadCount; ++t) threads.emplace_back(work);
             work();

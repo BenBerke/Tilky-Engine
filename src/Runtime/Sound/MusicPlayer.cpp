@@ -112,7 +112,8 @@ namespace {
         fadingIn = fadeIn && settings.fade > 0.0f;
         fadeLevel = fadingIn ? 0.0f : 1.0f;
         ApplyGain();
-        SoundManager::PlaySoundOnSource(SOURCE, track);
+        // Streamed: a song starts at once instead of loading whole first.
+        if (!SoundManager::PlayStreamOnSource(SOURCE, track)) return false;
         phase = Phase::PLAYING;
         return true;
     }

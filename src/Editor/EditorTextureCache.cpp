@@ -1,4 +1,5 @@
 #include "Headers/Editor/EditorTextureCache.hpp"
+#include "Headers/Engine/CpuThreads.hpp"
 
 #include <SDL3_image/SDL_image.h>
 
@@ -10,6 +11,8 @@
 #include <filesystem>
 #include <mutex>
 #include <optional>
+#include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <spdlog/spdlog.h>
 #include <thread>
 #include <unordered_map>
@@ -19,7 +22,6 @@
 #include "Headers/Runtime/Renderer/IRenderer.hpp"
 
 namespace {
-    constexpr unsigned MAX_WORKERS = 4;
     constexpr std::chrono::milliseconds UPLOAD_BUDGET{4};
 
     struct DecodeJob {
@@ -51,6 +53,10 @@ namespace {
     // Main thread only. Decoded images waiting for their texture, carried
     // over between frames when the upload budget runs out.
     std::deque<DecodedImage> readyToUpload;
+
+    // Since the last report: one line once nothing is waiting any more.
+    size_t loadedSinceReport = 0;
+    std::vector<std::string> failedSinceReport; // "path (why)"
 
     std::mutex jobMutex;
     std::condition_variable jobAvailable;
@@ -96,10 +102,8 @@ namespace {
 
         stopping = false;
 
-        // One core is left for the main thread. hardware_concurrency() may
-        // report 0 when it can't tell.
-        const unsigned hardwareThreads = std::thread::hardware_concurrency();
-        const unsigned workerCount = std::clamp(hardwareThreads > 1 ? hardwareThreads - 1 : 1u, 1u, MAX_WORKERS);
+        // Every hardware thread but the main thread's.
+        const unsigned workerCount = CpuThreads::ForJob(CpuThreads::Count());
 
         workers.reserve(workerCount);
         for (unsigned i = 0; i < workerCount; ++i) workers.emplace_back(WorkerLoop);
@@ -186,12 +190,21 @@ namespace EditorTextureCache {
             if (textureRenderer->FindLoadedTexture(image.name, &loaded))
                 texture = Texture{loaded.imguiID, loaded.id, loaded.width, loaded.height};
 
-            if (!texture.has_value()) spdlog::warn("EditorTextureCache: failed to load {}: {}", image.fullPath.string(), image.error);
-            else spdlog::info("EditorTextureCache: loaded {}", image.fullPath.string());
+            if (!texture.has_value()) failedSinceReport.push_back(fmt::format("{} ({})", image.fullPath.string(), image.error));
+            else ++loadedSinceReport;
 
             // Cache the result either way so a broken reference doesn't retry
             // a disk read on every single frame.
             cache.insert_or_assign(std::move(image.name), texture);
+        }
+
+        if (pending.empty() && readyToUpload.empty() && (loadedSinceReport > 0 || !failedSinceReport.empty())) {
+            if (loadedSinceReport > 0) spdlog::info("EditorTextureCache: loaded {} texture(s)", loadedSinceReport);
+            if (!failedSinceReport.empty())
+                spdlog::error("EditorTextureCache: couldn't load {} texture(s): {}", failedSinceReport.size(),
+                              fmt::join(failedSinceReport, "; "));
+            loadedSinceReport = 0;
+            failedSinceReport.clear();
         }
     }
 

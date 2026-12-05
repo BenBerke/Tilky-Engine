@@ -21,6 +21,10 @@ namespace EventSystem {
     struct Hooks {
         // Calls `functionName(instigator)` on every enabled script of the entity.
         std::function<void(Level& level, ID entityID, const std::string& functionName, ID instigatorID)> callFunction;
+        // Call Lua Function: the public function `functionName()` in every
+        // copy of `script` on the entity / sector (ownerKind ENTITY or SECTOR).
+        std::function<void(Level& level, EventOwnerKind ownerKind, ID ownerID, const std::string& script,
+                           const std::string& functionName)> callLuaFunction;
         // Destroys the entity at the end of the frame.
         std::function<void(ID entityID)> destroyEntity;
         // Copies the prefab into the level and starts its scripts. Returns

@@ -3531,6 +3531,9 @@ namespace EventSystem {
                 if (hooks.callFunction && !call.functionName.empty())
                     hooks.callFunction(level, ownerID, call.functionName, instigatorID);
             },
+            [&](const PayloadDispatchCallLuaFunction& call) {
+                if (hooks.callLuaFunction) hooks.callLuaFunction(level, ownerKind, ownerID, call.script, call.functionName);
+            },
             [&](const PayloadDispatchEntityChangeVelocity& change) {
                 ComponentRigidbody* rigidbody = level.rigidbodies.Get(ownerID);
                 if (!rigidbody) {

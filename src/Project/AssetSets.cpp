@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -138,6 +139,9 @@ namespace {
         std::unordered_set<std::string> set;
         std::unordered_set<std::string> warned;
     } session;
+
+    // ProvideSimulatedSet's: level key -> set, for the next BeginLevel.
+    std::optional<std::pair<std::string, std::set<std::string>>> providedSet;
 
     std::uint64_t sessionGeneration = 1;
 }
@@ -449,12 +453,24 @@ std::set<std::string> PackedNeeds(const std::string& levelKey) {
     return needs;
 }
 
+void ProvideSimulatedSet(const std::string& levelKey, std::set<std::string> set) {
+    providedSet.emplace(levelKey, std::move(set));
+}
+
 void BeginLevel(const std::string& levelKey, const bool simulate) {
     ++sessionGeneration;
     session.levelKey = levelKey;
     session.set.clear();
     session.haveSet = false;
     session.simulated = simulate;
+
+    if (simulate && providedSet && providedSet->first == levelKey) {
+        session.set.insert(providedSet->second.begin(), providedSet->second.end());
+        providedSet.reset();
+        session.haveSet = true;
+        return;
+    }
+    providedSet.reset();
 
     if (simulate) {
         const fs::path assets = ProjectManager::GetAssetsPath();

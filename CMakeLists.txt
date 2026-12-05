@@ -538,6 +538,8 @@ set(TILKY_RUNTIME_SOURCES
         src/Objects/Entity.cpp
         src/Objects/Components.cpp
         src/Objects/Level.cpp
+        src/Objects/Event.cpp
+        src/Objects/Dispatch.cpp
         src/Objects/FlipbookAsset.cpp
         src/Objects/Prefab.cpp
         src/Objects/SectorPreset.cpp
@@ -590,6 +592,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/Scripting/Lua/LuaScriptCompiler.cpp
         src/Runtime/Scripting/Lua/LuaComponentBindings.cpp
         src/Runtime/Scripting/Lua/LuaGameplayComponentBindings.cpp
+        src/Runtime/Scripting/Lua/LuaCharacterComponentBindings.cpp
         src/Runtime/Scripting/Lua/LuaUIComponentBindings.cpp
         src/Runtime/Scripting/Lua/LuaEntityBindings.cpp
         src/Runtime/Scripting/Lua/LuaInputBindings.cpp
@@ -603,6 +606,7 @@ set(TILKY_RUNTIME_SOURCES
 
         src/Map/LevelManager.cpp
         src/Map/LevelSerialization.cpp
+        src/Map/LevelSerializationEvents.cpp
         src/Project/AssetSets.cpp
         src/Project/DefaultAssets.cpp
         src/Map/MapQueries.cpp
@@ -701,8 +705,25 @@ add_custom_command(
         VERBATIM
 )
 
+# The Vulkan shader cache's key: a hash of the translator's source, so a
+# rebuild that only touched a header it includes keeps the cache.
+set(TILKY_GENERATED_VULKAN_STAMP "${TILKY_GENERATED_DIR}/VulkanTranslatorStamp.generated.cpp")
+
+add_custom_command(
+        OUTPUT "${TILKY_GENERATED_VULKAN_STAMP}"
+        COMMAND ${CMAKE_COMMAND}
+        "-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/src/Runtime/Renderer/Vulkan/VulkanShaders.cpp"
+        "-DOUTPUT=${TILKY_GENERATED_VULKAN_STAMP}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/VulkanTranslatorStamp.cmake"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/Runtime/Renderer/Vulkan/VulkanShaders.cpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/cmake/VulkanTranslatorStamp.cmake"
+        COMMENT "Hashing the Vulkan shader translator"
+        VERBATIM
+)
+
 add_library(Tilky_EmbeddedShaders STATIC
         "${TILKY_GENERATED_EMBEDDED_SHADERS}"
+        "${TILKY_GENERATED_VULKAN_STAMP}"
         Headers/Runtime/Renderer/EmbeddedShaders.hpp
 )
 target_include_directories(Tilky_EmbeddedShaders PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -1011,13 +1032,24 @@ if(MINGW)
             src/Runtime/Scripting/Lua/LuaVectorBindings.cpp
             src/Runtime/Scripting/Lua/LuaComponentBindings.cpp
             src/Runtime/Scripting/Lua/LuaGameplayComponentBindings.cpp
+            src/Runtime/Scripting/Lua/LuaCharacterComponentBindings.cpp
             src/Runtime/Scripting/Lua/LuaUIComponentBindings.cpp
             src/Runtime/Scripting/Lua/LuaEntityBindings.cpp
             src/Runtime/Scripting/Lua/LuaInputBindings.cpp
             src/Runtime/Scripting/Lua/LuaMathBindings.cpp
 
+            # -Og: at -O0 sol2's templates made 4x the code, and assembling
+            # it took longer than compiling (no debug info here anyway).
             PROPERTIES
-            COMPILE_OPTIONS "-g0;-Wa,-mbig-obj;-fno-lto"
+            COMPILE_OPTIONS "-g0;$<$<CONFIG:Debug>:-Og>;-Wa,-mbig-obj;-fno-lto"
+    )
+
+    # Same template load, but keeps its debug info: only -Og (Debug).
+    set_source_files_properties(
+            src/Runtime/Scripting/Lua/LuaSectorBindings.cpp
+            src/Runtime/Scripting/Lua/LuaWallBindings.cpp
+            PROPERTIES
+            COMPILE_OPTIONS "$<$<CONFIG:Debug>:-Og>;-Wa,-mbig-obj"
     )
 endif()
 

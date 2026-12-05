@@ -108,6 +108,11 @@ namespace AssetSets {
     // The level now playing. Exported: from the pack's sets. Editor Play:
     // worked out from the saved files (`simulate`).
     void BeginLevel(const std::string& levelKey, bool simulate);
+
+    // Editor Save & Play: the set (ForLevel + Always) already worked out on a
+    // thread. The next BeginLevel(levelKey, true) takes it instead of working
+    // it out again on the main thread; any other BeginLevel drops it.
+    void ProvideSimulatedSet(const std::string& levelKey, std::set<std::string> set);
     void EndSession();
 
     // Whether `assetPath` is in the current level's set (always true when
