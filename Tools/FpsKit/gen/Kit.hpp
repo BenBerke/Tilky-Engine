@@ -24,6 +24,7 @@
 #include "Headers/Objects/FlipbookAsset.hpp"
 #include "Headers/Objects/Prefab.hpp"
 #include "Headers/Objects/UILayouts.hpp"
+#include "Headers/Project/AutomapSettings.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/TagRegistry.hpp"
 

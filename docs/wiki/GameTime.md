@@ -117,7 +117,7 @@ end
 - `frameCount` counts frames the game has run.
 
 All three start at `0` when the game starts and keep counting across level changes. In the
-editor's Play mode they don't count while the game is paused with the mouse released (**Tab**),
+editor's Play mode they don't count while the game is paused with the mouse released (**Shift+F2**),
 since the game doesn't update then.
 
 ```lua

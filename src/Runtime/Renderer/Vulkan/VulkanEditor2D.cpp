@@ -131,7 +131,7 @@ void Vulkan::DrawEditor2D(const Editor2D::Frame& frame) {
     const bool savedWireframe = wireframe;
     wireframe = false;
 
-    ClearColor({style.clearColor.x, style.clearColor.y, style.clearColor.z, 1.0f});
+    if (frame.clear) ClearColor({style.clearColor.x, style.clearColor.y, style.clearColor.z, 1.0f});
 
     VkDeviceAddress buffers[ARRAY_COUNT];
     const auto upload = [this](const auto& data) {
@@ -221,6 +221,8 @@ void Vulkan::DrawEditor2D(const Editor2D::Frame& frame) {
         vec4("uHoverColor", style.hoverColor);
         SetFloat("uWallAlpha", style.wallAlpha);
         SetFloat("uWallFaintAlpha", style.wallFaintAlpha);
+        SetFloat("uNormalWallThickness", style.normalWallThickness);
+        SetFloat("uPortalWallThickness", style.portalWallThickness);
         Draw(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, static_cast<uint32_t>(frame.walls.size() * 6));
     };
 

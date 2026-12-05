@@ -1,0 +1,37 @@
+#version 430 core
+// The automap's seen pass (OpenGLUpdate.cpp / VulkanScene.cpp,
+// DrawWallSeenPass): the view's walls drawn again with Rendering.vs.glsl
+// over the finished picture, no colour written. The depth test runs before
+// this shader, so only pixels of a wall piece that ended up on screen get
+// here, and they flag their piece as seen.
+
+layout(early_fragment_tests) in;
+
+flat in int vWallIndex;
+
+// Unused: Rendering.vs.glsl's other outputs, declared so the stages match
+// (Vulkan validation flags an output nothing reads).
+in vec2 vSpriteUV;
+flat in int vSpriteTextureIndex;
+in vec2 vWallUV;
+in vec2 vFlatUV;
+flat in int vTextureIndex;
+flat in int vFlatTextureIndex;
+flat in vec4 vColor;
+flat in int vSurfaceMetaData;
+in vec3 vWorldPos;
+in vec2 vSurfaceCoord;
+flat in vec2 vSurfaceSize;
+in vec3 vModelNormal;
+in vec2 vModelUV;
+
+layout(std430, binding = 13) buffer WallSeenBuffer {
+    uint wallSeen[];
+};
+
+out vec4 FragColor;
+
+void main() {
+    wallSeen[vWallIndex] = 1u;
+    FragColor = vec4(0.0);
+}

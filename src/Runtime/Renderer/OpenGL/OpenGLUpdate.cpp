@@ -190,6 +190,122 @@ void OpenGL::DrawSceneGeometry() {
     }
 }
 
+// ============================================================================
+// Automap seen pass
+// ============================================================================
+
+bool OpenGL::InitWallSeenPass() {
+    if (wallSeenInitTried) return wallSeenReady;
+    wallSeenInitTried = true;
+
+    wallSeenShader = std::make_unique<Shader>("Rendering/Rendering.vs.glsl", "Rendering/WallSeen.fs.glsl");
+
+    GLint linked = GL_FALSE;
+    if (wallSeenShader->ID != 0) glGetProgramiv(wallSeenShader->ID, GL_LINK_STATUS, &linked);
+
+    if (linked != GL_TRUE) {
+        spdlog::warn("The automap's seen pass shader didn't build; walls count as seen when their sector is in view");
+        wallSeenShader.reset();
+        return false;
+    }
+
+    glGenBuffers(1, &wallSeenSSBO);
+    wallSeenReady = true;
+    return true;
+}
+
+void OpenGL::DestroyWallSeenPass() {
+    if (wallSeenFence != nullptr) glDeleteSync(wallSeenFence);
+    wallSeenFence = nullptr;
+
+    if (wallSeenSSBO != 0) glDeleteBuffers(1, &wallSeenSSBO);
+    wallSeenSSBO = 0;
+    wallSeenCapacity = 0;
+
+    wallSeenShader.reset();
+    wallSeenInitTried = false;
+    wallSeenReady = false;
+}
+
+void OpenGL::CollectWallSeenPass() {
+    if (wallSeenFence == nullptr) return;
+
+    const GLenum status = glClientWaitSync(wallSeenFence, 0, 0);
+    if (status != GL_ALREADY_SIGNALED && status != GL_CONDITION_SATISFIED) return;
+
+    glDeleteSync(wallSeenFence);
+    wallSeenFence = nullptr;
+
+    const size_t count = wallSeenPending.sources.size();
+    wallSeenFlags.resize(count);
+
+    if (count > 0) {
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, wallSeenSSBO);
+        glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, static_cast<GLsizeiptr>(count * sizeof(std::uint32_t)), wallSeenFlags.data());
+        ApplyWallSeenFlags(wallSeenFlags.data(), count, wallSeenPending);
+    }
+}
+
+void OpenGL::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye) {
+    using namespace OpenGLRendererInternal;
+
+    if (wallSeenFence != nullptr || gpuWallCount <= 0) return;
+
+    if (!InitWallSeenPass()) {
+        MarkVisibleWallsSeen();
+        return;
+    }
+
+    const GLsizeiptr bytes = static_cast<GLsizeiptr>(gpuWallCount) * static_cast<GLsizeiptr>(sizeof(std::uint32_t));
+
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, wallSeenSSBO);
+    if (bytes > wallSeenCapacity) {
+        wallSeenCapacity = std::max<GLsizeiptr>(bytes, wallSeenCapacity * 2);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, wallSeenCapacity, nullptr, GL_DYNAMIC_READ);
+    }
+    const std::uint32_t zero = 0;
+    glClearBufferSubData(GL_SHADER_STORAGE_BUFFER, GL_R32UI, 0, bytes, GL_RED_INTEGER, GL_UNSIGNED_INT, &zero);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 13, wallSeenSSBO);
+
+    // The walls the main view just drew are still in wallSSBO (binding 0).
+    const GLuint program = wallSeenShader->ID;
+    glUseProgram(program);
+    glBindVertexArray(VAO);
+    glUniformMatrix4fv(glGetUniformLocation(program, "uView"), 1, GL_TRUE, camera.view.Data());
+    glUniformMatrix4fv(glGetUniformLocation(program, "uProjection"), 1, GL_TRUE, camera.projection.Data());
+    glUniform3f(glGetUniformLocation(program, "uCameraWorldPos"), eye.x, eye.y, eye.z);
+    glUniform4f(glGetUniformLocation(program, "uClipPlane"), 0.0f, 0.0f, 0.0f, 1.0f);
+    glUniform1i(glGetUniformLocation(program, "uTextureCount"), static_cast<int>(textureRegions.size()));
+    glUniform1f(glGetUniformLocation(program, "uTexelsPerUnit"), ProjectManager::GetTexelsPerUnit());
+    glUniform1i(glGetUniformLocation(program, "renderMode"), RENDER_WALL);
+
+    // Nothing written: depth tested only (reverse Z), nudged towards the
+    // camera so a wall passes over its own depth.
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glDepthMask(GL_FALSE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_GEQUAL);
+    glDisable(GL_BLEND);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(1.0f, 4.0f); // as the gateway box: reverse Z, so this is nearer
+
+    glDrawArraysInstanced(GL_TRIANGLES, 0, 6, gpuWallCount);
+
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(0.0f, 0.0f);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthMask(GL_TRUE);
+    glDepthFunc(GL_GREATER);
+
+    glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+    wallSeenFence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+
+    wallSeenPending.sources = gpuWallSources;
+    wallSeenPending.generation = wallSeenGeneration;
+
+    projectionShader->use();
+}
+
 void OpenGL::DrawNoCameraScreen() {
     if (!UpdateScreenSize()) return;
 
@@ -279,6 +395,12 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
 
     SetupSceneShader(level, *camera, renderCameraTransform.position);
     DrawSceneGeometry();
+
+    CollectWallSeenPass();
+    if (WantsWallSeenPass()) {
+        ZoneScopedN("Wall Seen Pass");
+        DrawWallSeenPass(*camera, renderCameraTransform.position);
+    }
 
     if (drawGateways) {
         ZoneScopedN("Gateways");
@@ -388,10 +510,10 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
 
     if (!renderUI) return;
 #endif
-    DrawLevelUI(level);
+    DrawLevelUI(level, automapFrame);
 }
 
-void OpenGL::DrawLevelUI(Level& level) {
+void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap) {
     {
         ZoneScopedN("Rendering UI Sprites");
 
@@ -424,8 +546,21 @@ void OpenGL::DrawLevelUI(Level& level) {
         // shaders, so the sprite state is set again after it.
         bool spriteStateSet = true;
 
+        // The automap, once: before the first Sprite with a Draw Order of 0
+        // or more, or the first Text.
+        const auto drawAutomap = [&] {
+            if (automap == nullptr) return;
+            DrawEditor2D(*automap);
+            automap = nullptr;
+            glDisable(GL_DEPTH_TEST);
+            glDisable(GL_CULL_FACE);
+            spriteStateSet = false;
+        };
+
         UISystem::ForEachInDrawOrder(level,
             [&](const ComponentUISprite& sprite) {
+                if (sprite.drawOrder >= 0) drawAutomap();
+
                 // The owner's UI Button state look (white and empty without one).
                 const Vector4 color = {
                     sprite.color.x * sprite.buttonTint.x, sprite.color.y * sprite.buttonTint.y,
@@ -461,6 +596,8 @@ void OpenGL::DrawLevelUI(Level& level) {
                 );
             },
             [&](const ComponentUIText& text) {
+                drawAutomap();
+
                 if (!text.ownerEnabled || level.IsUIHidden(text.ownerID)) return;
 
                 const ComponentUITransform* transform = level.ui_transforms.Get(text.ownerID);
@@ -475,6 +612,8 @@ void OpenGL::DrawLevelUI(Level& level) {
 
                 RenderUIText(text, level.ShownUIText(text), *transform);
             });
+
+        drawAutomap();
 
         glDisable(GL_BLEND);
     }

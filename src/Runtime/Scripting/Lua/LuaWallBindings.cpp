@@ -49,6 +49,8 @@ namespace {
             Prop("middleIgnoredByRaycast", "boolean"),
             Prop("blocksPathfinders", "boolean", false, "Pathfinders won't step across this wall (Doom's block-monsters line)."),
             Prop("blocksSound", "boolean", false, "A Noise Alert crosses one of these walls and stops at the second (Doom's sound-block line)."),
+            Prop("automapSecret", "boolean", false, "Kept off the automap until seen when Project Settings > Automap shows everything except secret walls."),
+            Prop("automapSeen", "boolean", false, "True once the wall was drawn on screen while playing; the automap shows seen walls. Set it to reveal or hide a wall."),
             Prop("tagCount", "integer", true),
             Prop("state", "integer", false, "Object State: a whole number from -128 to 127 that events read and Set Variable changes. Values outside are clamped."),
         };
@@ -217,6 +219,16 @@ void LuaScriptSystem::RegisterWallBindings(sol::state& lua) {
         "blocksSound", sol::property(
             &ScriptWall::GetBlocksSound,
             &ScriptWall::SetBlocksSound
+        ),
+
+        "automapSecret", sol::property(
+            &ScriptWall::GetAutomapSecret,
+            &ScriptWall::SetAutomapSecret
+        ),
+
+        "automapSeen", sol::property(
+            &ScriptWall::GetAutomapSeen,
+            &ScriptWall::SetAutomapSeen
         ),
 
         "state", sol::property(

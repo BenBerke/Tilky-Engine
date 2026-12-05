@@ -164,6 +164,7 @@ void RendererCore::BuildGpuWallsFromMap() {
     Level& level = LevelManager::CurrentLevel();
 
     gpuWalls.clear();
+    gpuWallSources.clear();
 
     WallPieces::SectorBoundsCache boundsCache;
     std::vector<WallPieces::WallPiece> pieces;
@@ -198,9 +199,43 @@ void RendererCore::BuildGpuWallsFromMap() {
                 WallPieceMetaData(wallIndex, piece.slot)
             );
         }
+
+        gpuWallSources.resize(gpuWalls.size(), wallIndex);
     }
 
     gpuWallCount = static_cast<int>(gpuWalls.size());
+}
+
+// ============================================================================
+// Automap seen walls
+// ============================================================================
+
+void RendererCore::SetWallSeenTracking(const bool enabled) {
+    if (wallSeenTracking && !enabled) ++wallSeenGeneration;
+    IRenderer::SetWallSeenTracking(enabled);
+}
+
+void RendererCore::ApplyWallSeenFlags(const std::uint32_t* flags, const size_t count, const WallSeenPass& pass) const {
+    if (!wallSeenTracking || pass.generation != wallSeenGeneration || !LevelManager::HasCurrentLevel()) return;
+
+    std::vector<Wall>& walls = LevelManager::CurrentLevel().walls;
+    const size_t pieces = std::min(count, pass.sources.size());
+
+    for (size_t piece = 0; piece < pieces; ++piece) {
+        if (flags[piece] == 0) continue;
+
+        const int wallIndex = pass.sources[piece];
+        if (wallIndex >= 0 && wallIndex < static_cast<int>(walls.size())) walls[wallIndex].automap |= WALL_AUTOMAP_SEEN;
+    }
+}
+
+void RendererCore::MarkVisibleWallsSeen() const {
+    if (!LevelManager::HasCurrentLevel()) return;
+
+    Level& level = LevelManager::CurrentLevel();
+
+    for (Wall& wall : level.walls)
+        if (!IsWallCulled(level, wall)) wall.automap |= WALL_AUTOMAP_SEEN;
 }
 
 void RendererCore::BuildFlatTrianglesFromSectors() {

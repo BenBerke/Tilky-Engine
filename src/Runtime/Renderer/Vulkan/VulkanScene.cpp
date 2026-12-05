@@ -45,6 +45,7 @@ namespace {
     constexpr int BINDING_SECTOR_FLOORS = 7;
     constexpr int BINDING_ENTITY_MARKERS = 8;
     constexpr int BINDING_EDITOR_GIZMOS = 9;
+    constexpr int BINDING_WALL_SEEN = 13; // Rendering/WallSeen.fs.glsl
 }
 
 // ============================================================================
@@ -112,6 +113,9 @@ void Vulkan::UploadGpuWalls() {
 bool Vulkan::CreateMap() {
     spdlog::info("Creating Vulkan renderer map data");
 
+    // Another level: seen flags still on their way belong to the old one.
+    ++wallSeenGeneration;
+
     LevelManager::TriangulateCurrentLevelSectors();
 
     BuildFlatTrianglesFromSectors();
@@ -125,6 +129,8 @@ bool Vulkan::CreateMap() {
 
 void Vulkan::ReloadMap() {
     spdlog::info("Reloading Vulkan renderer map data");
+
+    ++wallSeenGeneration;
 
     LevelManager::TriangulateCurrentLevelSectors();
 
@@ -276,6 +282,98 @@ void Vulkan::DrawSceneGeometry() {
     }
 }
 
+// ============================================================================
+// Automap seen pass (as OpenGLUpdate.cpp's)
+// ============================================================================
+
+bool Vulkan::InitWallSeenPass() {
+    if (wallSeenInitTried) return wallSeenProgram != nullptr;
+    wallSeenInitTried = true;
+
+    if (!fragmentStoresSupported) {
+        spdlog::warn("Vulkan: the GPU can't write from fragment shaders; the automap counts walls as seen when their sector is in view");
+        return false;
+    }
+
+    using ModelLoader::ModelVertex;
+    wallSeenProgram = LoadProgram("WallSeen", "Rendering/Rendering.vs.glsl", "Rendering/WallSeen.fs.glsl", "WALL_SEEN_PASS",
+                                  {{0, VK_FORMAT_R32G32B32_SFLOAT, static_cast<uint32_t>(offsetof(ModelVertex, position))},
+                                   {1, VK_FORMAT_R32G32B32_SFLOAT, static_cast<uint32_t>(offsetof(ModelVertex, normal))},
+                                   {2, VK_FORMAT_R32G32_SFLOAT, static_cast<uint32_t>(offsetof(ModelVertex, uv))}});
+
+    if (wallSeenProgram == nullptr)
+        spdlog::warn("Vulkan: the automap's seen pass shader didn't build; walls count as seen when their sector is in view");
+
+    return wallSeenProgram != nullptr;
+}
+
+void Vulkan::CollectWallSeenPass() {
+    // Opening the frame waited for this slot's last submission.
+    Commands();
+
+    WallSeenSlot& slot = wallSeenSlots[frameIndex];
+    if (!slot.inFlight) return;
+    slot.inFlight = false;
+
+    InvalidateBuffer(slot.buffer);
+    const size_t count = std::min<size_t>(slot.pass.sources.size(), slot.buffer.size / sizeof(std::uint32_t));
+    ApplyWallSeenFlags(static_cast<const std::uint32_t*>(slot.buffer.mapped), count, slot.pass);
+}
+
+void Vulkan::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye) {
+    WallSeenSlot& slot = wallSeenSlots[frameIndex];
+    if (slot.inFlight || gpuWallCount <= 0) return;
+
+    if (!InitWallSeenPass()) {
+        MarkVisibleWallsSeen();
+        return;
+    }
+
+    const VkDeviceSize bytes = static_cast<VkDeviceSize>(gpuWallCount) * sizeof(std::uint32_t);
+
+    if (slot.buffer.buffer == VK_NULL_HANDLE || slot.buffer.size < bytes) {
+        const VkDeviceSize size = std::max<VkDeviceSize>(bytes, slot.buffer.size * 2);
+        DeferDestroyBuffer(slot.buffer);
+        if (!CreateBuffer(size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, true, slot.buffer, true)) {
+            MarkVisibleWallsSeen();
+            return;
+        }
+    }
+
+    std::memset(slot.buffer.mapped, 0, static_cast<size_t>(bytes));
+    FlushBuffer(slot.buffer);
+
+    // The walls the main view just drew are still bound (BINDING_WALLS).
+    UseProgram(wallSeenProgram.get());
+    SetSceneCamera(camera, eye);
+    SetVec4("uClipPlane", 0.0f, 0.0f, 0.0f, 1.0f);
+    SetInt("uTextureCount", static_cast<int>(textureRegions.size()));
+    SetFloat("uTexelsPerUnit", ProjectManager::GetTexelsPerUnit());
+    SetInt("renderMode", RENDER_WALL);
+    BindStorage(BINDING_WALL_SEEN, slot.buffer.address);
+
+    // Nothing written: depth tested only (reverse Z), nudged towards the
+    // camera so a wall passes over its own depth.
+    const DrawState saved = state;
+    state.colorMask = 0;
+    state.blend = false;
+    state.depthTest = true;
+    state.depthWrite = false;
+    state.depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
+    state.polygonOffset = true;
+
+    Draw(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 6, static_cast<uint32_t>(gpuWallCount));
+
+    state = saved;
+    BindStorage(BINDING_WALL_SEEN, 0);
+    UseProgram(projectionProgram.get());
+
+    slot.pass.sources = gpuWallSources;
+    slot.pass.generation = wallSeenGeneration;
+    slot.inFlight = true;
+    wallSeenRecorded = true;
+}
+
 void Vulkan::DrawNoCameraScreen() {
     if (!UpdateScreenSize()) return;
 
@@ -364,6 +462,12 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
 
     SetupSceneShader(level, *camera, renderCameraTransform.position);
     DrawSceneGeometry();
+
+    CollectWallSeenPass();
+    if (WantsWallSeenPass()) {
+        ZoneScopedN("Wall Seen Pass");
+        DrawWallSeenPass(*camera, renderCameraTransform.position);
+    }
 
     if (drawGateways) {
         ZoneScopedN("Gateways");
@@ -471,10 +575,10 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
     (void)renderDebug;
     (void)renderUI;
 #endif
-    DrawLevelUI(level);
+    DrawLevelUI(level, automapFrame);
 }
 
-void Vulkan::DrawLevelUI(Level& level) {
+void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap) {
     {
         ZoneScopedN("Rendering UI Sprites");
 
@@ -491,8 +595,21 @@ void Vulkan::DrawLevelUI(Level& level) {
         // programs, so the sprite state is set again after it.
         bool spriteStateSet = true;
 
+        // The automap, once: before the first Sprite with a Draw Order of 0
+        // or more, or the first Text.
+        const auto drawAutomap = [&] {
+            if (automap == nullptr) return;
+            DrawEditor2D(*automap);
+            automap = nullptr;
+            state.depthTest = false;
+            state.cull = false;
+            spriteStateSet = false;
+        };
+
         UISystem::ForEachInDrawOrder(level,
             [&](const ComponentUISprite& sprite) {
+                if (sprite.drawOrder >= 0) drawAutomap();
+
                 // The owner's UI Button state look (white and empty without one).
                 const Vector4 color = {
                     sprite.color.x * sprite.buttonTint.x, sprite.color.y * sprite.buttonTint.y,
@@ -528,6 +645,8 @@ void Vulkan::DrawLevelUI(Level& level) {
                 );
             },
             [&](const ComponentUIText& text) {
+                drawAutomap();
+
                 if (!text.ownerEnabled || level.IsUIHidden(text.ownerID)) return;
 
                 const ComponentUITransform* transform = level.ui_transforms.Get(text.ownerID);
@@ -542,6 +661,8 @@ void Vulkan::DrawLevelUI(Level& level) {
 
                 RenderUIText(text, level.ShownUIText(text), *transform);
             });
+
+        drawAutomap();
 
         state.blend = false;
     }

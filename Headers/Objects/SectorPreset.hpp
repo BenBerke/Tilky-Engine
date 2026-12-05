@@ -42,7 +42,7 @@ namespace SectorPreset {
 
     // What a floor's own link can hold.
     inline constexpr std::uint32_t kFloorParts =
-        SECTOR_PRESET_EVENTS | SECTOR_PRESET_TAGS | SECTOR_PRESET_FLOOR | SECTOR_PRESET_CEILING;
+        SECTOR_PRESET_EVENTS | SECTOR_PRESET_TAGS | SECTOR_PRESET_FLOOR | SECTOR_PRESET_CEILING | SECTOR_PRESET_SECRET_WALLS;
 
     struct Data {
         std::uint32_t parts = 0; // SectorPresetPart bits
@@ -53,7 +53,7 @@ namespace SectorPreset {
     // Every part, in the order the editor lists them.
     inline constexpr SectorPresetPart kAllParts[] = {
         SECTOR_PRESET_EVENTS, SECTOR_PRESET_TAGS, SECTOR_PRESET_FLOOR,
-        SECTOR_PRESET_CEILING, SECTOR_PRESET_LIGHT, SECTOR_PRESET_SCRIPTS
+        SECTOR_PRESET_CEILING, SECTOR_PRESET_LIGHT, SECTOR_PRESET_SCRIPTS, SECTOR_PRESET_SECRET_WALLS
     };
 
     // The parts a target can take: all of them for the sector, kFloorParts
@@ -106,6 +106,13 @@ namespace SectorPreset {
     // values and links it, dropping any earlier link and its overrides.
     void Apply(Sector& sector, int floor, const std::string& reference, const Data& data);
     bool Apply(Sector& sector, int floor, const std::string& reference);
+
+    // A preset with SECTOR_PRESET_SECRET_WALLS was applied to (or saved
+    // from) sector `sectorID`: marks every wall with it on either side
+    // Secret on the automap. Returns how many walls it marked. Callers that
+    // apply with a level at hand call it after Apply / CreateFromSector
+    // (CreateFromSector calls it itself).
+    int MarkSecretWalls(Level& level, ID sectorID, const Data& data);
 
     // Works out the link's overrides and added units by comparing the
     // sector or floor with `data`, the version it follows.

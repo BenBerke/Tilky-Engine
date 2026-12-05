@@ -89,6 +89,19 @@ enum class WallSurfaceSlot {
 
 inline constexpr std::array WALL_SURFACE_SLOTS = {WallSurfaceSlot::Top, WallSurfaceSlot::Bottom, WallSurfaceSlot::Middle};
 
+// Wall::automap bits: what the automap knows about a wall.
+enum WallAutomapBits : uint8_t {
+    // Kept off the map by Project Settings > Automap's "Everything Except
+    // Secret Walls" until seen. Saved with the level.
+    WALL_AUTOMAP_SECRET = 1u << 0,
+    // The renderer drew some of it on screen while playing. Never saved:
+    // every level starts unseen.
+    WALL_AUTOMAP_SEEN = 1u << 1,
+};
+
+// The bits a level file keeps.
+inline constexpr uint8_t WALL_AUTOMAP_SAVED_BITS = WALL_AUTOMAP_SECRET;
+
 struct Wall {
     ID id = INVALID_ID;
 
@@ -123,6 +136,16 @@ struct Wall {
     // Doom's sound-block line: a Noise Alert crosses one of these, and stops
     // at the second.
     bool blocksSound = false;
+
+    // WallAutomapBits.
+    uint8_t automap = 0;
+
+    [[nodiscard]] bool IsAutomapSecret() const { return (automap & WALL_AUTOMAP_SECRET) != 0; }
+    [[nodiscard]] bool IsAutomapSeen() const { return (automap & WALL_AUTOMAP_SEEN) != 0; }
+
+    void SetAutomapBit(const uint8_t bit, const bool on) {
+        automap = static_cast<uint8_t>(on ? automap | bit : automap & ~bit);
+    }
 
     // Gateway (Headers/Map/Gateways.hpp): the wall this one's opening shows
     // and leads to. Two-way is the target linking back. INVALID_ID: an

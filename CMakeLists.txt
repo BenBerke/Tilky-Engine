@@ -553,6 +553,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/Gameplay/PathfinderSystem.cpp
         src/Runtime/Gameplay/MonsterAISystem.cpp
         src/Runtime/Gameplay/UIButtonSystem.cpp
+        src/Runtime/Gameplay/AutomapSystem.cpp
 
         src/Runtime/RuntimeSession.cpp
         src/Runtime/LevelSystem.cpp
@@ -609,6 +610,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Map/LevelSerializationEvents.cpp
         src/Project/AssetSets.cpp
         src/Project/DefaultAssets.cpp
+        src/Project/AutomapSettings.cpp
         src/Map/MapQueries.cpp
         src/Map/WallPieces.cpp
         src/Map/Gateways.cpp

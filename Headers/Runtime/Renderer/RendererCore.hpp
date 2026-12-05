@@ -464,6 +464,35 @@ protected:
 
     std::vector<GpuWall> gpuWalls;
     int gpuWallCount = 0;
+    // The level wall (index) each gpuWalls entry is a piece of.
+    std::vector<int> gpuWallSources;
+
+    // ---- Automap seen walls (IRenderer::SetWallSeenTracking) ----
+
+    // A seen pass draws the view's walls again over the finished picture,
+    // depth tested before its fragment shader (Rendering/WallSeen.fs.glsl),
+    // so only pieces that reached the screen write their flag. The flags
+    // come back a frame or two later; the pieces they belong to are kept
+    // with them. A new level, a level reload or the end of tracking bumps
+    // the generation, which drops results still on their way.
+    std::uint64_t wallSeenGeneration = 0;
+
+    struct WallSeenPass {
+        std::vector<int> sources;      // gpuWallSources as drawn
+        std::uint64_t generation = 0;
+    };
+
+public:
+    void SetWallSeenTracking(bool enabled) override;
+protected:
+    // Seen flags (one uint per piece, non-zero = seen) onto the current level.
+    void ApplyWallSeenFlags(const std::uint32_t* flags, size_t count, const WallSeenPass& pass) const;
+    // Without a seen pass (a GPU that can't write from fragment shaders):
+    // every wall of a sector the view's culling kept counts as seen.
+    void MarkVisibleWallsSeen() const;
+    // Whether this frame's view should mark walls: tracking is on and it's
+    // the game camera's view.
+    [[nodiscard]] bool WantsWallSeenPass() const { return wallSeenTracking && !useEditorCamera; }
 
     std::vector<GpuFlatTriangle> flatTriangles;
     int flatTriangleCount = 0;

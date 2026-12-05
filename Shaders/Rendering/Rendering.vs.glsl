@@ -232,6 +232,15 @@ flat out vec4 vColor;
 // SurfaceMetaData flags of the wall piece / floor / ceiling / entity being drawn.
 flat out int vSurfaceMetaData;
 
+// The wall piece being drawn (its index in the wall buffer), for the
+// automap's seen pass (WallSeen.fs.glsl). Vulkan builds it only into that
+// pass's pipeline (WALL_SEEN_PASS), since validation flags an output the
+// fragment shader doesn't read.
+#if !defined(TILKY_VULKAN) || defined(WALL_SEEN_PASS)
+#define HAS_WALL_INDEX 1
+flat out int vWallIndex;
+#endif
+
 out vec2 vSpriteUV;
 flat out int vSpriteTextureIndex;
 
@@ -849,6 +858,9 @@ void renderWall() {
     vSpriteTextureIndex = -1;
     vColor = wall.color;
     vSurfaceMetaData = int(wall.data.w);
+#ifdef HAS_WALL_INDEX
+    vWallIndex = gl_InstanceID;
+#endif
 
     vWorldPos = worldPos;
     vSurfaceCoord = surfaceCoords[gl_VertexID];
@@ -922,6 +934,9 @@ void RenderGatewayVertex() {
 
 void main() {
     vSurfaceMetaData = 0;
+#ifdef HAS_WALL_INDEX
+    vWallIndex = 0;
+#endif
 
     if (renderMode == RENDER_FLAT) renderFlat();
     else if (renderMode == RENDER_WALL) renderWall();

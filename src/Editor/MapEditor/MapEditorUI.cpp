@@ -45,6 +45,7 @@
 #include "Headers/Objects/ComponentRegistry.hpp"
 #include "Headers/Objects/Prefab.hpp"
 #include "Headers/Objects/SectorPreset.hpp"
+#include "Headers/Project/AutomapSettings.hpp"
 #include "Headers/Editor/AssetBrowser.hpp"
 #include "External/tracy/profiler/src/profiler/IconsFontAwesome6.h"
 #include "Headers/Editor/EditorStyle.hpp"
@@ -3453,6 +3454,77 @@ namespace {
         if (changed && !SaveProjectSettings()) ShowNotification(Get("editor.project.default_assets_failed").c_str(), /*isError=*/true);
     }
 
+    void DrawAutomapSettings() {
+        AutomapSettings::Settings& settings = AutomapSettings::Current();
+        bool changed = false;
+
+        const auto label = [](const char* labelKey) {
+            ImGui::TextUnformatted(Get(labelKey).c_str());
+            HoverTooltip(Get(std::string("editor.tooltip.") + (labelKey + std::strlen("editor."))).c_str());
+        };
+
+        // ---- Key ----
+        label("editor.project.automap.key");
+        const SDL_Scancode keyBefore = settings.key;
+        ImGuiDrawFunctions::KeyBindButton("AutomapKey", &settings.key);
+        HoverTooltip(Get("editor.tooltip.project.automap.key").c_str());
+        changed |= settings.key != keyBefore;
+        ImGui::Spacing();
+
+        // ---- Which walls ----
+        label("editor.project.automap.reveal");
+        static constexpr const char* REVEAL_LABELS[AutomapSettings::REVEAL_COUNT] = {
+            "editor.project.automap.reveal.start_hidden",
+            "editor.project.automap.reveal.everything",
+            "editor.project.automap.reveal.everything_except_secret",
+        };
+        int reveal = static_cast<int>(settings.reveal);
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+        if (ImGui::BeginCombo("##AutomapReveal", Get(REVEAL_LABELS[reveal]).c_str())) {
+            for (int index = 0; index < AutomapSettings::REVEAL_COUNT; ++index) {
+                if (ImGui::Selectable(Get(REVEAL_LABELS[index]).c_str(), index == reveal)) {
+                    settings.reveal = static_cast<AutomapSettings::Reveal>(index);
+                    changed = true;
+                }
+                HoverTooltip(Get(std::string("editor.tooltip.") + (REVEAL_LABELS[index] + std::strlen("editor."))).c_str());
+            }
+            ImGui::EndCombo();
+        }
+        HoverTooltip(Get("editor.tooltip.project.automap.reveal").c_str());
+        ImGui::Spacing();
+
+        // ---- Look ----
+        const auto checkbox = [&](const char* labelKey, bool& value) {
+            changed |= ImGui::Checkbox(Get(labelKey).c_str(), &value);
+            HoverTooltip(Get(std::string("editor.tooltip.") + (labelKey + std::strlen("editor."))).c_str());
+        };
+
+        checkbox("editor.project.automap.show_player", settings.showPlayer);
+        if (!settings.showPlayer) ImGui::BeginDisabled();
+        checkbox("editor.project.automap.show_rotation", settings.showRotation);
+        if (!settings.showPlayer) ImGui::EndDisabled();
+        checkbox("editor.project.automap.show_sector_textures", settings.showSectorTextures);
+        checkbox("editor.project.automap.show_entities", settings.showEntities);
+        ImGui::Spacing();
+
+        // Saved once a drag is over, not every frame of it.
+        const auto color = [&](const char* labelKey, Vector4& value, const bool alpha) {
+            float rgba[4] = {value.x, value.y, value.z, value.w};
+            const std::string id = Get(labelKey) + "##" + labelKey;
+            const bool edited = alpha
+                ? ImGui::ColorEdit4(id.c_str(), rgba, ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf)
+                : ImGui::ColorEdit3(id.c_str(), rgba);
+            if (edited) value = {rgba[0], rgba[1], rgba[2], alpha ? rgba[3] : 1.0f};
+            changed |= ImGui::IsItemDeactivatedAfterEdit() || (edited && !ImGui::IsItemActive());
+            HoverTooltip(Get(std::string("editor.tooltip.") + (labelKey + std::strlen("editor."))).c_str());
+        };
+
+        color("editor.project.automap.wall_color", settings.wallColor, false);
+        color("editor.project.automap.background_color", settings.backgroundColor, true);
+
+        if (changed && !SaveProjectSettings()) ShowNotification(Get("editor.project.automap.save_failed").c_str(), /*isError=*/true);
+    }
+
     void DrawProjectSettingsWindow() {
         ImGui::SetNextWindowSize(ImVec2(340.0f, 0.0f), ImGuiCond_FirstUseEver);
 
@@ -3611,6 +3683,17 @@ namespace {
             ImGui::Separator();
             ImGui::Spacing();
             DrawMidiSettings();
+
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+
+            // ---- Automap ----------------------------------------------------------
+            SectionHeader(Get("editor.project.automap").c_str());
+            HoverTooltip(Get("editor.tooltip.project.automap").c_str());
+            ImGui::Separator();
+            ImGui::Spacing();
+            DrawAutomapSettings();
 
             ImGui::Spacing();
             ImGui::Separator();
@@ -5134,6 +5217,7 @@ namespace {
         bool middleIgnoredByRaycast = false;
         bool blocksPathfinders = false;
         bool blocksSound = false;
+        bool automapSecret = false;
     };
 
     struct EntityTransformSnapshot {
@@ -5261,6 +5345,7 @@ namespace {
         snapshot.middleIgnoredByRaycast = wall.middleIgnoredByRaycast;
         snapshot.blocksPathfinders = wall.blocksPathfinders;
         snapshot.blocksSound = wall.blocksSound;
+        snapshot.automapSecret = wall.IsAutomapSecret();
         return snapshot;
     }
 
@@ -5325,6 +5410,11 @@ namespace {
 
             if (primary.blocksSound != before.blocksSound) {
                 target.blocksSound = primary.blocksSound;
+                changedAnything = true;
+            }
+
+            if (primary.IsAutomapSecret() != before.automapSecret) {
+                target.SetAutomapBit(WALL_AUTOMAP_SECRET, primary.IsAutomapSecret());
                 changedAnything = true;
             }
         }

@@ -259,7 +259,9 @@ protected:
     void RefreshAtlasGpu(RendererTextureSettings setting) override;
 
     // The level's UI Sprites and Texts over what's drawn (the end of Update).
-    void DrawLevelUI(Level& level);
+    // `automap` (if any) goes over the UI Sprites with a negative Draw
+    // Order and under the rest.
+    void DrawLevelUI(Level& level, const Editor2D::Frame* automap = nullptr);
 public:
     void DrawLoadingScreen(Level& uiLevel) override;
 protected:
@@ -380,6 +382,27 @@ private:
     bool editor2DInitTried = false;
     bool editor2DReady = false;
 
+    // ---- Automap seen pass (VulkanScene.cpp) ----
+    // The GPU can write storage buffers from fragment shaders
+    // (fragmentStoresAndAtomics). Without it walls count as seen when their
+    // sector is in view.
+    bool fragmentStoresSupported = false;
+    std::unique_ptr<Program> wallSeenProgram;
+    bool wallSeenInitTried = false;
+    // One per frame slot: the slot's flags are read once its fence passed.
+    struct WallSeenSlot {
+        VulkanInternal::Buffer buffer; // host readable
+        WallSeenPass pass;
+        bool inFlight = false;
+    };
+    std::array<WallSeenSlot, VulkanInternal::FRAMES_IN_FLIGHT> wallSeenSlots;
+    // This frame drew one: EndFrame makes its writes visible to the host.
+    bool wallSeenRecorded = false;
+
+    bool InitWallSeenPass();
+    void DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye);
+    void CollectWallSeenPass();
+
     std::unordered_map<VulkanInternal::PipelineKey, VkPipeline, VulkanInternal::PipelineKeyHash> pipelines;
     VkPipelineCache pipelineCache = VK_NULL_HANDLE;
 
@@ -432,7 +455,11 @@ private:
     bool InitSamplers();
     void DestroyDevice();
 
-    bool CreateBuffer(VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible, Buffer& out);
+    // hostReadable: mapped memory the CPU reads back (InvalidateBuffer first).
+    bool CreateBuffer(VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible, Buffer& out, bool hostReadable = false);
+    // A host-visible buffer's memory after the CPU wrote it / before it reads it.
+    void FlushBuffer(const Buffer& buffer);
+    void InvalidateBuffer(const Buffer& buffer);
     void DestroyBuffer(Buffer& buffer);
     bool CreateImage(int width, int height, int layers, int mips, VkFormat format, VkImageUsageFlags usage,
                      VkImageAspectFlags aspect, bool arrayView, Image& out);

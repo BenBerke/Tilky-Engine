@@ -434,6 +434,7 @@ namespace SectorPreset {
             case SECTOR_PRESET_CEILING: return "sector_preset.part.ceiling";
             case SECTOR_PRESET_LIGHT: return "sector_preset.part.light";
             case SECTOR_PRESET_SCRIPTS: return "sector_preset.part.scripts";
+            case SECTOR_PRESET_SECRET_WALLS: return "sector_preset.part.secret_walls";
         }
         return "";
     }
@@ -587,7 +588,20 @@ namespace SectorPreset {
         link = {};
         link.preset = reference;
         ::RefreshOverrides(Target{*saved, floor}, *Get(reference));
+        MarkSecretWalls(level, sectorID, *Get(reference));
         return true;
+    }
+
+    int MarkSecretWalls(Level& level, const ID sectorID, const Data& data) {
+        if ((data.parts & SECTOR_PRESET_SECRET_WALLS) == 0 || sectorID == INVALID_ID) return 0;
+
+        int marked = 0;
+        for (Wall& wall : level.walls) {
+            if (wall.frontSector != sectorID && wall.backSector != sectorID) continue;
+            if (!wall.IsAutomapSecret()) ++marked;
+            wall.SetAutomapBit(WALL_AUTOMAP_SECRET, true);
+        }
+        return marked;
     }
 
     void Apply(Sector& sector, const int floor, const std::string& reference, const Data& data) {

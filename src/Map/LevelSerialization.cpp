@@ -1081,6 +1081,7 @@ namespace {
             wall.middleIgnoredByRaycast = wallJson.value("middleIgnoredByRaycast", wall.middleIgnoredByRaycast);
             wall.blocksPathfinders = wallJson.value("blocksPathfinders", wall.blocksPathfinders);
             wall.blocksSound = wallJson.value("blocksSound", wall.blocksSound);
+            wall.automap = static_cast<uint8_t>(wallJson.value("automap", 0) & WALL_AUTOMAP_SAVED_BITS);
             wall.frontVoid = wallJson.value("frontVoid", false);
             wall.backVoid = wallJson.value("backVoid", false);
             wall.gatewayTarget = LoadIDField(wallJson, "gatewayTarget", INVALID_ID);
@@ -1180,6 +1181,8 @@ namespace {
             // Only written on a wall next to a hole, which most never are.
             if (wall.frontVoid) wallJson["frontVoid"] = true;
             if (wall.backVoid) wallJson["backVoid"] = true;
+            // Only the saved bits (Secret), and only when there are any.
+            if (const int automap = wall.automap & WALL_AUTOMAP_SAVED_BITS; automap != 0) wallJson["automap"] = automap;
             SaveObjectState(wallJson, wall);
 
             SaveEventsAndDispatches(wallJson, wall.events, wall.dispatches);
@@ -3178,7 +3181,8 @@ namespace LevelSerialization {
             {SECTOR_PRESET_FLOOR, "floor"},
             {SECTOR_PRESET_CEILING, "ceiling"},
             {SECTOR_PRESET_LIGHT, "light"},
-            {SECTOR_PRESET_SCRIPTS, "scripts"}
+            {SECTOR_PRESET_SCRIPTS, "scripts"},
+            {SECTOR_PRESET_SECRET_WALLS, "secretWalls"}
         };
     }
 

@@ -48,6 +48,7 @@
 #include "Headers/Runtime/Renderer/IRenderer.hpp"
 #include "Headers/Runtime/Renderer/RendererFactory.hpp"
 #include "Headers/Runtime/Renderer/RendererBackend.hpp"
+#include "Headers/Runtime/Gameplay/AutomapSystem.hpp"
 
 #ifndef TILKY_STANDALONE
 #include "Headers/Runtime/RuntimeEditor/EditorFunctions.hpp"
@@ -396,6 +397,7 @@ namespace {
     }
 
     void ShutdownGameSystems(Level& level) {
+        if (renderer) AutomapSystem::Stop(*renderer);
         LevelSystem::Shutdown(level);
         ObjectStateSaves::Sync(level);
         ObjectStateSaves::Stop();
@@ -632,6 +634,8 @@ namespace {
 
         ApplyGameCursor();
 
+        AutomapSystem::Update(level, *renderer, true);
+
         {
             ZoneScopedN("Renderer");
 
@@ -683,9 +687,14 @@ namespace {
         appliedCursor.reset();
     }
 
-    void UpdateMouseCapture(const bool mouseBlockedByImGui, const bool ignoreImGuiMouseBlocking) {
-        if (InputManager::GetKeyDown(SDL_SCANCODE_TAB) &&
-            relativeMouseMode) [[unlikely]] {
+    // Play hands the mouse back with Shift+F2, so the game keeps Tab (the
+    // automap's Doom key); the runtime editor's view still lets go on Tab.
+    void UpdateMouseCapture(const bool mouseBlockedByImGui, const bool ignoreImGuiMouseBlocking, const bool playReleaseKey) {
+        const bool releasePressed = playReleaseKey
+            ? (InputManager::GetKey(SDL_SCANCODE_LSHIFT) || InputManager::GetKey(SDL_SCANCODE_RSHIFT)) && InputManager::GetKeyDown(SDL_SCANCODE_F2)
+            : InputManager::GetKeyDown(SDL_SCANCODE_TAB);
+
+        if (releasePressed && relativeMouseMode) [[unlikely]] {
             SetRelativeMouseMode(false);
         }
 
@@ -799,7 +808,7 @@ namespace {
         // The 3D view is an ImGui panel (Scene), so ImGui always wants the
         // mouse over it; whether the view itself has the mouse is asked there.
         editorMouseBlocked = !RuntimeEditor::SceneMouseFree();
-        UpdateMouseCapture(editorMouseBlocked, false);
+        UpdateMouseCapture(editorMouseBlocked, false, false);
         SetImGuiControlsCursor(true);
 
         // Texture animations play in the 3D editor view too (game time is
@@ -866,7 +875,7 @@ namespace {
     void UpdatePlay(Level& level) {
         const ImGuiIO& io = ImGui::GetIO();
 
-        UpdateMouseCapture(io.WantCaptureMouse, true);
+        UpdateMouseCapture(io.WantCaptureMouse, true, true);
         SetImGuiControlsCursor(!relativeMouseMode);
 
         if (relativeMouseMode) {
@@ -877,6 +886,9 @@ namespace {
             // the editor: the game keeps running, as in the exported game.
             ApplyGameCursor();
         }
+
+        // Its key only while the game has the mouse; the map stays up while paused.
+        AutomapSystem::Update(level, *renderer, relativeMouseMode);
 
         {
             ZoneScopedN("Renderer");

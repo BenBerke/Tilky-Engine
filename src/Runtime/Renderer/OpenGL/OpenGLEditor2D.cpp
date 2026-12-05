@@ -355,8 +355,10 @@ void OpenGL::DrawEditor2D(const Editor2D::Frame& frame) {
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 
-    glClearColor(style.clearColor.x, style.clearColor.y, style.clearColor.z, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    if (frame.clear) {
+        glClearColor(style.clearColor.x, style.clearColor.y, style.clearColor.z, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
 
     glBindVertexArray(editor2DVAO);
     glActiveTexture(GL_TEXTURE0);
@@ -464,6 +466,8 @@ void OpenGL::DrawEditor2D(const Editor2D::Frame& frame) {
         SetVec4(program, "uHoverColor", style.hoverColor);
         SetFloat(program, "uWallAlpha", style.wallAlpha);
         SetFloat(program, "uWallFaintAlpha", style.wallFaintAlpha);
+        SetFloat(program, "uNormalWallThickness", style.normalWallThickness);
+        SetFloat(program, "uPortalWallThickness", style.portalWallThickness);
         glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(frame.walls.size() * 6));
     };
 

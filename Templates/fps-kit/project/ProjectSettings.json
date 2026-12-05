@@ -1,4 +1,24 @@
 {
+    "automap": {
+        "backgroundColor": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+        ],
+        "key": "Tab",
+        "reveal": "startHidden",
+        "showEntities": false,
+        "showPlayer": true,
+        "showRotation": true,
+        "showSectorTextures": false,
+        "wallColor": [
+            1.0,
+            0.0,
+            0.0,
+            1.0
+        ]
+    },
     "eventTags": [
         20,
         21,

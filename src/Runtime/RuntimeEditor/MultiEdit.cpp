@@ -119,6 +119,7 @@ namespace MultiEdit {
         target.middleIgnoredByRaycast = loaded.middleIgnoredByRaycast;
         target.blocksPathfinders = loaded.blocksPathfinders;
         target.blocksSound = loaded.blocksSound;
+        target.SetAutomapBit(WALL_AUTOMAP_SECRET, loaded.IsAutomapSecret());
     }
 
     json SectorState(const Sector& sector) {

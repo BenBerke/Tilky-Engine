@@ -255,6 +255,10 @@ bool Vulkan::InitDevice() {
     features.fillModeNonSolid = VK_TRUE;
     features.shaderClipDistance = VK_TRUE;
 
+    // Wanted, not needed: the automap's seen pass writes from a fragment shader.
+    VkPhysicalDeviceFeatures optionalFeatures{};
+    optionalFeatures.fragmentStoresAndAtomics = VK_TRUE;
+
     vkb::PhysicalDeviceSelector selector(vkbInstance);
     const auto physicalResult = selector.set_surface(surface)
         .set_minimum_version(1, 3)
@@ -269,8 +273,9 @@ bool Vulkan::InitDevice() {
         return false;
     }
 
-    const vkb::PhysicalDevice& vkbPhysical = physicalResult.value();
+    vkb::PhysicalDevice vkbPhysical = physicalResult.value();
     physicalDevice = vkbPhysical.physical_device;
+    fragmentStoresSupported = vkbPhysical.enable_features_if_present(optionalFeatures);
 
     vkb::DeviceBuilder deviceBuilder(vkbPhysical);
     const auto deviceResult = deviceBuilder.build();
@@ -658,14 +663,16 @@ void Vulkan::DestroyDevice() {
 // Memory
 // ============================================================================
 
-bool Vulkan::CreateBuffer(const VkDeviceSize size, const VkBufferUsageFlags usage, const bool hostVisible, Buffer& out) {
+bool Vulkan::CreateBuffer(const VkDeviceSize size, const VkBufferUsageFlags usage, const bool hostVisible, Buffer& out, const bool hostReadable) {
     VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     info.size = std::max<VkDeviceSize>(size, 16);
     info.usage = usage;
 
     VmaAllocationCreateInfo allocationInfo{};
     allocationInfo.usage = VMA_MEMORY_USAGE_AUTO;
-    if (hostVisible) allocationInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    if (hostVisible)
+        allocationInfo.flags = (hostReadable ? VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT : VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT) |
+                               VMA_ALLOCATION_CREATE_MAPPED_BIT;
 
     VmaAllocationInfo result{};
     if (vmaCreateBuffer(allocator, &info, &allocationInfo, &out.buffer, &out.allocation, &result) != VK_SUCCESS) {
@@ -683,6 +690,14 @@ bool Vulkan::CreateBuffer(const VkDeviceSize size, const VkBufferUsageFlags usag
         out.address = vkGetBufferDeviceAddress(device, &addressInfo);
     }
     return true;
+}
+
+void Vulkan::FlushBuffer(const Buffer& buffer) {
+    if (buffer.allocation != nullptr) vmaFlushAllocation(allocator, buffer.allocation, 0, VK_WHOLE_SIZE);
+}
+
+void Vulkan::InvalidateBuffer(const Buffer& buffer) {
+    if (buffer.allocation != nullptr) vmaInvalidateAllocation(allocator, buffer.allocation, 0, VK_WHOLE_SIZE);
 }
 
 void Vulkan::DestroyBuffer(Buffer& buffer) {
@@ -1207,6 +1222,15 @@ void Vulkan::EndFrame() {
     Frame& frame = frames[frameIndex];
     VkCommandBuffer commands = frame.commands;
     EndRendering();
+
+    // The automap's seen flags, read on the CPU once this frame's fence passed.
+    if (wallSeenRecorded) {
+        VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+        wallSeenRecorded = false;
+    }
 
     const bool present = imageAcquired;
     if (present) {

@@ -253,6 +253,7 @@ namespace {
 
     struct StorageDecl {
         int binding = 0;
+        bool readOnly = true;
         std::string typeName;
         std::string body;
         std::vector<std::string> members;
@@ -318,6 +319,8 @@ namespace {
                     return false;
                 }
                 storage.binding = std::stoi(bindingMatch[1]);
+                // Only a buffer declared readonly stays so: the automap's seen pass writes one.
+                storage.readOnly = flat.substr(0, flat.find(" buffer ")).find("readonly") != std::string::npos;
                 storage.typeName = match[3];
                 storage.body = match[4];
                 if (std::string(match[5]).size() > 0) {
@@ -460,8 +463,8 @@ namespace {
 
             if (kind == 2) {
                 const StorageDecl& storage = stage.storage[std::stoul(stage.statements[i])];
-                out += "layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer " + storage.typeName + " {" +
-                       storage.body + "};\n";
+                out += std::string("layout(buffer_reference, std430, buffer_reference_align = 16) ") +
+                       (storage.readOnly ? "readonly " : "") + "buffer " + storage.typeName + " {" + storage.body + "};\n";
                 continue;
             }
 
@@ -793,10 +796,13 @@ std::unique_ptr<Program> Vulkan::LoadProgram(const std::string& name, const std:
 
     EnsureGlslang();
 
+    // TILKY_VULKAN is defined here too, so a shader's #if on it already
+    // decides what this first pass keeps (Rewrite defines it again for the
+    // compile).
     std::string vertexCode;
     std::string fragmentCode;
-    if (!Preprocess(WithDefine(vertexSource, define), GLSLANG_STAGE_VERTEX, name + " (vertex)", vertexCode) ||
-        !Preprocess(WithDefine(fragmentSource, define), GLSLANG_STAGE_FRAGMENT, name + " (fragment)", fragmentCode))
+    if (!Preprocess(WithDefine(WithDefine(vertexSource, define), "TILKY_VULKAN 1"), GLSLANG_STAGE_VERTEX, name + " (vertex)", vertexCode) ||
+        !Preprocess(WithDefine(WithDefine(fragmentSource, define), "TILKY_VULKAN 1"), GLSLANG_STAGE_FRAGMENT, name + " (fragment)", fragmentCode))
         return nullptr;
 
     ParsedStage vertex;
@@ -867,6 +873,8 @@ void Vulkan::DestroyPrograms() {
     destroy(uiProgram);
     destroy(textProgram);
     for (std::unique_ptr<Program>& program : editor2DPrograms) destroy(program);
+    destroy(wallSeenProgram);
+    wallSeenInitTried = false;
 
     editor2DReady = false;
     editor2DInitTried = false;

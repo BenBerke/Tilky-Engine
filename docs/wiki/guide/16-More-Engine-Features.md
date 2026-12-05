@@ -115,6 +115,14 @@ A sector preset is part of a sector saved as a file, so one click gives another 
   That's how a bridge crosses a lava pool without turning into lava: the lava is the bottom floor's.
 - References to other things in the level, like a call to one particular door, are left out of the preset. Calls to
   **Self** and the **Instigator** stay.
+- **Secret Walls (Automap)** isn't a value but a stamp: applying the preset ticks **Secret (Automap)** on every wall
+  around the sector. Unlinking leaves them ticked. See [Automap](#automap).
+
+## Automap
+
+Tab opens the automap, as in Doom: the level from above, with only the walls you've seen. Change it in Project
+Settings > **Automap**: the key, which walls show, colours, a see-through background, floor textures and entities. A
+secret room's walls can stay off the map until found; see [Wall](../Wall.md#automap).
 
 ## Lighting
 

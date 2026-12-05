@@ -160,6 +160,8 @@ namespace Editor2D {
         Vector4 hoverColor; // amber
         float wallAlpha = 1.0f;
         float wallFaintAlpha = 1.0f;
+        float normalWallThickness = 5.0f; // pixels
+        float portalWallThickness = 2.0f;
 
         Vector4 linedefColor;
         Vector4 linedefEndpointColor;
@@ -200,6 +202,9 @@ namespace Editor2D {
     };
 
     struct Frame {
+        // Clear the target to style.clearColor first. The automap draws over
+        // the game instead (its background is an overlay quad).
+        bool clear = true;
         View view;
         Style style;
         TiledBackground background;

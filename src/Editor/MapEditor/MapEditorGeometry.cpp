@@ -1648,6 +1648,7 @@ namespace MapEditorInternal {
             if (sector == nullptr) continue;
             if (floor != SectorPreset::kWholeSector && floor >= static_cast<int>(sector->floors.size())) continue;
             SectorPreset::Apply(*sector, floor, reference, *data);
+            SectorPreset::MarkSecretWalls(level, id, *data);
             ++count;
         }
 

@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include <SDL3/SDL_scancode.h>
+
 #include "Headers/Objects/Level.hpp"
 #include "Headers/Objects/Entity.hpp"
 #include "Headers/Objects/Sector.hpp"
@@ -52,6 +54,11 @@ namespace ImGuiDrawFunctions {
         // Drawn at the top of the entity window, e.g. the prefab editor's Save row.
         std::function<void()> drawExtras;
     };
+
+    // A key binding button: click, then press a key; Escape or a second
+    // click cancels, right click clears it (SDL_SCANCODE_UNKNOWN). `id`
+    // keeps the button's ImGui ID unique.
+    void KeyBindButton(const char* id, SDL_Scancode* key, float width = 160.0f);
 
     // ── Spacing utility ───────────────────────────────────────────────────────
     void PutSpace(int n);

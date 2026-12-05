@@ -78,6 +78,10 @@ void Vulkan::Shutdown() {
 
         DestroyBuffer(flatBuffer);
         DestroyBuffer(textureRegionBuffer);
+        for (WallSeenSlot& slot : wallSeenSlots) {
+            DestroyBuffer(slot.buffer);
+            slot.inFlight = false;
+        }
         DestroyBuffer(atlasStaging);
         DestroyBuffer(uiQuadVertices);
         DestroyBuffer(uiQuadIndices);

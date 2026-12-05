@@ -336,7 +336,7 @@ struct LevelB {
         floor.dispatches.push_back(Dp("Found", AddVar("Secrets", 1)));
         floor.dispatches.push_back(Dp("Found", Msg("A secret is revealed!")));
         floor.dispatches.push_back(Dp("Found", Play("World/radio")));
-        Preset(name, "Secret", SECTOR_PRESET_EVENTS | SECTOR_PRESET_TAGS);
+        Preset(name, "Secret", SECTOR_PRESET_EVENTS | SECTOR_PRESET_TAGS | SECTOR_PRESET_SECRET_WALLS);
     }
 
     // Splashes when things land in or wade through it (LiquidSplashes.lua), and takes no
@@ -397,6 +397,7 @@ struct LevelB {
         else if (!SectorPreset::Apply(*sector, floor, reference)) {
             Fail("sector preset " + reference + " can't be applied");
         }
+        else SectorPreset::MarkSecretWalls(level, sector->id, *SectorPreset::Get(reference));
     }
 
     // One looping track, faded when the next level has a different one. The volumes

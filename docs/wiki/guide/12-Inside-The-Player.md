@@ -284,7 +284,8 @@ Leave out the condition and the floor hurts even with a suit.
 A secret is a floor, as in Doom. Draw the hidden room, click it, and on its floor pick **Secret** from **Presets...**
 (or drag `Presets/Secret` onto it). The floor gets the `Secret` tag and two events: **On Start** counts it into
 `TotalSecrets`, and the first time the player stands on the floor it adds 1 to `Secrets`, shows "A secret is
-revealed!" and plays a sound. The Intermission shows the result. Hide the way in with a door that looks like the wall
+revealed!" and plays a sound. The Intermission shows the result. The preset also ticks **Secret (Automap)** on the
+room's walls, which only matters with the automap set to **Show Everything Except Secret Walls**. Hide the way in with a door that looks like the wall
 around it, as in Levels 1 and 2.
 
 Standing counts, flying or jumping over doesn't: the event is **Entity Grounded In Sector**, filtered to `Player`,

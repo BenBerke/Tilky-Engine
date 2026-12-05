@@ -137,7 +137,9 @@ protected:
     void RefreshAtlasGpu(RendererTextureSettings setting) override;
 
     // The level's UI Sprites and Texts over what's drawn (the end of Update).
-    void DrawLevelUI(Level& level);
+    // `automap` (if any) goes over the UI Sprites with a negative Draw
+    // Order and under the rest.
+    void DrawLevelUI(Level& level, const Editor2D::Frame* automap = nullptr);
 public:
     void DrawLoadingScreen(Level& uiLevel) override;
 protected:
@@ -278,6 +280,25 @@ private:
     // the far plane instead of where it is. Not whole: its front face alone.
     void DrawGatewayBox(const Gateways::Opening& opening, float depthBehind, bool farDepth, bool whole) const;
     void SetGatewayClip(const GatewayView& view) const;
+
+    // ---- Automap seen pass (OpenGLUpdate.cpp) ----
+    // One pass in flight at a time: its flags are read once its fence has
+    // passed, and only then is the next one drawn.
+    std::unique_ptr<Shader> wallSeenShader;
+    bool wallSeenInitTried = false;
+    bool wallSeenReady = false;
+    GLuint wallSeenSSBO = 0;
+    GLsizeiptr wallSeenCapacity = 0;
+    GLsync wallSeenFence = nullptr;
+    WallSeenPass wallSeenPending;
+    std::vector<std::uint32_t> wallSeenFlags;
+
+    bool InitWallSeenPass();
+    // Over the main view, after its geometry, with its camera.
+    void DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye);
+    // Applies the pass in flight once the GPU is done with it.
+    void CollectWallSeenPass();
+    void DestroyWallSeenPass();
 
     // In game, when there's no active camera or its entity is disabled: a
     // black screen saying so.

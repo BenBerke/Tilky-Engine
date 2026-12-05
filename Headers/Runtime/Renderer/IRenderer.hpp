@@ -52,6 +52,8 @@ public:
         ClearSurfaceMarks();
         fullbright = false;
         entityMarkers = EntityMarkers::Off;
+        automapFrame = nullptr;
+        SetWallSeenTracking(false);
     }
 
     virtual void BeginFrame() = 0;
@@ -272,7 +274,21 @@ public:
 
     void SetEntityMarkers(const EntityMarkers markers) { entityMarkers = markers; }
 
+    // The automap (AutomapSystem): a 2D canvas frame Update() draws over the
+    // game, between the UI Sprites with a negative Draw Order (the weapon)
+    // and the rest of the UI, without clearing. nullptr: none. The frame
+    // must outlive the next Update(). Ends with the session.
+    void SetAutomapFrame(const Editor2D::Frame* frame) { automapFrame = frame; }
+
+    // While on, the game camera's view marks the walls that end up on
+    // screen with WALL_AUTOMAP_SEEN, a frame or two after they were drawn.
+    // Ends with the session; turning it off drops any result not in yet.
+    virtual void SetWallSeenTracking(const bool enabled) { wallSeenTracking = enabled; }
+
 protected:
+    const Editor2D::Frame* automapFrame = nullptr;
+    bool wallSeenTracking = false;
+
     std::vector<SurfaceMark> surfaceMarks;
     bool fullbright = false;
     EntityMarkers entityMarkers = EntityMarkers::Off;

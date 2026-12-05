@@ -135,8 +135,31 @@ instead of being blocked. See [Collider](Collider.md#step-height).
 | **Anchor** | `topAnchor`, `bottomAnchor`, `middleAnchor` | See [Anchor](#anchor). Auto is the top edge for Middle. |
 | **Has Collision** / **Ignored by Raycast** | `middleHasCollision`, `middleIgnoredByRaycast` | Middle only. See [above](#top-bottom-and-middle-textures). |
 | **Tags** | `HasTag`, `GetTag`, `tagCount` | Read-only from scripts. |
+| **Secret (Automap)** | `automapSecret` | Hidden on the automap until the player has seen it, when Project Settings > Automap > **Walls Shown** is **Show Everything Except Secret Walls**. See [Automap](#automap). |
 
 The sector's light also darkens the wall (see [Sector](Sector.md#light)).
+
+## Automap
+
+The engine has a built-in automap: a top-down map of the level that the player opens with a key (Project Settings >
+**Automap**, Tab in new projects, none in projects made before it existed). The game keeps running under it. The
+settings are the key, **Walls Shown**, **Show Player**, **Show Rotation** (an arrow facing where the player looks, or a
+dot), **Wall Color**, **Background Color** (lower its alpha to see the game through), **Show Sector Textures** (each
+shown room's lowest floor) and **Show Entities** (sprites, or green squares).
+
+Like Doom, it draws one-sided walls, and walls between two sectors only where the floor or the ceiling changes height.
+**Walls Shown** picks which of those:
+
+| Walls Shown | |
+|---|---|
+| **Start Hidden** | Only walls the player has seen. A wall counts as seen once some of it was on screen (not hidden behind something). The default, as in Doom. |
+| **Show Everything From Start** | Every wall. |
+| **Show Everything Except Secret Walls** | Every wall but those ticked **Secret (Automap)**, until the player sees them. |
+
+A sector preset with the **Secret Walls (Automap)** part ticks **Secret (Automap)** on every wall around the sector it's
+applied to. Unlinking the preset leaves the walls ticked. The kit's **Secret** preset has it.
+
+In the editor's Play, **Shift+F2** gives the mouse back to the editor, so Tab is left to the game.
 
 ---
 
@@ -189,6 +212,8 @@ check `isValid`.
 | `middleAnchor` | WallAnchor | read/write | Where the middle texture is pinned. |
 | `middleHasCollision` | boolean | read/write | The middle blocks entity colliders. |
 | `middleIgnoredByRaycast` | boolean | read/write | Raycasts and `LineOfSight` pass through the middle. |
+| `automapSecret` | boolean | read/write | Secret on the automap. Saved with the level when set in the editor; a script's change lasts until the level reloads. |
+| `automapSeen` | boolean | read/write | The player has seen some of it on screen, so the automap shows it. Set it to reveal a wall (a map pickup), clear it to hide it again. Not saved. |
 | `tagCount` | integer | read-only | |
 
 ### Methods

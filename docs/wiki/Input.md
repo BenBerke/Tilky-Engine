@@ -55,8 +55,9 @@ Keys are physical positions on a US layout. On other layouts `Key.Z` is the key 
 keyboard, which keeps WASD-style controls in the same place. The same goes for punctuation:
 `Key.Semicolon` is the key right of L, whatever your keyboard prints on it.
 
-In the editor's Play mode, **Tab** also frees the mouse and pauses the game for the editor, so it's
-a poor choice for a gameplay key there. The exported game doesn't do this.
+In the editor's Play mode, **Shift+F2** frees the mouse and pauses the game for the editor, so it's
+a poor choice for a gameplay key there. The exported game doesn't do this. Tab is left to the game
+(it opens the automap by default).
 
 ### The GetAnyKey functions
 
@@ -147,10 +148,10 @@ end
   would untick both.
 - A wrong value (`Cursor.lockState = 7`, `Cursor.visible = "yes"`) raises an error.
 
-**In the editor's Play mode**, Tab still frees the mouse and pauses the game for the editor, and
+**In the editor's Play mode**, Shift+F2 still frees the mouse and pauses the game for the editor, and
 clicking the game view takes it back. A script freeing the cursor is different: the game keeps
 running, exactly as in the exported game, so you can test your menus. When you click back in after
-Tab, the cursor goes back to what the script last set.
+Shift+F2, the cursor goes back to what the script last set.
 
 ```lua
 -- Scripts/PauseMenu.lua (on the player): Escape opens and closes a menu.

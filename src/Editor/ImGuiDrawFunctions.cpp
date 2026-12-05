@@ -1572,6 +1572,10 @@ namespace ImGuiDrawFunctions {
         }
     }
 
+    void KeyBindButton(const char* id, SDL_Scancode* key, const float width) {
+        DrawKeyBindButton(id, key, width);
+    }
+
     constexpr std::pair<MapEditorInternal::MakeLiftSettings::Motion, const char *> kMakeLiftMotionOptions[] = {
         {MapEditorInternal::MakeLiftSettings::DOWN_WAIT_UP, "sector.make_lift.motion.down_wait_up"},
         {MapEditorInternal::MakeLiftSettings::UP_WAIT_DOWN, "sector.make_lift.motion.up_wait_down"},
@@ -5781,6 +5785,10 @@ namespace ImGuiDrawFunctions {
 
         ImGui::Checkbox(Get("wall.blocks_sound").c_str(), &wall.blocksSound);
         Tooltip(Get("editor.tooltip.wall.blocks_sound").c_str());
+
+        bool automapSecret = wall.IsAutomapSecret();
+        if (ImGui::Checkbox(Get("wall.automap_secret").c_str(), &automapSecret)) wall.SetAutomapBit(WALL_AUTOMAP_SECRET, automapSecret);
+        Tooltip(Get("editor.tooltip.wall.automap_secret").c_str());
 
         if (gatewayRequest != nullptr) DrawGatewaySection(wall, *gatewayRequest);
 

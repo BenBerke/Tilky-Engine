@@ -185,6 +185,8 @@ uniform vec4 uHighlightedWall;
 uniform vec4 uHoverColor;
 uniform float uWallAlpha;
 uniform float uWallFaintAlpha;
+uniform float uNormalWallThickness; // pixels
+uniform float uPortalWallThickness;
 
 void main() {
     int index = gl_VertexID / 6;
@@ -203,7 +205,7 @@ void main() {
         if ((flags & 2u) != 0u) { Discard(); return; }
 
         bool portal = line.data.x > 0.5;
-        thickness = portal ? 2.0 : 5.0;
+        thickness = portal ? uPortalWallThickness : uNormalWallThickness;
         color = portal ? uPortalWall : uNormalWall;
         color.a = (flags & 1u) != 0u ? uWallFaintAlpha : uWallAlpha;
     }

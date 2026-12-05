@@ -32,6 +32,7 @@
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Project/AssetSets.hpp"
 #include "Headers/Project/DefaultAssets.hpp"
+#include "Headers/Project/AutomapSettings.hpp"
 #include "Headers/Engine/FolderWatcher.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
 
@@ -77,6 +78,7 @@ namespace {
         GlobalEventVariables::WriteToProjectSettings(settings);
         AssetSets::WriteToProjectSettings(settings);
         DefaultAssets::WriteToProjectSettings(settings);
+        AutomapSettings::WriteToProjectSettings(settings);
 
         return settings;
     }
@@ -134,6 +136,7 @@ namespace MapEditorInternal {
         // A broken "assetLoading" only costs its defaults; it doesn't stop saving.
         AssetSets::LoadFromProjectSettings(settingsPath);
         DefaultAssets::LoadFromProjectSettings(settingsPath);
+        AutomapSettings::LoadFromProjectSettings(settingsPath);
 
         // The Editor Panel's New Sector Properties start with the default
         // sector textures each time the project opens.

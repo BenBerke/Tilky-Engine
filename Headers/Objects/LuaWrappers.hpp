@@ -2701,6 +2701,14 @@ struct ScriptWall {
     [[nodiscard]] bool GetBlocksSound() const { return CheckedWall().blocksSound; }
     void SetBlocksSound(const bool value) const { CheckedWall().blocksSound = value; }
 
+    // Automap: Secret is the editor's checkbox, Seen is set by the renderer
+    // once the wall was on screen (set it to reveal a wall, e.g. an area map).
+    [[nodiscard]] bool GetAutomapSecret() const { return CheckedWall().IsAutomapSecret(); }
+    void SetAutomapSecret(const bool value) const { CheckedWall().SetAutomapBit(WALL_AUTOMAP_SECRET, value); }
+
+    [[nodiscard]] bool GetAutomapSeen() const { return CheckedWall().IsAutomapSeen(); }
+    void SetAutomapSeen(const bool value) const { CheckedWall().SetAutomapBit(WALL_AUTOMAP_SEEN, value); }
+
     // Object State, kept in -128..127.
     [[nodiscard]] int GetState() const { return CheckedWall().state; }
     void SetState(const int value) const { CheckedWall().state = static_cast<int8_t>(std::clamp(value, -128, 127)); }

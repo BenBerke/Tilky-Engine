@@ -98,7 +98,11 @@ enum SectorPresetPart : std::uint32_t {
     SECTOR_PRESET_FLOOR = 1u << 2,   // every floor surface's texture and color
     SECTOR_PRESET_CEILING = 1u << 3, // every ceiling surface's texture and color
     SECTOR_PRESET_LIGHT = 1u << 4,
-    SECTOR_PRESET_SCRIPTS = 1u << 5
+    SECTOR_PRESET_SCRIPTS = 1u << 5,
+    // Not a value but a stamp: applying the preset marks every wall around
+    // the sector Secret on the automap (WALL_AUTOMAP_SECRET). Unlinking or
+    // applying another preset leaves the walls as they are.
+    SECTOR_PRESET_SECRET_WALLS = 1u << 6
 };
 
 struct SectorPresetLink {

@@ -60,6 +60,7 @@ namespace {
             {"eventTags", TagRegistry::GetEventTagIds()}
         };
         GlobalEventVariables::WriteToProjectSettings(settings);
+        AutomapSettings::WriteToProjectSettings(settings); // Doom's automap on Tab
         std::ofstream(project / "ProjectSettings.json") << settings.dump(4);
     }
 

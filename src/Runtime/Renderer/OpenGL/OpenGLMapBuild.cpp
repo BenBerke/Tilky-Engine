@@ -56,6 +56,9 @@ void OpenGL::RefreshFlatTrianglesIfLayoutChanged() {
 void OpenGL::ReloadMap() {
     spdlog::info("Reloading OpenGL renderer map data");
 
+    // Another level: seen flags still on their way belong to the old one.
+    ++wallSeenGeneration;
+
     LevelManager::TriangulateCurrentLevelSectors();
 
     // Walls store atlas region indices, so the atlas comes first.
@@ -80,6 +83,8 @@ bool OpenGL::CreateMap() {
     using namespace OpenGLRendererInternal;
 
     spdlog::info("Creating OpenGL renderer map data");
+
+    ++wallSeenGeneration;
 
     LevelManager::TriangulateCurrentLevelSectors();
 

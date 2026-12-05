@@ -8,6 +8,7 @@
 #include "Headers/Engine/WadRebuild.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Project/AssetSets.hpp"
+#include "Headers/Project/AutomapSettings.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
 #include "Headers/Runtime/RuntimeSession.hpp"
@@ -78,6 +79,10 @@ int main(int argc, char* argv[]) {
     // The loading screen and its progress variable.
     if (!AssetSets::LoadFromProjectSettings(ProjectManager::GetProjectFolder() / "ProjectSettings.json"))
         std::cerr << "Failed to load the asset loading settings from ProjectSettings.json\n";
+
+    // The automap's key and look.
+    if (!AutomapSettings::LoadFromProjectSettings(ProjectManager::GetProjectFolder() / "ProjectSettings.json"))
+        std::cerr << "Failed to load the automap settings from ProjectSettings.json\n";
 
     LevelSerialization::LevelExtraData extraData;
 
