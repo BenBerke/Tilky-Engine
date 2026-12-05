@@ -225,11 +225,14 @@ struct SurfaceTexture {
     // Takes `from`'s frames (textures, durations), animation and phase offset, but keeps
     // this surface's own placement: frame i keeps the offset, scale, flips
     // and scroll speed of this surface's frame i (its last one past the end).
-    // What a texture-only paste does.
+    // An untextured surface has the default placement (offset 0, scale 1,
+    // no flip), not `from`'s. What a texture-only paste does.
     void PasteFramesKeepingPlacement(const SurfaceTexture& from) {
+        static const TextureFrame DEFAULT_PLACEMENT;
+
         std::vector<TextureFrame> pasted = from.frames;
-        if (!frames.empty())
-            for (size_t i = 0; i < pasted.size(); ++i) pasted[i].CopyPlacement(frames[std::min(i, frames.size() - 1)]);
+        for (size_t i = 0; i < pasted.size(); ++i)
+            pasted[i].CopyPlacement(frames.empty() ? DEFAULT_PLACEMENT : frames[std::min(i, frames.size() - 1)]);
         frames = std::move(pasted);
         animation = from.animation;
         phaseOffset = from.phaseOffset;

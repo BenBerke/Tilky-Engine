@@ -4058,11 +4058,54 @@ namespace MapEditorInternal {
 
             return neighbours;
         }
+
+        // The heights a floor or ceiling may take, inside its interval: a
+        // floor below its ceiling and above the interval under it, a ceiling
+        // the other way round. Empty (low > high) when there's no room.
+        std::pair<float, float> FlatHeightLimits(const Sector& sector, const int floorIndex, const bool ceiling) {
+            const SectorFloor& interval = sector.floors[floorIndex];
+
+            const float low = ceiling
+                ? interval.floor.height + MIN_ROOM_HEIGHT
+                : floorIndex > 0 ? sector.floors[floorIndex - 1].ceiling.height : std::numeric_limits<float>::lowest();
+            const float high = ceiling
+                ? floorIndex + 1 < static_cast<int>(sector.floors.size()) ? sector.floors[floorIndex + 1].floor.height : std::numeric_limits<float>::max()
+                : interval.ceiling.height - MIN_ROOM_HEIGHT;
+
+            return {low, high};
+        }
+
+        // Sets a floor or ceiling's height. Entities standing on a floor ride
+        // along; their old positions are added to `riders`.
+        void SetFlatHeight(Level& level, Sector& sector, const int floorIndex, const bool ceiling, const float height, EntityTransformUndo& riders) {
+            constexpr float STANDING_EPSILON = 0.01f;
+
+            const std::vector<SectorFloor> floorsBefore = sector.floors;
+            SectorFloor& interval = sector.floors[floorIndex];
+
+            if (!ceiling) {
+                const int sectorIndex = static_cast<int>(&sector - level.sectors.data());
+                const float delta = height - interval.floor.height;
+
+                for (ComponentTransform& transform : level.transforms.components) {
+                    const Vector2 point = {transform.position.x, transform.position.z};
+                    if (MapQueries::FindSectorContainingPoint(level.sectors, point) != sectorIndex) continue;
+                    if (std::abs(transform.position.y - MapQueries::SurfaceHeightAt(sector, interval.floor, point)) > STANDING_EPSILON) continue;
+
+                    riders.positions.emplace_back(transform.ownerID, transform.position);
+                    transform.SetPosition({transform.position.x, transform.position.y + delta, transform.position.z});
+                    transform.isDirty = true;
+                }
+            }
+
+            (ceiling ? interval.ceiling.height : interval.floor.height) = height;
+
+            if (!sector.children.empty()) level.PropagateSectorChanges(sector.id, floorsBefore, sector.light);
+        }
     }
 
     int MoveFlatsToNeighbourHeight(Level& level, const std::vector<FlatTarget>& targets, const bool raise, const bool extreme) {
         constexpr float HEIGHT_EPSILON = 0.001f;
-        constexpr float STANDING_EPSILON = 0.01f;
 
         struct Move {
             FlatTarget target;
@@ -4102,16 +4145,8 @@ namespace MapEditorInternal {
 
             if (!best.has_value()) continue;
 
-            // Kept inside the interval: a floor below its ceiling and above
-            // the interval under it, a ceiling the other way round.
-            const int fi = target.floorIndex;
-            const float low = target.ceiling
-                ? interval.floor.height + MIN_ROOM_HEIGHT
-                : fi > 0 ? sector->floors[fi - 1].ceiling.height : std::numeric_limits<float>::lowest();
-            const float high = target.ceiling
-                ? fi + 1 < static_cast<int>(sector->floors.size()) ? sector->floors[fi + 1].floor.height : std::numeric_limits<float>::max()
-                : interval.ceiling.height - MIN_ROOM_HEIGHT;
-
+            // Kept inside the interval.
+            const auto [low, high] = FlatHeightLimits(*sector, target.floorIndex, target.ceiling);
             if (low > high) continue;
 
             const float height = std::clamp(*best, low, high);
@@ -4128,31 +4163,8 @@ namespace MapEditorInternal {
 
         EntityTransformUndo riders;
 
-        for (const Move& move : moves) {
-            Sector* sector = level.GetSector(move.target.sectorID);
-            const std::vector<SectorFloor> floorsBefore = sector->floors;
-            SectorFloor& interval = sector->floors[move.target.floorIndex];
-
-            // Entities standing on a floor ride along with it.
-            if (!move.target.ceiling) {
-                const int sectorIndex = static_cast<int>(sector - level.sectors.data());
-                const float delta = move.height - interval.floor.height;
-
-                for (ComponentTransform& transform : level.transforms.components) {
-                    const Vector2 point = {transform.position.x, transform.position.z};
-                    if (MapQueries::FindSectorContainingPoint(level.sectors, point) != sectorIndex) continue;
-                    if (std::abs(transform.position.y - MapQueries::SurfaceHeightAt(*sector, interval.floor, point)) > STANDING_EPSILON) continue;
-
-                    riders.positions.emplace_back(transform.ownerID, transform.position);
-                    transform.SetPosition({transform.position.x, transform.position.y + delta, transform.position.z});
-                    transform.isDirty = true;
-                }
-            }
-
-            (move.target.ceiling ? interval.ceiling.height : interval.floor.height) = move.height;
-
-            if (!sector->children.empty()) level.PropagateSectorChanges(sector->id, floorsBefore, sector->light);
-        }
+        for (const Move& move : moves)
+            SetFlatHeight(level, *level.GetSector(move.target.sectorID), move.target.floorIndex, move.target.ceiling, move.height, riders);
 
         if (!riders.positions.empty()) step.carriedEntities = std::move(riders);
 
@@ -4311,6 +4323,250 @@ namespace MapEditorInternal {
             PushGeometryUndoSnapshot(std::move(before), "editor.history.match_brightness", changed);
             MarkUnsavedChanges();
         }
+
+        return changed;
+    }
+
+    // ---- Part clipboard -----------------------------------------------------
+
+    PartClipboard partClipboard;
+
+    void CopyPartsFromFlat(const Sector& sector, const int floorIndex, const bool ceiling) {
+        if (floorIndex < 0 || floorIndex >= static_cast<int>(sector.floors.size())) return;
+
+        const SectorFloor& interval = sector.floors[floorIndex];
+        const SectorSurface& surface = ceiling ? interval.ceiling : interval.floor;
+
+        PartClipboard copied;
+        copied.hasHeight = true;
+        copied.height = surface.height;
+        copied.hasSlope = true;
+        copied.slopeDirection = surface.slopeDirection;
+        copied.slopeStrength = surface.slopeStrength;
+        copied.hasLight = true;
+        copied.light = sector.light;
+        copied.hasTint = true;
+        copied.tint = surface.color;
+        copied.hasPlacement = !surface.texture.frames.empty();
+        copied.placement = surface.texture.FirstFrame();
+        copied.hasTags = true;
+        copied.tagIds = interval.tagIds;
+
+        partClipboard = std::move(copied);
+    }
+
+    void CopyPartsFromWall(const Wall& wall, std::optional<WallSurfaceSlot> slot) {
+        if (!slot) {
+            for (const WallSurfaceSlot candidate : WALL_SURFACE_SLOTS) {
+                if (wall.Surface(candidate).texture.Empty()) continue;
+                slot = candidate;
+                break;
+            }
+        }
+
+        const SurfaceTexture& texture = wall.Surface(slot.value_or(WallSurfaceSlot::Top)).texture;
+
+        PartClipboard copied;
+        copied.hasTint = true;
+        copied.tint = wall.color;
+        copied.hasPlacement = !texture.frames.empty();
+        copied.placement = texture.FirstFrame();
+        copied.hasTags = true;
+        copied.tagIds = wall.tagIds;
+
+        partClipboard = std::move(copied);
+    }
+
+    namespace {
+        struct PastePartInfo {
+            const char* historyKey;  // en.json
+            const char* pastedToast; // en.json, %d = how many
+            const char* missingToast;
+        };
+
+        PastePartInfo InfoOf(const PastePart part) {
+            switch (part) {
+                case PastePart::Height:     return {"editor.history.paste_height",     "editor.toast.height_pasted",     "editor.toast.no_height_copied"};
+                case PastePart::Slope:      return {"editor.history.paste_slope",      "editor.toast.slope_pasted",      "editor.toast.no_slope_copied"};
+                case PastePart::Brightness: return {"editor.history.paste_brightness", "editor.toast.brightness_pasted", "editor.toast.no_brightness_copied"};
+                case PastePart::Tint:       return {"editor.history.paste_tint",       "editor.toast.tint_pasted",       "editor.toast.no_tint_copied"};
+                case PastePart::Placement:  return {"editor.history.paste_placement",  "editor.toast.placement_pasted",  "editor.toast.no_placement_copied"};
+                case PastePart::Offset:     return {"editor.history.paste_offset",     "editor.toast.offset_pasted",     "editor.toast.no_placement_copied"};
+                case PastePart::Scale:      return {"editor.history.paste_scale",      "editor.toast.scale_pasted",      "editor.toast.no_placement_copied"};
+                case PastePart::Tags:       return {"editor.history.paste_tags",       "editor.toast.tags_pasted",       "editor.toast.no_tags_copied"};
+            }
+            return {"", "", ""};
+        }
+
+        bool ClipboardHas(const PastePart part) {
+            const PartClipboard& clipboard = partClipboard;
+
+            switch (part) {
+                case PastePart::Height:     return clipboard.hasHeight;
+                case PastePart::Slope:      return clipboard.hasSlope;
+                case PastePart::Brightness: return clipboard.hasLight;
+                case PastePart::Tint:       return clipboard.hasTint;
+                case PastePart::Placement:
+                case PastePart::Offset:
+                case PastePart::Scale:      return clipboard.hasPlacement;
+                case PastePart::Tags:       return clipboard.hasTags;
+            }
+            return false;
+        }
+
+        // Every frame of `texture` takes the copied placement, or only its
+        // offset or scale. True if anything changed.
+        bool PastePlacementInto(SurfaceTexture& texture, const PastePart part) {
+            const TextureFrame& from = partClipboard.placement;
+            bool changed = false;
+
+            texture.ForEachFrame([&](TextureFrame& frame) {
+                const TextureFrame before = frame;
+
+                if (part == PastePart::Offset) frame.textureOffset = from.textureOffset;
+                else if (part == PastePart::Scale) frame.textureScale = from.textureScale;
+                else frame.CopyPlacement(from);
+
+                changed = changed || !(frame == before);
+            });
+
+            return changed;
+        }
+
+        bool SameTint(const Vector4& a, const Vector4& b) {
+            return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
+        }
+    }
+
+    int PastePartOnto(Level& level, const PastePart part, const std::vector<WallPartTarget>& walls, const std::vector<FlatTarget>& flats) {
+        const PastePartInfo info = InfoOf(part);
+
+        if (!ClipboardHas(part)) {
+            ImGuiDrawFunctions::ShowNotification(Localisation::Get(info.missingToast).c_str(), true, 2.0f);
+            return -1;
+        }
+
+        const PartClipboard& clipboard = partClipboard;
+
+        UndoStep step;
+        step.kind = UNDO_GEOMETRY;
+        step.labelKey = info.historyKey;
+        step.geometry = CaptureGeometryUndoSnapshot();
+
+        EntityTransformUndo riders;
+        std::vector<ID> litSectors; // brightness goes once per sector
+        int changed = 0;
+
+        for (const WallPartTarget& target : walls) {
+            const auto it = level.wallIDToIndex.find(target.wallID);
+            if (it == level.wallIDToIndex.end()) continue;
+
+            Wall& wall = level.walls[it->second];
+            bool wallChanged = false;
+
+            switch (part) {
+                case PastePart::Tint:
+                    wallChanged = !SameTint(wall.color, clipboard.tint);
+                    wall.color = clipboard.tint;
+                    break;
+
+                case PastePart::Tags:
+                    wallChanged = wall.tagIds != clipboard.tagIds;
+                    wall.tagIds = clipboard.tagIds;
+                    break;
+
+                case PastePart::Placement:
+                case PastePart::Offset:
+                case PastePart::Scale:
+                    if (target.slot) wallChanged = PastePlacementInto(wall.Surface(*target.slot).texture, part);
+                    else {
+                        // Bitwise or: every piece takes it.
+                        wallChanged = PastePlacementInto(wall.top.texture, part) | PastePlacementInto(wall.bottom.texture, part);
+                        if (wall.HasMiddle()) wallChanged = PastePlacementInto(wall.middle.texture, part) || wallChanged;
+                    }
+                    break;
+
+                default: // height, slope and brightness are the flats'
+                    break;
+            }
+
+            changed += wallChanged;
+        }
+
+        for (const FlatTarget& target : flats) {
+            Sector* sector = level.GetSector(target.sectorID);
+            if (sector == nullptr || target.floorIndex < 0 || target.floorIndex >= static_cast<int>(sector->floors.size())) continue;
+
+            SectorFloor& interval = sector->floors[target.floorIndex];
+            SectorSurface& surface = target.ceiling ? interval.ceiling : interval.floor;
+            const std::vector<SectorFloor> floorsBefore = sector->floors;
+            const Vector3 lightBefore = sector->light;
+            bool flatChanged = false;
+
+            switch (part) {
+                case PastePart::Height: {
+                    const auto [low, high] = FlatHeightLimits(*sector, target.floorIndex, target.ceiling);
+                    if (low > high) break;
+
+                    const float height = std::clamp(clipboard.height, low, high);
+                    if (height == surface.height) break;
+
+                    // Sets the height and propagates to children itself.
+                    SetFlatHeight(level, *sector, target.floorIndex, target.ceiling, height, riders);
+                    ++changed;
+                    continue;
+                }
+
+                case PastePart::Slope:
+                    flatChanged = surface.slopeDirection != clipboard.slopeDirection || surface.slopeStrength != clipboard.slopeStrength;
+                    surface.slopeDirection = clipboard.slopeDirection;
+                    surface.slopeStrength = clipboard.slopeStrength;
+                    break;
+
+                case PastePart::Brightness: {
+                    if (std::ranges::find(litSectors, sector->id) != litSectors.end()) break;
+                    litSectors.push_back(sector->id);
+
+                    const Vector3& light = clipboard.light;
+                    flatChanged = sector->light.x != light.x || sector->light.y != light.y || sector->light.z != light.z;
+                    sector->light = light;
+                    break;
+                }
+
+                case PastePart::Tint:
+                    flatChanged = !SameTint(surface.color, clipboard.tint);
+                    surface.color = clipboard.tint;
+                    break;
+
+                case PastePart::Placement:
+                case PastePart::Offset:
+                case PastePart::Scale:
+                    flatChanged = PastePlacementInto(surface.texture, part);
+                    break;
+
+                case PastePart::Tags:
+                    flatChanged = interval.tagIds != clipboard.tagIds;
+                    interval.tagIds = clipboard.tagIds;
+                    break;
+            }
+
+            if (!flatChanged) continue;
+
+            if (!sector->children.empty()) level.PropagateSectorChanges(sector->id, floorsBefore, lightBefore);
+            ++changed;
+        }
+
+        if (changed > 0) {
+            step.count = changed;
+            if (!riders.positions.empty()) step.carriedEntities = std::move(riders);
+
+            PushUndoStep(std::move(step));
+            MarkUnsavedChanges();
+        }
+
+        char message[128];
+        std::snprintf(message, sizeof(message), Localisation::Get(info.pastedToast).c_str(), changed);
+        ImGuiDrawFunctions::ShowNotification(message, changed == 0, 1.5f);
 
         return changed;
     }

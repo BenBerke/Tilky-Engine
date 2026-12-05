@@ -292,7 +292,6 @@ namespace MapEditorInternal {
         {"raise_ceiling_to_neighbour", "editor.key.raise_ceiling_to_neighbour", "editor.key_group.editing", KEYSCOPE_MAP, {SDL_SCANCODE_HOME}},
         {"lower_ceiling_to_neighbour", "editor.key.lower_ceiling_to_neighbour", "editor.key_group.editing", KEYSCOPE_MAP, {SDL_SCANCODE_END}},
         {"match_brightness", "editor.key.match_brightness", "editor.key_group.editing",    KEYSCOPE_MAP, {SDL_SCANCODE_Y}},
-        {"add_comment",      "editor.key.add_comment",      "editor.key_group.editing",    KEYSCOPE_MAP, {SDL_SCANCODE_C}},
 
         {"finish_shape",     "editor.key.finish_shape",     "editor.key_group.drawing",    KEYSCOPE_MAP, {SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE}},
         {"undo_point",       "editor.key.undo_point",       "editor.key_group.drawing",    KEYSCOPE_MAP, {SDL_SCANCODE_BACKSPACE}},
@@ -357,7 +356,6 @@ namespace MapEditorInternal {
         {"rt_raise_to_neighbour", "editor.key.rt_raise_to_neighbour", "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_PAGEUP}},
         {"rt_lower_to_neighbour", "editor.key.rt_lower_to_neighbour", "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_PAGEDOWN}},
         {"rt_match_brightness", "editor.key.rt_match_brightness", "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_J}},
-        {"rt_add_comment",      "editor.key.rt_add_comment",      "editor.key_group.runtime_editing",  KEYSCOPE_RUNTIME, {SDL_SCANCODE_C}},
         {"rt_slope_between_neighbours", "editor.key.rt_slope_between_neighbours", "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_K}},
         {"rt_select_by_texture", "editor.key.rt_select_by_texture", "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_RALT}},
         {"rt_select_connected", "editor.key.rt_select_connected", "editor.key_group.runtime_editing", KEYSCOPE_RUNTIME, {SDL_SCANCODE_Z}},
@@ -396,9 +394,11 @@ namespace MapEditorInternal {
         {"save",             "editor.combo.save",             "editor.key_group.shortcuts",         KEYSCOPE_MAP,     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_S, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_S}},
         {"copy_sector_events",  "editor.combo.copy_sector_events",  "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C}},
         {"paste_sector_events", "editor.combo.paste_sector_events", "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V}},
-        {"copy_sector_all",     "editor.combo.copy_sector_all",     "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C, SDL_SCANCODE_RSHIFT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C}},
-        {"paste_sector_all",    "editor.combo.paste_sector_all",    "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V, SDL_SCANCODE_RSHIFT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V}},
         {"delete_leave_void",   "editor.combo.delete_leave_void",   "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_DELETE, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_DELETE}},
+        // Right Shift+C, not plain C, so it stays out of the way of Ctrl+C/V.
+        // Was a single-key binding saved under keyBindings; as a combo the
+        // old plain C in a settings file isn't read.
+        {"add_comment",         "editor.key.add_comment",           "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_RSHIFT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN}},
 
         {"rt_undo",          "editor.combo.rt_undo",          "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Z, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Z}},
         // Redo is Ctrl+Shift+Z in every editor (Ctrl+Y flips textures in
@@ -406,7 +406,7 @@ namespace MapEditorInternal {
         // the old Ctrl+Y doesn't bring it back.
         {"rt_redo_shift",    "editor.combo.rt_redo",          "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_LSHIFT, SDL_SCANCODE_Z, SDL_SCANCODE_RCTRL, SDL_SCANCODE_RSHIFT, SDL_SCANCODE_Z}},
         {"rt_copy_texture",  "editor.combo.rt_copy_texture",  "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C}},
-        {"rt_copy_texture_placement", "editor.combo.rt_copy_texture_placement", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C}},
+        {"rt_copy_texture_placement", "editor.combo.rt_copy_texture_placement", "editor.key_group.runtime_shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C}},
         {"rt_paste_texture", "editor.combo.rt_paste_texture", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V}},
         {"rt_paste_texture_placement", "editor.combo.rt_paste_texture_placement", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V}},
         {"rt_copy_properties", "editor.combo.rt_copy_properties", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_R, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_R}},
@@ -419,6 +419,18 @@ namespace MapEditorInternal {
         {"rt_flood_fill_texture", "editor.combo.rt_flood_fill_texture", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_F, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_F}},
         {"rt_flip_texture_x", "editor.combo.rt_flip_texture_x", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_X, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_X}},
         {"rt_flip_texture_y", "editor.combo.rt_flip_texture_y", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Y, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Y}},
+        {"rt_add_comment",   "editor.key.rt_add_comment",     "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_RSHIFT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN}},
+
+        // Part pastes: both editors (see ComboUsedInScope). No Shift in any
+        // of them; the _alt / _tab save names drop the earlier Shift defaults.
+        {"paste_height", "editor.combo.paste_height", "editor.key_group.part_pastes", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_H, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_H}},
+        {"paste_slope", "editor.combo.paste_slope", "editor.key_group.part_pastes", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_H, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_H}},
+        {"paste_brightness", "editor.combo.paste_brightness", "editor.key_group.part_pastes", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_B, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_B}},
+        {"paste_tint", "editor.combo.paste_tint", "editor.key_group.part_pastes", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_B, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_B}},
+        {"paste_placement_alt", "editor.combo.paste_placement", "editor.key_group.part_pastes", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_LALT, SDL_SCANCODE_V, SDL_SCANCODE_RCTRL, SDL_SCANCODE_RALT, SDL_SCANCODE_V}},
+        {"paste_offset_tab", "editor.combo.paste_offset", "editor.key_group.part_pastes", KEYSCOPE_RUNTIME, {SDL_SCANCODE_TAB, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN}},
+        {"paste_scale_tab", "editor.combo.paste_scale", "editor.key_group.part_pastes", KEYSCOPE_RUNTIME, {SDL_SCANCODE_TAB, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_S, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN}},
+        {"paste_tags", "editor.combo.paste_tags", "editor.key_group.part_pastes", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_T, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_T}},
 
         {"select_group_1", "editor.combo.select_group_1", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_1, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_1}},
         {"select_group_2", "editor.combo.select_group_2", "editor.key_group.selection_groups", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_2, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_2}},
@@ -476,6 +488,8 @@ namespace MapEditorInternal {
         // combos, so their keys are taken there too: Alt+V mustn't also
         // press V (show the Editor panel). The selection group combos are
         // the runtime editor's too: Alt+1 mustn't also pick the Move tool.
+        // The part pastes are both editors': Ctrl+H mustn't also flip a
+        // linedef.
         bool ComboUsedInScope(const int combo, const KeyBindScope scope) {
             if (COMBO_INFO[combo].scope == scope) return true;
             if (combo >= COMBO_SELECT_GROUP_1 && combo <= COMBO_SELECT_GROUP_LAST) return scope == KEYSCOPE_RUNTIME;
@@ -489,7 +503,7 @@ namespace MapEditorInternal {
                 case COMBO_RT_PASTE_TEXTURE_PLACEMENT:
                     return true;
                 default:
-                    return false;
+                    return combo >= COMBO_PASTE_HEIGHT && combo <= COMBO_PASTE_TAGS;
             }
         }
 

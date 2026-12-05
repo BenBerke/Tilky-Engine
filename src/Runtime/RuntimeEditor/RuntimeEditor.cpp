@@ -1061,9 +1061,10 @@ namespace {
         });
     }
 
-    // Ctrl+C / Ctrl+V copy and paste a surface's frames (textures,
-    // durations, animation); Alt+C / Alt+V each frame's offset, scale, flip
-    // and offset per second as well. Walls and flats share one clipboard.
+    // Ctrl+C copies a surface's frames (textures, durations, animation) with
+    // each frame's offset, scale, flip and offset per second. Ctrl+V pastes
+    // the frames only, Alt+V the placement as well. Walls and flats share
+    // one clipboard.
     struct SurfaceClipboard {
         bool hasTexture = false;
         bool hasPlacement = false; // copied with Alt
@@ -2428,6 +2429,48 @@ namespace {
         ImGuiDrawFunctions::ShowNotification(message, false, 1.5f);
     }
 
+    // The hovered wall piece, floor or ceiling into the shared part
+    // clipboard (MapEditorInternal::PartClipboard), which every copy fills.
+    void CopyHoveredParts(const Level& level) {
+        if (hoveredSurface.type == RayHitType::Wall) {
+            if (hoveredSurface.wallIndex >= 0 && hoveredSurface.wallIndex < static_cast<int>(level.walls.size()))
+                MapEditorInternal::CopyPartsFromWall(level.walls[hoveredSurface.wallIndex], hoveredSurface.wallSlot);
+        }
+        else if ((hoveredSurface.type == RayHitType::SectorFloor || hoveredSurface.type == RayHitType::SectorCeiling) &&
+                 hoveredSurface.sectorIndex >= 0 && hoveredSurface.sectorIndex < static_cast<int>(level.sectors.size())) {
+            MapEditorInternal::CopyPartsFromFlat(level.sectors[hoveredSurface.sectorIndex], hoveredSurface.floorIndex,
+                                                 hoveredSurface.type == RayHitType::SectorCeiling);
+        }
+    }
+
+    // A part paste (Ctrl+H height and so on) onto the hovered wall piece,
+    // floor or ceiling, selected or not; the selection only takes it when
+    // the cursor isn't on one, like the texture paste.
+    void PasteHoveredOrSelectedPart(Level& level, const MapEditorInternal::PastePart part, const bool hoverAllowed) {
+        std::vector<MapEditorInternal::WallPartTarget> walls;
+        std::vector<MapEditorInternal::FlatTarget> flats;
+
+        const bool hoveringWall = hoverAllowed && hoveredSurface.type == RayHitType::Wall &&
+            hoveredSurface.wallIndex >= 0 && hoveredSurface.wallIndex < static_cast<int>(level.walls.size());
+        const bool hoveringFlat = hoverAllowed &&
+            (hoveredSurface.type == RayHitType::SectorFloor || hoveredSurface.type == RayHitType::SectorCeiling) &&
+            hoveredSurface.sectorIndex >= 0 && hoveredSurface.sectorIndex < static_cast<int>(level.sectors.size());
+
+        if (hoveringWall) walls.push_back({level.walls[hoveredSurface.wallIndex].id, hoveredSurface.wallSlot});
+        else if (hoveringFlat)
+            flats.push_back({level.sectors[hoveredSurface.sectorIndex].id, hoveredSurface.floorIndex, hoveredSurface.type == RayHitType::SectorCeiling});
+        else {
+            for (const int wallIndex : selectedWalls)
+                if (wallIndex >= 0 && wallIndex < static_cast<int>(level.walls.size())) walls.push_back({level.walls[wallIndex].id, std::nullopt});
+
+            for (const SelectedFlat& flat : selectedFlats)
+                if (flat.sectorIndex >= 0 && flat.sectorIndex < static_cast<int>(level.sectors.size()))
+                    flats.push_back({level.sectors[flat.sectorIndex].id, flat.floorIndex, flat.surface == RayHitType::SectorCeiling});
+        }
+
+        MapEditorInternal::PastePartOnto(level, part, walls, flats);
+    }
+
     // Copies the hovered surface. False if the cursor isn't on one.
     bool CopyHoveredSurface(Level& level, const bool withPlacement) {
         return ForHoveredSurface(level, [&](const auto& surface) {
@@ -3672,14 +3715,14 @@ namespace RuntimeEditor {
             // Same as the map editor's Save & Play.
             if (MapEditorInternal::GetKeyBindDown(MapEditorInternal::KEYBIND_RT_SAVE_AND_PLAY)) MapEditorInternal::SaveAndPlay();
 
-            // Texture copy / paste. With placement wins when both fire.
-            const bool copyWithPlacement = GetComboDown(MapEditorInternal::COMBO_RT_COPY_TEXTURE_PLACEMENT);
+            // Texture copy / paste. Ctrl+C copies the texture with its
+            // placement and the paste decides: Ctrl+V the texture only,
+            // Alt+V with the placement. No Alt+C here (the 2D map keeps it).
+            if (GetComboDown(MapEditorInternal::COMBO_RT_COPY_TEXTURE) && !mouseBlockedByImGui) {
+                CopyHoveredParts(level);
 
-            if ((copyWithPlacement || GetComboDown(MapEditorInternal::COMBO_RT_COPY_TEXTURE)) &&
-                !mouseBlockedByImGui && CopyHoveredSurface(level, copyWithPlacement)) {
-                ImGuiDrawFunctions::ShowNotification(Localisation::Get(copyWithPlacement
-                    ? "runtime_editor.toast.texture_and_placement_copied"
-                    : "runtime_editor.toast.texture_copied").c_str(), false, 1.5f);
+                if (CopyHoveredSurface(level, true))
+                    ImGuiDrawFunctions::ShowNotification(Localisation::Get("runtime_editor.toast.texture_copied").c_str(), false, 1.5f);
             }
 
             const bool pasteWithPlacement = GetComboDown(MapEditorInternal::COMBO_RT_PASTE_TEXTURE_PLACEMENT);
@@ -3695,11 +3738,19 @@ namespace RuntimeEditor {
             }
 
             // Wall / sector property copy and paste.
-            if (GetComboDown(MapEditorInternal::COMBO_RT_COPY_PROPERTIES) && !mouseBlockedByImGui && CopyHoveredProperties(level)) {
-                ImGuiDrawFunctions::ShowNotification(Localisation::Get(propertyClipboard.kind == PropertyClipboard::Kind::Wall
-                    ? "runtime_editor.toast.wall_properties_copied"
-                    : "runtime_editor.toast.sector_properties_copied").c_str(), false, 1.5f);
+            if (GetComboDown(MapEditorInternal::COMBO_RT_COPY_PROPERTIES) && !mouseBlockedByImGui) {
+                CopyHoveredParts(level);
+
+                if (CopyHoveredProperties(level))
+                    ImGuiDrawFunctions::ShowNotification(Localisation::Get(propertyClipboard.kind == PropertyClipboard::Kind::Wall
+                        ? "runtime_editor.toast.wall_properties_copied"
+                        : "runtime_editor.toast.sector_properties_copied").c_str(), false, 1.5f);
             }
+
+            // Height, slope, brightness, tint, placement, offset, scale or
+            // tags from the shared part clipboard.
+            for (const auto& [combo, part] : MapEditorInternal::PART_PASTE_COMBOS)
+                if (GetComboDown(combo)) PasteHoveredOrSelectedPart(level, part, !mouseBlockedByImGui);
 
             if (GetComboDown(MapEditorInternal::COMBO_RT_PASTE_PROPERTIES)) {
                 UndoStep before = CaptureGeometry(level, "runtime_editor.history.paste_properties");
@@ -3806,7 +3857,7 @@ namespace RuntimeEditor {
 
             // A comment on the hovered wall, floor or ceiling (its sector) or
             // entity, or a pin where the cursor points at nothing else.
-            if (!mouseBlockedByImGui && hit.has_value() && MapEditorInternal::GetKeyBindDown(MapEditorInternal::KEYBIND_RT_ADD_COMMENT)) {
+            if (!mouseBlockedByImGui && hit.has_value() && MapEditorInternal::GetComboDown(MapEditorInternal::COMBO_RT_ADD_COMMENT)) {
                 EditorCommentTarget target = EditorCommentTarget::PIN;
                 ID targetID = INVALID_ID;
 

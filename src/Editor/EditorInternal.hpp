@@ -1756,7 +1756,6 @@ namespace MapEditorInternal {
         KEYBIND_RAISE_CEILING_TO_NEIGHBOUR,
         KEYBIND_LOWER_CEILING_TO_NEIGHBOUR,
         KEYBIND_MATCH_BRIGHTNESS,
-        KEYBIND_ADD_COMMENT,
 
         // Drawing (Sector Mode)
         KEYBIND_FINISH_SHAPE,
@@ -1828,7 +1827,6 @@ namespace MapEditorInternal {
         KEYBIND_RT_RAISE_TO_NEIGHBOUR,
         KEYBIND_RT_LOWER_TO_NEIGHBOUR,
         KEYBIND_RT_MATCH_BRIGHTNESS,
-        KEYBIND_RT_ADD_COMMENT,
         KEYBIND_RT_SLOPE_BETWEEN_NEIGHBOURS,
         KEYBIND_RT_SELECT_BY_TEXTURE, // held with right click
         KEYBIND_RT_SELECT_CONNECTED,  // held with right click: connected, same texture
@@ -1944,9 +1942,8 @@ namespace MapEditorInternal {
         COMBO_SAVE,
         COMBO_COPY_SECTOR_EVENTS,  // Sector Mode: events and dispatches
         COMBO_PASTE_SECTOR_EVENTS,
-        COMBO_COPY_SECTOR_ALL,     // Sector Mode: everything but the outline
-        COMBO_PASTE_SECTOR_ALL,
         COMBO_DELETE_LEAVE_VOID,   // Delete, but selected sectors leave a hole
+        COMBO_ADD_COMMENT,
 
         // Runtime editor
         COMBO_RT_UNDO,
@@ -1965,6 +1962,18 @@ namespace MapEditorInternal {
         COMBO_RT_FLOOD_FILL_TEXTURE,
         COMBO_RT_FLIP_TEXTURE_X,
         COMBO_RT_FLIP_TEXTURE_Y,
+        COMBO_RT_ADD_COMMENT,
+
+        // Part pastes from the shared part clipboard (PartClipboard), both
+        // the 2D and the runtime editor.
+        COMBO_PASTE_HEIGHT,
+        COMBO_PASTE_SLOPE,
+        COMBO_PASTE_BRIGHTNESS,
+        COMBO_PASTE_TINT,
+        COMBO_PASTE_PLACEMENT,
+        COMBO_PASTE_OFFSET,
+        COMBO_PASTE_SCALE,
+        COMBO_PASTE_TAGS,
 
         // Selection groups, both the 2D and the runtime editor. Held with
         // the assign key, they store the selection instead.
@@ -2118,6 +2127,68 @@ namespace MapEditorInternal {
     // Gives each sector the light (colour and level) of `sourceSectorID`.
     // One undo step; returns how many changed.
     int MatchSectorBrightness(Level& level, const std::vector<ID>& sectorIDs, ID sourceSectorID);
+
+    // ---- Part clipboard (MapEditorGeometry.cpp) ----------------------------
+    // Every copy in either editor (texture, texture + placement, Scene
+    // properties, Sector Mode Alt+C) also takes these parts from the wall,
+    // floor or ceiling it copied from, and each part has a paste of its own.
+    // One clipboard for both editors. A copy replaces all of it: a part the
+    // source doesn't have (a wall has no height) isn't there to paste.
+    struct PartClipboard {
+        bool hasHeight = false;
+        float height = 0.0f;
+
+        bool hasSlope = false;
+        SlopeDirection slopeDirection = PLUS_X;
+        float slopeStrength = 0.0f;
+
+        bool hasLight = false; // the sector's brightness
+        Vector3 light = {};
+
+        bool hasTint = false; // a flat's colour, or a wall's
+        Vector4 tint = {};
+
+        bool hasPlacement = false; // offset, scale, flip and scroll of the first frame
+        TextureFrame placement;
+
+        bool hasTags = false; // a floor's tags, or a wall's
+        std::vector<TagId> tagIds;
+    };
+
+    extern PartClipboard partClipboard;
+
+    void CopyPartsFromFlat(const Sector& sector, int floorIndex, bool ceiling);
+    // `slot`: the piece the placement comes from; none takes the first
+    // piece with a texture.
+    void CopyPartsFromWall(const Wall& wall, std::optional<WallSurfaceSlot> slot);
+
+    enum class PastePart { Height, Slope, Brightness, Tint, Placement, Offset, Scale, Tags };
+
+    // A wall to paste onto: one piece, or with no slot all it shows (top,
+    // bottom, and middle when it has one).
+    struct WallPartTarget {
+        ID wallID = INVALID_ID;
+        std::optional<WallSurfaceSlot> slot;
+    };
+
+    // Pastes `part` onto the walls and flats that take it (height, slope and
+    // brightness only go onto flats; brightness once per sector). Heights
+    // stay inside their floor interval and carry what stands on a floor.
+    // One undo step. Returns how many changed, or -1 when the clipboard has
+    // no such part. Shows a toast either way.
+    int PastePartOnto(Level& level, PastePart part, const std::vector<WallPartTarget>& walls, const std::vector<FlatTarget>& flats);
+
+    // Each part paste's combo.
+    inline constexpr std::pair<EditorCombo, PastePart> PART_PASTE_COMBOS[] = {
+        {COMBO_PASTE_HEIGHT, PastePart::Height},
+        {COMBO_PASTE_SLOPE, PastePart::Slope},
+        {COMBO_PASTE_BRIGHTNESS, PastePart::Brightness},
+        {COMBO_PASTE_TINT, PastePart::Tint},
+        {COMBO_PASTE_PLACEMENT, PastePart::Placement},
+        {COMBO_PASTE_OFFSET, PastePart::Offset},
+        {COMBO_PASTE_SCALE, PastePart::Scale},
+        {COMBO_PASTE_TAGS, PastePart::Tags},
+    };
 
     // One .prefab per selected entity in Assets/Prefabs, named after the
     // entity; each entity becomes a linked instance of its new prefab.

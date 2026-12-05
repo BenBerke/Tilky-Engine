@@ -2125,6 +2125,19 @@ namespace MapEditorInternal {
             to.texture = from.texture;
         }
 
+        // The wall, or the sector's shown flat, into the shared part
+        // clipboard (PartClipboard). Nothing for entities.
+        void CopyCanvasParts(const Level& level, const ID itemID) {
+            if (currentMode == MODE_GEOMETRY) {
+                const int index = WallIndexOf(level, itemID);
+                if (index >= 0) CopyPartsFromWall(level.walls[index], std::nullopt);
+            }
+            else if (currentMode == MODE_SECTOR) {
+                const int index = SectorIndexOf(level, itemID);
+                if (index >= 0) CopyPartsFromFlat(level.sectors[index], 0, textureViewMode == TextureViewMode::Ceiling);
+            }
+        }
+
         bool CopyCanvasTexture(Level& level, const ID itemID, const bool withPlacement) {
             CanvasTextureClipboard copied;
             copied.hasPlacement = withPlacement;
@@ -2246,62 +2259,44 @@ namespace MapEditorInternal {
             return changed;
         }
 
-        // What Alt+C (the floors' events and dispatches) or Shift+C
-        // (everything but the outline) copied from a sector.
+        // What Alt+C (the floors' events and dispatches) copied from a sector.
         struct SectorClipboard {
             bool filled = false;
-            bool everything = false; // Shift+C: the fields below the events too
 
             // Each floor's events and dispatches, by floor index.
             std::vector<std::pair<std::vector<Event>, std::vector<Dispatch>>> floorEvents;
-
-            std::string name;
-            std::vector<SectorScript> scripts;
-            Vector3 light;
-            std::vector<SectorFloor> floors;
         };
         SectorClipboard sectorClipboard;
 
-        // Sector Mode's Alt+C/V and Shift+C/V. Copies from the hovered sector
+        // Sector Mode's Alt+C/V. Copies from the hovered sector
         // (else the selected one); pastes onto the hovered sector, selected or
         // not, and onto the selection only when nothing is hovered.
         // Pasting replaces what the target had. True when it took the press.
         bool HandleSectorClipboardShortcuts(Level& level, const Vector2& mouseWorld, const bool mouseBlockedByImGui) {
             if (currentMode != MODE_SECTOR) return false;
 
-            const bool copyAll = GetComboDown(COMBO_COPY_SECTOR_ALL);
-            const bool copyEvents = !copyAll && GetComboDown(COMBO_COPY_SECTOR_EVENTS);
-            const bool pasteAll = GetComboDown(COMBO_PASTE_SECTOR_ALL);
-            const bool pasteEvents = !pasteAll && GetComboDown(COMBO_PASTE_SECTOR_EVENTS);
-            if (!copyAll && !copyEvents && !pasteAll && !pasteEvents) return false;
+            const bool copyEvents = GetComboDown(COMBO_COPY_SECTOR_EVENTS);
+            const bool pasteEvents = GetComboDown(COMBO_PASTE_SECTOR_EVENTS);
+            if (!copyEvents && !pasteEvents) return false;
 
             const ID hovered = mouseBlockedByImGui ? INVALID_ID : HoveredCanvasItem(level, mouseWorld);
 
-            if (copyAll || copyEvents) {
+            if (copyEvents) {
                 const Sector* source = level.GetSector(hovered != INVALID_ID ? hovered : selectedSectorID);
                 if (source == nullptr) return true;
 
+                CopyCanvasParts(level, source->id);
+
                 sectorClipboard = {};
                 sectorClipboard.filled = true;
-                sectorClipboard.everything = copyAll;
                 for (const SectorFloor& floor : source->floors) sectorClipboard.floorEvents.emplace_back(floor.events, floor.dispatches);
 
-                if (copyAll) {
-                    sectorClipboard.name = source->name;
-                    sectorClipboard.scripts = source->scripts;
-                    sectorClipboard.light = source->light;
-                    sectorClipboard.floors = source->floors;
-                }
-
-                ImGuiDrawFunctions::ShowNotification(Localisation::Get(copyAll
-                    ? "editor.toast.sector_all_copied" : "editor.toast.sector_events_copied").c_str(), false, 1.5f);
+                ImGuiDrawFunctions::ShowNotification(Localisation::Get("editor.toast.sector_events_copied").c_str(), false, 1.5f);
                 return true;
             }
 
-            // Shift+V needs a Shift+C copy; Alt+V takes the events of either.
-            if (!sectorClipboard.filled || (pasteAll && !sectorClipboard.everything)) {
-                ImGuiDrawFunctions::ShowNotification(Localisation::Get(sectorClipboard.filled
-                    ? "editor.toast.sector_all_not_copied" : "editor.toast.sector_nothing_copied").c_str(), true, 2.0f);
+            if (!sectorClipboard.filled) {
+                ImGuiDrawFunctions::ShowNotification(Localisation::Get("editor.toast.sector_nothing_copied").c_str(), true, 2.0f);
                 return true;
             }
 
@@ -2325,44 +2320,14 @@ namespace MapEditorInternal {
                     target->floors[i].dispatches = sectorClipboard.floorEvents[i].second;
                 }
 
-                if (pasteAll) {
-                    target->name = sectorClipboard.name;
-                    target->light = sectorClipboard.light;
-
-                    // Its own outline keeps; the floor stack, heights,
-                    // surfaces and floor layers come over, without any move
-                    // in progress. Like the sector's, each floor keeps its
-                    // own preset link (a new floor has none).
-                    std::vector<SectorPresetLink> links;
-                    for (const SectorFloor& floor : target->floors) links.push_back(floor.presetLink);
-                    target->floors = sectorClipboard.floors;
-                    for (size_t i = 0; i < target->floors.size(); ++i) {
-                        SectorFloor& floor = target->floors[i];
-                        floor.floorMove = {};
-                        floor.ceilingMove = {};
-                        floor.floorDelta = 0.0f;
-                        for (Event& event : floor.events) event.triggerCount = 0;
-                        floor.presetLink = i < links.size() ? links[i] : SectorPresetLink{};
-                    }
-
-                    // Scripts get this sector's own instance IDs.
-                    target->scripts.clear();
-                    for (const SectorScript& script : sectorClipboard.scripts) {
-                        SectorScript copy = script;
-                        copy.instanceID = target->nextScriptInstanceID++;
-                        target->scripts.push_back(std::move(copy));
-                    }
-                }
-
                 ++pasted;
             }
 
             if (pasted == 0) return true;
 
-            PushGeometryUndoSnapshot(std::move(before), pasteAll ? "editor.history.paste_sector_all" : "editor.history.paste_sector_events", pasted);
+            PushGeometryUndoSnapshot(std::move(before), "editor.history.paste_sector_events", pasted);
             hasUnsavedChanges = true;
-            ImGuiDrawFunctions::ShowNotification(Localisation::Get(pasteAll
-                ? "editor.toast.sector_all_pasted" : "editor.toast.sector_events_pasted").c_str(), false, 1.5f);
+            ImGuiDrawFunctions::ShowNotification(Localisation::Get("editor.toast.sector_events_pasted").c_str(), false, 1.5f);
             return true;
         }
 
@@ -2389,6 +2354,8 @@ namespace MapEditorInternal {
                     else if (currentMode == MODE_SECTOR) source = selectedSectorID;
                 }
 
+                if (source != INVALID_ID) CopyCanvasParts(level, source);
+
                 if (source != INVALID_ID && CopyCanvasTexture(level, source, copyWithPlacement))
                     ImGuiDrawFunctions::ShowNotification(Localisation::Get(copyWithPlacement
                         ? "runtime_editor.toast.texture_and_placement_copied"
@@ -2406,6 +2373,29 @@ namespace MapEditorInternal {
             }
 
             return true;
+        }
+
+        // The part pastes (Ctrl+H height and so on) onto the hovered wall or
+        // sector (its shown flat, on its first floor), selected or not, else
+        // onto the selection. Geometry and Sector Mode only.
+        void HandleCanvasPartPastes(Level& level, const Vector2& mouseWorld, const bool mouseBlockedByImGui) {
+            for (const auto& [combo, part] : PART_PASTE_COMBOS) {
+                if (!GetComboDown(combo)) continue;
+                if (currentMode != MODE_GEOMETRY && currentMode != MODE_SECTOR) continue;
+
+                const ID hovered = mouseBlockedByImGui ? INVALID_ID : HoveredCanvasItem(level, mouseWorld);
+                const std::vector<ID> items = hovered == INVALID_ID ? CanvasSelection() : std::vector<ID>{hovered};
+
+                std::vector<WallPartTarget> walls;
+                std::vector<FlatTarget> flats;
+
+                for (const ID id : items) {
+                    if (currentMode == MODE_GEOMETRY) walls.push_back({id, std::nullopt});
+                    else flats.push_back({id, 0, textureViewMode == TextureViewMode::Ceiling});
+                }
+
+                PastePartOnto(level, part, walls, flats);
+            }
         }
 
         // The wall's top, the shown flat, or sprite texture 0 of each target
@@ -3160,7 +3150,7 @@ namespace MapEditorInternal {
 
             // A comment on what's under the cursor in this mode, or a pin on
             // its own where nothing is.
-            if (GetKeyBindDown(KEYBIND_ADD_COMMENT) && !mouseBlockedByImGui) {
+            if (GetComboDown(COMBO_ADD_COMMENT) && !mouseBlockedByImGui) {
                 EditorCommentTarget target = EditorCommentTarget::PIN;
                 ID targetID = INVALID_ID;
 
@@ -3244,6 +3234,8 @@ namespace MapEditorInternal {
         // Texture copy/paste next: in Entity Mode it shares Ctrl+C/V with
         // entity copy/paste, and wins while the cursor is on an entity.
         const bool textureShortcutTaken = !sectorShortcutTaken && HandleCanvasTextureShortcuts(level, mouseWorld, mouseBlockedByImGui);
+
+        HandleCanvasPartPastes(level, mouseWorld, mouseBlockedByImGui);
 
         if (!textureShortcutTaken && currentMode == MODE_ENTITY) {
             if (GetComboDown(COMBO_COPY_ENTITIES) && !selectedEntities.empty()) [[unlikely]] {
