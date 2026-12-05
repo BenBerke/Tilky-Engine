@@ -1575,6 +1575,7 @@ namespace {
         scriptSystem.RegisterSectorBindings(lua);
         scriptSystem.RegisterSavingBindings(lua);
         scriptSystem.RegisterMusicBindings(lua);
+        scriptSystem.RegisterRendererBindings(lua);
 
         RegisterGameTimeBindings(lua);
         RegisterBehaviourRefBindings(lua);

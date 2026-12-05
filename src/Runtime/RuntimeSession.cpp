@@ -133,6 +133,7 @@ namespace {
         }
 
         spdlog::info("Drawing with the {} renderer", renderer->GetName());
+        IRenderer::SetCurrent(renderer.get());
         return true;
     }
 
@@ -149,6 +150,7 @@ namespace {
             spdlog::critical("Failed to create renderer map");
 
             renderer->Shutdown();
+            IRenderer::SetCurrent(nullptr);
             renderer.reset();
 
             return false;
@@ -420,6 +422,7 @@ namespace {
         if (!renderer) return;
 
         renderer->Shutdown();
+        IRenderer::SetCurrent(nullptr);
         renderer.reset();
     }
 

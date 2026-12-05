@@ -123,6 +123,7 @@ public:
     static void RegisterGameBindings(sol::state& lua);
     static void RegisterSavingBindings(sol::state& lua);
     static void RegisterMusicBindings(sol::state& lua);
+    static void RegisterRendererBindings(sol::state& lua);
 
     static void RegisterWallBindings(sol::state& lua);
     void RegisterSectorBindings(sol::state& lua);

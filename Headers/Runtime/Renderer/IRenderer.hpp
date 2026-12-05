@@ -264,6 +264,11 @@ public:
     void SetFullbright(const bool enabled) { fullbright = enabled; }
     [[nodiscard]] bool IsFullbright() const { return fullbright; }
 
+    // The renderer drawing the game window (RuntimeSession's), for Lua's
+    // Renderer table. nullptr while there is none.
+    [[nodiscard]] static IRenderer* Current() { return current; }
+    static void SetCurrent(IRenderer* renderer) { current = renderer; }
+
     // A ring on every entity, so ones with nothing to draw (no sprite, model
     // or collider) can still be found. Ends with the session.
     enum class EntityMarkers {
@@ -284,6 +289,9 @@ public:
     // screen with WALL_AUTOMAP_SEEN, a frame or two after they were drawn.
     // Ends with the session; turning it off drops any result not in yet.
     virtual void SetWallSeenTracking(const bool enabled) { wallSeenTracking = enabled; }
+
+private:
+    inline static IRenderer* current = nullptr;
 
 protected:
     const Editor2D::Frame* automapFrame = nullptr;

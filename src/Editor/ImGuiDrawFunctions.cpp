@@ -6716,6 +6716,21 @@ namespace ImGuiDrawFunctions {
         // ── Events / Dispatches ──────────────────────────────────────────────
         DrawEntityEventSections(entity, draggable);
 
+        // A .lua dropped anywhere on the inspector is added as a new Script
+        // component, as on the sector inspector (a field's own drop target,
+        // being smaller, still takes its drop).
+        if (ImGuiWindow* window = ImGui::GetCurrentWindow(); ImGui::BeginDragDropTargetCustom(window->InnerRect, window->ID)) {
+            if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::Script))) {
+                ComponentScript &script = entity.AddScript();
+                script.enabled = true;
+                script.fileName = AssetBrowser::ToAssetReference(static_cast<const char *>(payload->Data), AssetKind::Script);
+                script.publicValues.clear();
+                script.schemaHash = 0;
+                LevelSystem::ReconcileScriptPublicValues(script);
+            }
+            ImGui::EndDragDropTarget();
+        }
+
         // Runs a Revert/Apply picked from the bar, a card or a field.
         EndPrefabFields();
 

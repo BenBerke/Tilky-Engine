@@ -602,6 +602,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/Scripting/Lua/LuaGameBindings.cpp
         src/Runtime/Scripting/Lua/LuaSavingBindings.cpp
         src/Runtime/Scripting/Lua/LuaMusicBindings.cpp
+        src/Runtime/Scripting/Lua/LuaRendererBindings.cpp
 
         src/Math/Geometry/Geometry.cpp
 
