@@ -21,13 +21,58 @@ namespace WadRebuild {
             return text;
         }
 
+        // The kinds the import writes ("kind" in the list), pictures first.
+        enum Kind { WALL, FLAT, SPRITE, GRAPHIC, SOUND, MUSIC, KIND_COUNT };
+        constexpr const char* kKindNames[KIND_COUNT] = {"wall", "flat", "sprite", "graphic", "sound", "music"};
+
+        bool IsAudio(const int kind) { return kind == SOUND || kind == MUSIC; }
+
         struct Need {
             std::string path;
             std::size_t wad = 0;
             std::string lump;
-            bool wall = true;
-            std::string pixels;
+            int kind = -1;    // -1: a kind this game doesn't know, never rebuilt
+            std::string hash; // Wad::PixelHash for pictures, Wad::DataHash for sounds and music
             bool done = false;
+        };
+
+        // A WAD's pictures, sounds and songs, decoded the first time a need asks for that kind.
+        struct OpenWad {
+            fs::path path;
+            Wad::File file;
+            std::optional<std::map<std::string, Wad::Image>> images[SOUND];
+            std::optional<std::map<std::string, Wad::Audio>> audio[KIND_COUNT - SOUND];
+
+            const std::map<std::string, Wad::Image>& Images(const int kind) {
+                std::optional<std::map<std::string, Wad::Image>>& cache = images[kind];
+                if (!cache) {
+                    cache.emplace();
+                    std::vector<std::string> warnings;
+                    std::vector<Wad::Image> decoded;
+                    switch (kind) {
+                        case WALL:
+                            // A texture pack may have flats and no wall textures.
+                            if (file.Find("PNAMES") >= 0 && file.Find("TEXTURE1") >= 0) decoded = Wad::DecodeWalls(file, warnings);
+                            break;
+                        case FLAT: decoded = Wad::DecodeFlats(file, warnings); break;
+                        case SPRITE: decoded = Wad::DecodeSprites(file, warnings); break;
+                        default: decoded = Wad::DecodeGraphics(file, warnings); break;
+                    }
+                    for (Wad::Image& image : decoded) cache->emplace(image.name, std::move(image));
+                }
+                return *cache;
+            }
+
+            const std::map<std::string, Wad::Audio>& Audio(const int kind) {
+                std::optional<std::map<std::string, Wad::Audio>>& cache = audio[kind - SOUND];
+                if (!cache) {
+                    cache.emplace();
+                    std::vector<std::string> warnings;
+                    for (Wad::Audio& item : kind == SOUND ? Wad::DecodeSounds(file, warnings) : Wad::DecodeMusic(file, warnings))
+                        cache->emplace(item.name, std::move(item));
+                }
+                return *cache;
+            }
         };
 
         // Every .wad in the search folders; files named like a needed WAD first.
@@ -89,12 +134,14 @@ namespace WadRebuild {
             need.path = file.value("path", "");
             need.wad = file.value("wad", static_cast<std::size_t>(0));
             need.lump = file.value("lump", "");
-            need.wall = file.value("kind", "") == "wall";
-            need.pixels = file.value("pixels", "");
+            const std::string kind = file.value("kind", "");
+            for (int k = 0; k < KIND_COUNT; ++k)
+                if (kind == kKindNames[k]) need.kind = k;
+            need.hash = file.value(IsAudio(need.kind) ? "data" : "pixels", "");
             if (!need.path.empty() && need.wad < wads.size()) needs.push_back(std::move(need));
         }
 
-        // Export Game's "Players may use Freedoom instead of the WAD".
+        // Export Game's "Players may use a custom WAD instead".
         const bool freedoomAllowed = list.value("freedoom", false);
         if (freedoomAllowedOut != nullptr) *freedoomAllowedOut = freedoomAllowed;
 
@@ -104,35 +151,36 @@ namespace WadRebuild {
         std::vector<AssetFS::GeneratedFile> generated;
         std::size_t remaining = needs.size();
 
-        // A WAD's pictures, decoded the first time a need asks for them.
-        struct OpenWad {
-            fs::path path;
-            Wad::File file;
-            std::optional<std::map<std::string, Wad::Image>> walls, flats;
+        // Takes `need` from a picture or a file of `wad`: exactly the art the
+        // export listed, or (by name) whatever this WAD has under that name.
+        const auto take = [&](OpenWad& wad, Need& need, const bool exact) {
+            if (need.kind < 0) return false;
 
-            const std::map<std::string, Wad::Image>& Decoded(const bool wall) {
-                std::optional<std::map<std::string, Wad::Image>>& cache = wall ? walls : flats;
-                if (!cache) {
-                    std::vector<std::string> warnings;
-                    cache.emplace();
-                    for (Wad::Image& image : wall ? Wad::DecodeWalls(file, warnings) : Wad::DecodeFlats(file, warnings))
-                        cache->emplace(image.name, std::move(image));
-                }
-                return *cache;
+            if (IsAudio(need.kind)) {
+                const std::map<std::string, Wad::Audio>& items = wad.Audio(need.kind);
+                const auto it = items.find(need.lump);
+                if (it == items.end()) return false;
+                if (exact ? Wad::DataHash(it->second.bytes) != need.hash
+                          : Lower(fs::path(need.path).extension().string()) != it->second.extension) // an .ogg can't stand in for a .mid
+                    return false;
+                generated.push_back({need.path, it->second.bytes});
             }
-        };
+            else {
+                const std::map<std::string, Wad::Image>& images = wad.Images(need.kind);
+                const auto it = images.find(need.lump);
+                if (it == images.end() || (exact && Wad::PixelHash(it->second) != need.hash)) return false;
+                const std::vector<std::uint8_t> png = Wad::EncodeStoredPng(it->second);
+                generated.push_back({need.path, {png.begin(), png.end()}});
+            }
 
-        // Takes `need` from `image`.
-        const auto use = [&](Need& need, const Wad::Image& image) {
-            const std::vector<std::uint8_t> png = Wad::EncodeStoredPng(image);
-            generated.push_back({need.path, {png.begin(), png.end()}});
             need.done = true;
             --remaining;
+            return true;
         };
 
-        // Freedoom WADs found, kept (with what they decoded) for the by-name
-        // pass below when the export allows it.
-        std::vector<OpenWad> freedoomWads;
+        // Every WAD found, kept (with what it decoded) for the by-name pass
+        // below when the export allows it.
+        std::vector<OpenWad> substitutes;
 
         // Each WAD found is tried for whatever is still missing; the art must
         // match exactly, so the version of the WAD doesn't matter.
@@ -141,44 +189,37 @@ namespace WadRebuild {
 
             OpenWad wad{candidate};
             std::string error;
-            if (!wad.file.Open(candidate, error) || !Wad::UnsupportedReasonKey(wad.file).empty()) {
+            // Any WAD with its own palette: an IWAD, or an add-on WAD that
+            // carries its pictures and palette (a texture pack).
+            const auto hasPalette = [&] {
+                const int palette = wad.file.Find("PLAYPAL");
+                return palette >= 0 && wad.file.Lumps()[palette].size >= 768;
+            };
+            if (!wad.file.Open(candidate, error) || !hasPalette()) {
                 spdlog::info("WAD art: skipping {} ({})", candidate.string(), error.empty() ? "not a game WAD" : error);
                 continue;
             }
 
             int used = 0;
-            for (Need& need : needs) {
-                if (need.done) continue;
-                const std::map<std::string, Wad::Image>& images = wad.Decoded(need.wall);
-                const auto it = images.find(need.lump);
-                if (it == images.end() || Wad::PixelHash(it->second) != need.pixels) continue;
-                use(need, it->second);
-                ++used;
-            }
+            for (Need& need : needs)
+                if (!need.done && take(wad, need, true)) ++used;
 
-            spdlog::info("WAD art: {} picture(s) from {}", used, candidate.string());
+            spdlog::info("WAD art: {} file(s) from {}", used, candidate.string());
 
-            if (freedoomAllowed && Wad::Identify(wad.file).status == Wad::Status::Free)
-                freedoomWads.push_back(std::move(wad));
+            if (freedoomAllowed) substitutes.push_back(std::move(wad));
         }
 
-        // What no WAD had exactly: Freedoom's picture of the same name, as
-        // Doom source ports do with Freedoom. It looks different, and its
-        // size may differ too.
-        for (OpenWad& wad : freedoomWads) {
+        // What no WAD had exactly: a file of the same name from any WAD the
+        // player has (Freedoom, a texture pack...). It looks and sounds
+        // different, and a picture's size may differ too.
+        for (OpenWad& wad : substitutes) {
             if (remaining == 0) break;
 
             int used = 0;
-            for (Need& need : needs) {
-                if (need.done) continue;
-                const std::map<std::string, Wad::Image>& images = wad.Decoded(need.wall);
-                if (const auto it = images.find(need.lump); it != images.end()) {
-                    use(need, it->second);
-                    ++used;
-                }
-            }
+            for (Need& need : needs)
+                if (!need.done && take(wad, need, false)) ++used;
 
-            spdlog::info("WAD art: {} picture(s) from {} in place of the original (Freedoom)", used, wad.path.string());
+            spdlog::info("WAD art: {} file(s) from {} in place of the original (by name)", used, wad.path.string());
         }
 
         AssetFS::AddGeneratedFiles(std::move(generated));
@@ -189,7 +230,7 @@ namespace WadRebuild {
             if (wad.missingFiles > 0) missing.push_back(wad);
 
         const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
-        spdlog::info("WAD art: rebuilt {} of {} picture(s) in {} ms", needs.size() - remaining, needs.size(), milliseconds);
+        spdlog::info("WAD art: rebuilt {} of {} file(s) in {} ms", needs.size() - remaining, needs.size(), milliseconds);
         return missing.empty();
     }
 }

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -470,6 +471,367 @@ namespace Wad {
 
         return flats;
     }
+
+    // ---- Sprites and other pictures ----
+
+    namespace {
+        const std::vector<std::pair<std::string, std::string>> kSpriteMarkers = {
+            {"S_START", "S_END"}, {"SS_START", "SS_END"}, {"SS_START", "S_END"},
+        };
+
+        // A Doom picture's size, after checking every column ends inside the
+        // lump: other data rarely passes, so it tells pictures from the rest.
+        bool PictureSize(const std::uint8_t* data, const std::uint32_t size, int& width, int& height) {
+            if (size < 8) return false;
+            width = ReadS16(data);
+            height = ReadS16(data + 2);
+            if (width <= 0 || height <= 0 || width > 4096 || height > 4096) return false;
+            if (8 + static_cast<std::uint32_t>(width) * 4 > size) return false;
+
+            const std::uint32_t columnsEnd = 8 + static_cast<std::uint32_t>(width) * 4;
+            for (int x = 0; x < width; ++x) {
+                std::uint32_t position = static_cast<std::uint32_t>(ReadS32(data + 8 + x * 4));
+                if (position < columnsEnd || position >= size) return false;
+
+                while (data[position] != 0xFF) {
+                    if (position + 3 > size) return false;
+                    const std::uint32_t length = data[position + 1];
+                    if (position + 3 + length > size) return false;
+                    position += 4 + length;
+                    if (position >= size) return false; // no end mark
+                }
+            }
+            return true;
+        }
+
+        // The picture at its own size; offsets are not kept.
+        std::optional<Image> DecodePicture(const File& wad, const int lump, const std::string& name, const Palette& palette) {
+            const std::uint8_t* data = wad.Data(lump);
+            const std::uint32_t size = wad.Lumps()[lump].size;
+            int width = 0, height = 0;
+            if (!PictureSize(data, size, width, height)) return std::nullopt;
+
+            std::vector<int> indices(static_cast<std::size_t>(width) * height, -1);
+            if (!DrawPatch(data, size, 0, 0, width, height, indices)) return std::nullopt;
+            return ToImage(name, width, height, indices, palette);
+        }
+
+        Image Mirrored(const Image& image, const std::string& name) {
+            Image mirrored = image;
+            mirrored.name = name;
+            for (int y = 0; y < image.height; ++y)
+                for (int x = 0; x < image.width; ++x)
+                    std::memcpy(mirrored.rgba.data() + (static_cast<std::size_t>(y) * image.width + x) * 4,
+                                image.rgba.data() + (static_cast<std::size_t>(y) * image.width + (image.width - 1 - x)) * 4, 4);
+            return mirrored;
+        }
+
+        // Later pictures of a name replace earlier ones, as Doom's lookups do.
+        void AddByName(std::vector<Image>& images, std::unordered_map<std::string, std::size_t>& byName, Image image) {
+            if (const auto it = byName.find(image.name); it != byName.end()) images[it->second] = std::move(image);
+            else {
+                byName[image.name] = images.size();
+                images.push_back(std::move(image));
+            }
+        }
+
+        bool StartsWith(const std::string& text, const char* prefix) { return text.rfind(prefix, 0) == 0; }
+
+        bool IsMapMarker(const std::string& name) {
+            const bool episodeMap = name.size() == 4 && name[0] == 'E' && std::isdigit(static_cast<unsigned char>(name[1])) && name[2] == 'M' &&
+                                    std::isdigit(static_cast<unsigned char>(name[3]));
+            const bool doom2Map = name.size() == 5 && StartsWith(name, "MAP") && std::isdigit(static_cast<unsigned char>(name[3])) &&
+                                  std::isdigit(static_cast<unsigned char>(name[4]));
+            return episodeMap || doom2Map;
+        }
+
+        // Lumps that are never pictures: game data, sounds, music, level parts.
+        bool IsNeverPicture(const std::string& name) {
+            static const std::unordered_set<std::string> kNames = {
+                "PLAYPAL", "COLORMAP", "ENDOOM", "PNAMES", "TEXTURE1", "TEXTURE2", "GENMIDI", "DMXGUS", "DMXGUSC",
+                "THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS", "SSECTORS", "NODES", "SECTORS", "REJECT", "BLOCKMAP",
+                "BEHAVIOR", "SCRIPTS", "TEXTMAP", "ZNODES", "DIALOGUE", "ENDMAP", "FREEDOOM",
+            };
+            return kNames.contains(name) || IsMapMarker(name) || StartsWith(name, "D_") || StartsWith(name, "DS") || StartsWith(name, "DP") ||
+                   StartsWith(name, "DEMO");
+        }
+    }
+
+    std::vector<Image> DecodeSprites(const File& wad, std::vector<std::string>& warnings) {
+        std::vector<Image> sprites;
+        std::unordered_map<std::string, std::size_t> byName;
+        const Palette palette = ReadPalette(wad);
+
+        std::string open;
+        for (int i = 0; i < static_cast<int>(wad.Lumps().size()); ++i) {
+            const Lump& lump = wad.Lumps()[i];
+
+            if (open.empty()) {
+                for (const auto& [start, end] : kSpriteMarkers)
+                    if (lump.name == start) open = end;
+                continue;
+            }
+            if (lump.name == open || lump.name == "S_END" || lump.name == "SS_END") {
+                open.clear();
+                continue;
+            }
+            if (lump.size == 0) continue;
+
+            // NAMEf r: frame f at rotation r; NAMEfrFR also gives frame F at
+            // rotation R, drawn mirrored.
+            const std::string first = lump.name.size() >= 6 ? lump.name.substr(0, 6) : lump.name;
+            std::optional<Image> image = DecodePicture(wad, i, first, palette);
+            if (!image) {
+                warnings.push_back("sprite " + lump.name + " is not a picture");
+                continue;
+            }
+
+            if (lump.name.size() == 8) AddByName(sprites, byName, Mirrored(*image, lump.name.substr(0, 4) + lump.name.substr(6, 2)));
+            AddByName(sprites, byName, std::move(*image));
+        }
+
+        return sprites;
+    }
+
+    std::vector<Image> DecodeGraphics(const File& wad, std::vector<std::string>& warnings) {
+        std::vector<Image> graphics;
+        std::unordered_map<std::string, std::size_t> byName;
+        const Palette palette = ReadPalette(wad);
+
+        int depth = 0; // inside X_START ... X_END sections (sprites, flats, patches...)
+        for (int i = 0; i < static_cast<int>(wad.Lumps().size()); ++i) {
+            const Lump& lump = wad.Lumps()[i];
+            const std::string& name = lump.name;
+
+            if (name.size() > 6 && name.ends_with("_START")) { ++depth; continue; }
+            if (name.size() > 4 && name.ends_with("_END")) { depth = std::max(0, depth - 1); continue; }
+            // Level lumps are all in IsNeverPicture.
+            if (depth > 0 || lump.size == 0 || IsNeverPicture(name)) continue;
+
+            if (std::optional<Image> image = DecodePicture(wad, i, name, palette)) AddByName(graphics, byName, std::move(*image));
+        }
+
+        (void)warnings; // lumps that aren't pictures are simply other data
+        return graphics;
+    }
+
+    // ---- Sounds and music ----
+
+    namespace {
+        void PutLe(std::vector<std::uint8_t>& out, const std::uint32_t value, const int bytes) {
+            for (int i = 0; i < bytes; ++i) out.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+        }
+
+        void PutBe(std::vector<std::uint8_t>& out, const std::uint32_t value, const int bytes) {
+            for (int i = bytes - 1; i >= 0; --i) out.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+        }
+
+        std::uint16_t ReadU16(const std::uint8_t* p) { return static_cast<std::uint16_t>(p[0] | p[1] << 8); }
+
+        // A DMX sound lump (format 3) as an 8-bit mono WAV, without the 16
+        // padding samples DMX keeps at each end.
+        std::optional<std::vector<std::uint8_t>> DmxToWav(const std::uint8_t* data, const std::uint32_t size) {
+            if (size < 8 || ReadU16(data) != 3) return std::nullopt;
+            const std::uint32_t rate = ReadU16(data + 2);
+            std::uint32_t count = static_cast<std::uint32_t>(ReadS32(data + 4));
+            if (rate == 0) return std::nullopt;
+            count = std::min(count, size - 8);
+
+            const std::uint8_t* samples = data + 8;
+            if (count > 32) {
+                samples += 16;
+                count -= 32;
+            }
+
+            std::vector<std::uint8_t> wav;
+            wav.reserve(44 + count);
+            wav.insert(wav.end(), {'R', 'I', 'F', 'F'});
+            PutLe(wav, 36 + count, 4);
+            wav.insert(wav.end(), {'W', 'A', 'V', 'E', 'f', 'm', 't', ' '});
+            PutLe(wav, 16, 4);
+            PutLe(wav, 1, 2);    // PCM
+            PutLe(wav, 1, 2);    // mono
+            PutLe(wav, rate, 4);
+            PutLe(wav, rate, 4); // bytes per second
+            PutLe(wav, 1, 2);    // block size
+            PutLe(wav, 8, 2);    // bits
+            wav.insert(wav.end(), {'d', 'a', 't', 'a'});
+            PutLe(wav, count, 4);
+            wav.insert(wav.end(), samples, samples + count);
+            return wav;
+        }
+
+        // Doom's MUS music as a type 0 MIDI file, the way Chocolate Doom's
+        // mus2mid does it: 140 ticks a second, MUS channel 15 is percussion.
+        std::optional<std::vector<std::uint8_t>> MusToMidi(const std::uint8_t* data, const std::uint32_t size) {
+            if (size < 16 || std::memcmp(data, "MUS\x1A", 4) != 0) return std::nullopt;
+            std::uint32_t position = ReadU16(data + 6);
+            if (position >= size) return std::nullopt;
+
+            static constexpr std::uint8_t kControllers[15] = {0x00, 0x20, 0x01, 0x07, 0x0A, 0x0B, 0x5B, 0x5D,
+                                                              0x40, 0x43, 0x78, 0x7B, 0x7E, 0x7F, 0x79};
+
+            std::vector<std::uint8_t> track = {0x00, 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20}; // 120 bpm: 70 ticks a beat = 140 a second
+            std::uint32_t delay = 0;
+            int channelMap[16];
+            std::fill(std::begin(channelMap), std::end(channelMap), -1);
+            std::uint8_t volumes[16];
+            std::fill(std::begin(volumes), std::end(volumes), 127);
+            int nextChannel = 0;
+
+            const auto putTime = [&](std::uint32_t value) {
+                std::uint8_t groups[5];
+                int count = 0;
+                do {
+                    groups[count++] = static_cast<std::uint8_t>(value & 0x7F);
+                    value >>= 7;
+                } while (value != 0 && count < 5);
+                for (int i = count - 1; i >= 0; --i) track.push_back(static_cast<std::uint8_t>(groups[i] | (i > 0 ? 0x80 : 0)));
+            };
+            const auto event = [&](std::initializer_list<std::uint8_t> bytes) {
+                putTime(delay);
+                delay = 0;
+                track.insert(track.end(), bytes);
+            };
+            const auto midiChannel = [&](const int mus) {
+                if (mus == 15) return 9;
+                if (channelMap[mus] < 0) {
+                    channelMap[mus] = std::min(nextChannel++, 15);
+                    if (nextChannel == 9) ++nextChannel;
+                    event({static_cast<std::uint8_t>(0xB0 | channelMap[mus]), 0x7B, 0x00}); // all notes off, as mus2mid does
+                }
+                return channelMap[mus];
+            };
+            const auto read = [&](std::uint8_t& out) {
+                if (position >= size) return false;
+                out = data[position++];
+                return true;
+            };
+
+            bool ended = false;
+            while (!ended) {
+                bool last = false;
+                while (!ended && !last) {
+                    std::uint8_t descriptor = 0;
+                    if (!read(descriptor)) return std::nullopt;
+                    last = (descriptor & 0x80) != 0;
+                    const int type = (descriptor >> 4) & 7;
+                    const int mus = descriptor & 15;
+                    std::uint8_t a = 0, b = 0;
+
+                    switch (type) {
+                        case 0: { // release note
+                            if (!read(a)) return std::nullopt;
+                            const int channel = midiChannel(mus);
+                            event({static_cast<std::uint8_t>(0x80 | channel), static_cast<std::uint8_t>(a & 0x7F), 0x00});
+                            break;
+                        }
+                        case 1: { // play note
+                            if (!read(a)) return std::nullopt;
+                            if (a & 0x80) {
+                                if (!read(b)) return std::nullopt;
+                                volumes[mus] = static_cast<std::uint8_t>(b & 0x7F);
+                            }
+                            const int channel = midiChannel(mus);
+                            event({static_cast<std::uint8_t>(0x90 | channel), static_cast<std::uint8_t>(a & 0x7F), volumes[mus]});
+                            break;
+                        }
+                        case 2: { // pitch wheel
+                            if (!read(a)) return std::nullopt;
+                            const int channel = midiChannel(mus);
+                            const int bend = a * 64;
+                            event({static_cast<std::uint8_t>(0xE0 | channel), static_cast<std::uint8_t>(bend & 0x7F), static_cast<std::uint8_t>((bend >> 7) & 0x7F)});
+                            break;
+                        }
+                        case 3: { // system event: a valueless controller
+                            if (!read(a)) return std::nullopt;
+                            if (a < 10 || a > 14) break;
+                            const int channel = midiChannel(mus);
+                            event({static_cast<std::uint8_t>(0xB0 | channel), kControllers[a], 0x00});
+                            break;
+                        }
+                        case 4: { // change controller (0: instrument)
+                            if (!read(a) || !read(b)) return std::nullopt;
+                            const int channel = midiChannel(mus);
+                            const std::uint8_t value = b > 127 ? 127 : b;
+                            if (a == 0) event({static_cast<std::uint8_t>(0xC0 | channel), value});
+                            else if (a < 10) event({static_cast<std::uint8_t>(0xB0 | channel), kControllers[a], value});
+                            break;
+                        }
+                        case 5: break; // end of measure
+                        case 6: ended = true; break;
+                        default: return std::nullopt;
+                    }
+                }
+
+                if (!ended) { // a delay follows the last event of a group
+                    std::uint32_t time = 0;
+                    std::uint8_t byte = 0;
+                    do {
+                        if (!read(byte)) return std::nullopt;
+                        time = time * 128 + (byte & 0x7F);
+                    } while (byte & 0x80);
+                    delay += time;
+                }
+            }
+
+            putTime(delay);
+            track.insert(track.end(), {0xFF, 0x2F, 0x00});
+
+            std::vector<std::uint8_t> midi = {'M', 'T', 'h', 'd'};
+            PutBe(midi, 6, 4);
+            PutBe(midi, 0, 2);  // one track
+            PutBe(midi, 1, 2);
+            PutBe(midi, 70, 2); // ticks per beat
+            midi.insert(midi.end(), {'M', 'T', 'r', 'k'});
+            PutBe(midi, static_cast<std::uint32_t>(track.size()), 4);
+            midi.insert(midi.end(), track.begin(), track.end());
+            return midi;
+        }
+
+        void AddAudio(std::vector<Audio>& list, std::unordered_map<std::string, std::size_t>& byName, Audio audio) {
+            if (const auto it = byName.find(audio.name); it != byName.end()) list[it->second] = std::move(audio);
+            else {
+                byName[audio.name] = list.size();
+                list.push_back(std::move(audio));
+            }
+        }
+    }
+
+    std::vector<Audio> DecodeSounds(const File& wad, std::vector<std::string>& warnings) {
+        std::vector<Audio> sounds;
+        std::unordered_map<std::string, std::size_t> byName;
+
+        for (int i = 0; i < static_cast<int>(wad.Lumps().size()); ++i) {
+            const Lump& lump = wad.Lumps()[i];
+            if (!StartsWith(lump.name, "DS") || lump.size == 0) continue;
+
+            if (std::optional<std::vector<std::uint8_t>> wav = DmxToWav(wad.Data(i), lump.size))
+                AddAudio(sounds, byName, {lump.name, ".wav", std::move(*wav)});
+            else warnings.push_back("sound " + lump.name + " is not a Doom sound");
+        }
+        return sounds;
+    }
+
+    std::vector<Audio> DecodeMusic(const File& wad, std::vector<std::string>& warnings) {
+        std::vector<Audio> songs;
+        std::unordered_map<std::string, std::size_t> byName;
+
+        for (int i = 0; i < static_cast<int>(wad.Lumps().size()); ++i) {
+            const Lump& lump = wad.Lumps()[i];
+            if (!StartsWith(lump.name, "D_") || lump.size < 4) continue;
+
+            const std::uint8_t* data = wad.Data(i);
+            if (std::memcmp(data, "MThd", 4) == 0) AddAudio(songs, byName, {lump.name, ".mid", {data, data + lump.size}});
+            else if (std::memcmp(data, "OggS", 4) == 0) AddAudio(songs, byName, {lump.name, ".ogg", {data, data + lump.size}});
+            else if (std::optional<std::vector<std::uint8_t>> midi = MusToMidi(data, lump.size))
+                AddAudio(songs, byName, {lump.name, ".mid", std::move(*midi)});
+            else warnings.push_back("music " + lump.name + " is in a format the engine can't play");
+        }
+        return songs;
+    }
+
+    std::string DataHash(const std::vector<std::uint8_t>& bytes) { return ToHex(ComputeMd5(bytes.data(), bytes.size())); }
 
     // ---- Hash and PNG ----
 

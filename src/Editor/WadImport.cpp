@@ -265,6 +265,13 @@ namespace WadImport {
             return written;
         }
 
+        bool WriteBytes(const std::vector<std::uint8_t>& bytes, const fs::path& path, std::string& error) {
+            std::ofstream out(path, std::ios::binary | std::ios::trunc);
+            out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            if (!out) error = "could not write the file";
+            return static_cast<bool>(out);
+        }
+
         std::string FileMd5(const fs::path& path) {
             std::ifstream in(path, std::ios::binary);
             const std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -280,10 +287,19 @@ namespace WadImport {
             std::vector<std::string> warnings;
             const std::vector<Wad::Image> walls = Wad::DecodeWalls(*s.wad, warnings);
             const std::vector<Wad::Image> flats = Wad::DecodeFlats(*s.wad, warnings);
+            const std::vector<Wad::Image> sprites = Wad::DecodeSprites(*s.wad, warnings);
+            const std::vector<Wad::Image> graphics = Wad::DecodeGraphics(*s.wad, warnings);
+            const std::vector<Wad::Audio> sounds = Wad::DecodeSounds(*s.wad, warnings);
+            const std::vector<Wad::Audio> music = Wad::DecodeMusic(*s.wad, warnings);
 
+            // A folder per kind, only for kinds the WAD has.
             std::error_code ec;
-            fs::create_directories(s.destination / "Walls", ec);
-            fs::create_directories(s.destination / "Flats", ec);
+            const std::pair<const char*, bool> folders[] = {
+                {"Walls", !walls.empty()}, {"Flats", !flats.empty()}, {"Sprites", !sprites.empty()},
+                {"Graphics", !graphics.empty()}, {"Sounds", !sounds.empty()}, {"Music", !music.empty()},
+            };
+            for (const auto& [folder, used] : folders)
+                if (used && !ec) fs::create_directories(s.destination / folder, ec);
             if (ec) {
                 s.error = LocFmt("editor.wad_import.error.write", {s.destination.string(), ec.message()});
                 return;
@@ -304,7 +320,8 @@ namespace WadImport {
 
             // Encoding PNGs is the slow part: spread it over a few threads.
             struct Job {
-                const Wad::Image* image;
+                const Wad::Image* image; // a picture, or
+                const Wad::Audio* audio; // a sound or song
                 const char* kind;
                 fs::path file;
                 json entry;       // null when writing failed
@@ -312,19 +329,37 @@ namespace WadImport {
             };
 
             std::vector<Job> jobs;
-            jobs.reserve(walls.size() + flats.size());
-            for (const Wad::Image& image : walls) jobs.push_back({&image, "wall", s.destination / "Walls" / (SafeFileName(image.name) + ".png"), {}, {}});
-            for (const Wad::Image& image : flats) jobs.push_back({&image, "flat", s.destination / "Flats" / (SafeFileName(image.name) + ".png"), {}, {}});
+            jobs.reserve(walls.size() + flats.size() + sprites.size() + graphics.size() + sounds.size() + music.size());
+            const auto addImages = [&](const std::vector<Wad::Image>& images, const char* kind, const char* folder) {
+                for (const Wad::Image& image : images)
+                    jobs.push_back({&image, nullptr, kind, s.destination / folder / (SafeFileName(image.name) + ".png"), {}, {}});
+            };
+            const auto addAudio = [&](const std::vector<Wad::Audio>& list, const char* kind, const char* folder) {
+                for (const Wad::Audio& audio : list)
+                    jobs.push_back({nullptr, &audio, kind, s.destination / folder / (SafeFileName(audio.name) + audio.extension), {}, {}});
+            };
+            addImages(walls, "wall", "Walls");
+            addImages(flats, "flat", "Flats");
+            addImages(sprites, "sprite", "Sprites");
+            addImages(graphics, "graphic", "Graphics");
+            addAudio(sounds, "sound", "Sounds");
+            addAudio(music, "music", "Music");
             s.progressTotal = static_cast<int>(jobs.size());
 
             std::atomic<std::size_t> next{0};
             const auto work = [&] {
                 for (std::size_t i = next++; i < jobs.size(); i = next++) {
                     Job& job = jobs[i];
-                    if (WritePng(*job.image, job.file, job.error))
+                    const bool written = job.image != nullptr ? WritePng(*job.image, job.file, job.error) : WriteBytes(job.audio->bytes, job.file, job.error);
+                    if (written) {
                         job.entry = {
-                            {"wad", wadMd5}, {"lump", job.image->name}, {"kind", job.kind}, {"copyrighted", copyrighted}, {"md5", FileMd5(job.file)}, {"pixels", Wad::PixelHash(*job.image)},
+                            {"wad", wadMd5}, {"lump", job.image != nullptr ? job.image->name : job.audio->name}, {"kind", job.kind},
+                            {"copyrighted", copyrighted}, {"md5", FileMd5(job.file)},
                         };
+                        // What the game checks the player's WAD against.
+                        if (job.image != nullptr) job.entry["pixels"] = Wad::PixelHash(*job.image);
+                        else job.entry["data"] = Wad::DataHash(job.audio->bytes);
+                    }
                     ++s.progressDone;
                 }
             };
@@ -348,12 +383,14 @@ namespace WadImport {
             for (const std::string& warning : warnings) spdlog::warn("WAD import ({}): {}", s.wadPath.filename().string(), warning);
 
             const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
-            spdlog::info("WAD import: {} walls and {} flats from {} to {} in {} ms ({}, {})", walls.size(), flats.size(),
+            spdlog::info("WAD import: {} walls, {} flats, {} sprites, {} other pictures, {} sounds and {} songs from {} to {} in {} ms ({}, {})",
+                         walls.size(), flats.size(), sprites.size(), graphics.size(), sounds.size(), music.size(),
                          s.wadPath.string(), s.destination.string(), milliseconds, StatusName(s.identity.status),
                          copyrighted ? "copyrighted" : "free");
 
             const std::string relative = s.destination.lexically_relative(s.assetsRoot).generic_string();
-            s.summary = LocFmt("editor.wad_import.done", {std::to_string(walls.size()), std::to_string(flats.size()), relative});
+            s.summary = LocFmt("editor.wad_import.done", {std::to_string(walls.size()), std::to_string(flats.size()), std::to_string(sprites.size()),
+                                                          std::to_string(graphics.size()), std::to_string(sounds.size()), std::to_string(music.size()), relative});
             if (!warnings.empty()) s.summary += "\n\n" + LocFmt("editor.wad_import.done_warnings", {std::to_string(warnings.size())});
         }
     }

@@ -16,7 +16,10 @@
 namespace WadRebuild {
     // In the pack's root, written by the exporter:
     // {"wads": [{"file", "game"}...],
-    //  "files": [{"path" (from the pack root), "wad" (index), "lump", "kind" ("wall"/"flat"), "pixels" (Wad::PixelHash)}...]}
+    //  "files": [{"path" (from the pack root), "wad" (index), "lump",
+    //             "kind" ("wall"/"flat"/"sprite"/"graphic"/"sound"/"music"),
+    //             "pixels" (Wad::PixelHash; pictures) or "data" (Wad::DataHash; sounds, music)}...],
+    //  "freedoom": true when players may use another WAD by name}
     inline constexpr const char* LIST_FILE = "WadAssets.json";
 
     struct MissingWad {

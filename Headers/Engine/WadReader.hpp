@@ -2,7 +2,8 @@
 #define TILKY_ENGINE_WADREADER_HPP
 
 // Reads a Doom-format WAD: tells what it is (commercial, free or unknown)
-// and decodes its walls (TEXTURE1/TEXTURE2 composites) and flats to RGBA.
+// and decodes its walls (TEXTURE1/TEXTURE2 composites), flats, sprites and
+// other pictures to RGBA, its sounds to WAV and its music to MIDI.
 //
 // The editor's WAD import uses it, and an exported game uses it once at
 // startup to rebuild art from the player's own WAD (WadRebuild). Nothing
@@ -85,6 +86,33 @@ namespace Wad {
 
     // Every flat between F_START and F_END (the last of a name wins).
     std::vector<Image> DecodeFlats(const File& wad, std::vector<std::string>& warnings);
+
+    // Every sprite between S_START and S_END (SS_ too; the last of a name
+    // wins), named by frame and rotation. A lump for two mirrored rotations
+    // (TROOA2A8) gives two pictures: TROOA2 as stored and TROOA8 flipped.
+    // Doom's picture offsets are not kept.
+    std::vector<Image> DecodeSprites(const File& wad, std::vector<std::string>& warnings);
+
+    // Every other picture outside the marker sections and levels: status
+    // bar, menus, fonts, title and intermission screens...
+    std::vector<Image> DecodeGraphics(const File& wad, std::vector<std::string>& warnings);
+
+    // ---- Sounds and music ----
+
+    struct Audio {
+        std::string name;      // lump name
+        std::string extension; // ".wav", ".mid" or ".ogg"
+        std::vector<std::uint8_t> bytes; // the whole file
+    };
+
+    // The DS* sound effects as 8-bit mono WAVs (the PC speaker's DP* are left out).
+    std::vector<Audio> DecodeSounds(const File& wad, std::vector<std::string>& warnings);
+
+    // The D_* songs: MUS converted to MIDI; MIDI and Ogg as stored.
+    std::vector<Audio> DecodeMusic(const File& wad, std::vector<std::string>& warnings);
+
+    // MD5 of a decoded sound or song file, hex.
+    std::string DataHash(const std::vector<std::uint8_t>& bytes);
 
     // MD5 of the decoded picture (size and pixels), hex. Two WAD versions
     // whose picture hashes match have the same art, whatever else differs.

@@ -1187,7 +1187,8 @@ static bool PrepareWadArt(const fs::path& projectDir, const fs::path& stagingDir
         else {
             std::string extension = file.extension().string();
             std::ranges::transform(extension, extension.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            if (extension != ".png" || keyByFileMd5.empty()) continue;
+            const bool wadKind = extension == ".png" || extension == ".wav" || extension == ".mid" || extension == ".ogg";
+            if (!wadKind || keyByFileMd5.empty()) continue;
 
             fileMd5 = FileMd5Hex(file);
             const auto known = keyByFileMd5.find(fileMd5);
@@ -1196,8 +1197,11 @@ static bool PrepareWadArt(const fs::path& projectDir, const fs::path& stagingDir
         }
 
         const bool changed = fileMd5 != entry->value("md5", "");
-        std::string pixels = entry->value("pixels", "");
-        if (pixels.empty() && !changed) pixels = PngPixelHash(file);
+        // Pictures are matched by their pixels; sounds and music by the file made from the WAD.
+        const std::string kind = entry->value("kind", "");
+        const bool audio = kind == "sound" || kind == "music";
+        std::string pixels = entry->value(audio ? "data" : "pixels", "");
+        if (pixels.empty() && !changed && !audio) pixels = PngPixelHash(file);
 
         // Never shipped, whatever happens next.
         fs::remove(file, ec);
@@ -1221,7 +1225,7 @@ static bool PrepareWadArt(const fs::path& projectDir, const fs::path& stagingDir
 
         list["files"].push_back({
             {"path", "Assets/" + key}, {"wad", index->second}, {"lump", entry->value("lump", "")},
-            {"kind", entry->value("kind", "")}, {"pixels", pixels},
+            {"kind", kind}, {audio ? "data" : "pixels", pixels},
         });
     }
 
