@@ -2274,14 +2274,14 @@ namespace MapEditorInternal {
                     continue;
                 }
 
-                if (referencedInFront) { wall.frontSector = INVALID_ID; wall.frontVoid = true; }
-                if (referencedInBack) { wall.backSector = INVALID_ID; wall.backVoid = true; }
+                if (referencedInFront) { wall.frontSector = INVALID_ID; wall.SetFlag(Wall::WallFlag::FRONT_VOID, true); }
+                if (referencedInBack) { wall.backSector = INVALID_ID; wall.SetFlag(Wall::WallFlag::BACK_VOID, true); }
                 continue;
             }
 
             // The far side is a hole the enclosing sector is reclaiming
             // this space around: the wall still bounds that hole.
-            const bool otherSideIsVoid = referencedInFront ? wall.backVoid : wall.frontVoid;
+            const bool otherSideIsVoid = referencedInFront ? wall.HasFlag(Wall::WallFlag::BACK_VOID) : wall.HasFlag(Wall::WallFlag::FRONT_VOID);
 
             if (otherSide == INVALID_ID && otherSideIsVoid && enclosingSectorID != INVALID_ID) {
                 if (referencedInFront) wall.frontSector = INVALID_ID;

@@ -689,7 +689,7 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
         float nearestSq = limit * limit;
 
         for (const Entity& candidate : level.entities) {
-            if (candidate.id == self || !candidate.enabled) continue;
+            if (candidate.id == self || !candidate.HasFlag(Entity::EntityFlag::ENABLED)) continue;
             if (std::ranges::find(candidate.tagIds, *tagId) == candidate.tagIds.end()) continue;
 
             const ComponentTransform* transform = level.transforms.Get(candidate.id);

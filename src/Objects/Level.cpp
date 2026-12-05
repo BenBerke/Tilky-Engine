@@ -213,15 +213,16 @@ ID Level::CreateEntity(Entity& copy) {
     Entity entity;
     entity.id = nextEntityID++;
     entity.name = copy.name + "Copy";
-    entity.enabled = copy.enabled;
-    entity.persistent = copy.persistent;
+    entity.SetFlag(Entity::EntityFlag::ENABLED, copy.HasFlag(Entity::EntityFlag::ENABLED));
+    entity.SetFlag(Entity::EntityFlag::PERSISTENT, copy.HasFlag(Entity::EntityFlag::PERSISTENT));
+    entity.SetFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS, copy.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS));
     entity.persistenceKey = copy.persistenceKey;
     entity.layoutID = copy.layoutID;
     entity.sinceEpoch = LevelEpoch::current;
     entity.attachedLevelId = id;
     entity.tagIds = copy.tagIds;
     entity.state = copy.state;
-    entity.saveState = copy.saveState;
+    entity.SetFlag(Entity::EntityFlag::SAVE_STATE, copy.HasFlag(Entity::EntityFlag::SAVE_STATE));
     entity.dispatches = copy.dispatches;
     entity.events = copy.events;
 
@@ -374,12 +375,12 @@ namespace {
 }
 
 void Level::SetEntityEnabled(Entity& entity, const bool enabled) {
-    entity.enabled = enabled;
+    entity.SetFlag(Entity::EntityFlag::ENABLED, enabled);
     ApplyEntityEnabled(entity);
 }
 
 void Level::ApplyEntityEnabled(Entity& entity) {
-    const bool enabled = entity.enabled;
+    const bool enabled = entity.HasFlag(Entity::EntityFlag::ENABLED);
 
     SetOwnerEnabled(sprites, entity.id, enabled);
     SetOwnerEnabled(audioSources, entity.id, enabled);
@@ -400,12 +401,12 @@ void Level::ApplyEntityEnabled(Entity& entity) {
     for (const ComponentInstanceID instanceID : colliders.InstancesOf(entity.id))
         colliders.SetOwnerEnabled(instanceID, enabled);
 
-    entity.appliedEnabled = enabled;
+    entity.SetFlag(Entity::EntityFlag::APPLIED_ENABLED, enabled);
 }
 
 void Level::SyncEntityEnabledStates() {
     for (Entity& entity : entities)
-        if (!entity.enabled || entity.enabled != entity.appliedEnabled) ApplyEntityEnabled(entity);
+        if (!entity.HasFlag(Entity::EntityFlag::ENABLED) || entity.HasFlag(Entity::EntityFlag::ENABLED) != entity.HasFlag(Entity::EntityFlag::APPLIED_ENABLED)) ApplyEntityEnabled(entity);
 }
 
 void Level::ApplyAllEntityEnabled() {

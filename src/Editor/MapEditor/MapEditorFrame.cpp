@@ -765,7 +765,7 @@ namespace MapEditorInternal {
 
                 const auto index = static_cast<std::uint32_t>(frame.entities.size());
                 frame.entities.push_back({{transform->position.x, transform->position.z, half.x, half.y},
-                                          {sprite != nullptr ? 1.0f : 0.0f, entity.enabled ? 1.0f : 0.0f, 0.0f, 0.0f}});
+                                          {sprite != nullptr ? 1.0f : 0.0f, entity.HasFlag(Entity::EntityFlag::ENABLED) ? 1.0f : 0.0f, 0.0f, 0.0f}});
                 frame.entityFlags.push_back(flags);
                 Frame::ExtendRun(frame.entityRuns, texture, index, 1);
 

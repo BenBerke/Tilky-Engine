@@ -39,6 +39,7 @@
 #include "Headers/Engine/InputManager.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
+#include "Headers/Runtime/Renderer/PostShaders.hpp"
 #include "Headers/Runtime/Sound/SoundDecoders.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
 #include "Headers/TagRegistry.hpp"
@@ -711,6 +712,8 @@ end
 )lua";
         }
 
+        if (LowerCopy(destination.extension().string()) == PostShaders::kExtension) file << PostShaders::NewShaderTemplate();
+
         if (!file.good()) {
             errorMessage = Loc("editor.asset_browser.error.write_file");
             file.close();
@@ -756,7 +759,7 @@ end
 
     // --- Extension registry, backing CreateAssetEntry ------------------------
 
-    enum class RegisteredExtensionKind { Texture, Sound, Script, Model, Flipbook, Font, Prefab, UILayout, SectorPreset, Level, SoundBank };
+    enum class RegisteredExtensionKind { Texture, Sound, Script, Model, Flipbook, Font, Prefab, UILayout, SectorPreset, Level, SoundBank, Shader };
 
     // Extension -> first-class kind. Matching is case-insensitive (see
     // LowerCopy). Add an entry here (and, if it needs behavior beyond just
@@ -783,6 +786,7 @@ end
             { ".sf3",  RegisteredExtensionKind::SoundBank },
             { ".op2",  RegisteredExtensionKind::SoundBank },
             { ".lua",  RegisteredExtensionKind::Script  },
+            { std::string(PostShaders::kExtension), RegisteredExtensionKind::Shader },
             { ".ttf",  RegisteredExtensionKind::Font    },
             { ".otf",  RegisteredExtensionKind::Font    },
             { std::string(FlipbookIO::kExtension), RegisteredExtensionKind::Flipbook },
@@ -816,6 +820,7 @@ end
             case AssetKind::SectorPreset: return "preset";
             case AssetKind::Font: return LowerCopy(entry.GetPath().extension().string());
             case AssetKind::SoundBank: return LowerCopy(entry.GetPath().extension().string()).substr(1);
+            case AssetKind::Shader: return "glsl";
             default: return "file";
         }
     }
@@ -834,6 +839,7 @@ end
             case AssetKind::SectorPreset: return ICON_FA_VECTOR_SQUARE;
             case AssetKind::Font: return ICON_FA_FONT;
             case AssetKind::SoundBank: return ICON_FA_GUITAR;
+            case AssetKind::Shader: return ICON_FA_CIRCLE_HALF_STROKE;
             default: return ICON_FA_FILE;
         }
     }
@@ -851,6 +857,7 @@ end
             case AssetKind::SectorPreset: return IM_COL32(95, 80, 40, 255);
             case AssetKind::Font: return IM_COL32(85, 85, 45, 255);
             case AssetKind::SoundBank: return IM_COL32(45, 60, 100, 255);
+            case AssetKind::Shader: return IM_COL32(90, 50, 95, 255);
             default: return IM_COL32(60, 60, 65, 255);
         }
     }
@@ -923,8 +930,9 @@ void AssetBrowser::RequestOpenScript(const std::filesystem::path& absolutePath) 
     }
 
     const bool isLua = LowerCopy(absolutePath.extension().string()) == ".lua";
+    const bool isShader = PostShaders::IsShaderPath(absolutePath.generic_string());
 
-    if (!isLua && !IsPlainTextFile(absolutePath)) {
+    if (!isLua && !isShader && !IsPlainTextFile(absolutePath)) {
         lastOperationError = Loc("editor.asset_browser.error.not_text_file");
         return;
     }
@@ -948,13 +956,17 @@ void AssetBrowser::RequestOpenScript(const std::filesystem::path& absolutePath) 
     if (isLua) {
         scriptEditor.SetLanguageDefinition(ScriptLanguageDefinition());
         scriptEditor.SetExternalColorizer([this] { CurrentScriptAnalysis(); });
+    } else if (isShader) {
+        scriptEditor.SetLanguageDefinition(TextEditor::LanguageDefinition::GLSL());
+        scriptEditor.SetExternalColorizer({});
     } else {
         scriptEditor.SetLanguageDefinition(TextEditor::LanguageDefinition());
         scriptEditor.SetExternalColorizer({});
     }
-    scriptEditor.SetColorizerEnable(isLua);
+    scriptEditor.SetColorizerEnable(isLua || isShader);
 
     openFileIsLua = isLua;
+    openFileIsShader = isShader;
     openScriptPath = absolutePath;
     scriptAnalysisValid = false;
 
@@ -969,7 +981,7 @@ void AssetBrowser::RequestOpenScript(const std::filesystem::path& absolutePath) 
     signatureHelpOpen = false;
     syntaxErrors.clear();
     syntaxScheduledVersion = scriptEditor.GetTextVersion();
-    syntaxCheckDueTime = isLua ? 0.0 : -1.0; // check a script right away
+    syntaxCheckDueTime = isLua || isShader ? 0.0 : -1.0; // check a script right away
     lastOperationError.clear();
 }
 
@@ -992,6 +1004,9 @@ void AssetBrowser::SaveOpenScript() {
 
     scriptEditorDirty = false;
     lastOperationError.clear();
+
+    // Whatever runs this shader compiles it again.
+    if (openFileIsShader) PostShaders::NotifySourceSaved(ToAssetReference(openScriptPath, AssetKind::Shader));
 }
 
 void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
@@ -1292,7 +1307,7 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
     if (signatureHelpOpen) DrawSignatureHelp();
 
     // Syntax check once typing has paused for a moment.
-    if (openFileIsLua) {
+    if (openFileIsLua || openFileIsShader) {
         if (scriptEditor.GetTextVersion() != syntaxScheduledVersion) {
             syntaxScheduledVersion = scriptEditor.GetTextVersion();
             syntaxCheckDueTime = ImGui::GetTime() + kSyntaxCheckDelay;
@@ -1318,7 +1333,7 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
         Loc(scriptEditorDirty ? "editor.asset_browser.script.unsaved" : "editor.asset_browser.script.saved").c_str()
     );
 
-    if (openFileIsLua && !syntaxErrors.empty()) {
+    if ((openFileIsLua || openFileIsShader) && !syntaxErrors.empty()) {
         ImGui::SameLine();
         char error[512];
         std::snprintf(error, sizeof(error), Localisation::Get("editor.script_editor.error_status").c_str(),
@@ -1828,7 +1843,13 @@ void AssetBrowser::DrawSignatureHelp() {
 }
 
 void AssetBrowser::CheckScriptSyntax() {
-    syntaxErrors = ScriptIntellisense::CheckSyntax(CurrentScriptAnalysis());
+    if (openFileIsShader) {
+        // The engine's own header goes in front, as when it runs.
+        syntaxErrors.clear();
+        for (const PostShaders::Diagnostic& diagnostic : PostShaders::Validate(scriptEditor.GetText()))
+            syntaxErrors.push_back({std::max(1, diagnostic.line), diagnostic.message});
+    }
+    else syntaxErrors = ScriptIntellisense::CheckSyntax(CurrentScriptAnalysis());
 
     // Keep every marker on a line the editor has.
     for (ScriptIntellisense::SyntaxError& error : syntaxErrors) error.line = std::clamp(error.line, 1, std::max(1, scriptEditor.GetTotalLines()));
@@ -2000,7 +2021,7 @@ void DirectoryEntry::DrawContextMenu(AssetBrowser& browser) {
 }
 
 void GenericFileEntry::OnDoubleClick(AssetBrowser& browser) {
-    if (kind == AssetKind::Script) {
+    if (kind == AssetKind::Script || kind == AssetKind::Shader) {
         browser.RequestOpenScript(GetPath());
         return;
     }
@@ -2133,7 +2154,7 @@ void GenericFileEntry::DrawInfoLines() const {
         const std::uintmax_t bytes = fs::file_size(GetPath(), sizeEc);
         if (!sizeEc) lines.push_back(FormatFileSize(bytes));
 
-        if (kind == AssetKind::Script || AssetBrowser::IsPlainTextFile(GetPath())) {
+        if (kind == AssetKind::Script || kind == AssetKind::Shader || AssetBrowser::IsPlainTextFile(GetPath())) {
             if (std::string count = CountLines(GetPath()); !count.empty()) lines.push_back(std::move(count));
         }
         else if (kind == AssetKind::Sound) AddSoundInfo(GetPath(), lines);
@@ -2149,7 +2170,7 @@ void GenericFileEntry::DrawContextMenu(AssetBrowser& browser) {
     DrawInfoLines();
     ImGui::Separator();
 
-    if (kind == AssetKind::Script || AssetBrowser::IsPlainTextFile(GetPath())) {
+    if (kind == AssetKind::Script || kind == AssetKind::Shader || AssetBrowser::IsPlainTextFile(GetPath())) {
         if (ImGui::MenuItem(Loc("editor.asset_browser.menu.open_text_editor").c_str())) browser.RequestOpenScript(GetPath());
         ImGui::Separator();
     }
@@ -2250,6 +2271,8 @@ std::unique_ptr<AssetEntry> CreateAssetEntry(
             return std::make_unique<LevelEntry>(absolutePath, std::move(relativePath), std::move(displayName));
         case RegisteredExtensionKind::SoundBank:
             return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::SoundBank);
+        case RegisteredExtensionKind::Shader:
+            return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::Shader);
     }
 
     return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::Other);
@@ -2270,6 +2293,7 @@ const char* AssetBrowser::DragDropPayloadTypeFor(const AssetKind kind) {
         case AssetKind::Prefab:  return "TILKY_ASSET_PREFAB";
         case AssetKind::SectorPreset: return "TILKY_ASSET_SECTOR_PRESET";
         case AssetKind::SoundBank: return "TILKY_ASSET_SOUND_BANK";
+        case AssetKind::Shader:  return "TILKY_ASSET_SHADER";
         default:                 return "TILKY_ASSET_OTHER";
     }
 }
@@ -2293,6 +2317,9 @@ std::string AssetBrowser::ToAssetReference(const std::filesystem::path& absolute
         case AssetKind::SectorPreset: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
 
         case AssetKind::SoundBank: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
+
+        // With its extension, as Lua and Shader fields name it.
+        case AssetKind::Shader: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
 
         // Sounds keep their extension: "open.wav" and "open.mp3" are two sounds.
         case AssetKind::Sound: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
@@ -2843,9 +2870,9 @@ bool AssetBrowser::DrawMoveDropTarget(const std::filesystem::path& destinationDi
     // offers more than one payload type at once - so probing all of them
     // here is how a drop target stays agnostic to which one a given
     // dragged entry happened to be offering.
-    static constexpr std::array<AssetKind, 7> kFieldReferenceKinds = {
+    static constexpr std::array<AssetKind, 8> kFieldReferenceKinds = {
         AssetKind::Texture, AssetKind::Sound, AssetKind::Script, AssetKind::Model, AssetKind::Flipbook, AssetKind::Font,
-        AssetKind::SoundBank
+        AssetKind::SoundBank, AssetKind::Shader
     };
 
     for (const AssetKind kind : kFieldReferenceKinds) {
@@ -3051,6 +3078,11 @@ void AssetBrowser::NotifyAssetReferenceRenamed(
                 spdlog::error("Couldn't save the renamed MIDI instrument bank to project.tilky");
             break;
         }
+        case AssetKind::Shader:
+            LevelManager::RenameShaderReference(oldReference, newReference);
+            if (PostShaders::RenameReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
+                spdlog::error("Couldn't save the renamed default post shader to the project settings");
+            break;
         case AssetKind::SectorPreset:
             if (LevelManager::HasCurrentLevel())
                 SectorPreset::RenameReference(LevelManager::CurrentLevel(), oldReference, newReference);
@@ -3677,7 +3709,8 @@ void AssetBrowser::DrawDeleteConfirmModal() {
 }
 
 void AssetBrowser::HandleKeyboardShortcuts() {
-    if (!ImGui::IsWindowFocused()) return;
+    // The panel or its scrolling tile area (a child window).
+    if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) return;
     if (ImGui::GetIO().WantTextInput) return;
     if (activeModal.kind != AssetBrowserModalKind::None) return;
 
@@ -3757,7 +3790,11 @@ void AssetBrowser::Draw(const ThumbnailProvider& thumbnailProvider, const Assign
     ImGui::Separator();
     ImGui::Spacing();
 
-    DrawEntries(thumbnailProvider);
+    // Only the tiles scroll: the panel's top row, breadcrumbs, pinned
+    // folders and search bar above stay in place.
+    if (ImGui::BeginChild("##AssetBrowserEntries", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None))
+        DrawEntries(thumbnailProvider);
+    ImGui::EndChild();
 
     // An entity dropped anywhere else in the panel becomes a prefab in the
     // folder being shown. Folder tiles and breadcrumbs are smaller targets,
@@ -3943,6 +3980,7 @@ bool AssetBrowser::RequestAssignToEditTarget(const AssetKind kind, const std::fi
 void AssetBrowser::DrawCreateFileSubmenuItems(const std::filesystem::path &destinationDirectory) {
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_script").c_str())) RequestCreateFile(destinationDirectory, ".lua");
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_flipbook").c_str())) RequestCreateFile(destinationDirectory, std::string(FlipbookIO::kExtension));
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_shader").c_str())) RequestCreateFile(destinationDirectory, std::string(PostShaders::kExtension));
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_ui_layout").c_str())) RequestCreateFile(destinationDirectory, std::string(UILayouts::kExtension));
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_text").c_str())) RequestCreateFile(destinationDirectory, ".txt");
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_custom").c_str())) RequestCreateFile(destinationDirectory, "");

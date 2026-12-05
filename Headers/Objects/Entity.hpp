@@ -20,25 +20,54 @@ struct Entity {
     // TagRegistry IDs; names are looked up with TagRegistry::GetName.
     std::vector<uint16_t> tagIds;
 
-    // Object State: a small number of its own that events read and set
+    // Object State: a number of its own that events read and set
     // (Set Variable's Object State / Instigator State). Starts at 0.
-    int8_t state = 0;
-    // Save Permanently: changes made while playing are written to disk and
-    // come back when the level starts again (ObjectStateSaves).
-    bool saveState = false;
+    ObjectState state = 0;
 
-    // Entity-level active state (Lua: Entity.enabled / Entity:SetEnabled()).
-    // Distinct from any single component's own enabled flag (e.g. ComponentScript::enabled):
-    // a disabled entity is out of the game - no scripts, drawing, physics,
-    // rays, flipbooks, sounds or events - without touching each component's
-    // own flag, so re-enabling it restores every component exactly as it was.
-    // Components see it through their ownerEnabled copy; change it with
-    // Level::SetEntityEnabled so they see it at once (a direct write is
-    // picked up by Level::SyncEntityEnabledStates the next frame).
-    bool enabled = true;
+    // Runtime only, not saved: the LevelEpoch the entity came into the
+    // running level in. A script handle made before then can't mean it:
+    // the handle is from an earlier level and this entity wasn't carried.
+    std::uint32_t sinceEpoch = 0;
 
-    // Runtime only, not saved: the `enabled` last copied to the components.
-    bool appliedEnabled = true;
+    // The entity's on/off settings, one bit each (EntityFlag).
+    enum class EntityFlag : uint8_t {
+        // Entity-level active state (Lua: Entity.enabled / Entity:SetEnabled()).
+        // Distinct from any single component's own enabled flag (e.g. ComponentScript::enabled):
+        // a disabled entity is out of the game - no scripts, drawing, physics,
+        // rays, flipbooks, sounds or events - without touching each component's
+        // own flag, so re-enabling it restores every component exactly as it was.
+        // Components see it through their ownerEnabled copy; change it with
+        // Level::SetEntityEnabled so they see it at once (a direct write is
+        // picked up by Level::SyncEntityEnabledStates the next frame).
+        ENABLED = 1u << 0,
+        // Runtime only, not saved: the ENABLED last copied to the components.
+        APPLIED_ENABLED = 1u << 1,
+        // Save Permanently: Object State changes made while playing are written
+        // to disk and come back when the level starts again (ObjectStateSaves).
+        SAVE_STATE = 1u << 2,
+        // Persist Between Levels: Game.LoadLevel and the Load Level dispatch keep
+        // the entity, with its running scripts, and add it to the next level.
+        // When that level has an entity with the same non-empty persistenceKey,
+        // that entity (the level copy) is merged into this one and removed: each
+        // component whose takeFromLevelCopy is set takes the copy's values,
+        // components only the copy has are added. See LevelTransfer.
+        PERSISTENT = 1u << 3,
+        // UI entities only: drawn before the post shaders (PostShaders.hpp)
+        // with the world, so they get the effect too. Always under the UI
+        // without it, whatever the Draw Order.
+        AFFECTED_BY_POST_SHADERS = 1u << 4,
+    };
+
+    uint8_t flags = static_cast<uint8_t>(EntityFlag::ENABLED) | static_cast<uint8_t>(EntityFlag::APPLIED_ENABLED);
+
+    void SetFlag(const EntityFlag flag, const bool on) {
+        const auto bit = static_cast<uint8_t>(flag);
+        flags = static_cast<uint8_t>(on ? flags | bit : flags & ~bit);
+    }
+
+    [[nodiscard]] bool HasFlag(const EntityFlag flag) const {
+        return (flags & static_cast<uint8_t>(flag)) != 0;
+    }
 
     std::vector<Event> events;
     std::vector<Dispatch> dispatches;
@@ -48,23 +77,13 @@ struct Entity {
     // Which .prefab this entity is an instance of, if any.
     PrefabLink prefabLink;
 
-    // Persist Between Levels: Game.LoadLevel and the Load Level dispatch keep
-    // the entity, with its running scripts, and add it to the next level.
-    // When that level has an entity with the same non-empty persistenceKey,
-    // that entity (the level copy) is merged into this one and removed: each
-    // component whose takeFromLevelCopy is set takes the copy's values,
-    // components only the copy has are added. See LevelTransfer.
-    bool persistent = false;
+    // Persist Between Levels (EntityFlag::PERSISTENT): the key that matches
+    // this entity to its level copy in the next level.
     std::string persistenceKey;
 
     // Runtime only, not saved: the UI layout (UILayouts) this entity was
     // created from while playing, 0 for the level's own entities.
     std::uint64_t layoutID = 0;
-
-    // Runtime only, not saved: the LevelEpoch the entity came into the
-    // running level in. A script handle made before then can't mean it:
-    // the handle is from an earlier level and this entity wasn't carried.
-    std::uint32_t sinceEpoch = 0;
 
     void Start();
     void Update();

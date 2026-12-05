@@ -682,6 +682,8 @@ namespace {
                 if (!av) return;
                 if (field.assetKind == ScriptAssetKind::Flipbook)
                     MapEditorInternal::DrawAssetField(field.displayName.c_str(), av->path, AssetKind::Flipbook);
+                else if (field.assetKind == ScriptAssetKind::Shader)
+                    MapEditorInternal::DrawAssetField(field.displayName.c_str(), av->path, AssetKind::Shader);
                 else
                     MapEditorInternal::DrawAssetField(field.displayName.c_str(), av->path, AssetKind::Texture, 48.0f);
                 break;
@@ -1300,11 +1302,21 @@ namespace ImGuiDrawFunctions {
         return pressed;
     }
 
+    // A checkbox for one bit of an object's flags (Entity, Wall, SectorFloor:
+    // SetFlag/HasFlag). Returns true when it was clicked, like ImGui::Checkbox.
+    template <typename Owner, typename Flag>
+    static bool FlagCheckbox(const char *label, Owner &owner, const Flag flag) {
+        bool value = owner.HasFlag(flag);
+        if (!ImGui::Checkbox(label, &value)) return false;
+        owner.SetFlag(flag, value);
+        return true;
+    }
+
     // The Object State row under the tags in an Information section: a whole
-    // number in -128..127 that Set Variable's Object State / Instigator State
+    // number (int32) that Set Variable's Object State / Instigator State
     // and conditions read and change.
     // Save Permanently, on the same row, keeps what play changes it to.
-    static void DrawObjectStateField(int8_t &state, bool &saveState) {
+    static void DrawObjectStateField(ObjectState &state, bool &saveState) {
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(Get("object_state.label").c_str());
         Tooltip(Get("editor.tooltip.object_state").c_str());
@@ -1314,14 +1326,22 @@ namespace ImGuiDrawFunctions {
         const float checkboxWidth = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x +
                                     ImGui::CalcTextSize(saveLabel.c_str(), nullptr, true).x + ImGui::GetStyle().ItemSpacing.x;
 
-        constexpr ImS8 step = 1;
+        constexpr ImS32 step = 1;
         FieldWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x - checkboxWidth));
-        ImGui::InputScalar("##ObjectState", ImGuiDataType_S8, &state, &step, nullptr, "%d");
+        ImGui::InputScalar("##ObjectState", ImGuiDataType_S32, &state, &step, nullptr, "%d");
         Tooltip(Get("editor.tooltip.object_state").c_str());
 
         ImGui::SameLine();
         ImGui::Checkbox(saveLabel.c_str(), &saveState);
         Tooltip(Get("editor.tooltip.object_state.save_permanently").c_str());
+    }
+
+    // The same row for an object whose Save Permanently is a bit in its flags.
+    template <typename Owner, typename Flag>
+    static void DrawObjectStateField(Owner &owner, const Flag saveStateFlag) {
+        bool saveState = owner.HasFlag(saveStateFlag);
+        DrawObjectStateField(owner.state, saveState);
+        owner.SetFlag(saveStateFlag, saveState);
     }
 
     static void DrawTagsEditor(std::vector<uint16_t> &tagIds) {
@@ -5120,7 +5140,7 @@ namespace ImGuiDrawFunctions {
                         PresetMarkScope marks(layerMarks(SECTOR_PRESET_TAGS));
                         SectorPresetMark presetMark("tags", SECTOR_PRESET_TAGS);
                         DrawTagsEditor(sectorFloor.tagIds);
-                        DrawObjectStateField(sectorFloor.state, sectorFloor.saveState);
+                        DrawObjectStateField(sectorFloor, SectorFloor::SectorFloorFlag::SAVE_STATE);
                     }
                     ImGui::PopID();
 
@@ -5764,10 +5784,10 @@ namespace ImGuiDrawFunctions {
                         TextureBlock("Middle", wall.middle.texture, "editor.tooltip.wall.texture_middle", draggable,
                                      [&] { DrawWallSurfaceRows(wall.middle, draggable); });
 
-                        ImGui::Checkbox(Get("wall.has_collision").c_str(), &wall.middleHasCollision);
+                        FlagCheckbox(Get("wall.has_collision").c_str(), wall, Wall::WallFlag::MIDDLE_HAS_COLLISION);
                         Tooltip(Get("editor.tooltip.wall.middle_has_collision").c_str());
 
-                        ImGui::Checkbox(Get("wall.ignored_by_raycast").c_str(), &wall.middleIgnoredByRaycast);
+                        FlagCheckbox(Get("wall.ignored_by_raycast").c_str(), wall, Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST);
                         Tooltip(Get("editor.tooltip.wall.middle_ignored_by_raycast").c_str());
 
                         ImGui::EndTabItem();
@@ -5780,10 +5800,10 @@ namespace ImGuiDrawFunctions {
                               [&] { DrawWallSurfaceRows(wall.top, draggable); });
         }
 
-        ImGui::Checkbox(Get("wall.blocks_pathfinders").c_str(), &wall.blocksPathfinders);
+        FlagCheckbox(Get("wall.blocks_pathfinders").c_str(), wall, Wall::WallFlag::BLOCKS_PATHFINDERS);
         Tooltip(Get("editor.tooltip.wall.blocks_pathfinders").c_str());
 
-        ImGui::Checkbox(Get("wall.blocks_sound").c_str(), &wall.blocksSound);
+        FlagCheckbox(Get("wall.blocks_sound").c_str(), wall, Wall::WallFlag::BLOCKS_SOUND);
         Tooltip(Get("editor.tooltip.wall.blocks_sound").c_str());
 
         bool automapSecret = wall.IsAutomapSecret();
@@ -5796,7 +5816,7 @@ namespace ImGuiDrawFunctions {
         if (InspectorSection(Get("inspector.information"), "Tags", static_cast<int>(wall.tagIds.size()), false)) {
             ImGui::PushID("WallTags");
             DrawTagsEditor(wall.tagIds);
-            DrawObjectStateField(wall.state, wall.saveState);
+            DrawObjectStateField(wall, Wall::WallFlag::SAVE_STATE);
             ImGui::PopID();
         }
 
@@ -6156,15 +6176,22 @@ namespace ImGuiDrawFunctions {
 
         {
             PrefabField prefabField("persistent");
-            ImGui::Checkbox(Get("entity.persist_between_levels").c_str(), &entity.persistent);
+            FlagCheckbox(Get("entity.persist_between_levels").c_str(), entity, Entity::EntityFlag::PERSISTENT);
             Tooltip(Get("editor.tooltip.entity.persist_between_levels").c_str());
         }
 
-        if (entity.persistent) {
+        if (entity.HasFlag(Entity::EntityFlag::PERSISTENT)) {
             PrefabField prefabField("persistenceKey");
             ImGui::SetNextItemWidth(-FLT_MIN);
             ImGui::InputTextWithHint("##PersistenceKey", Get("entity.persistence_key_hint").c_str(), &entity.persistenceKey);
             Tooltip(Get("editor.tooltip.entity.persistence_key").c_str());
+        }
+
+        // UI entities only: the world's post shaders cover them too.
+        if (entity.componentsMask.test(static_cast<size_t>(CMP_UI_TRANSFORM))) {
+            PrefabField prefabField("affectedByPostShaders");
+            FlagCheckbox(Get("entity.affected_by_post_shaders").c_str(), entity, Entity::EntityFlag::AFFECTED_BY_POST_SHADERS);
+            Tooltip(Get("editor.tooltip.entity.affected_by_post_shaders").c_str());
         }
 
         ImGui::PopID();
@@ -6174,7 +6201,7 @@ namespace ImGuiDrawFunctions {
         ComponentHeaderResult result;
 
         // Only a persistent entity has a level copy to take values from.
-        bool *levelCopyFlag = entity.persistent ? TakeFromLevelCopyFlag(header.componentType, header.instanceID) : nullptr;
+        bool *levelCopyFlag = entity.HasFlag(Entity::EntityFlag::PERSISTENT) ? TakeFromLevelCopyFlag(header.componentType, header.instanceID) : nullptr;
 
         // Remembered per type, so collapsing Transform once keeps every
         // entity's Transform collapsed. Each script file counts as its own type.
@@ -6308,7 +6335,7 @@ namespace ImGuiDrawFunctions {
             // The prefab mark covers the whole row.
             PrefabField prefabField("enabled");
 
-            ImGui::Checkbox("##Enabled", &entity.enabled);
+            FlagCheckbox("##Enabled", entity, Entity::EntityFlag::ENABLED);
             Tooltip(Get("editor.tooltip.entity.enabled").c_str());
             ImGui::SameLine();
 
@@ -6708,7 +6735,7 @@ namespace ImGuiDrawFunctions {
             }
             {
                 PrefabField prefabField("state");
-                DrawObjectStateField(entity.state, entity.saveState);
+                DrawObjectStateField(entity, Entity::EntityFlag::SAVE_STATE);
             }
             ImGui::PopID();
         }

@@ -218,7 +218,7 @@ namespace LevelTransfer {
 
         for (const Entity& entity : current.entities) {
             const bool keptLayout = entity.layoutID != 0 && std::ranges::find(nextLayouts, entity.layoutID) != nextLayouts.end();
-            if (entity.persistent || keptLayout) carried.push_back(entity.id);
+            if (entity.HasFlag(Entity::EntityFlag::PERSISTENT) || keptLayout) carried.push_back(entity.id);
         }
 
         return carried;

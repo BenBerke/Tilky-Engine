@@ -75,6 +75,7 @@
 #include "Headers/Project/AssetSets.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
+#include "Headers/Runtime/Renderer/PostShaders.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaScriptCompiler.hpp"
 
 namespace fs = std::filesystem;
@@ -441,6 +442,42 @@ static bool PrecompileScripts(const fs::path& assetsDest, std::vector<std::strin
             continue;
         }
         std::cout << "Compiled script " << chunkName << "\n";
+    }
+
+    return problems.size() == problemsBefore;
+}
+
+// Checks every post shader (.glsl) in the export the way the game compiles
+// it (PostShaders::Validate). Each problem goes into `problems`; returns false
+// if there were any, so a broken shader stops the export.
+static bool ValidatePostShaders(const fs::path& assetsDest, std::vector<std::string>& problems) {
+    std::vector<fs::path> shaders;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(assetsDest, ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_regular_file() && PostShaders::IsShaderPath(it->path().generic_string())) shaders.push_back(it->path());
+
+    if (ec) {
+        problems.push_back("Failed to scan " + assetsDest.string() + " for post shaders: " + ec.message());
+        return false;
+    }
+
+    const std::size_t problemsBefore = problems.size();
+
+    for (const fs::path& shader : shaders) {
+        const std::string name = shader.lexically_relative(assetsDest).generic_string();
+
+        std::ifstream file(shader, std::ios::binary);
+        if (!file) {
+            problems.push_back("Failed to read " + name);
+            continue;
+        }
+        const std::string source((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+
+        const std::size_t before = problems.size();
+        for (const PostShaders::Diagnostic& error : PostShaders::Validate(source))
+            problems.push_back(name + ":" + (error.line > 0 ? std::to_string(error.line) + ": " : std::string(" ")) + error.message);
+
+        if (problems.size() == before) std::cout << "Checked post shader " << name << "\n";
     }
 
     return problems.size() == problemsBefore;
@@ -999,6 +1036,13 @@ static bool ExportGameData(const fs::path& metadataPath, const fs::path& project
     if (!PrecompileScripts(assetsDest, scriptProblems)) {
         std::cerr << "\nExport failed: " << scriptProblems.size() << " script problem(s):\n";
         for (const std::string& problem : scriptProblems) std::cerr << "  - " << problem << "\n";
+        return false;
+    }
+
+    std::vector<std::string> shaderProblems;
+    if (!ValidatePostShaders(assetsDest, shaderProblems)) {
+        std::cerr << "\nExport failed: " << shaderProblems.size() << " post shader problem(s):\n";
+        for (const std::string& problem : shaderProblems) std::cerr << "  - " << problem << "\n";
         return false;
     }
 

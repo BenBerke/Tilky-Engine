@@ -115,10 +115,10 @@ namespace MultiEdit {
         target.top = std::move(loaded.top);
         target.bottom = std::move(loaded.bottom);
         target.middle = std::move(loaded.middle);
-        target.middleHasCollision = loaded.middleHasCollision;
-        target.middleIgnoredByRaycast = loaded.middleIgnoredByRaycast;
-        target.blocksPathfinders = loaded.blocksPathfinders;
-        target.blocksSound = loaded.blocksSound;
+        target.SetFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION, loaded.HasFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION));
+        target.SetFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST, loaded.HasFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST));
+        target.SetFlag(Wall::WallFlag::BLOCKS_PATHFINDERS, loaded.HasFlag(Wall::WallFlag::BLOCKS_PATHFINDERS));
+        target.SetFlag(Wall::WallFlag::BLOCKS_SOUND, loaded.HasFlag(Wall::WallFlag::BLOCKS_SOUND));
         target.SetAutomapBit(WALL_AUTOMAP_SECRET, loaded.IsAutomapSecret());
     }
 

@@ -393,7 +393,7 @@ namespace {
             };
 
             for (const WallPieces::WallPiece& piece : scratch.pieces) {
-                if (piece.slot == WallSurfaceSlot::Middle && wall.middleIgnoredByRaycast) continue;
+                if (piece.slot == WallSurfaceSlot::Middle && wall.HasFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST)) continue;
 
                 const Vector2 pieceStart = piece.Start(wall);
                 const Vector2 pieceEnd = piece.End(wall);
@@ -612,7 +612,7 @@ namespace {
         else if (hitEntities) {
             for (const Entity& entity : level.entities) {
                 // Rays pass through disabled entities.
-                if (entity.id == ignoredEntity || !entity.enabled) continue;
+                if (entity.id == ignoredEntity || !entity.HasFlag(Entity::EntityFlag::ENABLED)) continue;
 
                 const ComponentTransform* transform = level.transforms.Get(entity.id);
                 if (transform == nullptr) [[unlikely]] continue;

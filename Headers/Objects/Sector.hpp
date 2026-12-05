@@ -131,25 +131,13 @@ struct SectorFloor {
     // they all live on floors (old levels' sector ones load onto floor 1).
     // Event owner: EventOwnerKind::FLOOR. A new floor starts without any.
     std::vector<uint16_t> tagIds;
-    // Object State: a small number of its own that events read and set
-    // (Set Variable's Object State / Instigator State). Starts at 0.
-    int8_t state = 0;
-    // Save Permanently: changes made while playing are written to disk and
-    // come back when the level starts again (ObjectStateSaves).
-    bool saveState = false;
     std::vector<Event> events;
     std::vector<Dispatch> dispatches;
     SectorPresetLink presetLink;
 
-    // Drops the layer (a copied floor that shouldn't keep it).
-    void ClearLayer() {
-        tagIds.clear();
-        state = 0;
-        saveState = false;
-        events.clear();
-        dispatches.clear();
-        presetLink = {};
-    }
+    // Object State: a number of its own that events read and set
+    // (Set Variable's Object State / Instigator State). Starts at 0.
+    ObjectState state = 0;
 
     // How far the floor moved in this frame's Level::UpdateSectorMovement
     // (moves and parent propagation): positive up, negative down. Physics
@@ -157,6 +145,34 @@ struct SectorFloor {
     // fall after it, and the camera doesn't smooth-step a rising one.
     // Runtime-only.
     float floorDelta = 0.0f;
+
+    // The floor's on/off settings, one bit each (SectorFloorFlag).
+    enum class SectorFloorFlag : uint8_t {
+        // Save Permanently: Object State changes made while playing are written
+        // to disk and come back when the level starts again (ObjectStateSaves).
+        SAVE_STATE = 1u << 0,
+    };
+
+    uint8_t flags = 0;
+
+    void SetFlag(const SectorFloorFlag flag, const bool on) {
+        const auto bit = static_cast<uint8_t>(flag);
+        flags = static_cast<uint8_t>(on ? flags | bit : flags & ~bit);
+    }
+
+    [[nodiscard]] bool HasFlag(const SectorFloorFlag flag) const {
+        return (flags & static_cast<uint8_t>(flag)) != 0;
+    }
+
+    // Drops the layer (a copied floor that shouldn't keep it).
+    void ClearLayer() {
+        tagIds.clear();
+        state = 0;
+        SetFlag(SectorFloorFlag::SAVE_STATE, false);
+        events.clear();
+        dispatches.clear();
+        presetLink = {};
+    }
 
     // A move never closes the room completely: the floor has to stay below
     // its ceiling, so any smaller gap is raised to this.

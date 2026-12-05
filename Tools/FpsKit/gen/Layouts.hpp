@@ -191,6 +191,8 @@ inline void AddWeaponView(LayoutB& h) {
     auto* sprite = e.GetComponent<ComponentUISprite>();
     sprite->fillWhenEmpty = false;
     sprite->drawOrder = -1;
+    // The invulnerability shader turns the gun grey too, as in Doom.
+    e.SetFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS, true);
 
     e.AddComponent<ComponentFlipbook>();
     AddLua(e, "Scripts/Weapons/WeaponView");
@@ -205,6 +207,7 @@ inline void AddActionView(LayoutB& h) {
     auto* sprite = e.GetComponent<ComponentUISprite>();
     sprite->fillWhenEmpty = false;
     sprite->drawOrder = -1;
+    e.SetFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS, true);
 
     e.AddComponent<ComponentFlipbook>();
     AddLua(e, "Scripts/UI/ActionView");

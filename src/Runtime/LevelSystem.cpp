@@ -37,6 +37,8 @@
 #include "Headers/Runtime/Gameplay/ParticleSystem.hpp"
 #include "Headers/Runtime/Gameplay/UIButtonSystem.hpp"
 #include "Headers/Runtime/ObjectStateSaves.hpp"
+#include "Headers/Runtime/Renderer/IRenderer.hpp"
+#include "Headers/Runtime/Renderer/PostShaders.hpp"
 #include "Headers/Runtime/Scripting/CSharp/CSharpScripting.hpp"
 
 namespace {
@@ -346,6 +348,29 @@ namespace LevelSystem {
     namespace {
         // Start, or ContinueLevel with `transfer`.
         void StartLevel(Level &level, const LevelTransfer::Result* transfer);
+
+        // Every level starts with the project's default post shaders. Those
+        // and the ones its scripts' Shader fields name compile now, so turning
+        // one on later doesn't stall a frame.
+        void StartPostShaders(const Level& level) {
+            PostShaders::ResetForLevel();
+
+            IRenderer* renderer = IRenderer::Current();
+            if (renderer == nullptr) return;
+
+            std::vector<std::string> shaders = PostShaders::Stack();
+            const auto addFields = [&](const ScriptAttachmentData& script) {
+                for (const auto& [name, value] : script.publicValues)
+                    if (const AssetRefValue* asset = std::get_if<AssetRefValue>(&value); asset != nullptr && PostShaders::IsShaderPath(asset->path))
+                        if (std::ranges::find(shaders, asset->path) == shaders.end()) shaders.push_back(asset->path);
+            };
+
+            for (const ComponentScript& script : level.scripts.components) addFields(script);
+            for (const Sector& sector : level.sectors)
+                for (const SectorScript& script : sector.scripts) addFields(script);
+
+            renderer->PreparePostShaders(shaders);
+        }
     }
 
     void Start(Level &level) {
@@ -363,6 +388,9 @@ namespace LevelSystem {
 
         // Before the scripts start, so their Start callbacks change and show from here.
         CaptureStartingSettings(level);
+
+        // Before them too: a script's Start can add its own.
+        StartPostShaders(level);
 
         // Saved Object States (Save Permanently) replace the level file's,
         // before scripts and events see them.
@@ -729,7 +757,7 @@ namespace LevelSystem {
                 // Height Mode: every frame, moved or not, so it rides lifts
                 // and doors. After scripts, the Pathfinder and physics, so
                 // nothing later this frame sees it off its floor/ceiling.
-                if (owner->enabled) MapQueries::ApplyHeightMode(level, transform);
+                if (owner->HasFlag(Entity::EntityFlag::ENABLED)) MapQueries::ApplyHeightMode(level, transform);
 
                 if (!transform.isDirty) continue;
 

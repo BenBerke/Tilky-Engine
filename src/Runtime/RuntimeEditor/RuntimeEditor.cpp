@@ -15,6 +15,7 @@
 #include "Headers/Editor/ImGuiDrawFunctions.hpp"
 
 #include "Headers/Runtime/Renderer/IRenderer.hpp"
+#include "Headers/Runtime/Renderer/PostShaders.hpp"
 
 #include "../../Editor/EditorInternal.hpp"
 #include "Headers/Editor/WallSnap.hpp"
@@ -219,7 +220,7 @@ namespace {
             if (entityID == camera.ownerID) return;
 
             Entity* entity = level.GetEntity(entityID);
-            if (entity == nullptr || !entity->enabled) return;
+            if (entity == nullptr || !entity->HasFlag(Entity::EntityFlag::ENABLED)) return;
 
             picked = entity;
             pickedDistance = *distance;
@@ -1132,8 +1133,8 @@ namespace {
             propertyClipboard.top = wall.top;
             propertyClipboard.bottom = wall.bottom;
             propertyClipboard.middle = wall.middle;
-            propertyClipboard.middleHasCollision = wall.middleHasCollision;
-            propertyClipboard.middleIgnoredByRaycast = wall.middleIgnoredByRaycast;
+            propertyClipboard.middleHasCollision = wall.HasFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION);
+            propertyClipboard.middleIgnoredByRaycast = wall.HasFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST);
             propertyClipboard.tagIds = wall.tagIds;
             return true;
         }
@@ -1158,8 +1159,8 @@ namespace {
         wall.top = propertyClipboard.top;
         wall.bottom = propertyClipboard.bottom;
         wall.middle = propertyClipboard.middle;
-        wall.middleHasCollision = propertyClipboard.middleHasCollision;
-        wall.middleIgnoredByRaycast = propertyClipboard.middleIgnoredByRaycast;
+        wall.SetFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION, propertyClipboard.middleHasCollision);
+        wall.SetFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST, propertyClipboard.middleIgnoredByRaycast);
         wall.tagIds = propertyClipboard.tagIds;
     }
 
@@ -2871,6 +2872,40 @@ namespace RuntimeEditorUi {
                 ImGui::EndDisabled();
 
                 ImGui::PopID();
+            }
+
+            // ---- Post shader preview: this view only, never Play.
+            ImGui::Spacing();
+            ImGui::TextUnformatted(Localisation::Get("runtime_editor.post_shader_preview").c_str());
+            HoverTooltip(Localisation::Get("runtime_editor.tooltip.post_shader_preview"));
+            ImGui::Separator();
+            {
+                const PostShaders::PreviewMode mode = PostShaders::GetPreviewMode();
+                const std::string noneLabel = Localisation::Get("runtime_editor.post_shader_preview.none");
+                const std::string defaultLabel = Localisation::Get("runtime_editor.post_shader_preview.project_default");
+                const std::string preview = mode == PostShaders::PreviewMode::None ? noneLabel
+                    : mode == PostShaders::PreviewMode::ProjectDefault ? defaultLabel
+                    : PostShaders::GetPreviewShader();
+
+                ImGui::SetNextItemWidth(TOOLBAR_SLIDER_WIDTH);
+                if (ImGui::BeginCombo("##PostShaderPreview", preview.c_str())) {
+                    if (ImGui::Selectable(noneLabel.c_str(), mode == PostShaders::PreviewMode::None))
+                        PostShaders::SetPreview(PostShaders::PreviewMode::None);
+                    if (ImGui::Selectable(defaultLabel.c_str(), mode == PostShaders::PreviewMode::ProjectDefault))
+                        PostShaders::SetPreview(PostShaders::PreviewMode::ProjectDefault);
+                    HoverTooltip(Localisation::Get("runtime_editor.tooltip.post_shader_preview.project_default"));
+
+                    const std::vector<std::string> shaders = PostShaders::ListShaderAssets();
+                    if (!shaders.empty()) ImGui::Separator();
+                    for (const std::string& shader : shaders) {
+                        const bool selected = mode == PostShaders::PreviewMode::Shader && PostShaders::GetPreviewShader() == shader;
+                        if (ImGui::Selectable(shader.c_str(), selected)) PostShaders::SetPreview(PostShaders::PreviewMode::Shader, shader);
+                    }
+                    if (shaders.empty()) ImGui::TextDisabled("%s", Localisation::Get("runtime_editor.post_shader_preview.no_shaders").c_str());
+
+                    ImGui::EndCombo();
+                }
+                HoverTooltip(Localisation::Get("runtime_editor.tooltip.post_shader_preview"));
             }
 
             // ImGui's own running average, so the number is readable instead

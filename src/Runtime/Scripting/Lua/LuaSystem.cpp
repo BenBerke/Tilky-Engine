@@ -1223,7 +1223,7 @@ namespace {
         switch (instance.ownerKind) {
             case ScriptOwnerKind::Entity: {
                 const Entity* owner = level.GetEntity(instance.ownerID);
-                return owner != nullptr && owner->enabled;
+                return owner != nullptr && owner->HasFlag(Entity::EntityFlag::ENABLED);
             }
 
             // A sector has no enabled flag of its own, and a resolved
@@ -1301,7 +1301,7 @@ namespace {
             EventSystem::FireEntityDestroyed(level, entityId);
 
             // Its saved Object State goes with it.
-            if (const Entity* entity = level.GetEntity(entityId); entity != nullptr && entity->saveState)
+            if (const Entity* entity = level.GetEntity(entityId); entity != nullptr && entity->HasFlag(Entity::EntityFlag::SAVE_STATE))
                 ObjectStateSaves::ForgetEntity(level, entityId);
 
             for (ScriptInstance& instance : scriptInstances) {
@@ -1395,7 +1395,7 @@ namespace {
         std::erase_if(exited, [&](const PhysicsSystem::CollisionPair& pair) {
             const Entity* a = level.GetEntity(pair.a);
             const Entity* b = level.GetEntity(pair.b);
-            return (a != nullptr && !a->enabled) || (b != nullptr && !b->enabled);
+            return (a != nullptr && !a->HasFlag(Entity::EntityFlag::ENABLED)) || (b != nullptr && !b->HasFlag(Entity::EntityFlag::ENABLED));
         });
 
         // Entity ID -> indices of its scripts that define any of these

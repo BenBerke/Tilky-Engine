@@ -52,7 +52,7 @@ namespace {
             Prop("automapSecret", "boolean", false, "Kept off the automap until seen when Project Settings > Automap shows everything except secret walls."),
             Prop("automapSeen", "boolean", false, "True once the wall was drawn on screen while playing; the automap shows seen walls. Set it to reveal or hide a wall."),
             Prop("tagCount", "integer", true),
-            Prop("state", "integer", false, "Object State: a whole number from -128 to 127 that events read and Set Variable changes. Values outside are clamped."),
+            Prop("state", "integer", false, "Object State: a 32-bit whole number (-2147483648 to 2147483647) that events read and Set Variable changes. Values outside are clamped."),
         };
 
         std::vector<MethodDoc> methods = {

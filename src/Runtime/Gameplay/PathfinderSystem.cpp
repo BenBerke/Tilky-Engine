@@ -216,7 +216,7 @@ namespace {
             if (!MoveTouchesLine(wall->start, wall->end, context.x, context.z, centerX, centerZ, body.radius, closestX, closestZ))
                 continue;
 
-            if (wall->blocksPathfinders || !wall->IsPortal() || (wall->HasMiddle() && wall->middleHasCollision)) return false;
+            if (wall->HasFlag(Wall::WallFlag::BLOCKS_PATHFINDERS) || !wall->IsPortal() || (wall->HasMiddle() && wall->HasFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION))) return false;
 
             // A portal: both sides' heights count, even a sector too thin
             // for any sample to land in.
@@ -476,7 +476,7 @@ namespace PathfinderSystem {
                 // Destroyed (or never set): stop. Disabled: head for where it was.
                 if (targetTransform == nullptr) lost = true;
                 else {
-                    if (target->enabled) pathfinder.destination = targetTransform->position + pathfinder.offset;
+                    if (target->HasFlag(Entity::EntityFlag::ENABLED)) pathfinder.destination = targetTransform->position + pathfinder.offset;
                     targetRadius = TargetRadius(level, target->id);
                 }
             }

@@ -11,6 +11,7 @@
 #include "Headers/Project/AutomapSettings.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
+#include "Headers/Runtime/Renderer/PostShaders.hpp"
 #include "Headers/Runtime/RuntimeSession.hpp"
 #include "Headers/TagRegistry.hpp"
 #include "Headers/GlobalEventVariables.hpp"
@@ -83,6 +84,10 @@ int main(int argc, char* argv[]) {
     // The automap's key and look.
     if (!AutomapSettings::LoadFromProjectSettings(ProjectManager::GetProjectFolder() / "ProjectSettings.json"))
         std::cerr << "Failed to load the automap settings from ProjectSettings.json\n";
+
+    // The post shaders every level starts with.
+    if (!PostShaders::LoadFromProjectSettings(ProjectManager::GetProjectFolder() / "ProjectSettings.json"))
+        std::cerr << "Failed to load the post shader settings from ProjectSettings.json\n";
 
     LevelSerialization::LevelExtraData extraData;
 

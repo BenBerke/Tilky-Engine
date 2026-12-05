@@ -20,6 +20,7 @@ void OpenGL::Shutdown() {
     DestroyEditor2D();
     DestroyPanelTargets();
     DestroyWallSeenPass();
+    DestroyPostShaders();
 
     if (sectorSSBO != 0) {
         glDeleteBuffers(1, &sectorSSBO);

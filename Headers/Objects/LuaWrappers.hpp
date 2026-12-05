@@ -2155,7 +2155,7 @@ struct ScriptEntity {
     // ScriptBehaviourRef::GetEnabled/SetEnabled for the per-script flag.
     [[nodiscard]] bool GetEnabled() const {
         const Entity* entity = GetEntity();
-        return entity != nullptr && entity->enabled;
+        return entity != nullptr && entity->HasFlag(Entity::EntityFlag::ENABLED);
     }
 
     void SetEnabled(const bool value) const {
@@ -2164,16 +2164,16 @@ struct ScriptEntity {
         LiveLevel()->SetEntityEnabled(*entity, value);
     }
 
-    // Object State, kept in -128..127. 0 on a destroyed Entity.
+    // Object State, kept in the int32 range. 0 on a destroyed Entity.
     [[nodiscard]] int GetState() const {
         const Entity* entity = GetEntity();
         return entity != nullptr ? entity->state : 0;
     }
 
-    void SetState(const int value) const {
+    void SetState(const int64_t value) const {
         Entity* entity = GetEntity();
         if (entity == nullptr) return;
-        entity->state = static_cast<int8_t>(std::clamp(value, -128, 127));
+        entity->state = ClampObjectState(value);
     }
 
     // Queues this Entity for destruction. Safe to call from anywhere in
@@ -2689,17 +2689,17 @@ struct ScriptWall {
     [[nodiscard]] int GetMiddleAnchor() const { return static_cast<int>(GetSurface(WallSurfaceSlot::Middle).anchor); }
     void SetMiddleAnchor(const int value) const { GetSurface(WallSurfaceSlot::Middle).anchor = ToAnchor(value); }
 
-    [[nodiscard]] bool GetMiddleHasCollision() const { return CheckedWall().middleHasCollision; }
-    void SetMiddleHasCollision(const bool value) const { CheckedWall().middleHasCollision = value; }
+    [[nodiscard]] bool GetMiddleHasCollision() const { return CheckedWall().HasFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION); }
+    void SetMiddleHasCollision(const bool value) const { CheckedWall().SetFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION, value); }
 
-    [[nodiscard]] bool GetMiddleIgnoredByRaycast() const { return CheckedWall().middleIgnoredByRaycast; }
-    void SetMiddleIgnoredByRaycast(const bool value) const { CheckedWall().middleIgnoredByRaycast = value; }
+    [[nodiscard]] bool GetMiddleIgnoredByRaycast() const { return CheckedWall().HasFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST); }
+    void SetMiddleIgnoredByRaycast(const bool value) const { CheckedWall().SetFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST, value); }
 
-    [[nodiscard]] bool GetBlocksPathfinders() const { return CheckedWall().blocksPathfinders; }
-    void SetBlocksPathfinders(const bool value) const { CheckedWall().blocksPathfinders = value; }
+    [[nodiscard]] bool GetBlocksPathfinders() const { return CheckedWall().HasFlag(Wall::WallFlag::BLOCKS_PATHFINDERS); }
+    void SetBlocksPathfinders(const bool value) const { CheckedWall().SetFlag(Wall::WallFlag::BLOCKS_PATHFINDERS, value); }
 
-    [[nodiscard]] bool GetBlocksSound() const { return CheckedWall().blocksSound; }
-    void SetBlocksSound(const bool value) const { CheckedWall().blocksSound = value; }
+    [[nodiscard]] bool GetBlocksSound() const { return CheckedWall().HasFlag(Wall::WallFlag::BLOCKS_SOUND); }
+    void SetBlocksSound(const bool value) const { CheckedWall().SetFlag(Wall::WallFlag::BLOCKS_SOUND, value); }
 
     // Automap: Secret is the editor's checkbox, Seen is set by the renderer
     // once the wall was on screen (set it to reveal a wall, e.g. an area map).
@@ -2709,9 +2709,9 @@ struct ScriptWall {
     [[nodiscard]] bool GetAutomapSeen() const { return CheckedWall().IsAutomapSeen(); }
     void SetAutomapSeen(const bool value) const { CheckedWall().SetAutomapBit(WALL_AUTOMAP_SEEN, value); }
 
-    // Object State, kept in -128..127.
+    // Object State, kept in the int32 range.
     [[nodiscard]] int GetState() const { return CheckedWall().state; }
-    void SetState(const int value) const { CheckedWall().state = static_cast<int8_t>(std::clamp(value, -128, 127)); }
+    void SetState(const int64_t value) const { CheckedWall().state = ClampObjectState(value); }
 
     [[nodiscard]] Wall& CheckedWall() const {
         Wall* wall = GetWall();
@@ -2856,7 +2856,7 @@ struct ScriptSectorFloor {
         return floorIndex + 1;
     }
 
-    // This floor's Object State, kept in -128..127. Not passed on to child
+    // This floor's Object State, kept in the int32 range. Not passed on to child
     // sectors: it's the floor's own, like its tags.
     [[nodiscard]] int GetState() const {
         const SectorFloor* floor = GetSectorFloor();
@@ -2864,10 +2864,10 @@ struct ScriptSectorFloor {
         return floor->state;
     }
 
-    void SetState(const int value) const {
+    void SetState(const int64_t value) const {
         SectorFloor* floor = GetSectorFloor();
         if (floor == nullptr) throw sol::error("Invalid SectorFloor");
-        floor->state = static_cast<int8_t>(std::clamp(value, -128, 127));
+        floor->state = ClampObjectState(value);
     }
 
     [[nodiscard]] bool IsValid() const {

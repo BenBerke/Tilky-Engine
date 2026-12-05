@@ -517,11 +517,15 @@ namespace {
     void ApplyPathToPrefab(const Level& level, const Entity& instance, Level& edited, const std::string& path) {
         Entity& root = edited.entities.front();
 
-        if (path == "entity/enabled") { root.enabled = instance.enabled; return; }
+        if (path == "entity/enabled") { root.SetFlag(Entity::EntityFlag::ENABLED, instance.HasFlag(Entity::EntityFlag::ENABLED)); return; }
         if (path == "entity/tags") { root.tagIds = instance.tagIds; return; }
         // Object State and its Save Permanently box are one row, one override.
-        if (path == "entity/state") { root.state = instance.state; root.saveState = instance.saveState; return; }
-        if (path == "entity/persistent") { root.persistent = instance.persistent; return; }
+        if (path == "entity/state") { root.state = instance.state; root.SetFlag(Entity::EntityFlag::SAVE_STATE, instance.HasFlag(Entity::EntityFlag::SAVE_STATE)); return; }
+        if (path == "entity/persistent") { root.SetFlag(Entity::EntityFlag::PERSISTENT, instance.HasFlag(Entity::EntityFlag::PERSISTENT)); return; }
+        if (path == "entity/affectedByPostShaders") {
+            root.SetFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS, instance.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS));
+            return;
+        }
         if (path == "entity/persistenceKey") { root.persistenceKey = instance.persistenceKey; return; }
         if (path == "entity/events") { root.events = instance.events; return; }
         if (path == "entity/dispatches") { root.dispatches = instance.dispatches; return; }
@@ -552,11 +556,12 @@ namespace {
         const ID newID = to.CreateEntity(uiEntity);
         Entity& entity = *to.GetEntity(newID);
         entity.name = source.name;
-        entity.enabled = source.enabled;
+        entity.SetFlag(Entity::EntityFlag::ENABLED, source.HasFlag(Entity::EntityFlag::ENABLED));
         entity.tagIds = source.tagIds;
         entity.state = source.state;
-        entity.saveState = source.saveState;
-        entity.persistent = source.persistent;
+        entity.SetFlag(Entity::EntityFlag::SAVE_STATE, source.HasFlag(Entity::EntityFlag::SAVE_STATE));
+        entity.SetFlag(Entity::EntityFlag::PERSISTENT, source.HasFlag(Entity::EntityFlag::PERSISTENT));
+        entity.SetFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS, source.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS));
         entity.persistenceKey = source.persistenceKey;
         entity.events = source.events;
         entity.dispatches = source.dispatches;
@@ -738,10 +743,12 @@ namespace Prefab {
         std::vector<std::string> overrides;
         std::vector<PrefabRemovedComponent> removed;
 
-        if (instance.enabled != root.enabled) overrides.emplace_back("entity/enabled");
+        if (instance.HasFlag(Entity::EntityFlag::ENABLED) != root.HasFlag(Entity::EntityFlag::ENABLED)) overrides.emplace_back("entity/enabled");
         if (instance.tagIds != root.tagIds) overrides.emplace_back("entity/tags");
-        if (instance.state != root.state || instance.saveState != root.saveState) overrides.emplace_back("entity/state");
-        if (instance.persistent != root.persistent) overrides.emplace_back("entity/persistent");
+        if (instance.state != root.state || instance.HasFlag(Entity::EntityFlag::SAVE_STATE) != root.HasFlag(Entity::EntityFlag::SAVE_STATE)) overrides.emplace_back("entity/state");
+        if (instance.HasFlag(Entity::EntityFlag::PERSISTENT) != root.HasFlag(Entity::EntityFlag::PERSISTENT)) overrides.emplace_back("entity/persistent");
+        if (instance.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS) != root.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS))
+            overrides.emplace_back("entity/affectedByPostShaders");
         if (instance.persistenceKey != root.persistenceKey) overrides.emplace_back("entity/persistenceKey");
         if (instance.events != root.events) overrides.emplace_back("entity/events");
         if (instance.dispatches != root.dispatches) overrides.emplace_back("entity/dispatches");
@@ -759,13 +766,15 @@ namespace Prefab {
         const Entity& root = RootOf(prefab);
         const PrefabLink& link = instance.prefabLink;
 
-        if (!HasOverride(link, "entity/enabled")) instance.enabled = root.enabled;
+        if (!HasOverride(link, "entity/enabled")) instance.SetFlag(Entity::EntityFlag::ENABLED, root.HasFlag(Entity::EntityFlag::ENABLED));
         if (!HasOverride(link, "entity/tags")) instance.tagIds = root.tagIds;
         if (!HasOverride(link, "entity/state")) {
             instance.state = root.state;
-            instance.saveState = root.saveState;
+            instance.SetFlag(Entity::EntityFlag::SAVE_STATE, root.HasFlag(Entity::EntityFlag::SAVE_STATE));
         }
-        if (!HasOverride(link, "entity/persistent")) instance.persistent = root.persistent;
+        if (!HasOverride(link, "entity/persistent")) instance.SetFlag(Entity::EntityFlag::PERSISTENT, root.HasFlag(Entity::EntityFlag::PERSISTENT));
+        if (!HasOverride(link, "entity/affectedByPostShaders"))
+            instance.SetFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS, root.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS));
         if (!HasOverride(link, "entity/persistenceKey")) instance.persistenceKey = root.persistenceKey;
         if (!HasOverride(link, "entity/events")) instance.events = root.events;
         if (!HasOverride(link, "entity/dispatches")) instance.dispatches = root.dispatches;
@@ -868,10 +877,12 @@ namespace Prefab {
         if (prefab == nullptr) return fields;
 
         const Entity& root = RootOf(*prefab);
-        if (instance.enabled != root.enabled) fields.emplace_back("enabled");
+        if (instance.HasFlag(Entity::EntityFlag::ENABLED) != root.HasFlag(Entity::EntityFlag::ENABLED)) fields.emplace_back("enabled");
         if (instance.tagIds != root.tagIds) fields.emplace_back("tags");
-        if (instance.state != root.state || instance.saveState != root.saveState) fields.emplace_back("state");
-        if (instance.persistent != root.persistent) fields.emplace_back("persistent");
+        if (instance.state != root.state || instance.HasFlag(Entity::EntityFlag::SAVE_STATE) != root.HasFlag(Entity::EntityFlag::SAVE_STATE)) fields.emplace_back("state");
+        if (instance.HasFlag(Entity::EntityFlag::PERSISTENT) != root.HasFlag(Entity::EntityFlag::PERSISTENT)) fields.emplace_back("persistent");
+        if (instance.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS) != root.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS))
+            fields.emplace_back("affectedByPostShaders");
         if (instance.persistenceKey != root.persistenceKey) fields.emplace_back("persistenceKey");
         if (instance.events != root.events) fields.emplace_back("events");
         if (instance.dispatches != root.dispatches) fields.emplace_back("dispatches");

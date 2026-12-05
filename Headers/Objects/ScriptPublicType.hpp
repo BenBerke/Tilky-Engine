@@ -125,7 +125,8 @@ using ScriptValue = std::variant<
 // value is an AssetRefValue path either way.
 enum class ScriptAssetKind : std::uint8_t {
     Texture,
-    Flipbook
+    Flipbook,
+    Shader // a post shader (.glsl), for Renderer.AddPostShader
 };
 
 // One named option of an Enum-typed field, e.g. `enum(Idle,Walk,Run)` parses

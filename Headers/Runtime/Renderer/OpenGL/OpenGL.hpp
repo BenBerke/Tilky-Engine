@@ -13,6 +13,7 @@
 #include <glad/glad.h>
 #include <SDL3/SDL.h>
 
+#include "Headers/Runtime/Renderer/PostShaders.hpp"
 #include "Headers/Runtime/Renderer/RendererCore.hpp"
 #include "Headers/Runtime/Renderer/Shader.hpp"
 
@@ -139,7 +140,7 @@ protected:
     // The level's UI Sprites and Texts over what's drawn (the end of Update).
     // `automap` (if any) goes over the UI Sprites with a negative Draw
     // Order and under the rest.
-    void DrawLevelUI(Level& level, const Editor2D::Frame* automap = nullptr);
+    void DrawLevelUI(Level& level, const Editor2D::Frame* automap = nullptr, int uiPass = 0);
 public:
     void DrawLoadingScreen(Level& uiLevel) override;
 protected:
@@ -303,6 +304,63 @@ private:
     // In game, when there's no active camera or its entity is disabled: a
     // black screen saying so.
     void DrawNoCameraScreen();
+
+    // ---- Post shaders (OpenGLPostShaders.cpp) ----
+    // A project's Shader asset, compiled. On a failed recompile the last
+    // working program stays.
+    struct PostShaderProgram {
+        GLuint program = 0;
+        std::string source;           // the text `program` was built from (or last tried)
+        std::uint64_t checkedRevision = 0;
+        std::int64_t writeStamp = 0;
+        Uint64 lastCheckTicks = 0;
+        bool missingReported = false;
+        std::vector<PostShaders::UserUniform> uniforms;
+        std::vector<GLint> uniformLocations; // one per uniforms entry
+        GLint scene = -1, depth = -1, resolution = -1, time = -1, deltaTime = -1;
+        GLint cameraPosition = -1, cameraForward = -1, fov = -1;
+        GLint view = -1, projection = -1, inverseView = -1, inverseProjection = -1;
+    };
+
+    std::unordered_map<std::string, PostShaderProgram> postPrograms;
+
+    // The world is drawn into postScene (colour + depth/stencil textures),
+    // the shaders go back and forth between postPing[0/1], and the result is
+    // copied back into postScene for what's drawn after them, then onto the
+    // real target at the end of Update.
+    GLuint postSceneFramebuffer = 0;
+    GLuint postSceneColor = 0;
+    GLuint postSceneDepth = 0;
+    GLuint postPingFramebuffer[2] = {};
+    GLuint postPingColor[2] = {};
+    int postTargetWidth = 0;
+    int postTargetHeight = 0;
+    GLuint postVAO = 0;
+
+    // This frame's: the programs to run, and the framebuffer they draw over.
+    std::vector<const PostShaderProgram*> postFramePrograms;
+    std::vector<std::string> postFrameShaders; // their Shader assets, for Lua's values
+    GLuint postOriginalFramebuffer = 0;
+
+    PostShaderProgram* AcquirePostProgram(const std::string& shader);
+    void CompilePostProgram(PostShaderProgram& entry, const std::string& shader);
+    bool EnsurePostTargets(int width, int height);
+    void DestroyPostTargets();
+    void DestroyPostShaders();
+    // True if any post shader runs this frame; the world then draws into postScene.
+    bool BeginPostFrame();
+    // Runs them over postScene and leaves postScene bound with their result.
+    void RunPostShaders(const ComponentCamera& camera, const Vector3& eye);
+    // Copies postScene onto the real target and binds that again.
+    void EndPostFrame();
+
+public:
+    void PreparePostShaders(const std::vector<std::string>& shaders) override;
+
+private:
+    // Which UI DrawLevelUI draws: everything, or the ones in / out of the
+    // post shaders (Entity "Affected by Post Shaders").
+    enum class UIPass { All, AffectedByPostShaders, NotAffectedByPostShaders };
 
     // OpenGLBackground.cpp: the level's sky, drawn before the world.
     void DrawBackground(const ComponentCamera& camera, const SkySettings& sky);

@@ -20,6 +20,10 @@
 struct Linedef {
     ID id = INVALID_ID;
 
+    // Object State: a number of its own that events read and set
+    // (Set Variable's Object State / Instigator State). Starts at 0.
+    ObjectState state = 0;
+
     std::string name;
 
     Vector2 start, end;
@@ -31,9 +35,6 @@ struct Linedef {
     // line). Everything else still can.
     bool blocksPathfinders = false;
 
-    // Object State: a small number of its own that events read and set
-    // (Set Variable's Object State / Instigator State). Starts at 0.
-    int8_t state = 0;
     // Save Permanently: changes made while playing are written to disk and
     // come back when the level starts again (ObjectStateSaves).
     bool saveState = false;

@@ -589,7 +589,7 @@ namespace {
                 wall.end,
                 indexOf(frontSectorPtr),
                 indexOf(backSectorPtr),
-                wall.HasMiddle() && wall.middleHasCollision,
+                wall.HasMiddle() && wall.HasFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION),
                 opening != nullptr,
                 opening != nullptr ? opening->startT : 0.0f,
                 opening != nullptr ? opening->endT : 0.0f,

@@ -344,6 +344,10 @@ namespace Editor {
         // positions - see MapEditorInternal::EditorMousePosition.
         io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
         io.ConfigViewportsNoTaskBarIcon = true;
+        // Pulled-out panels are owned by the editor window, so they stay in
+        // front of it: otherwise a click in the editor (the Asset Browser,
+        // the map) raises it over them and they vanish behind it.
+        io.ConfigViewportsNoDefaultParent = false;
 
         // The editor's own text font. The script editor's monospace font is
         // added first, so without this it would be the default for the whole UI.

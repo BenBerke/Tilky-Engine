@@ -1039,7 +1039,7 @@ inline void MakePlayer(const std::vector<Str>& weaponViews) {
         }
         AddLua(e, "Scripts/Player/PlayerHealth");
         AddLua(e, "Scripts/Player/Cheats");
-        AddLua(e, "Scripts/Player/Powerups");
+        AddLua(e, "Scripts/Player/Powerups").publicValues["invulnerabilityShader"] = AssetRef("Shaders/Invulnerability.glsl");
         AddLua(e, "Scripts/Player/ViewFeel");
         AddLua(e, "Scripts/World/LiquidSplashes");
         {

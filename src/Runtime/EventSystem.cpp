@@ -285,7 +285,7 @@ namespace {
 
     // The Object State of an event owner: walls, linedefs, floors and
     // entities have one; sectors (their floors do) and the level don't.
-    int8_t* ObjectStateOf(Level& level, const EventOwnerKind kind, const ID ownerID) {
+    ObjectState* ObjectStateOf(Level& level, const EventOwnerKind kind, const ID ownerID) {
         if (ownerID == INVALID_ID) return nullptr;
         switch (kind) {
             case EventOwnerKind::LINE: {
@@ -312,7 +312,7 @@ namespace {
 
     // As a condition reads it: 0 where there is no such object.
     float ObjectStateValue(const Level& level, const EventOwnerKind kind, const ID ownerID) {
-        const int8_t* state = ObjectStateOf(const_cast<Level&>(level), kind, ownerID);
+        const ObjectState* state = ObjectStateOf(const_cast<Level&>(level), kind, ownerID);
         return state ? static_cast<float>(*state) : 0.0f;
     }
 
@@ -424,7 +424,7 @@ namespace {
 
     bool IsEnabledEntity(const Level& level, const ID entityID) {
         const Entity* entity = level.GetEntity(entityID);
-        return entity && entity->enabled;
+        return entity && entity->HasFlag(Entity::EntityFlag::ENABLED);
     }
 
     // Disabled entities and linedefs are inert: their events don't fire.
@@ -679,15 +679,15 @@ namespace {
         std::vector<ID> spawned;
 
         for (const Entity& entity : level.entities) {
-            const auto [it, inserted] = lastEnabled.try_emplace(entity.id, entity.enabled);
+            const auto [it, inserted] = lastEnabled.try_emplace(entity.id, entity.HasFlag(Entity::EntityFlag::ENABLED));
 
             // Spawned since last frame: how it starts is the baseline, and
             // it gets its On Start (scripts' Start has run by now).
-            if (inserted && entity.enabled) spawned.push_back(entity.id);
-            if (inserted || it->second == entity.enabled) continue;
+            if (inserted && entity.HasFlag(Entity::EntityFlag::ENABLED)) spawned.push_back(entity.id);
+            if (inserted || it->second == entity.HasFlag(Entity::EntityFlag::ENABLED)) continue;
 
-            it->second = entity.enabled;
-            flipped.emplace_back(entity.id, entity.enabled);
+            it->second = entity.HasFlag(Entity::EntityFlag::ENABLED);
+            flipped.emplace_back(entity.id, entity.HasFlag(Entity::EntityFlag::ENABLED));
         }
 
         PruneDestroyed(lastEnabled, level);
@@ -758,7 +758,7 @@ namespace {
                     owners.emplace_back(EventOwnerKind::FLOOR, FloorOwnerID(sector.id, static_cast<int>(i)));
         }
         for (const Entity& entity : level.entities)
-            if (entity.enabled && HasKeyEvent(entity.events)) owners.emplace_back(EventOwnerKind::ENTITY, entity.id);
+            if (entity.HasFlag(Entity::EntityFlag::ENABLED) && HasKeyEvent(entity.events)) owners.emplace_back(EventOwnerKind::ENTITY, entity.id);
 
         for (const auto& [kind, ownerID] : owners) {
             // An earlier one's dispatch may have disabled it.
@@ -3213,7 +3213,7 @@ namespace EventSystem {
                 for (Event& event : *events) event.triggerCount = 0;
         });
 
-        for (const Entity& entity : level.entities) lastEnabled[entity.id] = entity.enabled;
+        for (const Entity& entity : level.entities) lastEnabled[entity.id] = entity.HasFlag(Entity::EntityFlag::ENABLED);
 
         for (const ComponentTransform& transform : level.transforms.components) {
             lastPositions[transform.ownerID] = {transform.position.x, transform.position.z};
@@ -3239,7 +3239,7 @@ namespace EventSystem {
                     owners.emplace_back(EventOwnerKind::FLOOR, FloorOwnerID(sector.id, static_cast<int>(i)));
         }
         for (const Entity& entity : level.entities)
-            if (entity.enabled && (skipEntities == nullptr || !skipEntities->contains(entity.id)))
+            if (entity.HasFlag(Entity::EntityFlag::ENABLED) && (skipEntities == nullptr || !skipEntities->contains(entity.id)))
                 owners.emplace_back(EventOwnerKind::ENTITY, entity.id);
 
         for (const auto& [kind, ownerID] : owners) {
@@ -3389,7 +3389,7 @@ namespace EventSystem {
             },
             [&](const PayloadDispatchLineSetCollision& setCollision) {
                 if (Wall* wall = MapQueries::GetWallByID(level, ownerID))
-                    wall->middleHasCollision = ApplyToggle(setCollision.mode, wall->middleHasCollision);
+                    wall->SetFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION, ApplyToggle(setCollision.mode, wall->HasFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION)));
             },
             [&](const PayloadDispatchLinedefSetEnabled& setEnabled) {
                 if (Linedef* linedef = level.GetLinedef(ownerID))
@@ -3758,14 +3758,14 @@ namespace EventSystem {
 
                 // Object State: the dispatch's own object (a floor's own, not
                 // its sector's). Instigator State: the entity that started it.
-                // Worked out as a float, then rounded and kept in -128..127.
+                // Worked out as a double, then rounded and kept in the int32 range.
                 if (IsStateVariable(change.variable)) {
-                    int8_t* state = change.variable == OBJECT_STATE_VARIABLE
+                    ObjectState* state = change.variable == OBJECT_STATE_VARIABLE
                         ? ObjectStateOf(level, callerKind, callerID)
                         : ObjectStateOf(level, EventOwnerKind::ENTITY, instigatorID);
                     if (!state) return;
 
-                    float result = *state;
+                    double result = *state;
                     switch (change.operation) {
                         case PayloadDispatchChangeVariable::SET: result = change.value; break;
                         case PayloadDispatchChangeVariable::ADD: result += change.value; break;
@@ -3779,7 +3779,7 @@ namespace EventSystem {
                             result /= change.value;
                             break;
                     }
-                    *state = static_cast<int8_t>(std::clamp(std::round(result), -128.0f, 127.0f));
+                    *state = ClampObjectState(static_cast<int64_t>(std::clamp(std::round(result), -9.0e18, 9.0e18)));
                     return;
                 }
 
@@ -3930,7 +3930,7 @@ namespace EventSystem {
         ID playerID = INVALID_ID;
         if (const std::optional<TagId> playerTag = TagRegistry::Find(TagRegistry::PLAYER_TAG)) {
             for (const Entity& entity : level.entities) {
-                if (!entity.enabled || std::ranges::find(entity.tagIds, *playerTag) == entity.tagIds.end()) continue;
+                if (!entity.HasFlag(Entity::EntityFlag::ENABLED) || std::ranges::find(entity.tagIds, *playerTag) == entity.tagIds.end()) continue;
                 playerID = entity.id;
                 break;
             }

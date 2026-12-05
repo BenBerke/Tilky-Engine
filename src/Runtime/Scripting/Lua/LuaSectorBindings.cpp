@@ -31,7 +31,7 @@ namespace {
             Prop("floorTexture", "string"),
             Prop("ceilingTexture", "string"),
             Prop("tagCount", "integer", true, "This floor's own tags (set under the floor in the sector inspector)."),
-            Prop("state", "integer", false, "This floor's Object State: a whole number from -128 to 127 that events read and Set Variable changes. Values outside are clamped."),
+            Prop("state", "integer", false, "This floor's Object State: a 32-bit whole number (-2147483648 to 2147483647) that events read and Set Variable changes. Values outside are clamped."),
         };
 
         std::vector<MethodDoc> floorMethods = {

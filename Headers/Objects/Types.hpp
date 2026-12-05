@@ -25,6 +25,16 @@ constexpr ID INVALID_ID = std::numeric_limits<ID>::max();
 // what tells a condition which table to read.
 constexpr EventVariableID GLOBAL_EVENT_VARIABLE_BIT = EventVariableID{1} << 31;
 
+// Object State (walls, linedefs, floors, entities) is an int32. Values from
+// files, Lua and Set Variable are clamped into its range.
+using ObjectState = int32_t;
+
+[[nodiscard]] constexpr ObjectState ClampObjectState(const int64_t value) noexcept {
+    constexpr int64_t lowest = std::numeric_limits<ObjectState>::min();
+    constexpr int64_t highest = std::numeric_limits<ObjectState>::max();
+    return static_cast<ObjectState>(value < lowest ? lowest : value > highest ? highest : value);
+}
+
 [[nodiscard]] constexpr bool IsGlobalEventVariable(const EventVariableID id) noexcept {
     return (id & GLOBAL_EVENT_VARIABLE_BIT) != 0;
 }

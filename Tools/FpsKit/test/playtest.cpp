@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,7 @@
 #include "Headers/GlobalEventVariables.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Gameplay/ParticleSystem.hpp"
+#include "Headers/Runtime/Renderer/PostShaders.hpp"
 #include "Headers/Runtime/Sound/MusicPlayer.hpp"
 #include "Headers/TagRegistry.hpp"
 
@@ -321,6 +323,53 @@ static void EditorViewTick(const int frames) {
     }
 }
 
+// The Scene view's post shader preview, and a shader edited while in use: a broken
+// save keeps the last working version, a good one replaces it.
+// usage: playtest <project.tilky> <level> <outDir> 0 --postpreview
+// Shots: pp_none (normal), pp_shader (inverted grey), pp_default (normal: the kit
+// has no default stack), pp_broken (still grey), pp_fixed (at least 255 51 51: the new
+// version with its "= value" start value).
+static void CheckPostPreview() {
+    auto editorView = renderer->GetEditorCameraTransform();
+    auto editorCamera = renderer->GetEditorCamera();
+    // At the player's eyes, looking the way the game starts.
+    Level& level = LevelManager::CurrentLevel();
+    for (const Entity& entity : level.entities)
+        if (entity.name == "Player")
+            if (const auto* transform = level.transforms.Get(entity.id)) editorView->position = transform->position + Vector3{0.0f, 41.0f, 0.0f};
+    editorCamera->yaw = 0.0f;
+    editorCamera->pitch = 0.0f;
+    editorView->UpdateObjectSectorAndFloor(level.sectors);
+    std::printf("[postpreview] camera at %.1f %.1f %.1f, %zu entities\n", editorView->position.x, editorView->position.y, editorView->position.z, level.entities.size());
+
+    const std::string shader = "Shaders/Invulnerability.glsl";
+    const fs::path file = ProjectManager::GetAssetsPath() / shader;
+    const auto shot = [](const char* name) {
+        EditorViewTick(3);
+        pendingCapture = name;
+        EditorViewTick(1);
+    };
+    const auto save = [&](const char* text) {
+        std::ofstream(file, std::ios::binary) << text;
+        PostShaders::NotifySourceSaved(shader);
+    };
+
+    EditorViewTick(150); // the texture atlas loads in the background
+    shot("pp_none");
+    PostShaders::SetPreview(PostShaders::PreviewMode::Shader, shader);
+    shot("pp_shader");
+    PostShaders::SetPreview(PostShaders::PreviewMode::ProjectDefault);
+    shot("pp_default");
+    PostShaders::SetPreview(PostShaders::PreviewMode::Shader, shader);
+    save("void main() {\n    FragColor = vec4(1.0, 0.0, 0.0, 1.0)\n}\n"); // missing ';'
+    shot("pp_broken");
+    save("uniform vec3 tint = vec3(1.0, 0.2, 0.2);\nvoid main() {\n    FragColor = vec4(max(texture(uScene, vUV).rgb, tint), 1.0);\n}\n");
+    shot("pp_fixed");
+    PostShaders::SetPreview(PostShaders::PreviewMode::None);
+    std::printf("[postpreview] done\n");
+    std::fflush(stdout);
+}
+
 // The runtime editor's Play and Stop, and looping in the game's own update.
 // usage: playtest <project.tilky> <level> <outDir> 0 --preview
 static void CheckEmitters() {
@@ -590,7 +639,8 @@ int main(int argc, char** argv) {
     InputManager::Initialize(Editor::GetWindow());
 
     const bool checkEmitters = argc > 5 && std::strcmp(argv[5], "--preview") == 0;
-    if (!RuntimeSession::Start(checkEmitters ? RuntimeSession::EDITOR : RuntimeSession::PLAY)) return 7;
+    const bool checkPostPreview = argc > 5 && std::strcmp(argv[5], "--postpreview") == 0;
+    if (!RuntimeSession::Start(checkEmitters || checkPostPreview ? RuntimeSession::EDITOR : RuntimeSession::PLAY)) return 7;
     SDL_SetWindowSize(renderer->GetWindow(), 1280, 720);
     SDL_SyncWindow(renderer->GetWindow());
 
@@ -600,6 +650,14 @@ int main(int argc, char** argv) {
         Editor::Destroy();
         RuntimeSession::Destroy();
         return failures;
+    }
+
+    if (checkPostPreview) {
+        CheckPostPreview();
+        RuntimeSession::Shutdown();
+        Editor::Destroy();
+        RuntimeSession::Destroy();
+        return 0;
     }
 
     if (checkEmitters) {

@@ -1,7 +1,10 @@
 -- Scripts/Player/Powerups.lua
 --
--- ONE JOB: what three of Doom's power-ups do that events can't.
+-- ONE JOB: what four of Doom's power-ups do that events can't.
 --
+--   Invulnerability        while Invulnerable isn't 0, the view is drawn in
+--                          inverted grey (the invulnerabilityShader post shader).
+--                          The weapon gets it too; the status bar doesn't.
 --   Partial Invisibility   while Invisible isn't 0, the weapon in your hands is
 --                          half see-through. Nothing else changes: monsters
 --                          still see and aim at you normally.
@@ -13,16 +16,19 @@
 --                          the automap stay hidden, as in Doom. Lasts until the
 --                          level ends.
 --
--- The pickups and their timers are events: Invisible and LightAmp are switched
+-- The pickups and their timers are events: Invulnerable, Invisible and LightAmp are switched
 -- on and off by the player's "Get ..." and "End ..." dispatches, and the Computer
 -- Map pickup calls the player's "Get Computer Map" dispatch, which calls RevealMap.
 
+public string invulnerableVariable = "Invulnerable"
+public Shader invulnerabilityShader   -- Shaders/Invulnerability.glsl
 public string invisibleVariable = "Invisible"
 public string lightAmpVariable = "LightAmp"
 public number invisibleAlpha = 0.5     -- how solid the weapon is while invisible (1 = normal)
 
 local revealedWalls = nil  -- walls RevealMap marked that weren't seen yet, so HideMap can undo it
 local wasLightAmp = nil    -- nil: not checked yet this level
+local wasInvulnerable = false -- the shader is on (every level starts without it)
 
 -- ── The computer map ────────────────────────────────────────────────────────
 
@@ -108,5 +114,15 @@ function Update()
         -- own Fullbright toggle isn't undone at every level start.
         if lightAmp or Global.GogglesFullbright then Renderer.SetFullbright(lightAmp) end
         Global.GogglesFullbright = lightAmp
+    end
+
+    local invulnerable = Game.GetVariable(invulnerableVariable) ~= 0
+    if invulnerable ~= wasInvulnerable then
+        wasInvulnerable = invulnerable
+        if invulnerable then
+            Renderer.AddPostShader(invulnerabilityShader)
+        else
+            Renderer.RemovePostShader(invulnerabilityShader)
+        end
     end
 end

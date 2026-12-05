@@ -302,7 +302,7 @@ namespace {
         // The Information part: tags and Object State, one unit.
         if ((parts & SECTOR_PRESET_TAGS) && tagLayer &&
             (tagLayer->tagIds != PresetLayer(data).tagIds || tagLayer->state != PresetLayer(data).state ||
-             tagLayer->saveState != PresetLayer(data).saveState))
+             tagLayer->HasFlag(SectorFloor::SectorFloorFlag::SAVE_STATE) != PresetLayer(data).HasFlag(SectorFloor::SectorFloorFlag::SAVE_STATE)))
             link.overrides.emplace_back(TAGS);
         if ((parts & SECTOR_PRESET_LIGHT) && !(target.sector.light == preset.light)) link.overrides.emplace_back(LIGHT);
 
@@ -351,7 +351,7 @@ namespace {
         if (SectorFloor* layer = target.Layer(SECTOR_PRESET_TAGS); layer && (parts & SECTOR_PRESET_TAGS) && !overridden(TAGS)) {
             layer->tagIds = PresetLayer(data).tagIds;
             layer->state = PresetLayer(data).state;
-            layer->saveState = PresetLayer(data).saveState;
+            layer->SetFlag(SectorFloor::SectorFloorFlag::SAVE_STATE, PresetLayer(data).HasFlag(SectorFloor::SectorFloorFlag::SAVE_STATE));
         }
         if ((parts & SECTOR_PRESET_LIGHT) && !overridden(LIGHT)) sector.light = preset.light;
 
@@ -490,7 +490,7 @@ namespace SectorPreset {
             if (const SectorFloor* from = target.Layer(SECTOR_PRESET_TAGS)) {
                 layer.tagIds = from->tagIds;
                 layer.state = from->state;
-                layer.saveState = from->saveState;
+                layer.SetFlag(SectorFloor::SectorFloorFlag::SAVE_STATE, from->HasFlag(SectorFloor::SectorFloorFlag::SAVE_STATE));
             }
         if (parts & SECTOR_PRESET_LIGHT) data.sector.light = sector.light;
         if (parts & SECTOR_PRESET_SCRIPTS) {
@@ -708,7 +708,7 @@ namespace SectorPreset {
             if (layer == nullptr) return false;
             presetLayer.tagIds = layer->tagIds;
             presetLayer.state = layer->state;
-            presetLayer.saveState = layer->saveState;
+            presetLayer.SetFlag(SectorFloor::SectorFloorFlag::SAVE_STATE, layer->HasFlag(SectorFloor::SectorFloorFlag::SAVE_STATE));
         }
         else if (unit == LIGHT) preset.light = sector.light;
         else if (unit == SCRIPTS) { preset.scripts.clear(); SetScripts(preset, space.scripts); }

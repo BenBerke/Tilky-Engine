@@ -1038,8 +1038,8 @@ namespace {
         for (Wall& w : walls) {
             w.frontSector = INVALID_ID;
             w.backSector = INVALID_ID;
-            w.frontVoid = false;
-            w.backVoid = false;
+            w.SetFlag(Wall::WallFlag::FRONT_VOID, false);
+            w.SetFlag(Wall::WallFlag::BACK_VOID, false);
         }
 
         for (const HalfEdge& he : halfEdges) {
@@ -1047,11 +1047,11 @@ namespace {
 
             if (PointsEquivalent(he.from, w.start)) {
                 w.backSector = sectorFor(he.faceIndex);
-                w.backVoid = voidFor(he.faceIndex);
+                w.SetFlag(Wall::WallFlag::BACK_VOID, voidFor(he.faceIndex));
             }
             else {
                 w.frontSector = sectorFor(he.faceIndex);
-                w.frontVoid = voidFor(he.faceIndex);
+                w.SetFlag(Wall::WallFlag::FRONT_VOID, voidFor(he.faceIndex));
             }
         }
     }
@@ -1083,7 +1083,7 @@ namespace {
             const bool back = PointsEquivalent(he.from, w.start);
 
             if ((back ? w.backSector : w.frontSector) != INVALID_ID) hasSectorSide[he.faceIndex] = true;
-            else if (back ? w.backVoid : w.frontVoid) hasVoidSide[he.faceIndex] = true;
+            else if (back ? w.HasFlag(Wall::WallFlag::BACK_VOID) : w.HasFlag(Wall::WallFlag::FRONT_VOID)) hasVoidSide[he.faceIndex] = true;
         }
 
         std::vector<bool> voidFaces(faceCount, false);

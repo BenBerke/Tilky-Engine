@@ -168,6 +168,7 @@ namespace {
             {"Asset",            ScriptValueType::Asset,     ""},
             {"Texture",          ScriptValueType::Asset,     ""},
             {"FlipbookAsset",    ScriptValueType::Asset,     "",                 -1, ScriptAssetKind::Flipbook},
+            {"Shader",           ScriptValueType::Asset,     "",                 -1, ScriptAssetKind::Shader},
             {"Wall",             ScriptValueType::Wall,      "Wall"},
             {"Sector",           ScriptValueType::Sector,    "Sector"},
             {"Key",              ScriptValueType::Enum,      ""},

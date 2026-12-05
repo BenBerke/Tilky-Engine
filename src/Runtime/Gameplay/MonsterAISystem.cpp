@@ -65,7 +65,7 @@ namespace {
     const Entity* LiveTarget(const Level& level, const ID targetID) {
         if (targetID == INVALID_ID) return nullptr;
         const Entity* entity = level.GetEntity(targetID);
-        return entity != nullptr && entity->enabled && level.transforms.Get(targetID) != nullptr && !IsCorpse(level, targetID) ? entity : nullptr;
+        return entity != nullptr && entity->HasFlag(Entity::EntityFlag::ENABLED) && level.transforms.Get(targetID) != nullptr && !IsCorpse(level, targetID) ? entity : nullptr;
     }
 
     float Radius(const Level& level, const ID entityID) {
@@ -143,7 +143,7 @@ namespace {
 
         std::vector<std::pair<float, ID>> candidates;
         for (const Entity& entity : level.entities) {
-            if (entity.id == ai.ownerID || !entity.enabled || !HasAnyTag(entity, tags) || IsCorpse(level, entity.id)) continue;
+            if (entity.id == ai.ownerID || !entity.HasFlag(Entity::EntityFlag::ENABLED) || !HasAnyTag(entity, tags) || IsCorpse(level, entity.id)) continue;
 
             const ComponentTransform* transform = level.transforms.Get(entity.id);
             if (transform == nullptr) continue;
@@ -264,7 +264,7 @@ namespace MonsterAISystem {
         if (!playerTag) return INVALID_ID;
 
         for (const Entity& entity : level.entities)
-            if (entity.enabled && std::ranges::find(entity.tagIds, *playerTag) != entity.tagIds.end()) return entity.id;
+            if (entity.HasFlag(Entity::EntityFlag::ENABLED) && std::ranges::find(entity.tagIds, *playerTag) != entity.tagIds.end()) return entity.id;
 
         return INVALID_ID;
     }
@@ -441,7 +441,7 @@ namespace MonsterAISystem {
 
                 const ID other = wall->frontSector == sectorID ? wall->backSector : wall->frontSector;
 
-                if (!wall->blocksSound) stack.push_back({other, blocks});
+                if (!wall->HasFlag(Wall::WallFlag::BLOCKS_SOUND)) stack.push_back({other, blocks});
                 else if (blocks == 0) stack.push_back({other, 1});
             }
         }

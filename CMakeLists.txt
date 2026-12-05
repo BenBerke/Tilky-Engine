@@ -583,7 +583,10 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/Renderer/OpenGL/OpenGLGateway.cpp
         src/Runtime/Renderer/OpenGL/OpenGLUI.cpp
         src/Runtime/Renderer/OpenGL/OpenGLEditor2D.cpp
+        src/Runtime/Renderer/OpenGL/OpenGLPostShaders.cpp
         src/Runtime/Renderer/OpenGL/OpenGL.cpp
+        src/Runtime/Renderer/PostShaders.cpp
+        Headers/Runtime/Renderer/PostShaders.hpp
 
         src/Runtime/PhysicsSystem.cpp
 

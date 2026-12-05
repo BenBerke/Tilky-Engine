@@ -46,6 +46,7 @@
 #include "Headers/Objects/Prefab.hpp"
 #include "Headers/Objects/SectorPreset.hpp"
 #include "Headers/Project/AutomapSettings.hpp"
+#include "Headers/Runtime/Renderer/PostShaders.hpp"
 #include "Headers/Editor/AssetBrowser.hpp"
 #include "External/tracy/profiler/src/profiler/IconsFontAwesome6.h"
 #include "Headers/Editor/EditorStyle.hpp"
@@ -3394,6 +3395,67 @@ namespace {
         SoundManager::InvalidateMidiSounds();
     }
 
+    // Project Settings' default post shader stack: one Shader field per
+    // row, in the order they run. True when it changed.
+    bool DrawDefaultPostShaders() {
+        std::vector<std::string>& stack = PostShaders::CurrentSettings().defaultStack;
+        bool changed = false;
+
+        if (stack.empty()) ImGui::TextDisabled("%s", Get("editor.project.post_shaders.empty").c_str());
+
+        int moveUp = -1;
+        int moveDown = -1;
+        int remove = -1;
+
+        for (int index = 0; index < static_cast<int>(stack.size()); ++index) {
+            ImGui::PushID(index);
+
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("%d.", index + 1);
+            ImGui::SameLine();
+            changed |= DrawAssetField("", stack[static_cast<size_t>(index)], AssetKind::Shader);
+
+            ImGui::SameLine();
+            ImGui::BeginDisabled(index == 0);
+            if (ImGui::ArrowButton("##Up", ImGuiDir_Up)) moveUp = index;
+            ImGui::EndDisabled();
+            HoverTooltip(Get("editor.tooltip.project.post_shaders.move_up").c_str());
+
+            ImGui::SameLine();
+            ImGui::BeginDisabled(index + 1 == static_cast<int>(stack.size()));
+            if (ImGui::ArrowButton("##Down", ImGuiDir_Down)) moveDown = index;
+            ImGui::EndDisabled();
+            HoverTooltip(Get("editor.tooltip.project.post_shaders.move_down").c_str());
+
+            ImGui::SameLine();
+            if (ImGui::SmallButton(Get("common.delete").c_str())) remove = index;
+            HoverTooltip(Get("editor.tooltip.project.post_shaders.remove").c_str());
+
+            ImGui::PopID();
+        }
+
+        if (moveUp > 0) {
+            std::swap(stack[static_cast<size_t>(moveUp)], stack[static_cast<size_t>(moveUp - 1)]);
+            changed = true;
+        }
+        if (moveDown >= 0 && moveDown + 1 < static_cast<int>(stack.size())) {
+            std::swap(stack[static_cast<size_t>(moveDown)], stack[static_cast<size_t>(moveDown + 1)]);
+            changed = true;
+        }
+        if (remove >= 0) {
+            stack.erase(stack.begin() + remove);
+            changed = true;
+        }
+
+        if (ImGui::Button(Get("editor.project.post_shaders.add").c_str())) {
+            stack.emplace_back();
+            changed = true;
+        }
+        HoverTooltip(Get("editor.tooltip.project.post_shaders.add").c_str());
+
+        return changed;
+    }
+
     void DrawDefaultAssetsSettings() {
         DefaultAssets::Settings& settings = DefaultAssets::Current();
         bool changed = false;
@@ -3448,6 +3510,14 @@ namespace {
             assetRow("editor.project.default_button_hover_sound", settings.buttonHoverSound, AssetKind::Sound);
             assetRow("editor.project.default_button_click_sound", settings.buttonClickSound, AssetKind::Sound);
             assetRow("editor.project.default_ui_text_font", settings.uiTextFont, AssetKind::Font);
+            ImGui::TreePop();
+        }
+
+        // The game reads this one (PostShaders), unlike the rest.
+        const bool postShadersOpen = group("editor.project.default_assets.post_shaders", "PostShaders");
+        HoverTooltip(Get("editor.tooltip.project.default_assets.post_shaders").c_str());
+        if (postShadersOpen) {
+            changed |= DrawDefaultPostShaders();
             ImGui::TreePop();
         }
 
@@ -5355,10 +5425,10 @@ namespace {
         snapshot.top = wall.top;
         snapshot.bottom = wall.bottom;
         snapshot.middle = wall.middle;
-        snapshot.middleHasCollision = wall.middleHasCollision;
-        snapshot.middleIgnoredByRaycast = wall.middleIgnoredByRaycast;
-        snapshot.blocksPathfinders = wall.blocksPathfinders;
-        snapshot.blocksSound = wall.blocksSound;
+        snapshot.middleHasCollision = wall.HasFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION);
+        snapshot.middleIgnoredByRaycast = wall.HasFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST);
+        snapshot.blocksPathfinders = wall.HasFlag(Wall::WallFlag::BLOCKS_PATHFINDERS);
+        snapshot.blocksSound = wall.HasFlag(Wall::WallFlag::BLOCKS_SOUND);
         snapshot.automapSecret = wall.IsAutomapSecret();
         return snapshot;
     }
@@ -5407,23 +5477,23 @@ namespace {
             if (ApplyWallSurfaceChange(before.bottom, primary.bottom, target.bottom)) changedAnything = true;
             if (ApplyWallSurfaceChange(before.middle, primary.middle, target.middle)) changedAnything = true;
 
-            if (primary.middleHasCollision != before.middleHasCollision) {
-                target.middleHasCollision = primary.middleHasCollision;
+            if (primary.HasFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION) != before.middleHasCollision) {
+                target.SetFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION, primary.HasFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION));
                 changedAnything = true;
             }
 
-            if (primary.middleIgnoredByRaycast != before.middleIgnoredByRaycast) {
-                target.middleIgnoredByRaycast = primary.middleIgnoredByRaycast;
+            if (primary.HasFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST) != before.middleIgnoredByRaycast) {
+                target.SetFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST, primary.HasFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST));
                 changedAnything = true;
             }
 
-            if (primary.blocksPathfinders != before.blocksPathfinders) {
-                target.blocksPathfinders = primary.blocksPathfinders;
+            if (primary.HasFlag(Wall::WallFlag::BLOCKS_PATHFINDERS) != before.blocksPathfinders) {
+                target.SetFlag(Wall::WallFlag::BLOCKS_PATHFINDERS, primary.HasFlag(Wall::WallFlag::BLOCKS_PATHFINDERS));
                 changedAnything = true;
             }
 
-            if (primary.blocksSound != before.blocksSound) {
-                target.blocksSound = primary.blocksSound;
+            if (primary.HasFlag(Wall::WallFlag::BLOCKS_SOUND) != before.blocksSound) {
+                target.SetFlag(Wall::WallFlag::BLOCKS_SOUND, primary.HasFlag(Wall::WallFlag::BLOCKS_SOUND));
                 changedAnything = true;
             }
 
@@ -6031,8 +6101,13 @@ namespace {
 
         ImGui::Begin(Get("editor.asset_browser").c_str());
 
-        if (ImGui::Button(Get("editor.asset_browser.open_explorer").c_str()))
-            if (!SDL_OpenURL(ProjectManager::GetAssetsPath().string().c_str())) spdlog::error("Failed to open file explorer");
+        // Opens the folder the browser is showing, not always Assets.
+        if (ImGui::Button(Get("editor.asset_browser.open_explorer").c_str())) {
+            const std::filesystem::path& shown = assetBrowser.ShownDirectory();
+            const std::filesystem::path folder = shown.empty() ? ProjectManager::GetAssetsPath() : shown;
+            const std::u8string utf8 = folder.u8string(); // SDL takes UTF-8
+            if (!SDL_OpenURL(reinterpret_cast<const char*>(utf8.c_str()))) spdlog::error("Failed to open file explorer");
+        }
 
         ImGui::SameLine();
 

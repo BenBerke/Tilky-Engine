@@ -331,4 +331,22 @@ namespace LevelManager {
         for (Sector& sector : level.sectors)
             for (SectorScript& script : sector.scripts) renameInScript(script);
     }
+
+    void RenameShaderReference(const std::string& oldReference, const std::string& newReference) {
+        if (!HasCurrentLevel()) return;
+
+        Level& level = CurrentLevel();
+
+        // Only a path ending in .glsl can be a Shader field's value.
+        const auto renameInScript = [&](ScriptAttachmentData& script) {
+            for (auto& [name, value] : script.publicValues)
+                if (AssetRefValue* asset = std::get_if<AssetRefValue>(&value); asset != nullptr && asset->path == oldReference)
+                    asset->path = newReference;
+        };
+
+        for (ComponentScript& script : level.scripts.components) renameInScript(script);
+
+        for (Sector& sector : level.sectors)
+            for (SectorScript& script : sector.scripts) renameInScript(script);
+    }
 }

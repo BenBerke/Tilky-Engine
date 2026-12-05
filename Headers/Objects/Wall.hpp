@@ -34,7 +34,7 @@ enum class WallTextureAnchor : int {
 };
 
 // Which sides of a two-sided wall go through its gateway. Saved by name.
-enum class GatewaySide : int {
+enum class GatewaySide : uint8_t {
     Both = 0,
     Front = 1, // from the front sector
     Back = 2,  // from the back sector
@@ -105,37 +105,68 @@ inline constexpr uint8_t WALL_AUTOMAP_SAVED_BITS = WALL_AUTOMAP_SECRET;
 struct Wall {
     ID id = INVALID_ID;
 
+    // Object State: a number of its own that events read and set
+    // (Set Variable's Object State / Instigator State). Starts at 0.
+    ObjectState state = 0;
+
     std::string name;
 
     // TagRegistry IDs; names are looked up with TagRegistry::GetName.
     std::vector<TagId> tagIds;
 
-    // Object State: a small number of its own that events read and set
-    // (Set Variable's Object State / Instigator State). Starts at 0.
-    int8_t state = 0;
-    // Save Permanently: changes made while playing are written to disk and
-    // come back when the level starts again (ObjectStateSaves).
-    bool saveState = false;
+    // Gateway (Headers/Map/Gateways.hpp): the wall this one's opening shows
+    // and leads to. Two-way is the target linking back. INVALID_ID: an
+    // ordinary wall.
+    ID gatewayTarget = INVALID_ID;
 
-    Vector2 start, end;
-    Vector4 color;
+    // Stable ID of the sector that is to the front or to the left of the Wall in top down view
+    // Should be -1 if there is no sector
+    ID frontSector  = INVALID_ID;
 
-    WallSurface top;
-    WallSurface bottom;
-    WallSurface middle;
+    // Stable ID of the sector that is to the back or to the right of the Wall in top down view
+    // Should be -1 if there is no sector
+    ID backSector   = INVALID_ID;
 
-    // Only matter while middle has a texture. Collision blocks movement
-    // through the opening; raycasts (scripts and the runtime editor's
-    // picking) pass through unless they are ignored here.
-    bool middleHasCollision = true;
-    bool middleIgnoredByRaycast = false;
+    // On a wall with a sector on both sides: which of them go through the
+    // gateway. The other side stays an ordinary opening. Ignored on a
+    // one-sided wall.
+    GatewaySide gatewaySide = GatewaySide::Both;
 
-    // Doom's block-monsters line: Pathfinders won't step across it, whatever
-    // the heights. Everything else still can.
-    bool blocksPathfinders = false;
-    // Doom's sound-block line: a Noise Alert crosses one of these, and stops
-    // at the second.
-    bool blocksSound = false;
+    // The wall's on/off settings, one bit each (WallFlag).
+    enum class WallFlag : uint8_t {
+        // Save Permanently: Object State changes made while playing are written
+        // to disk and come back when the level starts again (ObjectStateSaves).
+        SAVE_STATE = 1u << 0,
+        // Only matter while middle has a texture. Collision blocks movement
+        // through the opening; raycasts (scripts and the runtime editor's
+        // picking) pass through unless they are ignored here.
+        MIDDLE_HAS_COLLISION = 1u << 1,
+        MIDDLE_IGNORED_BY_RAYCAST = 1u << 2,
+        // Doom's block-monsters line: Pathfinders won't step across it, whatever
+        // the heights. Everything else still can.
+        BLOCKS_PATHFINDERS = 1u << 3,
+        // Doom's sound-block line: a Noise Alert crosses one of these, and stops
+        // at the second.
+        BLOCKS_SOUND = 1u << 4,
+        // That side faces a void: a hole left inside the map on purpose (the 2D
+        // editor's Delete and Leave Hole, Ctrl+Delete). Its sector is INVALID_ID
+        // like the level's outside; the flag only tells MapTopology to keep the
+        // space enclosed there empty instead of filling it with a new sector.
+        // Rewritten by every topology rebuild.
+        FRONT_VOID = 1u << 5,
+        BACK_VOID = 1u << 6,
+    };
+
+    uint8_t flags = static_cast<uint8_t>(WallFlag::MIDDLE_HAS_COLLISION);
+
+    void SetFlag(const WallFlag flag, const bool on) {
+        const auto bit = static_cast<uint8_t>(flag);
+        flags = static_cast<uint8_t>(on ? flags | bit : flags & ~bit);
+    }
+
+    [[nodiscard]] bool HasFlag(const WallFlag flag) const {
+        return (flags & static_cast<uint8_t>(flag)) != 0;
+    }
 
     // WallAutomapBits.
     uint8_t automap = 0;
@@ -147,30 +178,12 @@ struct Wall {
         automap = static_cast<uint8_t>(on ? automap | bit : automap & ~bit);
     }
 
-    // Gateway (Headers/Map/Gateways.hpp): the wall this one's opening shows
-    // and leads to. Two-way is the target linking back. INVALID_ID: an
-    // ordinary wall.
-    ID gatewayTarget = INVALID_ID;
-    // On a wall with a sector on both sides: which of them go through the
-    // gateway. The other side stays an ordinary opening. Ignored on a
-    // one-sided wall.
-    GatewaySide gatewaySide = GatewaySide::Both;
+    Vector2 start, end;
+    Vector4 color;
 
-    // Stable ID of the sector that is to the front or to the left of the Wall in top down view
-    // Should be -1 if there is no sector
-    ID frontSector  = INVALID_ID;
-
-    // Stable ID of the sector that is to the back or to the right of the Wall in top down view
-    // Should be -1 if there is no sector
-    ID backSector   = INVALID_ID;
-
-    // That side faces a void: a hole left inside the map on purpose (the 2D
-    // editor's Delete and Leave Hole, Ctrl+Delete). Its sector is INVALID_ID
-    // like the level's outside; the flag only tells MapTopology to keep the
-    // space enclosed there empty instead of filling it with a new sector.
-    // Rewritten by every topology rebuild.
-    bool frontVoid = false;
-    bool backVoid = false;
+    WallSurface top;
+    WallSurface bottom;
+    WallSurface middle;
 
     std::vector<Event> events;
     std::vector<Dispatch> dispatches;
@@ -180,9 +193,9 @@ struct Wall {
     float lengthSq; // lengthSquared
     float length;
     float angle;
+    int quad3DCount = 0; // how many of quads3D are used
 
     std::array<std::array<Vector3, 4>, 2> quads3D = {};
-    int quad3DCount = 0;
 
     // Per-quad 3D AABBs for physics early-out.
     // Filled by RebuildQuadAabbs() whenever quads3D is written.
@@ -206,11 +219,11 @@ struct Wall {
     std::string topTexture = {},
     const int floor = 0 // Currently unused
     )
-    : start(start),
+    : frontSector(fs),
+      backSector(bs),
+      start(start),
       end(end),
-      color(color),
-      frontSector(fs),
-      backSector(bs)
+      color(color)
     {
         top.texture.Set(std::move(topTexture));
         RefreshDerived();

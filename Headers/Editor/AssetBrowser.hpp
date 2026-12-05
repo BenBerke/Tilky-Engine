@@ -56,6 +56,7 @@ enum class AssetKind {
     UILayout, // a .uilayout: opens in the UI editor; levels name it by ID, not path
     SectorPreset, // a .sectorpreset: dropped on a sector to apply it
     SoundBank, // .sf2 / .sf3 SoundFont or .op2 GENMIDI: instruments for the project's MIDI sounds
+    Shader, // .glsl post shader (PostShaders.hpp): edited in the script editor
     Other // shown for transparency, but not draggable/thumbnailed
 };
 
@@ -433,6 +434,10 @@ public:
     // own renames, moves and deletes.
     void DrawPinFolderButton();
 
+    // The folder being shown (the Assets folder until navigated; empty
+    // before SetRootDirectory).
+    const std::filesystem::path& ShownDirectory() const { return currentDirectory; }
+
     [[nodiscard]] bool HasSelection() const;
     [[nodiscard]] const std::filesystem::path& GetSelectedFile() const;
 
@@ -546,6 +551,7 @@ private:
     // False while a plain text file is open: switches off highlighting and
     // the Lua-only editor tools.
     bool openFileIsLua = true;
+    bool openFileIsShader = false; // a .glsl: checked with PostShaders::Validate
 
     // The script editor's language smarts (see ScriptIntellisense.hpp):
     // coloring, autocomplete, parameter hints and syntax-error markers, all

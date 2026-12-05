@@ -5,6 +5,7 @@
 #include "Headers/Engine/BuildVariant.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -483,21 +484,20 @@ namespace {
     }
 
     // Object State ("state"): only written when it isn't 0, so objects that
-    // never use it save as before. Kept in -128..127 on load.
-    // "saveState" (Save Permanently) likewise, only when ticked.
-    template <typename Object>
-    void LoadObjectState(const json& objectJson, Object& object) {
-        object.state = 0;
+    // never use it save as before. Clamped into the int32 range on load.
+    // "saveState" (Save Permanently) likewise, only when ticked. Returns
+    // saveState.
+    bool LoadObjectState(const json& objectJson, ObjectState& state) {
+        state = 0;
         const auto it = objectJson.find("state");
         if (it != objectJson.end() && it->is_number())
-            object.state = static_cast<int8_t>(std::clamp(it->get<int>(), -128, 127));
-        object.saveState = objectJson.value("saveState", false);
+            state = ClampObjectState(static_cast<int64_t>(std::llround(std::clamp(it->get<double>(), -9.0e18, 9.0e18))));
+        return objectJson.value("saveState", false);
     }
 
-    template <typename Object>
-    void SaveObjectState(json& objectJson, const Object& object) {
-        if (object.state != 0) objectJson["state"] = static_cast<int>(object.state);
-        if (object.saveState) objectJson["saveState"] = true;
+    void SaveObjectState(json& objectJson, const ObjectState state, const bool saveState) {
+        if (state != 0) objectJson["state"] = state;
+        if (saveState) objectJson["saveState"] = true;
     }
 
     // Loads the "tagIds" array shared by sectors, walls and entities into
@@ -854,13 +854,14 @@ namespace {
 
             entity.id = entityJson.at("id").get<ID>();
             entity.name = entityJson.value("name", "Entity");
-            entity.enabled = entityJson.value("enabled", true);
-            entity.persistent = entityJson.value("persistent", false);
+            entity.SetFlag(Entity::EntityFlag::ENABLED, entityJson.value("enabled", true));
+            entity.SetFlag(Entity::EntityFlag::PERSISTENT, entityJson.value("persistent", false));
+            entity.SetFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS, entityJson.value("affectedByPostShaders", false));
             entity.persistenceKey = entityJson.value("persistenceKey", std::string{});
             entity.attachedLevelId = level.id;
 
             LoadTagIds(entityJson, "Entity", entity.id, entity.tagIds);
-            LoadObjectState(entityJson, entity);
+            entity.SetFlag(Entity::EntityFlag::SAVE_STATE, LoadObjectState(entityJson, entity.state));
             LoadEventsAndDispatches(entityJson, "Entity", entity.id, entity.events, entity.dispatches);
 
             if (entityJson.contains("prefab")) entity.prefabLink = PrefabLinkFromJson(entityJson["prefab"]);
@@ -879,13 +880,15 @@ namespace {
             json entityJson = {
                 {"id", entity->id},
                 {"name", entity->name},
-                {"enabled", entity->enabled},
-                {"persistent", entity->persistent},
+                {"enabled", entity->HasFlag(Entity::EntityFlag::ENABLED)},
+                {"persistent", entity->HasFlag(Entity::EntityFlag::PERSISTENT)},
                 {"persistenceKey", entity->persistenceKey},
                 {"tagIds", entity->tagIds}
             };
 
-            SaveObjectState(entityJson, *entity);
+            SaveObjectState(entityJson, entity->state, entity->HasFlag(Entity::EntityFlag::SAVE_STATE));
+            // Only when ticked, so files saved without it stay the same.
+            if (entity->HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS)) entityJson["affectedByPostShaders"] = true;
             if (entity->prefabLink.IsInstance()) entityJson["prefab"] = PrefabLinkToJson(entity->prefabLink);
             SaveEventsAndDispatches(entityJson, entity->events, entity->dispatches);
 
@@ -1077,13 +1080,13 @@ namespace {
             if (wallJson.contains("top")) LoadWallSurface(wallJson.at("top"), wall.top);
             if (wallJson.contains("bottom")) LoadWallSurface(wallJson.at("bottom"), wall.bottom);
             if (wallJson.contains("middle")) LoadWallSurface(wallJson.at("middle"), wall.middle);
-            wall.middleHasCollision = wallJson.value("middleHasCollision", wall.middleHasCollision);
-            wall.middleIgnoredByRaycast = wallJson.value("middleIgnoredByRaycast", wall.middleIgnoredByRaycast);
-            wall.blocksPathfinders = wallJson.value("blocksPathfinders", wall.blocksPathfinders);
-            wall.blocksSound = wallJson.value("blocksSound", wall.blocksSound);
+            wall.SetFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION, wallJson.value("middleHasCollision", wall.HasFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION)));
+            wall.SetFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST, wallJson.value("middleIgnoredByRaycast", wall.HasFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST)));
+            wall.SetFlag(Wall::WallFlag::BLOCKS_PATHFINDERS, wallJson.value("blocksPathfinders", wall.HasFlag(Wall::WallFlag::BLOCKS_PATHFINDERS)));
+            wall.SetFlag(Wall::WallFlag::BLOCKS_SOUND, wallJson.value("blocksSound", wall.HasFlag(Wall::WallFlag::BLOCKS_SOUND)));
             wall.automap = static_cast<uint8_t>(wallJson.value("automap", 0) & WALL_AUTOMAP_SAVED_BITS);
-            wall.frontVoid = wallJson.value("frontVoid", false);
-            wall.backVoid = wallJson.value("backVoid", false);
+            wall.SetFlag(Wall::WallFlag::FRONT_VOID, wallJson.value("frontVoid", false));
+            wall.SetFlag(Wall::WallFlag::BACK_VOID, wallJson.value("backVoid", false));
             wall.gatewayTarget = LoadIDField(wallJson, "gatewayTarget", INVALID_ID);
             {
                 const std::string sideName = wallJson.value("gatewaySide", std::string{GATEWAY_SIDE_NAMES[0]});
@@ -1116,7 +1119,7 @@ namespace {
             wall.name = wallJson.value("name", std::string{});
 
             LoadTagIds(wallJson, "Wall", wall.id, wall.tagIds);
-            LoadObjectState(wallJson, wall);
+            wall.SetFlag(Wall::WallFlag::SAVE_STATE, LoadObjectState(wallJson, wall.state));
             LoadEventsAndDispatches(wallJson, "Wall", wall.id, wall.events, wall.dispatches);
 
             level.walls.push_back(std::move(wall));
@@ -1166,10 +1169,10 @@ namespace {
                 {"top", SaveWallSurface(wall.top)},
                 {"bottom", SaveWallSurface(wall.bottom)},
                 {"middle", SaveWallSurface(wall.middle)},
-                {"middleHasCollision", wall.middleHasCollision},
-                {"middleIgnoredByRaycast", wall.middleIgnoredByRaycast},
-                {"blocksPathfinders", wall.blocksPathfinders},
-                {"blocksSound", wall.blocksSound},
+                {"middleHasCollision", wall.HasFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION)},
+                {"middleIgnoredByRaycast", wall.HasFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST)},
+                {"blocksPathfinders", wall.HasFlag(Wall::WallFlag::BLOCKS_PATHFINDERS)},
+                {"blocksSound", wall.HasFlag(Wall::WallFlag::BLOCKS_SOUND)},
                 {"gatewayTarget", wall.gatewayTarget},
                 {"gatewaySide", GATEWAY_SIDE_NAMES[static_cast<int>(wall.gatewaySide)]},
                 {"frontSector", wall.frontSector},
@@ -1179,11 +1182,11 @@ namespace {
             };
 
             // Only written on a wall next to a hole, which most never are.
-            if (wall.frontVoid) wallJson["frontVoid"] = true;
-            if (wall.backVoid) wallJson["backVoid"] = true;
+            if (wall.HasFlag(Wall::WallFlag::FRONT_VOID)) wallJson["frontVoid"] = true;
+            if (wall.HasFlag(Wall::WallFlag::BACK_VOID)) wallJson["backVoid"] = true;
             // Only the saved bits (Secret), and only when there are any.
             if (const int automap = wall.automap & WALL_AUTOMAP_SAVED_BITS; automap != 0) wallJson["automap"] = automap;
-            SaveObjectState(wallJson, wall);
+            SaveObjectState(wallJson, wall.state, wall.HasFlag(Wall::WallFlag::SAVE_STATE));
 
             SaveEventsAndDispatches(wallJson, wall.events, wall.dispatches);
             levelData["walls"].push_back(std::move(wallJson));
@@ -1224,7 +1227,7 @@ namespace {
             linedef.name = linedefJson.value("name", std::string{});
             linedef.enabled = linedefJson.value("enabled", true);
             linedef.blocksPathfinders = linedefJson.value("blocksPathfinders", false);
-            LoadObjectState(linedefJson, linedef);
+            linedef.saveState = LoadObjectState(linedefJson, linedef.state);
             LoadEventsAndDispatches(linedefJson, "Linedef", linedef.id, linedef.events, linedef.dispatches);
 
             level.linedefs.push_back(std::move(linedef));
@@ -1246,7 +1249,7 @@ namespace {
                 {"blocksPathfinders", linedef.blocksPathfinders}
             };
 
-            SaveObjectState(linedefJson, linedef);
+            SaveObjectState(linedefJson, linedef.state, linedef.saveState);
             SaveEventsAndDispatches(linedefJson, linedef.events, linedef.dispatches);
             levelData["linedefs"].push_back(std::move(linedefJson));
         }
@@ -1488,7 +1491,7 @@ namespace {
 
                     // The floor's own layer; levels from before it have none.
                     LoadTagIds(floorJson, "Sector floor", sector.id, sectorFloor.tagIds);
-                    LoadObjectState(floorJson, sectorFloor);
+                    sectorFloor.SetFlag(SectorFloor::SectorFloorFlag::SAVE_STATE, LoadObjectState(floorJson, sectorFloor.state));
                     LoadEventsAndDispatches(floorJson, "Sector floor", sector.id, sectorFloor.events, sectorFloor.dispatches);
                     LoadPresetLink(floorJson, sectorFloor.presetLink);
 
@@ -1694,7 +1697,7 @@ namespace {
                 // Only written when there is something, so floors without a
                 // layer save as before.
                 if (!sectorFloor.tagIds.empty()) floorJson["tagIds"] = sectorFloor.tagIds;
-                SaveObjectState(floorJson, sectorFloor);
+                SaveObjectState(floorJson, sectorFloor.state, sectorFloor.HasFlag(SectorFloor::SectorFloorFlag::SAVE_STATE));
                 SaveEventsAndDispatches(floorJson, sectorFloor.events, sectorFloor.dispatches);
                 SavePresetLink(floorJson, sectorFloor.presetLink);
 

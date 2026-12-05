@@ -259,6 +259,17 @@ public:
         if (mark.metaData != SURFACE_META_NONE) surfaceMarks.push_back(mark);
     }
 
+    // Compiles these Shader assets (PostShaders.hpp) now, so turning one on
+    // later doesn't stall a frame. A level calls it as it starts, for its
+    // default stack and its scripts' Shader fields. Renderers without post
+    // shaders say so once.
+    virtual void PreparePostShaders(const std::vector<std::string>& shaders) {
+        static bool warned = false;
+        if (shaders.empty() || warned) return;
+        warned = true;
+        WarnPostShadersUnsupported();
+    }
+
     // Draws every sector at full light, with no distance darkening or wall
     // shading - for judging textures in dark areas. Ends with the session.
     void SetFullbright(const bool enabled) { fullbright = enabled; }
@@ -292,6 +303,9 @@ public:
 
 private:
     inline static IRenderer* current = nullptr;
+
+    // Logs that this renderer runs no post shaders (PostShaders.cpp).
+    static void WarnPostShadersUnsupported();
 
 protected:
     const Editor2D::Frame* automapFrame = nullptr;
