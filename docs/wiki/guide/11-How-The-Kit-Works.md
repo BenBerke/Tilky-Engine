@@ -71,7 +71,7 @@ value from one level to the next.
 | `HasBackpack` | 1 if you found a backpack, which doubles the ammo you can carry |
 | `GoreLevel` | The Options menu's Gore setting: 0 is off, 1 is normal, and 2 is extra |
 | `HasRedKey`, `HasBlueKey`, `HasYellowKey` | 1 if you hold that key. The HUD uses these for its icons. |
-| `Berserk`, `Invulnerable`, `RadSuit` | 1 while you have that powerup |
+| `Berserk`, `Invulnerable`, `RadSuit`, `Invisible`, `LightAmp` | 1 while you have that powerup (`LightAmp` is the Vision Goggles) |
 | `Kills`, `Items`, `Secrets` | What you've done on this level |
 | `TotalKills`, `TotalItems`, `TotalSecrets` | How many this level has. Each one counts itself in when the level starts. |
 | `Time` | Seconds spent on this level |

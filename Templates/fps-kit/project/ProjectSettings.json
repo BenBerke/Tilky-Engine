@@ -44,6 +44,16 @@
     ],
     "eventVariables": [
         {
+            "id": 2147483698,
+            "name": "LightAmp",
+            "value": 0.0
+        },
+        {
+            "id": 2147483697,
+            "name": "Invisible",
+            "value": 0.0
+        },
+        {
             "id": 2147483696,
             "name": "PistolStart",
             "value": 0.0
@@ -285,7 +295,7 @@
         }
     ],
     "formatVersion": 1,
-    "nextEventVariableId": 49,
+    "nextEventVariableId": 51,
     "nextTagId": 42,
     "tagToId": {
         "Bleeds": 3,

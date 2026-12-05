@@ -221,6 +221,32 @@ static void AddNewEnemiesTest() {
     if (!LevelSerialization::SaveLevelToFile(file, level, nullptr, &error)) std::printf("gallery save: %s\n", error.c_str());
 }
 
+// PT_PLACE="<prefab>@dx,dz;<prefab>@dx,dz": puts those prefabs into the start
+// level, dx/dz world units from the player, on the player's floor. For projects
+// whose levels predate a prefab (Test FPS's Prefab Gallery).
+static void PlacePrefabs(const char* levelName) {
+    const char* list = std::getenv("PT_PLACE");
+    if (list == nullptr || *list == 0) return;
+    const fs::path file = ProjectManager::GetAssetsPath() / "Levels" / (std::string(levelName) + ".bson");
+    std::string error;
+    Level level;
+    if (!LevelSerialization::LoadLevelFromFile(file, level, nullptr, &error)) { std::printf("[place] %s\n", error.c_str()); return; }
+    LevelManager::ScopedCurrentLevel scope(level);
+    Vector3 origin{0, 0, 0};
+    for (Entity& e : level.entities)
+        if (e.GetComponent<ComponentPlayerController>() != nullptr) { origin = e.GetComponent<ComponentTransform>()->position; break; }
+    for (const std::string& item : Split(list, ';')) {
+        const size_t at = item.find('@');
+        if (at == std::string::npos) continue;
+        const auto offset = Split(item.substr(at + 1), ',');
+        const ID id = Prefab::Instantiate(level, item.substr(0, at));
+        if (id == INVALID_ID || offset.size() < 2) { std::printf("[place] can't place %s\n", item.c_str()); continue; }
+        level.GetEntity(id)->GetComponent<ComponentTransform>()->position = {origin.x + std::stof(offset[0]), origin.y, origin.z + std::stof(offset[1])};
+        std::printf("[place] %s\n", item.c_str());
+    }
+    if (!LevelSerialization::SaveLevelToFile(file, level, nullptr, &error)) std::printf("[place] save: %s\n", error.c_str());
+}
+
 // Saving and loading every level must lose nothing a beginner would notice.
 static int RoundTrip(const fs::path& assets) {
     int failures = 0;
@@ -554,6 +580,7 @@ int main(int argc, char** argv) {
     // --lua <Name>: any Scripts/Test/<Name>.lua on the player (copied in by the caller).
     else if (argc > 6 && std::strcmp(argv[5], "--lua") == 0) AddPlayerTestScript(argv[6]);
     else AddBot();
+    PlacePrefabs(argv[2]);
     if (!Localisation::LoadLanguage("en")) return 3;
     if (!Editor::LoadLevel(argv[2])) return 4;
     // The editor draws in the renderer's window, so that comes first.

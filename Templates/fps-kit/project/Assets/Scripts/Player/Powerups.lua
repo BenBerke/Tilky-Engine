@@ -1,0 +1,112 @@
+-- Scripts/Player/Powerups.lua
+--
+-- ONE JOB: what three of Doom's power-ups do that events can't.
+--
+--   Partial Invisibility   while Invisible isn't 0, the weapon in your hands is
+--                          half see-through. Nothing else changes: monsters
+--                          still see and aim at you normally.
+--   Vision Goggles         while LightAmp isn't 0, every sector is drawn at full
+--                          light (Renderer.SetFullbright). The green tint is the
+--                          HUD layout's "Vision Goggles Tint" image.
+--   Computer Map           RevealMap() marks every wall as seen, so the automap
+--                          (Tab) shows the whole level. Walls ticked Secret on
+--                          the automap stay hidden, as in Doom. Lasts until the
+--                          level ends.
+--
+-- The pickups and their timers are events: Invisible and LightAmp are switched
+-- on and off by the player's "Get ..." and "End ..." dispatches, and the Computer
+-- Map pickup calls the player's "Get Computer Map" dispatch, which calls RevealMap.
+
+public string invisibleVariable = "Invisible"
+public string lightAmpVariable = "LightAmp"
+public number invisibleAlpha = 0.5     -- how solid the weapon is while invisible (1 = normal)
+
+local revealedWalls = nil  -- walls RevealMap marked that weren't seen yet, so HideMap can undo it
+local wasLightAmp = nil    -- nil: not checked yet this level
+
+-- ── The computer map ────────────────────────────────────────────────────────
+
+-- Every sector that can be reached from an entity's sector through neighbours.
+-- Lua can't list a level's sectors, so this starts from every entity (the player,
+-- monsters, items, teleport destinations), which finds the closed-off ones too.
+local function AllSectors()
+    local found = {}
+    local list = {}
+    local queue = {}
+    local function Visit(sector)
+        if sector == nil or not sector.isValid or found[sector.id] then return end
+        found[sector.id] = true
+        list[#list + 1] = sector
+        queue[#queue + 1] = sector
+    end
+
+    for _, other in ipairs(Game.GetEntities()) do
+        if other.transform ~= nil then Visit(Game.GetSectorAt(other.transform.position)) end
+    end
+    local head = 1
+    while head <= #queue do
+        local sector = queue[head]
+        head = head + 1
+        for i = 1, sector.neighborCount do Visit(sector:GetNeighbor(i)) end
+    end
+    return list
+end
+
+public function RevealMap()
+    if revealedWalls ~= nil then return end
+    revealedWalls = {}
+    for _, sector in ipairs(AllSectors()) do
+        for i = 1, sector.wallCount do
+            local wall = sector:GetWall(i)
+            if not wall.automapSecret and not wall.automapSeen then
+                wall.automapSeen = true
+                revealedWalls[#revealedWalls + 1] = wall
+            end
+        end
+    end
+end
+
+-- Takes back what RevealMap showed; walls really seen since stay. The idbeholda cheat.
+public function HideMap()
+    if revealedWalls == nil then return end
+    for _, wall in ipairs(revealedWalls) do
+        if wall.isValid then wall.automapSeen = false end
+    end
+    revealedWalls = nil
+end
+
+public function HasMap()
+    return revealedWalls ~= nil
+end
+
+-- ── Callbacks ───────────────────────────────────────────────────────────────
+
+local function SetAlpha(view, alpha)
+    if view == nil or not view.isValid or view.uiSprite == nil then return end
+    local color = view.uiSprite.color
+    if color.w ~= alpha then view.uiSprite.color = Vector4(color.x, color.y, color.z, alpha) end
+end
+
+function Start()
+    -- Fullbright belongs to the session, not the level: if the goggles were on when
+    -- the last level ended, turn it off (Update turns it back on if they still are).
+    if Global.GogglesFullbright then
+        Renderer.SetFullbright(false)
+        Global.GogglesFullbright = false
+    end
+end
+
+function Update()
+    local alpha = Game.GetVariable(invisibleVariable) ~= 0 and invisibleAlpha or 1
+    SetAlpha(Global.WeaponView, alpha)
+    SetAlpha(Global.ActionView, alpha)
+
+    local lightAmp = Game.GetVariable(lightAmpVariable) ~= 0
+    if lightAmp ~= wasLightAmp then
+        wasLightAmp = lightAmp
+        -- Only switch it off if the goggles switched it on, so the runtime editor's
+        -- own Fullbright toggle isn't undone at every level start.
+        if lightAmp or Global.GogglesFullbright then Renderer.SetFullbright(lightAmp) end
+        Global.GogglesFullbright = lightAmp
+    end
+end

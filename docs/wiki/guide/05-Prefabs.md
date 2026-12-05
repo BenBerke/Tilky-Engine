@@ -73,7 +73,7 @@ weapon switches to it, and the number keys change between them.
 | **Health** | Stimpack, Medikit, Health Bonus, Soul Sphere, Mega Sphere |
 | **Armor** | Green Armor, Blue Armor, Armor Bonus |
 | **Keys** | Red, Blue and Yellow Key, Red, Blue and Yellow Skull |
-| **Powerups** | Berserk, Invulnerability, Radiation Suit |
+| **Powerups** | Berserk, Invulnerability, Radiation Suit, Partial Invisibility, Vision Goggles, Computer Map |
 
 ### Level pieces: `Prefabs/Level Logic`
 

@@ -252,6 +252,13 @@ inline void BuildHud(LayoutB& h) {
     h.At(suit).dispatches.push_back(Dp("Suit On", SetF(FieldComponent::UI_SPRITE, "color", Vec(0.1f, 0.8f, 0.2f, 0.06f))));
     h.At(suit).dispatches.push_back(Dp("Suit Off", SetF(FieldComponent::UI_SPRITE, "color", Vec(0.1f, 1.0f, 0.2f, 0.0f))));
 
+    // Vision Goggles: green over everything, like the Hurt Flash's red. Fullbright is Powerups.lua.
+    const ID goggles = h.Image("Vision Goggles Tint", {0, 0}, {1, 1}, "", {0.2f, 1.0f, 0.2f, 0.0f});
+    h.At(goggles).events.push_back(Ev(PayloadConditionMet{}, {Self("Goggles On")}, If("LightAmp", EQ, 1)));
+    h.At(goggles).events.push_back(Ev(PayloadConditionMet{}, {Self("Goggles Off")}, If("LightAmp", EQ, 0)));
+    h.At(goggles).dispatches.push_back(Dp("Goggles On", SetF(FieldComponent::UI_SPRITE, "color", Vec(0.2f, 1.0f, 0.2f, 0.14f))));
+    h.At(goggles).dispatches.push_back(Dp("Goggles Off", SetF(FieldComponent::UI_SPRITE, "color", Vec(0.2f, 1.0f, 0.2f, 0.0f))));
+
     // ── The bar itself, with Doom's border flat beside it on a wide screen ──
     h.Image("Bar Side Left", {0.0f, 0.84f}, {0.125f, 1.0f}, "UI/Pictures/BARSIDE.png");
     h.Image("Bar Side Right", {0.875f, 0.84f}, {1.0f, 1.0f}, "UI/Pictures/BARSIDE.png");

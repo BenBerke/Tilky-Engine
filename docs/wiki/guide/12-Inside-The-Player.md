@@ -36,7 +36,7 @@ if running should only work while you're holding forward.
 
 ## The events: what starts the dispatches
 
-The player has only a few events. All 67 dispatches are started by these, or called from other things.
+The player has only a few events. All 79 dispatches are started by these, or called from other things.
 
 | Event | Calls | When |
 |---|---|---|
@@ -52,14 +52,14 @@ condition has gone back to false.
 
 ## The dispatches, group by group
 
-### New Level (14 dispatches)
+### New Level (16 dispatches)
 
 Each one is a **Change Variable** that sets a variable to 0. These variables must start clean on each level:
 
 - **The score:** `Kills`, `TotalKills`, `Items`, `TotalItems`, `Secrets`, `TotalSecrets`, `Time`
 - **Menus:** `MenuState`
 - **Keys:** `HasRedKey`, `HasBlueKey`, `HasYellowKey`
-- **Powerups:** `Berserk`, `Invulnerable`, `RadSuit`
+- **Powerups:** `Berserk`, `Invulnerable`, `RadSuit`, `Invisible`, `LightAmp`
 
 **To let keys carry over to the next level,** deleting the three key rows isn't quite enough. The icons would stay
 lit, but the player in each level is a new entity, so the key **tag** that doors check for would be gone. Also add
@@ -145,7 +145,7 @@ Skull keys call the same dispatches, so a door doesn't know which of the two you
 5. On a door, set **Required Tag** to `GreenKey`.
 6. For the HUD, see [page 15](15-Change-The-UI.md).
 
-### Powerups (4 dispatches)
+### Powerups (9 dispatches)
 
 | Dispatch | What it does |
 |---|---|
@@ -153,11 +153,25 @@ Skull keys call the same dispatches, so a door doesn't know which of the two you
 | **End Invulnerability** | Sets it back to 0 |
 | **Get Radiation Suit** | Sets `RadSuit` to 1, and calls End Radiation Suit after 60 seconds |
 | **End Radiation Suit** | Sets it back to 0 |
+| **Get Partial Invisibility** | Sets `Invisible` to 1, and calls End Partial Invisibility after 60 seconds |
+| **End Partial Invisibility** | Sets it back to 0 |
+| **Get Vision Goggles** | Sets `LightAmp` to 1, and calls End Vision Goggles after 120 seconds |
+| **End Vision Goggles** | Sets it back to 0 |
+| **Get Computer Map** | Calls `RevealMap` in the **Powerups** script |
 
 To make a powerup last longer, change the wait in its **Next Dispatch** row.
 
 `PlayerHealth` reads `Invulnerable`, and toxic floors read `RadSuit`. Those variables are the whole
 effect. The powerup needs nothing more.
+
+The **Powerups** script does the rest:
+
+- While `Invisible` isn't 0, the weapon in your hands is half see-through (**Invisible Alpha**, 0.5). Nothing
+  else changes. Monsters still see you and aim normally.
+- While `LightAmp` isn't 0, every sector is drawn at full light. The green over the screen is the HUD's
+  **Vision Goggles Tint** ([page 15](15-Change-The-UI.md)).
+- `RevealMap` shows every wall on the automap (Tab) until the level ends. Walls ticked **Secret** for the
+  automap stay hidden.
 
 ### Take Damage (1 dispatch)
 
@@ -203,7 +217,7 @@ you test in the editor. In an exported game they only work if you tick **Cheats 
 | `idkfa` | Every weapon, a backpack, full ammo, blue armor and all three keys |
 | `idfa` | The same, without the keys |
 | `idclip`, `idspispopd` or `idnoclip` | Noclip on or off: fly through walls and monsters. Space goes up, C goes down. |
-| `idbehold` | Shows the power-up letters. Then `v` (invulnerability), `s` (berserk) or `r` (radiation suit) turns one on or off. |
+| `idbehold` | Shows the power-up letters. Then `v` (invulnerability), `s` (berserk), `r` (radiation suit), `i` (partial invisibility), `l` (vision goggles) or `a` (computer map) turns one on or off. |
 | `idchoppers` | A chainsaw |
 | `idclev` and two digits | Goes to that map, like `idclev02`. The **Map 1** to **Map 9** fields say which level each number is. |
 | `idmus` and two digits | Plays that track of the level's music list |

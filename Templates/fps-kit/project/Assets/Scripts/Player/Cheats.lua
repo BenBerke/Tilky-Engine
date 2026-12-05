@@ -12,6 +12,9 @@
 --   idbeholdv              invulnerability on/off
 --   idbeholds              berserk on/off
 --   idbeholdr              radiation suit on/off
+--   idbeholdi              partial invisibility on/off
+--   idbeholdl              vision goggles on/off
+--   idbeholda              computer map on/off
 --   idchoppers             a chainsaw
 --   idclev + two digits    go to that map, e.g. idclev02 (the Map fields below)
 --   idmus + two digits     play that track of this level's music list
@@ -45,6 +48,8 @@ public string map9 = ""
 public int cheatArmor = 200
 public number invulnerabilitySeconds = 30
 public number radiationSuitSeconds = 60
+public number invisibilitySeconds = 60
+public number visionGogglesSeconds = 120
 
 local MAX_TYPED = 16
 
@@ -66,6 +71,8 @@ end
 local typed = ""
 local invulnerabilityLeft = 0
 local radiationSuitLeft = 0
+local invisibilityLeft = 0
+local visionGogglesLeft = 0
 local flyingSetUp = false
 local savedJumpPower = 0
 local savedGravityScale = 1
@@ -194,6 +201,29 @@ local function TogglePowerUp(letter)
             Game.SetVariable("RadSuit", 1)
             radiationSuitLeft = radiationSuitSeconds
         end
+    elseif letter == "i" then
+        if Game.GetVariable("Invisible") ~= 0 then
+            Game.SetVariable("Invisible", 0)
+            invisibilityLeft = 0
+        else
+            Game.SetVariable("Invisible", 1)
+            invisibilityLeft = invisibilitySeconds
+        end
+    elseif letter == "l" then
+        if Game.GetVariable("LightAmp") ~= 0 then
+            Game.SetVariable("LightAmp", 0)
+            visionGogglesLeft = 0
+        else
+            Game.SetVariable("LightAmp", 1)
+            visionGogglesLeft = visionGogglesSeconds
+        end
+    elseif letter == "a" then
+        local powerups = entity:GetScript("Powerups")
+        if not powerups.isValid then
+            Say("Not in this game")
+            return
+        end
+        if powerups:HasMap() then powerups:HideMap() else powerups:RevealMap() end
     else
         Say("Not in this game")
         return
@@ -301,6 +331,14 @@ function Update()
     if radiationSuitLeft > 0 then
         radiationSuitLeft = radiationSuitLeft - dt
         if radiationSuitLeft <= 0 then Game.SetVariable("RadSuit", 0) end
+    end
+    if invisibilityLeft > 0 then
+        invisibilityLeft = invisibilityLeft - dt
+        if invisibilityLeft <= 0 then Game.SetVariable("Invisible", 0) end
+    end
+    if visionGogglesLeft > 0 then
+        visionGogglesLeft = visionGogglesLeft - dt
+        if visionGogglesLeft <= 0 then Game.SetVariable("LightAmp", 0) end
     end
 
     if flyingSetUp then Fly() end

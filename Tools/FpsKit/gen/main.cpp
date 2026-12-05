@@ -33,6 +33,8 @@ namespace {
             {"TallyDone", 0}, {"TallySkip", 0},
             // Last, so the kit's older variables keep their IDs.
             {"PistolStart", 0},      // 1: the next level start gives a Pistol Start (Restart Level sets it)
+            // Added later, after PistolStart for the same reason. Reset at each level start.
+            {"Invisible", 0}, {"LightAmp", 0},
         };
         for (const auto& [name, value] : variables) GlobalEventVariables::Create(name, value);
     }

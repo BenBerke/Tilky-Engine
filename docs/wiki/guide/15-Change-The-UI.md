@@ -30,6 +30,7 @@ Almost nothing in the HUD runs by itself. Each piece watches a variable.
 | **Hurt Flash** | A full-screen color, see below |
 | **Pickup Flash** | The same. Pickups call it directly. |
 | **Radiation Suit Tint** | **Condition Met** on `RadSuit` |
+| **Vision Goggles Tint** | **Condition Met** on `LightAmp`. The goggles' full light is the player's **Powerups** script. |
 
 ### Change the flashes
 

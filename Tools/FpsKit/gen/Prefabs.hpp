@@ -811,6 +811,9 @@ inline void MakePickups() {
     MakePickup({"Pickups/Powerups", "Berserk", "Berserk", {}, {Dp("Pick Up", SetVar("Berserk", 1)), Dp("Pick Up", SetVar("Health", 100))}, {}, "Berserk!", "Items/powerup pickup", true});
     MakePickup({"Pickups/Powerups", "Invulnerability", "Invulnerability", {}, {}, {Inst("Get Invulnerability")}, "Invulnerability!", "Items/powerup pickup", true});
     MakePickup({"Pickups/Powerups", "Radiation Suit", "Radiation Suit", {}, {}, {Inst("Get Radiation Suit")}, "Radiation suit.", "Items/powerup pickup"});
+    MakePickup({"Pickups/Powerups", "Partial Invisibility", "Invisibility", {}, {}, {Inst("Get Partial Invisibility")}, "Partial Invisibility", "Items/powerup pickup", true});
+    MakePickup({"Pickups/Powerups", "Vision Goggles", "Light Goggles", {}, {}, {Inst("Get Vision Goggles")}, "Light Amplification Visor", "Items/powerup pickup", true});
+    MakePickup({"Pickups/Powerups", "Computer Map", "Area Map", {}, {}, {Inst("Get Computer Map")}, "Computer Area Map", "Items/powerup pickup", true});
 
     const auto weapon = [](const Str& name, const Str& owned, const Str& ammoVar, const float ammoAmount, const Str& message) {
         std::vector<Dispatch> effects{Dp("Pick Up", SetVar(owned, 1))};
@@ -1008,6 +1011,7 @@ inline void MakePlayer(const std::vector<Str>& weaponViews) {
         controller->strafeSpeed = 96.0f;
         controller->runningStrafeSpeed = 105.6f;
         controller->canOnlyRunForwards = false;
+        controller->alwaysRun = false; // the engine's default is now true; the kit runs with Shift, as before
         controller->friction = 3.445f;
         controller->viewBob = true;
         controller->viewBobAmount = 2.0f; // Doom's 8 after doom_units.py
@@ -1035,6 +1039,7 @@ inline void MakePlayer(const std::vector<Str>& weaponViews) {
         }
         AddLua(e, "Scripts/Player/PlayerHealth");
         AddLua(e, "Scripts/Player/Cheats");
+        AddLua(e, "Scripts/Player/Powerups");
         AddLua(e, "Scripts/Player/ViewFeel");
         AddLua(e, "Scripts/World/LiquidSplashes");
         {
@@ -1058,7 +1063,7 @@ inline void MakePlayer(const std::vector<Str>& weaponViews) {
         // ── Every level start: forget what belongs to the last level ──
         e.events.push_back(Ev(PayloadOnStart{}, {Self("New Level")}));
         for (const char* v : {"Kills", "TotalKills", "Items", "TotalItems", "Secrets", "TotalSecrets", "Time", "MenuState",
-                              "HasRedKey", "HasBlueKey", "HasYellowKey", "Berserk", "Invulnerable", "RadSuit"})
+                              "HasRedKey", "HasBlueKey", "HasYellowKey", "Berserk", "Invulnerable", "RadSuit", "Invisible", "LightAmp"})
             add(Dp("New Level", SetVar(v, 0)));
 
         // ── Dead last time, a new game, or Restart Level? Start again with a pistol ──
@@ -1108,6 +1113,12 @@ inline void MakePlayer(const std::vector<Str>& weaponViews) {
         add(Dp("End Invulnerability", SetVar("Invulnerable", 0)));
         add(Dp("Get Radiation Suit", SetVar("RadSuit", 1), 0.0f, {Then(Self("End Radiation Suit"), 60.0f)}));
         add(Dp("End Radiation Suit", SetVar("RadSuit", 0)));
+        // Doom's times: 60 s invisible, 120 s goggles. What they do is in Powerups.lua.
+        add(Dp("Get Partial Invisibility", SetVar("Invisible", 1), 0.0f, {Then(Self("End Partial Invisibility"), 60.0f)}));
+        add(Dp("End Partial Invisibility", SetVar("Invisible", 0)));
+        add(Dp("Get Vision Goggles", SetVar("LightAmp", 1), 0.0f, {Then(Self("End Vision Goggles"), 120.0f)}));
+        add(Dp("End Vision Goggles", SetVar("LightAmp", 0)));
+        add(Dp("Get Computer Map", PayloadDispatchEntityCallFunction{"RevealMap"}));
 
         // ── Called by enemies and toxic floors. See PlayerHealth.lua ──
         add(Dp("Take Damage", PayloadDispatchEntityCallFunction{"TakeIncomingDamage"}));
