@@ -3471,6 +3471,20 @@ namespace {
         changed |= settings.key != keyBefore;
         ImGui::Spacing();
 
+        // ---- Pan keys ----
+        const auto panKey = [&](const char* labelKey, const char* id, SDL_Scancode& key) {
+            label(labelKey);
+            const SDL_Scancode before = key;
+            ImGuiDrawFunctions::KeyBindButton(id, &key);
+            HoverTooltip(Get(std::string("editor.tooltip.") + (labelKey + std::strlen("editor."))).c_str());
+            changed |= key != before;
+        };
+        panKey("editor.project.automap.pan_up", "AutomapPanUp", settings.panUp);
+        panKey("editor.project.automap.pan_down", "AutomapPanDown", settings.panDown);
+        panKey("editor.project.automap.pan_left", "AutomapPanLeft", settings.panLeft);
+        panKey("editor.project.automap.pan_right", "AutomapPanRight", settings.panRight);
+        ImGui::Spacing();
+
         // ---- Which walls ----
         label("editor.project.automap.reveal");
         static constexpr const char* REVEAL_LABELS[AutomapSettings::REVEAL_COUNT] = {

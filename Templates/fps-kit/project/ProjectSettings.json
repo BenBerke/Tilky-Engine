@@ -7,6 +7,10 @@
             1.0
         ],
         "key": "Tab",
+        "panDown": "Down",
+        "panLeft": "Left",
+        "panRight": "Right",
+        "panUp": "Up",
         "reveal": "startHidden",
         "showEntities": false,
         "showPlayer": true,

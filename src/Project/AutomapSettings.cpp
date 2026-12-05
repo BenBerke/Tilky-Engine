@@ -49,11 +49,18 @@ bool LoadFromProjectSettings(const std::filesystem::path& settingsPath) {
 
         const json& data = *it;
 
-        // By name, as SDL calls it; "" = no key.
-        if (const auto key = data.find("key"); key != data.end() && key->is_string()) {
-            const std::string name = key->get<std::string>();
-            settings.key = name.empty() ? SDL_SCANCODE_UNKNOWN : SDL_GetScancodeFromName(name.c_str());
-        }
+        // By name, as SDL calls it; "" = no key. Missing: the default.
+        const auto readKey = [&](const char* name, SDL_Scancode& key) {
+            const auto found = data.find(name);
+            if (found == data.end() || !found->is_string()) return;
+            const std::string keyName = found->get<std::string>();
+            key = keyName.empty() ? SDL_SCANCODE_UNKNOWN : SDL_GetScancodeFromName(keyName.c_str());
+        };
+        readKey("key", settings.key);
+        readKey("panUp", settings.panUp);
+        readKey("panDown", settings.panDown);
+        readKey("panLeft", settings.panLeft);
+        readKey("panRight", settings.panRight);
 
         settings.showPlayer = data.value("showPlayer", settings.showPlayer);
         settings.showRotation = data.value("showRotation", settings.showRotation);
@@ -75,10 +82,18 @@ bool LoadFromProjectSettings(const std::filesystem::path& settingsPath) {
 }
 
 void WriteToProjectSettings(json& out) {
-    const char* keyName = settings.key == SDL_SCANCODE_UNKNOWN ? "" : SDL_GetScancodeName(settings.key);
+    const auto keyName = [](const SDL_Scancode key) -> std::string {
+        if (key == SDL_SCANCODE_UNKNOWN) return {};
+        const char* name = SDL_GetScancodeName(key);
+        return name != nullptr ? name : "";
+    };
 
     out[SETTINGS_KEY] = {
-        {"key", keyName != nullptr ? keyName : ""},
+        {"key", keyName(settings.key)},
+        {"panUp", keyName(settings.panUp)},
+        {"panDown", keyName(settings.panDown)},
+        {"panLeft", keyName(settings.panLeft)},
+        {"panRight", keyName(settings.panRight)},
         {"showPlayer", settings.showPlayer},
         {"showRotation", settings.showRotation},
         {"wallColor", ColorToJson(settings.wallColor)},

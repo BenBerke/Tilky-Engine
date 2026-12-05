@@ -143,7 +143,8 @@ The sector's light also darkens the wall (see [Sector](Sector.md#light)).
 
 The engine has a built-in automap: a top-down map of the level that the player opens with a key (Project Settings >
 **Automap**, Tab in new projects, none in projects made before it existed). The game keeps running under it. The
-settings are the key, **Walls Shown**, **Show Player**, **Show Rotation** (an arrow facing where the player looks, or a
+**Pan Up / Down / Left / Right** keys (the arrow keys to start with) move the open map around; it's centred on the
+player again each time it opens, and the game still gets those keys too. The other settings are **Walls Shown**, **Show Player**, **Show Rotation** (an arrow facing where the player looks, or a
 dot), **Wall Color**, **Background Color** (lower its alpha to see the game through), **Show Sector Textures** (each
 shown room's lowest floor) and **Show Entities** (sprites, or green squares).
 

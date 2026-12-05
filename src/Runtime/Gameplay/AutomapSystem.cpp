@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "Headers/Engine/GameTime.hpp"
 #include "Headers/Engine/InputManager.hpp"
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Math/Constants.hpp"
@@ -41,8 +42,12 @@ namespace {
     const Vector4 PLAYER_COLOR = {1.0f, 1.0f, 1.0f, 1.0f};        // Doom's arrow is white
     const Vector4 ENTITY_COLOR = {0.27f, 0.85f, 0.27f, 1.0f};     // Doom's things (IDDT) are green
 
+    // Doom pans 4 of its 200 screen rows a tic: 0.7 screen heights a second.
+    constexpr float PAN_SCREENS_PER_SECOND = 4.0f * 35.0f / 200.0f;
+
     bool open = false;
     std::uint32_t openedEpoch = 0;
+    Vector2 panOffset; // world units the pan keys moved the map from the player; 0 each time it opens
     Frame frame;
 
     struct View {
@@ -185,7 +190,24 @@ namespace {
     }
 
     // False when there's nothing to follow (no active camera).
-    bool BuildFrame(Level& level, const IRenderer& renderer, const AutomapSettings::Settings& settings) {
+    // Moves panOffset by the held pan keys. Up is towards the top of the
+    // screen (map y, world z, decreasing).
+    void Pan(const AutomapSettings::Settings& settings, const float zoom, const float screenHeight) {
+        const auto held = [](const SDL_Scancode key) { return key != SDL_SCANCODE_UNKNOWN && InputManager::GetKey(key); };
+
+        Vector2 direction;
+        if (held(settings.panUp)) direction.y -= 1.0f;
+        if (held(settings.panDown)) direction.y += 1.0f;
+        if (held(settings.panLeft)) direction.x -= 1.0f;
+        if (held(settings.panRight)) direction.x += 1.0f;
+        if (direction.x == 0.0f && direction.y == 0.0f) return;
+
+        // Real time, so it pans while the game is paused or slowed.
+        const float step = PAN_SCREENS_PER_SECOND * screenHeight / zoom * GameTime::unscaledDeltaTime;
+        panOffset += direction * step;
+    }
+
+    bool BuildFrame(Level& level, const IRenderer& renderer, const AutomapSettings::Settings& settings, const bool acceptInput) {
         frame.Clear();
         frame.clear = false;
 
@@ -203,7 +225,9 @@ namespace {
         const float texelsPerUnit = std::max(ProjectManager::GetTexelsPerUnit(), ProjectManager::MIN_TEXELS_PER_UNIT);
 
         View view;
-        view.camera = {transform->position.x, transform->position.z};
+        const Vector2 player = {transform->position.x, transform->position.z};
+        if (acceptInput) Pan(settings, screenHeight / (VIEW_HEIGHT_TEXELS / texelsPerUnit), screenHeight);
+        view.camera = player + panOffset;
         view.zoom = screenHeight / (VIEW_HEIGHT_TEXELS / texelsPerUnit);
         view.half = {static_cast<float>(width) * 0.5f, screenHeight * 0.5f};
 
@@ -254,7 +278,7 @@ namespace {
             const Vector3 forward = CameraSystem::GetCameraForwardEngineSpace(camera->yaw, 0.0f);
             const float length = std::sqrt(forward.x * forward.x + forward.z * forward.z);
             const Vector2 facing = length > Constants::Epsilon ? Vector2{forward.x / length, forward.z / length} : Vector2{0.0f, -1.0f};
-            AddPlayer(view.ToScreen(view.camera), facing, settings.showRotation, playerSize);
+            AddPlayer(view.ToScreen(player), facing, settings.showRotation, playerSize);
         }
 
         return true;
@@ -269,13 +293,17 @@ void Update(Level& level, IRenderer& renderer, const bool acceptInput) {
     // A new level starts with the map closed, as Doom's does.
     if (openedEpoch != LevelEpoch::current) {
         open = false;
+        panOffset = {};
         openedEpoch = LevelEpoch::current;
     }
 
     if (settings.key == SDL_SCANCODE_UNKNOWN) open = false;
-    else if (acceptInput && InputManager::GetKeyDown(settings.key)) open = !open;
+    else if (acceptInput && InputManager::GetKeyDown(settings.key)) {
+        open = !open;
+        if (open) panOffset = {}; // centred on the player again
+    }
 
-    if (!open || !BuildFrame(level, renderer, settings)) {
+    if (!open || !BuildFrame(level, renderer, settings, acceptInput)) {
         renderer.SetAutomapFrame(nullptr);
         return;
     }

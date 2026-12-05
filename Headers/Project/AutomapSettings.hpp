@@ -30,6 +30,12 @@ namespace AutomapSettings {
     // Defaults are Doom's automap.
     struct Settings {
         SDL_Scancode key = SDL_SCANCODE_TAB; // SDL_SCANCODE_UNKNOWN: no automap
+        // Move the open map around (it centres on the player again each time
+        // it opens). SDL_SCANCODE_UNKNOWN: that direction has no key.
+        SDL_Scancode panUp = SDL_SCANCODE_UP;
+        SDL_Scancode panDown = SDL_SCANCODE_DOWN;
+        SDL_Scancode panLeft = SDL_SCANCODE_LEFT;
+        SDL_Scancode panRight = SDL_SCANCODE_RIGHT;
         bool showPlayer = true;
         bool showRotation = true; // the player marker is an arrow facing where they look, else a dot
         Vector4 wallColor = {1.0f, 0.0f, 0.0f, 1.0f};       // rgba 0..1

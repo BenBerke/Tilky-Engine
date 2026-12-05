@@ -120,8 +120,8 @@ A sector preset is part of a sector saved as a file, so one click gives another 
 
 ## Automap
 
-Tab opens the automap, as in Doom: the level from above, with only the walls you've seen. Change it in Project
-Settings > **Automap**: the key, which walls show, colours, a see-through background, floor textures and entities. A
+Tab opens the automap, as in Doom: the level from above, with only the walls you've seen. The arrow keys move it
+around. Change it in Project Settings > **Automap**: the keys, which walls show, colours, a see-through background, floor textures and entities. A
 secret room's walls can stay off the map until found; see [Wall](../Wall.md#automap).
 
 ## Lighting
