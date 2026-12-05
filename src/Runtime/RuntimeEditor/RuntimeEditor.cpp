@@ -3060,6 +3060,32 @@ namespace RuntimeEditorUi {
             }
         }
 
+        // ── Drop scripts on a floor or ceiling ───────────────────────────────
+        // Added to that sector, or to the selection when it's in it, as on the map.
+        if (const ImGuiPayload* payload = ImGui::GetDragDropPayload();
+            payload != nullptr &&
+            payload->IsDataType(AssetBrowser::DragDropPayloadTypeFor(AssetKind::Script)) &&
+            sceneHovered) {
+            const bool overFlat = (hoveredSurface.type == RayHitType::SectorFloor || hoveredSurface.type == RayHitType::SectorCeiling) &&
+                                  hoveredSurface.sectorIndex >= 0 &&
+                                  hoveredSurface.sectorIndex < static_cast<int>(level.sectors.size());
+
+            if (overFlat) {
+                const std::string reference =
+                    AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::Script);
+                const ID sectorID = level.sectors[hoveredSurface.sectorIndex].id;
+                const std::vector<ID> targets = MapEditorInternal::SectorPresetDropTargets(sectorID);
+
+                const std::string where = targets.size() > 1
+                    ? std::to_string(targets.size()) + " " + Localisation::Get("sector_preset.drop_selected_sectors")
+                    : Localisation::Get("sector_preset.drop_sector") + " #" + std::to_string(sectorID);
+                DrawDropHint(std::filesystem::path(reference).filename().string() + "  ->  " + where);
+
+                if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+                    MapEditorInternal::AddScriptToSectors(level, targets, reference);
+            }
+        }
+
         // Crosshair, useless because mouse position is used for selection
         // const ImGuiViewport* viewport = ImGui::GetMainViewport();
         // const ImVec2 center = viewport->GetCenter();

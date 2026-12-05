@@ -1176,6 +1176,20 @@ namespace MapEditorInternal {
     // under the cursor in the current mode (a sector's floor or ceiling by
     // the texture view mode, Off counting as floor). False if nothing took it.
     bool DropTextureOnCanvas(const std::string& texture, const Vector2& mouseWorld);
+
+    // A .lua dropped on the map: the script is added to the sector under the
+    // cursor (the innermost one), or to every selected sector when it's one
+    // of them. One undo step. False if there's no sector there.
+    bool DropScriptOnCanvas(const std::string& script, const Vector2& mouseWorld);
+
+    // Adds `script` to each of the sectors (see AddScriptToSector) as one
+    // undo step. Returns how many got it. The Scene view's drop uses it too.
+    int AddScriptToSectors(Level& level, const std::vector<ID>& sectorIDs, const std::string& script);
+
+    // Adds `script` (a reference in Assets) to the sector as a new script,
+    // with its public fields read. The sector inspector's drop uses it as is
+    // (its edit tracker records the undo step).
+    void AddScriptToSector(Sector& sector, const std::string& script);
     // The Asset Browser's AssignHandler for the map editor: a texture goes to
     // every selected wall, sector or sprite in the current mode, like a drop
     // on a selected item. Other kinds are ignored. False if nothing took it.

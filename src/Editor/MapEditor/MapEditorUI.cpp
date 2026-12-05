@@ -1195,7 +1195,8 @@ namespace {
         mapMouseFree = ImGui::IsItemHovered() || ImGui::IsItemActive();
 
         // Asset drops: a prefab is placed under the cursor, a texture is
-        // applied to the wall, sector or sprite under it.
+        // applied to the wall, sector or sprite under it, a script is added
+        // to the sector under it.
         if (ImGui::BeginDragDropTarget()) {
             if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::Prefab)))
                 PlacePrefab(AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::Prefab),
@@ -1204,6 +1205,11 @@ namespace {
             if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::Texture)))
                 DropTextureOnCanvas(AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::Texture),
                                     ScreenToWorld(MapMousePosition(), cameraPos));
+
+            // A script is added to the sector under the cursor, the same way.
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::Script)))
+                DropScriptOnCanvas(AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::Script),
+                                   ScreenToWorld(MapMousePosition(), cameraPos));
 
             // A sector preset goes to the sector under the cursor (the
             // innermost one), or the whole selection when that's in it: to

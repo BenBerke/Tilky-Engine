@@ -20,6 +20,7 @@
 #include "Headers/Engine/AssetFileIndex.hpp"
 
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "misc/cpp/imgui_stdlib.h"
 
 #include <array>
@@ -5291,6 +5292,14 @@ namespace ImGuiDrawFunctions {
         }
         pendingPresetMarkAction = MakeDoorRequest::PresetAction::None;
         presetMarks = {};
+
+        // A .lua dropped anywhere on the inspector is added as a sector script
+        // (a field's own drop target, being smaller, still takes its drop).
+        if (ImGuiWindow* window = ImGui::GetCurrentWindow(); ImGui::BeginDragDropTargetCustom(window->InnerRect, window->ID)) {
+            if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::Script)))
+                MapEditorInternal::AddScriptToSector(sector, AssetBrowser::ToAssetReference(static_cast<const char *>(payload->Data), AssetKind::Script));
+            ImGui::EndDragDropTarget();
+        }
 
         ImGui::End();
         return deleteRequested;

@@ -412,6 +412,7 @@
   "editor.history.edit_entities": "Edit Entities",
   "editor.history.edit_sectors": "Edit Sectors",
   "editor.history.apply_sector_preset": "Apply Sector Preset",
+  "editor.history.add_sector_script": "Add Sector Script",
   "editor.history.save_sector_preset": "Save Sector Preset",
   "editor.history.edit_sector_preset": "Edit Sector Preset",
   "editor.history.unlink_sector_preset": "Unlink Sector Preset",

@@ -16,6 +16,7 @@
 #include "Headers/Engine/InputManager.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/MapQueries.hpp"
+#include "Headers/Runtime/LevelSystem.hpp"
 #include "Headers/Map/MapTopology.hpp"
 #include "Headers/Math/Geometry/Geometry.hpp"
 #include "Headers/Editor/EventLinks.hpp"
@@ -2469,6 +2470,35 @@ namespace MapEditorInternal {
             : std::vector<ID>{hovered};
 
         return ApplyTextureToCanvasItems(level, targets, texture);
+    }
+
+    void AddScriptToSector(Sector& sector, const std::string& script) {
+        SectorScript& added = sector.AddScript();
+        added.fileName = script;
+        LevelSystem::ReconcileScriptPublicValues(added, "sector " + std::to_string(sector.id));
+    }
+
+    bool DropScriptOnCanvas(const std::string& script, const Vector2& mouseWorld) {
+        Level& level = LevelManager::CurrentLevel();
+        const int index = MapQueries::FindSectorContainingPoint(level.sectors, mouseWorld);
+        if (index < 0) return false;
+
+        // Like a sector preset drop: the selection when dropped on a selected sector.
+        return AddScriptToSectors(level, SectorPresetDropTargets(level.sectors[index].id), script) > 0;
+    }
+
+    int AddScriptToSectors(Level& level, const std::vector<ID>& sectorIDs, const std::string& script) {
+        GeometrySnapshot before = CaptureGeometryUndoSnapshot();
+        int added = 0;
+        for (const ID id : sectorIDs) {
+            Sector* sector = level.GetSector(id);
+            if (sector == nullptr) continue;
+            AddScriptToSector(*sector, script);
+            ++added;
+        }
+
+        if (added > 0) PushGeometryUndoSnapshot(std::move(before), "editor.history.add_sector_script", added);
+        return added;
     }
 
     bool AssignAssetToCanvasSelection(const AssetKind kind, const std::string& reference) {
