@@ -973,6 +973,7 @@ ComponentTransform RendererCore::ComputeRenderCameraTransform(Level& level, Comp
 
     if (!useEditorCamera) {
         float eyeHeight = 0.0f;
+        float restingEyeHeight = 0.0f; // without the bob; 0 = no active controller
 
         for (const ComponentPlayerController &controller:
              level.playerControllers.components) {
@@ -980,6 +981,7 @@ ComponentTransform RendererCore::ComputeRenderCameraTransform(Level& level, Comp
 
             if (controller.ownerID == camera->ownerID) {
                 eyeHeight = controller.eyeHeight + (controller.viewBob ? controller.viewBobOffset : 0.0f);
+                restingEyeHeight = controller.eyeHeight;
                 break;
             }
         }
@@ -989,6 +991,36 @@ ComponentTransform RendererCore::ComputeRenderCameraTransform(Level& level, Comp
         const float stepOffset = camera->smoothStep ? camera->stepOffsetY : 0.0f;
 
         renderCameraTransform.position.y = cameraTransform->position.y + stepOffset + eyeHeight;
+
+        // Doom's P_CalcHeight: the view stays 4 units under the ceiling, so a
+        // crusher or a closing door squeezing the player doesn't show the
+        // room above. 4 is for Doom's 41 eye; other eye heights scale it.
+        // Only a player's eye: a free camera keeps the height it was given.
+        if (restingEyeHeight > 0.0f) {
+            constexpr float DOOM_VIEW_HEIGHT = 41.0f;
+            constexpr float DOOM_CEILING_MARGIN = 4.0f;
+
+            const Vector3 feet = cameraTransform->position;
+            const Sector* sector = cameraTransform->sectorIndex >= 0 &&
+                                   cameraTransform->sectorIndex < static_cast<int>(level.sectors.size())
+                ? &level.sectors[cameraTransform->sectorIndex] : nullptr;
+
+            if (sector != nullptr && sector->id == cameraTransform->sectorId) {
+                const Vector2 point = {feet.x, feet.z};
+                const int floorIndex = MapQueries::FindFloorAtHeight(*sector, point, feet.y);
+
+                const float ceiling = floorIndex >= 0 && floorIndex < static_cast<int>(sector->floors.size())
+                    ? MapQueries::SurfaceHeightAt(*sector, sector->floors[floorIndex].ceiling, point)
+                    : 0.0f;
+
+                // Feet above the ceiling (noclip flying over the map) aren't
+                // in this room at all: leave the view alone.
+                if (floorIndex >= 0 && floorIndex < static_cast<int>(sector->floors.size()) && feet.y < ceiling) {
+                    const float margin = DOOM_CEILING_MARGIN * restingEyeHeight / DOOM_VIEW_HEIGHT;
+                    renderCameraTransform.position.y = std::min(renderCameraTransform.position.y, ceiling - margin);
+                }
+            }
+        }
     }
 
     return renderCameraTransform;

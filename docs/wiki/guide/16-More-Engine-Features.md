@@ -100,7 +100,8 @@ Rigidbody **Gravity Scale**, for low gravity.
 ## Sector presets
 
 A sector preset is part of a sector saved as a file, so one click gives another sector the same thing. The kit's
-**Toxic Floor**, **Nukage** and **Lava** are presets ([page 12](12-Inside-The-Player.md#a-floor-that-hurts)).
+**Toxic Floor**, **Nukage** and **Lava** are presets ([page 12](12-Inside-The-Player.md#a-floor-that-hurts)), and so is the
+**Crusher** ([page 12](12-Inside-The-Player.md#a-crushing-ceiling)).
 
 - **Save as Preset...** saves events and dispatches, tags, floor or ceiling look, light or scripts. You tick which. The
   file goes in `Presets`. The one under the sector's name saves from the whole sector (its tags, events and dispatches

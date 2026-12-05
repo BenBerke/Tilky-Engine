@@ -302,6 +302,34 @@ because the player's ammo cap takes care of that.
 Doing the same with `Health` takes more care, because nothing caps it by itself. Use a **Next Dispatch** that calls
 **Cap Health 100** on the Instigator, with **Go On If** set to `Health > 100`, as the Medikit does.
 
+### A crushing ceiling
+
+A crusher is a sector whose ceiling comes down to just above the floor, squashes whatever is under it, and goes back
+up, as in Doom. Draw the room, click it, and pick **Crusher** from the **Presets...** under the sector's name (or drag
+`Presets/Crusher` onto it on the map). It is a whole-sector preset: it gives the sector the **Crusher** script
+(`Scripts/World/Crusher.lua`) and gives its floor 1 five dispatches, each a **Call Lua Function** on that script:
+
+| Dispatch | What it does |
+|---|---|
+| **Start Crusher** | Down and up, for ever. After **Stop Crusher**, it carries on the way it was going |
+| **Stop Crusher** | Freezes it where it is |
+| **Crush Once** | One trip down and back up, then it waits at the top |
+| **Lower And Crush** | Comes down and stays down |
+| **Raise Crusher** | Goes back up and waits there |
+
+To start it with a switch, set the **Start Crusher** dispatch's event tag to `Switch 1`, as with the door on
+[page 9](09-Events-And-Dispatches.md#build-it-a-switch-that-opens-a-door). To have it running from the start, tick
+**Start On Level Start** on the script instead.
+
+The numbers are on the script, in the sector inspector's **Scripts**: **Lip** (how far above the floor it stops, 8),
+**Down Speed** and **Up Speed** (35 units a second; Doom's fast crushers use 70), **Damage** (10) every **Damage
+Interval** (0.114 seconds, Doom's 4 tics), and **Crush Slowdown** (8: squeezing something divides the speed by this until the bottom; set it
+to 1 for a crusher that never slows). It works on the sector's floor 1 unless you change **Floor Index**. The top is
+wherever the ceiling is when the level starts.
+
+As in Doom, the ceiling never stops for anyone. Something that no longer fits takes damage and bleeds, a corpse that
+no longer fits bursts (with Gore on), and an item a monster dropped is destroyed. The view stays just under the ceiling.
+
 ### Hurting the player from a script
 
 There are two ways, and they do the same thing:

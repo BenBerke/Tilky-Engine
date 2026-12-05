@@ -468,6 +468,57 @@ inline void BuildLevel(const Str& name, const LayoutIDs& layouts, const std::fun
     fill(b);
 }
 
+// ── Crusher preset ──────────────────────────────────────────────────────────
+
+// The dispatches the Crusher preset puts on floor 1, and the public function of
+// Scripts/World/Crusher.lua each one calls.
+inline constexpr std::array<std::array<const char*, 2>, 5> kCrusherDispatches = {{
+    {"Start Crusher", "StartCrusher"},
+    {"Stop Crusher", "StopCrusher"},
+    {"Crush Once", "CrushOnce"},
+    {"Lower And Crush", "LowerAndCrush"},
+    {"Raise Crusher", "RaiseCrusher"},
+}};
+
+// Presets/Crusher: a Doom crushing ceiling. The sector gets Crusher.lua and its
+// floor 1 one Call Lua Function dispatch per function above, so a switch calls
+// "Start Crusher" on the crusher floor's tag. No kit level has a crusher, so it
+// is saved from a scratch level that is never written.
+inline void MakeCrusherPreset() {
+    LevelManager::loadedLevels.clear();
+    LevelManager::loadedLevels.emplace_back();
+    LevelManager::currentLevelIndex = 0;
+    Level& level = LevelManager::loadedLevels[0];
+    level.name = "Crusher Preset";
+
+    MapTopology::NewSectorParams params;
+    params.floors[0].floor.height = 0.0f;
+    params.floors[0].ceiling.height = OldDefaults::kSectorCeiling;
+    if (!MapTopology::ApplyDrawnGeometry(level, {{0, 0}, {32, 0}, {32, 32}, {0, 32}, {0, 0}}, params).success ||
+        level.sectors.empty()) {
+        Fail("crusher preset: couldn't draw its sector");
+        return;
+    }
+
+    const Str script = "Scripts/World/Crusher"; // script IDs have no extension
+    Sector& sector = level.sectors.front();
+    MapEditorInternal::AddScriptToSector(sector, script);
+    if (sector.scripts.empty() || sector.scripts.front().publicValues.empty())
+        Fail("crusher preset: " + script + " has no public fields (missing, or it doesn't compile)");
+
+    for (const auto& [name, function] : kCrusherDispatches) {
+        PayloadDispatchCallLuaFunction call;
+        call.script = script;
+        call.functionName = function;
+        sector.floors.front().dispatches.push_back(Dp(name, call));
+    }
+
+    std::string error;
+    if (!SectorPreset::CreateFromSector(level, sector, SectorPreset::kWholeSector, "Presets/Crusher" + std::string(SectorPreset::kExtension),
+                                        SECTOR_PRESET_SCRIPTS | SECTOR_PRESET_EVENTS, nullptr, &error))
+        Fail("sector preset Presets/Crusher: " + error);
+}
+
 // ── Main Menu ───────────────────────────────────────────────────────────────
 
 inline void LevelMainMenu(LevelB& b) {

@@ -147,6 +147,7 @@ int main(int argc, char** argv) {
     MakeSpecialEnemies();
     BuildLevel("Prefab Gallery", layouts, LevelGallery);
     BuildLevel("Gateway Showcase", layouts, LevelGateways);
+    MakeCrusherPreset();
 
     FinishReservedTags();
     WriteSettings(project);
