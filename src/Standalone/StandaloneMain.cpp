@@ -5,6 +5,7 @@
 #include "Headers/Engine/AssetFS.hpp"
 #include "Headers/Engine/InputManager.hpp"
 #include "Headers/Engine/Local/Local.hpp"
+#include "Headers/Engine/WadRebuild.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Project/AssetSets.hpp"
 #include "Headers/Project/ProjectManager.hpp"
@@ -47,6 +48,24 @@ int main(int argc, char* argv[]) {
     // Engine text the game itself shows (the no-camera screen).
     if (!Localisation::LoadLanguage("en"))
         std::cerr << "Failed to load the English localisation; engine text will show as <missing>\n";
+
+    // Art from a copyrighted WAD isn't in Data.pak: rebuild it from the
+    // player's own copy next to the executable, once, before anything loads.
+    std::vector<WadRebuild::MissingWad> missing;
+    bool freedoomAllowed = false;
+    if (!WadRebuild::RebuildFromPlayerWads(ProjectManager::GetEngineBasePath(), missing, &freedoomAllowed)) {
+        std::string list;
+        for (const WadRebuild::MissingWad& wad : missing)
+            list += "\n    " + wad.file + (wad.game.empty() ? std::string() : " (" + wad.game + ")");
+
+        std::string message = Localisation::Get("game.wad_missing.text");
+        if (const std::size_t at = message.find("%s"); at != std::string::npos) message.replace(at, 2, list);
+        if (freedoomAllowed) message += Localisation::Get("game.wad_missing.freedoom");
+
+        std::cerr << message << "\n";
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, Localisation::Get("game.wad_missing.title").c_str(), message.c_str(), nullptr);
+        return 1;
+    }
 
     // Tag names, for entity:HasTag and Game.FindEntitiesWithTag.
     if (!TagRegistry::LoadFromProjectSettings(ProjectManager::GetProjectFolder() / "ProjectSettings.json"))

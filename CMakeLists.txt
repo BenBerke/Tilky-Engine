@@ -529,6 +529,10 @@ set(TILKY_RUNTIME_SOURCES
         src/Engine/FolderWatcher.cpp
         src/Engine/AssetFileIndex.cpp
         Headers/Engine/AssetFileIndex.hpp
+        src/Engine/WadReader.cpp
+        Headers/Engine/WadReader.hpp
+        src/Engine/WadRebuild.cpp
+        Headers/Engine/WadRebuild.hpp
         src/Engine/InputManager.cpp
 
         src/Objects/Entity.cpp
@@ -857,8 +861,6 @@ set(TILKY_EDITOR_SOURCES
         Headers/Editor/Comments.hpp
         src/Editor/ObjExport.cpp
         Headers/Editor/ObjExport.hpp
-        src/Editor/WadReader.cpp
-        Headers/Editor/WadReader.hpp
         src/Editor/WadImport.cpp
         Headers/Editor/WadImport.hpp
         src/Editor/CommandPalette.cpp

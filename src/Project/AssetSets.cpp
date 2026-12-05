@@ -369,12 +369,13 @@ Collector::Collector(const fs::path& assetsRoot) : state(std::make_unique<State>
 
 Collector::~Collector() = default;
 
-std::set<std::string> Collector::ForLevel(const fs::path& levelFile) {
+std::set<std::string> Collector::ForLevel(const fs::path& levelFile, const std::string& levelKey) {
     std::set<std::string> result;
     state->result = &result;
     state->visited.clear();
 
-    const std::string key = levelFile.lexically_normal().lexically_relative(state->assetsRoot.lexically_normal()).generic_string();
+    const std::string key = !levelKey.empty() ? levelKey
+        : levelFile.lexically_normal().lexically_relative(state->assetsRoot.lexically_normal()).generic_string();
     state->visited.insert(key);
     state->WalkBson(levelFile);
 

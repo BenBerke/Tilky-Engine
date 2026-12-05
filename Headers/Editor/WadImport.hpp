@@ -30,6 +30,10 @@ namespace WadAssets {
     // Where an asset under Assets came from, if it came from a WAD.
     std::optional<Origin> Find(const std::filesystem::path& assetAbsolutePath);
 
+    // Whether any asset the registry knows came from a copyrighted WAD (it
+    // may have been deleted since; the exporter checks the files themselves).
+    bool HasCopyrighted();
+
     // Keep the registry in step with the Asset Browser's own file operations.
     // Paths are absolute; a folder carries everything under it.
     void OnRenamed(const std::filesystem::path& from, const std::filesystem::path& to);

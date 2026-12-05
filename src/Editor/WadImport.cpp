@@ -15,7 +15,7 @@
 #include <spdlog/spdlog.h>
 
 #include "imgui.h"
-#include "Headers/Editor/WadReader.hpp"
+#include "Headers/Engine/WadReader.hpp"
 #include "Headers/Engine/Local/Local.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 
@@ -154,6 +154,14 @@ namespace WadAssets {
         if (registry.contains("wads") && registry["wads"].contains(origin.wadMd5))
             origin.wadFile = registry["wads"][origin.wadMd5].value("file", "");
         return origin;
+    }
+
+    bool HasCopyrighted() {
+        const json registry = LoadRegistry();
+        if (!registry.contains("assets") || !registry["assets"].is_object()) return false;
+        for (const json& entry : registry["assets"])
+            if (entry.is_object() && entry.value("copyrighted", true)) return true;
+        return false;
     }
 
     void OnRenamed(const fs::path& from, const fs::path& to) { Remap(from, to, false); }
@@ -315,7 +323,7 @@ namespace WadImport {
                     Job& job = jobs[i];
                     if (WritePng(*job.image, job.file, job.error))
                         job.entry = {
-                            {"wad", wadMd5}, {"lump", job.image->name}, {"kind", job.kind}, {"copyrighted", copyrighted}, {"md5", FileMd5(job.file)},
+                            {"wad", wadMd5}, {"lump", job.image->name}, {"kind", job.kind}, {"copyrighted", copyrighted}, {"md5", FileMd5(job.file)}, {"pixels", Wad::PixelHash(*job.image)},
                         };
                     ++s.progressDone;
                 }

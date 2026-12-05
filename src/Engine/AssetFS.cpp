@@ -182,6 +182,10 @@ namespace {
         std::unordered_set<std::string> lowerFolders; // every folder holding a file
         std::unordered_set<std::string> lowerTopNames;
         std::vector<FileSet> sets;
+
+        // AddGeneratedFiles(): consulted only when a path isn't packed.
+        std::vector<GeneratedFile> generated;
+        std::unordered_map<std::string, std::size_t> generatedByLowerPath;
     };
 
     Pack pack;
@@ -212,6 +216,21 @@ namespace {
         if (const auto it = pack.byPath.find(relative); it != pack.byPath.end()) return &pack.entries[it->second];
         if (const auto it = pack.byLowerPath.find(Lower(relative)); it != pack.byLowerPath.end()) return &pack.entries[it->second];
         return nullptr;
+    }
+
+    const GeneratedFile* FindGenerated(const std::string& relative) {
+        if (pack.generated.empty()) return nullptr;
+        if (const auto it = pack.generatedByLowerPath.find(Lower(relative)); it != pack.generatedByLowerPath.end())
+            return &pack.generated[it->second];
+        return nullptr;
+    }
+
+    template <typename Buffer>
+    bool ReadGenerated(const std::string& relative, Buffer& out) {
+        const GeneratedFile* file = FindGenerated(relative);
+        if (file == nullptr) return false;
+        out.assign(file->bytes.begin(), file->bytes.end());
+        return true;
     }
 
     template <typename Buffer>
@@ -404,13 +423,14 @@ bool CoversPath(const fs::path& path) {
 }
 
 bool Exists(const fs::path& path) {
-    if (std::string relative; PackRelative(path, relative)) return FindEntry(relative) != nullptr || pack.lowerFolders.contains(Lower(relative));
+    if (std::string relative; PackRelative(path, relative))
+        return FindEntry(relative) != nullptr || pack.lowerFolders.contains(Lower(relative)) || FindGenerated(relative) != nullptr;
     std::error_code ec;
     return fs::exists(path, ec);
 }
 
 bool IsFile(const fs::path& path) {
-    if (std::string relative; PackRelative(path, relative)) return FindEntry(relative) != nullptr;
+    if (std::string relative; PackRelative(path, relative)) return FindEntry(relative) != nullptr || FindGenerated(relative) != nullptr;
     std::error_code ec;
     return fs::is_regular_file(path, ec);
 }
@@ -424,7 +444,7 @@ bool IsDirectory(const fs::path& path) {
 bool WriteTime(const fs::path& path, fs::file_time_type& out) {
     if (std::string relative; PackRelative(path, relative)) {
         out = fs::file_time_type{};
-        return FindEntry(relative) != nullptr;
+        return FindEntry(relative) != nullptr || FindGenerated(relative) != nullptr;
     }
     std::error_code ec;
     out = fs::last_write_time(path, ec);
@@ -433,16 +453,16 @@ bool WriteTime(const fs::path& path, fs::file_time_type& out) {
 
 bool ReadFile(const fs::path& path, std::string& out) {
     if (std::string relative; PackRelative(path, relative)) {
-        const Entry* entry = FindEntry(relative);
-        return entry != nullptr && ReadEntry(*entry, out);
+        if (const Entry* entry = FindEntry(relative)) return ReadEntry(*entry, out);
+        return ReadGenerated(relative, out);
     }
     return ReadDisk(path, out);
 }
 
 bool ReadFile(const fs::path& path, std::vector<unsigned char>& out) {
     if (std::string relative; PackRelative(path, relative)) {
-        const Entry* entry = FindEntry(relative);
-        return entry != nullptr && ReadEntry(*entry, out);
+        if (const Entry* entry = FindEntry(relative)) return ReadEntry(*entry, out);
+        return ReadGenerated(relative, out);
     }
     return ReadDisk(path, out);
 }
@@ -467,7 +487,33 @@ std::vector<fs::path> ListPackedFiles(const fs::path& folder, const bool recursi
         if (!recursive && lower.find('/', prefix.size()) != std::string::npos) continue;
         files.push_back(pack.root / fs::path(entry.path));
     }
+    for (const GeneratedFile& file : pack.generated) {
+        const std::string lower = Lower(file.path);
+        if (!lower.starts_with(prefix)) continue;
+        if (!recursive && lower.find('/', prefix.size()) != std::string::npos) continue;
+        files.push_back(pack.root / fs::path(file.path));
+    }
     return files;
+}
+
+void AddGeneratedFiles(std::vector<GeneratedFile> files) {
+    if (!pack.mounted) return;
+
+    for (GeneratedFile& file : files) {
+        const std::string lower = Lower(file.path);
+        if (pack.byLowerPath.contains(lower)) continue; // the pack's own file wins
+
+        pack.lowerTopNames.insert(Lower(FirstPart(file.path)));
+        for (std::size_t slash = file.path.find('/'); slash != std::string::npos; slash = file.path.find('/', slash + 1))
+            pack.lowerFolders.insert(Lower(file.path.substr(0, slash)));
+
+        if (const auto it = pack.generatedByLowerPath.find(lower); it != pack.generatedByLowerPath.end())
+            pack.generated[it->second] = std::move(file);
+        else {
+            pack.generatedByLowerPath.emplace(lower, pack.generated.size());
+            pack.generated.push_back(std::move(file));
+        }
+    }
 }
 
 const std::vector<FileSet>& PackedSets() { return pack.sets; }

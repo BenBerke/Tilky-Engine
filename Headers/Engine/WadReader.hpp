@@ -4,9 +4,9 @@
 // Reads a Doom-format WAD: tells what it is (commercial, free or unknown)
 // and decodes its walls (TEXTURE1/TEXTURE2 composites) and flats to RGBA.
 //
-// Editor-only for now. It has no engine dependencies on purpose, so the
-// exported game can use it later at startup to read a player's own WAD
-// (see the WAD importer plan); nothing here may ever run per frame.
+// The editor's WAD import uses it, and an exported game uses it once at
+// startup to rebuild art from the player's own WAD (WadRebuild). Nothing
+// here may ever run per frame. No engine dependencies.
 
 #include <array>
 #include <cstdint>
@@ -85,6 +85,14 @@ namespace Wad {
 
     // Every flat between F_START and F_END (the last of a name wins).
     std::vector<Image> DecodeFlats(const File& wad, std::vector<std::string>& warnings);
+
+    // MD5 of the decoded picture (size and pixels), hex. Two WAD versions
+    // whose picture hashes match have the same art, whatever else differs.
+    std::string PixelHash(const Image& image);
+    std::string PixelHash(int width, int height, const std::uint8_t* rgba);
+
+    // The picture as an uncompressed PNG: fast to write and to load.
+    std::vector<std::uint8_t> EncodeStoredPng(const Image& image);
 }
 
 #endif // TILKY_ENGINE_WADREADER_HPP

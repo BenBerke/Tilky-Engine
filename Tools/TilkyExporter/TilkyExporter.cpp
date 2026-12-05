@@ -19,6 +19,9 @@
  *          Linux/, macOS/<Game>.app) and Linux/macOS also a <Game>-<OS>.zip
  *          that keeps the executable permission. Without it: this machine's
  *          platform only, straight into the folder, as before.
+ *      --freedoom-substitute  art from a copyrighted WAD may come from a
+ *          player's Freedoom WAD instead, by name, when the player doesn't
+ *          have the WAD itself (see WadRebuild).
  *
  * Assets/ is copied as a whole. On top of that every model a level uses is
  * checked: textures and side files (.mtl, .bin, ...) that live outside
@@ -62,6 +65,8 @@
 #include <sol/sol.hpp>
 
 #include "Headers/Engine/AssetFS.hpp"
+#include "Headers/Engine/WadReader.hpp"
+#include "Headers/Engine/WadRebuild.hpp"
 #include "Headers/Launcher/Sha256.hpp"
 #include "Headers/Map/LevelSerialization.hpp"
 #include "Headers/Objects/Level.hpp"
@@ -1046,12 +1051,15 @@ static void BuildAssetSets(const fs::path& projectDir, const fs::path& stagedAss
 
     std::set<std::string> used;
 
+    // The levels as they were copied into the pack, not the project's: a level
+    // saved while the export runs would otherwise get a set for its new
+    // version while the pack holds the old one.
     std::error_code ec;
-    for (fs::recursive_directory_iterator it(assetsSrc, ec), end; !ec && it != end; it.increment(ec)) {
+    for (fs::recursive_directory_iterator it(stagedAssets, ec), end; !ec && it != end; it.increment(ec)) {
         if (!it->is_regular_file() || it->path().extension() != ".bson") continue;
 
-        const std::string key = it->path().lexically_relative(assetsSrc).generic_string();
-        std::set<std::string> files = collector.ForLevel(it->path());
+        const std::string key = it->path().lexically_relative(stagedAssets).generic_string();
+        std::set<std::string> files = collector.ForLevel(it->path(), key);
 
         // What Play loaded on demand there goes in from now on.
         if (const auto logged = onDemandByLevel.find(key); logged != onDemandByLevel.end())
@@ -1091,6 +1099,145 @@ static void BuildAssetSets(const fs::path& projectDir, const fs::path& stagedAss
     }
 }
 
+// ---------------------------------------------------------------------------
+// Art from copyrighted WADs
+// ---------------------------------------------------------------------------
+
+// The editor's WAD import records every file it extracted in
+// <Project>/WadAssets.json. Files from a copyrighted WAD never go into
+// Data.pak: they're taken out of the staged data and listed in
+// WadRebuild::LIST_FILE instead, and the game rebuilds them from the player's
+// own WAD at startup. Files from a free WAD (Freedoom) are packed as usual.
+struct WadArtResult {
+    std::vector<std::string> wads;     // "DOOM.WAD (The Ultimate Doom)", each WAD the game needs
+    std::vector<std::string> leftOut;  // asset paths left out of the pack
+    std::vector<std::string> changed;  // ...whose file differs from what the import wrote
+    std::vector<std::string> problems; // left out but can't be rebuilt
+    bool freedoomSubstitute = false;   // --freedoom-substitute: players may use Freedoom instead
+};
+
+static std::string FileMd5Hex(const fs::path& path) {
+    std::string bytes;
+    std::ifstream in(path, std::ios::binary);
+    bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    return Wad::ToHex(Wad::ComputeMd5(bytes.data(), bytes.size()));
+}
+
+// The picture hash of a PNG on disk, for entries imported before the
+// registry kept one.
+static std::string PngPixelHash(const fs::path& path) {
+    SDL_Surface* loaded = IMG_Load(path.string().c_str());
+    if (loaded == nullptr) return {};
+    SDL_Surface* rgba = SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(loaded);
+    if (rgba == nullptr) return {};
+
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(rgba->w) * rgba->h * 4);
+    for (int y = 0; y < rgba->h; ++y)
+        std::memcpy(pixels.data() + static_cast<std::size_t>(y) * rgba->w * 4, static_cast<const std::uint8_t*>(rgba->pixels) + y * rgba->pitch,
+                    static_cast<std::size_t>(rgba->w) * 4);
+    const std::string hash = Wad::PixelHash(rgba->w, rgba->h, pixels.data());
+    SDL_DestroySurface(rgba);
+    return hash;
+}
+
+static bool PrepareWadArt(const fs::path& projectDir, const fs::path& stagingDir, WadArtResult& out) {
+    const fs::path registryPath = projectDir / "WadAssets.json";
+    std::error_code ec;
+    if (!fs::exists(registryPath, ec)) return true;
+
+    nlohmann::json registry;
+    {
+        std::ifstream in(registryPath);
+        registry = nlohmann::json::parse(in, nullptr, false);
+    }
+    if (!registry.is_object()) {
+        // Better no export than one that might ship someone's copyrighted art.
+        std::cerr << "Export failed: " << registryPath.string() << " can't be read, so it's unknown which assets came from a copyrighted WAD\n";
+        return false;
+    }
+
+    const nlohmann::json emptyObject = nlohmann::json::object();
+    const nlohmann::json& assets = registry.contains("assets") && registry["assets"].is_object() ? registry["assets"] : emptyObject;
+    const nlohmann::json& wadInfo = registry.contains("wads") && registry["wads"].is_object() ? registry["wads"] : emptyObject;
+
+    // Copyrighted files moved outside the editor are still known by content.
+    std::map<std::string, std::string> keyByFileMd5;
+    for (auto it = assets.begin(); it != assets.end(); ++it)
+        if (it.value().value("copyrighted", true)) keyByFileMd5.emplace(it.value().value("md5", ""), it.key());
+
+    const fs::path stagedAssets = stagingDir / "Assets";
+    std::vector<fs::path> files;
+    for (fs::recursive_directory_iterator it(stagedAssets, ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_regular_file()) files.push_back(it->path());
+
+    nlohmann::json list = {{"wads", nlohmann::json::array()}, {"files", nlohmann::json::array()}};
+    std::map<std::string, std::size_t> wadIndex; // WAD md5 -> index in list["wads"]
+
+    for (const fs::path& file : files) {
+        const std::string key = file.lexically_relative(stagedAssets).generic_string();
+
+        const nlohmann::json* entry = nullptr;
+        std::string fileMd5;
+        if (assets.contains(key)) {
+            entry = &assets[key];
+            if (!entry->value("copyrighted", true)) continue; // free WAD: packed like anything else
+            fileMd5 = FileMd5Hex(file);
+        }
+        else {
+            std::string extension = file.extension().string();
+            std::ranges::transform(extension, extension.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (extension != ".png" || keyByFileMd5.empty()) continue;
+
+            fileMd5 = FileMd5Hex(file);
+            const auto known = keyByFileMd5.find(fileMd5);
+            if (known == keyByFileMd5.end()) continue;
+            entry = &assets[known->second];
+        }
+
+        const bool changed = fileMd5 != entry->value("md5", "");
+        std::string pixels = entry->value("pixels", "");
+        if (pixels.empty() && !changed) pixels = PngPixelHash(file);
+
+        // Never shipped, whatever happens next.
+        fs::remove(file, ec);
+        out.leftOut.push_back(key);
+        if (changed) out.changed.push_back(key);
+
+        if (pixels.empty()) {
+            out.problems.push_back(key + ": imported before the engine kept picture hashes and changed since; import the WAD again");
+            continue;
+        }
+
+        const std::string wadMd5 = entry->value("wad", "");
+        auto [index, added] = wadIndex.emplace(wadMd5, list["wads"].size());
+        if (added) {
+            const nlohmann::json& info = wadInfo.contains(wadMd5) ? wadInfo[wadMd5] : emptyObject;
+            const std::string wadFile = info.value("file", "the WAD");
+            const std::string game = info.value("game", "");
+            list["wads"].push_back({{"file", wadFile}, {"game", game}});
+            out.wads.push_back(game.empty() ? wadFile : wadFile + " (" + game + ")");
+        }
+
+        list["files"].push_back({
+            {"path", "Assets/" + key}, {"wad", index->second}, {"lump", entry->value("lump", "")},
+            {"kind", entry->value("kind", "")}, {"pixels", pixels},
+        });
+    }
+
+    if (out.leftOut.empty()) return true;
+
+    if (out.freedoomSubstitute) list["freedoom"] = true;
+
+    if (!WriteFileChecked(stagingDir / WadRebuild::LIST_FILE, list.dump())) {
+        std::cerr << "Export failed: couldn't write the list of WAD art\n";
+        return false;
+    }
+
+    std::cout << "Left " << out.leftOut.size() << " file(s) from copyrighted WADs out of the game data; the game rebuilds them from the player's WAD\n";
+    return true;
+}
+
 static std::string Megabytes(const std::uint64_t bytes) {
     char text[32];
     std::snprintf(text, sizeof(text), "%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
@@ -1100,7 +1247,7 @@ static std::string Megabytes(const std::uint64_t bytes) {
 // <Project>/ExportReport.txt (never inside the export), and "@summary" lines
 // for the editor's export-finished popup.
 static void WriteExportReport(const fs::path& projectDir, const fs::path& destination, const AssetSetResult& result,
-                              const std::vector<std::string>& modelProblems) {
+                              const std::vector<std::string>& modelProblems, const WadArtResult& wadArt) {
     size_t onDemandCount = 0;
     for (const auto& level : result.onDemand) onDemandCount += level.second.size();
 
@@ -1157,6 +1304,27 @@ static void WriteExportReport(const fs::path& projectDir, const fs::path& destin
     else if (result.stripped.empty()) report << "Nothing was unused.\n";
     for (const std::string& file : result.stripped) report << "    " << file << "\n";
 
+    report << "\n== Art from copyrighted WADs ==\n";
+    if (wadArt.leftOut.empty()) report << "None.\n";
+    else {
+        report << "Not in Data.pak: the game rebuilds these from the player's own WAD, placed next to the game's executable.\n"
+                  "You can not sell this game commercially, and you can not hand out the .wad file with it.\nNeeds:\n";
+        for (const std::string& wad : wadArt.wads) report << "    " << wad << "\n";
+        if (wadArt.freedoomSubstitute)
+            report << "Players without it may use a custom WAD instead: art the WAD would give "
+                      "is then taken from it by name, so the game looks different.\n";
+        report << "Files:\n";
+        for (const std::string& file : wadArt.leftOut) report << "    " << file << "\n";
+    }
+    if (!wadArt.changed.empty()) {
+        report << "\nChanged since the WAD import (the exported game shows the WAD's original):\n";
+        for (const std::string& file : wadArt.changed) report << "    " << file << "\n";
+    }
+    if (!wadArt.problems.empty()) {
+        report << "\nLeft out and can't be rebuilt:\n";
+        for (const std::string& problem : wadArt.problems) report << "    " << problem << "\n";
+    }
+
     if (!modelProblems.empty()) {
         report << "\n== Model dependency problems ==\n";
         for (const std::string& problem : modelProblems) report << "    " << problem << "\n";
@@ -1165,6 +1333,12 @@ static void WriteExportReport(const fs::path& projectDir, const fs::path& destin
     report.close();
     if (report) std::cout << "Wrote the export report to " << reportPath << "\n";
     else std::cout << "Couldn't write the export report to " << reportPath << "\n";
+
+    // Shown by the editor in the user's language, before the summary.
+    for (const std::string& wad : wadArt.wads) std::cout << "@wad-notice " << wad << "\n";
+    if (wadArt.freedoomSubstitute && !wadArt.leftOut.empty()) std::cout << "@wad-freedoom on\n";
+    if (!wadArt.changed.empty()) std::cout << "@wad-changed " << wadArt.changed.size() << "\n";
+    if (!wadArt.problems.empty()) std::cout << "@wad-problems " << wadArt.problems.size() << "\n";
 
     for (const std::string& line : summary) std::cout << "@summary " << line << "\n";
     std::cout << "@report " << reportPath.string() << std::endl;
@@ -1188,7 +1362,7 @@ static constexpr const char* kExportMarker = ".tilky_export";
 int main(int argc, char** argv) {
     static constexpr const char* usage =
         "Usage: tilky_exporter <project_metadata_path> <destination_path> <standalone_exe_path> "
-        "[--renderer=opengl|vulkan] [--platforms=windows-x64,linux-x64,macos-arm64]\n";
+        "[--renderer=opengl|vulkan] [--platforms=windows-x64,linux-x64,macos-arm64] [--freedoom-substitute]\n";
 
     if (argc < 4) {
         std::cerr << usage;
@@ -1198,6 +1372,7 @@ int main(int argc, char** argv) {
     std::string renderer;
     std::vector<const ExportPlatform*> platforms;
     bool platformsGiven = false;
+    bool freedoomSubstitute = false;
 
     for (int i = 4; i < argc; ++i) {
         const std::string option = argv[i];
@@ -1209,6 +1384,7 @@ int main(int argc, char** argv) {
                 return 1;
             }
         }
+        else if (option == "--freedoom-substitute") freedoomSubstitute = true;
         else if (option.rfind("--platforms=", 0) == 0) {
             platformsGiven = true;
             std::string list = option.substr(12);
@@ -1354,6 +1530,11 @@ int main(int argc, char** argv) {
     }
     else std::cout << "Couldn't read " << metadataPath << " for the asset sets: the game will load every asset at start\n";
 
+    // After Strip, so only art the game uses is listed.
+    WadArtResult wadArt;
+    wadArt.freedoomSubstitute = freedoomSubstitute;
+    if (!PrepareWadArt(projectDir, stagingDir, wadArt)) return 1;
+
     // One key per export, patched into each runtime below.
     const AssetFS::Key packKey = AssetFS::NewKey();
     {
@@ -1440,7 +1621,7 @@ int main(int argc, char** argv) {
     progressDone = progressTotal;
     ReportProgress();
 
-    WriteExportReport(projectDir, destinationPath, assetSets, modelProblems);
+    WriteExportReport(projectDir, destinationPath, assetSets, modelProblems, wadArt);
 
     if (!modelProblems.empty()) {
         std::cerr << "\nExport completed, but " << modelProblems.size()

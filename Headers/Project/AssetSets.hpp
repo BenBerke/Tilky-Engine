@@ -67,7 +67,9 @@ namespace AssetSets {
         ~Collector();
 
         // Every asset `levelFile` reaches (paths in Assets), the level itself not included.
-        std::set<std::string> ForLevel(const fs::path& levelFile);
+        // `levelKey`: the level's path in Assets, when `levelFile` is a copy
+        // outside the root (the exporter's staged one); empty: worked out.
+        std::set<std::string> ForLevel(const fs::path& levelFile, const std::string& levelKey = {});
 
         // Always Loaded, expanded to files, plus what they and the project
         // settings reach.

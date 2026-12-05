@@ -1,4 +1,4 @@
-#include "Headers/Editor/WadReader.hpp"
+#include "Headers/Engine/WadReader.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -469,5 +469,96 @@ namespace Wad {
         }
 
         return flats;
+    }
+
+    // ---- Hash and PNG ----
+
+    std::string PixelHash(const int width, const int height, const std::uint8_t* rgba) {
+        const std::size_t pixelBytes = static_cast<std::size_t>(width) * height * 4;
+        std::vector<std::uint8_t> bytes(8 + pixelBytes);
+        for (int i = 0; i < 4; ++i) {
+            bytes[i] = static_cast<std::uint8_t>(static_cast<std::uint32_t>(width) >> (8 * i));
+            bytes[4 + i] = static_cast<std::uint8_t>(static_cast<std::uint32_t>(height) >> (8 * i));
+        }
+        if (pixelBytes > 0) std::memcpy(bytes.data() + 8, rgba, pixelBytes);
+        return ToHex(ComputeMd5(bytes.data(), bytes.size()));
+    }
+
+    std::string PixelHash(const Image& image) { return PixelHash(image.width, image.height, image.rgba.data()); }
+
+    namespace {
+        std::uint32_t Crc32(const std::uint8_t* data, const std::size_t size, std::uint32_t crc = 0) {
+            static const auto kTable = [] {
+                std::array<std::uint32_t, 256> table{};
+                for (std::uint32_t n = 0; n < 256; ++n) {
+                    std::uint32_t c = n;
+                    for (int k = 0; k < 8; ++k) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+                    table[n] = c;
+                }
+                return table;
+            }();
+
+            crc = ~crc;
+            for (std::size_t i = 0; i < size; ++i) crc = kTable[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
+            return ~crc;
+        }
+
+        void PutU32(std::vector<std::uint8_t>& out, const std::uint32_t value) {
+            out.push_back(static_cast<std::uint8_t>(value >> 24));
+            out.push_back(static_cast<std::uint8_t>(value >> 16));
+            out.push_back(static_cast<std::uint8_t>(value >> 8));
+            out.push_back(static_cast<std::uint8_t>(value));
+        }
+
+        void PutChunk(std::vector<std::uint8_t>& out, const char* type, const std::vector<std::uint8_t>& data) {
+            PutU32(out, static_cast<std::uint32_t>(data.size()));
+            const std::size_t typeAt = out.size();
+            out.insert(out.end(), type, type + 4);
+            out.insert(out.end(), data.begin(), data.end());
+            PutU32(out, Crc32(out.data() + typeAt, 4 + data.size()));
+        }
+    }
+
+    std::vector<std::uint8_t> EncodeStoredPng(const Image& image) {
+        // Raw scanlines: filter byte 0, then the row.
+        const std::size_t rowBytes = static_cast<std::size_t>(image.width) * 4;
+        std::vector<std::uint8_t> raw;
+        raw.reserve((rowBytes + 1) * image.height);
+        for (int y = 0; y < image.height; ++y) {
+            raw.push_back(0);
+            raw.insert(raw.end(), image.rgba.begin() + y * rowBytes, image.rgba.begin() + (y + 1) * rowBytes);
+        }
+
+        // zlib stream of stored deflate blocks (at most 65535 bytes each).
+        std::vector<std::uint8_t> zlib = {0x78, 0x01};
+        std::size_t done = 0;
+        do {
+            const std::size_t length = std::min<std::size_t>(65535, raw.size() - done);
+            const bool last = done + length == raw.size();
+            zlib.push_back(last ? 1 : 0);
+            zlib.push_back(static_cast<std::uint8_t>(length));
+            zlib.push_back(static_cast<std::uint8_t>(length >> 8));
+            zlib.push_back(static_cast<std::uint8_t>(~length));
+            zlib.push_back(static_cast<std::uint8_t>(~length >> 8));
+            zlib.insert(zlib.end(), raw.begin() + done, raw.begin() + done + length);
+            done += length;
+        } while (done < raw.size());
+
+        std::uint32_t a = 1, b = 0;
+        for (const std::uint8_t byte : raw) {
+            a = (a + byte) % 65521;
+            b = (b + a) % 65521;
+        }
+        PutU32(zlib, (b << 16) | a);
+
+        std::vector<std::uint8_t> png = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+        std::vector<std::uint8_t> header;
+        PutU32(header, static_cast<std::uint32_t>(image.width));
+        PutU32(header, static_cast<std::uint32_t>(image.height));
+        header.insert(header.end(), {8, 6, 0, 0, 0}); // 8-bit RGBA, no interlace
+        PutChunk(png, "IHDR", header);
+        PutChunk(png, "IDAT", zlib);
+        PutChunk(png, "IEND", {});
+        return png;
     }
 }

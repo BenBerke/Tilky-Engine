@@ -12,6 +12,7 @@
 #include "Headers/Editor/TagExplorer.hpp"
 #include "Headers/Editor/Comments.hpp"
 #include "Headers/Editor/ObjExport.hpp"
+#include "Headers/Editor/WadImport.hpp"
 #include "Headers/Editor/CommandPalette.hpp"
 
 #include <atomic>
@@ -311,6 +312,21 @@ namespace {
                 return;
             }
 
+            // Art from copyrighted WADs (see PrepareWadArt in the exporter).
+            static constexpr std::pair<std::string_view, const char*> wadMarkers[] = {
+                {"@wad-notice ", "editor.export.wad_notice"},
+                {"@wad-freedoom ", "editor.export.wad_freedoom"},
+                {"@wad-changed ", "editor.export.wad_changed"},
+                {"@wad-problems ", "editor.export.wad_problems"},
+            };
+            for (const auto& [wadMarker, key] : wadMarkers) {
+                if (!line.starts_with(wadMarker)) continue;
+                std::string text = Localisation::Get(key);
+                if (const size_t at = text.find("%s"); at != std::string::npos) text.replace(at, 2, line.substr(wadMarker.size()));
+                job.summary.push_back(std::move(text));
+                return;
+            }
+
             static constexpr std::string_view reportMarker = "@report ";
             if (line.starts_with(reportMarker)) {
                 job.report = fs::u8path(line.substr(reportMarker.size()));
@@ -332,10 +348,12 @@ namespace {
     // Runs on the export thread.
     void RunExporterProcess(GameExportJob& job, const fs::path& exporterExe, const fs::path& standaloneExe,
                             const fs::path& projectMetadata, const fs::path& exportFolder, const fs::path& engineBasePath,
-                            const std::string& renderer, const std::string& platforms) {
+                            const std::string& renderer, const std::string& platforms, const bool freedoomSubstitute) {
         // The exported game's renderer and platforms, as Export Game asked.
         const std::string rendererArgument = "--renderer=" + renderer;
         const std::string platformsArgument = "--platforms=" + platforms;
+        // Ticked in Export Game: Freedoom may stand in for a copyrighted WAD.
+        const std::string freedoomArgument = freedoomSubstitute ? "--freedoom-substitute" : "";
         ExporterOutputReader output(job);
         char buffer[4096];
 
@@ -347,6 +365,7 @@ namespace {
                 L"\"" + standaloneExe.wstring() + L"\" " +
                 fs::path(rendererArgument).wstring() + L" " +
                 fs::path(platformsArgument).wstring();
+        if (freedoomSubstitute) commandLine += L" " + fs::path(freedoomArgument).wstring();
 
         SECURITY_ATTRIBUTES pipeAttributes{};
         pipeAttributes.nLength = sizeof(pipeAttributes);
@@ -432,7 +451,8 @@ namespace {
 
             execl(exporterExe.c_str(), exporterExe.c_str(),
                   projectMetadata.c_str(), exportFolder.c_str(),
-                  standaloneExe.c_str(), rendererArgument.c_str(), platformsArgument.c_str(), static_cast<char *>(nullptr));
+                  standaloneExe.c_str(), rendererArgument.c_str(), platformsArgument.c_str(),
+                  freedoomSubstitute ? freedoomArgument.c_str() : static_cast<char *>(nullptr), static_cast<char *>(nullptr));
             _exit(127);
         }
 
@@ -516,8 +536,13 @@ namespace {
         ImGui::Separator();
         ImGui::Spacing();
 
+        // Bullet + Text rather than BulletText, which ignores the wrap position.
         ImGui::PushTextWrapPos(600.0f);
-        for (const std::string& line : exportReportSummary) ImGui::BulletText("%s", line.c_str());
+        for (const std::string& line : exportReportSummary) {
+            ImGui::Bullet();
+            ImGui::SameLine();
+            ImGui::TextUnformatted(line.c_str());
+        }
         ImGui::PopTextWrapPos();
 
         ImGui::Spacing();
@@ -562,7 +587,8 @@ namespace {
 //  here if it can't start, and from PollGameExport once it ends.
 // =============================================================================
 
-static bool RunExporter(const fs::path& exportFolder, const std::string& renderer, const std::string& platforms) {
+static bool RunExporter(const fs::path& exportFolder, const std::string& renderer, const std::string& platforms,
+                        const bool freedoomSubstitute) {
     const fs::path engineBasePath = ProjectManager::GetEngineBasePath();
 
 #ifdef _WIN32
@@ -602,8 +628,8 @@ static bool RunExporter(const fs::path& exportFolder, const std::string& rendere
     gameExportJob->folder = exportFolder;
 
     GameExportJob& job = *gameExportJob;
-    job.thread = std::thread([&job, exporterExe, standaloneExe, projectMetadata, exportFolder, engineBasePath, renderer, platforms] {
-        RunExporterProcess(job, exporterExe, standaloneExe, projectMetadata, exportFolder, engineBasePath, renderer, platforms);
+    job.thread = std::thread([&job, exporterExe, standaloneExe, projectMetadata, exportFolder, engineBasePath, renderer, platforms, freedoomSubstitute] {
+        RunExporterProcess(job, exporterExe, standaloneExe, projectMetadata, exportFolder, engineBasePath, renderer, platforms, freedoomSubstitute);
         job.finished = true;
     });
 
@@ -764,6 +790,10 @@ namespace {
     };
     bool gameExportPlatformTicked[std::size(gameExportPlatformList)] = {};
     bool gameExportPlatformsInitialized = false;
+    // Export Game's Freedoom choice, shown only for a project with art from a
+    // copyrighted WAD. Off until ticked; then kept for the session.
+    bool gameExportHasWadArt = false;
+    bool gameExportFreedoom = false;
 
     const char* HostExportPlatform() {
 #if defined(_WIN32)
@@ -3782,6 +3812,8 @@ namespace {
             gameExportPlatformsInitialized = true;
         }
 
+        gameExportHasWadArt = WadAssets::HasCopyrighted();
+
         exportRendererPopupRequested = true;
     }
 
@@ -3844,7 +3876,7 @@ namespace {
             }
         }
 
-        RunExporter(destination, gameExportRenderer, TickedGameExportPlatforms());
+        RunExporter(destination, gameExportRenderer, TickedGameExportPlatforms(), gameExportHasWadArt && gameExportFreedoom);
     }
 
     // ---- Export to OBJ: SDL's save dialog answers on its own thread, so
@@ -3932,6 +3964,12 @@ namespace {
                 }
                 else if (std::string_view(platform.id) == "macos-arm64") HoverTooltip(Get("editor.tooltip.export.platform_macos").c_str());
                 else if (!platform.windows) HoverTooltip(Get("editor.tooltip.export.platform_linux").c_str());
+            }
+
+            if (gameExportHasWadArt) {
+                ImGui::Spacing();
+                ImGui::Checkbox(Get("editor.export.freedoom_substitute").c_str(), &gameExportFreedoom);
+                HoverTooltip(Get("editor.tooltip.export.freedoom_substitute").c_str());
             }
 
             const bool anyPlatform = !TickedGameExportPlatforms().empty();
@@ -4165,7 +4203,11 @@ namespace {
                 if (ImGui::MenuItem(Get("editor.save").c_str())) SaveLevelFromEditor();
                 if (ImGui::MenuItem(Get("editor.save_and_quit").c_str())) SaveAndQuitFromEditor();
                 if (gameExportJob) DrawGameExportBar(GameExportBarWidth());
-                else if (ImGui::MenuItem(Get("editor.export").c_str())) AskGameExportRenderer();
+                else if (ImGui::MenuItem(Get("editor.export").c_str())) {
+                    // The exporter packs what's on disk: unsaved edits would be left out.
+                    SaveLevelFromEditor();
+                    AskGameExportRenderer();
+                }
                 if (ImGui::MenuItem(Get("editor.obj_export").c_str())) ShowObjExportDialog();
                 HoverTooltip(Get("editor.tooltip.obj_export").c_str());
 

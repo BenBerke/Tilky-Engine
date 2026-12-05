@@ -57,6 +57,22 @@ namespace AssetFS {
     // recursively or only its direct files.
     std::vector<fs::path> ListPackedFiles(const fs::path& folder, bool recursive);
 
+    // ---- Files made at startup ----
+    //
+    // Art an export leaves out of the pack because it comes from a
+    // copyrighted WAD: the game rebuilds it from the player's own WAD once at
+    // startup (WadRebuild) and hands it over here. Afterwards these read like
+    // packed files. They're only looked at when a path isn't in the pack, so a
+    // game without any costs nothing extra.
+
+    struct GeneratedFile {
+        std::string path; // relative to the pack's root, '/' separators
+        std::vector<unsigned char> bytes;
+    };
+
+    // Packed only (ignored otherwise).
+    void AddGeneratedFiles(std::vector<GeneratedFile> files);
+
     // ---- Per-level file sets (the pack's index carries them) ----
 
     struct FileSet {
