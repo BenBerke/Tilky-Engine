@@ -6,7 +6,9 @@
 #include <cctype>
 #include <chrono>
 #include <fstream>
+#include <map>
 #include <memory>
+#include <set>
 #include <thread>
 #include <vector>
 
@@ -16,6 +18,7 @@
 #include <spdlog/spdlog.h>
 
 #include "imgui.h"
+#include "Headers/Editor/WadSwap.hpp"
 #include "Headers/Engine/WadReader.hpp"
 #include "Headers/Engine/Local/Local.hpp"
 #include "Headers/Project/ProjectManager.hpp"
@@ -188,6 +191,14 @@ namespace WadImport {
             fs::path destination;
             int unknownChoice = 0; // 0 = treat as copyrighted, 1 = free to redistribute
             Phase phase = Phase::Confirm;
+
+            // Replacing the template's own art too (WadSwap): offered only in
+            // a project made from a template that ships the recipes.
+            std::vector<std::string> swapGroups; // empty: not offered
+            bool swap = true;
+            std::map<std::string, bool> swapChosen;
+            std::atomic<bool> swapping{false}; // the worker has moved on to the swap
+            WadSwap::Result swapResult;
             bool justOpened = true;
             std::string summary;
             std::string error;
@@ -379,6 +390,17 @@ namespace WadImport {
                 if (const std::string key = AssetKey(job.file); !key.empty()) registry["assets"][key] = job.entry;
             }
 
+            // The template's own files, overwritten in place with this WAD's versions.
+            if (s.swap && !s.swapGroups.empty()) {
+                std::set<std::string> groups;
+                for (const auto& [group, chosen] : s.swapChosen)
+                    if (chosen) groups.insert(group);
+                s.progressDone = 0;
+                s.progressTotal = 0;
+                s.swapping = true;
+                s.swapResult = WadSwap::Run(*s.wad, s.identity, copyrighted, wadMd5, groups, registry, s.progressDone, s.progressTotal);
+            }
+
             if (!SaveRegistry(registry)) warnings.push_back("could not write " + WadAssets::RegistryPath().string());
 
             for (const std::string& warning : warnings) spdlog::warn("WAD import ({}): {}", s.wadPath.filename().string(), warning);
@@ -393,6 +415,33 @@ namespace WadImport {
             s.summary = LocFmt("editor.wad_import.done", {std::to_string(walls.size()), std::to_string(flats.size()), std::to_string(sprites.size()),
                                                           std::to_string(graphics.size()), std::to_string(sounds.size()), std::to_string(music.size()), relative});
             if (!warnings.empty()) s.summary += "\n\n" + LocFmt("editor.wad_import.done_warnings", {std::to_string(warnings.size())});
+        }
+    }
+
+    namespace {
+        // Main thread, after the worker: resizes prefabs and layouts for the
+        // swapped pictures and says what happened.
+        void AddSwapSummary(Session& s) {
+            const WadSwap::Result& r = s.swapResult;
+            std::string text;
+            if (!r.error.empty()) text = LocFmt("editor.wad_import.swap_error", {r.error});
+            else {
+                int prefabs = 0, layouts = 0;
+                std::vector<std::string> problems;
+                WadSwap::ApplySizeChanges(r, prefabs, layouts, problems);
+                for (const std::string& problem : problems) spdlog::warn("WAD swap: {}", problem);
+
+                text = LocFmt("editor.wad_import.swap_done", {std::to_string(r.written), std::to_string(prefabs), std::to_string(layouts)});
+                const auto line = [&](const char* key, const std::size_t count) {
+                    if (count > 0) text += "\n" + LocFmt(key, {std::to_string(count)});
+                };
+                line("editor.wad_import.swap_kept", r.notInWad.size());
+                line("editor.wad_import.swap_other", r.otherPhase.size());
+                line("editor.wad_import.swap_edited", r.edited.size());
+                line("editor.wad_import.swap_failed", r.failed.size());
+                line("editor.wad_import.swap_problems", problems.size());
+            }
+            s.summary += "\n\n" + text;
         }
     }
 
@@ -420,6 +469,8 @@ namespace WadImport {
         s.identity = Wad::Identify(*wad);
         s.destination = ChooseDestination(assetsRoot, wadPath, Wad::ToHex(wad->FileMd5()));
         s.wad = std::move(wad);
+        s.swapGroups = WadSwap::Groups();
+        for (const std::string& group : s.swapGroups) s.swapChosen[group] = true;
 
         spdlog::info("WAD import: {} is {} ({})", wadPath.string(), s.identity.gameName.empty() ? "unknown" : s.identity.gameName,
                      StatusName(s.identity.status));
@@ -471,6 +522,27 @@ namespace WadImport {
                     break;
             }
 
+            if (!s.swapGroups.empty()) {
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::Checkbox(Loc("editor.wad_import.swap").c_str(), &s.swap);
+                ImGui::TextDisabled("%s", Loc("editor.wad_import.swap_hint").c_str());
+                if (s.swap) {
+                    ImGui::Indent();
+                    int column = 0;
+                    for (const std::string& group : s.swapGroups) {
+                        const std::string key = "editor.wad_import.swap_group." + group;
+                        const std::string* translated = Localisation::Find(key);
+                        const std::string& label = translated != nullptr ? *translated : group;
+                        if (column % 2 == 1) ImGui::SameLine(ImGui::GetFontSize() * 14.0f);
+                        bool chosen = s.swapChosen[group];
+                        if (ImGui::Checkbox((label + "##swap_" + group).c_str(), &chosen)) s.swapChosen[group] = chosen;
+                        ++column;
+                    }
+                    ImGui::Unindent();
+                }
+            }
+
             if (!s.error.empty()) ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.35f, 1.0f), "%s", s.error.c_str());
 
             ImGui::Spacing();
@@ -494,7 +566,8 @@ namespace WadImport {
             }
         }
         else if (s.phase == Phase::Working) {
-            ImGui::TextWrapped("%s", LocFmt("editor.wad_import.working", {file, folder}).c_str());
+            if (s.swapping) ImGui::TextWrapped("%s", LocFmt("editor.wad_import.swapping", {file}).c_str());
+            else ImGui::TextWrapped("%s", LocFmt("editor.wad_import.working", {file, folder}).c_str());
             ImGui::Spacing();
 
             const int total = s.progressTotal;
@@ -508,6 +581,7 @@ namespace WadImport {
                     s.phase = Phase::Done;
                     s.wad.reset(); // the bytes aren't needed any more
                     finished = s.destination;
+                    if (s.swapping) AddSwapSummary(s);
                 }
                 else s.phase = Phase::Confirm; // shows the error, can retry or cancel
             }

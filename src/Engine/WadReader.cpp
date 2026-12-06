@@ -280,17 +280,17 @@ namespace Wad {
             {"F_START", "F_END"}, {"FF_START", "FF_END"}, {"FF_START", "F_END"},
         };
 
-        // Draws a Doom picture (patch) into `indices` (-1 = empty) at (originX, originY).
-        // Returns false if the patch data is malformed.
+        // Draws a Doom picture (patch) into `indices` (-1 = empty) at (originX, originY),
+        // mirrored left to right when `flip`. Returns false if the patch data is malformed.
         bool DrawPatch(const std::uint8_t* patch, const std::uint32_t size, const int originX, const int originY,
-                       const int width, const int height, std::vector<int>& indices) {
+                       const int width, const int height, std::vector<int>& indices, const bool flip = false) {
             if (size < 8) return false;
 
             const int patchWidth = ReadS16(patch);
             if (patchWidth <= 0 || 8 + static_cast<std::uint32_t>(patchWidth) * 4 > size) return false;
 
             for (int x = 0; x < patchWidth; ++x) {
-                const int column = originX + x;
+                const int column = originX + (flip ? patchWidth - 1 - x : x);
                 if (column < 0 || column >= width) continue;
 
                 std::uint32_t position = static_cast<std::uint32_t>(ReadS32(patch + 8 + x * 4));
@@ -613,6 +613,65 @@ namespace Wad {
 
         (void)warnings; // lumps that aren't pictures are simply other data
         return graphics;
+    }
+
+    // ---- Pictures put together ----
+
+    std::optional<PictureHeader> ReadPictureHeader(const File& wad, const std::string& lump) {
+        const int index = wad.Find(lump);
+        if (index < 0) return std::nullopt;
+
+        int width = 0, height = 0;
+        if (!PictureSize(wad.Data(index), wad.Lumps()[index].size, width, height)) return std::nullopt;
+        return PictureHeader{width, height, ReadS16(wad.Data(index) + 4), ReadS16(wad.Data(index) + 6)};
+    }
+
+    std::optional<Image> Compose(const File& wad, const std::string& name, const int width, const int height,
+                                 const std::vector<Layer>& layers, std::string& error) {
+        if (width <= 0 || height <= 0 || width > 4096 || height > 4096) {
+            error = name + ": bad size " + std::to_string(width) + "x" + std::to_string(height);
+            return std::nullopt;
+        }
+
+        std::vector<int> indices(static_cast<std::size_t>(width) * height, -1);
+        for (const Layer& layer : layers) {
+            if (layer.flat) {
+                int lump = wad.FindBetween(layer.lump, kFlatMarkers);
+                if (lump < 0) lump = wad.Find(layer.lump);
+                const std::uint32_t size = lump >= 0 ? wad.Lumps()[lump].size : 0;
+                const int side = static_cast<int>(std::lround(std::sqrt(static_cast<double>(size))));
+                if (lump < 0 || side <= 0 || static_cast<std::uint32_t>(side * side) != size) {
+                    error = name + ": no flat " + layer.lump;
+                    return std::nullopt;
+                }
+                const std::uint8_t* data = wad.Data(lump);
+                // A tiled flat covers the canvas from (x, y); otherwise one copy at (x, y).
+                for (int y = 0; y < height; ++y)
+                    for (int x = 0; x < width; ++x) {
+                        int fx = x - layer.x, fy = y - layer.y;
+                        if (layer.tile) {
+                            fx = ((fx % side) + side) % side;
+                            fy = ((fy % side) + side) % side;
+                        }
+                        else if (fx < 0 || fy < 0 || fx >= side || fy >= side) continue;
+                        indices[static_cast<std::size_t>(y) * width + x] = data[fy * side + (layer.flip ? side - 1 - fx : fx)];
+                    }
+                continue;
+            }
+
+            const int lump = wad.Find(layer.lump);
+            int pictureWidth = 0, pictureHeight = 0;
+            if (lump < 0 || !PictureSize(wad.Data(lump), wad.Lumps()[lump].size, pictureWidth, pictureHeight)) {
+                error = name + ": no picture " + layer.lump;
+                return std::nullopt;
+            }
+            if (!DrawPatch(wad.Data(lump), wad.Lumps()[lump].size, layer.x, layer.y, width, height, indices, layer.flip)) {
+                error = name + ": " + layer.lump + " is damaged";
+                return std::nullopt;
+            }
+        }
+
+        return ToImage(name, width, height, indices, ReadPalette(wad));
     }
 
     // ---- Sounds and music ----

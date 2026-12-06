@@ -1035,7 +1035,7 @@ inline void MakePlayer(const std::vector<Str>& weaponViews) {
         controller->strafeSpeed = 96.0f;
         controller->runningStrafeSpeed = 105.6f;
         controller->canOnlyRunForwards = false;
-        controller->alwaysRun = false; // the engine's default is now true; the kit runs with Shift, as before
+        controller->alwaysRun = true; // runs without Shift; holding Shift walks
         controller->friction = 3.445f;
         controller->viewBob = true;
         controller->viewBobAmount = 2.0f; // Doom's 8 after doom_units.py

@@ -140,6 +140,9 @@ namespace ProjectTemplates {
             data["name"] = projectName;
             data["engineVersion"] = engineVersion;
             data.erase("lastOpenLevel");
+            // So the editor knows what the project started as (the WAD import's
+            // template swap is only offered then).
+            data["template"] = {{"id", info.id}, {"name", info.name}};
 
             std::ofstream out(tilkyFile, std::ios::trunc);
             out << data.dump(4);

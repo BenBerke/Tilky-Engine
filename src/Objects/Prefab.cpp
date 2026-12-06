@@ -562,6 +562,8 @@ namespace {
         entity.tagIds = source.tagIds;
         entity.state = source.state;
         entity.SetFlag(Entity::EntityFlag::SAVE_STATE, source.HasFlag(Entity::EntityFlag::SAVE_STATE));
+        entity.shaderMask = source.shaderMask;
+        entity.SetFlag(Entity::EntityFlag::MASK_ONLY, source.HasFlag(Entity::EntityFlag::MASK_ONLY));
         entity.SetFlag(Entity::EntityFlag::PERSISTENT, source.HasFlag(Entity::EntityFlag::PERSISTENT));
         entity.SetFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS, source.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS));
         entity.persistenceKey = source.persistenceKey;

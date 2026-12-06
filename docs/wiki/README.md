@@ -62,12 +62,16 @@ Every script can use these globals without setting anything up.
 | [Global](Global.md) | A table shared by every script, for game-wide state that survives level changes. |
 | [mathT](mathT.md) | Maths helpers: clamping, interpolation, angles, random numbers, vector maths. |
 | [Vector2, Vector3, Vector4](Vector.md) | Positions, directions and colours, with `+ - * /`. |
+| [Renderer](Renderer.md) | Post shaders, the vertex shader, shader values and fullbright. |
 
 Besides these, a script also gets `entity` (or `sector` in a sector script) and Lua's standard
 `math`, `string` and `table` libraries. `os`, `io` and coroutines are not available.
 
 ## More
 
+- **Shaders (advanced):** [Shaders](Shaders.md) is the overview: making, previewing, turning on and
+  exporting them. Then [Post Shaders](PostShaders.md), [Vertex Shaders](VertexShaders.md) and
+  [Shader Examples](ShaderExamples.md).
 - [`docs/sector.md`](Sector.md) is the full Sector scripting API. The [Sector](Sector.md) page
   here summarises it and explains what sectors are.
 - [`docs/scripts/`](../scripts/README.md) has ready-to-use example scripts: doors, lifts,

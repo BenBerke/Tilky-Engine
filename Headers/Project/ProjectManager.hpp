@@ -352,6 +352,11 @@ namespace ProjectManager {
     // for projects that don't have one set yet (see SetProjectEngineVersion()).
     std::string GetProjectEngineVersion();
 
+    // The id of the template the project was made from ("fps-kit"...), from
+    // project.tilky's "template" (written by the launcher). Empty for a blank
+    // project and for one made before the launcher recorded it.
+    std::string GetTemplateId();
+
     std::filesystem::path GetContentRootPath();
 
     std::filesystem::path FindAssetPath(const std::filesystem::path& relativePath);

@@ -1327,10 +1327,13 @@ static bool PrepareWadArt(const fs::path& projectDir, const fs::path& stagingDir
             out.wads.push_back(game.empty() ? wadFile : wadFile + " (" + game + ")");
         }
 
-        list["files"].push_back({
+        nlohmann::json item = {
             {"path", "Assets/" + key}, {"wad", index->second}, {"lump", entry->value("lump", "")},
             {"kind", kind}, {audio ? "data" : "pixels", pixels},
-        });
+        };
+        // A template file the swap put together from several lumps: how to do it again.
+        if (entry->contains("compose")) item["compose"] = (*entry)["compose"];
+        list["files"].push_back(std::move(item));
     }
 
     if (out.leftOut.empty()) return true;

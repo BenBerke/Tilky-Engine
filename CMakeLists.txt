@@ -892,6 +892,8 @@ set(TILKY_EDITOR_SOURCES
         Headers/Editor/ObjExport.hpp
         src/Editor/WadImport.cpp
         Headers/Editor/WadImport.hpp
+        src/Editor/WadSwap.cpp
+        Headers/Editor/WadSwap.hpp
         src/Editor/CommandPalette.cpp
         Headers/Editor/CommandPalette.hpp
         src/Editor/ScriptIntellisense.cpp

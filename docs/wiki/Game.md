@@ -32,6 +32,7 @@ end
 | [`SetVariable(name, value)`](#getvariable-and-setvariable) | | Changes an event variable. |
 | [`LoadLevel(levelName)`](#loadlevel) | | Switches to another level at the end of this frame. |
 | [`LoadNextLevel()`](#loadnextlevel) | | Switches to the next level in the project's order at the end of this frame. |
+| [`Levels()`](#levels) | table | Every level in Project Settings > Levels, in order. |
 | [`RestartLevel()`](#restartlevel) | | Loads the current level again at the end of this frame. |
 | [`Pause()`](#pause) | | Stops game time and frees the cursor, for a pause menu. |
 | [`Quit()`](#quit) | | Ends the game at the end of this frame. |
@@ -40,6 +41,7 @@ end
 |---|---|---|---|
 | [`levelName`](#levelname) | string | read-only | The current level's name. |
 | [`nextLevelName`](#nextlevelname) | string | read-only | The level `LoadNextLevel` would switch to. |
+| [`levelIndex`](#levelindex) | integer or nil | read-only | The current level's place in the level list. |
 | [`isEditor`](#iseditor-and-isexported) | boolean | read-only | True while the game runs inside the editor. |
 | [`isExported`](#iseditor-and-isexported) | boolean | read-only | True in an exported game. |
 | [`MessageBox`](#messagebox) | table | read-only | The level's message box: show text in it, change how it looks. |
@@ -792,6 +794,45 @@ Game.nextLevelName   -- "Level3"
 The level [`Game.LoadNextLevel`](#loadnextlevel) would switch to. On the last level that's the first
 one. It looks through the `Assets` folder each time, so read it when you need it, not every frame.
 Assigning to it raises an error.
+
+---
+
+## levelIndex
+
+```lua
+Game.levelIndex   -- 2
+```
+
+The current level's place in Project Settings > Levels, counting from 1. It is `nil` when the
+current level isn't in that list. Like `nextLevelName`, it looks through the `Assets` folder each
+time. Assigning to it raises an error.
+
+---
+
+## Levels
+
+```lua
+local levels = Game.Levels()
+print(#levels .. " levels")
+
+for _, level in ipairs(levels) do
+    print(level.index, level.name, level.path, level.isCurrent)
+end
+
+levels[3]:Load()   -- same as Game.LoadLevel(levels[3].name)
+```
+
+Returns the levels in Project Settings > Levels, in that order, as a list of tables. Levels that
+are not in the list are left out, even though they are still exported. Each call builds a new list
+and looks through the `Assets` folder, so keep the result instead of calling it every frame.
+
+| Field | Type | |
+|---|---|---|
+| `name` | string | The file name without `.bson`, as `LoadLevel` takes it. |
+| `index` | integer | Its place in the list, counting from 1. |
+| `path` | string | The file's path inside `Assets` without `.bson`, e.g. `"Levels/Episode 1/E1M1"`. |
+| `isCurrent` | boolean | `true` for the level that is playing now. |
+| `Load()` | method | Switches to this level at the end of this frame. |
 
 ---
 

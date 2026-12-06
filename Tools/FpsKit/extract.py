@@ -266,7 +266,7 @@ WORDS = ["New Game", "Select Level", "Quit Game", "Resume", "Restart Level", "Ma
 # The skill names are Freedoom's own, from its M_JKILL ... M_NMARE pictures.
 WORD_PICTURES = {"Choose Skill Level": "Choose Skill Level", "Skill 1": "Please don't kill me!",
                  "Skill 2": "Will this hurt?", "Skill 3": "Bring on the pain.", "Skill 4": "Extreme Carnage",
-                 "Skill 5": "Mayhem!"}
+                 "Skill 5": "Mayhem!", "Arrow Left": "<", "Arrow Right": ">"}
 
 # Sound lumps grouped into plain, readable names.
 SOUNDS = {
@@ -712,6 +712,7 @@ def main():
         json.dump(manifest, f, indent=1)
     if missing:
         print("MISSING:", " ".join(missing))
+    print("Now run wad_swap.py so the template's WadSwap.json matches the new files.")
 
 
 if __name__ == "__main__":

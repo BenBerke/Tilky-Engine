@@ -97,6 +97,8 @@ static SDL_Scancode KeyFor(const std::string& name) {
     if (name == "LCtrl") return SDL_SCANCODE_LCTRL;
     if (name == "Space") return SDL_SCANCODE_SPACE;
     if (name == "Esc") return SDL_SCANCODE_ESCAPE;
+    if (name == "Left") return SDL_SCANCODE_LEFT;
+    if (name == "Right") return SDL_SCANCODE_RIGHT;
     if (name.size() == 1 && name[0] >= 'A' && name[0] <= 'Z') return static_cast<SDL_Scancode>(SDL_SCANCODE_A + (name[0] - 'A'));
     if (name.size() == 1 && name[0] >= '1' && name[0] <= '9') return static_cast<SDL_Scancode>(SDL_SCANCODE_1 + (name[0] - '1'));
     if (name == "0") return SDL_SCANCODE_0;

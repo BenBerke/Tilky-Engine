@@ -28,6 +28,7 @@ struct LevelB {
     Level& level;
     const LayoutIDs& layouts;
     std::vector<Room> rooms;
+    std::vector<Str> holes; // see Hole
 
     Room& R(const Str& name, float x0, float z0, float x1, float z1, float floor, float ceiling,
             const Str& wall, const Str& flat, const Str& ceilingFlat, float light = 200.0f) {
@@ -68,6 +69,50 @@ struct LevelB {
         r.wall = r.top = r.bottom = texture;
         r.flat = r.ceilingFlat = "FLAT5";
         rooms.push_back(r);
+    }
+
+    // A hole in a room: nothing at all, not even a solid sector, so its walls face
+    // the room on one side only. Drawn like a pillar; MakeHoles (after Build) takes
+    // the sector away, as the 2D editor's Delete and Leave Hole (Ctrl+Delete) does.
+    void Hole(const Str& outerName, const Str& name, float x0, float z0, float x1, float z1, const Str& texture) {
+        Pillar(outerName, x0, z0, x1, z1, texture);
+        rooms.back().name = name;
+        holes.push_back(name);
+    }
+
+    void MakeHoles() {
+        if (holes.empty()) return;
+        for (const Str& name : holes) {
+            const Sector* sector = Find(name);
+            if (sector == nullptr) continue;
+            const ID id = sector->id;
+            level.sectors.erase(level.sectors.begin() + (sector - level.sectors.data()));
+            for (Wall& wall : level.walls) {
+                if (wall.frontSector == id) { wall.frontSector = INVALID_ID; wall.SetFlag(Wall::WallFlag::FRONT_VOID, true); }
+                if (wall.backSector == id) { wall.backSector = INVALID_ID; wall.SetFlag(Wall::WallFlag::BACK_VOID, true); }
+            }
+        }
+        if (!MapTopology::RebuildSectorsFromWalls(level)) Fail(level.name + ": can't rebuild the sectors around a hole");
+        MapQueries::RebuildSectorRuntimeLinks(level);
+        for (const Str& name : holes)
+            for (const Sector& sector : level.sectors)
+                if (sector.name == name) Fail(level.name + ": hole " + name + " still has a sector");
+    }
+
+    // Room over room: another floor stacked in the same sector, above the room's
+    // own ceiling (the sector inspector's Add Floor). Rooms next to the sector open
+    // into whichever floor their own floor-to-ceiling span lines up with.
+    void UpperFloor(const Str& name, const float floorHeight, const float ceilingHeight, const Str& flat, const Str& ceilingFlat) {
+        Sector* sector = Find(name);
+        if (sector == nullptr) return;
+        SectorFloor upper = sector->floors.front();
+        upper.ClearLayer();
+        upper.floor.height = floorHeight;
+        upper.floor.texture = FlatTex(flat);
+        upper.ceiling.height = ceilingHeight;
+        upper.ceiling.texture = FlatTex(ceilingFlat);
+        upper.ceiling.color.w = 1.0f;
+        sector->floors.push_back(upper);
     }
 
     // Keeps a sector's light changing from the moment the level starts.
@@ -408,11 +453,13 @@ struct LevelB {
         else SectorPreset::MarkSecretWalls(level, sector->id, *SectorPreset::Get(reference));
     }
 
-    // One looping track, faded when the next level has a different one. The volumes
-    // bring every track to about the same loudness, under the sound effects.
-    void Music(const Str& track, const float volume) {
+    // One looping Freedoom song (Music/Phase N/<slot>.mid), faded when the next level
+    // has a different one. The volumes bring every song to about the same loudness
+    // (measured through the default SoundFont), under the sound effects. Songs are
+    // named by Doom's map slot so a Doom WAD can replace them (wad_swap.py).
+    void Music(const Str& song, const float volume) {
         auto& music = level.worldSettings.music;
-        music.tracks = {"Music/" + track + ".ogg"};
+        music.tracks = {"Music/" + song + ".mid"};
         music.mode = MusicSettings::LOOP;
         music.volume = volume;
         music.fade = 1.0f;
@@ -526,6 +573,19 @@ inline void MakeCrusherPreset() {
     if (!SectorPreset::CreateFromSector(level, sector, SectorPreset::kWholeSector, "Presets/Crusher" + std::string(SectorPreset::kExtension),
                                         SECTOR_PRESET_SCRIPTS | SECTOR_PRESET_EVENTS, nullptr, &error))
         Fail("sector preset Presets/Crusher: " + error);
+
+    // A preset never holds the sector's heights: SectorPreset::Capture writes
+    // DEFAULT_SECTOR_CEILING_HEIGHT, already in Doom units, and doom_units.py
+    // scales it by 4 afterwards (it came out 512). Store it in the kit's old
+    // quarter units so it ends up 128 again, as LevelB::Preset does for the others.
+    const Str reference = "Presets/Crusher" + std::string(SectorPreset::kExtension);
+    if (const SectorPreset::Data* made = SectorPreset::Get(reference)) {
+        SectorPreset::Data data = *made;
+        for (auto& f : data.sector.floors)
+            if (f.ceiling.height == DEFAULT_SECTOR_CEILING_HEIGHT) f.ceiling.height = DEFAULT_SECTOR_CEILING_HEIGHT / 4.0f;
+        if (!SectorPreset::Save(reference, data, level, &error)) Fail("sector preset " + reference + ": " + error);
+    }
+    else Fail("sector preset " + reference + " didn't load after saving");
 }
 
 // ── Main Menu ───────────────────────────────────────────────────────────────
@@ -547,7 +607,7 @@ inline void LevelMainMenu(LevelB& b) {
 
     b.Note(0, 20, "MAIN MENU. This level only holds a camera: the menu itself is the UI layout 'UI Layouts/Main Menu'. "
                   "New Game loads the next level in Project Settings > Levels, so keep this level at the top of that list.");
-    b.Music("Post Apocalyptic Wastelands", 0.84f);
+    b.Music("Phase 2/Story Text", 0.61f);
     b.Finish(false);
 }
 
@@ -656,7 +716,7 @@ inline void Level1(LevelB& b) {
                     "Made with Make Lift in the sector inspector.");
     b.Note(0, 428, "THE EXIT SWITCH shows the Intermission and then loads the next level in Project Settings > Levels. "
                    "Drag Prefabs/Level Logic/Exit Switch into any level, then click Snap to Wall in its inspector and right-click a wall.");
-    b.Music("Rocky Musicloop", 0.37f);
+    b.Music("Phase 1/E1M1", 0.52f);
     b.Finish();
 }
 
@@ -788,7 +848,7 @@ inline void Level2(LevelB& b) {
                     "Drag it there in the inspector.");
     b.Note(0, -4, "A SECRET: this door looks like the wall around it. The closet's floor uses the Secret preset, so standing on it "
                    "counts the secret on the Intermission.");
-    b.Music("Heavy Battle 2", 0.35f);
+    b.Music("Phase 1/E1M2", 0.81f);
     b.Finish();
 }
 
@@ -889,7 +949,7 @@ inline void Level3(LevelB& b) {
                     "The three gates (thin sectors around the courtyard) have Door dispatches listening on it.");
     b.Note(-200, 190, "A MONSTER CLOSET is a room behind a shut door. Enemies can't see through it, so they wait until it opens.");
     b.Note(-108, 250, "Another lift: this one holds the way up to the rocket launcher.");
-    b.Music("Swordfight III", 0.56f);
+    b.Music("Phase 1/E1M3", 0.55f);
     b.Finish(true, "SKY2");
 }
 
@@ -973,7 +1033,7 @@ inline void Level4(LevelB& b) {
                     "Look at its events: this level changed that one list, and everything else still follows the prefab.");
     b.Note(0, 372, "This gate has a Door dispatch listening on 'Boss Dead', so it opens when the boss falls.");
     b.Note(0, 428, "THE END GAME SWITCH shows the Victory screen instead of moving to the next level. Use it in your last level.");
-    b.Music("Boss Battle 10", 0.37f);
+    b.Music("Phase 1/E1M8", 0.78f);
     b.Finish(true, "SKY3");
 }
 
@@ -985,14 +1045,92 @@ inline void LevelBlank(LevelB& b) {
     b.Put("Player/Player", 0, 32, 0);
     b.Note(0, 8, "A CLEAN START. It already has a player and the full interface. Make a copy of this level in the Asset Browser, "
                  "draw more sectors from this room and drag in prefabs. Then drag your copy into place in Project Settings > Levels.");
-    b.Music("Rocky Musicloop", 0.37f);
+    b.Music("Phase 2/MAP01", 0.56f);
     b.Finish();
 }
 
 inline void LevelGallery(LevelB& b) {
     b.R("Gallery", -320, 0, 320, 560, 0, 112, "METAL2", "FLOOR4_8", "TLITE6_4", 230);
     b.R("Water Pool", -40, 500, 40, 548, -4, 112, "METAL2", "FWATER1", "TLITE6_4", 230);
+    // A crusher, running from the start; an alcove whose back wall is a gateway to a hell
+    // garden far away (the Gateway Showcase level has more of those); and a teleporter
+    // that sends you into that garden, to walk back through the gateway.
+    b.R("Crusher", -280, 470, -216, 540, 0, 112, "METAL2", "FLOOR4_8", "CRATOP1", 230);
+    {Room& r = b.R("Teleport Pad", -166, 489, -134, 521, 0, 112, "METAL2", "GATE1", "TLITE6_4", 255); r.exactLight = true;}
+    {Room& r = b.R("Gateway Alcove", 232, 560, 280, 584, 0, 64, "MARBFACE", "FLAT5_6", "TLITE6_6", 255); r.exactLight = true;}
+    b.R("Hell Porch", 2036, 1000, 2084, 1024, 0, 64, "MARBFACE", "FLAT5_6", "FLAT5", 220);
+    {Room& r = b.R("Hell Garden", 1940, 1024, 2180, 1220, 0, 112, "ROCKRED1", "RROCK09", "", 230); r.sky = true;}
+
+    // Non-Euclidean gateways. A booth standing in the gallery, a hole in the map you
+    // can walk round, whose front is a gateway to a hall far bigger than the booth.
+    b.Hole("Gallery", "Booth", 140, 420, 172, 436, "SILVER2");
+    b.R("Big Hall Porch", 140 + 3000, 976, 172 + 3000, 1000, 0, 64, "SILVER2", "FLOOR0_1", "CEIL3_5", 220);
+    {Room& r = b.R("Big Hall", 2960, 1000, 3352, 1320, 0, 160, "STONE2", "FLOOR7_1", "CEIL3_1", 235); r.exactLight = true;}
+    for (const float x : {3060.0f, 3252.0f})
+        for (const float z : {1100.0f, 1220.0f}) b.Lamp("Big Hall", x - 12, z - 12, x + 12, z + 12, "TLITE6_5");
+    // An alcove in the west wall leading into a corridor whose far end is a one-way
+    // gateway back to its own near end: it goes on for ever.
+    {Room& r = b.R("Corridor Alcove", -344, 400, -320, 448, 0, 56, "METAL2", "FLOOR0_1", "TLITE6_6", 255); r.exactLight = true;}
+    b.R("Endless Corridor", -1700, 1000, -1400, 1032, 0, 48, "STARTAN3", "FLOOR4_8", "CEIL3_5", 190);
+    for (const float x : {-1660.0f, -1596.0f, -1532.0f, -1468.0f}) b.Lamp("Endless Corridor", x - 4, 1012, x + 4, 1020, "TLITE6_6");
+
+    // Room over room: one sector with two floors. A passage in the north wall leads to
+    // a stair hall; its low door opens into the bottom room, and its stairs climb to a
+    // landing whose door opens into the room on top of it.
+    b.R("Stack Passage", 110, 560, 150, 592, 0, 48, "BROWN1", "FLOOR0_1", "CEIL3_5", 200);
+    b.R("Stair Hall", 40, 592, 180, 680, 0, 112, "BROWN1", "FLOOR0_1", "CEIL3_5", 200);
+    for (int i = 0; i < 8; ++i) {   // 22 high each after doom_units.py: under the player's 24
+        Room& r = b.R("Stair " + std::to_string(i + 1), 180, 592 + 7.0f * i, 220, 599 + 7.0f * i, 5.5f * static_cast<float>(i + 1), 112,
+                      "BROWN1", "STEP1", "CEIL3_5", 200);
+        r.bottom = "STEP1";
+    }
+    b.R("Upper Landing", 180, 648, 220, 680, 44, 112, "BROWN1", "FLOOR0_1", "CEIL3_5", 200);
+    b.R("Lower Door", 80, 680, 112, 688, 0, 32, "BROWN1", "FLOOR0_1", "CEIL3_5", 200);
+    b.R("Upper Door", 184, 680, 216, 688, 44, 100, "BROWN1", "FLOOR0_1", "CEIL3_5", 200);
+    b.Hole("Stair Hall", "Between The Doors", 112, 680, 184, 688, "BROWN1");               // walled in: no room
+    b.R("Two Storeys", 60, 688, 220, 768, 0, 36, "TEKGREN2", "FLAT20", "CEIL3_5", 220);   // the bottom room
+
     b.Build();
+    b.MakeHoles();
+    b.UpperFloor("Two Storeys", 44, 100, "FLOOR7_1", "CEIL3_1");                         // the top room
+    b.Gateway(156, 420, 156 + 3000, 976, true);     // Booth <-> Big Hall Porch
+    b.Gateway(-344, 424, -1400, 1016, true);       // Corridor Alcove <-> the corridor's near end
+    b.Gateway(-1700, 1016, -1400, 1016, false);    // the corridor's far end -> its near end, one way
+    b.level.rendererSettings.gatewayDepth = 4;     // World Settings > Rendering > Gateway Depth
+    if (Sector* crusher = b.Find("Crusher"); crusher != nullptr) {
+        const Str reference = "Presets/Crusher" + std::string(SectorPreset::kExtension);
+        if (!SectorPreset::Apply(*crusher, SectorPreset::kWholeSector, reference) || crusher->scripts.empty())
+            Fail("Prefab Gallery: can't apply " + reference);
+        else crusher->scripts.front().publicValues["startOnLevelStart"] = true;
+    }
+    b.Gateway(256, 584, 2060, 1000, true);
+    b.Pillar("Gallery", 220, 552, 232, 560, "SKSPINE1");   // the gateway's frame
+    b.Pillar("Gallery", 280, 552, 292, 560, "SKSPINE1");
+    b.Pillar("Hell Garden", 2024, 1024, 2036, 1032, "SKSPINE1", 64);
+    b.Pillar("Hell Garden", 2084, 1024, 2096, 1032, "SKSPINE1", 64);
+    b.LightFx("Hell Garden", PayloadDispatchSectorLightEffect::FIRE_FLICKER, 190.0f);
+    b.Put("Decorations/Burnt Tree", 1990, 1170);
+    b.Put("Decorations/Skull On Pole", 2140, 1080);
+    b.Put("Decorations/Burning Barrel", 2140, 1180);
+    for (const float x : {2990.0f, 3322.0f})
+        for (const float z : {1030.0f, 1290.0f}) b.Put("Decorations/Column", x, z);
+    b.Put("Decorations/Stone Figure", 3156, 1240);
+    b.Put("Pickups/Health/Soul Sphere", 3156, 1160);
+    for (const float x : {-1680.0f, -1550.0f, -1420.0f}) b.Put("Pickups/Health/Health Bonus", x, 1016);
+    b.Put("Pickups/Health/Stimpack", 100, 740);                  // in the bottom room
+    b.Put("Pickups/Armor/Armor Bonus", 180, 740, 180.0f, 44.0f);  // in the top room, on its floor
+    b.Put("Decorations/Short Lamp", 70, 758);
+    b.Put("Decorations/Short Lamp", 210, 758, 180.0f, 44.0f);
+    {
+        const ID pad = b.Put("Level Logic/Teleport Trigger", -150, 505);
+        const ID destination = b.Put("Level Logic/Teleport Destination", 2060, 1150, 180);
+        b.level.GetEntity(destination)->name = "Hell Garden Arrival";
+        b.level.scripts.Get(pad)->publicValues["destination"] = EntityRefValue{destination, ""};
+        // As in Doom, the whole GATE pad teleports: the trigger is widened to just
+        // inside the pad's edges (an override on this copy; the prefab stays small).
+        if (Entity* e = b.level.GetEntity(pad))
+            if (auto* collider = e->GetComponent<ComponentCollider>()) { collider->scale.x = 30.0f; collider->scale.z = 30.0f; }
+    }
     b.MakeLiquid("Water Pool", "Water");
     b.AnimateFloor("Water Pool", "FWATER", 4);
     b.Put("Player/Player", 0, 20, 0);
@@ -1024,6 +1162,20 @@ inline void LevelGallery(LevelB& b) {
     row("Hazards", "Hazards", 300, 24, "HAZARDS");
     row("Decorations", "Decorations", 340, 22, "DECORATIONS. Solid ones have a collider, the others you walk through.");
 
+    b.Note(-248, 456, "A CRUSHER: a sector with the Crusher preset (Presets). Its Start On Level Start is ticked here; "
+                      "in your levels a switch usually calls its Start Crusher dispatch. Walk under it, if you dare.");
+    b.Note(256, 540, "A GATEWAY: the back wall of this framed alcove is a window and a door to the hell garden far "
+                     "away, with no loading and no flash. Walk in. It's set in the wall inspector's Gateway field; "
+                     "the Gateway Showcase level has more.");
+    b.Note(-150, 480, "A TELEPORTER: step on the pad (Prefabs/Level Logic/Teleport Trigger). Its Destination field holds "
+                      "the Teleport Destination in the hell garden. Walk back through the gateway.");
+    b.Note(156, 404, "A BOOTH, BIGGER ON THE INSIDE: this block is a hole in the map (Delete and Leave Hole, Ctrl+Delete), "
+                     "and its front wall is a gateway to a big hall far away. Walk round it, then walk in. The hall's porch leads back.");
+    b.Note(-300, 424, "AN ENDLESS CORRIDOR: this alcove leads to a corridor whose far end is a one-way gateway back to its own "
+                      "near end. World Settings > Rendering > Gateway Depth (4 here) is how many gateways deep you see; past it, black.");
+    b.Note(130, 600, "ROOM OVER ROOM: the room at the end of this hall is ONE sector with two floors (Add Floor in the sector "
+                     "inspector). The low door opens into the bottom room, the stairs into the top one: a room next to it "
+                     "opens into whichever floor its own floor and ceiling line up with.");
     b.Note(0, 492, "A WATER POOL. To make a sector splash, give it the tags Liquid and Water, Nukage or Lava.");
     b.Note(0, 8, "EVERY PREFAB IN THE KIT, in rows. Play to walk around them. To use one, drag it from the Prefabs folder onto your own map.");
     b.Finish();
@@ -1133,6 +1285,6 @@ inline void LevelGateways(LevelB& b) {
                     "in another place; walking round it doesn't. Entered From picks which side works.");
     b.Note(1128, 250, "THE RETURN ARCH is one way: it takes you home, but nothing leads back here through it.");
     b.Note(-1250, 90, "Shots pass through gateways too. Monsters can't walk through them yet.");
-    b.Music("Rocky Musicloop", 0.37f);
+    b.Music("Phase 2/MAP02", 0.59f);
     b.Finish(true, "SKY2");
 }

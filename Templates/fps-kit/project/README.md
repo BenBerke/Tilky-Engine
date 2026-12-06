@@ -16,11 +16,16 @@ The step-by-step guide starts at `docs/wiki/guide/README.md` in the engine's doc
 | `Assets/Sprites`, `Animations`, `Sounds` | Art and sound. `Sprites/Switch Plates` holds the switch pictures without their wall (Off and On), to stick on any wall |
 | `Assets/UI/Extra Pictures` | Freedoom's other menu, status bar, intermission and title pictures |
 | `Assets/Scripts` | The few things that needed code, each explained in comments |
-| `Assets/Music` | A track for the menu and each example level, with `CREDITS.txt` |
-| `Freedoom Music` | Every Freedoom song, as .ogg. Outside `Assets` on purpose, because the editor loads every sound in `Assets` into memory. Copy the ones you want into `Assets/Music`. See its `README.txt`. |
+| `Assets/Music` | Every Freedoom song as a MIDI file, named after the level it plays on in Freedoom: `Phase 1/E1M1.mid` ... and `Phase 2/MAP01.mid` .... The example levels use some of them. See `CREDITS.txt` |
 | `Assets/Freedoom` | The art's licence and a README explaining it. Keep the licence with your game. |
 
-Art and sound are from [Freedoom](https://freedoom.github.io/), under a BSD licence. The music in `Assets/Music` is CC0, from
-[OpenGameArt](https://opengameart.org/). The songs in `Freedoom Music` are Freedoom's, under the same BSD licence.
+Art, sound and music are from [Freedoom](https://freedoom.github.io/), under a BSD licence.
+
+**Using Doom's own art:** drag your copy of `DOOM.WAD` or `DOOM2.WAD` onto the Asset Browser and tick **Replace the
+template's art with this WAD's**. The kit's textures, monsters, items, weapons, status bar, menus, sounds and music are
+overwritten with Doom's versions under the same names, so every level and prefab uses them at once. Files you changed
+are left alone, and anything Doom doesn't have stays Freedoom's; drop the other Doom WAD as well to fill the gaps.
+`WadSwap.json` beside this README tells the editor how. A game made this way can't be sold, and players need their own
+copy of the WAD: Export leaves Doom's art out and the game rebuilds it from the WAD placed next to it.
 
 The menu lettering in `Assets/UI/Words`, the numbers in `Assets/UI/Digits/Tally *` and `Assets/Fonts/Classic HUD.ttf` were drawn for this kit, not taken from Freedoom. Use them however you like.

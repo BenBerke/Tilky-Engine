@@ -1,21 +1,19 @@
-"""Renders Freedoom's MIDI songs to .ogg for the Classic FPS Kit (the engine
-doesn't play MIDI).
+"""Copies Freedoom's songs into the Classic FPS Kit as .mid files.
 
-usage: python -I freedoom_music.py <freedoom1.wad> <freedoom2.wad> <fluidsynth.exe> <soundfont.sf2|sf3>
-                                   <ffmpeg> <out folder>
+usage: python -I freedoom_music.py <freedoom1.wad> <freedoom2.wad> <template Assets folder>
 
-Writes <out>/Phase 1/*.ogg and <out>/Phase 2/*.ogg, named after the level each song
-plays on in Freedoom. The kit keeps them in "Freedoom Music" beside its Assets
-folder, not in it: the editor loads every sound under Assets into memory, and these
-come to about 2 GB. Used 2026-12-01 with FluidSynth 2.6.3 and MuseScore_General.sf3
-(MIT licence); the folder's README.txt carries the credits.
+Writes Assets/Music/Phase 1/*.mid and Assets/Music/Phase 2/*.mid, named after the
+level each song plays on in Freedoom (E1M1 ... E4M9, MAP01 ... MAP32, plus Title,
+Intermission...). Freedoom stores its songs as MIDI, so they are copied byte for
+byte; the engine plays MIDI itself (Project Settings > MIDI picks the synth).
+
+songs() is also what wad_swap.py reads: Music/Phase 2/MAP01.mid is D_RUNNIN in
+freedoom2.wad and in DOOM2.WAD alike, so a Doom WAD can replace it.
 
 The songs are Freedoom's (BSD-3-Clause, see Assets/Freedoom/COPYING.txt).
 """
 import os
-import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from wad import Wad  # noqa: E402
@@ -29,7 +27,7 @@ PHASE1_OTHER = {"INTRO": "Title", "INTROA": "Title (Alternate)", "INTER": "Inter
 
 
 def songs(phase):
-    """[(lump, file name)] for one phase."""
+    """[(lump, file name without .mid)] for one phase."""
     out = []
     if phase == 2:
         for i, lump in enumerate(PHASE2):
@@ -43,30 +41,27 @@ def songs(phase):
     return out
 
 
+def song_files():
+    """[(phase, lump, path under Assets)] for every song the kit has."""
+    return [(phase, lump, "Music/Phase %d/%s.mid" % (phase, name)) for phase in (1, 2) for lump, name in songs(phase)]
+
+
 def main():
-    wad1, wad2, fluidsynth, soundfont, ffmpeg, music = sys.argv[1:7]
-    tmp = tempfile.mkdtemp(prefix="fdmusic")
-    for phase, wad_path in ((1, wad1), (2, wad2)):
-        wad = Wad(wad_path)
-        folder = os.path.join(music, "Phase %d" % phase)
-        os.makedirs(folder, exist_ok=True)
-        for lump, name in songs(phase):
-            if not wad.has(lump):
-                print("missing", lump)
-                continue
-            mid = os.path.join(tmp, lump + ".mid")
-            wav = os.path.join(tmp, lump + ".wav")
-            with open(mid, "wb") as f:
-                f.write(wad.lump(lump))
-            subprocess.run([fluidsynth, "-ni", "-q", "-g", "0.5", "-r", "44100", "-F", wav, soundfont, mid],
-                           check=True, stdout=subprocess.DEVNULL)
-            out = os.path.join(folder, name + ".ogg")
-            # Trailing silence goes, so Loop doesn't leave a gap; a limiter keeps loud songs from clipping.
-            subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", wav, "-af",
-                            "areverse,silenceremove=start_periods=1:start_threshold=-60dB,areverse,"
-                            "alimiter=limit=0.95", "-c:a", "libvorbis", "-q:a", "3", out], check=True)
-            os.remove(wav)
-            print(phase, name)
+    wad1, wad2, assets = sys.argv[1:4]
+    wads = {1: Wad(wad1), 2: Wad(wad2)}
+    for phase, lump, path in song_files():
+        wad = wads[phase]
+        if not wad.has(lump):
+            print("missing", lump)
+            continue
+        data = wad.lump(lump)
+        if data[:4] != b"MThd":
+            sys.exit("%s in phase %d is not MIDI" % (lump, phase))
+        out = os.path.join(assets, path)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(out, "wb") as f:
+            f.write(data)
+        print(path)
 
 
 if __name__ == "__main__":

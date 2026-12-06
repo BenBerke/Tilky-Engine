@@ -19,6 +19,7 @@
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/LevelSerialization.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
+#include "Headers/Project/ProjectManager.hpp"
 #include "../../../../Headers/Runtime/Scripting/Lua/LuaScripting.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaRayHit.hpp"
@@ -339,6 +340,8 @@ namespace {
             Prop("levelName", "string", true, "The current level's name, as passed to LoadLevel."),
             Prop("nextLevelName", "string", true,
                  "The level LoadNextLevel would switch to: the next one in Project Settings > Levels, the first after the last."),
+            Prop("levelIndex", "integer?", true,
+                 "The current level's place in Project Settings > Levels, counting from 1, or nil when the level isn't in the list."),
             Prop("isEditor", "boolean", true,
                  "True while the game runs inside the editor (Play, or the Scene view), false in an exported game. Always the opposite of isExported."),
             Prop("isExported", "boolean", true,
@@ -353,6 +356,9 @@ namespace {
             Method("LoadNextLevel", {}, {},
                    "Switches to the next level in Project Settings > Levels at the end of this frame. "
                    "After the last level it goes back to the first."),
+            Method("Levels", {}, "LevelInfo[]",
+                   "The levels in Project Settings > Levels, in that order: a new list each call. "
+                   "#Game.Levels() is how many there are. Levels left out of the list aren't in it."),
             Method("RestartLevel", {}, {},
                    "Loads the current level again from its saved file at the end of this frame, the same as Game.LoadLevel(Game.levelName)."),
             Method("Pause", {}, {},
@@ -413,6 +419,15 @@ namespace {
             Method("SetVariable", {Param("name", "string"), Param("value", "number")}, {},
                    "Sets an event variable, as a Change Variable dispatch would. Level variables reset when a level loads; "
                    "global ones keep their value until play stops. Raises an error if there is no variable with that name."),
+        }));
+
+        RegisterType(Type("LevelInfo", "One level in Project Settings > Levels, from Game.Levels().", {
+            Prop("name", "string", true, "The level's file name without .bson, as Game.LoadLevel takes it."),
+            Prop("index", "integer", true, "Its place in the list, counting from 1."),
+            Prop("path", "string", true, "The level file's path inside Assets, without .bson, e.g. \"Levels/Episode 1/E1M1\"."),
+            Prop("isCurrent", "boolean", true, "True for the level that is playing now."),
+        }, {
+            Method("Load", {}, {}, "Switches to this level at the end of this frame, the same as Game.LoadLevel(level.name)."),
         }));
 
         std::vector<EnumValueDoc> rayTypes;
@@ -504,6 +519,41 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
         LevelSystem::RequestLevelLoad(levelName);
     });
 
+    // Project Settings > Levels as a fresh list of plain tables, from 1.
+    game.set_function("Levels", [](const sol::this_state state) {
+        sol::state_view lua(state);
+        const std::filesystem::path assetsPath = ProjectManager::GetAssetsPath();
+        const std::string currentName = LevelManager::HasCurrentLevel() ? LevelManager::CurrentLevel().name : std::string();
+
+        sol::table list = lua.create_table();
+        int index = 0;
+
+        for (const LevelManager::OrderedLevel& level : LevelManager::OrderedLevels()) {
+            std::filesystem::path relative = level.file.lexically_relative(assetsPath);
+            if (relative.empty() || relative.native().starts_with(std::filesystem::path("..").native())) relative = level.file.filename();
+            relative.replace_extension();
+
+            sol::table entry = lua.create_table();
+            entry["name"] = level.name;
+            entry["index"] = ++index;
+            entry["path"] = relative.generic_string();
+            entry["isCurrent"] = level.name == currentName;
+
+            // Works as level:Load() and level.Load().
+            entry.set_function("Load", [name = level.name](sol::variadic_args) {
+                std::string errorMessage;
+                if (LevelSerialization::FindLevelPath(name, &errorMessage).empty())
+                    throw sol::error("LevelInfo:Load: " + errorMessage);
+
+                LevelSystem::RequestLevelLoad(name);
+            });
+
+            list[index] = entry;
+        }
+
+        return list;
+    });
+
     // Game.LoadLevel(Game.levelName), from its saved file.
     game.set_function("RestartLevel", []() {
         const std::string levelName = LevelManager::CurrentLevel().name;
@@ -538,6 +588,16 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
         if (key.is<std::string>() && key.as<std::string>() == "nextLevelName")
             return sol::make_object(state, LevelManager::NextLevelName());
 
+        if (key.is<std::string>() && key.as<std::string>() == "levelIndex") {
+            if (!LevelManager::HasCurrentLevel()) return sol::make_object(state, sol::lua_nil);
+
+            const std::vector<std::string> levels = LevelManager::OrderedLevelNames();
+            const auto found = std::ranges::find(levels, LevelManager::CurrentLevel().name);
+            if (found == levels.end()) return sol::make_object(state, sol::lua_nil);
+
+            return sol::make_object(state, static_cast<int>(found - levels.begin()) + 1);
+        }
+
         if (key.is<std::string>() && key.as<std::string>() == "isEditor")
             return sol::make_object(state, !BuildVariant::IsStandalone());
 
@@ -553,6 +613,9 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
 
         if (key.is<std::string>() && key.as<std::string>() == "nextLevelName")
             throw sol::error("Game.nextLevelName is read-only");
+
+        if (key.is<std::string>() && key.as<std::string>() == "levelIndex")
+            throw sol::error("Game.levelIndex is read-only");
 
         if (key.is<std::string>() && key.as<std::string>() == "isEditor")
             throw sol::error("Game.isEditor is read-only");

@@ -301,7 +301,7 @@
     ],
     "formatVersion": 1,
     "nextEventVariableId": 52,
-    "nextTagId": 47,
+    "nextTagId": 49,
     "postShaders": {
         "defaultStack": [
             "Shaders/Fuzz.glsl"
@@ -334,7 +334,9 @@
         "Intermission": 10,
         "Kickable": 15,
         "Lava": 19,
+        "Level Arrows": 47,
         "Level List": 12,
+        "Level Picker": 48,
         "Lift Courtyard Lift": 34,
         "Lift Lift": 26,
         "Liquid": 16,

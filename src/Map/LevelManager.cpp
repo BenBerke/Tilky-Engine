@@ -71,23 +71,32 @@ namespace LevelManager {
         return LoadLevelFromFile(levelPath);
     }
 
-    std::vector<std::string> OrderedLevelNames() {
-        std::vector<std::string> onDisk;
+    std::vector<OrderedLevel> OrderedLevels() {
+        std::vector<OrderedLevel> onDisk;
         for (const fs::path& levelFile : LevelSerialization::ListLevelFiles()) {
             std::string name = levelFile.stem().string();
-            if (std::ranges::find(onDisk, name) == onDisk.end()) onDisk.push_back(std::move(name));
+            if (std::ranges::find(onDisk, name, &OrderedLevel::name) == onDisk.end())
+                onDisk.push_back({std::move(name), levelFile});
         }
 
         if (!ProjectManager::HasLevelOrder()) return onDisk;
 
-        std::vector<std::string> ordered;
+        std::vector<OrderedLevel> ordered;
         ordered.reserve(onDisk.size());
 
-        for (const std::string& name : ProjectManager::GetLevelOrder())
-            if (std::ranges::find(onDisk, name) != onDisk.end() && std::ranges::find(ordered, name) == ordered.end())
-                ordered.push_back(name);
+        for (const std::string& name : ProjectManager::GetLevelOrder()) {
+            const auto found = std::ranges::find(onDisk, name, &OrderedLevel::name);
+            if (found != onDisk.end() && std::ranges::find(ordered, name, &OrderedLevel::name) == ordered.end())
+                ordered.push_back(*found);
+        }
 
         return ordered;
+    }
+
+    std::vector<std::string> OrderedLevelNames() {
+        std::vector<std::string> names;
+        for (OrderedLevel& level : OrderedLevels()) names.push_back(std::move(level.name));
+        return names;
     }
 
     std::string NextLevelName() {

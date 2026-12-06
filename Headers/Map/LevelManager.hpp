@@ -46,6 +46,12 @@ namespace LevelManager {
     // The project's level list without levels that no longer exist. Every
     // level, for a project saved before it had a list.
     std::vector<std::string> OrderedLevelNames();
+    // The same list with each level's file.
+    struct OrderedLevel {
+        std::string name;
+        std::filesystem::path file;
+    };
+    std::vector<OrderedLevel> OrderedLevels();
     // The level after the current one in that order, the first level after
     // the last. Empty when the project has no levels.
     std::string NextLevelName();

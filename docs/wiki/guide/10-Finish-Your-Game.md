@@ -18,8 +18,10 @@ The examples can stay below your last level. Its **End Game Switch** ends the ga
 reaches them, and they'll be handy to look at later. When you want them gone, click **Remove** next to a
 level. That only takes it off the list. To delete the file too, do it in the **Asset Browser**.
 
-The main menu's **Select Level** buttons are made for the example levels. Edit or delete them in the
-**Main Menu** layout.
+The main menu's **Select Level** screen reads this list too, so a level you add shows up there by itself: one
+name at a time, with arrows (or the Left and Right keys) to go through them. It leaves out **Main Menu** and
+the three examples. To change which levels it hides, edit **Hidden Levels** on the **LevelSelect** script of
+**Level Choice**, in the **Main Menu** layout.
 
 **A good checklist for each level:**
 
@@ -111,8 +113,8 @@ you exactly where the level needs a light, a sign or a hint.
 The folder now holds your game, ready to zip up and share. Whoever receives it runs the program inside, and
 doesn't need the engine.
 
-Keep the `Freedoom` folder in your project if you're using its art, so its licence goes with your game. The
-kit's music is public domain (CC0), so it has no such rule. `Music/CREDITS.txt` lists who made each track.
+Keep the `Freedoom` folder in your project if you're using its art, sound or music, so its licence goes with your
+game. `Music/CREDITS.txt` says who wrote the songs.
 
 ## Where to go from here
 

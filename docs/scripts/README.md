@@ -24,6 +24,7 @@ its public fields.
 | [16_camera_effects.md](16_camera_effects.md) | FOV kick, zoom, head bob, screen shake |
 | [17_level_flow.md](17_level_flow.md) | Teleporters, checkpoints, kill counters, level exit |
 | [18_debugging.md](18_debugging.md) | Print helpers, raycast inspector, safe calls |
+| [19_shaders.md](19_shaders.md) | Damage flash, underwater, night vision, fades, highlights, vertex effects (advanced) |
 
 ---
 

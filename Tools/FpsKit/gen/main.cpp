@@ -80,6 +80,8 @@ namespace {
     // Skill levels: which placed things each skill keeps (SkillFilter.lua), and the
     // main menu's skill list and Nightmare question.
     constexpr TagId kEasyTagId = 42, kNormalTagId = 43, kHardTagId = 44, kSkillMenuTagId = 45, kNightmareQuestionTagId = 46;
+    // The main menu's one-level-at-a-time level picker (LevelSelect.lua) and its arrows.
+    constexpr TagId kLevelArrowsTagId = 47, kLevelPickerTagId = 48;
     std::vector<TagId> gReservedTags;
 
     void ReserveTag(const Str& name, const TagId id) {
@@ -141,6 +143,8 @@ int main(int argc, char** argv) {
     ReserveTag("Hard", kHardTagId);
     ReserveTag("Skill Menu", kSkillMenuTagId);
     ReserveTag("Nightmare Question", kNightmareQuestionTagId);
+    ReserveTag("Level Arrows", kLevelArrowsTagId);
+    ReserveTag("Level Picker", kLevelPickerTagId);
 
     MakeEffects();
     MakeParticleEffects();
@@ -151,7 +155,7 @@ int main(int argc, char** argv) {
     MakeLevelLogic();
     MakePlayer(MakeWeaponViews());
 
-    const LayoutIDs layouts = MakeLayouts(kLevels);
+    const LayoutIDs layouts = MakeLayouts();
 
     BuildLevel("Main Menu", layouts, LevelMainMenu);
     BuildLevel(kLevels[0], layouts, Level1);
@@ -162,9 +166,9 @@ int main(int argc, char** argv) {
     // Made here, not with the other enemies: tags get the next free ID when first
     // used, and levels store IDs, so new tags go after every tag the levels above make.
     MakeSpecialEnemies();
+    MakeCrusherPreset(); // before the Prefab Gallery, which has a crusher
     BuildLevel("Prefab Gallery", layouts, LevelGallery);
     BuildLevel("Gateway Showcase", layouts, LevelGateways);
-    MakeCrusherPreset();
 
     FinishReservedTags();
     WriteSettings(project);

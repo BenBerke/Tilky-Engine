@@ -13,14 +13,31 @@
 #include <string>
 #include <vector>
 
+#include <nlohmann/json_fwd.hpp>
+
+#include "Headers/Engine/WadReader.hpp"
+
 namespace WadRebuild {
     // In the pack's root, written by the exporter:
     // {"wads": [{"file", "game"}...],
     //  "files": [{"path" (from the pack root), "wad" (index), "lump",
-    //             "kind" ("wall"/"flat"/"sprite"/"graphic"/"sound"/"music"),
+    //             "kind" ("wall"/"flat"/"sprite"/"graphic"/"compose"/"sound"/"music"),
+    //             "compose" (kind "compose" only: see ParseCompose),
     //             "pixels" (Wad::PixelHash; pictures) or "data" (Wad::DataHash; sounds, music)}...],
     //  "freedoom": true when players may use another WAD by name}
     inline constexpr const char* LIST_FILE = "WadAssets.json";
+
+    // A picture put together from lumps (Wad::Compose), as JSON:
+    // {"w", "h", "layers": [{"lump", "x", "y", "flip"?, "flat"?, "tile"?}...]}.
+    // The editor's FPS template swap writes it into WadAssets.json; the
+    // export copies it into the list.
+    struct ComposeSpec {
+        int width = 0;
+        int height = 0;
+        std::vector<Wad::Layer> layers;
+    };
+    bool ParseCompose(const nlohmann::json& spec, ComposeSpec& out);
+    nlohmann::json ComposeToJson(const ComposeSpec& spec);
 
     struct MissingWad {
         std::string file; // e.g. "DOOM.WAD"

@@ -97,6 +97,35 @@ namespace Wad {
     // bar, menus, fonts, title and intermission screens...
     std::vector<Image> DecodeGraphics(const File& wad, std::vector<std::string>& warnings);
 
+    // ---- Pictures put together ----
+    // What an FPS template's art is made of (see WadSwap): lumps placed on a
+    // canvas of its own size, so the same file can be made again from any
+    // version of the WAD.
+
+    struct PictureHeader {
+        int width = 0;
+        int height = 0;
+        int left = 0; // Doom's offsets: where the picture's origin is
+        int top = 0;
+    };
+
+    // The size and offsets of the picture lump `lump` (the last of the name), if it is one.
+    std::optional<PictureHeader> ReadPictureHeader(const File& wad, const std::string& lump);
+
+    struct Layer {
+        std::string lump;
+        int x = 0; // the picture's top-left corner on the canvas (offsets not applied)
+        int y = 0;
+        bool flip = false; // mirrored left to right
+        bool flat = false; // a flat (F_START ... F_END) instead of a picture
+        bool tile = false; // a flat repeated over the whole canvas, starting at (x, y)
+    };
+
+    // A width x height picture (transparent where no layer draws) with the
+    // layers drawn in order. Empty, with `error` set, if a lump is missing or damaged.
+    std::optional<Image> Compose(const File& wad, const std::string& name, int width, int height,
+                                 const std::vector<Layer>& layers, std::string& error);
+
     // ---- Sounds and music ----
 
     struct Audio {

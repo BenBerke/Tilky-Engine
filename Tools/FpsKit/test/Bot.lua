@@ -86,6 +86,41 @@ local ROUTES = {
         { wait = 0.5 }, { shot = "gallery_a" }, { go = { 0, 100 } }, { shot = "gallery_b" },
         { call = function() FxReport("start") end },
 
+        -- The crusher (running from the start) and the gateway alcove next to the pool.
+        { go = { -248, 420 } }, { face = { -248, 505 } }, { shot = "gallery_crusher" },
+        { call = function() local s = Game.GetSectorAt(Vector2(-992, 2020)); log("crusher ceiling", s and s:GetFloor(1).ceilingHeight) end },
+        { wait = 1 },
+        { call = function() local s = Game.GetSectorAt(Vector2(-992, 2020)); log("crusher ceiling", s and s:GetFloor(1).ceilingHeight) end },
+        { shot = "gallery_crusher2" },
+        { go = { 256, 500 } }, { go = { 256, 560 } }, { face = { 256, 584 } }, { shot = "gallery_gateway_view" },
+        { through = { 256, 600 } }, { wait = 0.2 }, { shot = "gallery_garden" }, { report = "garden" },
+        { face = { 2060, 980 } }, { shot = "gallery_garden_back" },
+        { through = { 2060, 980 } }, { wait = 0.2 }, { report = "back in the gallery" },
+        { go = { 256, 500 } }, { go = { -150, 440 } }, { face = { -150, 505 } }, { shot = "gallery_teleporter_view" },
+        { through = { -150, 520 } }, { wait = 0.3 }, { shot = "gallery_teleported" }, { report = "teleported" },
+        { face = { 2060, 980 } }, { through = { 2060, 980 } }, { wait = 0.2 }, { report = "back again" },
+
+        -- The booth that's bigger on the inside, seen from the front and the side, then walked into.
+        { go = { 256, 500 } }, { go = { 156, 380 } }, { face = { 156, 420 } }, { shot = "gallery_booth_view" },
+        { go = { 196, 428 } }, { face = { 156, 428 } }, { shot = "gallery_booth_side" },
+        { go = { 156, 380 } }, { through = { 156, 440 } }, { wait = 0.2 }, { shot = "gallery_big_hall" }, { report = "big hall" },
+        { face = { 3156, 960 } }, { shot = "gallery_big_hall_back" },
+        { through = { 3156, 960 } }, { wait = 0.2 }, { report = "out of the booth" },
+        -- The endless corridor, and back out of its near end.
+        { go = { -300, 424 } }, { face = { -344, 424 } }, { shot = "gallery_corridor_view" },
+        { through = { -360, 424 } }, { wait = 0.2 }, { shot = "gallery_corridor" }, { report = "corridor" },
+        { through = { -1720, 1016 } }, { wait = 0.2 }, { shot = "gallery_endless" }, { report = "endless" },
+        { face = { -1380, 1016 } }, { through = { -1380, 1016 } }, { wait = 0.2 }, { report = "back from the corridor" },
+        -- Room over room: the bottom room through the low door, the top one up the stairs.
+        { go = { 130, 540 } }, { go = { 130, 610 } }, { go = { 96, 660 } }, { face = { 96, 700 } }, { shot = "gallery_stack_hall" },
+        { go = { 96, 720 } }, { face = { 140, 760 } }, { shot = "gallery_bottom_room" }, { report = "bottom room" },
+        { call = function() local p = entity.transform.position; log("bottom room y", p.y, "floor", Game.GetSectorAt(p):GetFloorIndexAt(p)) end },
+        { go = { 96, 660 } }, { go = { 170, 596 } }, { go = { 200, 596 } }, { go = { 200, 668 } }, { face = { 200, 700 } }, { shot = "gallery_upper_door" },
+        { go = { 200, 720 } }, { face = { 120, 760 } }, { shot = "gallery_top_room" }, { report = "top room" },
+        { call = function() local p = entity.transform.position; log("top room y", p.y, "floor", Game.GetSectorAt(p):GetFloorIndexAt(p)) end },
+        { go = { 200, 668 } }, { go = { 170, 620 } }, { go = { 130, 610 } }, { go = { 130, 540 } },
+        { go = { 256, 500 } }, { go = { 0, 470 } },
+
         -- Wading in water.
         { go = { 0, 480 } }, { pitch = -55 }, { hold = "W", seconds = 0.45 }, { pitch = -55 }, { shot = "fx_water" }, { wait = 0.1 }, { shot = "fx_water2" }, { pitch = 0 }, { go = { 0, 470 } },
 

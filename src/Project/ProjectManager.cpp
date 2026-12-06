@@ -36,6 +36,7 @@ namespace {
     std::string currentProjectName;
     std::string currentEngineVersion;
     std::string currentLastOpenLevelName;
+    std::string currentTemplateId;
     float currentUIReferenceHeight = ProjectManager::DEFAULT_UI_REFERENCE_HEIGHT;
     float currentTexelsPerUnit = ProjectManager::DEFAULT_TEXELS_PER_UNIT;
     float currentFixedUpdateRate = ProjectManager::DEFAULT_FIXED_UPDATE_RATE;
@@ -286,6 +287,12 @@ namespace ProjectManager {
         // this field). A plain level name, same shape Editor::LoadLevel() and
         // Editor::currentMap use - no path or extension.
         currentLastOpenLevelName = projectData.value("lastOpenLevel", std::string());
+
+        // Which template the launcher made the project from; empty for a
+        // blank project or one made before the launcher wrote it.
+        currentTemplateId.clear();
+        if (const auto made = projectData.find("template"); made != projectData.end() && made->is_object())
+            currentTemplateId = made->value("id", std::string());
 
         // The order of the game's levels; the first is the one it opens.
         currentLevelOrder.clear();
@@ -865,6 +872,8 @@ namespace ProjectManager {
     std::string GetProjectName() { return currentProjectName;}
 
     std::string GetProjectEngineVersion() { return currentEngineVersion;}
+
+    std::string GetTemplateId() { return currentTemplateId; }
 
     const fs::path GetUserSettingsPath() {return GetEngineVersionDirectory(GetProjectEngineVersion()) / "UserSettings.bson";}
 }

@@ -43,6 +43,5 @@ If you replace all of Freedoom's art and sound, you no longer need this folder.
 
 These parts of the kit aren't Freedoom's:
 
-- **Music:** the tracks in `Assets/Music` are CC0, from OpenGameArt. See `Assets/Music/CREDITS.txt`.
 - **Lettering and numbers:** `Assets/UI/Words`, `Assets/UI/Digits/Tally *` and `Assets/Fonts/Classic HUD.ttf` were
   drawn for this kit, and you can use them however you like.

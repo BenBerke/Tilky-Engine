@@ -82,7 +82,11 @@ struct LayoutB {
     // being held when a new level locks the mouse.
     ID Button(const Str& name, const float x, const float y, const Str& word, const std::vector<Dispatch>& go,
               std::vector<DirectCall> extraCalls = {}, const std::vector<Str>& tags = {}, const bool enabled = true) {
-        const ID entityID = Word(name, x, y, word, tags, enabled);
+        return MakeButton(Word(name, x, y, word, tags, enabled), name, go, std::move(extraCalls));
+    }
+
+    // Button's clicking part, for an entity that already has its picture.
+    ID MakeButton(const ID entityID, const Str& name, const std::vector<Dispatch>& go, std::vector<DirectCall> extraCalls = {}) {
         Entity& e = At(entityID);
         auto* button = e.AddComponent<ComponentUIButton>();
         button->normalColor = {1.0f, 1.0f, 1.0f, 1.0f};
@@ -521,12 +525,6 @@ inline void BuildVictory(LayoutB& v) {
     for (const ID entityID : shown) v.Showable(entityID);
 }
 
-// "Level 1 - Outpost" -> the word picture "Outpost".
-inline Str LevelWord(const Str& levelName) {
-    const auto dash = levelName.find(" - ");
-    return dash == Str::npos ? levelName : levelName.substr(dash + 3);
-}
-
 // How wide `text` is in Fonts/Classic HUD.ttf at font size 43.2 (one font pixel per
 // Doom pixel of height), in Doom's 320 x 200 pixels. Glyph widths are
 // Tools/FpsKit/letters.py's; ttf.py puts 2 pixels after each glyph and makes a space 5.
@@ -550,7 +548,7 @@ inline float HudTextWidth(const Str& text) {
 // starting on the third, and Nightmare asking first. Scripts/UI/NewGame.lua starts the
 // game; Select Level leads here too, remembering which level was picked. Laid out like
 // the kit's other menus (under the logo) rather than at Doom's spots, which cover it.
-inline void BuildSkillMenu(LayoutB& m, const std::vector<Str>& cameFrom) {
+inline void BuildSkillMenu(LayoutB& m, const std::vector<Str>& fromMain, const std::vector<Str>& fromLevels) {
     const std::vector<Str> skills = {"Skill Menu"};
     const std::vector<Str> question = {"Nightmare Question"};
     constexpr float x = 28.0f, top = 76.0f;
@@ -563,10 +561,15 @@ inline void BuildSkillMenu(LayoutB& m, const std::vector<Str>& cameFrom) {
             payload.name = signal;
             control.events.push_back(Ev(payload, std::move(calls)));
         };
+        const auto backTo = [&](const std::vector<Str>& shownTags) {
+            std::vector<DirectCall> calls = {Tagged("Skill Menu", "Hide")};
+            for (const Str& tag : shownTags) calls.push_back(Tagged(tag, "Show"));
+            return calls;
+        };
         on("Nightmare Ask", {Tagged("Skill Menu", "Hide"), Tagged("Nightmare Question", "Show")});
         on("Nightmare Cancel", {Tagged("Nightmare Question", "Hide"), Tagged("Skill Menu", "Show")});
-        on("Skill Back To Main", {Tagged("Skill Menu", "Hide"), Tagged(cameFrom[0], "Show")});
-        on("Skill Back To Levels", {Tagged("Skill Menu", "Hide"), Tagged(cameFrom[1], "Show")});
+        on("Skill Back To Main", backTo(fromMain));
+        on("Skill Back To Levels", backTo(fromLevels));
     }
 
     m.Showable(m.Word("Choose Skill Title", x, MenuY(top, -1), "Choose Skill Level", skills, false));
@@ -602,48 +605,72 @@ inline void BuildSkillMenu(LayoutB& m, const std::vector<Str>& cameFrom) {
     }
 }
 
-inline void BuildMainMenu(LayoutB& m, const std::vector<Str>& levels) {
+inline void BuildMainMenu(LayoutB& m) {
     m.Image("Black", {0, 0}, {1, 1}, "", {0, 0, 0, 1});
     m.Image("Background", D(0, 0), D(320, 200), "UI/Pictures/TITLEPIC.png");
 
     constexpr float x = 28.0f, top = 92.0f;
     const std::vector<Str> items = {"Main Items"};
     const std::vector<Str> list = {"Level List"};
+    // The arrows have their own tag, so the skull's Up and Down skip them.
+    const std::vector<Str> arrows = {"Level Arrows"};
 
-    // New Game and every level lead to the skill list; NewGame.lua remembers which level.
-    const auto chooser = [&](const Str& name, const float y, const Str& word, const Str& levelName, const Str& fromTag, const bool enabled) {
-        const ID button = m.Button(name, x, y, word, {Dp("Go", PayloadDispatchEntityCallFunction{"ChooseLevel"})},
-                                   {Tagged(fromTag, "Hide"), Tagged("Skill Menu", "Show")}, {fromTag}, enabled);
-        AddLua(m.At(button), "Scripts/UI/NewGame").publicValues["levelName"] = levelName;
+    // New Game leads to the skill list; NewGame.lua starts the first level after this menu.
+    {
+        const ID button = m.Button("New Game", x, MenuY(top, 0), "New Game", {Dp("Go", PayloadDispatchEntityCallFunction{"ChooseLevel"})},
+                                   {Tagged("Main Items", "Hide"), Tagged("Skill Menu", "Show")}, items);
+        AddLua(m.At(button), "Scripts/UI/NewGame");
         m.Showable(button);
-    };
-    chooser("New Game", MenuY(top, 0), "New Game", "", "Main Items", true);
+    }
     m.Showable(m.Button("Select Level", x, MenuY(top, 1), "Select Level", {},
-                        {Tagged("Main Items", "Hide"), Tagged("Level List", "Show")}, items));
+                        {Tagged("Main Items", "Hide"), Tagged("Level List", "Show"), Tagged("Level Arrows", "Show")}, items));
     m.Showable(m.Button("Options", x, MenuY(top, 2), "Options", {},
                         {Tagged("Main Items", "Hide"), Tagged("Options Menu", "Show")}, items));
     m.Showable(m.Button("Quit", x, MenuY(top, 3), "Quit Game", {Dp("Go", PayloadDispatchQuit{})}, {}, items));
     AddOptions(m, x, top, "Main Items");
     m.Showable(m.Cursor("Main Items"));
 
-    // Choosing a level replaces the main list, as Doom's episode menu does.
+    // Choosing a level replaces the main list, as Doom's episode menu does. One level
+    // at a time, from Project Settings > Levels: Scripts/UI/LevelSelect.lua.
     m.Showable(m.Word("Choose Level", x, MenuY(top, -1), "Choose Level", list, false));
-    int row = 0;
-    for (const Str& name : levels) chooser(name, MenuY(top, row++), LevelWord(name), name, "Level List", false);
-    m.Showable(m.Button("Back", x, MenuY(top, row), "Back", {},
-                        {Tagged("Level List", "Hide"), Tagged("Main Items", "Show")}, list, false));
+    {
+        const float rowY = MenuY(top, 0), right = 320.0f - x;
+        const auto [arrowW, arrowH] = WordSize("Arrow Left");
+        const float arrowSpace = static_cast<float>(arrowW) + 6.0f;
+
+        // The name and "2 / 4" under it: LevelSelect.lua writes, centres and colours them.
+        m.Showable(m.Label("Level Name", D(x + arrowSpace, rowY), "", 64.8f, {0.86f, 0.1f, 0.1f, 1}, kHudFont, list, false));
+        m.Showable(m.Label("Level Count", D(150, rowY + 22), "", 43.2f, {0.7f, 0.7f, 0.7f, 1}, kHudFont, list, false));
+
+        // Clicking the name picks it. See-through, across the whole row so the skull sits
+        // left of the arrows; the arrows come later, so they win the clicks on them.
+        const ID choice = m.Image("Level Choice", D(x, rowY), D(right, rowY + static_cast<float>(arrowH)), "",
+                                  {1, 1, 1, 0}, {"Level List", "Level Picker"}, false);
+        m.MakeButton(choice, "Level Choice", {Dp("Go", PayloadDispatchEntityCallFunction{"ChooseLevel"})},
+                     {Tagged("Level List", "Hide"), Tagged("Level Arrows", "Hide"), Tagged("Skill Menu", "Show")});
+        m.At(choice).dispatches.push_back(Dp("Previous", PayloadDispatchEntityCallFunction{"PreviousLevel"}));
+        m.At(choice).dispatches.push_back(Dp("Next", PayloadDispatchEntityCallFunction{"NextLevel"}));
+        AddLua(m.At(choice), "Scripts/UI/LevelSelect").publicValues["arrowSpace"] = arrowSpace * 0.75f / 320.0f;
+        m.Showable(choice);
+
+        m.Showable(m.Button("Previous Level", x, rowY, "Arrow Left", {}, {Tagged("Level Picker", "Previous")}, arrows, false));
+        m.Showable(m.Button("Next Level", right - static_cast<float>(arrowW), rowY, "Arrow Right", {},
+                            {Tagged("Level Picker", "Next")}, arrows, false));
+    }
+    m.Showable(m.Button("Back", x, MenuY(top, 2), "Back", {},
+                        {Tagged("Level List", "Hide"), Tagged("Level Arrows", "Hide"), Tagged("Main Items", "Show")}, list, false));
     m.Showable(m.Cursor("Level List", false));
 
-    BuildSkillMenu(m, {"Main Items", "Level List"});
+    BuildSkillMenu(m, {"Main Items"}, {"Level List", "Level Arrows"});
 }
 
-inline LayoutIDs MakeLayouts(const std::vector<Str>& playableLevels) {
+inline LayoutIDs MakeLayouts() {
     LayoutIDs ids;
     BuildLayout("HUD", ids.hud, BuildHud);
     BuildLayout("Pause Menu", ids.pause, BuildPause);
     BuildLayout("Death Screen", ids.death, BuildDeath);
     BuildLayout("Intermission", ids.intermission, BuildIntermission);
     BuildLayout("Victory", ids.victory, BuildVictory);
-    BuildLayout("Main Menu", ids.mainMenu, [&](LayoutB& m) { BuildMainMenu(m, playableLevels); });
+    BuildLayout("Main Menu", ids.mainMenu, BuildMainMenu);
     return ids;
 }

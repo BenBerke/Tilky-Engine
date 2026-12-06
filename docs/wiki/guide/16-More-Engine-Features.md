@@ -154,6 +154,9 @@ To make your own, right-click in the Asset Browser and choose **Create File > Sh
 everything the engine gives you. Lua can switch shaders while playing with `Renderer.AddPostShader`,
 `Renderer.RemovePostShader` and `Renderer.SetShaderParam`.
 
+Shaders are an advanced feature written in GLSL. The [Shaders](../Shaders.md) page explains them in full,
+and [Shader Examples](../ShaderExamples.md) has ready-made ones to copy.
+
 ## Moving more than doors and lifts
 
 - **Raise Stairs** makes a staircase rise, one step at a time, out of neighbouring sectors.

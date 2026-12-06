@@ -27,7 +27,12 @@ To move something, press **E** for Entity Mode and drag it. To delete it, click 
 
 ## What's in the box
 
-Open the **Prefab Gallery** level and press **P** to walk around all of these.
+Open the **Prefab Gallery** level and press **P** to walk around all of these. Past the rows are
+some things that aren't prefabs: a running **crusher** (a sector with the Crusher preset), an alcove
+whose back wall is a **gateway** to a garden far away, a free-standing **booth that's bigger on the
+inside** (its front is a gateway to a big hall), an alcove into an **endless corridor**, and through
+the north wall a **room over room**: one sector with two floors, a low door into the bottom room and
+stairs up to the top one.
 
 ### Enemies: `Prefabs/Enemies`
 

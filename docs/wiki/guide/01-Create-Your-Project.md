@@ -56,7 +56,7 @@ Look at the **Asset Browser**, the panel that lists your project's files.
 | **Level 3 - Courtyard** | Outdoors, buildings, a monster trap |
 | **Level 4 - The Tripod** | A boss fight, and an exit that opens when the boss dies |
 | **Blank Base Level** | One empty room with a player. Copy this to start your own level. |
-| **Prefab Gallery** | Every prefab in the kit, in rows |
+| **Prefab Gallery** | Every prefab in the kit, in rows, plus a crusher, gateways and a room over room |
 | **Gateway Showcase** | Gateways: walls you see and walk through into another place, an endless corridor |
 
 Open any level from the **Levels** folder in the Asset Browser. You'll see **yellow comment pins**

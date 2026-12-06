@@ -2,7 +2,8 @@
 -- Run: playtest <project.tilky> "Main Menu" <outDir> 6000 --menulua SkillTest
 -- (on a fresh copy of the template; the harness puts this on the Main Menu and the Player).
 --   1. Main menu: New Game -> skill list -> Nightmare asks -> N goes back -> Back ->
---      Select Level -> Level 2 -> skills -> Back -> levels -> Level 1 -> Nightmare -> Y.
+--      Select Level -> arrows/keys through the levels -> Level 2 -> skills -> Back ->
+--      levels -> Left to Level 1 -> Nightmare -> Y.
 --   2. Level 1 on skills 5, 1, 3 and 4: which tagged things stay, kill totals, half
 --      damage on 1, double ammo on 1 and 5.
 --   3. Prefab Gallery on Nightmare: a dead Zombie comes back where it stood, Demons run
@@ -34,7 +35,7 @@ local function V(name) return Game.GetVariable(name) end
 local function E(name)
     local found = Game.FindEntities(name)
     if found ~= nil and #found > 0 then return found[1] end
-    for _, tag in ipairs({ "Skill Menu", "Nightmare Question", "Main Items", "Level List" }) do
+    for _, tag in ipairs({ "Skill Menu", "Nightmare Question", "Main Items", "Level List", "Level Arrows" }) do
         for _, e in ipairs(Game.FindEntitiesWithTag(tag)) do
             if e.name == name then return e end
         end
@@ -122,17 +123,60 @@ local function PlanMenu()
         Game.Signal("Menu Pick Select Level")
     end)
     Wait(5)
-    Then(function() Game.Signal("Menu Pick Level 2 - Keys") end)
+    local function Shows(name, count)
+        local label, counter = E("Level Name"), E("Level Count")
+        local text = (label and label.uiText.text or "?") .. " | " .. (counter and counter.uiText.text or "?")
+        return text == name .. " | " .. count, text
+    end
+    Then(function()
+        check("level picker shown", Enabled("Level Choice") and Enabled("Previous Level") and Enabled("Next Level")
+            and Enabled("Back") and not Enabled("New Game"))
+        local ok, text = Shows("OUTPOST", "1 / 4")
+        check("picker starts on level 1, examples hidden", ok, text)
+        req.name = "BOT:|SHOT=level_list"
+    end)
+    Wait(3)
+    Then(function()
+        req.name = "BOT:|"
+        Game.Signal("Menu Pick Next Level")
+    end)
+    Wait(3)
+    Then(function() local ok, text = Shows("KEYS", "2 / 4"); check("right arrow", ok, text) end)
+    Press("Left")
+    Wait(3)
+    Then(function() local ok, text = Shows("OUTPOST", "1 / 4"); check("Left key", ok, text) end)
+    Press("Left")
+    Wait(3)
+    Then(function()
+        local ok, text = Shows("THE TRIPOD", "4 / 4")
+        check("Left wraps to the last", ok, text)
+        req.name = "BOT:|SHOT=level_list_tripod"
+    end)
+    Wait(3)
+    Then(function() req.name = "BOT:|" end)
+    Press("Right")
+    Wait(3)
+    Press("Right")
+    Wait(3)
+    Then(function()
+        local ok, text = Shows("KEYS", "2 / 4")
+        check("Right key wraps forward", ok, text)
+        Game.Signal("Menu Pick Level Choice")
+    end)
     Wait(5)
     Then(function()
-        check("level leads to skills", Enabled("Skill 3") and not Enabled("Level 2 - Keys"))
+        check("level leads to skills", Enabled("Skill 3") and not Enabled("Level Choice") and not Enabled("Next Level"))
         Game.Signal("Menu Pick Skill Back")
     end)
     Wait(5)
     Then(function()
-        check("back to levels", Enabled("Level 2 - Keys") and not Enabled("Skill 3") and not Enabled("New Game"))
-        Game.Signal("Menu Pick Level 1 - Outpost")
+        local ok, text = Shows("KEYS", "2 / 4")
+        check("back to levels", Enabled("Level Choice") and Enabled("Next Level") and not Enabled("Skill 3")
+            and not Enabled("New Game") and ok, text)
     end)
+    Press("Left")
+    Wait(3)
+    Then(function() Game.Signal("Menu Pick Level Choice") end)
     Wait(5)
     Then(function() Game.Signal("Menu Pick Skill 5") end)
     Wait(5)

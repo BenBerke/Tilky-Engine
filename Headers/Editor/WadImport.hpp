@@ -2,8 +2,10 @@
 #define TILKY_ENGINE_WADIMPORT_HPP
 
 // Dropping a .wad on the Asset Browser: tells the user what the WAD is
-// (commercial, free, or asks when unknown), then extracts its walls and
-// flats as PNGs to Assets/WAD/<name>/Walls and /Flats.
+// (commercial, free, or asks when unknown), then extracts its art, sounds and
+// music to Assets/WAD/<name>/. In a project made from a template that ships
+// WadSwap.json the dialog also offers to replace the template's own files
+// with the WAD's (WadSwap).
 //
 // Every extracted file is recorded in WadAssets: which WAD it came from and
 // whether that WAD is copyrighted, so Export can keep those out of Data.pak

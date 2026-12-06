@@ -22,8 +22,9 @@ namespace WadRebuild {
         }
 
         // The kinds the import writes ("kind" in the list), pictures first.
-        enum Kind { WALL, FLAT, SPRITE, GRAPHIC, SOUND, MUSIC, KIND_COUNT };
-        constexpr const char* kKindNames[KIND_COUNT] = {"wall", "flat", "sprite", "graphic", "sound", "music"};
+        // COMPOSE is a template's picture put together from lumps (WadSwap).
+        enum Kind { WALL, FLAT, SPRITE, GRAPHIC, COMPOSE, SOUND, MUSIC, KIND_COUNT };
+        constexpr const char* kKindNames[KIND_COUNT] = {"wall", "flat", "sprite", "graphic", "compose", "sound", "music"};
 
         bool IsAudio(const int kind) { return kind == SOUND || kind == MUSIC; }
 
@@ -33,6 +34,7 @@ namespace WadRebuild {
             std::string lump;
             int kind = -1;    // -1: a kind this game doesn't know, never rebuilt
             std::string hash; // Wad::PixelHash for pictures, Wad::DataHash for sounds and music
+            ComposeSpec compose; // COMPOSE only
             bool done = false;
         };
 
@@ -96,6 +98,38 @@ namespace WadRebuild {
         }
     }
 
+    bool ParseCompose(const nlohmann::json& spec, ComposeSpec& out) {
+        if (!spec.is_object() || !spec.contains("layers") || !spec["layers"].is_array()) return false;
+        out.width = spec.value("w", 0);
+        out.height = spec.value("h", 0);
+        out.layers.clear();
+        for (const nlohmann::json& item : spec["layers"]) {
+            if (!item.is_object()) return false;
+            Wad::Layer layer;
+            layer.lump = item.value("lump", "");
+            layer.x = item.value("x", 0);
+            layer.y = item.value("y", 0);
+            layer.flip = item.value("flip", false);
+            layer.flat = item.value("flat", false);
+            layer.tile = item.value("tile", false);
+            if (layer.lump.empty()) return false;
+            out.layers.push_back(std::move(layer));
+        }
+        return out.width > 0 && out.height > 0 && !out.layers.empty();
+    }
+
+    nlohmann::json ComposeToJson(const ComposeSpec& spec) {
+        nlohmann::json layers = nlohmann::json::array();
+        for (const Wad::Layer& layer : spec.layers) {
+            nlohmann::json item = {{"lump", layer.lump}, {"x", layer.x}, {"y", layer.y}};
+            if (layer.flip) item["flip"] = true;
+            if (layer.flat) item["flat"] = true;
+            if (layer.tile) item["tile"] = true;
+            layers.push_back(std::move(item));
+        }
+        return {{"w", spec.width}, {"h", spec.height}, {"layers", std::move(layers)}};
+    }
+
     std::vector<fs::path> SearchFolders(const fs::path& dataRoot) {
         std::vector<fs::path> folders = {dataRoot};
 
@@ -138,6 +172,10 @@ namespace WadRebuild {
             for (int k = 0; k < KIND_COUNT; ++k)
                 if (kind == kKindNames[k]) need.kind = k;
             need.hash = file.value(IsAudio(need.kind) ? "data" : "pixels", "");
+            if (need.kind == COMPOSE && !ParseCompose(file.value("compose", nlohmann::json()), need.compose)) {
+                spdlog::error("WAD art: {} has a damaged recipe", need.path);
+                need.kind = -1;
+            }
             if (!need.path.empty() && need.wad < wads.size()) needs.push_back(std::move(need));
         }
 
@@ -164,6 +202,16 @@ namespace WadRebuild {
                           : Lower(fs::path(need.path).extension().string()) != it->second.extension) // an .ogg can't stand in for a .mid
                     return false;
                 generated.push_back({need.path, it->second.bytes});
+            }
+            else if (need.kind == COMPOSE) {
+                // Made from whatever this WAD has under the lump names; exact
+                // when its pixels match what the export saw.
+                std::string error;
+                const std::optional<Wad::Image> image = Wad::Compose(wad.file, need.lump, need.compose.width, need.compose.height,
+                                                                     need.compose.layers, error);
+                if (!image || (exact && Wad::PixelHash(*image) != need.hash)) return false;
+                const std::vector<std::uint8_t> png = Wad::EncodeStoredPng(*image);
+                generated.push_back({need.path, {png.begin(), png.end()}});
             }
             else {
                 const std::map<std::string, Wad::Image>& images = wad.Images(need.kind);

@@ -69,6 +69,7 @@ local bobTime = 0
 local bobOffset = Vector2(0, 0) -- back to the centre while firing
 local showing = false   -- is this the weapon on the Weapon View?
 local kickBack = 0      -- how far the picture is jumped down, 0 to 1 of spriteKick
+local wasFiring = false -- the cooldown was still running last frame
 
 -- The HUD's Weapon View script. Nil if this level has no HUD: the weapon still
 -- works, it just can't be seen. Kept between frames: GetScript is one of the
@@ -234,9 +235,16 @@ function Update()
         return
     end
 
-    -- Back to the resting frame once the firing frames are done. This is also
-    -- what puts this weapon's picture up as it starts to rise.
-    if cooldown <= 0 and readyFlipbook ~= "" and not view:IsShowingFlipbook(readyFlipbook) then
+    -- Resting: back to the resting frame and the walking bob once the firing
+    -- frames are done (this is also what puts this weapon's picture up as it
+    -- starts to rise). It waits one frame after a shot ends: WeaponHolder refires
+    -- a held trigger then, and going straight from the last firing frame into
+    -- the next shot, as Doom's A_ReFire does, keeps the resting picture and the
+    -- bob from flashing up between shots.
+    local firing = cooldown > 0
+    local resting = not firing and not wasFiring
+    wasFiring = firing
+    if resting and readyFlipbook ~= "" and not view:IsShowingFlipbook(readyFlipbook) then
         view:PlayFlipbook(readyFlipbook)
     end
 
@@ -252,7 +260,7 @@ function Update()
         local share = (velocity.x * velocity.x + velocity.z * velocity.z) / (fullBobAtSpeed * fullBobAtSpeed)
         local amount = bobAmount * size.y * math.min(share, 1)
         bobTime = bobTime + dt * bobSpeed
-        if cooldown <= 0 then
+        if resting then
             -- Doom's pixels are narrower than tall (320 x 200 on a 4:3 screen).
             bobOffset = Vector2(math.cos(bobTime) * amount * (200 / 240), math.abs(math.sin(bobTime)) * amount)
         else
