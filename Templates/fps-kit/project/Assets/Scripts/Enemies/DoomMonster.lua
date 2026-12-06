@@ -379,12 +379,22 @@ local fireVictim = nil
 -- Doom's P_Random.
 local function P_Random() return math.random(0, 255) end
 
+-- A player's PlayerHealth script and its healthVariable, by entity ID, so Alive
+-- doesn't call GetScript (one of the slowest calls) every tic.
+local playerHealths = {}
+
 local function Alive(e)
     if e == nil or not e.isValid or not e.enabled then return false end
-    if e.monsterAI ~= nil then return e.monsterAI.state ~= MonsterAIState.Dead end
-    local health = e:GetScript("PlayerHealth")
-    if health.isValid then return Game.GetVariable(health.healthVariable or "Health") > 0 end
-    return true
+    local ai = e.monsterAI
+    if ai ~= nil then return ai.state ~= MonsterAIState.Dead end
+    local known = playerHealths[e.id]
+    if known == nil or not known.script.isValid then
+        local health = e:GetScript("PlayerHealth")
+        if not health.isValid then return true end
+        known = { script = health, variable = health.healthVariable or "Health" }
+        playerHealths[e.id] = known
+    end
+    return Game.GetVariable(known.variable) > 0
 end
 
 local function RadiusOf(e)

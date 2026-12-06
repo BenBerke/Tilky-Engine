@@ -30,17 +30,19 @@ function Update()
 
     entity.rigidbody:Stop() -- a last shot's knockback mustn't slide it along
 
-    local position = entity.transform.position
+    local transform = entity.transform
+    local position = transform.position
     local sector = Game.GetSectorAt(position)
     if sector == nil then return end
 
     local floor = sector:GetFloorHeightAt(position)
     if position.y > floor then
+        local dt = GameTime.deltaTime
         fallSpeed = fallSpeed + fallAcceleration * GameTime.deltaTime
-        position.y = math.max(floor, position.y - fallSpeed * GameTime.deltaTime)
+        position.y = math.max(floor, position.y - fallSpeed * dt)
     else
         fallSpeed = 0
         position.y = floor
     end
-    entity.transform.position = position
+    transform.position = position
 end

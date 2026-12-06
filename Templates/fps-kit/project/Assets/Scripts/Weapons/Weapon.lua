@@ -71,12 +71,19 @@ local showing = false   -- is this the weapon on the Weapon View?
 local kickBack = 0      -- how far the picture is jumped down, 0 to 1 of spriteKick
 
 -- The HUD's Weapon View script. Nil if this level has no HUD: the weapon still
--- works, it just can't be seen.
+-- works, it just can't be seen. Kept between frames: GetScript is one of the
+-- slowest calls a script can make, and the view rarely changes.
+local foundViewEntity = nil
+local foundView = nil
 local function FindView()
     local viewEntity = Global.WeaponView
     if viewEntity == nil or not viewEntity.isValid then return nil end
-    local view = viewEntity:GetScript("WeaponView")
-    return view.isValid and view or nil
+    if viewEntity ~= foundViewEntity or foundView == nil or not foundView.isValid then
+        foundViewEntity = viewEntity
+        local view = viewEntity:GetScript("WeaponView")
+        foundView = view.isValid and view or nil
+    end
+    return foundView
 end
 
 -- ── Used by WeaponHolder.lua ────────────────────────────────────────────────
@@ -237,10 +244,11 @@ function Update()
     -- everything is measured against the size the picture currently has.
     local size = view:GetSize()
     local offset = Vector2(0, ((1 - holder) * lowerDistance + kickBack * spriteKick) * size.y)
-    if owner ~= nil and owner.rigidbody ~= nil then
+    local body = owner ~= nil and owner.rigidbody or nil
+    if body ~= nil then
         -- Doom's bob grows with the square of the speed up to its cap, and its clock
         -- always runs. While firing the weapon sits in the centre, not bobbing.
-        local velocity = owner.rigidbody.velocity
+        local velocity = body.velocity
         local share = (velocity.x * velocity.x + velocity.z * velocity.z) / (fullBobAtSpeed * fullBobAtSpeed)
         local amount = bobAmount * size.y * math.min(share, 1)
         bobTime = bobTime + dt * bobSpeed

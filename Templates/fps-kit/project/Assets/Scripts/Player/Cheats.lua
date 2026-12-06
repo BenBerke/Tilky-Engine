@@ -346,6 +346,8 @@ function Update()
     -- Typing only counts while playing: not in a menu, not dead.
     if not Allowed() or GameTime.timeScale == 0 or Game.GetVariable("Health") <= 0 then return end
 
+    -- One call when nothing was pressed, instead of one per letter.
+    if Input.GetAnyKeyDown() == nil then return end
     for _, letter in ipairs(LETTERS) do
         if Input.GetKeyDown(letter.key) then
             typed = (typed .. letter.text):sub(-MAX_TYPED)

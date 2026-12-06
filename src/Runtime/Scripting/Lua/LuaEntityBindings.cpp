@@ -9,6 +9,7 @@
 #include "Headers/Objects/LuaWrappers.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaScriptRuntime.hpp"
+#include "Headers/Runtime/Scripting/Lua/LuaWrapperCache.hpp"
 #include "Headers/Runtime/Sound/AudioSystem.hpp"
 #include "Headers/Runtime/Gameplay/UIButtonSystem.hpp"
 #include "Headers/Map/LevelManager.hpp"
@@ -303,12 +304,9 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         "transform",
         sol::property(
             [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                const sol::state_view luaState(state);
-
                 if (!entity.HasTransform()) return sol::lua_nil;
 
-
-                return sol::make_object(luaState, entity.GetTransform());
+                return LuaWrapperCache::Get(state, entity.GetTransform());
             }
         ),
 
@@ -318,11 +316,9 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         "sprite",
         sol::property(
             [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                const sol::state_view luaState(state);
-
                 if (!entity.HasSprite()) return sol::lua_nil;
 
-                return sol::make_object(luaState, entity.GetSprite());
+                return LuaWrapperCache::Get(state, entity.GetSprite());
             }
         ),
 
@@ -332,11 +328,9 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         "audioSource",
         sol::property(
             [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                const sol::state_view luaState(state);
-
                 if (!entity.HasAudioSource()) return sol::lua_nil;
 
-                return sol::make_object(luaState, entity.GetAudioSource());
+                return LuaWrapperCache::Get(state, entity.GetAudioSource());
             }
         ),
 
@@ -359,12 +353,17 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         // returned Behaviour needs no owner-ID or filename lookup - it is
         // forwarded straight into that script's own environment.
         "GetScript",
-        &ScriptEntity::GetScript,
+        // The same Behaviour object for the same script each time (see LuaWrapperCache).
+        [](const ScriptEntity& entity, const std::string_view name, const sol::this_state state) {
+            return LuaWrapperCache::Get(state, entity.GetScript(name));
+        },
 
         // Unambiguous lookup by the script's globally-unique instance id -
         // what a serialized Behaviour-reference field resolves through.
         "GetScriptById",
-        &ScriptEntity::GetScriptById,
+        [](const ScriptEntity& entity, const ScriptInstanceID instanceId, const sol::this_state state) {
+            return LuaWrapperCache::Get(state, entity.GetScriptById(instanceId));
+        },
 
         // Every script attached to this Entity, as Behaviour references.
         "GetScripts",
@@ -376,11 +375,9 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         "playerController",
         sol::property(
             [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                const sol::state_view luaState(state);
-
                 if (!entity.HasPlayerController()) return sol::lua_nil;
 
-                return sol::make_object(luaState, entity.GetPlayerController());
+                return LuaWrapperCache::Get(state, entity.GetPlayerController());
             }
         ),
 
@@ -390,11 +387,9 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         "camera",
         sol::property(
             [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                const sol::state_view luaState(state);
-
                 if (!entity.HasCamera()) return sol::lua_nil;
 
-                return sol::make_object(luaState, entity.GetCamera());
+                return LuaWrapperCache::Get(state, entity.GetCamera());
             }
         ),
 
@@ -404,11 +399,9 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         "collider",
         sol::property(
             [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                const sol::state_view luaState(state);
-
                 if (!entity.HasCollider()) return sol::lua_nil;
 
-                return sol::make_object(luaState, entity.GetCollider());
+                return LuaWrapperCache::Get(state, entity.GetCollider());
             }
         ),
 
@@ -418,11 +411,9 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         "rigidbody",
         sol::property(
             [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                const sol::state_view luaState(state);
-
                 if (!entity.HasRigidbody()) return sol::lua_nil;
 
-                return sol::make_object(luaState, entity.GetRigidbody());
+                return LuaWrapperCache::Get(state, entity.GetRigidbody());
             }
         ),
 
@@ -432,11 +423,9 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         "model",
         sol::property(
             [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                const sol::state_view luaState(state);
-
                 if (!entity.HasModel()) return sol::lua_nil;
 
-                return sol::make_object(luaState, entity.GetModel());
+                return LuaWrapperCache::Get(state, entity.GetModel());
             }
         ),
 
@@ -446,11 +435,9 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         "flipbook",
         sol::property(
             [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                const sol::state_view luaState(state);
-
                 if (!entity.HasFlipbook()) return sol::lua_nil;
 
-                return sol::make_object(luaState, entity.GetFlipbook());
+                return LuaWrapperCache::Get(state, entity.GetFlipbook());
             }
         ),
 
@@ -460,11 +447,9 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         "pathfinder",
         sol::property(
             [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                const sol::state_view luaState(state);
-
                 if (!entity.HasPathfinder()) return sol::lua_nil;
 
-                return sol::make_object(luaState, entity.GetPathfinder());
+                return LuaWrapperCache::Get(state, entity.GetPathfinder());
             }
         ),
 
@@ -477,23 +462,20 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         "monsterAI",
         sol::property(
             [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                const sol::state_view luaState(state);
-
                 if (!entity.HasMonsterAI()) return sol::lua_nil;
 
-                return sol::make_object(luaState, entity.GetMonsterAI());
+                return LuaWrapperCache::Get(state, entity.GetMonsterAI());
             }
         ),
 
         "particleEmitter",
         sol::property(
             [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                const sol::state_view luaState(state);
                 const ScriptParticleEmitter emitter = entity.GetParticleEmitter();
 
                 if (!emitter.IsValid()) return sol::lua_nil;
 
-                return sol::make_object(luaState, emitter);
+                return LuaWrapperCache::Get(state, emitter);
             }
         ),
 
@@ -503,11 +485,9 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         "uiTransform",
         sol::property(
             [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                const sol::state_view luaState(state);
-
                 if (!entity.HasUITransform()) return sol::lua_nil;
 
-                return sol::make_object(luaState, entity.GetUITransform());
+                return LuaWrapperCache::Get(state, entity.GetUITransform());
             }
         ),
 
@@ -517,11 +497,9 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         "uiSprite",
         sol::property(
             [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                const sol::state_view luaState(state);
-
                 if (!entity.HasUISprite()) return sol::lua_nil;
 
-                return sol::make_object(luaState, entity.GetUISprite());
+                return LuaWrapperCache::Get(state, entity.GetUISprite());
             }
         ),
 
@@ -531,11 +509,9 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         "uiText",
         sol::property(
             [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                const sol::state_view luaState(state);
-
                 if (!entity.HasUIText()) return sol::lua_nil;
 
-                return sol::make_object(luaState, entity.GetUIText());
+                return LuaWrapperCache::Get(state, entity.GetUIText());
             }
         ),
 
@@ -545,11 +521,9 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         "uiButton",
         sol::property(
             [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                const sol::state_view luaState(state);
-
                 if (!entity.HasUIButton()) return sol::lua_nil;
 
-                return sol::make_object(luaState, entity.GetUIButton());
+                return LuaWrapperCache::Get(state, entity.GetUIButton());
             }
         ),
 

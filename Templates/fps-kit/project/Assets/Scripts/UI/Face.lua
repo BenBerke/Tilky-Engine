@@ -31,7 +31,11 @@ local function Band(health)
     return math.min(4, math.floor((100 - math.min(100, health)) * 5 / 101))
 end
 
+-- Only when the picture changes: setting a texture looks it up by name.
+local shownName = nil
 local function Show(name)
+    if name == shownName then return end
+    shownName = name
     entity.uiSprite.textureIndex = pictureFolder .. name .. ".png"
 end
 

@@ -88,9 +88,11 @@ end
 -- ── Callbacks ───────────────────────────────────────────────────────────────
 
 local function SetAlpha(view, alpha)
-    if view == nil or not view.isValid or view.uiSprite == nil then return end
-    local color = view.uiSprite.color
-    if color.w ~= alpha then view.uiSprite.color = Vector4(color.x, color.y, color.z, alpha) end
+    if view == nil or not view.isValid then return end
+    local sprite = view.uiSprite
+    if sprite == nil then return end
+    local color = sprite.color
+    if color.w ~= alpha then sprite.color = Vector4(color.x, color.y, color.z, alpha) end
 end
 
 function Start()

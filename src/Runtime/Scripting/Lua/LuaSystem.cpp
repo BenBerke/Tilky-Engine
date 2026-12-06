@@ -19,6 +19,7 @@
 #include "Headers/Runtime/RuntimeEditor/EditorFunctions.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaScriptRuntime.hpp"
+#include "Headers/Runtime/Scripting/Lua/LuaWrapperCache.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaScriptCompiler.hpp"
 #include "Headers/Runtime/Sound/AudioSystem.hpp"
 #include "Headers/Runtime/EventSystem.hpp"
@@ -204,6 +205,10 @@ namespace {
         bool started = false;   // Start() has run at least once
         bool enabled = false;   // last computed effective-enabled state (script.enabled && owner.enabled)
         bool destroyed = false; // OnDestroy has already fired - guards against double teardown
+
+        // Its script's `expose` field names (usually none), copied when it was
+        // made, so a Behaviour read checks this instead of looking up the asset.
+        std::vector<std::string> exposedFields;
     };
 
     struct ScriptGameTime {};
@@ -353,14 +358,12 @@ namespace {
 
     // `expose` fields belong to their own script; reaching one through a
     // Behaviour reference is a Lua error.
-    void ThrowIfExposedField(const ScriptInstance& instance, const std::string& key) {
-        const auto assetIt = scriptAssets.find(instance.scriptId);
-        if (assetIt == scriptAssets.end()) return;
+    bool IsExposedField(const ScriptInstance& instance, const std::string_view key) {
+        return std::ranges::any_of(instance.exposedFields, [key](const std::string& name) { return name == key; });
+    }
 
-        const bool exposed = std::ranges::any_of(assetIt->second.publicFields, [&key](const ScriptPublicField& field) {
-            return field.isPrivate && field.name == key;
-        });
-        if (exposed)
+    void ThrowIfExposedField(const ScriptInstance& instance, const std::string& key) {
+        if (IsExposedField(instance, key))
             throw sol::error(fmt::format("'{}' is an exposed field of script '{}' - other scripts can't read or write it (declare it public instead)",
                                          key, ScriptChunkName(instance.scriptId)));
     }
@@ -1189,9 +1192,13 @@ namespace {
             return false;
         }
 
+        instance.exposedFields.clear();
         const auto assetIt = scriptAssets.find(assetId);
 
         if (assetIt != scriptAssets.end()) {
+            for (const ScriptPublicField& field : assetIt->second.publicFields)
+                if (field.isPrivate) instance.exposedFields.push_back(field.name);
+
             for (const ScriptPublicField& field : assetIt->second.publicFields) {
                 const auto valueIt = script.publicValues.find(field.name);
                 if (valueIt == script.publicValues.end()) continue;
@@ -1536,6 +1543,117 @@ namespace {
     // ScriptBehaviourRef::LuaGet/LuaSet in LuaWrappers.hpp for why isValid/
     // entity/enabled are handled inside those two functions instead of
     // being registered as ordinary usertype properties.
+    // behaviour.field / behaviour:Function(): ScriptBehaviourRef::LuaGet as a
+    // plain C function. Through sol2 every read copied the key into a
+    // std::string and the value into a registry reference (~340 ns for
+    // `isValid`, measured 2026-12-06). Same results and the same error.
+    int BehaviourIndex(lua_State* L) {
+        // Arg 1 is always a Behaviour: this is its own metatable's __index.
+        const ScriptBehaviourRef& ref = *sol::stack::get<ScriptBehaviourRef*>(L, 1);
+
+        const int keyType = lua_type(L, 2);
+        if (keyType != LUA_TSTRING && keyType != LUA_TNUMBER) {
+            lua_pushnil(L);
+            return 1;
+        }
+        std::size_t length = 0;
+        const char* keyText = lua_tolstring(L, 2, &length); // a number key becomes its text, as before
+        const std::string_view key(keyText, length);
+
+        if (key == "isValid") {
+            lua_pushboolean(L, ref.IsValid());
+            return 1;
+        }
+        if (key == "entity") return sol::stack::push(L, ref.GetEntity());
+        if (key == "enabled") {
+            lua_pushboolean(L, ref.GetEnabled());
+            return 1;
+        }
+
+        const ScriptInstance* instance = ref.OwnerCurrent() ? FindInstanceById(ref.instanceID) : nullptr;
+        if (instance == nullptr || instance->ownerID != ref.ownerID || instance->destroyed || !instance->environment.valid()) {
+            lua_pushnil(L);
+            return 1;
+        }
+
+        if (IsExposedField(*instance, key)) {
+            lua_pushfstring(L, "'%s' is an exposed field of script '%s.lua' - other scripts can't read or write it (declare it public instead)",
+                            keyText, instance->scriptId.c_str());
+            return lua_error(L); // nothing with a destructor is alive here
+        }
+
+        // Not raw: like before, a name the script doesn't have reads the globals.
+        instance->environment.push(L);
+        lua_pushvalue(L, 2);
+        lua_gettable(L, -2);
+        return 1;
+    }
+
+    // __index wrapper for sol2 usertypes: remembers each method it hands out.
+    // sol2 makes a new C closure for every method lookup (~180 ns and 64
+    // bytes of garbage for `e:HasTag(...)`, measured 2026-12-06), though a
+    // type's methods never change. Upvalue 1 is sol2's own __index, upvalue 2
+    // the type's table of methods found so far. Only C functions are kept:
+    // sol2 methods are C closures, while properties give values; no engine
+    // property returns a C function.
+    int CachedUsertypeIndex(lua_State* L) {
+        const bool stringKey = lua_type(L, 2) == LUA_TSTRING;
+        if (stringKey) {
+            lua_pushvalue(L, 2);
+            if (lua_rawget(L, lua_upvalueindex(2)) != LUA_TNIL) return 1;
+            lua_pop(L, 1);
+        }
+
+        lua_pushvalue(L, lua_upvalueindex(1));
+        lua_pushvalue(L, 1);
+        lua_pushvalue(L, 2);
+        lua_call(L, 2, 1);
+
+        if (stringKey && lua_iscfunction(L, -1)) {
+            lua_pushvalue(L, 2);
+            lua_pushvalue(L, -2);
+            lua_rawset(L, lua_upvalueindex(2));
+        }
+        return 1;
+    }
+
+    // Puts CachedUsertypeIndex in front of every sol2 usertype metatable's
+    // __index (sol2 keeps them in the registry under "sol.<type>..." names).
+    // Behaviour's __index is dynamic (another script's fields) and is left alone.
+    void CacheUsertypeMethods(lua_State* L) {
+        std::vector<int> metatables;
+        lua_pushnil(L);
+        while (lua_next(L, LUA_REGISTRYINDEX) != 0) {
+            // Key at -2, value at -1. Never lua_tolstring a non-string key here: it would break lua_next.
+            if (lua_type(L, -2) == LUA_TSTRING && lua_type(L, -1) == LUA_TTABLE) {
+                const std::string_view name = lua_tostring(L, -2);
+                if (name.starts_with("sol.")) {
+                    lua_pushvalue(L, -1);
+                    metatables.push_back(luaL_ref(L, LUA_REGISTRYINDEX));
+                }
+            }
+            lua_pop(L, 1);
+        }
+
+        for (const int ref : metatables) {
+            lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
+            const int meta = lua_gettop(L);
+            lua_pushliteral(L, "__index");
+            lua_rawget(L, meta);
+            const lua_CFunction index = lua_tocfunction(L, -1);
+            if (index != nullptr && index != BehaviourIndex && index != CachedUsertypeIndex) {
+                // Stack: meta, original __index.
+                lua_createtable(L, 0, 16);
+                lua_pushcclosure(L, CachedUsertypeIndex, 2);
+                lua_pushliteral(L, "__index");
+                lua_insert(L, -2);
+                lua_rawset(L, meta);
+            }
+            lua_settop(L, meta - 1);
+            luaL_unref(L, LUA_REGISTRYINDEX, ref);
+        }
+    }
+
     void RegisterBehaviourRefBindings(sol::state& luaState) {
         luaState.new_usertype<ScriptBehaviourRef>(
             "Behaviour",
@@ -1544,6 +1662,20 @@ namespace {
             sol::meta_function::index, &ScriptBehaviourRef::LuaGet,
             sol::meta_function::new_index, &ScriptBehaviourRef::LuaSet
         );
+
+        // Reads go straight to BehaviourIndex instead of through sol2.
+        lua_State* L = luaState.lua_state();
+        for (const std::string* name : {&sol::usertype_traits<ScriptBehaviourRef>::metatable(),
+                                        &sol::usertype_traits<ScriptBehaviourRef*>::metatable(),
+                                        &sol::usertype_traits<sol::d::u<ScriptBehaviourRef>>::metatable()}) {
+            luaL_getmetatable(L, name->c_str());
+            if (lua_istable(L, -1)) {
+                lua_pushliteral(L, "__index");
+                lua_pushcfunction(L, BehaviourIndex);
+                lua_rawset(L, -3);
+            }
+            lua_pop(L, 1);
+        }
 
         // Behaviour's real shape is dynamic (see LuaGet/LuaSet) so LuaLS
         // cannot infer its fields the way it can a normal usertype - this at
@@ -1694,6 +1826,8 @@ bool LuaScriptSystem::Initialize() {
         );
 
         RegisterBindings(*this);
+        // After every usertype exists.
+        CacheUsertypeMethods(lua.lua_state());
 
         // Shared by every script. Made here and not in Start() so it lives as
         // long as this Lua state - the whole game session, across level
@@ -1737,6 +1871,8 @@ void LuaScriptSystem::Start(Level& level) {
         Prefab::ClearScriptCopies();
         fixedUpdateAccumulator = 0.0f;
         invokeTick = 0;
+        // Handles from the last session point at a level that is gone.
+        LuaWrapperCache::Reset();
     }
     {
         ZoneScopedN("Scripting::Init");
@@ -1871,9 +2007,11 @@ void LuaScriptSystem::DispatchSectorOccupancyEvents(Level& level) {
     for (const Sector& sector : level.sectors) {
         std::vector<ID>& before = lastSectorOccupants[sector.id];
 
+        // Compared before copying: most sectors don't change in a frame.
+        if (sector.entitiesInside == before) continue;
+
         // Copied: a handler can move entities, which rewrites entitiesInside.
         const std::vector<ID> now = sector.entitiesInside;
-        if (now == before) continue;
 
         std::vector<ID> entered;
         std::vector<ID> exited;
@@ -2332,6 +2470,8 @@ void LuaScriptSystem::Shutdown() {
     pendingDestroys.clear();
     scriptAssets.clear();
 
+    // Before the state goes: the cache holds a reference into it.
+    LuaWrapperCache::Reset();
     lua = sol::state {};
 
     spdlog::info("Lua scripting shutdown");

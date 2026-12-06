@@ -43,9 +43,27 @@ local waitForRelease = true  -- a click that closed a menu or started the level 
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 
+-- Each weapon's ownedVariable and ammoVariable, read from its script once:
+-- reading another script's field every frame is slow, and these never change.
+local ownedVariables = {}
+local ammoVariables = {}
+
 local function Owns(weapon)
-    local variable = weapon.ownedVariable
+    local variable = ownedVariables[weapon]
+    if variable == nil then
+        variable = weapon.ownedVariable
+        ownedVariables[weapon] = variable
+    end
     return variable == "" or Game.GetVariable(variable) ~= 0
+end
+
+local function AmmoVariableOf(weapon)
+    local variable = ammoVariables[weapon]
+    if variable == nil then
+        variable = weapon.ammoVariable
+        ammoVariables[weapon] = variable
+    end
+    return variable
 end
 
 -- Starts changing to `weapon`: the current one lowers, then that one rises.
@@ -111,9 +129,10 @@ function Update()
     end
 
     -- Dead, or a menu is open: leave the weapon alone.
-    if GameTime.timeScale == 0 or Game.GetVariable(healthVariable) <= 0 then
+    local dead = Game.GetVariable(healthVariable) <= 0
+    if GameTime.timeScale == 0 or dead then
         waitForRelease = true
-        if current ~= nil and Game.GetVariable(healthVariable) <= 0 then current:Drop() end
+        if current ~= nil and dead then current:Drop() end
         return
     end
 
@@ -144,8 +163,9 @@ function Update()
 
     if current == nil then return end
 
-    if current.ammoVariable ~= "" then
-        Game.SetVariable(shownAmmoVariable, Game.GetVariable(current.ammoVariable))
+    local ammoVariable = AmmoVariableOf(current)
+    if ammoVariable ~= "" then
+        Game.SetVariable(shownAmmoVariable, Game.GetVariable(ammoVariable))
     else
         Game.SetVariable(shownAmmoVariable, 0)
     end

@@ -57,19 +57,21 @@ local function UpdateViewOffsets(dt)
 end
 
 function Update()
-    if GameTime.deltaTime > 0 then UpdateViewOffsets(GameTime.deltaTime) end
+    local dt = GameTime.deltaTime
+    if dt > 0 then UpdateViewOffsets(dt) end
 
     -- The Die dispatch lowers the eye by itself, so step aside.
     if Game.GetVariable("Health") <= 0 then return end
 
     local body = entity.rigidbody
     local velocity = body.velocity
+    local grounded = body.isGrounded
 
-    if body.isGrounded and not wasGrounded then
+    if grounded and not wasGrounded then
         if lastFallSpeed >= hardLandingSpeed then Audio.Play2D(landSound) end
-    elseif wasGrounded and not body.isGrounded and velocity.y > jumpSoundSpeed then
+    elseif wasGrounded and not grounded and velocity.y > jumpSoundSpeed then
         Audio.Play2D(jumpSound)
     end
-    wasGrounded = body.isGrounded
+    wasGrounded = grounded
     lastFallSpeed = math.max(0, -velocity.y)
 end

@@ -2209,15 +2209,28 @@ struct ScriptEntity {
     // "Player/Health" find a script stored at "Assets/Scripts/Player/Health.lua".
     // Use GetScriptById for an unambiguous lookup when several same-named
     // scripts might be attached.
-    [[nodiscard]] bool HasScriptNamed(const std::string& scriptName) const {
-        if (LiveLevel() == nullptr) return false;
+    [[nodiscard]] bool HasScriptNamed(const std::string_view scriptName) const {
+        return FindScriptNamed(scriptName) != nullptr;
+    }
 
-        const std::string wanted = std::filesystem::path(scriptName).filename().string();
+    // The final path segment of a script id or name ("Player/Health" -> "Health").
+    // Plain text, not std::filesystem: a path costs a wide-string conversion on
+    // Windows, and GetScript runs this for every script on the entity.
+    [[nodiscard]] static std::string_view ScriptNameSegment(const std::string_view name) {
+        const std::size_t slash = name.find_last_of("/\\");
+        return slash == std::string_view::npos ? name : name.substr(slash + 1);
+    }
 
-        for (const ComponentScript* script : LiveLevel()->scripts.GetAll(ownerID))
-            if (std::filesystem::path(script->fileName).filename().string() == wanted) return true;
+    // The owner's first script whose id ends in `scriptName`'s final segment.
+    [[nodiscard]] const ComponentScript* FindScriptNamed(const std::string_view scriptName) const {
+        const Level* live = LiveLevel();
+        if (live == nullptr) return nullptr;
 
-        return false;
+        const std::string_view wanted = ScriptNameSegment(scriptName);
+        for (const ComponentScript& script : live->scripts.components)
+            if (script.ownerID == ownerID && ScriptNameSegment(script.fileName) == wanted) return &script;
+
+        return nullptr;
     }
 
     // Tags are defined only in Project Settings. Scripts can give an Entity
@@ -2353,17 +2366,9 @@ struct ScriptEntity {
     // several same-named scripts are attached, this returns the first one
     // found; use GetScriptById for an unambiguous lookup, or GetScripts() to
     // enumerate every instance.
-    [[nodiscard]] ScriptBehaviourRef GetScript(const std::string& scriptName) const {
-        if (LiveLevel() == nullptr) return {LiveLevel(), ownerID, INVALID_SCRIPT_INSTANCE_ID};
-
-        const std::string wanted = std::filesystem::path(scriptName).filename().string();
-
-        for (const ComponentScript* script : LiveLevel()->scripts.GetAll(ownerID)) {
-            if (std::filesystem::path(script->fileName).filename().string() == wanted)
-                return {LiveLevel(), ownerID, script->instanceID};
-        }
-
-        return {LiveLevel(), ownerID, INVALID_SCRIPT_INSTANCE_ID};
+    [[nodiscard]] ScriptBehaviourRef GetScript(const std::string_view scriptName) const {
+        const ComponentScript* script = FindScriptNamed(scriptName);
+        return {LiveLevel(), ownerID, script != nullptr ? script->instanceID : INVALID_SCRIPT_INSTANCE_ID};
     }
 
     // Looks up an attached script (Behaviour) by its exact, globally-unique
@@ -2460,6 +2465,11 @@ public:
     // level doesn't reach what has the same ID in this one (see Level::GetEntityForHandle).
     std::uint32_t epoch = LevelEpoch::current;
 };
+
+// Pushing a ScriptEntity to Lua gives the one object already made for that
+// entity, if a script still holds it (LuaWrapperCache.cpp). Declared here,
+// next to the type, so every file that pushes an entity uses it.
+int sol_lua_push(sol::types<ScriptEntity>, lua_State* L, const ScriptEntity& entity);
 
 // ---------------------------------------------------------
 // Behaviour <-> Entity cross-reference definitions
