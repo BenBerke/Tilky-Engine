@@ -3401,6 +3401,11 @@ namespace {
         std::vector<std::string>& stack = PostShaders::CurrentSettings().defaultStack;
         bool changed = false;
 
+        // The whole list is a drop target too (below), so a shader can go in
+        // while it's empty: dropped on a row it replaces it, anywhere else
+        // it's added at the end.
+        ImGui::BeginGroup();
+
         if (stack.empty()) ImGui::TextDisabled("%s", Get("editor.project.post_shaders.empty").c_str());
 
         int moveUp = -1;
@@ -3452,6 +3457,18 @@ namespace {
             changed = true;
         }
         HoverTooltip(Get("editor.tooltip.project.post_shaders.add").c_str());
+
+        ImGui::EndGroup();
+
+        // A row's own field is the smaller target, so ImGui gives it the drop
+        // when the shader lands on one.
+        if (ImGui::BeginDragDropTarget()) {
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::Shader))) {
+                stack.push_back(AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::Shader));
+                changed = true;
+            }
+            ImGui::EndDragDropTarget();
+        }
 
         return changed;
     }

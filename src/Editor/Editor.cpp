@@ -32,6 +32,29 @@ namespace MapEditorInternal {
 namespace {
     ImGuiContext* imguiContext = nullptr;
 
+    // During a drag the SDL backend can't say which OS window the mouse is
+    // over, so ImGui takes the most recently focused one there. Starting a
+    // drag focuses the editor window, so a pulled-out panel on top of it
+    // (they're owned by it, so always in front - see Init) lost every drop
+    // to whatever was behind it. Owned windows are re-stamped as focused
+    // after their owner, keeping their own order, so ImGui's guess matches
+    // what's on screen.
+    void KeepOwnedViewportsAboveOwners() {
+        ImGuiContext& g = *GImGui;
+        if (!(g.IO.ConfigFlags & ImGuiConfigFlags_ViewportsEnable)) return;
+
+        ImVector<ImGuiViewportP*> owned;
+        for (ImGuiViewportP* viewport : g.Viewports)
+            if (viewport->ParentViewport != nullptr && viewport->LastFocusedStampCount < static_cast<ImGuiViewportP*>(viewport->ParentViewport)->LastFocusedStampCount)
+                owned.push_back(viewport);
+        if (owned.empty()) return;
+
+        std::ranges::sort(owned, {}, &ImGuiViewportP::LastFocusedStampCount);
+        for (ImGuiViewportP* viewport : owned)
+            if (viewport->LastFocusedStampCount < static_cast<ImGuiViewportP*>(viewport->ParentViewport)->LastFocusedStampCount)
+                viewport->LastFocusedStampCount = ++g.ViewportFocusedStampCount;
+    }
+
     // The window's size this frame, which the panels and ImGui are drawn at
     // (screenWidth/screenHeight are the 2D canvas's).
     int windowWidth = 1080;
@@ -456,6 +479,7 @@ namespace Editor {
         if (sceneRunning) RuntimeSession::RenderEditorView();
 
         canvasRenderer->ImGuiBackendNewFrame();
+        KeepOwnedViewportsAboveOwners();
         ImGui::NewFrame();
 
         const ImGuiIO &io = ImGui::GetIO();
