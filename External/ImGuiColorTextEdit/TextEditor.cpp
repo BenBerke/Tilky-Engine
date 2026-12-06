@@ -1141,8 +1141,12 @@ void TextEditor::Render(const char* aTitle, const ImVec2& aSize, bool aBorder)
 
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::ColorConvertU32ToFloat4(mPalette[(int)PaletteIndex::Background]));
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
+	// Tilky: NoNavInputs - with keyboard navigation on, ImGui scrolls a
+	// window that has no navigable items whenever an arrow key is pressed
+	// (its "fallback" nav scroll), so the code moved on every arrow press
+	// as well as the cursor. Only EnsureCursorVisible() scrolls now.
 	if (!mIgnoreImGuiChild)
-		ImGui::BeginChild(aTitle, aSize, aBorder, ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_AlwaysHorizontalScrollbar | ImGuiWindowFlags_NoMove);
+		ImGui::BeginChild(aTitle, aSize, aBorder, ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_AlwaysHorizontalScrollbar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoNavInputs);
 
 	// Tilky: tell the app the keyboard is busy while the editor is focused,
 	// so its shortcuts and WASD stay quiet. Writing io.WantCaptureKeyboard/
@@ -2518,29 +2522,35 @@ void TextEditor::EnsureCursorVisible()
 		return;
 	}
 
-	float scrollX = ImGui::GetScrollX();
-	float scrollY = ImGui::GetScrollY();
+	// Tilky: scroll only when the cursor would leave the view, by just
+	// enough to keep it in. Upstream kept a 4-line margin (so the view
+	// moved before the cursor reached the edge) and compared pixel
+	// distances with character counts horizontally (so long lines jumped
+	// back and forth).
+	ImGuiWindow* window = ImGui::GetCurrentWindow();
+	const float scrollX = ImGui::GetScrollX();
+	const float scrollY = ImGui::GetScrollY();
 
-	auto height = ImGui::GetWindowHeight();
-	auto width = ImGui::GetWindowWidth();
+	// The visible part, without the scroll bars.
+	const float height = window->InnerRect.GetHeight();
+	const float width = window->InnerRect.GetWidth();
 
-	auto top = 1 + (int)ceil(scrollY / mCharAdvance.y);
-	auto bottom = (int)ceil((scrollY + height) / mCharAdvance.y);
+	const auto pos = GetActualCursorCoordinates();
 
-	auto left = (int)ceil(scrollX / mCharAdvance.x);
-	auto right = (int)ceil((scrollX + width) / mCharAdvance.x);
+	const float lineTop = pos.mLine * mCharAdvance.y;
+	const float lineBottom = lineTop + mCharAdvance.y;
+	if (lineTop < scrollY)
+		ImGui::SetScrollY(std::max(0.0f, lineTop));
+	else if (lineBottom > scrollY + height)
+		ImGui::SetScrollY(std::max(0.0f, lineBottom - height));
 
-	auto pos = GetActualCursorCoordinates();
-	auto len = TextDistanceToLineStart(pos);
-
-	if (pos.mLine < top)
-		ImGui::SetScrollY(std::max(0.0f, (pos.mLine - 1) * mCharAdvance.y));
-	if (pos.mLine > bottom - 4)
-		ImGui::SetScrollY(std::max(0.0f, (pos.mLine + 4) * mCharAdvance.y - height));
-	if (len + mTextStart < left + 4)
-		ImGui::SetScrollX(std::max(0.0f, len + mTextStart - 4));
-	if (len + mTextStart > right - 4)
-		ImGui::SetScrollX(std::max(0.0f, len + mTextStart + 4 - width));
+	// x in content pixels; the line numbers (mTextStart wide) scroll too.
+	const float x = TextDistanceToLineStart(pos) + mTextStart;
+	// Back near the line start: all the way left, line numbers included.
+	if (x < scrollX)
+		ImGui::SetScrollX(x - mTextStart < width * 0.5f ? 0.0f : x);
+	else if (x + mCharAdvance.x > scrollX + width)
+		ImGui::SetScrollX(std::max(0.0f, x + mCharAdvance.x - width));
 }
 
 int TextEditor::GetPageSize() const
