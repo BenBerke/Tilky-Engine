@@ -536,14 +536,6 @@ namespace {
     // Files no engine has used for this long are removed when a new one is written.
     constexpr auto CACHE_UNUSED_LIFETIME = std::chrono::hours(24 * 30);
 
-    struct CachedProgram {
-        std::unordered_map<std::string, UniformField> uniforms;
-        uint32_t blockSize = 0;
-        bool writesClipDistance = false;
-        std::vector<uint32_t> vertexSpirv;
-        std::vector<uint32_t> fragmentSpirv;
-    };
-
     std::filesystem::path ShaderCacheFolder() {
         return ProjectManager::GetDefaultProjectsFolder().parent_path() / "Cache" / "VulkanShaders";
     }
@@ -562,13 +554,19 @@ namespace {
         input += fragmentSource;
 
         // Two different 64-bit hashes and the length: a clash would need all
-        // three to match.
+        // three to match. Both are spelled out here (not std::hash, which
+        // differs between compilers), so a game built by another compiler
+        // reads the shaders the editor precompiled at export.
         uint64_t fnv = 14695981039346656037ull;
         for (const char c : input) {
             fnv ^= static_cast<unsigned char>(c);
             fnv *= 1099511628211ull;
         }
-        const uint64_t hash = std::hash<std::string>{}(input);
+        uint64_t hash = 0x9E3779B97F4A7C15ull;
+        for (const char c : input) {
+            hash = (hash ^ static_cast<unsigned char>(c)) * 0xFF51AFD7ED558CCDull;
+            hash ^= hash >> 29;
+        }
         const uint64_t size = input.size();
 
         std::string fingerprint;
@@ -636,33 +634,9 @@ namespace {
         }
     };
 
-    bool LoadCachedProgram(const std::filesystem::path& path, const std::string& input, CachedProgram& out) {
+    bool LoadCachedProgram(const std::filesystem::path& path, const std::string& input, CompiledProgram& out) {
         std::string data;
-        if (!ReadFile(path, data)) return false;
-
-        CacheReader reader{data};
-
-        char magic[4];
-        uint32_t format = 0;
-        std::string storedInput;
-        if (!reader.Read(magic) || std::memcmp(magic, CACHE_MAGIC, 4) != 0 || !reader.Read(format) || format != CACHE_FORMAT ||
-            !reader.ReadString(storedInput) || storedInput != input)
-            return false;
-
-        uint64_t uniformCount = 0;
-        if (!reader.Read(out.blockSize) || !reader.Read(out.writesClipDistance) || !reader.Read(uniformCount)) return false;
-
-        for (uint64_t i = 0; i < uniformCount; ++i) {
-            std::string uniformName;
-            UniformField field;
-            if (!reader.ReadString(uniformName) || !reader.ReadString(field.type) || !reader.Read(field.offset) ||
-                !reader.Read(field.size) || !reader.Read(field.stride) || !reader.Read(field.count) || !reader.Read(field.sampler))
-                return false;
-            out.uniforms.emplace(std::move(uniformName), std::move(field));
-        }
-
-        if (!reader.ReadWords(out.vertexSpirv) || !reader.ReadWords(out.fragmentSpirv)) return false;
-        if (out.vertexSpirv.empty() || out.fragmentSpirv.empty() || reader.position != data.size()) return false;
+        if (!ReadFile(path, data) || !Vulkan::DeserializeProgram(data, input, out)) return false;
 
         // Used: it stays past the clean-up below.
         std::error_code ec;
@@ -698,28 +672,8 @@ namespace {
         }
     }
 
-    void SaveCachedProgram(const std::filesystem::path& path, const std::string& input, const Program& program,
-                           const std::vector<uint32_t>& vertexSpirv, const std::vector<uint32_t>& fragmentSpirv) {
-        std::string data;
-        data.append(CACHE_MAGIC, 4);
-        WriteValue(data, CACHE_FORMAT);
-        WriteString(data, input);
-        WriteValue(data, program.blockSize);
-        WriteValue(data, program.writesClipDistance);
-        WriteValue(data, static_cast<uint64_t>(program.uniforms.size()));
-
-        for (const auto& [uniformName, field] : program.uniforms) {
-            WriteString(data, uniformName);
-            WriteString(data, field.type);
-            WriteValue(data, field.offset);
-            WriteValue(data, field.size);
-            WriteValue(data, field.stride);
-            WriteValue(data, field.count);
-            WriteValue(data, field.sampler);
-        }
-
-        WriteWords(data, vertexSpirv);
-        WriteWords(data, fragmentSpirv);
+    void SaveCachedProgram(const std::filesystem::path& path, const std::string& input, const CompiledProgram& program) {
+        const std::string data = Vulkan::SerializeProgram(input, program);
 
         std::error_code ec;
         std::filesystem::create_directories(path.parent_path(), ec);
@@ -760,6 +714,134 @@ namespace {
     }
 }
 
+std::string Vulkan::ProgramInput(const std::string& name, const char* define, const std::string& vertexSource,
+                                 const std::string& fragmentSource) {
+    return ShaderCacheInput(name, define, vertexSource, fragmentSource);
+}
+
+std::string Vulkan::SerializeProgram(const std::string& input, const CompiledProgram& program) {
+    std::string data;
+    data.append(CACHE_MAGIC, 4);
+    WriteValue(data, CACHE_FORMAT);
+    WriteString(data, input);
+    WriteValue(data, program.blockSize);
+    WriteValue(data, program.writesClipDistance);
+    WriteValue(data, static_cast<uint64_t>(program.uniforms.size()));
+
+    for (const auto& [uniformName, field] : program.uniforms) {
+        WriteString(data, uniformName);
+        WriteString(data, field.type);
+        WriteValue(data, field.offset);
+        WriteValue(data, field.size);
+        WriteValue(data, field.stride);
+        WriteValue(data, field.count);
+        WriteValue(data, field.sampler);
+    }
+
+    WriteWords(data, program.vertexSpirv);
+    WriteWords(data, program.fragmentSpirv);
+    return data;
+}
+
+bool Vulkan::DeserializeProgram(const std::string& data, const std::string& input, CompiledProgram& out) {
+    CacheReader reader{data};
+
+    char magic[4];
+    uint32_t format = 0;
+    std::string storedInput;
+    if (!reader.Read(magic) || std::memcmp(magic, CACHE_MAGIC, 4) != 0 || !reader.Read(format) || format != CACHE_FORMAT ||
+        !reader.ReadString(storedInput) || storedInput != input)
+        return false;
+
+    uint64_t uniformCount = 0;
+    if (!reader.Read(out.blockSize) || !reader.Read(out.writesClipDistance) || !reader.Read(uniformCount)) return false;
+
+    out.uniforms.clear();
+    for (uint64_t i = 0; i < uniformCount; ++i) {
+        std::string uniformName;
+        UniformField field;
+        if (!reader.ReadString(uniformName) || !reader.ReadString(field.type) || !reader.Read(field.offset) ||
+            !reader.Read(field.size) || !reader.Read(field.stride) || !reader.Read(field.count) || !reader.Read(field.sampler))
+            return false;
+        out.uniforms.emplace(std::move(uniformName), std::move(field));
+    }
+
+    if (!reader.ReadWords(out.vertexSpirv) || !reader.ReadWords(out.fragmentSpirv)) return false;
+    return !out.vertexSpirv.empty() && !out.fragmentSpirv.empty() && reader.position == data.size();
+}
+
+bool Vulkan::CompileProgram(const std::string& name, const std::string& vertexSource, const std::string& fragmentSource,
+                            const char* define, CompiledProgram& out, std::string* error) {
+    // Errors from the steps below go to `error` too, until this returns.
+    struct Sink {
+        explicit Sink(std::string* to) { errorSink = to; }
+        ~Sink() { errorSink = nullptr; }
+    } sink(error);
+
+    EnsureGlslang();
+
+    // TILKY_VULKAN is defined here too, so a shader's #if on it already
+    // decides what this first pass keeps (Rewrite defines it again for the
+    // compile).
+    std::string vertexCode;
+    std::string fragmentCode;
+    if (!Preprocess(WithDefine(WithDefine(vertexSource, define), "TILKY_VULKAN 1"), GLSLANG_STAGE_VERTEX, name + " (vertex)", vertexCode) ||
+        !Preprocess(WithDefine(WithDefine(fragmentSource, define), "TILKY_VULKAN 1"), GLSLANG_STAGE_FRAGMENT, name + " (fragment)", fragmentCode))
+        return false;
+
+    ParsedStage vertex;
+    ParsedStage fragment;
+    if (!ParseStage(vertexCode, vertex, name + " (vertex)") || !ParseStage(fragmentCode, fragment, name + " (fragment)")) return false;
+
+    out.uniforms.clear();
+    Translation translation;
+    LayOutUniforms(translation, vertex.uniforms, out.uniforms);
+    LayOutUniforms(translation, fragment.uniforms, out.uniforms);
+    out.blockSize = translation.blockSize;
+
+    int nextLocation = 0;
+    for (const ParsedStage::Varying& varying : vertex.varyings)
+        if (varying.direction == "out" && !translation.varyingLocations.contains(varying.name))
+            translation.varyingLocations[varying.name] = nextLocation++;
+    for (const ParsedStage::Varying& varying : fragment.varyings)
+        if (varying.direction == "in" && !translation.varyingLocations.contains(varying.name))
+            translation.varyingLocations[varying.name] = nextLocation++;
+    for (const ParsedStage::Varying& varying : vertex.varyings)
+        if (varying.direction == "in" && !translation.varyingLocations.contains(varying.name))
+            translation.varyingLocations[varying.name] = 0; // a vertex input without a layout: location 0
+
+    out.writesClipDistance = vertexCode.find("gl_ClipDistance") != std::string::npos;
+
+    const std::string vertexVulkan = Rewrite(vertex, translation, false);
+    const std::string fragmentVulkan = Rewrite(fragment, translation, true);
+
+    return CompileSpirv(vertexVulkan, GLSLANG_STAGE_VERTEX, name + " (vertex)", out.vertexSpirv) &&
+           CompileSpirv(fragmentVulkan, GLSLANG_STAGE_FRAGMENT, name + " (fragment)", out.fragmentSpirv);
+}
+
+std::unique_ptr<Program> Vulkan::MakeProgram(const std::string& name, const CompiledProgram& compiled,
+                                             std::vector<VertexAttribute> attributes, std::string* error) {
+    auto program = std::make_unique<Program>();
+    program->name = name;
+    program->attributes = std::move(attributes);
+    program->uniforms = compiled.uniforms;
+    program->blockSize = compiled.blockSize;
+    program->values.assign(program->blockSize, 0);
+    program->writesClipDistance = compiled.writesClipDistance;
+    program->vertex = MakeModule(device, compiled.vertexSpirv);
+    program->fragment = MakeModule(device, compiled.fragmentSpirv);
+
+    if (program->vertex == VK_NULL_HANDLE || program->fragment == VK_NULL_HANDLE) {
+        spdlog::error("Vulkan: vkCreateShaderModule failed for {}", name);
+        if (error != nullptr) *error = "vkCreateShaderModule failed";
+        if (program->vertex != VK_NULL_HANDLE) vkDestroyShaderModule(device, program->vertex, nullptr);
+        if (program->fragment != VK_NULL_HANDLE) vkDestroyShaderModule(device, program->fragment, nullptr);
+        return nullptr;
+    }
+
+    return program;
+}
+
 size_t VulkanInternal::PipelineKeyHash::operator()(const PipelineKey& key) const noexcept {
     size_t hash = std::hash<const void*>{}(key.program);
     const auto mix = [&hash](const size_t value) { hash ^= value + 0x9e3779b97f4a7c15ULL + (hash << 6) + (hash >> 2); };
@@ -789,97 +871,26 @@ std::unique_ptr<Program> Vulkan::LoadProgram(const std::string& name, const std:
 std::unique_ptr<Program> Vulkan::LoadProgramFromSource(const std::string& name, const std::string& vertexSource,
                                                        const std::string& fragmentSource, const char* define,
                                                        std::vector<VertexAttribute> attributes, std::string* error) {
-    // Errors from the steps below go to `error` too, until this returns.
-    struct Sink {
-        explicit Sink(std::string* to) { errorSink = to; }
-        ~Sink() { errorSink = nullptr; }
-    } sink(error);
-
     const bool useCache = !BuildVariant::IsStandalone();
     const std::string cacheInput = useCache ? ShaderCacheInput(name, define, vertexSource, fragmentSource) : std::string();
     const std::filesystem::path cachePath = useCache ? ShaderCachePath(name, cacheInput) : std::filesystem::path();
 
-    if (CachedProgram cached; useCache && LoadCachedProgram(cachePath, cacheInput, cached)) {
-        auto program = std::make_unique<Program>();
-        program->name = name;
-        program->attributes = attributes;
-        program->uniforms = std::move(cached.uniforms);
-        program->blockSize = cached.blockSize;
-        program->values.assign(program->blockSize, 0);
-        program->writesClipDistance = cached.writesClipDistance;
-        program->vertex = MakeModule(device, cached.vertexSpirv);
-        program->fragment = MakeModule(device, cached.fragmentSpirv);
-
-        if (program->vertex != VK_NULL_HANDLE && program->fragment != VK_NULL_HANDLE) {
+    if (CompiledProgram cached; useCache && LoadCachedProgram(cachePath, cacheInput, cached)) {
+        // A file that doesn't make modules is compiled again below, and replaced.
+        if (std::unique_ptr<Program> program = MakeProgram(name, cached, attributes)) {
             spdlog::info("Vulkan: loaded {} from the shader cache ({} uniform bytes)", name, program->blockSize);
             return program;
         }
-
-        // A file that doesn't make modules is compiled again below, and replaced.
         spdlog::warn("Vulkan: the shader cache for {} didn't load; compiling it", name);
-        if (program->vertex != VK_NULL_HANDLE) vkDestroyShaderModule(device, program->vertex, nullptr);
-        if (program->fragment != VK_NULL_HANDLE) vkDestroyShaderModule(device, program->fragment, nullptr);
     }
 
-    EnsureGlslang();
+    CompiledProgram compiled;
+    if (!CompileProgram(name, vertexSource, fragmentSource, define, compiled, error)) return nullptr;
 
-    // TILKY_VULKAN is defined here too, so a shader's #if on it already
-    // decides what this first pass keeps (Rewrite defines it again for the
-    // compile).
-    std::string vertexCode;
-    std::string fragmentCode;
-    if (!Preprocess(WithDefine(WithDefine(vertexSource, define), "TILKY_VULKAN 1"), GLSLANG_STAGE_VERTEX, name + " (vertex)", vertexCode) ||
-        !Preprocess(WithDefine(WithDefine(fragmentSource, define), "TILKY_VULKAN 1"), GLSLANG_STAGE_FRAGMENT, name + " (fragment)", fragmentCode))
-        return nullptr;
+    std::unique_ptr<Program> program = MakeProgram(name, compiled, std::move(attributes), error);
+    if (program == nullptr) return nullptr;
 
-    ParsedStage vertex;
-    ParsedStage fragment;
-    if (!ParseStage(vertexCode, vertex, name + " (vertex)") || !ParseStage(fragmentCode, fragment, name + " (fragment)")) return nullptr;
-
-    auto program = std::make_unique<Program>();
-    program->name = name;
-    program->attributes = std::move(attributes);
-
-    Translation translation;
-    LayOutUniforms(translation, vertex.uniforms, program->uniforms);
-    LayOutUniforms(translation, fragment.uniforms, program->uniforms);
-    program->blockSize = translation.blockSize;
-    program->values.assign(program->blockSize, 0);
-
-    int nextLocation = 0;
-    for (const ParsedStage::Varying& varying : vertex.varyings)
-        if (varying.direction == "out" && !translation.varyingLocations.contains(varying.name))
-            translation.varyingLocations[varying.name] = nextLocation++;
-    for (const ParsedStage::Varying& varying : fragment.varyings)
-        if (varying.direction == "in" && !translation.varyingLocations.contains(varying.name))
-            translation.varyingLocations[varying.name] = nextLocation++;
-    for (const ParsedStage::Varying& varying : vertex.varyings)
-        if (varying.direction == "in" && !translation.varyingLocations.contains(varying.name))
-            translation.varyingLocations[varying.name] = 0; // a vertex input without a layout: location 0
-
-    program->writesClipDistance = vertexCode.find("gl_ClipDistance") != std::string::npos;
-
-    const std::string vertexVulkan = Rewrite(vertex, translation, false);
-    const std::string fragmentVulkan = Rewrite(fragment, translation, true);
-
-    std::vector<uint32_t> vertexSpirv;
-    std::vector<uint32_t> fragmentSpirv;
-    if (!CompileSpirv(vertexVulkan, GLSLANG_STAGE_VERTEX, name + " (vertex)", vertexSpirv) ||
-        !CompileSpirv(fragmentVulkan, GLSLANG_STAGE_FRAGMENT, name + " (fragment)", fragmentSpirv))
-        return nullptr;
-
-    program->vertex = MakeModule(device, vertexSpirv);
-    program->fragment = MakeModule(device, fragmentSpirv);
-
-    if (program->vertex == VK_NULL_HANDLE || program->fragment == VK_NULL_HANDLE) {
-        spdlog::error("Vulkan: vkCreateShaderModule failed for {}", name);
-        NoteError("vkCreateShaderModule failed");
-        if (program->vertex != VK_NULL_HANDLE) vkDestroyShaderModule(device, program->vertex, nullptr);
-        if (program->fragment != VK_NULL_HANDLE) vkDestroyShaderModule(device, program->fragment, nullptr);
-        return nullptr;
-    }
-
-    if (useCache) SaveCachedProgram(cachePath, cacheInput, *program, vertexSpirv, fragmentSpirv);
+    if (useCache) SaveCachedProgram(cachePath, cacheInput, compiled);
 
     spdlog::info("Vulkan: compiled {} ({} uniform bytes)", name, program->blockSize);
     return program;

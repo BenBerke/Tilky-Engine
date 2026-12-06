@@ -120,6 +120,16 @@ namespace VulkanInternal {
         int clipPlaneOffset = -1; // "uClipPlane", replaced while clipping is off
     };
 
+    // A program translated and compiled to SPIR-V, before any GPU object is
+    // made from it: what the shader cache and precompiled post shaders hold.
+    struct CompiledProgram {
+        std::unordered_map<std::string, UniformField> uniforms;
+        uint32_t blockSize = 0;
+        bool writesClipDistance = false;
+        std::vector<uint32_t> vertexSpirv;
+        std::vector<uint32_t> fragmentSpirv;
+    };
+
     // GL blend functions the renderer uses.
     enum class Blend : uint8_t {
         Alpha,          // SRC_ALPHA, ONE_MINUS_SRC_ALPHA
@@ -209,6 +219,30 @@ namespace VulkanInternal {
 
 class Vulkan final : public RendererCore {
 public:
+    // ---- Shader compiling without a GPU (VulkanShaders.cpp) ----
+    // These need no device, so the exporter calls them too.
+    //
+    // What the shader cache keys a program on: the translator's and glslang's
+    // versions, the name, the define and both sources (as a fingerprint).
+    [[nodiscard]] static std::string ProgramInput(const std::string& name, const char* define, const std::string& vertexSource,
+                                                  const std::string& fragmentSource);
+    // GL-style GLSL to SPIR-V. `error`, if given, gets what went wrong.
+    static bool CompileProgram(const std::string& name, const std::string& vertexSource, const std::string& fragmentSource,
+                               const char* define, VulkanInternal::CompiledProgram& out, std::string* error = nullptr);
+    // A compiled program as a shader cache file, keyed by `input`
+    // (ProgramInput). Reading fails if the file is for another input.
+    [[nodiscard]] static std::string SerializeProgram(const std::string& input, const VulkanInternal::CompiledProgram& program);
+    static bool DeserializeProgram(const std::string& data, const std::string& input, VulkanInternal::CompiledProgram& out);
+
+    // ---- Precompiled post shaders (VulkanPostShaders.cpp) ----
+    // The exporter writes one beside each Shader asset ("Shaders/Glow.glsl"
+    // gets "Shaders/Glow.glsl.tspv") when the game draws with Vulkan, so the
+    // game skips glslang for it. A file that no longer matches the source (or
+    // the engine) is ignored and the shader compiles as before.
+    static constexpr std::string_view kPrecompiledPostExtension = ".tspv";
+    // `source` is the .glsl file's text. False (and `error`) if it doesn't compile.
+    static bool PrecompilePostShader(const std::string& shader, const std::string& source, std::string& file, std::string& error);
+
     Vulkan() = default;
     ~Vulkan() override = default;
 
@@ -514,6 +548,9 @@ private:
                                                    const std::string& fragmentSource, const char* define,
                                                    std::vector<VulkanInternal::VertexAttribute> attributes,
                                                    std::string* error = nullptr);
+    // Makes the GPU modules of a compiled program.
+    std::unique_ptr<Program> MakeProgram(const std::string& name, const VulkanInternal::CompiledProgram& compiled,
+                                         std::vector<VulkanInternal::VertexAttribute> attributes, std::string* error = nullptr);
     VkPipeline GetPipeline(const VulkanInternal::PipelineKey& key);
     void DestroyPrograms();
 

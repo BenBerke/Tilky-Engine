@@ -7,20 +7,87 @@
 // engine's own shaders (VulkanShaders.cpp). Rendered pictures are stored the
 // other way up on Vulkan; the post header flips its lookups under
 // TILKY_VULKAN, so a shader reads the same on both renderers.
+//
+// An exported game reads the SPIR-V the exporter made instead (a ".tspv"
+// beside each .glsl in Data.pak), so it never runs glslang for them.
 
 #include "Headers/Runtime/Renderer/Vulkan/Vulkan.hpp"
 
 #include <spdlog/spdlog.h>
 
+#include "Headers/Engine/AssetFS.hpp"
 #include "Headers/Engine/GameTime.hpp"
+#include "Headers/Project/ProjectManager.hpp"
 #include "tracy/Tracy.hpp"
 
 using namespace VulkanInternal;
+
+namespace {
+    // What a post shader compiles from: the same for the game and for the
+    // exporter's precompiled file, so the two keys match.
+    struct PostProgramSources {
+        std::string name;
+        std::string vertex;
+        std::string fragment;
+    };
+
+    PostProgramSources PostSources(const std::string& shader, const PostShaders::ParsedSource& parsed) {
+        return {"Post " + shader, std::string(PostShaders::GlVertexSource()), PostShaders::BuildGlFragmentSource(parsed)};
+    }
+
+    // The exporter's SPIR-V for `shader`, if it's there and made from this source.
+    bool ReadPrecompiled(const std::string& shader, const PostProgramSources& sources, CompiledProgram& out) {
+        const std::filesystem::path file = ProjectManager::GetAssetsPath() / std::filesystem::path(shader + std::string(Vulkan::kPrecompiledPostExtension));
+        if (!AssetFS::Exists(file)) return false;
+
+        std::string data;
+        if (!AssetFS::ReadFile(file, data)) return false;
+
+        if (!Vulkan::DeserializeProgram(data, Vulkan::ProgramInput(sources.name, nullptr, sources.vertex, sources.fragment), out)) {
+            spdlog::info("Post shader {}: its precompiled file is for another version; compiling it", shader);
+            return false;
+        }
+        return true;
+    }
+}
+
+bool Vulkan::PrecompilePostShader(const std::string& shader, const std::string& source, std::string& file, std::string& error) {
+    if (const std::vector<PostShaders::Diagnostic> errors = PostShaders::Validate(source); !errors.empty()) {
+        const PostShaders::Diagnostic& first = errors.front();
+        error = (first.line > 0 ? "line " + std::to_string(first.line) + ": " : std::string()) + first.message;
+        return false;
+    }
+
+    const PostProgramSources sources = PostSources(shader, PostShaders::Parse(source));
+
+    CompiledProgram compiled;
+    if (!CompileProgram(sources.name, sources.vertex, sources.fragment, nullptr, compiled, &error)) {
+        error = "Vulkan couldn't compile it: " + error;
+        return false;
+    }
+
+    file = SerializeProgram(ProgramInput(sources.name, nullptr, sources.vertex, sources.fragment), compiled);
+    return true;
+}
 
 void Vulkan::CompilePostProgram(PostShaderProgram& entry, const std::string& shader) {
     ZoneScopedN("Compile Post Shader");
 
     const std::string stillRunning = entry.program != nullptr ? " (still running the last version that worked)" : "";
+
+    const PostShaders::ParsedSource parsed = PostShaders::Parse(entry.watch.source);
+    const PostProgramSources sources = PostSources(shader, parsed);
+
+    // An exported game: the exporter checked and compiled it already.
+    if (CompiledProgram precompiled; ReadPrecompiled(shader, sources, precompiled)) {
+        if (std::unique_ptr<Program> program = MakeProgram(sources.name, precompiled, {})) {
+            RetireProgram(entry.program);
+            entry.program = std::move(program);
+            entry.uniforms = parsed.uniforms;
+            spdlog::info("Loaded precompiled post shader {}", shader);
+            return;
+        }
+    }
 
     // Checked with OpenGL's rules first: those errors name the user's own
     // lines, where the translator's would name lines of its rewritten text.
@@ -30,11 +97,8 @@ void Vulkan::CompilePostProgram(PostShaderProgram& entry, const std::string& sha
         return;
     }
 
-    const PostShaders::ParsedSource parsed = PostShaders::Parse(entry.watch.source);
-
     std::string error;
-    std::unique_ptr<Program> program = LoadProgramFromSource("Post " + shader, std::string(PostShaders::GlVertexSource()),
-                                                             PostShaders::BuildGlFragmentSource(parsed), nullptr, {}, &error);
+    std::unique_ptr<Program> program = LoadProgramFromSource(sources.name, sources.vertex, sources.fragment, nullptr, {}, &error);
     if (program == nullptr) {
         PostShaders::ReportError(shader, "Vulkan couldn't compile it: " + error + stillRunning);
         return;

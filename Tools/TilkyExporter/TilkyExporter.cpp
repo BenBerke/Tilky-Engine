@@ -76,6 +76,7 @@
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
 #include "Headers/Runtime/Renderer/PostShaders.hpp"
+#include "Headers/Runtime/Renderer/Vulkan/Vulkan.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaScriptCompiler.hpp"
 
 namespace fs = std::filesystem;
@@ -448,9 +449,11 @@ static bool PrecompileScripts(const fs::path& assetsDest, std::vector<std::strin
 }
 
 // Checks every post shader (.glsl) in the export the way the game compiles
-// it (PostShaders::Validate). Each problem goes into `problems`; returns false
-// if there were any, so a broken shader stops the export.
-static bool ValidatePostShaders(const fs::path& assetsDest, std::vector<std::string>& problems) {
+// it (PostShaders::Validate). For a Vulkan game it also writes the SPIR-V
+// beside each one (Vulkan::PrecompilePostShader). Each problem goes into
+// `problems`; returns false if there were any, so a broken shader stops the
+// export.
+static bool ValidatePostShaders(const fs::path& assetsDest, const bool precompileForVulkan, std::vector<std::string>& problems) {
     std::vector<fs::path> shaders;
     std::error_code ec;
     for (fs::recursive_directory_iterator it(assetsDest, ec), end; !ec && it != end; it.increment(ec))
@@ -476,11 +479,42 @@ static bool ValidatePostShaders(const fs::path& assetsDest, std::vector<std::str
         const std::size_t before = problems.size();
         for (const PostShaders::Diagnostic& error : PostShaders::Validate(source))
             problems.push_back(name + ":" + (error.line > 0 ? std::to_string(error.line) + ": " : std::string(" ")) + error.message);
+        if (problems.size() != before) continue;
 
-        if (problems.size() == before) std::cout << "Checked post shader " << name << "\n";
+        if (!precompileForVulkan) {
+            std::cout << "Checked post shader " << name << "\n";
+            continue;
+        }
+
+        // Compiled to SPIR-V now, so the game never runs glslang for it.
+        // An error here is one only Vulkan's rules catch: it stops the export too.
+        std::string compiled;
+        std::string error;
+        if (!Vulkan::PrecompilePostShader(name, source, compiled, error)) {
+            problems.push_back(name + ": " + error);
+            continue;
+        }
+
+        fs::path precompiledPath = shader;
+        precompiledPath += std::string(Vulkan::kPrecompiledPostExtension);
+        std::ofstream out(precompiledPath, std::ios::binary | std::ios::trunc);
+        if (!out || !out.write(compiled.data(), static_cast<std::streamsize>(compiled.size()))) {
+            problems.push_back("Failed to write " + precompiledPath.string());
+            continue;
+        }
+        std::cout << "Precompiled post shader " << name << " for Vulkan\n";
     }
 
     return problems.size() == problemsBefore;
+}
+
+// The renderer the exported game draws with: the export dialog's pick, which
+// is already written into the staged project.tilky, or the project's own.
+static std::string ExportedRenderer(const fs::path& metadataDest) {
+    std::ifstream in(metadataDest);
+    const nlohmann::json metadata = nlohmann::json::parse(in, nullptr, false);
+    if (!metadata.is_object()) return "opengl";
+    return metadata.value("renderer", std::string("opengl"));
 }
 
 // Takes the editor-only data (comments, selection groups, grid, wall snaps,
@@ -1040,7 +1074,7 @@ static bool ExportGameData(const fs::path& metadataPath, const fs::path& project
     }
 
     std::vector<std::string> shaderProblems;
-    if (!ValidatePostShaders(assetsDest, shaderProblems)) {
+    if (!ValidatePostShaders(assetsDest, ExportedRenderer(metadataDest) == "vulkan", shaderProblems)) {
         std::cerr << "\nExport failed: " << shaderProblems.size() << " post shader problem(s):\n";
         for (const std::string& problem : shaderProblems) std::cerr << "  - " << problem << "\n";
         return false;
