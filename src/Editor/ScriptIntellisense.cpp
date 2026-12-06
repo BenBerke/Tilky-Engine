@@ -724,6 +724,7 @@ namespace {
                 case TokenKind::Number: role = ColorRole::Number; break;
                 case TokenKind::Keyword: role = ColorRole::Keyword; break;
                 case TokenKind::Unknown: role = ColorRole::Default; break;
+                case TokenKind::Directive: role = ColorRole::Directive; break;
                 case TokenKind::Punct: {
                     role = ColorRole::Punctuation;
                     const char c = a.text[token.begin];
@@ -1127,11 +1128,27 @@ std::vector<Token> Tokenize(const std::string_view text) {
         tokens.push_back({kind, static_cast<int>(begin), static_cast<int>(end), unterminated});
     };
 
+    // At the start of a line, or only blanks before i on it: a `@` here
+    // begins a directive line.
+    bool lineStart = true;
+
     while (i < n) {
         const char c = text[i];
 
         if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v') {
+            if (c == '\n') lineStart = true;
             ++i;
+            continue;
+        }
+
+        const bool directive = lineStart && c == '@';
+        lineStart = false;
+        if (directive) {
+            std::size_t end = text.find('\n', i);
+            if (end == std::string_view::npos) end = n;
+            while (end > i && text[end - 1] == '\r') --end;
+            push(TokenKind::Directive, i, end);
+            i = end;
             continue;
         }
 
@@ -1233,10 +1250,10 @@ Analysis Analyze(std::string text, const Context& context) {
 
     for (int i = 0; i < static_cast<int>(analysis.tokens.size()); ++i) {
         const TokenKind kind = analysis.tokens[i].kind;
-        if (kind != TokenKind::Comment && kind != TokenKind::LongComment) analysis.code.push_back(i);
+        if (kind != TokenKind::Comment && kind != TokenKind::LongComment && kind != TokenKind::Directive) analysis.code.push_back(i);
     }
 
-    analysis.compiled = LuaScriptCompiler::Compile(analysis.text);
+    analysis.compiled = LuaScriptCompiler::Compile(analysis.text, LuaScriptCompiler::Target::Editor);
 
     ScopeWalker(analysis, context).Run();
     Colorize(analysis);
@@ -1247,10 +1264,10 @@ Completion Complete(const Analysis& a, const int cursor, const bool manual, cons
     Completion none;
     none.replaceBegin = cursor;
 
-    // Inside a comment: nothing.
+    // Inside a comment or a directive line: nothing.
     for (const Token& token : a.tokens) {
         if (token.begin >= cursor) break;
-        if (token.kind == TokenKind::Comment && cursor <= token.end) return none;
+        if ((token.kind == TokenKind::Comment || token.kind == TokenKind::Directive) && cursor <= token.end) return none;
         if (token.kind == TokenKind::LongComment && (cursor < token.end || token.unterminated)) return none;
     }
 
@@ -1330,10 +1347,10 @@ Completion Complete(const Analysis& a, const int cursor, const bool manual, cons
 }
 
 std::optional<SignatureHelp> GetSignatureHelp(const Analysis& a, const int cursor, const Context& context) {
-    // Not inside a comment (inside a string argument is fine).
+    // Not inside a comment or a directive line (inside a string argument is fine).
     for (const Token& token : a.tokens) {
         if (token.begin >= cursor) break;
-        if (token.kind == TokenKind::Comment && cursor <= token.end) return std::nullopt;
+        if ((token.kind == TokenKind::Comment || token.kind == TokenKind::Directive) && cursor <= token.end) return std::nullopt;
         if (token.kind == TokenKind::LongComment && (cursor < token.end || token.unterminated)) return std::nullopt;
     }
 
@@ -1376,6 +1393,36 @@ std::optional<SignatureHelp> GetSignatureHelp(const Analysis& a, const int curso
     return help;
 }
 
+namespace {
+    // Lua's own parser on a compiled script. nullopt when it parses.
+    std::optional<SyntaxError> ParseLua(const std::string& source) {
+        static lua_State* state = luaL_newstate(); // parse-only: never runs anything
+        if (state == nullptr) return std::nullopt;
+
+        if (luaL_loadbufferx(state, source.data(), source.size(), "=script", "t") == LUA_OK) {
+            lua_pop(state, 1);
+            return std::nullopt;
+        }
+
+        std::string message = lua_tostring(state, -1) != nullptr ? lua_tostring(state, -1) : "syntax error";
+        lua_pop(state, 1);
+
+        // "script:12: 'end' expected near <eof>"
+        int line = 1;
+        if (message.starts_with("script:")) {
+            std::size_t i = 7;
+            int parsed = 0;
+            while (i < message.size() && std::isdigit(static_cast<unsigned char>(message[i])) != 0) parsed = parsed * 10 + (message[i++] - '0');
+            if (parsed > 0) line = parsed;
+            if (i < message.size() && message[i] == ':') ++i;
+            while (i < message.size() && message[i] == ' ') ++i;
+            message.erase(0, i);
+        }
+
+        return SyntaxError{line, std::move(message)};
+    }
+}
+
 std::vector<SyntaxError> CheckSyntax(const Analysis& analysis) {
     std::vector<SyntaxError> errors;
 
@@ -1385,31 +1432,26 @@ std::vector<SyntaxError> CheckSyntax(const Analysis& analysis) {
         return errors;
     }
 
-    static lua_State* state = luaL_newstate(); // parse-only: never runs anything
-    if (state == nullptr) return errors;
-
-    const std::string& source = analysis.compiled.luaSource;
-    if (luaL_loadbufferx(state, source.data(), source.size(), "=script", "t") == LUA_OK) {
-        lua_pop(state, 1);
+    if (std::optional<SyntaxError> error = ParseLua(analysis.compiled.luaSource)) {
+        errors.push_back(std::move(*error));
         return errors;
     }
 
-    std::string message = lua_tostring(state, -1) != nullptr ? lua_tostring(state, -1) : "syntax error";
-    lua_pop(state, 1);
+    // Without @editor / @export blocks both builds are the same script.
+    const bool hasDirectives = std::ranges::any_of(analysis.tokens, [](const Token& token) { return token.kind == TokenKind::Directive; });
+    if (!hasDirectives) return errors;
 
-    // "script:12: 'end' expected near <eof>"
-    int line = 1;
-    if (message.starts_with("script:")) {
-        std::size_t i = 7;
-        int parsed = 0;
-        while (i < message.size() && std::isdigit(static_cast<unsigned char>(message[i])) != 0) parsed = parsed * 10 + (message[i++] - '0');
-        if (parsed > 0) line = parsed;
-        if (i < message.size() && message[i] == ':') ++i;
-        while (i < message.size() && message[i] == ' ') ++i;
-        message.erase(0, i);
+    // The exported game keeps the @export blocks and drops the @editor ones,
+    // which can break a script that works in the editor; Export would refuse it.
+    const LuaScriptCompiler::Result exported = LuaScriptCompiler::Compile(analysis.text, LuaScriptCompiler::Target::Export);
+    for (const LuaScriptCompiler::Diagnostic& diagnostic : exported.errors)
+        errors.push_back({std::max(1, diagnostic.line), diagnostic.message, 0, true});
+    if (errors.empty()) {
+        if (std::optional<SyntaxError> error = ParseLua(exported.luaSource)) {
+            error->exportedBuild = true;
+            errors.push_back(std::move(*error));
+        }
     }
-
-    errors.push_back({line, std::move(message)});
     return errors;
 }
 

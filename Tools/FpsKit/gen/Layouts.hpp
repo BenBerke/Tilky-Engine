@@ -37,7 +37,7 @@ struct LayoutB {
         Entity& e = At(entityID);
         e.name = name;
         for (const Str& tag : tags) e.tagIds.push_back(Tag(tag));
-        e.enabled = enabled;
+        e.SetFlag(Entity::EntityFlag::ENABLED, enabled);
         auto* ui = e.GetComponent<ComponentUITransform>();
         ui->anchorMin = anchorMin;
         ui->anchorMax = anchorMax;

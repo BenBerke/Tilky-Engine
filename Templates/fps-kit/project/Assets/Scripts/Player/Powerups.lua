@@ -5,9 +5,10 @@
 --   Invulnerability        while Invulnerable isn't 0, the view is drawn in
 --                          inverted grey (the invulnerabilityShader post shader).
 --                          The weapon gets it too; the status bar doesn't.
---   Partial Invisibility   while Invisible isn't 0, the weapon in your hands is
---                          half see-through. Nothing else changes: monsters
---                          still see and aim at you normally.
+--   Partial Invisibility   while Invisible isn't 0, the weapon in your hands
+--                          turns into Doom's fuzz (the invisibilityShader post
+--                          shader). Nothing else changes: monsters still see
+--                          and aim at you normally.
 --   Vision Goggles         while LightAmp isn't 0, every sector is drawn at full
 --                          light (Renderer.SetFullbright). The green tint is the
 --                          HUD layout's "Vision Goggles Tint" image.
@@ -23,12 +24,15 @@
 public string invulnerableVariable = "Invulnerable"
 public Shader invulnerabilityShader   -- Shaders/Invulnerability.glsl
 public string invisibleVariable = "Invisible"
+public Shader invisibilityShader      -- Shaders/Partial Invisibility.glsl
+public int invisibleMask = 8           -- the weapon's Shader Mask while invisible (the shader's `mask`)
 public string lightAmpVariable = "LightAmp"
-public number invisibleAlpha = 0.5     -- how solid the weapon is while invisible (1 = normal)
+public number invisibleAlpha = 0.5     -- how solid the weapon is while invisible, only when invisibilityShader is empty
 
 local revealedWalls = nil  -- walls RevealMap marked that weren't seen yet, so HideMap can undo it
 local wasLightAmp = nil    -- nil: not checked yet this level
 local wasInvulnerable = false -- the shader is on (every level starts without it)
+local wasFuzzy = false        -- the invisibility shader is on (the same)
 
 -- ── The computer map ────────────────────────────────────────────────────────
 
@@ -95,6 +99,20 @@ local function SetAlpha(view, alpha)
     if color.w ~= alpha then sprite.color = Vector4(color.x, color.y, color.z, alpha) end
 end
 
+-- Puts a HUD view in the shader mask (fuzzy = true) or back out of it. Draw Only
+-- To Mask leaves the weapon unpainted, so the shader shows the room behind it.
+-- Back out always means mask 0, so a level change in the middle can't leave it on.
+local function SetFuzzy(view, fuzzy)
+    if view == nil or not view.isValid then return end
+    local mask = fuzzy and invisibleMask or 0
+    if view.shaderMask ~= mask then view.shaderMask = mask end
+    if view.maskOnly ~= fuzzy then view.maskOnly = fuzzy end
+end
+
+local function HasShader(shader)
+    return shader ~= nil and shader ~= ""
+end
+
 function Start()
     -- Fullbright belongs to the session, not the level: if the goggles were on when
     -- the last level ended, turn it off (Update turns it back on if they still are).
@@ -105,9 +123,27 @@ function Start()
 end
 
 function Update()
-    local alpha = Game.GetVariable(invisibleVariable) ~= 0 and invisibleAlpha or 1
+    -- Partial Invisibility: the fuzz shader if there is one, half see-through if not.
+    -- Set every frame (it only writes on a change), as the HUD views can be new
+    -- after a level change.
+    local invisible = Game.GetVariable(invisibleVariable) ~= 0
+    local fuzzy = invisible and HasShader(invisibilityShader)
+    local alpha = (invisible and not fuzzy) and invisibleAlpha or 1
     SetAlpha(Global.WeaponView, alpha)
     SetAlpha(Global.ActionView, alpha)
+    SetFuzzy(Global.WeaponView, fuzzy)
+    SetFuzzy(Global.ActionView, fuzzy)
+
+    -- Every level starts with the project's post shaders, so wasFuzzy starts false too.
+    if fuzzy ~= wasFuzzy then
+        wasFuzzy = fuzzy
+        if fuzzy then
+            Renderer.AddPostShader(invisibilityShader)
+            Renderer.SetShaderParam(invisibilityShader, "mask", invisibleMask)
+        else
+            Renderer.RemovePostShader(invisibilityShader)
+        end
+    end
 
     local lightAmp = Game.GetVariable(lightAmpVariable) ~= 0
     if lightAmp ~= wasLightAmp then

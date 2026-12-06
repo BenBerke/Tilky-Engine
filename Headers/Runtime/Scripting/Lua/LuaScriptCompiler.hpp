@@ -55,9 +55,27 @@
 // vector into a variable still gives a copy. __vref is registered in
 // RegisterVectorBindings.
 //
+// Directives. A line whose first non-blank character is `@` is a directive;
+// any other line is never checked for one. Directive lines become empty lines.
+//
+//     @editor            -- lines up to @end only exist in the editor (and Play)
+//     @export            -- lines up to @end only exist in the exported game
+//     @end
+//     @define NAME VALUE -- every later NAME in this script becomes VALUE
+//
+// Blocks don't nest. @define is a plain word swap for this script only: the
+// whole identifier NAME, outside strings and comments, from the next line on.
+// VALUE is the rest of the line (a trailing `--` comment is dropped). There
+// are no macros and no conditions. A `@` line inside a long string or long
+// comment is text, not a directive. Lines a block removes become empty lines.
+//
 // The output always has the same line count as the input, so Lua error
 // messages point at the lines the user wrote.
 namespace LuaScriptCompiler {
+    // Which build a script is compiled for: decides which of the @editor /
+    // @export blocks are kept.
+    enum class Target { Editor, Export };
+
     // Name of the Lua global the vector write-through code calls.
     inline constexpr const char* kVectorRefFunction = "__vref";
     // Name of the hidden first parameter of every public function.
@@ -88,7 +106,7 @@ namespace LuaScriptCompiler {
         [[nodiscard]] bool Succeeded() const { return errors.empty(); }
     };
 
-    [[nodiscard]] Result Compile(std::string_view source);
+    [[nodiscard]] Result Compile(std::string_view source, Target target);
 
     // For the script editor's highlighting and autocomplete.
     [[nodiscard]] std::vector<std::string> DeclarationKeywordNames();

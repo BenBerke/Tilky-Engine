@@ -390,6 +390,10 @@ struct EnemySpec {
     bool flies = false;
     bool bleeds = true;
     float alpha = 1.0f;
+    // Shader Mask and Draw Only To Mask: the Stealth Worm is mask 7, drawn only
+    // by the Shaders/Fuzz.glsl post shader (a default post shader of the kit).
+    uint8_t shaderMask = 0;
+    bool maskOnly = false;
     bool raisable = true; // an Arch-vile can bring its body back
     bool counts = true;   // counts toward the level's kills (Doom's Lost Souls don't)
     std::function<void(Level&, Entity&, ComponentScript& brain)> extra; // anything else, last
@@ -407,6 +411,8 @@ inline void MakeEnemy(const EnemySpec& s) {
         auto* sprite = AddSprite(e, art["w"], art["h"], true);
         SetSpriteFrame(sprite, ArtFrame(art, s.stand, 1.0f));
         sprite->color.w = s.alpha;
+        e.shaderMask = s.shaderMask;
+        e.SetFlag(Entity::EntityFlag::MASK_ONLY, s.maskOnly);
         e.AddComponent<ComponentFlipbook>()->flipbookFileName = framesBook;
 
         AddCapsule(level, e, s.radius, s.height);
@@ -475,7 +481,7 @@ inline void MakeEnemies() {
     {EnemySpec s{"Sailor", "WolfensteinSS", 50, 5, 14, 23.333f, "A"}; s.drop = clip; MakeEnemy(s);}
     {EnemySpec s{"Serpentipede", "Imp", 60, 5, 14, 23.333f, "A"}; s.projectile = "Fireball"; MakeEnemy(s);}
     {EnemySpec s{"Flesh Worm", "Demon", 150, 7.5f, 14, 43.75f, "A"}; MakeEnemy(s);}
-    {EnemySpec s{"Stealth Worm", "Spectre", 150, 7.5f, 14, 43.75f, "A"}; s.alpha = 0.3f; MakeEnemy(s);}
+    {EnemySpec s{"Stealth Worm", "Spectre", 150, 7.5f, 14, 43.75f, "A"}; s.alpha = 0.3f; s.shaderMask = 7; s.maskOnly = true; MakeEnemy(s);}
     {EnemySpec s{"Deadflare", "LostSoul", 100, 4, 14, 11.667f, "A"}; s.flies = true; s.bleeds = false; s.raisable = false; s.counts = false; MakeEnemy(s);}
     {EnemySpec s{"Trilobite", "Cacodemon", 400, 7.75f, 14, 23.333f, "A"}; s.projectile = "Green Ball"; s.flies = true; s.bleeds = false; MakeEnemy(s);}
     {EnemySpec s{"Pain Bringer", "HellKnight", 500, 6, 16, 23.333f, "A"}; s.projectile = "Red Ball"; MakeEnemy(s);}
@@ -1039,7 +1045,11 @@ inline void MakePlayer(const std::vector<Str>& weaponViews) {
         }
         AddLua(e, "Scripts/Player/PlayerHealth");
         AddLua(e, "Scripts/Player/Cheats");
-        AddLua(e, "Scripts/Player/Powerups").publicValues["invulnerabilityShader"] = AssetRef("Shaders/Invulnerability.glsl");
+        {
+            auto& powerups = AddLua(e, "Scripts/Player/Powerups");
+            powerups.publicValues["invulnerabilityShader"] = AssetRef("Shaders/Invulnerability.glsl");
+            powerups.publicValues["invisibilityShader"] = AssetRef("Shaders/Partial Invisibility.glsl");
+        }
         AddLua(e, "Scripts/Player/ViewFeel");
         AddLua(e, "Scripts/World/LiquidSplashes");
         {

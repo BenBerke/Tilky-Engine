@@ -1,7 +1,7 @@
 -- Test only, never shipped: the Partial Invisibility, Vision Goggles and Computer Map
 -- pickups. Walks the player onto each gallery copy and checks what it did.
 -- Run: playtest <project.tilky> "Prefab Gallery" <outDir> 1500 --lua PowerupsTest
--- Screenshots: pw_before.png, pw_goggles.png (green + fullbright), pw_after.png.
+-- Screenshots: pw_before.png, pw_goggles.png (green + fullbright, fuzzy weapon), pw_after.png.
 -- Prints "POWERTEST <check> PASS|FAIL ..." lines; the last line is "POWERTEST done N/M".
 
 local tic = 0
@@ -92,7 +92,13 @@ function FixedUpdate()
         check("invisibility picked up", Gone("Partial Invisibility"))
         check("Invisible = 1", Game.GetVariable("Invisible") == 1)
         local view = Global.WeaponView
-        check("weapon half see-through", view ~= nil and near(view.uiSprite.color.w, 0.5), view and view.uiSprite.color.w)
+        -- The fuzz (Shaders/Partial Invisibility.glsl): the weapon is only in the
+        -- shader mask (8), not painted; its colour stays solid.
+        check("weapon fuzzy (mask 8, mask only)", view ~= nil and view.shaderMask == 8 and view.maskOnly,
+              view and (tostring(view.shaderMask) .. " " .. tostring(view.maskOnly)))
+        check("weapon colour stays solid", view ~= nil and near(view.uiSprite.color.w, 1), view and view.uiSprite.color.w)
+        local action = Global.ActionView
+        check("action view fuzzy too", action == nil or (action.shaderMask == 8 and action.maskOnly))
         StandOn("Vision Goggles")
     elseif tic == 60 then
         check("goggles picked up", Gone("Vision Goggles"))
@@ -135,6 +141,11 @@ function FixedUpdate()
     elseif tic == 100 then
         local view = Global.WeaponView
         check("weapon solid again", view ~= nil and near(view.uiSprite.color.w, 1), view and view.uiSprite.color.w)
+        check("weapon out of the mask", view ~= nil and view.shaderMask == 0 and not view.maskOnly,
+              view and (tostring(view.shaderMask) .. " " .. tostring(view.maskOnly)))
+        local worm = Game.FindEntity("Stealth Worm")
+        check("Stealth Worm is mask 7, mask only", worm ~= nil and worm.shaderMask == 7 and worm.maskOnly,
+              worm and (tostring(worm.shaderMask) .. " " .. tostring(worm.maskOnly)))
         local tint = Game.FindEntity("Vision Goggles Tint")
         check("green tint off", tint ~= nil and near(tint.uiSprite.color.w, 0), tint and tint.uiSprite.color.w)
         shot = "pw_after"

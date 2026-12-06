@@ -22,7 +22,9 @@
 // Needs scripting initialized (LevelSystem::EnsureScriptingInitialized)
 // before the first call: the engine's names come from LuaBindingMetadata.
 namespace ScriptIntellisense {
-    enum class TokenKind : uint8_t { Name, Keyword, Number, String, Comment, LongComment, Punct, Unknown };
+    // Directive: a whole `@editor` / `@export` / `@end` / `@define` line (see
+    // LuaScriptCompiler.hpp), without its line break.
+    enum class TokenKind : uint8_t { Name, Keyword, Number, String, Comment, LongComment, Punct, Unknown, Directive };
 
     struct Token {
         TokenKind kind = TokenKind::Unknown;
@@ -35,7 +37,7 @@ namespace ScriptIntellisense {
     // What one byte of the text is drawn as.
     enum class ColorRole : uint8_t {
         Default, Keyword, Number, String, Punctuation, Identifier, KnownIdentifier,
-        Comment, MultiLineComment, Local, Parameter, Function, Field
+        Comment, MultiLineComment, Local, Parameter, Function, Field, Directive
     };
 
     // A value's type as far as the editor can tell: an engine type, or a
@@ -131,10 +133,14 @@ namespace ScriptIntellisense {
         int line = 0; // 1-based
         std::string message;
         int column = 0; // 1-based, 0 when unknown
+        // Only the exported game's version of the script has this error
+        // (its @export blocks kept, its @editor blocks removed).
+        bool exportedBuild = false;
     };
 
     // Compiles the script the way the engine does (Tilky declarations, then
-    // Lua's own parser) without running it. Empty when it compiles.
+    // Lua's own parser) without running it. Empty when it compiles. A script
+    // with directives is checked a second time as the exported game builds it.
     [[nodiscard]] std::vector<SyntaxError> CheckSyntax(const Analysis& analysis);
 
     // What a project-name string argument of `method`'s `param` holds.

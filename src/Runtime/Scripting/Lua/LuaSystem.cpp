@@ -718,7 +718,7 @@ namespace {
             return;
         }
 
-        LuaScriptCompiler::Result compiled = LuaScriptCompiler::Compile(source);
+        LuaScriptCompiler::Result compiled = LuaScriptCompiler::Compile(source, LuaScriptCompiler::Target::Editor);
 
         std::vector<std::string> errors;
         for (const LuaScriptCompiler::Diagnostic& error : compiled.errors)

@@ -42,7 +42,7 @@ so each enemy has its own name, but it plays the part of a monster from Doom or 
 | **Sailor** | Wolfenstein SS | Bullets, like the Zombie but tougher |
 | **Serpentipede** | Imp | Claws and fireballs |
 | **Flesh Worm** | Demon / Pinky | Bites, fast and tough |
-| **Stealth Worm** | Spectre | Like the Flesh Worm, but hard to see |
+| **Stealth Worm** | Spectre | Like the Flesh Worm, but only a dark shimmer, like Doom's spectre |
 | **Deadflare** | Lost Soul | Flies, and charges at you |
 | **Trilobite** | Cacodemon | Flies, and spits fireballs |
 | **Hangman** | Revenant | Fire that follows you |

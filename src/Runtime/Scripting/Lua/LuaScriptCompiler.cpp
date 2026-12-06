@@ -1165,8 +1165,271 @@ namespace {
     };
 }
 
+namespace {
+    // ------------------------------------------------------------------
+    // Directives (@editor, @export, @end, @define) - see the header.
+    // Runs before the Compiler, on the raw text.
+    // ------------------------------------------------------------------
+
+    bool IsLineBlank(const char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\f' || c == '\v'; }
+
+    class Preprocessor {
+    public:
+        Preprocessor(const std::string_view source, const LuaScriptCompiler::Target target, std::vector<Diagnostic>& errors)
+            : source(source), target(target), errors(errors) {}
+
+        std::string Run() {
+            out.reserve(source.size());
+            const std::size_t n = source.size();
+            std::size_t i = 0;
+            bool lineStart = true;
+
+            while (i < n) {
+                if (lineStart) {
+                    lineStart = false;
+                    std::size_t first = i;
+                    while (first < n && IsLineBlank(source[first])) ++first;
+                    if (first < n && source[first] == '@') {
+                        const std::size_t end = std::min(source.find('\n', first), n);
+                        Directive(source.substr(first + 1, end - first - 1));
+                        i = end; // the newline itself is emitted below
+                        continue;
+                    }
+                }
+
+                const char c = source[i];
+                const std::size_t begin = i;
+
+                if (c == '\n') {
+                    Emit("\n");
+                    ++i;
+                    lineStart = true;
+                    continue;
+                }
+
+                if (c == '-' && i + 1 < n && source[i + 1] == '-') {
+                    if (const auto level = LongBracketLevel(source, i + 2)) i = SkipLongBracket(source, i + 2, *level);
+                    else i = std::min(source.find('\n', i), n);
+                    Emit(source.substr(begin, i - begin));
+                    continue;
+                }
+
+                if (c == '"' || c == '\'') {
+                    i = SkipShortString(i);
+                    Emit(source.substr(begin, i - begin));
+                    continue;
+                }
+
+                if (const auto level = LongBracketLevel(source, i)) {
+                    i = SkipLongBracket(source, i, *level);
+                    Emit(source.substr(begin, i - begin));
+                    continue;
+                }
+
+                if (IsDigit(c) || (c == '.' && i + 1 < n && IsDigit(source[i + 1]))) {
+                    // Same rules as Tokenize, so `1e5` or `0xFF` never yields a name.
+                    const bool hex = c == '0' && i + 1 < n && (source[i + 1] == 'x' || source[i + 1] == 'X');
+                    if (hex) i += 2;
+                    while (i < n) {
+                        const char d = source[i];
+                        const bool exponent = hex ? (d == 'p' || d == 'P') : (d == 'e' || d == 'E');
+                        if (exponent && i + 1 < n && (source[i + 1] == '+' || source[i + 1] == '-')) { i += 2; continue; }
+                        if (IsNameChar(d) || d == '.') { ++i; continue; }
+                        break;
+                    }
+                    Emit(source.substr(begin, i - begin));
+                    continue;
+                }
+
+                if (IsNameStart(c)) {
+                    while (i < n && IsNameChar(source[i])) ++i;
+                    const std::string_view word = source.substr(begin, i - begin);
+                    const auto define = defines.empty() ? defines.end() : defines.find(std::string(word));
+                    Emit(define != defines.end() ? std::string_view(define->second.value) : word);
+                    continue;
+                }
+
+                Emit(source.substr(i, 1));
+                ++i;
+            }
+
+            if (block != Block::None)
+                errors.push_back({blockLine, fmt::format("@{} has no matching @end", BlockName(block))});
+
+            return std::move(out);
+        }
+
+    private:
+        enum class Block { None, Editor, Export };
+
+        struct Define {
+            std::string value;
+            int line = 0;
+        };
+
+        std::string_view source;
+        LuaScriptCompiler::Target target;
+        std::vector<Diagnostic>& errors;
+
+        std::string out;
+        int line = 1;
+        Block block = Block::None;
+        int blockLine = 0;
+        std::unordered_map<std::string, Define> defines;
+
+        static std::string_view BlockName(const Block b) { return b == Block::Editor ? "editor" : "export"; }
+
+        // Lines inside the other target's block are dropped (only their line breaks stay).
+        [[nodiscard]] bool Active() const {
+            if (block == Block::None) return true;
+            return (block == Block::Editor) == (target == LuaScriptCompiler::Target::Editor);
+        }
+
+        void Emit(const std::string_view text) {
+            const auto newlines = std::ranges::count(text, '\n');
+            line += static_cast<int>(newlines);
+            if (Active()) out += text;
+            else out.append(static_cast<std::size_t>(newlines), '\n');
+        }
+
+        // `i` is at the opening quote. Returns the index just past the string
+        // (or the end of the line, if it's unterminated).
+        [[nodiscard]] std::size_t SkipShortString(std::size_t i) const {
+            const std::size_t n = source.size();
+            const char quote = source[i++];
+            while (i < n && source[i] != quote && source[i] != '\n') {
+                if (source[i] == '\\' && i + 1 < n) {
+                    // `\z` skips the whitespace (line breaks too) after it.
+                    if (source[i + 1] == 'z') {
+                        i += 2;
+                        while (i < n && std::isspace(static_cast<unsigned char>(source[i]))) ++i;
+                        continue;
+                    }
+                    ++i; // `\` + line break continues the string on the next line
+                }
+                ++i;
+            }
+            if (i < n && source[i] == quote) ++i;
+            return i;
+        }
+
+        void Error(std::string message) const { errors.push_back({line, std::move(message)}); }
+
+        // `text` is the directive line after its `@`, without the line break.
+        void Directive(std::string_view text) {
+            while (!text.empty() && IsLineBlank(text.back())) text.remove_suffix(1);
+
+            std::size_t i = 0;
+            while (i < text.size() && IsNameChar(text[i])) ++i;
+            const std::string_view name = text.substr(0, i);
+            std::string_view rest = text.substr(i);
+
+            const auto restIsEmpty = [&] {
+                std::size_t j = 0;
+                while (j < rest.size() && IsLineBlank(rest[j])) ++j;
+                if (j == rest.size() || rest.substr(j).starts_with("--")) return true;
+                Error(fmt::format("Unexpected text after @{}", name));
+                return false;
+            };
+
+            if (name == "editor" || name == "export") {
+                if (!restIsEmpty()) return;
+                const Block opened = name == "editor" ? Block::Editor : Block::Export;
+                if (block != Block::None) {
+                    Error(fmt::format("@{} can't go inside the @{} block from line {} (blocks don't nest)",
+                        name, BlockName(block), blockLine));
+                    return;
+                }
+                block = opened;
+                blockLine = line;
+                return;
+            }
+
+            if (name == "end") {
+                if (!restIsEmpty()) return;
+                if (block == Block::None) Error("@end without an @editor or @export before it");
+                block = Block::None;
+                return;
+            }
+
+            if (name == "define") {
+                // A @define in a removed block doesn't exist in this build.
+                if (Active()) DefineDirective(rest);
+                return;
+            }
+
+            if (name.empty()) Error("Expected a directive after @: @editor, @export, @end or @define");
+            else Error(fmt::format("Unknown directive @{}. Use @editor, @export, @end or @define", name));
+        }
+
+        // `rest` is what follows `@define`.
+        void DefineDirective(std::string_view rest) {
+            const auto skipBlanks = [&] {
+                std::size_t j = 0;
+                while (j < rest.size() && IsLineBlank(rest[j])) ++j;
+                const bool skipped = j > 0;
+                rest.remove_prefix(j);
+                return skipped;
+            };
+
+            if (!skipBlanks() || rest.empty() || !IsNameStart(rest[0]) || rest.starts_with("--")) {
+                Error("@define needs a name and a value: @define NAME VALUE");
+                return;
+            }
+
+            std::size_t nameEnd = 0;
+            while (nameEnd < rest.size() && IsNameChar(rest[nameEnd])) ++nameEnd;
+            const std::string name(rest.substr(0, nameEnd));
+            rest.remove_prefix(nameEnd);
+
+            if (!rest.empty() && rest[0] == '(') {
+                Error(fmt::format("@define {} can't take parameters: @define only swaps a word for a value", name));
+                return;
+            }
+            if (IsLuaKeyword(name)) {
+                Error(fmt::format("@define can't redefine the Lua keyword '{}'", name));
+                return;
+            }
+            if (const auto it = defines.find(name); it != defines.end()) {
+                Error(fmt::format("{} is already defined on line {}", name, it->second.line));
+                return;
+            }
+
+            const bool spaced = skipBlanks();
+
+            // Cut a trailing `--` comment, ignoring `--` inside a quoted string.
+            char quote = 0;
+            std::size_t end = 0;
+            for (; end < rest.size(); ++end) {
+                const char c = rest[end];
+                if (quote != 0) {
+                    if (c == '\\') ++end;
+                    else if (c == quote) quote = 0;
+                } else if (c == '"' || c == '\'') {
+                    quote = c;
+                } else if (c == '-' && end + 1 < rest.size() && rest[end + 1] == '-') {
+                    break;
+                }
+            }
+            std::string_view value = rest.substr(0, std::min(end, rest.size()));
+            while (!value.empty() && IsLineBlank(value.back())) value.remove_suffix(1);
+
+            if (value.empty()) {
+                Error(fmt::format("@define {} needs a value: @define NAME VALUE", name));
+                return;
+            }
+            if (!spaced) {
+                Error(fmt::format("Expected a space between @define {} and its value", name));
+                return;
+            }
+
+            defines.emplace(name, Define{std::string(value), line});
+        }
+    };
+}
+
 namespace LuaScriptCompiler {
-    Result Compile(const std::string_view source) {
+    Result Compile(const std::string_view source, const Target target) {
         // luaL_loadfile skips a UTF-8 BOM and a leading `#` line, but scripts
         // are loaded from memory. The `#` line is emptied, not removed, so
         // line numbers stay put.
@@ -1174,7 +1437,15 @@ namespace LuaScriptCompiler {
         if (text.starts_with("\xEF\xBB\xBF")) text.erase(0, 3);
         if (text.starts_with('#')) text.erase(0, std::min(text.find('\n'), text.size()));
 
-        return Compiler(text).Run();
+        std::vector<Diagnostic> directiveErrors;
+        const std::string preprocessed = Preprocessor(text, target, directiveErrors).Run();
+
+        Result result = Compiler(preprocessed).Run();
+        if (!directiveErrors.empty()) {
+            result.errors.insert(result.errors.end(), directiveErrors.begin(), directiveErrors.end());
+            std::ranges::stable_sort(result.errors, {}, &Diagnostic::line);
+        }
+        return result;
     }
 
     std::vector<std::string> DeclarationKeywordNames() {

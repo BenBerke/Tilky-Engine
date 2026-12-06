@@ -410,7 +410,7 @@ static bool PrecompileScripts(const fs::path& assetsDest, std::vector<std::strin
             source.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
         }
 
-        const LuaScriptCompiler::Result compiled = LuaScriptCompiler::Compile(source);
+        const LuaScriptCompiler::Result compiled = LuaScriptCompiler::Compile(source, LuaScriptCompiler::Target::Export);
         if (!compiled.Succeeded()) {
             for (const LuaScriptCompiler::Diagnostic& error : compiled.errors)
                 problems.push_back(chunkName + ":" + std::to_string(error.line) + ": " + error.message);

@@ -954,6 +954,7 @@ namespace {
             case R::Parameter: return P::Parameter;
             case R::Function: return P::Function;
             case R::Field: return P::Field;
+            case R::Directive: return P::Preprocessor;
             default: return P::Default;
         }
     }
@@ -1979,7 +1980,11 @@ void AssetBrowser::CheckScriptSyntax() {
         for (const PostShaders::Diagnostic& diagnostic : PostShaders::Validate(scriptEditor.GetText()))
             syntaxErrors.push_back({std::max(1, diagnostic.line), diagnostic.message, diagnostic.column});
     }
-    else syntaxErrors = ScriptIntellisense::CheckSyntax(CurrentScriptAnalysis());
+    else {
+        syntaxErrors = ScriptIntellisense::CheckSyntax(CurrentScriptAnalysis());
+        for (ScriptIntellisense::SyntaxError& error : syntaxErrors)
+            if (error.exportedBuild) error.message = LocFmt("editor.script_editor.exported_build_error", {error.message});
+    }
 
     // Keep every marker on a line the editor has.
     for (ScriptIntellisense::SyntaxError& error : syntaxErrors) error.line = std::clamp(error.line, 1, std::max(1, scriptEditor.GetTotalLines()));

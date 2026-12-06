@@ -63,6 +63,9 @@ namespace {
         };
         GlobalEventVariables::WriteToProjectSettings(settings);
         AutomapSettings::WriteToProjectSettings(settings); // Doom's automap on Tab
+        // The spectre fuzz runs on every level (Stealth Worms are drawn only by it).
+        // The shaders are hand-written files in the template's Assets/Shaders.
+        settings["postShaders"] = {{"defaultStack", {"Shaders/Fuzz.glsl"}}};
         std::ofstream(project / "ProjectSettings.json") << settings.dump(4);
     }
 

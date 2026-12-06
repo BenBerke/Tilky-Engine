@@ -3385,6 +3385,39 @@ namespace {
             HoverTooltip(Get("editor.tooltip.user_settings.key_bindings").c_str());
 
             if (keyBindingsOpen) {
+                // Reset All puts every key and shortcut back to its default,
+                // after a confirm.
+                if (ImGui::Button(Get("editor.user_settings.reset_all_key_bindings").c_str()))
+                    ImGui::OpenPopup("##ResetAllKeyBindingsConfirm");
+                HoverTooltip(Get("editor.tooltip.user_settings.reset_all_key_bindings").c_str());
+
+                if (ImGui::BeginPopupModal("##ResetAllKeyBindingsConfirm", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+                    ImGui::Text("%s", Get("editor.user_settings.reset_all_key_bindings_confirm").c_str());
+                    ImGui::Spacing();
+
+                    PushDangerStyle();
+                    if (ImGui::Button(Get("editor.user_settings.reset_all_key_bindings").c_str())) {
+                        if (IsUserSettingsKeySlot(keyBindBeingListened)) keyBindBeingListened = nullptr;
+
+                        for (int b = 0; b < KEYBIND_COUNT; ++b)
+                            for (int slot = 0; slot < KEYBIND_SLOTS; ++slot)
+                                keyBindings[b][slot] = KeyBindDefault(static_cast<EditorKeyBind>(b), slot);
+
+                        for (int c = 0; c < COMBO_COUNT; ++c)
+                            for (int slot = 0; slot < COMBO_SLOTS; ++slot)
+                                comboBindings[c][slot] = COMBO_INFO[c].defaults[slot];
+
+                        ImGui::CloseCurrentPopup();
+                    }
+                    PopDangerStyle();
+
+                    ImGui::SameLine();
+
+                    if (ImGui::Button(Get("common.cancel").c_str(), ImVec2(80.0f, 0.0f))) ImGui::CloseCurrentPopup();
+
+                    ImGui::EndPopup();
+                }
+
                 // KEY_BIND_INFO keeps each group's rows together; a new
                 // group starts a new heading and table.
                 int bind = 0;

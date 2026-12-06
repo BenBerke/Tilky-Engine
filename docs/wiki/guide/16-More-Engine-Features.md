@@ -133,6 +133,27 @@ corridors flicker.
 
 The **Lamp** decorations don't give off light by themselves. Sectors do. To fake a lamp's glow, draw a small brighter sector around it.
 
+## Post shaders
+
+A post shader changes the picture after the world is drawn and before the HUD goes on top. It's a `.glsl` file in
+`Shaders/`, written in GLSL. The kit has three, each explaining itself at the top:
+
+| Shader | What it does | Who turns it on |
+|---|---|---|
+| `Fuzz.glsl` | The Stealth Worm's dark shimmer | Always on: **Project Settings > Default Assets > Post Shaders** |
+| `Invulnerability.glsl` | The inverted grey of the Invulnerability power-up | The Player's **Powerups** script |
+| `Partial Invisibility.glsl` | The shimmering weapon of Partial Invisibility | The Player's **Powerups** script |
+
+A post shader can change only some things. Give them a **Shader Mask** number (under **Information** in the
+inspector: walls, floors, entities), and the shader asks `SurfaceMask(vUV)` which number is under each pixel.
+Tick **Draw Only To Mask** as well and the object isn't drawn at all, only its shape goes into the mask. That's how
+the Stealth Worm shows the room behind it. Without a post shader reading its number, such an object can't be seen
+in the game.
+
+To make your own, right-click in the Asset Browser and choose **Create File > Shader > Fragment (Post) Shader**. The new file lists
+everything the engine gives you. Lua can switch shaders while playing with `Renderer.AddPostShader`,
+`Renderer.RemovePostShader` and `Renderer.SetShaderParam`.
+
 ## Moving more than doors and lifts
 
 - **Raise Stairs** makes a staircase rise, one step at a time, out of neighbouring sectors.

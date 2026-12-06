@@ -297,6 +297,11 @@
     "formatVersion": 1,
     "nextEventVariableId": 51,
     "nextTagId": 42,
+    "postShaders": {
+        "defaultStack": [
+            "Shaders/Fuzz.glsl"
+        ]
+    },
     "tagToId": {
         "Bleeds": 3,
         "BlueKey": 5,

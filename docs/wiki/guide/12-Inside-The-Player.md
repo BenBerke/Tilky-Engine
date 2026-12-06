@@ -166,8 +166,12 @@ effect. The powerup needs nothing more.
 
 The **Powerups** script does the rest:
 
-- While `Invisible` isn't 0, the weapon in your hands is half see-through (**Invisible Alpha**, 0.5). Nothing
-  else changes. Monsters still see you and aim normally.
+- While `Invulnerable` isn't 0, the view is drawn in inverted grey by the `Shaders/Invulnerability.glsl` post
+  shader (**Invulnerability Shader**). The weapon gets it too; the status bar doesn't.
+- While `Invisible` isn't 0, the weapon in your hands turns into Doom's dark shimmer. The script gives the HUD's
+  weapon **Shader Mask** 8 (**Invisible Mask**) and **Draw Only To Mask**, and adds the
+  `Shaders/Partial Invisibility.glsl` post shader (**Invisibility Shader**). Clear that field and the weapon is
+  half see-through instead (**Invisible Alpha**, 0.5). Nothing else changes. Monsters still see you and aim normally.
 - While `LightAmp` isn't 0, every sector is drawn at full light. The green over the screen is the HUD's
   **Vision Goggles Tint** ([page 15](15-Change-The-UI.md)).
 - `RevealMap` shows every wall on the automap (Tab) until the level ends. Walls ticked **Secret** for the
