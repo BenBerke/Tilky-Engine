@@ -53,6 +53,8 @@ namespace {
             Prop("automapSeen", "boolean", false, "True once the wall was drawn on screen while playing; the automap shows seen walls. Set it to reveal or hide a wall."),
             Prop("tagCount", "integer", true),
             Prop("state", "integer", false, "Object State: a 32-bit whole number (-2147483648 to 2147483647) that events read and Set Variable changes. Values outside are clamped."),
+            Prop("shaderMask", "integer", false, "Shader Mask: 0 to 255, written for each of its pixels into the mask post shaders read with SurfaceMask(vUV). 0 = none. Values outside are clamped."),
+            Prop("maskOnly", "boolean", false, "Draw Only To Mask: not drawn, only writes its shaderMask, for a post shader to draw it from what's behind it."),
         };
 
         std::vector<MethodDoc> methods = {
@@ -234,6 +236,16 @@ void LuaScriptSystem::RegisterWallBindings(sol::state& lua) {
         "state", sol::property(
             &ScriptWall::GetState,
             &ScriptWall::SetState
+        ),
+
+        "shaderMask", sol::property(
+            &ScriptWall::GetShaderMask,
+            &ScriptWall::SetShaderMask
+        ),
+
+        "maskOnly", sol::property(
+            &ScriptWall::GetMaskOnly,
+            &ScriptWall::SetMaskOnly
         ),
 
         "middleHasCollision", sol::property(

@@ -25,7 +25,9 @@ in vec2 vFlatUV;
 flat in int vTextureIndex;
 flat in int vFlatTextureIndex;
 flat in vec4 vColor;
+in vec4 vHookColor; // a vertex shader's colour, white without one
 flat in int vSurfaceMetaData;
+flat in int vShaderMask; // Shader Mask (bits 0-7), Draw Only To Mask (bit 8)
 
 in vec3 vWorldPos;
 in vec2 vSurfaceCoord;
@@ -76,7 +78,25 @@ layout(std430, binding = 5) readonly buffer TextureRegionBuffer {
     TextureRegion textureRegions[];
 };
 
-out vec4 FragColor;
+layout(location = 0) out vec4 FragColor;
+// The shader mask (post shaders' SurfaceMask): this pixel's Shader Mask / 255,
+// alpha 1 so the scene's alpha blending never mixes two masks. Only written
+// while a post shader reads the mask; otherwise there's no image for it.
+layout(location = 1) out vec4 MaskColor;
+
+#define SHADER_MASK_ONLY 256
+
+// The Draw Only To Mask pass (Rendering.vs.glsl uMaskPass): 1 draws them
+// faded (the editor's view when no post shader reads the mask), else not at
+// all, alpha 0 leaving the picture as it was.
+uniform int uMaskPass;
+uniform int uMaskGhost;
+
+vec4 FinishWorldColor(vec4 color) {
+    if (uMaskPass == 0) return color;
+    if (uMaskGhost != 0) return vec4(mix(color.rgb, vec3(0.6, 0.7, 1.0), 0.5), color.a * 0.35);
+    return vec4(0.0);
+}
 
 vec4 SampleTexture(int textureIndex, vec2 uv, bool repeatUV) {
     if (textureIndex < 0 || textureIndex >= uTextureCount) {
@@ -156,12 +176,14 @@ vec4 ApplySurfaceMetaData(vec4 color) {
 }
 
 void main() {
+    MaskColor = vec4(float(vShaderMask & 255) / 255.0, 0.0, 0.0, 1.0);
+
     if (renderMode == RENDER_FLAT) {
         vec4 texColor = SampleTexture(vFlatTextureIndex, vFlatUV, true);
 
         if (texColor.a < 0.1) discard;
 
-        FragColor = ApplySurfaceMetaData(ApplyLighting(texColor * vColor, false));
+        FragColor = FinishWorldColor(ApplySurfaceMetaData(ApplyLighting(texColor * vColor * vHookColor, false)));
         return;
     }
     else if (renderMode == RENDER_WALL) {
@@ -169,7 +191,7 @@ void main() {
 
         if (texColor.a < 0.1) discard;
 
-        FragColor = ApplySurfaceMetaData(ApplyLighting(texColor * vColor, true));
+        FragColor = FinishWorldColor(ApplySurfaceMetaData(ApplyLighting(texColor * vColor * vHookColor, true)));
         return;
     }
     else if (renderMode == RENDER_SPRITE) {
@@ -177,7 +199,7 @@ void main() {
 
         if (texColor.a < 0.1) discard;
 
-        FragColor = ApplySurfaceMetaData(ApplyLighting(texColor * vColor, false));
+        FragColor = FinishWorldColor(ApplySurfaceMetaData(ApplyLighting(texColor * vColor * vHookColor, false)));
         return;
     }
     else if (renderMode == RENDER_MODEL) {
@@ -186,7 +208,7 @@ void main() {
 
         if (color.a < 0.1) discard;
 
-        FragColor = ApplySurfaceMetaData(ApplyLighting(vec4(color.rgb * vColor.rgb * GetModelShade(), color.a), false));
+        FragColor = FinishWorldColor(ApplySurfaceMetaData(ApplyLighting(vec4(color.rgb * vColor.rgb * vHookColor.rgb * GetModelShade(), color.a * vHookColor.a), false)));
         return;
     }
     else if (renderMode == RENDER_COLLIDER || renderMode == RENDER_EDITOR_GIZMO || renderMode == RENDER_GATEWAY) {

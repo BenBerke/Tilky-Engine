@@ -56,9 +56,17 @@ struct Entity {
         // with the world, so they get the effect too. Always under the UI
         // without it, whatever the Draw Order.
         AFFECTED_BY_POST_SHADERS = 1u << 4,
+        // Draw Only To Mask: its sprite or model (or UI sprite) isn't painted,
+        // it only writes its shaderMask, for a post shader to draw it from
+        // what's behind it (a see-through fuzz). Nothing to see without one.
+        MASK_ONLY = 1u << 5,
     };
 
     uint8_t flags = static_cast<uint8_t>(EntityFlag::ENABLED) | static_cast<uint8_t>(EntityFlag::APPLIED_ENABLED);
+
+    // Shader Mask: 0-255 written for each of its pixels (sprite, model or UI
+    // sprite) into the mask post shaders read with SurfaceMask(). 0 = none.
+    uint8_t shaderMask = 0;
 
     void SetFlag(const EntityFlag flag, const bool on) {
         const auto bit = static_cast<uint8_t>(flag);

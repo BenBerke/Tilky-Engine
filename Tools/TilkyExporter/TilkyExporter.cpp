@@ -448,9 +448,9 @@ static bool PrecompileScripts(const fs::path& assetsDest, std::vector<std::strin
     return problems.size() == problemsBefore;
 }
 
-// Checks every post shader (.glsl) in the export the way the game compiles
-// it (PostShaders::Validate). For a Vulkan game it also writes the SPIR-V
-// beside each one (Vulkan::PrecompilePostShader). Each problem goes into
+// Checks every Shader (.glsl: post or vertex) in the export the way the game
+// compiles it (PostShaders::Validate). For a Vulkan game it also writes the
+// SPIR-V beside each one (Vulkan::PrecompilePostShader / PrecompileVertexShader). Each problem goes into
 // `problems`; returns false if there were any, so a broken shader stops the
 // export.
 static bool ValidatePostShaders(const fs::path& assetsDest, const bool precompileForVulkan, std::vector<std::string>& problems) {
@@ -460,7 +460,7 @@ static bool ValidatePostShaders(const fs::path& assetsDest, const bool precompil
         if (it->is_regular_file() && PostShaders::IsShaderPath(it->path().generic_string())) shaders.push_back(it->path());
 
     if (ec) {
-        problems.push_back("Failed to scan " + assetsDest.string() + " for post shaders: " + ec.message());
+        problems.push_back("Failed to scan " + assetsDest.string() + " for shaders: " + ec.message());
         return false;
     }
 
@@ -482,7 +482,7 @@ static bool ValidatePostShaders(const fs::path& assetsDest, const bool precompil
         if (problems.size() != before) continue;
 
         if (!precompileForVulkan) {
-            std::cout << "Checked post shader " << name << "\n";
+            std::cout << "Checked shader " << name << "\n";
             continue;
         }
 
@@ -490,6 +490,30 @@ static bool ValidatePostShaders(const fs::path& assetsDest, const bool precompil
         // An error here is one only Vulkan's rules catch: it stops the export too.
         std::string compiled;
         std::string error;
+
+        if (PostShaders::KindOf(source) == PostShaders::ShaderKind::Vertex) {
+            std::string seen;
+            if (!Vulkan::PrecompileVertexShader(name, source, compiled, seen, error)) {
+                problems.push_back(name + ": " + error);
+                continue;
+            }
+
+            const auto write = [&](const std::string& data, const std::string_view extension) {
+                fs::path path = shader;
+                path += std::string(extension);
+                std::ofstream out(path, std::ios::binary | std::ios::trunc);
+                if (!out || !out.write(data.data(), static_cast<std::streamsize>(data.size()))) {
+                    problems.push_back("Failed to write " + path.string());
+                    return false;
+                }
+                return true;
+            };
+            if (!write(compiled, Vulkan::kPrecompiledPostExtension)) continue;
+            if (!seen.empty() && !write(seen, Vulkan::kPrecompiledSeenExtension)) continue;
+            std::cout << "Precompiled vertex shader " << name << " for Vulkan\n";
+            continue;
+        }
+
         if (!Vulkan::PrecompilePostShader(name, source, compiled, error)) {
             problems.push_back(name + ": " + error);
             continue;
@@ -1075,7 +1099,7 @@ static bool ExportGameData(const fs::path& metadataPath, const fs::path& project
 
     std::vector<std::string> shaderProblems;
     if (!ValidatePostShaders(assetsDest, ExportedRenderer(metadataDest) == "vulkan", shaderProblems)) {
-        std::cerr << "\nExport failed: " << shaderProblems.size() << " post shader problem(s):\n";
+        std::cerr << "\nExport failed: " << shaderProblems.size() << " shader problem(s):\n";
         for (const std::string& problem : shaderProblems) std::cerr << "  - " << problem << "\n";
         return false;
     }

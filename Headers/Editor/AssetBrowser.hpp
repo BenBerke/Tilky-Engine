@@ -287,6 +287,7 @@ struct AssetBrowserModalState {
     bool targetIsDirectory = false;             // Rename / DeleteConfirm
     std::string forcedExtension;                // CreateFile only: appended automatically if non-empty
     bool createUIPrefab = false;                // CreateFile of a .prefab only: start as a UI entity
+    bool createVertexShader = false;            // CreateFile of a .glsl only: the vertex shader template
 
     // Rename only: the target's AssetKind at the moment RequestRename() was
     // called, captured before anything can change - see
@@ -512,6 +513,8 @@ public:
     void RequestCreateFile(const std::filesystem::path& destinationDirectory, const std::string& forcedExtension);
     // The Create File modal for a .prefab, which starts as an empty world or UI entity.
     void RequestCreatePrefab(const std::filesystem::path& destinationDirectory, bool uiEntity);
+    // The Create File modal for a Shader (.glsl): a post (fragment) or a vertex shader.
+    void RequestCreateShader(const std::filesystem::path& destinationDirectory, bool vertexShader);
     void RequestOpenLevel(const std::filesystem::path& absolutePath);
     void RequestConsumeAsFieldReference(AssetKind kind, const std::filesystem::path& absolutePath);
     // Hands the asset to the AssignHandler passed to the current Draw().

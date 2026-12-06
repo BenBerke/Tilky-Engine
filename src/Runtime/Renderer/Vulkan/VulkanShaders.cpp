@@ -852,6 +852,8 @@ size_t VulkanInternal::PipelineKeyHash::operator()(const PipelineKey& key) const
     mix(key.wireframe ? 1 : 0);
     mix(static_cast<size_t>(key.colorFormat));
     mix(static_cast<size_t>(key.depthFormat));
+    mix(static_cast<size_t>(key.maskFormat));
+    mix(key.maskWrite ? 1 : 0);
     return hash;
 }
 
@@ -907,7 +909,8 @@ void Vulkan::DestroyPrograms() {
         program.reset();
     };
 
-    destroy(projectionProgram);
+    destroy(baseProjectionProgram);
+    projectionProgram = nullptr;
     destroy(backgroundProgram);
     destroy(uiProgram);
     destroy(textProgram);
@@ -977,9 +980,16 @@ VkPipeline Vulkan::GetPipeline(const PipelineKey& key) {
     attachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
     attachment.alphaBlendOp = VK_BLEND_OP_ADD;
 
+    // The shader mask: never blended, red only, written only by draws that
+    // ask (the world, UI sprites).
+    const bool hasMask = key.maskFormat != VK_FORMAT_UNDEFINED;
+    VkPipelineColorBlendAttachmentState attachments[2] = {attachment, {}};
+    attachments[1].colorWriteMask = key.maskWrite ? VK_COLOR_COMPONENT_R_BIT : 0;
+    const VkFormat colorFormats[2] = {key.colorFormat, key.maskFormat};
+
     VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-    blend.attachmentCount = 1;
-    blend.pAttachments = &attachment;
+    blend.attachmentCount = hasMask ? 2 : 1;
+    blend.pAttachments = attachments;
 
     std::vector<VkDynamicState> dynamicStates = {
         VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR,
@@ -996,8 +1006,8 @@ VkPipeline Vulkan::GetPipeline(const PipelineKey& key) {
     dynamic.pDynamicStates = dynamicStates.data();
 
     VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
-    rendering.colorAttachmentCount = 1;
-    rendering.pColorAttachmentFormats = &key.colorFormat;
+    rendering.colorAttachmentCount = hasMask ? 2 : 1;
+    rendering.pColorAttachmentFormats = colorFormats;
     rendering.depthAttachmentFormat = key.depthFormat;
     rendering.stencilAttachmentFormat = key.depthFormat;
 
@@ -1158,6 +1168,8 @@ bool Vulkan::PrepareDraw(const VkPrimitiveTopology topology) {
     key.wireframe = wireframe;
     key.colorFormat = target.color != nullptr ? target.color->format : swapchainFormat;
     key.depthFormat = depthFormat;
+    key.maskFormat = target.mask != nullptr ? target.mask->format : VK_FORMAT_UNDEFINED;
+    key.maskWrite = target.mask != nullptr && state.maskWrite;
 
     const VkPipeline pipeline = GetPipeline(key);
     if (pipeline == VK_NULL_HANDLE) return false;

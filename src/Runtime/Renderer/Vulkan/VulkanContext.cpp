@@ -79,8 +79,16 @@ namespace {
 
     VKAPI_ATTR VkBool32 VKAPI_CALL DebugCallback(const VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT,
                                                  const VkDebugUtilsMessengerCallbackDataEXT* data, void*) {
-        if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) spdlog::error("Vulkan validation: {}", data->pMessage);
-        else if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) spdlog::warn("Vulkan validation: {}", data->pMessage);
+        const char* id = data->pMessageIdName != nullptr ? data->pMessageIdName : "";
+
+        // The world and UI shaders always write the shader mask (MaskColor,
+        // location 1); it only has an image while a post shader reads it.
+        // Vulkan discards writes with no attachment, so this is fine.
+        if (std::string_view(id) == "Undefined-Value-ShaderOutputNotConsumed-DynamicRendering" && data->pMessage != nullptr &&
+            std::string_view(data->pMessage).find("\"MaskColor\"") != std::string_view::npos)
+            return VK_FALSE;
+        if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) spdlog::error("Vulkan validation [{}]: {}", id, data->pMessage);
+        else if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) spdlog::warn("Vulkan validation [{}]: {}", id, data->pMessage);
         return VK_FALSE;
     }
 
@@ -276,6 +284,13 @@ bool Vulkan::InitDevice() {
     vkb::PhysicalDevice vkbPhysical = physicalResult.value();
     physicalDevice = vkbPhysical.physical_device;
     fragmentStoresSupported = vkbPhysical.enable_features_if_present(optionalFeatures);
+
+    // Wanted, not needed: the shader mask (post shaders' SurfaceMask) is a
+    // second attachment written differently from the colour.
+    VkPhysicalDeviceFeatures maskFeatures{};
+    maskFeatures.independentBlend = VK_TRUE;
+    independentBlendSupported = vkbPhysical.enable_features_if_present(maskFeatures);
+    if (!independentBlendSupported) spdlog::warn("Vulkan: the GPU lacks independentBlend; post shaders' SurfaceMask reads 0 everywhere");
 
     vkb::DeviceBuilder deviceBuilder(vkbPhysical);
     const auto deviceResult = deviceBuilder.build();
@@ -1124,7 +1139,8 @@ bool Vulkan::AcquireWindowImage() {
 
 Vulkan::Target Vulkan::CurrentTarget() {
     if (activePanelTarget != nullptr)
-        return {&activePanelTarget->color, &activePanelTarget->depth, activePanelTarget->width, activePanelTarget->height};
+        return {&activePanelTarget->color, &activePanelTarget->depth, activePanelTarget->width, activePanelTarget->height,
+                activePanelTarget->mask};
 
     if (!AcquireWindowImage()) return {};
     return {nullptr, &windowDepth, static_cast<int>(swapchainExtent.width), static_cast<int>(swapchainExtent.height)};
@@ -1168,11 +1184,23 @@ void Vulkan::BeginRendering(const bool clearColor, const Vector4 color, const bo
     depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     depthAttachment.clearValue.depthStencil = {0.0f, 0};
 
+    // The shader mask, cleared to 0 (no mask) with the colour.
+    VkRenderingAttachmentInfo colorAttachments[2] = {colorAttachment, {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO}};
+    if (target.mask != nullptr) {
+        Transition(commands, *target.mask, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        VkRenderingAttachmentInfo& maskAttachment = colorAttachments[1];
+        maskAttachment.imageView = target.mask->view;
+        maskAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        maskAttachment.loadOp = clearColor ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+        maskAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        maskAttachment.clearValue.color = {{0.0f, 0.0f, 0.0f, 0.0f}};
+    }
+
     VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
     info.renderArea = {{0, 0}, {static_cast<uint32_t>(target.width), static_cast<uint32_t>(target.height)}};
     info.layerCount = 1;
-    info.colorAttachmentCount = 1;
-    info.pColorAttachments = &colorAttachment;
+    info.colorAttachmentCount = target.mask != nullptr ? 2 : 1;
+    info.pColorAttachments = colorAttachments;
     info.pDepthAttachment = &depthAttachment;
     info.pStencilAttachment = &depthAttachment;
 

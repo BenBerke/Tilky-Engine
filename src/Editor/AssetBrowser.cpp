@@ -160,6 +160,7 @@ namespace {
             };
             for (const GlslIntellisense::KnownName& function : GlslIntellisense::BuiltInFunctions()) addIdentifier(function);
             for (const GlslIntellisense::KnownName& name : GlslIntellisense::EngineNames()) addIdentifier(name);
+            for (const GlslIntellisense::KnownName& name : GlslIntellisense::VertexEngineNames()) addIdentifier(name);
 
             return glsl;
         }();
@@ -836,6 +837,40 @@ end
 
     // Models are never rendered into a thumbnail; their tile just names the
     // file type, e.g. ".fbx".
+    // Whether a Shader tile is a vertex or a post (fragment) shader: read from
+    // the file (PostShaders::KindOf), remembered until its write time changes.
+    // The time is looked at once a second per file at most.
+    PostShaders::ShaderKind ShaderTileKind(const fs::path& path) {
+        struct Cached {
+            fs::file_time_type writeTime{};
+            PostShaders::ShaderKind kind = PostShaders::ShaderKind::Post;
+            Uint64 checkedMs = 0;
+        };
+        static std::unordered_map<std::string, Cached> cache;
+
+        const std::string key = path.generic_string();
+        const Uint64 now = SDL_GetTicks();
+        const auto found = cache.find(key);
+        if (found != cache.end() && now - found->second.checkedMs < 1000) return found->second.kind;
+
+        std::error_code ec;
+        const fs::file_time_type writeTime = fs::last_write_time(path, ec);
+        if (found != cache.end() && !ec && writeTime == found->second.writeTime) {
+            found->second.checkedMs = now;
+            return found->second.kind;
+        }
+
+        std::ifstream file(path, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        const PostShaders::ShaderKind kind = PostShaders::KindOf(text);
+        cache[key] = {writeTime, kind, now};
+        return kind;
+    }
+
+    bool IsVertexShaderTile(const AssetEntry& entry) {
+        return entry.GetAssetKind() == AssetKind::Shader && ShaderTileKind(entry.GetPath()) == PostShaders::ShaderKind::Vertex;
+    }
+
     std::string EntryVisualTag(const AssetEntry& entry) {
         if (entry.GetType() == AssetEntryType::Level) return "lvl";
 
@@ -849,7 +884,7 @@ end
             case AssetKind::SectorPreset: return "preset";
             case AssetKind::Font: return LowerCopy(entry.GetPath().extension().string());
             case AssetKind::SoundBank: return LowerCopy(entry.GetPath().extension().string()).substr(1);
-            case AssetKind::Shader: return "glsl";
+            case AssetKind::Shader: return IsVertexShaderTile(entry) ? "vertex" : "fragment";
             default: return "file";
         }
     }
@@ -868,7 +903,8 @@ end
             case AssetKind::SectorPreset: return ICON_FA_VECTOR_SQUARE;
             case AssetKind::Font: return ICON_FA_FONT;
             case AssetKind::SoundBank: return ICON_FA_GUITAR;
-            case AssetKind::Shader: return ICON_FA_CIRCLE_HALF_STROKE;
+            // Corners for a vertex shader, colours for a post (fragment) one.
+            case AssetKind::Shader: return IsVertexShaderTile(entry) ? ICON_FA_DRAW_POLYGON : ICON_FA_PALETTE;
             default: return ICON_FA_FILE;
         }
     }
@@ -886,7 +922,7 @@ end
             case AssetKind::SectorPreset: return IM_COL32(95, 80, 40, 255);
             case AssetKind::Font: return IM_COL32(85, 85, 45, 255);
             case AssetKind::SoundBank: return IM_COL32(45, 60, 100, 255);
-            case AssetKind::Shader: return IM_COL32(90, 50, 95, 255);
+            case AssetKind::Shader: return IsVertexShaderTile(entry) ? IM_COL32(40, 80, 95, 255) : IM_COL32(90, 50, 95, 255);
             default: return IM_COL32(60, 60, 65, 255);
         }
     }
@@ -3760,6 +3796,14 @@ void AssetBrowser::DrawCreateFileModal() {
                 else spdlog::error("Asset browser: {}", error);
             }
 
+            // A vertex shader starts from its own template (CreateGenericFileAsset
+            // wrote the post shader's).
+            if (created && activeModal.createVertexShader && PostShaders::IsShaderPath(createdFilePath.generic_string())) {
+                std::ofstream shaderFile(createdFilePath, std::ios::binary | std::ios::trunc);
+                shaderFile << PostShaders::NewShaderTemplate(PostShaders::ShaderKind::Vertex);
+                if (!shaderFile.good()) spdlog::error("Asset browser: couldn't write {}", createdFilePath.string());
+            }
+
             // A new text file opens straight away, ready to type into.
             if (created && IsPlainTextFile(createdFilePath)) RequestOpenScript(createdFilePath);
 
@@ -4175,7 +4219,13 @@ bool AssetBrowser::RequestAssignToEditTarget(const AssetKind kind, const std::fi
 void AssetBrowser::DrawCreateFileSubmenuItems(const std::filesystem::path &destinationDirectory) {
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_script").c_str())) RequestCreateFile(destinationDirectory, ".lua");
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_flipbook").c_str())) RequestCreateFile(destinationDirectory, std::string(FlipbookIO::kExtension));
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_shader").c_str())) RequestCreateFile(destinationDirectory, std::string(PostShaders::kExtension));
+    if (ImGui::BeginMenu(Loc("editor.asset_browser.menu.new_shader").c_str())) {
+        if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_vertex_shader").c_str())) RequestCreateShader(destinationDirectory, true);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Loc("editor.asset_browser.tooltip.new_vertex_shader").c_str());
+        if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_fragment_shader").c_str())) RequestCreateShader(destinationDirectory, false);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Loc("editor.asset_browser.tooltip.new_fragment_shader").c_str());
+        ImGui::EndMenu();
+    }
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_ui_layout").c_str())) RequestCreateFile(destinationDirectory, std::string(UILayouts::kExtension));
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_text").c_str())) RequestCreateFile(destinationDirectory, ".txt");
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_custom").c_str())) RequestCreateFile(destinationDirectory, "");
@@ -4199,6 +4249,11 @@ void AssetBrowser::RequestOpenUILayout(const std::filesystem::path& absolutePath
     // Found by ID, so the file has to be in the list.
     if (UILayouts::Find(layoutID) == nullptr) UILayouts::Rescan();
     MapEditorInternal::OpenUILayoutInEditor(layoutID);
+}
+
+void AssetBrowser::RequestCreateShader(const std::filesystem::path& destinationDirectory, const bool vertexShader) {
+    RequestCreateFile(destinationDirectory, std::string(PostShaders::kExtension));
+    if (activeModal.kind == AssetBrowserModalKind::CreateFile) activeModal.createVertexShader = vertexShader;
 }
 
 void AssetBrowser::RequestCreatePrefab(const std::filesystem::path& destinationDirectory, const bool uiEntity) {

@@ -349,7 +349,8 @@ namespace LevelSystem {
         // Start, or ContinueLevel with `transfer`.
         void StartLevel(Level &level, const LevelTransfer::Result* transfer);
 
-        // Every level starts with the project's default post shaders. Those
+        // Every level starts with the project's default post shaders and
+        // vertex shader. Those
         // and the ones its scripts' Shader fields name compile now, so turning
         // one on later doesn't stall a frame.
         void StartPostShaders(const Level& level) {
@@ -359,6 +360,7 @@ namespace LevelSystem {
             if (renderer == nullptr) return;
 
             std::vector<std::string> shaders = PostShaders::Stack();
+            if (const std::string& vertex = PostShaders::CurrentVertexShader(); !vertex.empty()) shaders.push_back(vertex);
             const auto addFields = [&](const ScriptAttachmentData& script) {
                 for (const auto& [name, value] : script.publicValues)
                     if (const AssetRefValue* asset = std::get_if<AssetRefValue>(&value); asset != nullptr && PostShaders::IsShaderPath(asset->path))

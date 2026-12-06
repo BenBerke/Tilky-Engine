@@ -156,6 +156,10 @@ namespace {
             wallLength
         };
 
+        // For the project's vertex shader (Vertex() in Rendering.vs.glsl).
+        // y: Shader Mask + 256 for Draw Only To Mask (RendererCore::PackShaderMask).
+        gpuWall.info = {wall.state, wall.shaderMask | (wall.HasFlag(Wall::WallFlag::MASK_ONLY) ? 256 : 0), 0, 0};
+
         gpuWalls.push_back(gpuWall);
     }
 }
@@ -165,6 +169,7 @@ void RendererCore::BuildGpuWallsFromMap() {
 
     gpuWalls.clear();
     gpuWallSources.clear();
+    ClearMaskOnly(MaskSource::Walls);
 
     WallPieces::SectorBoundsCache boundsCache;
     std::vector<WallPieces::WallPiece> pieces;
@@ -174,6 +179,7 @@ void RendererCore::BuildGpuWallsFromMap() {
     for (int wallIndex = 0; wallIndex < static_cast<int>(level.walls.size()); ++wallIndex) {
         const Wall& wall = level.walls[wallIndex];
         if (IsWallCulled(level, wall)) continue;
+        maskOnlyIn[static_cast<int>(MaskSource::Walls)] |= wall.HasFlag(Wall::WallFlag::MASK_ONLY);
 
         // The frame showing right now.
         const float topTextureIndex = static_cast<float>(GetTextureRegionIndex(wall.top.texture.Current()));
@@ -315,6 +321,7 @@ void RendererCore::BuildGpuSectors() {
 
     gpuSectors.clear();
     gpuSectorFloors.clear();
+    ClearMaskOnly(MaskSource::Floors);
 
     gpuSectors.reserve(level.sectors.size());
 
@@ -411,6 +418,9 @@ void RendererCore::BuildGpuSectors() {
                 ceilingFrame.textureScale.y
             };
 
+            // For the project's vertex shader (Vertex() in Rendering.vs.glsl).
+            gpuFloor.info = {floor.state, PackShaderMask(floor.shaderMask, floor.HasFlag(SectorFloor::SectorFloorFlag::MASK_ONLY), MaskSource::Floors), 0, 0};
+
             gpuSectorFloors.push_back(gpuFloor);
         }
 
@@ -424,6 +434,7 @@ void RendererCore::BuildGpuSectors() {
 
 void RendererCore::BuildGpuSprites() {
     gpuSprites.clear();
+    ClearMaskOnly(MaskSource::Sprites);
 
     Level& level = LevelManager::CurrentLevel();
 
@@ -543,11 +554,13 @@ void RendererCore::BuildGpuSprites() {
             rotation.w
         };
 
+        const Entity* owner = level.GetEntity(spriteComponent.ownerID);
+
         gpuSprite.flags = {
             spriteComponent.isStatic ? 1 : 0,
             EntityMetaData(spriteComponent.ownerID),
-            0,
-            0
+            owner != nullptr ? owner->state : 0,
+            owner != nullptr ? PackShaderMask(owner->shaderMask, owner->HasFlag(Entity::EntityFlag::MASK_ONLY), MaskSource::Sprites) : 0
         };
 
         gpuSprites.push_back(gpuSprite);

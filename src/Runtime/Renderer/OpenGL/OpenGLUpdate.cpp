@@ -76,10 +76,14 @@ void OpenGL::SetSceneCamera(const ComponentCamera& camera, const Vector3& eye) c
 void OpenGL::SetupSceneShader(const Level& level, const ComponentCamera& camera, const Vector3& eye) {
     ZoneScopedN("Shader Setup");
 
+    // The engine's program, or the vertex shader's for this view.
+    SelectWorldProgram();
+
     projectionShader->use();
     glBindVertexArray(VAO);
 
     SetSceneCamera(camera, eye);
+    SetVertexShaderUniforms(projectionShader->ID);
 
     // Not a view through a gateway (that one sets its plane after this).
     glUniform4f(clipPlaneUniform, 0.0f, 0.0f, 0.0f, 1.0f);
@@ -114,6 +118,9 @@ void OpenGL::SetupSceneShader(const Level& level, const ComponentCamera& camera,
 
 void OpenGL::DrawSceneGeometry() {
     using namespace OpenGLRendererInternal;
+
+    // The world writes the shader mask (when a post shader reads it).
+    SetMaskWrites(true);
 
     {
         ZoneScopedN("Draw Flats");
@@ -188,6 +195,50 @@ void OpenGL::DrawSceneGeometry() {
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, spriteCount);
         glDisable(GL_BLEND);
     }
+
+    DrawMaskOnlyPass();
+    SetMaskWrites(false);
+}
+
+void OpenGL::DrawMaskOnlyPass() {
+    using namespace OpenGLRendererInternal;
+
+    // Draw Only To Mask objects: left out above, drawn last without writing
+    // depth, so they hide nothing behind them. Without a post shader reading
+    // the mask they're only shown in the editor's view, faded.
+    const bool ghost = !maskFrameActive;
+    if (!AnyMaskOnly() || (ghost && !useEditorCamera)) return;
+
+    ZoneScopedN("Draw Only To Mask");
+
+    const GLuint program = projectionShader->ID;
+    const GLint maskPass = glGetUniformLocation(program, "uMaskPass");
+    glUniform1i(maskPass, 1);
+    glUniform1i(glGetUniformLocation(program, "uMaskGhost"), ghost ? 1 : 0);
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    glDepthFunc(GL_GEQUAL);
+
+    glUniform1i(renderModeUniform, RENDER_FLAT);
+    DrawFlats();
+
+    glUniform1i(renderModeUniform, RENDER_WALL);
+    glDrawArraysInstanced(GL_TRIANGLES, 0, 6, gpuWallCount);
+
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    DrawGpuModels();
+    glDisable(GL_CULL_FACE);
+
+    glUniform1i(renderModeUniform, RENDER_SPRITE);
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, spriteCount);
+
+    glUniform1i(maskPass, 0);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+    glDepthFunc(GL_GREATER);
 }
 
 // ============================================================================
@@ -268,8 +319,12 @@ void OpenGL::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye)
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 13, wallSeenSSBO);
 
     // The walls the main view just drew are still in wallSSBO (binding 0).
-    const GLuint program = wallSeenShader->ID;
+    // A vertex shader moved them: the pass moves them the same way, so they
+    // meet their own depth.
+    const GLuint hookProgram = FrameWallSeenProgram();
+    const GLuint program = hookProgram != 0 ? hookProgram : wallSeenShader->ID;
     glUseProgram(program);
+    if (hookProgram != 0) SetVertexShaderUniforms(program);
     glBindVertexArray(VAO);
     glUniformMatrix4fv(glGetUniformLocation(program, "uView"), 1, GL_TRUE, camera.view.Data());
     glUniformMatrix4fv(glGetUniformLocation(program, "uProjection"), 1, GL_TRUE, camera.projection.Data());
@@ -618,6 +673,13 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
                     spriteStateSet = true;
                 }
 
+                // Shader Mask: only for UI drawn under the post shaders.
+                const Entity* owner = level.GetEntity(sprite.ownerID);
+                const bool underPost = owner != nullptr && owner->HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS);
+                uiShader->setInt("uShaderMask", underPost ? owner->shaderMask | (owner->HasFlag(Entity::EntityFlag::MASK_ONLY) ? 256 : 0) : 0);
+                uiShader->setInt("uMaskGhost", useEditorCamera && !maskFrameActive ? 1 : 0);
+                SetMaskWrites(pass == UIPass::AffectedByPostShaders);
+
                 DrawUIRectangle(
                     transform->resolvedPosition,
                     transform->resolvedSize,
@@ -625,6 +687,10 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
                     transform->rotation,
                     texture
                 );
+
+                SetMaskWrites(false);
+                // Other UI rectangles (the loading screen) have none.
+                uiShader->setInt("uShaderMask", 0);
             },
             [&](const ComponentUIText& text) {
                 drawAutomap();

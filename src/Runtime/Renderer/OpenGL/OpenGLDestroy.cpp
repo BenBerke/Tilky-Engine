@@ -92,7 +92,9 @@ void OpenGL::Shutdown() {
         VAO = 0;
     }
 
-    projectionShader.reset();
+    projectionShader = nullptr;
+    sceneUniformsProgram = 0;
+    baseProjectionShader.reset();
     backgroundShader.reset();
     textShader.reset();
     uiShader.reset();

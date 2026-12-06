@@ -2176,6 +2176,25 @@ struct ScriptEntity {
         entity->state = ClampObjectState(value);
     }
 
+    // Shader Mask (0-255, clamped) and Draw Only To Mask.
+    [[nodiscard]] int GetShaderMask() const {
+        const Entity* entity = GetEntity();
+        return entity != nullptr ? entity->shaderMask : 0;
+    }
+
+    void SetShaderMask(const int64_t value) const {
+        if (Entity* entity = GetEntity()) entity->shaderMask = static_cast<uint8_t>(std::clamp<int64_t>(value, 0, 255));
+    }
+
+    [[nodiscard]] bool GetMaskOnly() const {
+        const Entity* entity = GetEntity();
+        return entity != nullptr && entity->HasFlag(Entity::EntityFlag::MASK_ONLY);
+    }
+
+    void SetMaskOnly(const bool value) const {
+        if (Entity* entity = GetEntity()) entity->SetFlag(Entity::EntityFlag::MASK_ONLY, value);
+    }
+
     // Queues this Entity for destruction. Safe to call from anywhere in
     // a script's lifecycle (Start/Update/FixedUpdate/etc.) - the actual
     // removal (component teardown, OnDestroy on every attached script, then
@@ -2722,6 +2741,10 @@ struct ScriptWall {
     // Object State, kept in the int32 range.
     [[nodiscard]] int GetState() const { return CheckedWall().state; }
     void SetState(const int64_t value) const { CheckedWall().state = ClampObjectState(value); }
+    [[nodiscard]] int GetShaderMask() const { return CheckedWall().shaderMask; }
+    void SetShaderMask(const int64_t value) const { CheckedWall().shaderMask = static_cast<uint8_t>(std::clamp<int64_t>(value, 0, 255)); }
+    [[nodiscard]] bool GetMaskOnly() const { return CheckedWall().HasFlag(Wall::WallFlag::MASK_ONLY); }
+    void SetMaskOnly(const bool value) const { CheckedWall().SetFlag(Wall::WallFlag::MASK_ONLY, value); }
 
     [[nodiscard]] Wall& CheckedWall() const {
         Wall* wall = GetWall();
@@ -2878,6 +2901,31 @@ struct ScriptSectorFloor {
         SectorFloor* floor = GetSectorFloor();
         if (floor == nullptr) throw sol::error("Invalid SectorFloor");
         floor->state = ClampObjectState(value);
+    }
+
+    // Shader Mask (0-255, clamped) and Draw Only To Mask, the floor's own.
+    [[nodiscard]] int GetShaderMask() const {
+        const SectorFloor* floor = GetSectorFloor();
+        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        return floor->shaderMask;
+    }
+
+    void SetShaderMask(const int64_t value) const {
+        SectorFloor* floor = GetSectorFloor();
+        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        floor->shaderMask = static_cast<uint8_t>(std::clamp<int64_t>(value, 0, 255));
+    }
+
+    [[nodiscard]] bool GetMaskOnly() const {
+        const SectorFloor* floor = GetSectorFloor();
+        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        return floor->HasFlag(SectorFloor::SectorFloorFlag::MASK_ONLY);
+    }
+
+    void SetMaskOnly(const bool value) const {
+        SectorFloor* floor = GetSectorFloor();
+        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        floor->SetFlag(SectorFloor::SectorFloorFlag::MASK_ONLY, value);
     }
 
     [[nodiscard]] bool IsValid() const {

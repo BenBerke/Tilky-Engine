@@ -156,26 +156,36 @@ bool OpenGL::CreateMap() {
 
     projectionShader->use();
 
-    renderModeUniform = glGetUniformLocation(projectionShader->ID, "renderMode");
+    LookUpSceneUniforms();
 
     if (renderModeUniform == -1) {
         spdlog::critical("Failed to get projection shader uniform location: renderMode");
         return false;
     }
 
-    viewUniform = glGetUniformLocation(projectionShader->ID, "uView");
-
     if (viewUniform == -1) {
         spdlog::critical("Failed to get projection shader uniform location: uView");
         return false;
     }
 
-    projectionUniform = glGetUniformLocation(projectionShader->ID, "uProjection");
-
     if (projectionUniform == -1) {
         spdlog::critical("Failed to get projection shader uniform location: uProjection");
         return false;
     }
+
+    spdlog::info("OpenGL renderer map creation completed successfully");
+
+    return true;
+}
+
+// The locations differ between programs: looked up again whenever the world
+// program changes (SelectWorldProgram).
+void OpenGL::LookUpSceneUniforms() {
+    sceneUniformsProgram = projectionShader->ID;
+
+    renderModeUniform = glGetUniformLocation(projectionShader->ID, "renderMode");
+    viewUniform = glGetUniformLocation(projectionShader->ID, "uView");
+    projectionUniform = glGetUniformLocation(projectionShader->ID, "uProjection");
 
     // Not fatal when missing: the driver drops uniforms a shader never reads.
     cameraWorldPosUniform = glGetUniformLocation(projectionShader->ID, "uCameraWorldPos");
@@ -195,8 +205,4 @@ bool OpenGL::CreateMap() {
     clipPlaneUniform = glGetUniformLocation(projectionShader->ID, "uClipPlane");
     gatewayCornersUniform = glGetUniformLocation(projectionShader->ID, "uGatewayCorners");
     gatewayFarDepthUniform = glGetUniformLocation(projectionShader->ID, "uGatewayFarDepth");
-
-    spdlog::info("OpenGL renderer map creation completed successfully");
-
-    return true;
 }

@@ -151,9 +151,16 @@ struct SectorFloor {
         // Save Permanently: Object State changes made while playing are written
         // to disk and come back when the level starts again (ObjectStateSaves).
         SAVE_STATE = 1u << 0,
+        // Draw Only To Mask: the floor/ceiling isn't painted, it only writes
+        // its shaderMask (see Entity::EntityFlag::MASK_ONLY).
+        MASK_ONLY = 1u << 1,
     };
 
     uint8_t flags = 0;
+
+    // Shader Mask: 0-255 written for each of this floor layer's pixels (floor
+    // and ceiling) into the mask post shaders read with SurfaceMask(). 0 = none.
+    uint8_t shaderMask = 0;
 
     void SetFlag(const SectorFloorFlag flag, const bool on) {
         const auto bit = static_cast<uint8_t>(flag);

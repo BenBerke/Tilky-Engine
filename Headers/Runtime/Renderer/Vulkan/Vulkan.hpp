@@ -145,6 +145,10 @@ namespace VulkanInternal {
         bool wireframe = false;
         VkFormat colorFormat = VK_FORMAT_UNDEFINED;
         VkFormat depthFormat = VK_FORMAT_UNDEFINED;
+        // The shader mask, a second colour attachment (UNDEFINED: none), and
+        // whether this draw writes it.
+        VkFormat maskFormat = VK_FORMAT_UNDEFINED;
+        bool maskWrite = false;
 
         bool operator==(const PipelineKey&) const = default;
     };
@@ -170,6 +174,7 @@ namespace VulkanInternal {
         VkStencilOp stencilDepthFail = VK_STENCIL_OP_KEEP;
         VkStencilOp stencilPass = VK_STENCIL_OP_KEEP;
         uint8_t colorMask = 0xF;
+        bool maskWrite = false; // the shader mask, while the target has one
         bool polygonOffset = false;
         bool scissorTest = false;
         int scissor[4] = {0, 0, 0, 0}; // GL: x, y from the bottom left, width, height
@@ -214,6 +219,8 @@ namespace VulkanInternal {
         Image depth;
         int width = 0;
         int height = 0;
+        // A second colour attachment while set (postScene: the shader mask).
+        Image* mask = nullptr;
     };
 }
 
@@ -242,6 +249,11 @@ public:
     static constexpr std::string_view kPrecompiledPostExtension = ".tspv";
     // `source` is the .glsl file's text. False (and `error`) if it doesn't compile.
     static bool PrecompilePostShader(const std::string& shader, const std::string& source, std::string& file, std::string& error);
+    // The same for a vertex shader: two programs, the world's (".tspv") and
+    // the automap seen pass's (kPrecompiledSeenExtension).
+    static constexpr std::string_view kPrecompiledSeenExtension = ".seen.tspv";
+    static bool PrecompileVertexShader(const std::string& shader, const std::string& source, std::string& worldFile,
+                                       std::string& seenFile, std::string& error);
 
     Vulkan() = default;
     ~Vulkan() override = default;
@@ -410,7 +422,10 @@ private:
     std::vector<Image> retiredImages;
 
     // ---- Shaders and pipelines (VulkanShaders.cpp) ----
-    std::unique_ptr<Program> projectionProgram;
+    // The world's program: the engine's own (baseProjectionProgram) or, while
+    // a vertex shader runs, its program (SelectWorldProgram, each frame).
+    std::unique_ptr<Program> baseProjectionProgram;
+    Program* projectionProgram = nullptr;
     std::unique_ptr<Program> backgroundProgram;
     std::unique_ptr<Program> uiProgram;
     std::unique_ptr<Program> textProgram;
@@ -423,6 +438,7 @@ private:
     // (fragmentStoresAndAtomics). Without it walls count as seen when their
     // sector is in view.
     bool fragmentStoresSupported = false;
+    bool independentBlendSupported = false; // needed for the shader mask
     std::unique_ptr<Program> wallSeenProgram;
     bool wallSeenInitTried = false;
     // One per frame slot: the slot's flags are read once its fence passed.
@@ -454,6 +470,7 @@ private:
         Image* depth = nullptr;
         int width = 0;
         int height = 0;
+        Image* mask = nullptr;  // the shader mask, a second colour attachment
     };
 
     VulkanInternal::PanelTargetImages panelTargets[static_cast<int>(PanelTarget::Count)];
@@ -606,6 +623,7 @@ private:
         std::unique_ptr<Program> program;   // the last version that compiled
         PostShaders::SourceWatch watch;     // the text it was built from (or last tried)
         std::vector<PostShaders::UserUniform> uniforms;
+        bool usesMask = false; // calls SurfaceMask
     };
     std::unordered_map<std::string, PostShaderProgram> postPrograms;
     std::unique_ptr<Program> postCopyProgram; // Post/Copy.fs.glsl
@@ -619,6 +637,15 @@ private:
     VulkanInternal::PanelTargetImages postScene;
     VulkanInternal::PanelTargetImages postWork; // its depth only to match the pipelines
     Image postSpare;
+    // The shader mask (post shaders' SurfaceMask): R8, Shader Mask / 255 per
+    // pixel. postScene's second attachment while maskFrameActive (a post
+    // shader of the frame reads it); written by the world and UI sprites only
+    // (SetMaskWrites).
+    Image postMask;
+    bool maskFrameActive = false;
+    void SetMaskWrites(bool on);
+    // The Draw Only To Mask objects, after the rest of DrawSceneGeometry.
+    void DrawMaskOnlyPass();
     VkImageView postDepthView = VK_NULL_HANDLE; // postScene.depth's depth part, for uDepth
     uint32_t postDepthSlot = UINT32_MAX;        // its bindless slot (0 = black: no depth to read)
     VulkanInternal::PanelTargetImages* postOriginalTarget = nullptr;
@@ -642,6 +669,35 @@ private:
     void RunPostShaders(const ComponentCamera& camera, const Vector3& eye);
     // Copies postScene onto the real target, which is the target again.
     void EndPostFrame();
+
+    // ---- The vertex shader (VulkanPostShaders.cpp, see PostShaders.hpp) ----
+    // A vertex shader's world program, and its automap seen-pass program
+    // (made when the automap first needs it). A failed recompile keeps the
+    // last working ones.
+    struct VertexShaderProgram {
+        std::unique_ptr<Program> world;
+        std::unique_ptr<Program> wallSeen;
+        bool wallSeenTried = false;
+        std::string vertexSource; // what `world` was built from, for wallSeen
+        PostShaders::SourceWatch watch;
+        std::vector<PostShaders::UserUniform> uniforms;
+    };
+    std::unordered_map<std::string, VertexShaderProgram> vertexPrograms;
+    // The one this frame draws with (nullptr: the engine's own program).
+    VertexShaderProgram* frameVertexProgram = nullptr;
+    std::string frameVertexShader;
+
+    VertexShaderProgram* AcquireVertexProgram(const std::string& shader);
+    void CompileVertexProgram(VertexShaderProgram& entry, const std::string& shader);
+    // At shutdown, with the device idle (DestroyPostShaders).
+    void DestroyVertexPrograms();
+    // Picks the world program for this view. Before UseProgram in SetupSceneShader.
+    void SelectWorldProgram();
+    // uTime, uDeltaTime and the vertex shader's own values, into the program
+    // in use. Nothing without a vertex shader this frame.
+    void SetVertexShaderUniforms();
+    // The seen pass's program for this frame's vertex shader (nullptr: the engine's own).
+    Program* FrameWallSeenProgram();
 
 public:
     void PreparePostShaders(const std::vector<std::string>& shaders) override;

@@ -18,6 +18,8 @@
 #include "Headers/Engine/AssetFS.hpp"
 #include "Headers/Engine/GameTime.hpp"
 #include "Headers/Project/ProjectManager.hpp"
+#include "Headers/Runtime/Renderer/EmbeddedShaders.hpp"
+#include "Headers/Runtime/Renderer/ModelLoader.hpp"
 #include "tracy/Tracy.hpp"
 
 using namespace VulkanInternal;
@@ -36,19 +38,70 @@ namespace {
     }
 
     // The exporter's SPIR-V for `shader`, if it's there and made from this source.
-    bool ReadPrecompiled(const std::string& shader, const PostProgramSources& sources, CompiledProgram& out) {
-        const std::filesystem::path file = ProjectManager::GetAssetsPath() / std::filesystem::path(shader + std::string(Vulkan::kPrecompiledPostExtension));
+    bool ReadPrecompiled(const std::string& shader, const PostProgramSources& sources, CompiledProgram& out,
+                         const std::string_view extension = Vulkan::kPrecompiledPostExtension, const char* define = nullptr) {
+        const std::filesystem::path file = ProjectManager::GetAssetsPath() / std::filesystem::path(shader + std::string(extension));
         if (!AssetFS::Exists(file)) return false;
 
         std::string data;
         if (!AssetFS::ReadFile(file, data)) return false;
 
-        if (!Vulkan::DeserializeProgram(data, Vulkan::ProgramInput(sources.name, nullptr, sources.vertex, sources.fragment), out)) {
-            spdlog::info("Post shader {}: its precompiled file is for another version; compiling it", shader);
+        if (!Vulkan::DeserializeProgram(data, Vulkan::ProgramInput(sources.name, define, sources.vertex, sources.fragment), out)) {
+            spdlog::info("Shader {}: its precompiled file is for another version; compiling it", shader);
             return false;
         }
         return true;
     }
+
+    // A vertex shader's two programs: the world's and the automap seen pass's.
+    constexpr const char* WALL_SEEN_DEFINE = "WALL_SEEN_PASS";
+
+    PostProgramSources VertexWorldSources(const std::string& shader, const std::string& vertexSource) {
+        const std::optional<std::string_view> fragment = EmbeddedShaders::Find("Rendering/Rendering.fs.glsl");
+        return {"Vertex " + shader, vertexSource, fragment ? std::string(*fragment) : std::string()};
+    }
+
+    PostProgramSources VertexSeenSources(const std::string& shader, const std::string& vertexSource) {
+        const std::optional<std::string_view> fragment = EmbeddedShaders::Find("Rendering/WallSeen.fs.glsl");
+        return {"Vertex seen " + shader, vertexSource, fragment ? std::string(*fragment) : std::string()};
+    }
+
+    // As InitScenePrograms gives the engine's world program.
+    std::vector<VertexAttribute> SceneAttributes() {
+        using ModelLoader::ModelVertex;
+        return {{0, VK_FORMAT_R32G32B32_SFLOAT, static_cast<uint32_t>(offsetof(ModelVertex, position))},
+                {1, VK_FORMAT_R32G32B32_SFLOAT, static_cast<uint32_t>(offsetof(ModelVertex, normal))},
+                {2, VK_FORMAT_R32G32_SFLOAT, static_cast<uint32_t>(offsetof(ModelVertex, uv))}};
+    }
+}
+
+bool Vulkan::PrecompileVertexShader(const std::string& shader, const std::string& source, std::string& worldFile,
+                                    std::string& seenFile, std::string& error) {
+    if (const std::vector<PostShaders::Diagnostic> errors = PostShaders::Validate(source); !errors.empty()) {
+        const PostShaders::Diagnostic& first = errors.front();
+        error = (first.line > 0 ? "line " + std::to_string(first.line) + ": " : std::string()) + first.message;
+        return false;
+    }
+
+    const std::string vertexSource = PostShaders::BuildWorldVertexSource(PostShaders::Parse(source));
+
+    const PostProgramSources world = VertexWorldSources(shader, vertexSource);
+    CompiledProgram compiled;
+    if (!CompileProgram(world.name, world.vertex, world.fragment, nullptr, compiled, &error)) {
+        error = "Vulkan couldn't compile it: " + error;
+        return false;
+    }
+    worldFile = SerializeProgram(ProgramInput(world.name, nullptr, world.vertex, world.fragment), compiled);
+
+    // The seen pass is only made when the automap runs; a failure here leaves it to compile then.
+    const PostProgramSources seen = VertexSeenSources(shader, vertexSource);
+    CompiledProgram compiledSeen;
+    std::string seenError;
+    if (CompileProgram(seen.name, seen.vertex, seen.fragment, WALL_SEEN_DEFINE, compiledSeen, &seenError))
+        seenFile = SerializeProgram(ProgramInput(seen.name, WALL_SEEN_DEFINE, seen.vertex, seen.fragment), compiledSeen);
+    else seenFile.clear();
+
+    return true;
 }
 
 bool Vulkan::PrecompilePostShader(const std::string& shader, const std::string& source, std::string& file, std::string& error) {
@@ -76,6 +129,10 @@ void Vulkan::CompilePostProgram(PostShaderProgram& entry, const std::string& sha
     const std::string stillRunning = entry.program != nullptr ? " (still running the last version that worked)" : "";
 
     const PostShaders::ParsedSource parsed = PostShaders::Parse(entry.watch.source);
+    if (parsed.kind == PostShaders::ShaderKind::Vertex) {
+        PostShaders::ReportError(shader, "it's a vertex shader (it has Vertex()); turn it on with Renderer.SetVertexShader");
+        return;
+    }
     const PostProgramSources sources = PostSources(shader, parsed);
 
     // An exported game: the exporter checked and compiled it already.
@@ -84,6 +141,7 @@ void Vulkan::CompilePostProgram(PostShaderProgram& entry, const std::string& sha
             RetireProgram(entry.program);
             entry.program = std::move(program);
             entry.uniforms = parsed.uniforms;
+            entry.usesMask = parsed.usesMask;
             spdlog::info("Loaded precompiled post shader {}", shader);
             return;
         }
@@ -107,6 +165,7 @@ void Vulkan::CompilePostProgram(PostShaderProgram& entry, const std::string& sha
     RetireProgram(entry.program);
     entry.program = std::move(program);
     entry.uniforms = parsed.uniforms;
+    entry.usesMask = parsed.usesMask;
 
     spdlog::info("Compiled post shader {}", shader);
 }
@@ -151,8 +210,151 @@ Vulkan::PostShaderProgram* Vulkan::AcquirePostProgram(const std::string& shader)
 void Vulkan::PreparePostShaders(const std::vector<std::string>& shaders) {
     if (device == VK_NULL_HANDLE) return;
 
-    for (const std::string& shader : shaders)
-        if (!shader.empty()) AcquirePostProgram(shader);
+    for (const std::string& shader : shaders) {
+        if (shader.empty()) continue;
+        if (PostShaders::KindOfAsset(shader) == PostShaders::ShaderKind::Vertex) AcquireVertexProgram(shader);
+        else AcquirePostProgram(shader);
+    }
+}
+
+// ============================================================================
+// The vertex shader
+// ============================================================================
+
+void Vulkan::CompileVertexProgram(VertexShaderProgram& entry, const std::string& shader) {
+    ZoneScopedN("Compile Vertex Shader");
+
+    constexpr PostShaders::ShaderKind VERTEX = PostShaders::ShaderKind::Vertex;
+    const std::string stillRunning = entry.world != nullptr ? " (still running the last version that worked)" : "";
+
+    const PostShaders::ParsedSource parsed = PostShaders::Parse(entry.watch.source);
+    if (parsed.kind != VERTEX) {
+        PostShaders::ReportError(shader, "it isn't a vertex shader: it needs a `void Vertex(inout VertexData v)` function"
+                                         " (a post shader goes in Renderer.AddPostShader)", VERTEX);
+        return;
+    }
+
+    std::string vertexSource = PostShaders::BuildWorldVertexSource(parsed);
+    const PostProgramSources sources = VertexWorldSources(shader, vertexSource);
+
+    std::unique_ptr<Program> program;
+
+    // An exported game: the exporter checked and compiled it already.
+    if (CompiledProgram precompiled; ReadPrecompiled(shader, sources, precompiled))
+        program = MakeProgram(sources.name, precompiled, SceneAttributes());
+    const bool precompiledUsed = program != nullptr;
+
+    if (program == nullptr) {
+        // Checked with OpenGL's rules first: those errors name the user's own lines.
+        if (const std::vector<PostShaders::Diagnostic> errors = PostShaders::Validate(entry.watch.source); !errors.empty()) {
+            const PostShaders::Diagnostic& first = errors.front();
+            PostShaders::ReportError(shader, (first.line > 0 ? "line " + std::to_string(first.line) + ": " : std::string()) + first.message + stillRunning, VERTEX);
+            return;
+        }
+
+        std::string error;
+        program = LoadProgramFromSource(sources.name, sources.vertex, sources.fragment, nullptr, SceneAttributes(), &error);
+        if (program == nullptr) {
+            PostShaders::ReportError(shader, "Vulkan couldn't compile it: " + error + stillRunning, VERTEX);
+            return;
+        }
+    }
+
+    if (entry.world != nullptr && projectionProgram == entry.world.get()) projectionProgram = baseProjectionProgram.get();
+    RetireProgram(entry.world);
+    RetireProgram(entry.wallSeen);
+
+    entry.world = std::move(program);
+    entry.wallSeenTried = false;
+    entry.vertexSource = std::move(vertexSource);
+    entry.uniforms = parsed.uniforms;
+
+    spdlog::info("{} vertex shader {}", precompiledUsed ? "Loaded precompiled" : "Compiled", shader);
+}
+
+Vulkan::VertexShaderProgram* Vulkan::AcquireVertexProgram(const std::string& shader) {
+    VertexShaderProgram& entry = vertexPrograms[shader];
+
+    switch (PostShaders::PollSource(entry.watch, shader)) {
+        case PostShaders::SourceCheck::Missing: return nullptr;
+        case PostShaders::SourceCheck::Changed: CompileVertexProgram(entry, shader); break;
+        case PostShaders::SourceCheck::Unchanged: break;
+    }
+
+    return entry.world != nullptr ? &entry : nullptr;
+}
+
+void Vulkan::DestroyVertexPrograms() {
+    const auto destroyModules = [this](const std::unique_ptr<Program>& retired) {
+        if (retired == nullptr) return;
+        vkDestroyShaderModule(device, retired->vertex, nullptr);
+        vkDestroyShaderModule(device, retired->fragment, nullptr);
+    };
+
+    for (auto& [shader, entry] : vertexPrograms) {
+        destroyModules(entry.world);
+        destroyModules(entry.wallSeen);
+    }
+
+    // The pipelines' keys still hold these addresses; DestroyPrograms destroys them.
+    vertexPrograms.clear();
+    frameVertexProgram = nullptr;
+    frameVertexShader.clear();
+    projectionProgram = baseProjectionProgram.get();
+}
+
+void Vulkan::SelectWorldProgram() {
+    const std::string shader = PostShaders::ActiveVertexShader(useEditorCamera);
+    VertexShaderProgram* entry = shader.empty() ? nullptr : AcquireVertexProgram(shader);
+
+    frameVertexProgram = entry;
+    frameVertexShader = entry != nullptr ? shader : std::string();
+    projectionProgram = entry != nullptr ? entry->world.get() : baseProjectionProgram.get();
+}
+
+void Vulkan::SetVertexShaderUniforms() {
+    if (frameVertexProgram == nullptr) return;
+
+    // The editor's view stops game time, so it animates with real time.
+    SetFloat("uTime", static_cast<float>(useEditorCamera ? GameTime::timeInSeconds : GameTime::time));
+    SetFloat("uDeltaTime", useEditorCamera ? GameTime::unscaledDeltaTime : GameTime::deltaTime);
+
+    for (const PostShaders::UserUniform& uniform : frameVertexProgram->uniforms) {
+        const PostShaders::UniformValue* set = PostShaders::FindParam(frameVertexShader, uniform.name);
+        const float* v = (set != nullptr ? *set : uniform.startValue).v;
+        const std::string hookName = PostShaders::HookUniformName(uniform.name);
+        const char* name = hookName.c_str();
+
+        switch (uniform.type) {
+            case PostShaders::UniformType::Float: SetFloat(name, v[0]); break;
+            case PostShaders::UniformType::Vec2: SetVec2(name, v[0], v[1]); break;
+            case PostShaders::UniformType::Vec3: SetVec3(name, v[0], v[1], v[2]); break;
+            case PostShaders::UniformType::Vec4: SetVec4(name, v[0], v[1], v[2], v[3]); break;
+            case PostShaders::UniformType::Int: SetInt(name, static_cast<int>(v[0])); break;
+            case PostShaders::UniformType::Bool: SetInt(name, v[0] != 0.0f ? 1 : 0); break;
+        }
+    }
+}
+
+Vulkan::Program* Vulkan::FrameWallSeenProgram() {
+    VertexShaderProgram* entry = frameVertexProgram;
+    if (entry == nullptr) return nullptr;
+
+    if (!entry->wallSeenTried) {
+        entry->wallSeenTried = true;
+
+        const PostProgramSources sources = VertexSeenSources(frameVertexShader, entry->vertexSource);
+        if (CompiledProgram precompiled; ReadPrecompiled(frameVertexShader, sources, precompiled, kPrecompiledSeenExtension, WALL_SEEN_DEFINE))
+            entry->wallSeen = MakeProgram(sources.name, precompiled, SceneAttributes());
+
+        std::string error;
+        if (entry->wallSeen == nullptr)
+            entry->wallSeen = LoadProgramFromSource(sources.name, sources.vertex, sources.fragment, WALL_SEEN_DEFINE, SceneAttributes(), &error);
+        if (entry->wallSeen == nullptr)
+            PostShaders::ReportError(frameVertexShader, "the automap's seen pass didn't build with it: " + error, PostShaders::ShaderKind::Vertex);
+    }
+
+    return entry->wallSeen.get();
 }
 
 bool Vulkan::EnsurePostTargets(const int width, const int height) {
@@ -175,7 +377,8 @@ bool Vulkan::EnsurePostTargets(const int width, const int height) {
                             DEPTH_STENCIL, false, postScene.depth) &&
                 CreateImage(width, height, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, COLOR_USAGE, VK_IMAGE_ASPECT_COLOR_BIT, false, postWork.color) &&
                 CreateImage(width, height, 1, 1, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, DEPTH_STENCIL, false, postWork.depth) &&
-                CreateImage(width, height, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, COLOR_USAGE, VK_IMAGE_ASPECT_COLOR_BIT, false, postSpare);
+                CreateImage(width, height, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, COLOR_USAGE, VK_IMAGE_ASPECT_COLOR_BIT, false, postSpare) &&
+                CreateImage(width, height, 1, 1, VK_FORMAT_R8_UNORM, COLOR_USAGE, VK_IMAGE_ASPECT_COLOR_BIT, false, postMask);
 
     if (made && depthSampled) {
         // Sampling reads one aspect: the depth.
@@ -193,7 +396,7 @@ bool Vulkan::EnsurePostTargets(const int width, const int height) {
         return false;
     }
 
-    for (Image* image : {&postScene.color, &postWork.color, &postSpare}) {
+    for (Image* image : {&postScene.color, &postWork.color, &postSpare, &postMask}) {
         image->slot = AllocateTextureSlot(false);
         WriteTextureSlot(*image, false);
     }
@@ -223,7 +426,7 @@ void Vulkan::DestroyPostTargets(const bool deferred) {
     postDepthView = VK_NULL_HANDLE;
     postDepthSlot = UINT32_MAX;
 
-    for (Image* image : {&postScene.color, &postScene.depth, &postWork.color, &postWork.depth, &postSpare}) {
+    for (Image* image : {&postScene.color, &postScene.depth, &postWork.color, &postWork.depth, &postSpare, &postMask}) {
         if (deferred) DeferDestroyImage(*image);
         else DestroyImage(*image);
     }
@@ -231,11 +434,13 @@ void Vulkan::DestroyPostTargets(const bool deferred) {
     postScene = {};
     postWork = {};
     postSpare = {};
+    postMask = {};
 }
 
 void Vulkan::DestroyPostShaders() {
     // At shutdown, with the device idle. DestroyPrograms destroys the pipelines.
     DestroyPostTargets(false);
+    DestroyVertexPrograms();
 
     const auto destroyModules = [this](const std::unique_ptr<Program>& retired) {
         if (retired == nullptr) return;
@@ -272,9 +477,15 @@ void Vulkan::DrawPostTriangle() {
     Draw(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 3);
 }
 
+void Vulkan::SetMaskWrites(const bool on) {
+    state.maskWrite = on;
+}
+
 bool Vulkan::BeginPostFrame() {
     postFramePrograms.clear();
     postFrameShaders.clear();
+    maskFrameActive = false;
+    state.maskWrite = false;
 
     const std::vector<std::string> stack = PostShaders::ActiveStack(useEditorCamera);
     if (stack.empty()) return false;
@@ -305,6 +516,12 @@ bool Vulkan::BeginPostFrame() {
     EndRendering();
     postOriginalTarget = activePanelTarget;
     activePanelTarget = &postScene;
+
+    // The mask only when one of the shaders reads it.
+    for (const PostShaderProgram* entry : postFramePrograms) maskFrameActive |= entry->usesMask;
+    maskFrameActive = maskFrameActive && independentBlendSupported;
+    postScene.mask = maskFrameActive ? &postMask : nullptr;
+
     BeginRendering(true, {1.0f, 1.0f, 1.0f, 1.0f}, true);
 
     if (!rendering) {
@@ -312,6 +529,8 @@ bool Vulkan::BeginPostFrame() {
         postOriginalTarget = nullptr;
         postFramePrograms.clear();
         postFrameShaders.clear();
+        postScene.mask = nullptr;
+        maskFrameActive = false;
         return false;
     }
 
@@ -341,6 +560,11 @@ void Vulkan::RunPostShaders(const ComponentCamera& camera, const Vector3& eye) {
     Image depthImage;
     depthImage.slot = postDepthSlot;
 
+    // The mask is done: read from here on, and what's drawn after the post
+    // shaders (editor overlays) draws to colour alone.
+    postScene.mask = nullptr;
+    if (maskFrameActive) Transition(commands, postMask, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+
     Image* input = &postScene.color;
 
     for (size_t index = 0; index < postFramePrograms.size(); ++index) {
@@ -355,6 +579,10 @@ void Vulkan::RunPostShaders(const ComponentCamera& camera, const Vector3& eye) {
         UseProgram(entry.program.get());
         SetTexture("uScene", input, SAMPLER_LINEAR_CLAMP);
         SetTexture("uDepth", &depthImage, SAMPLER_NEAREST_CLAMP);
+        // Without the mask (the GPU can't draw it): the black placeholder (slot 0), so every mask reads 0.
+        Image noMask;
+        noMask.slot = 0;
+        SetTexture("uMask", maskFrameActive ? &postMask : &noMask, SAMPLER_NEAREST_CLAMP);
         SetVec2("uResolution", static_cast<float>(postScene.width), static_cast<float>(postScene.height));
         SetFloat("uTime", time);
         SetFloat("uDeltaTime", deltaTime);
@@ -401,7 +629,7 @@ void Vulkan::RunPostShaders(const ComponentCamera& camera, const Vector3& eye) {
     // The scene's state again, for the editor overlays after this.
     state = savedState;
     wireframe = savedWireframe;
-    UseProgram(projectionProgram.get());
+    UseProgram(projectionProgram);
     SetSceneCamera(camera, eye);
 }
 
@@ -430,4 +658,5 @@ void Vulkan::EndPostFrame() {
 
     postFramePrograms.clear();
     postFrameShaders.clear();
+    maskFrameActive = false;
 }

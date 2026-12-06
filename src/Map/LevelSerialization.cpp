@@ -500,6 +500,22 @@ namespace {
         if (saveState) objectJson["saveState"] = true;
     }
 
+    // Shader Mask ("shaderMask", 0-255) and Draw Only To Mask ("maskOnly"):
+    // only written when set, so files saved without them stay the same.
+    // Returns maskOnly.
+    bool LoadShaderMask(const json& objectJson, uint8_t& shaderMask) {
+        shaderMask = 0;
+        const auto it = objectJson.find("shaderMask");
+        if (it != objectJson.end() && it->is_number())
+            shaderMask = static_cast<uint8_t>(std::clamp(std::llround(std::clamp(it->get<double>(), -1.0e9, 1.0e9)), 0LL, 255LL));
+        return objectJson.value("maskOnly", false);
+    }
+
+    void SaveShaderMask(json& objectJson, const uint8_t shaderMask, const bool maskOnly) {
+        if (shaderMask != 0) objectJson["shaderMask"] = shaderMask;
+        if (maskOnly) objectJson["maskOnly"] = true;
+    }
+
     // Loads the "tagIds" array shared by sectors, walls and entities into
     // outTagIds (names live only in TagRegistry). A missing field produces
     // an empty vector; malformed entries (wrong JSON type) are skipped and
@@ -976,6 +992,7 @@ namespace {
 
             LoadTagIds(entityJson, "Entity", entity.id, entity.tagIds);
             entity.SetFlag(Entity::EntityFlag::SAVE_STATE, LoadObjectState(entityJson, entity.state));
+            entity.SetFlag(Entity::EntityFlag::MASK_ONLY, LoadShaderMask(entityJson, entity.shaderMask));
             LoadEventsAndDispatches(entityJson, "Entity", entity.id, entity.events, entity.dispatches);
 
             if (entityJson.contains("prefab")) entity.prefabLink = PrefabLinkFromJson(entityJson["prefab"]);
@@ -1001,6 +1018,7 @@ namespace {
             };
 
             SaveObjectState(entityJson, entity->state, entity->HasFlag(Entity::EntityFlag::SAVE_STATE));
+            SaveShaderMask(entityJson, entity->shaderMask, entity->HasFlag(Entity::EntityFlag::MASK_ONLY));
             // Only when ticked, so files saved without it stay the same.
             if (entity->HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS)) entityJson["affectedByPostShaders"] = true;
             if (entity->prefabLink.IsInstance()) entityJson["prefab"] = PrefabLinkToJson(entity->prefabLink);
@@ -1234,6 +1252,7 @@ namespace {
 
             LoadTagIds(wallJson, "Wall", wall.id, wall.tagIds);
             wall.SetFlag(Wall::WallFlag::SAVE_STATE, LoadObjectState(wallJson, wall.state));
+            wall.SetFlag(Wall::WallFlag::MASK_ONLY, LoadShaderMask(wallJson, wall.shaderMask));
             LoadEventsAndDispatches(wallJson, "Wall", wall.id, wall.events, wall.dispatches);
 
             level.walls.push_back(std::move(wall));
@@ -1301,6 +1320,7 @@ namespace {
             // Only the saved bits (Secret), and only when there are any.
             if (const int automap = wall.automap & WALL_AUTOMAP_SAVED_BITS; automap != 0) wallJson["automap"] = automap;
             SaveObjectState(wallJson, wall.state, wall.HasFlag(Wall::WallFlag::SAVE_STATE));
+            SaveShaderMask(wallJson, wall.shaderMask, wall.HasFlag(Wall::WallFlag::MASK_ONLY));
 
             SaveEventsAndDispatches(wallJson, wall.events, wall.dispatches);
             levelData["walls"].push_back(std::move(wallJson));
@@ -1606,6 +1626,7 @@ namespace {
                     // The floor's own layer; levels from before it have none.
                     LoadTagIds(floorJson, "Sector floor", sector.id, sectorFloor.tagIds);
                     sectorFloor.SetFlag(SectorFloor::SectorFloorFlag::SAVE_STATE, LoadObjectState(floorJson, sectorFloor.state));
+                    sectorFloor.SetFlag(SectorFloor::SectorFloorFlag::MASK_ONLY, LoadShaderMask(floorJson, sectorFloor.shaderMask));
                     LoadEventsAndDispatches(floorJson, "Sector floor", sector.id, sectorFloor.events, sectorFloor.dispatches);
                     LoadPresetLink(floorJson, sectorFloor.presetLink);
 
@@ -1812,6 +1833,7 @@ namespace {
                 // layer save as before.
                 if (!sectorFloor.tagIds.empty()) floorJson["tagIds"] = sectorFloor.tagIds;
                 SaveObjectState(floorJson, sectorFloor.state, sectorFloor.HasFlag(SectorFloor::SectorFloorFlag::SAVE_STATE));
+                SaveShaderMask(floorJson, sectorFloor.shaderMask, sectorFloor.HasFlag(SectorFloor::SectorFloorFlag::MASK_ONLY));
                 SaveEventsAndDispatches(floorJson, sectorFloor.events, sectorFloor.dispatches);
                 SavePresetLink(floorJson, sectorFloor.presetLink);
 

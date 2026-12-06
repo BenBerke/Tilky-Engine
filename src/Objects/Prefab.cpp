@@ -521,6 +521,8 @@ namespace {
         if (path == "entity/tags") { root.tagIds = instance.tagIds; return; }
         // Object State and its Save Permanently box are one row, one override.
         if (path == "entity/state") { root.state = instance.state; root.SetFlag(Entity::EntityFlag::SAVE_STATE, instance.HasFlag(Entity::EntityFlag::SAVE_STATE)); return; }
+        // Shader Mask and its Draw Only To Mask box: one row, one override.
+        if (path == "entity/shaderMask") { root.shaderMask = instance.shaderMask; root.SetFlag(Entity::EntityFlag::MASK_ONLY, instance.HasFlag(Entity::EntityFlag::MASK_ONLY)); return; }
         if (path == "entity/persistent") { root.SetFlag(Entity::EntityFlag::PERSISTENT, instance.HasFlag(Entity::EntityFlag::PERSISTENT)); return; }
         if (path == "entity/affectedByPostShaders") {
             root.SetFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS, instance.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS));
@@ -746,6 +748,7 @@ namespace Prefab {
         if (instance.HasFlag(Entity::EntityFlag::ENABLED) != root.HasFlag(Entity::EntityFlag::ENABLED)) overrides.emplace_back("entity/enabled");
         if (instance.tagIds != root.tagIds) overrides.emplace_back("entity/tags");
         if (instance.state != root.state || instance.HasFlag(Entity::EntityFlag::SAVE_STATE) != root.HasFlag(Entity::EntityFlag::SAVE_STATE)) overrides.emplace_back("entity/state");
+        if (instance.shaderMask != root.shaderMask || instance.HasFlag(Entity::EntityFlag::MASK_ONLY) != root.HasFlag(Entity::EntityFlag::MASK_ONLY)) overrides.emplace_back("entity/shaderMask");
         if (instance.HasFlag(Entity::EntityFlag::PERSISTENT) != root.HasFlag(Entity::EntityFlag::PERSISTENT)) overrides.emplace_back("entity/persistent");
         if (instance.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS) != root.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS))
             overrides.emplace_back("entity/affectedByPostShaders");
@@ -771,6 +774,10 @@ namespace Prefab {
         if (!HasOverride(link, "entity/state")) {
             instance.state = root.state;
             instance.SetFlag(Entity::EntityFlag::SAVE_STATE, root.HasFlag(Entity::EntityFlag::SAVE_STATE));
+        }
+        if (!HasOverride(link, "entity/shaderMask")) {
+            instance.shaderMask = root.shaderMask;
+            instance.SetFlag(Entity::EntityFlag::MASK_ONLY, root.HasFlag(Entity::EntityFlag::MASK_ONLY));
         }
         if (!HasOverride(link, "entity/persistent")) instance.SetFlag(Entity::EntityFlag::PERSISTENT, root.HasFlag(Entity::EntityFlag::PERSISTENT));
         if (!HasOverride(link, "entity/affectedByPostShaders"))
@@ -880,6 +887,7 @@ namespace Prefab {
         if (instance.HasFlag(Entity::EntityFlag::ENABLED) != root.HasFlag(Entity::EntityFlag::ENABLED)) fields.emplace_back("enabled");
         if (instance.tagIds != root.tagIds) fields.emplace_back("tags");
         if (instance.state != root.state || instance.HasFlag(Entity::EntityFlag::SAVE_STATE) != root.HasFlag(Entity::EntityFlag::SAVE_STATE)) fields.emplace_back("state");
+        if (instance.shaderMask != root.shaderMask || instance.HasFlag(Entity::EntityFlag::MASK_ONLY) != root.HasFlag(Entity::EntityFlag::MASK_ONLY)) fields.emplace_back("shaderMask");
         if (instance.HasFlag(Entity::EntityFlag::PERSISTENT) != root.HasFlag(Entity::EntityFlag::PERSISTENT)) fields.emplace_back("persistent");
         if (instance.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS) != root.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS))
             fields.emplace_back("affectedByPostShaders");

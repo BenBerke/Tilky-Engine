@@ -9,6 +9,9 @@ out vec4 FragColor;
 
 uniform sampler2D uScene;
 uniform sampler2D uDepth;
+// The shader mask: each pixel's Shader Mask / 255 (read it with SurfaceMask).
+// Only drawn while one of the frame's post shaders calls SurfaceMask.
+uniform sampler2D uMask;
 
 uniform vec2 uResolution;
 uniform float uTime;
@@ -36,6 +39,15 @@ vec2 TilkyFlipUV(vec2 uv) { return vec2(uv.x, 1.0 - uv.y); }
 #define textureLodOffset(s, uv, lod, offset) textureLodOffset(s, TilkyFlipUV(uv), lod, (offset) * ivec2(1, -1))
 #define texelFetch(s, p, lod) texelFetch(s, ivec2((p).x, textureSize(s, lod).y - 1 - (p).y), lod)
 #endif
+
+// The Shader Mask (0-255) of what's drawn at uv: walls, floors, sprites,
+// models and UI under the post shaders give theirs (set in the inspector or
+// with .shaderMask in Lua), the sky and everything else 0.
+int SurfaceMask(vec2 uv) {
+    ivec2 size = textureSize(uMask, 0);
+    ivec2 pixel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
+    return int(texelFetch(uMask, pixel, 0).r * 255.0 + 0.5);
+}
 
 float SceneDepth(vec2 uv) {
     return texture(uDepth, uv).r;

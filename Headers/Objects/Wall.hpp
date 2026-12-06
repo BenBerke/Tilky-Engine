@@ -155,6 +155,9 @@ struct Wall {
         // Rewritten by every topology rebuild.
         FRONT_VOID = 1u << 5,
         BACK_VOID = 1u << 6,
+        // Draw Only To Mask: the wall isn't painted, it only writes its
+        // shaderMask (see Entity::EntityFlag::MASK_ONLY).
+        MASK_ONLY = 1u << 7,
     };
 
     uint8_t flags = static_cast<uint8_t>(WallFlag::MIDDLE_HAS_COLLISION);
@@ -170,6 +173,10 @@ struct Wall {
 
     // WallAutomapBits.
     uint8_t automap = 0;
+
+    // Shader Mask: 0-255 written for each of the wall's pixels into the mask
+    // post shaders read with SurfaceMask(). 0 = none.
+    uint8_t shaderMask = 0;
 
     [[nodiscard]] bool IsAutomapSecret() const { return (automap & WALL_AUTOMAP_SECRET) != 0; }
     [[nodiscard]] bool IsAutomapSeen() const { return (automap & WALL_AUTOMAP_SEEN) != 0; }

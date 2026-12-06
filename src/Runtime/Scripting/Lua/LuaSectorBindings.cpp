@@ -32,6 +32,8 @@ namespace {
             Prop("ceilingTexture", "string"),
             Prop("tagCount", "integer", true, "This floor's own tags (set under the floor in the sector inspector)."),
             Prop("state", "integer", false, "This floor's Object State: a 32-bit whole number (-2147483648 to 2147483647) that events read and Set Variable changes. Values outside are clamped."),
+            Prop("shaderMask", "integer", false, "This floor layer's Shader Mask: 0 to 255, written for each of its pixels into the mask post shaders read with SurfaceMask(vUV). 0 = none. Values outside are clamped."),
+            Prop("maskOnly", "boolean", false, "Draw Only To Mask: not drawn, only writes its shaderMask, for a post shader to draw it from what's behind it."),
         };
 
         std::vector<MethodDoc> floorMethods = {
@@ -168,6 +170,16 @@ void LuaScriptSystem::RegisterSectorBindings(sol::state& lua) {
         "state", sol::property(
             &ScriptSectorFloor::GetState,
             &ScriptSectorFloor::SetState
+        ),
+
+        "shaderMask", sol::property(
+            &ScriptSectorFloor::GetShaderMask,
+            &ScriptSectorFloor::SetShaderMask
+        ),
+
+        "maskOnly", sol::property(
+            &ScriptSectorFloor::GetMaskOnly,
+            &ScriptSectorFloor::SetMaskOnly
         ),
 
         "floorHeight", sol::property(

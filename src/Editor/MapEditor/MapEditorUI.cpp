@@ -3771,6 +3771,14 @@ namespace {
             ImGui::TreePop();
         }
 
+        // The game reads this one too (PostShaders): one vertex shader at a time.
+        const bool vertexShaderOpen = group("editor.project.default_assets.vertex_shader", "VertexShader");
+        HoverTooltip(Get("editor.tooltip.project.default_assets.vertex_shader").c_str());
+        if (vertexShaderOpen) {
+            assetRow("editor.project.default_vertex_shader", PostShaders::CurrentSettings().defaultVertexShader, AssetKind::Shader);
+            ImGui::TreePop();
+        }
+
         if (changed && !SaveProjectSettings()) ShowNotification(Get("editor.project.default_assets_failed").c_str(), /*isError=*/true);
     }
 

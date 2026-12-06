@@ -1344,6 +1344,36 @@ namespace ImGuiDrawFunctions {
         owner.SetFlag(saveStateFlag, saveState);
     }
 
+    // The Shader Mask row under Object State: 0-255 written for each of the
+    // object's pixels into the mask post shaders read (SurfaceMask), and Draw
+    // Only To Mask on the same row. `active` false (UI not drawn under the
+    // post shaders) shows it greyed, as it does nothing there.
+    template <typename Owner, typename Flag>
+    static void DrawShaderMaskField(Owner &owner, const Flag maskOnlyFlag, const bool active = true) {
+        ImGui::BeginDisabled(!active);
+
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(Get("shader_mask.label").c_str());
+        Tooltip(Get(active ? "editor.tooltip.shader_mask" : "editor.tooltip.shader_mask.inactive").c_str());
+        ImGui::SameLine();
+
+        const std::string maskOnlyLabel = Get("shader_mask.mask_only");
+        const float checkboxWidth = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x +
+                                    ImGui::CalcTextSize(maskOnlyLabel.c_str(), nullptr, true).x + ImGui::GetStyle().ItemSpacing.x;
+
+        int mask = owner.shaderMask;
+        FieldWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x - checkboxWidth));
+        if (ImGui::InputInt("##ShaderMask", &mask, 1, 10)) owner.shaderMask = static_cast<uint8_t>(std::clamp(mask, 0, 255));
+        Tooltip(Get(active ? "editor.tooltip.shader_mask" : "editor.tooltip.shader_mask.inactive").c_str());
+
+        ImGui::SameLine();
+        bool maskOnly = owner.HasFlag(maskOnlyFlag);
+        if (ImGui::Checkbox(maskOnlyLabel.c_str(), &maskOnly)) owner.SetFlag(maskOnlyFlag, maskOnly);
+        Tooltip(Get("editor.tooltip.shader_mask.mask_only").c_str());
+
+        ImGui::EndDisabled();
+    }
+
     static void DrawTagsEditor(std::vector<uint16_t> &tagIds) {
         int tagIndexToRemove = -1;
         const float rowRight = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
@@ -5141,6 +5171,7 @@ namespace ImGuiDrawFunctions {
                         SectorPresetMark presetMark("tags", SECTOR_PRESET_TAGS);
                         DrawTagsEditor(sectorFloor.tagIds);
                         DrawObjectStateField(sectorFloor, SectorFloor::SectorFloorFlag::SAVE_STATE);
+                        DrawShaderMaskField(sectorFloor, SectorFloor::SectorFloorFlag::MASK_ONLY);
                     }
                     ImGui::PopID();
 
@@ -5817,6 +5848,7 @@ namespace ImGuiDrawFunctions {
             ImGui::PushID("WallTags");
             DrawTagsEditor(wall.tagIds);
             DrawObjectStateField(wall, Wall::WallFlag::SAVE_STATE);
+            DrawShaderMaskField(wall, Wall::WallFlag::MASK_ONLY);
             ImGui::PopID();
         }
 
@@ -6736,6 +6768,14 @@ namespace ImGuiDrawFunctions {
             {
                 PrefabField prefabField("state");
                 DrawObjectStateField(entity, Entity::EntityFlag::SAVE_STATE);
+            }
+            {
+                // A UI entity only reaches the mask while it's drawn under the
+                // post shaders.
+                const bool isUI = entity.componentsMask.test(static_cast<size_t>(CMP_UI_TRANSFORM));
+                PrefabField prefabField("shaderMask");
+                DrawShaderMaskField(entity, Entity::EntityFlag::MASK_ONLY,
+                                    !isUI || entity.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS));
             }
             ImGui::PopID();
         }

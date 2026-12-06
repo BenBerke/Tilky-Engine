@@ -126,7 +126,7 @@ using ScriptValue = std::variant<
 enum class ScriptAssetKind : std::uint8_t {
     Texture,
     Flipbook,
-    Shader // a post shader (.glsl), for Renderer.AddPostShader
+    Shader // a post or vertex shader (.glsl), for Renderer.AddPostShader / SetVertexShader
 };
 
 // One named option of an Enum-typed field, e.g. `enum(Idle,Walk,Run)` parses

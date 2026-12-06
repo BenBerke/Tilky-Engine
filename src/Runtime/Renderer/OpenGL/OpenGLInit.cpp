@@ -293,7 +293,8 @@ bool OpenGL::InitImGui() {
 bool OpenGL::InitProjection() {
     using namespace OpenGLRendererInternal;
 
-    projectionShader = std::make_unique<Shader>("Rendering/Rendering.vs.glsl", "Rendering/Rendering.fs.glsl");
+    baseProjectionShader = std::make_unique<Shader>("Rendering/Rendering.vs.glsl", "Rendering/Rendering.fs.glsl");
+    projectionShader = baseProjectionShader.get();
 
     if (projectionShader->ID == 0) {
         spdlog::critical("Projection shader creation failed (Rendering/Rendering.vs.glsl, Rendering/Rendering.fs.glsl)");

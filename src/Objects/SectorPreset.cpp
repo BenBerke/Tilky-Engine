@@ -299,10 +299,12 @@ namespace {
         const std::uint32_t parts = PartsOf(target, data);
 
         const SectorFloor* tagLayer = target.Layer(SECTOR_PRESET_TAGS);
-        // The Information part: tags and Object State, one unit.
+        // The Information part: tags, Object State and Shader Mask, one unit.
         if ((parts & SECTOR_PRESET_TAGS) && tagLayer &&
             (tagLayer->tagIds != PresetLayer(data).tagIds || tagLayer->state != PresetLayer(data).state ||
-             tagLayer->HasFlag(SectorFloor::SectorFloorFlag::SAVE_STATE) != PresetLayer(data).HasFlag(SectorFloor::SectorFloorFlag::SAVE_STATE)))
+             tagLayer->HasFlag(SectorFloor::SectorFloorFlag::SAVE_STATE) != PresetLayer(data).HasFlag(SectorFloor::SectorFloorFlag::SAVE_STATE) ||
+             tagLayer->shaderMask != PresetLayer(data).shaderMask ||
+             tagLayer->HasFlag(SectorFloor::SectorFloorFlag::MASK_ONLY) != PresetLayer(data).HasFlag(SectorFloor::SectorFloorFlag::MASK_ONLY)))
             link.overrides.emplace_back(TAGS);
         if ((parts & SECTOR_PRESET_LIGHT) && !(target.sector.light == preset.light)) link.overrides.emplace_back(LIGHT);
 
@@ -352,6 +354,8 @@ namespace {
             layer->tagIds = PresetLayer(data).tagIds;
             layer->state = PresetLayer(data).state;
             layer->SetFlag(SectorFloor::SectorFloorFlag::SAVE_STATE, PresetLayer(data).HasFlag(SectorFloor::SectorFloorFlag::SAVE_STATE));
+            layer->shaderMask = PresetLayer(data).shaderMask;
+            layer->SetFlag(SectorFloor::SectorFloorFlag::MASK_ONLY, PresetLayer(data).HasFlag(SectorFloor::SectorFloorFlag::MASK_ONLY));
         }
         if ((parts & SECTOR_PRESET_LIGHT) && !overridden(LIGHT)) sector.light = preset.light;
 
@@ -491,6 +495,8 @@ namespace SectorPreset {
                 layer.tagIds = from->tagIds;
                 layer.state = from->state;
                 layer.SetFlag(SectorFloor::SectorFloorFlag::SAVE_STATE, from->HasFlag(SectorFloor::SectorFloorFlag::SAVE_STATE));
+                layer.shaderMask = from->shaderMask;
+                layer.SetFlag(SectorFloor::SectorFloorFlag::MASK_ONLY, from->HasFlag(SectorFloor::SectorFloorFlag::MASK_ONLY));
             }
         if (parts & SECTOR_PRESET_LIGHT) data.sector.light = sector.light;
         if (parts & SECTOR_PRESET_SCRIPTS) {
@@ -709,6 +715,8 @@ namespace SectorPreset {
             presetLayer.tagIds = layer->tagIds;
             presetLayer.state = layer->state;
             presetLayer.SetFlag(SectorFloor::SectorFloorFlag::SAVE_STATE, layer->HasFlag(SectorFloor::SectorFloorFlag::SAVE_STATE));
+            presetLayer.shaderMask = layer->shaderMask;
+            presetLayer.SetFlag(SectorFloor::SectorFloorFlag::MASK_ONLY, layer->HasFlag(SectorFloor::SectorFloorFlag::MASK_ONLY));
         }
         else if (unit == LIGHT) preset.light = sector.light;
         else if (unit == SCRIPTS) { preset.scripts.clear(); SetScripts(preset, space.scripts); }

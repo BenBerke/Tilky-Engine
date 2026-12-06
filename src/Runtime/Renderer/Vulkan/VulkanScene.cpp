@@ -54,7 +54,7 @@ namespace {
 
 bool Vulkan::InitScenePrograms() {
     using ModelLoader::ModelVertex;
-    projectionProgram = LoadProgram("Rendering", "Rendering/Rendering.vs.glsl", "Rendering/Rendering.fs.glsl", nullptr,
+    baseProjectionProgram = LoadProgram("Rendering", "Rendering/Rendering.vs.glsl", "Rendering/Rendering.fs.glsl", nullptr,
                                     {{0, VK_FORMAT_R32G32B32_SFLOAT, static_cast<uint32_t>(offsetof(ModelVertex, position))},
                                      {1, VK_FORMAT_R32G32B32_SFLOAT, static_cast<uint32_t>(offsetof(ModelVertex, normal))},
                                      {2, VK_FORMAT_R32G32_SFLOAT, static_cast<uint32_t>(offsetof(ModelVertex, uv))}});
@@ -64,6 +64,8 @@ bool Vulkan::InitScenePrograms() {
                             {{0, VK_FORMAT_R32G32_SFLOAT, 0}, {1, VK_FORMAT_R32G32_SFLOAT, 8}});
     textProgram = LoadProgram("Glyph", "Glyph/glyph.vs.glsl", "Glyph/glyph.fs.glsl", nullptr,
                               {{0, VK_FORMAT_R32G32B32A32_SFLOAT, 0}});
+
+    projectionProgram = baseProjectionProgram.get();
 
     if (projectionProgram == nullptr || backgroundProgram == nullptr || uiProgram == nullptr || textProgram == nullptr) {
         spdlog::critical("Vulkan: the renderer's shaders could not be made");
@@ -195,9 +197,12 @@ void Vulkan::SetSceneCamera(const ComponentCamera& camera, const Vector3& eye) {
 void Vulkan::SetupSceneShader(const Level& level, const ComponentCamera& camera, const Vector3& eye) {
     ZoneScopedN("Shader Setup");
 
-    UseProgram(projectionProgram.get());
+    // The engine's program, or the vertex shader's for this view.
+    SelectWorldProgram();
+    UseProgram(projectionProgram);
 
     SetSceneCamera(camera, eye);
+    SetVertexShaderUniforms();
 
     // Not a view through a gateway (that one sets its plane after this).
     SetVec4("uClipPlane", 0.0f, 0.0f, 0.0f, 1.0f);
@@ -221,6 +226,9 @@ void Vulkan::SetupSceneShader(const Level& level, const ComponentCamera& camera,
 }
 
 void Vulkan::DrawSceneGeometry() {
+    // The world writes the shader mask (when a post shader reads it).
+    SetMaskWrites(true);
+
     {
         ZoneScopedN("Draw Flats");
 
@@ -280,6 +288,45 @@ void Vulkan::DrawSceneGeometry() {
         Draw(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, 4, static_cast<uint32_t>(spriteCount));
         state.blend = false;
     }
+
+    DrawMaskOnlyPass();
+    SetMaskWrites(false);
+}
+
+void Vulkan::DrawMaskOnlyPass() {
+    // Draw Only To Mask objects: left out above, drawn last without writing
+    // depth, so they hide nothing behind them. Without a post shader reading
+    // the mask they're only shown in the editor's view, faded.
+    const bool ghost = !maskFrameActive;
+    if (!AnyMaskOnly() || (ghost && !useEditorCamera)) return;
+
+    ZoneScopedN("Draw Only To Mask");
+
+    SetInt("uMaskPass", 1);
+    SetInt("uMaskGhost", ghost ? 1 : 0);
+
+    state.blend = true;
+    state.blendFunc = Blend::Alpha;
+    state.depthWrite = false;
+    state.depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
+
+    SetInt("renderMode", RENDER_FLAT);
+    DrawFlats();
+
+    SetInt("renderMode", RENDER_WALL);
+    Draw(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 6, static_cast<uint32_t>(gpuWallCount));
+
+    state.cull = true;
+    DrawGpuModels();
+    state.cull = false;
+
+    SetInt("renderMode", RENDER_SPRITE);
+    Draw(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, 4, static_cast<uint32_t>(spriteCount));
+
+    SetInt("uMaskPass", 0);
+    state.blend = false;
+    state.depthWrite = true;
+    state.depthCompare = VK_COMPARE_OP_GREATER;
 }
 
 // ============================================================================
@@ -344,7 +391,11 @@ void Vulkan::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye)
     FlushBuffer(slot.buffer);
 
     // The walls the main view just drew are still bound (BINDING_WALLS).
-    UseProgram(wallSeenProgram.get());
+    // A vertex shader moved them: the pass moves them the same way, so they
+    // meet their own depth.
+    Program* hookSeen = FrameWallSeenProgram();
+    UseProgram(hookSeen != nullptr ? hookSeen : wallSeenProgram.get());
+    if (hookSeen != nullptr) SetVertexShaderUniforms();
     SetSceneCamera(camera, eye);
     SetVec4("uClipPlane", 0.0f, 0.0f, 0.0f, 1.0f);
     SetInt("uTextureCount", static_cast<int>(textureRegions.size()));
@@ -366,7 +417,7 @@ void Vulkan::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye)
 
     state = saved;
     BindStorage(BINDING_WALL_SEEN, 0);
-    UseProgram(projectionProgram.get());
+    UseProgram(projectionProgram);
 
     slot.pass.sources = gpuWallSources;
     slot.pass.generation = wallSeenGeneration;
@@ -506,7 +557,7 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
         state.clipDistance = false;
         state.colorMask = 0xF;
 
-        UseProgram(projectionProgram.get());
+        UseProgram(projectionProgram);
         SetSceneCamera(*camera, renderCameraTransform.position);
         state.depthWrite = true;
         state.depthCompare = VK_COMPARE_OP_GREATER;
@@ -667,6 +718,13 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
                     spriteStateSet = true;
                 }
 
+                // Shader Mask: only for UI drawn under the post shaders.
+                const Entity* owner = level.GetEntity(sprite.ownerID);
+                const bool underPost = owner != nullptr && owner->HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS);
+                SetInt("uShaderMask", underPost ? owner->shaderMask | (owner->HasFlag(Entity::EntityFlag::MASK_ONLY) ? 256 : 0) : 0);
+                SetInt("uMaskGhost", useEditorCamera && !maskFrameActive ? 1 : 0);
+                SetMaskWrites(pass == UIPass::AffectedByPostShaders);
+
                 DrawUIRectangle(
                     transform->resolvedPosition,
                     transform->resolvedSize,
@@ -674,6 +732,10 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
                     transform->rotation,
                     texture
                 );
+
+                SetMaskWrites(false);
+                // Other UI rectangles (the loading screen) have none.
+                SetInt("uShaderMask", 0);
             },
             [&](const ComponentUIText& text) {
                 drawAutomap();
@@ -770,7 +832,7 @@ void Vulkan::DrawGatewayViews(const Level& level, const GatewayView& view, const
         const bool wholeBox = NeedsWholeBox(opening, eye, boxDepth);
 
         // This view's own state: the last opening drew another view.
-        UseProgram(projectionProgram.get());
+        UseProgram(projectionProgram);
         SetSceneCamera(view.camera, view.eye);
         SetGatewayClip(view);
 
@@ -822,7 +884,7 @@ void Vulkan::DrawGatewayViews(const Level& level, const GatewayView& view, const
         DrawGatewayViews(level, through, stencilRef + 1, passesLeft);
 
         // 4. Back to this view: the opening's depth, then its stencil.
-        UseProgram(projectionProgram.get());
+        UseProgram(projectionProgram);
         SetSceneCamera(view.camera, view.eye);
         SetGatewayClip(view);
 

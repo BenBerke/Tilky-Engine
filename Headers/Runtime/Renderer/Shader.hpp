@@ -20,6 +20,8 @@
 class Shader {
     public:
     unsigned int ID{};
+    // For a program linked elsewhere (a project's vertex shader): set ID.
+    Shader() = default;
     Shader(const char *vertexShaderName, const char *fragmentShaderName) {
         const std::optional<std::string_view> vertexSource = EmbeddedShaders::Find(vertexShaderName);
         const std::optional<std::string_view> fragmentSource = EmbeddedShaders::Find(fragmentShaderName);

@@ -1,4 +1,5 @@
 #include "Headers/Editor/GlslIntellisense.hpp"
+#include "Headers/Runtime/Renderer/PostShaders.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -503,8 +504,31 @@ namespace {
             {"LinearDepth", ItemKind::Function, "float LinearDepth(vec2 uv)", "The distance from the camera to the surface at uv, in world units."},
             {"ViewPosition", ItemKind::Function, "vec3 ViewPosition(vec2 uv)", "The surface at uv, in camera space."},
             {"WorldPosition", ItemKind::Function, "vec3 WorldPosition(vec2 uv)", "The surface at uv, in the world."},
+            {"SurfaceMask", ItemKind::Function, "int SurfaceMask(vec2 uv)", "The Shader Mask (0-255) of what's drawn at uv: set on walls, floors and entities in the inspector (Information) or with .shaderMask in Lua. 0 = none, also the sky."},
+            {"uMask", ItemKind::Global, "uniform sampler2D uMask", "The shader mask picture (Shader Mask / 255 in red). SurfaceMask reads it for you."},
             {"gl_FragCoord", ItemKind::Global, "in vec4 gl_FragCoord", "This pixel's window position: .xy in pixels (pixel centres at .5), (0, 0) at the bottom left."},
             {"gl_FragDepth", ItemKind::Global, "out float gl_FragDepth", "GLSL's own depth output. Post shaders don't write depth, so it has no effect here."},
+        };
+    }
+
+    std::vector<KnownName> MakeVertexEngineNames() {
+        // Keep in step with the vertex hook in Shaders/Rendering/Rendering.vs.glsl
+        // and PostShaders::BuiltInNames(ShaderKind::Vertex).
+        return {
+            {"Vertex", ItemKind::Function, "void Vertex(inout VertexData v)", "Your function: the engine calls it for every corner of every wall, flat, sprite and model. Change v to move the corner."},
+            {"VertexData", ItemKind::Global, "struct VertexData", "position (vec3), normal (vec3), uv (vec2), color (vec4), kind (int), state (int), ceiling (bool)."},
+            {"VERTEX_WALL", ItemKind::Global, "#define VERTEX_WALL 0", "v.kind of a wall piece."},
+            {"VERTEX_FLAT", ItemKind::Global, "#define VERTEX_FLAT 1", "v.kind of a floor or ceiling (v.ceiling tells which)."},
+            {"VERTEX_SPRITE", ItemKind::Global, "#define VERTEX_SPRITE 2", "v.kind of a sprite, particle or stain."},
+            {"VERTEX_MODEL", ItemKind::Global, "#define VERTEX_MODEL 3", "v.kind of a 3D model."},
+            {"uTime", ItemKind::Global, "uniform float uTime", "Seconds the game has run (real seconds in the editor)."},
+            {"uDeltaTime", ItemKind::Global, "uniform float uDeltaTime", "Seconds since the last frame."},
+            {"uCameraWorldPos", ItemKind::Global, "uniform vec3 uCameraWorldPos", "The camera's position in the world."},
+            {"uView", ItemKind::Global, "uniform mat4 uView", "World to camera space."},
+            {"uProjection", ItemKind::Global, "uniform mat4 uProjection", "Camera space to clip space."},
+            {"uViewportSize", ItemKind::Global, "uniform vec2 uViewportSize", "The view's size in pixels."},
+            {"gl_VertexID", ItemKind::Global, "in int gl_VertexID", "Which corner of its shape this is (walls 0-5, flats 0-2, sprites 0-3)."},
+            {"gl_InstanceID", ItemKind::Global, "in int gl_InstanceID", "Which wall, triangle, sprite or model of the draw this is."},
         };
     }
 
@@ -589,6 +613,11 @@ const std::vector<KnownName>& EngineNames() {
     return names;
 }
 
+const std::vector<KnownName>& VertexEngineNames() {
+    static const std::vector<KnownName> names = MakeVertexEngineNames();
+    return names;
+}
+
 const std::vector<KnownName>& Keywords() {
     static const std::vector<KnownName> names = MakeKeywords();
     return names;
@@ -659,7 +688,8 @@ Completion Complete(const std::string_view text, int cursor, const bool manual) 
     addSorted(std::move(own));
 
     std::vector<CompletionItem> engine;
-    for (const KnownName& known : EngineNames()) engine.push_back(ToItem(known));
+    const bool vertexShader = PostShaders::KindOf(text) == PostShaders::ShaderKind::Vertex;
+    for (const KnownName& known : vertexShader ? VertexEngineNames() : EngineNames()) engine.push_back(ToItem(known));
     addSorted(std::move(engine));
 
     std::vector<CompletionItem> glsl;

@@ -180,7 +180,12 @@ private:
     GLuint uiVBO = 0;
     GLuint uiEBO = 0;
 
-    std::unique_ptr<Shader> projectionShader;
+    // The world's program: the engine's own (baseProjectionShader) or, while
+    // a vertex shader runs, its program (SelectWorldProgram, each frame).
+    std::unique_ptr<Shader> baseProjectionShader;
+    Shader* projectionShader = nullptr;
+    // The program the *Uniform locations below were looked up in (0: none).
+    GLuint sceneUniformsProgram = 0;
     std::unique_ptr<Shader> textShader;
     std::unique_ptr<Shader> uiShader;
     std::unique_ptr<Shader> backgroundShader;
@@ -313,7 +318,8 @@ private:
         PostShaders::SourceWatch watch; // the text `program` was built from (or last tried)
         std::vector<PostShaders::UserUniform> uniforms;
         std::vector<GLint> uniformLocations; // one per uniforms entry
-        GLint scene = -1, depth = -1, resolution = -1, time = -1, deltaTime = -1;
+        GLint scene = -1, depth = -1, mask = -1, resolution = -1, time = -1, deltaTime = -1;
+        bool usesMask = false; // calls SurfaceMask
         GLint cameraPosition = -1, cameraForward = -1, fov = -1;
         GLint view = -1, projection = -1, inverseView = -1, inverseProjection = -1;
     };
@@ -329,6 +335,16 @@ private:
     GLuint postSceneDepth = 0;
     GLuint postPingFramebuffer[2] = {};
     GLuint postPingColor[2] = {};
+    // The shader mask (post shaders' SurfaceMask): postScene's second colour
+    // attachment, an R8 Shader Mask / 255 per pixel. Drawn into only while
+    // maskFrameActive (a post shader of the frame reads it) and only by the
+    // world and UI sprites (SetMaskWrites); everything else draws to colour
+    // alone.
+    GLuint postSceneMask = 0;
+    bool maskFrameActive = false;
+    void SetMaskWrites(bool on) const;
+    // The Draw Only To Mask objects, after the rest of DrawSceneGeometry.
+    void DrawMaskOnlyPass();
     int postTargetWidth = 0;
     int postTargetHeight = 0;
     GLuint postVAO = 0;
@@ -349,6 +365,39 @@ private:
     void RunPostShaders(const ComponentCamera& camera, const Vector3& eye);
     // Copies postScene onto the real target and binds that again.
     void EndPostFrame();
+
+    // ---- The vertex shader (OpenGLPostShaders.cpp, see PostShaders.hpp) ----
+    // A vertex shader's world program, and its automap seen-pass program
+    // (made when the automap first needs it). A failed recompile keeps the
+    // last working ones.
+    struct VertexShaderProgram {
+        std::unique_ptr<Shader> world;
+        GLuint wallSeen = 0;
+        bool wallSeenTried = false;
+        std::string vertexSource; // what `world` was built from, for wallSeen
+        PostShaders::SourceWatch watch;
+        std::vector<PostShaders::UserUniform> uniforms;
+    };
+
+    std::unordered_map<std::string, VertexShaderProgram> vertexPrograms;
+    // The one this frame draws with (nullptr: the engine's own program).
+    VertexShaderProgram* frameVertexProgram = nullptr;
+    std::string frameVertexShader;
+
+    VertexShaderProgram* AcquireVertexProgram(const std::string& shader);
+    void CompileVertexProgram(VertexShaderProgram& entry, const std::string& shader);
+    void DestroyVertexPrograms();
+    // Picks the world program for this view (and looks its uniforms up when
+    // it changed). Before projectionShader->use() in SetupSceneShader.
+    void SelectWorldProgram();
+    // The per-program uniform locations (renderModeUniform ...).
+    void LookUpSceneUniforms();
+    // uTime, uDeltaTime and the vertex shader's own values, into `program`
+    // (in use). Nothing without a vertex shader this frame.
+    void SetVertexShaderUniforms(GLuint program) const;
+    // The seen pass's program for this frame's vertex shader (0: use the
+    // engine's own).
+    GLuint FrameWallSeenProgram();
 
 public:
     void PreparePostShaders(const std::vector<std::string>& shaders) override;

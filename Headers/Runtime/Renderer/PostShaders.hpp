@@ -14,6 +14,13 @@
 // Several can run one after another: the stack. Lua changes it
 // (Renderer.AddPostShader ...); every level starts with Project Settings'
 // default stack. The editor's Scene view shows a preview of its own instead.
+//
+// A Shader file that defines `void Vertex(inout VertexData v)` instead of
+// main() is a vertex shader: the world's vertex shader (Rendering.vs.glsl)
+// calls it for every corner of every wall, flat, sprite and model, after
+// building it and before projecting it, so it can move them. One runs at a
+// time (Renderer.SetVertexShader, Project Settings' default). It only changes
+// the picture: collision, rays and picking use the real geometry.
 
 #include <cstdint>
 #include <filesystem>
@@ -26,6 +33,14 @@
 
 namespace PostShaders {
     inline constexpr std::string_view kExtension = ".glsl";
+
+    // What a Shader file is: decided by its text (KindOf).
+    enum class ShaderKind : std::uint8_t { Post, Vertex };
+
+    // Vertex if the file defines a Vertex( function, else Post.
+    [[nodiscard]] ShaderKind KindOf(std::string_view userSource);
+    // The same for a Shader asset (Post when there's no such file).
+    [[nodiscard]] ShaderKind KindOfAsset(const std::string& shader);
 
     // ---- The user's uniforms ----
 
@@ -52,16 +67,20 @@ namespace PostShaders {
     };
 
     struct ParsedSource {
+        ShaderKind kind = ShaderKind::Post;
         std::vector<UserUniform> uniforms;
         std::vector<Diagnostic> errors;
         // The user's file with each uniform's `= value` blanked out (lines
         // and columns unchanged), ready to go after the engine's header.
         std::string body;
+        // A post shader that calls SurfaceMask: the frame then draws the
+        // shader mask for it.
+        bool usesMask = false;
     };
 
     // Reads the user's own `uniform <type> <name> [= value];` lines. Errors
     // for built-in names declared again, unsupported types and starting
-    // values that aren't plain numbers.
+    // values that aren't plain numbers. The kind comes from KindOf.
     ParsedSource Parse(std::string_view userSource);
 
     // The full fragment shader: the engine's header, a #line so compile
@@ -72,16 +91,29 @@ namespace PostShaders {
     // The engine's full-screen vertex shader for them.
     std::string_view GlVertexSource();
 
+    // A vertex shader's whole program source: the world's vertex shader
+    // (Rendering.vs.glsl) with the user's file in place of its empty
+    // Vertex(), between `#line 1 1` and a #line back to the engine's own
+    // numbering, so errors in source string 1 are the user's lines.
+    // The user's uniforms are renamed to HookUniformName(name) in it: the
+    // Vulkan translator rewrites every use of a uniform's name in the whole
+    // program, which would also hit the engine's own variables of that name.
+    std::string BuildWorldVertexSource(const ParsedSource& parsed);
+    // What a vertex shader's uniform `name` is called in its program.
+    std::string HookUniformName(std::string_view name);
+    // Rendering.vs.glsl as embedded (no user code).
+    std::string_view WorldVertexSource();
+
     // Parse plus a real compile with glslang (OpenGL rules), without a GPU:
     // the script editor's live errors and the exporter's check. Empty when
     // the shader is fine.
     std::vector<Diagnostic> Validate(std::string_view userSource);
 
     // The names the engine declares itself (uniforms and helpers).
-    const std::vector<std::string_view>& BuiltInNames();
+    const std::vector<std::string_view>& BuiltInNames(ShaderKind kind = ShaderKind::Post);
 
     // What a new Shader asset starts with.
-    std::string NewShaderTemplate();
+    std::string NewShaderTemplate(ShaderKind kind = ShaderKind::Post);
 
     // ---- Files ----
 
@@ -91,6 +123,8 @@ namespace PostShaders {
 
     // Every Shader asset in the project, sorted (loose files or the pack).
     std::vector<std::string> ListShaderAssets();
+    // Only those of one kind (reads each file).
+    std::vector<std::string> ListShaderAssets(ShaderKind kind);
 
     // Reads a Shader asset's text; false if there's no such file.
     bool ReadSource(const std::string& shader, std::string& out);
@@ -125,8 +159,9 @@ namespace PostShaders {
     // game, whose files don't change).
     SourceCheck PollSource(SourceWatch& watch, const std::string& shader);
 
-    // "Post shader <shader>: <message>" in the log and the editor's console.
-    void ReportError(const std::string& shader, const std::string& message);
+    // "Post shader <shader>: <message>" in the log and the editor's console
+    // ("Vertex shader ..." for that kind).
+    void ReportError(const std::string& shader, const std::string& message, ShaderKind kind = ShaderKind::Post);
 
     // ---- The stack ----
 
@@ -159,12 +194,29 @@ namespace PostShaders {
     // What the renderer runs: the preview in the editor's view, else the stack.
     [[nodiscard]] std::vector<std::string> ActiveStack(bool editorView);
 
+    // ---- The vertex shader (one at a time) ----
+
+    // Empty = none: the world draws as the engine builds it. ResetForLevel
+    // sets Project Settings' default; Lua's Renderer.SetVertexShader changes it.
+    void SetVertexShader(const std::string& shader);
+    [[nodiscard]] const std::string& CurrentVertexShader();
+
+    // The Scene view's own choice, like the post preview.
+    void SetVertexPreview(PreviewMode mode, const std::string& shader = {});
+    [[nodiscard]] PreviewMode GetVertexPreviewMode();
+    [[nodiscard]] const std::string& GetVertexPreviewShader();
+
+    // What the renderer runs: the preview in the editor's view, else the
+    // current one. Empty = none.
+    [[nodiscard]] std::string ActiveVertexShader(bool editorView);
+
     // ---- Project Settings (ProjectSettings.json, "postShaders") ----
 
     inline constexpr const char* SETTINGS_KEY = "postShaders";
 
     struct Settings {
         std::vector<std::string> defaultStack; // Shader asset paths, first runs first
+        std::string defaultVertexShader;       // empty = none ("vertexShader": {"default": ...})
     };
 
     Settings& CurrentSettings();

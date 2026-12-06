@@ -18,7 +18,16 @@ layout(std430, binding = 5) readonly buffer TextureRegionBuffer {
     TextureRegion textureRegions[];
 };
 
-out vec4 FragColor;
+layout(location = 0) out vec4 FragColor;
+// The shader mask (see Rendering.fs.glsl): only reached for UI drawn under the
+// post shaders while one reads it.
+layout(location = 1) out vec4 MaskColor;
+
+// The sprite's owner's Shader Mask (bits 0-7) and Draw Only To Mask (bit 8),
+// 0 for UI not drawn under the post shaders. uMaskGhost: Draw Only To Mask
+// sprites drawn faded (the editor, no post shader reading the mask).
+uniform int uShaderMask;
+uniform int uMaskGhost;
 
 vec4 SampleAtlas(int textureIndex, vec2 uv) {
     if (textureIndex < 0 || textureIndex >= uTextureCount) {
@@ -54,4 +63,8 @@ void main() {
     }
 
     FragColor = baseColor * uColor;
+    MaskColor = vec4(float(uShaderMask & 255) / 255.0, 0.0, 0.0, 1.0);
+
+    if ((uShaderMask & 256) != 0)
+        FragColor = uMaskGhost != 0 ? vec4(mix(FragColor.rgb, vec3(0.6, 0.7, 1.0), 0.5), FragColor.a * 0.35) : vec4(0.0);
 }

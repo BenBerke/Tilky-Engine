@@ -47,6 +47,7 @@ struct Sprite {
     ivec4 flags;
 // flags.x = isStatic
 // flags.y = SurfaceMetaData flags of the owning entity
+// flags.z = the owning entity's Object State (0 for particles and stains)
 };
 
 struct Wall {
@@ -67,6 +68,9 @@ struct Wall {
 // data3.y = flip texture Y (0.0 or 1.0)
 // data3.z = distance from the wall's start to this piece's start
 // data3.w = length of the whole wall (a piece can cover only part of it)
+
+    ivec4 info;
+// info.x = the wall's Object State
 };
 
 struct FlatTriangle {
@@ -118,6 +122,9 @@ struct SectorFloor {
     vec4 textureScales;
 // textureScales.xy = floor X/Y UV scale (1.0 = normal)
 // textureScales.zw = ceiling X/Y UV scale (1.0 = normal)
+
+    ivec4 info;
+// info.x = the floor layer's Object State
 };
 
 struct Collider {
@@ -132,6 +139,8 @@ struct ModelInstance {
     vec4 color;
 // color.rgb = sector light
 // color.a = SurfaceMetaData flags of the owning entity
+    ivec4 info;
+// info.x = the owning entity's Object State
 };
 
 layout(std430, binding = 0) readonly buffer WallBuffer {
@@ -197,6 +206,14 @@ uniform int renderMode;
 uniform vec3 uCameraWorldPos;
 uniform vec2 uViewportSize; // pixels
 
+// Seconds the game has run (real seconds in the editor's view) and since the
+// last frame. Only the project's vertex shader (Vertex() below) reads them.
+uniform float uTime;
+// 0: the normal draw, which leaves out Draw Only To Mask objects. 1: the draw
+// of only those, after everything else (OpenGL/Vulkan DrawSceneGeometry).
+uniform int uMaskPass;
+uniform float uDeltaTime;
+
 // Model draw: first instance of the current batch, and the node transform
 // (plus unit-box normalization) of the mesh being drawn.
 uniform int uModelInstanceOffset;
@@ -228,9 +245,17 @@ out vec2 vFlatUV;
 flat out int vTextureIndex;
 flat out int vFlatTextureIndex;
 flat out vec4 vColor;
+// A vertex shader's colour (VertexData.color), blended across the shape like
+// any corner value; vColor is one colour per shape. White without one.
+out vec4 vHookColor;
 
 // SurfaceMetaData flags of the wall piece / floor / ceiling / entity being drawn.
 flat out int vSurfaceMetaData;
+
+// The object's Shader Mask (bits 0-7) and Draw Only To Mask (bit 8), for the
+// mask post shaders read (SurfaceMask). 0 for everything else.
+flat out int vShaderMask;
+#define SHADER_MASK_ONLY 256
 
 // The wall piece being drawn (its index in the wall buffer), for the
 // automap's seen pass (WallSeen.fs.glsl). Vulkan builds it only into that
@@ -250,6 +275,15 @@ flat out vec2 vSurfaceSize;
 
 out vec3 vModelNormal;
 out vec2 vModelUV;
+
+// What the project's vertex shader (Vertex(), near the end) is told about the
+// corner being drawn. The draw functions below fill them in; hookKind stays -1
+// for what it never sees (colliders, gizmos, markers, gateway boxes, walls
+// left out of a gateway view).
+int hookKind;
+int hookState;
+bool hookCeiling;
+vec3 hookNormal;
 
 uniform int uTextureCount;
 
@@ -585,6 +619,11 @@ void renderSprite() {
     vColor = sprite.color;
     vSurfaceMetaData = sprite.flags.y;
 
+    hookKind = 2; // VERTEX_SPRITE
+    hookState = sprite.flags.z;
+    vShaderMask = sprite.flags.w;
+    hookNormal = normalize(cross(spriteRight, spriteUp));
+
     vWallUV = vec2(0.0);
     vFlatUV = vec2(0.0);
 
@@ -707,6 +746,12 @@ void renderFlat() {
     vSpriteUV = vec2(0.0);
 
     vec3 worldPos = vec3(point.x, point.z, point.y);
+
+    hookKind = 1; // VERTEX_FLAT
+    hookState = sectorFloor.info.x;
+    vShaderMask = sectorFloor.info.y;
+    hookCeiling = isCeiling;
+    hookNormal = isCeiling ? vec3(0.0, -1.0, 0.0) : vec3(0.0, 1.0, 0.0);
 
     vWorldPos = worldPos;
     vSurfaceCoord = point.xy;
@@ -862,6 +907,13 @@ void renderWall() {
     vWallIndex = gl_InstanceID;
 #endif
 
+    hookKind = 0; // VERTEX_WALL
+    hookState = wall.info.x;
+    vShaderMask = wall.info.y;
+    // The side the camera is on.
+    vec2 facing = normalize(seenFromFront ? -wallNormal : wallNormal);
+    hookNormal = vec3(facing.x, 0.0, facing.y);
+
     vWorldPos = worldPos;
     vSurfaceCoord = surfaceCoords[gl_VertexID];
     vSurfaceSize = vec2(max(wall.data3.w, 0.0001), wallHeight);
@@ -881,6 +933,11 @@ void renderModel() {
 
     vColor = vec4(instance.color.rgb, 1.0);
     vSurfaceMetaData = int(instance.color.a);
+
+    hookKind = 3; // VERTEX_MODEL
+    hookState = instance.info.x;
+    vShaderMask = instance.info.y;
+    hookNormal = vModelNormal;
 
     vWallUV = vec2(0.0);
     vFlatUV = vec2(0.0);
@@ -932,11 +989,82 @@ void RenderGatewayVertex() {
     if (uGatewayFarDepth != 0) gl_Position.z = 0.0;
 }
 
+// ============================================================================
+// The project's vertex shader
+// ============================================================================
+// A Shader file that defines Vertex() (PostShaders.hpp) replaces the function
+// between the two markers: Renderer.SetVertexShader, or Project Settings'
+// default. The engine has built the corner already; Vertex() may move it and
+// change its texture place and colour, then it's projected as before. The
+// user's file also defines TILKY_VERTEX_HOOK, so without one main() skips the
+// call and this program draws exactly as it did before.
+
+#define VERTEX_WALL 0
+#define VERTEX_FLAT 1
+#define VERTEX_SPRITE 2
+#define VERTEX_MODEL 3
+
+struct VertexData {
+    vec3 position; // the corner in the world (Y up); move it
+    vec3 normal;   // the way the surface faces (walls and sprites: towards the camera)
+    vec2 uv;       // texture place: walls/flats in texture repeats, sprites 0..1, models the mesh's
+    vec4 color;    // tint with the sector's light in it, alpha
+    int kind;      // VERTEX_WALL, VERTEX_FLAT, VERTEX_SPRITE or VERTEX_MODEL
+    int state;     // Object State of the wall, floor layer or entity it belongs to
+    bool ceiling;  // a flat that is a ceiling
+};
+
+// @TILKY_VERTEX_HOOK_BEGIN@
+void Vertex(inout VertexData v) {}
+// @TILKY_VERTEX_HOOK_END@
+
+#ifdef TILKY_VERTEX_HOOK
+void ApplyVertexHook() {
+    if (hookKind < 0) return;
+
+    VertexData v;
+    v.position = vWorldPos;
+    v.normal = hookNormal;
+    v.uv = hookKind == VERTEX_WALL ? vWallUV
+         : hookKind == VERTEX_FLAT ? vFlatUV
+         : hookKind == VERTEX_SPRITE ? vSpriteUV
+         : vModelUV;
+    v.color = vColor;
+    v.kind = hookKind;
+    v.state = hookState;
+    v.ceiling = hookCeiling;
+
+    Vertex(v);
+
+    vWorldPos = v.position;
+    // Per corner: blended through vHookColor, as vColor (flat) would give the
+    // whole shape one corner's colour, a different corner on each backend.
+    vHookColor = v.color;
+    vColor = vec4(1.0);
+    if (hookKind == VERTEX_WALL) vWallUV = v.uv;
+    else if (hookKind == VERTEX_FLAT) vFlatUV = v.uv;
+    else if (hookKind == VERTEX_SPRITE) vSpriteUV = v.uv;
+    else {
+        vModelUV = v.uv;
+        vModelNormal = v.normal;
+    }
+
+    gl_Position = uProjection * uView * vec4(v.position, 1.0);
+}
+#endif
+
 void main() {
     vSurfaceMetaData = 0;
+    vHookColor = vec4(1.0);
+    vShaderMask = 0;
 #ifdef HAS_WALL_INDEX
     vWallIndex = 0;
 #endif
+
+    hookKind = -1;
+    hookState = 0;
+    hookCeiling = false;
+    hookNormal = vec3(0.0, 1.0, 0.0);
 
     if (renderMode == RENDER_FLAT) renderFlat();
     else if (renderMode == RENDER_WALL) renderWall();
@@ -947,6 +1075,15 @@ void main() {
     else if (renderMode == RENDER_EDITOR_GIZMO) RenderEditorGizmoVertex();
     else if (renderMode == RENDER_GATEWAY) RenderGatewayVertex();
     else gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
+
+#ifdef TILKY_VERTEX_HOOK
+    ApplyVertexHook();
+#endif
+
+    // Draw Only To Mask objects only in the mask pass, everything else only
+    // outside it: the rest go to a point off screen, which draws nothing.
+    bool worldMode = renderMode == RENDER_FLAT || renderMode == RENDER_WALL || renderMode == RENDER_SPRITE || renderMode == RENDER_MODEL;
+    if (worldMode && ((vShaderMask & SHADER_MASK_ONLY) != 0) != (uMaskPass != 0)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 
     gl_ClipDistance[0] = dot(vec4(vWorldPos, 1.0), uClipPlane);
 }

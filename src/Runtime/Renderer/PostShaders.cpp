@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <mutex>
 #include <optional>
+#include <regex>
 #include <set>
 #include <unordered_map>
 
@@ -232,7 +233,10 @@ namespace {
     }
 
     // "ERROR: 0:12:5: 'x' : undeclared identifier" -> {12, "'x': undeclared identifier", 5}.
-    void ReadGlslangLog(const char* log, std::vector<Diagnostic>& out) {
+    // With userString >= 0 only that source string's lines are the user's
+    // (a vertex shader: string 1); errors elsewhere are the engine's code
+    // after the user's, which keep no line.
+    void ReadGlslangLog(const char* log, std::vector<Diagnostic>& out, const int userString = -1) {
         if (log == nullptr) return;
 
         std::string_view text(log);
@@ -252,6 +256,9 @@ namespace {
             const size_t firstColon = line.find(':');
             const size_t secondColon = firstColon == std::string_view::npos ? std::string_view::npos : line.find(':', firstColon + 1);
             int number = 0;
+            int sourceString = -1;
+            if (firstColon != std::string_view::npos)
+                std::from_chars(line.data(), line.data() + firstColon, sourceString);
             if (secondColon != std::string_view::npos) {
                 const std::string_view lineText = line.substr(firstColon + 1, secondColon - firstColon - 1);
                 if (std::from_chars(lineText.data(), lineText.data() + lineText.size(), number).ec == std::errc{}) {
@@ -269,6 +276,15 @@ namespace {
             }
 
             diagnostic.message = FriendlyMessage(Trimmed(line));
+            // A vertex shader's uniforms are renamed in its program (HookUniformName).
+            for (size_t at; (at = diagnostic.message.find("tilkyUser_")) != std::string::npos;)
+                diagnostic.message.erase(at, 10);
+            if (userString >= 0 && sourceString != userString && diagnostic.line != 0) {
+                // Usually a '{' or '(' the user's file never closed.
+                diagnostic.line = 0;
+                diagnostic.column = 0;
+                diagnostic.message = "after your code (check that every '{' and '(' is closed): " + diagnostic.message;
+            }
             if (!diagnostic.message.empty()) out.push_back(std::move(diagnostic));
         }
     }
@@ -286,6 +302,10 @@ namespace {
     PreviewMode previewMode = PreviewMode::None;
     std::string previewShader;
 
+    std::string vertexShader;
+    PreviewMode vertexPreviewMode = PreviewMode::None;
+    std::string vertexPreviewShader;
+
     Settings settings;
 
     std::string Lower(std::string text) {
@@ -298,14 +318,51 @@ namespace {
 // Source
 // ----------------------------------------------------------------------
 
-const std::vector<std::string_view>& BuiltInNames() {
-    static const std::vector<std::string_view> names = {
+const std::vector<std::string_view>& BuiltInNames(const ShaderKind kind) {
+    static const std::vector<std::string_view> post = {
         "vUV", "FragColor", "uScene", "uDepth", "uResolution", "uTime", "uDeltaTime",
         "uCameraPosition", "uCameraForward", "uFov", "uView", "uProjection",
         "uInverseView", "uInverseProjection",
         "SceneDepth", "ViewPosition", "LinearDepth", "WorldPosition",
+        "uMask", "SurfaceMask",
     };
-    return names;
+    // Rendering.vs.glsl's uniforms and the hook's own names.
+    static const std::vector<std::string_view> vertex = {
+        "uView", "uProjection", "uCameraWorldPos", "uViewportSize", "uTime", "uDeltaTime",
+        "renderMode", "uModelInstanceOffset", "uFlatInstanceOffset", "uModelLocal", "uModelLocalNormal",
+        "uClipPlane", "uGatewayCorners", "uGatewayFarDepth", "uTextureCount", "uTexelsPerUnit",
+        "VertexData", "VERTEX_WALL", "VERTEX_FLAT", "VERTEX_SPRITE", "VERTEX_MODEL",
+    };
+    return kind == ShaderKind::Vertex ? vertex : post;
+}
+
+namespace {
+    // Where `name(` starts outside every { }, or npos.
+    size_t FindTopLevelCall(const std::string& code, const std::string_view name) {
+        int braceDepth = 0;
+        for (size_t i = 0; i < code.size(); ++i) {
+            const char c = code[i];
+            if (c == '{') ++braceDepth;
+            else if (c == '}') braceDepth = std::max(0, braceDepth - 1);
+            else if (braceDepth == 0 && code.compare(i, name.size(), name) == 0 &&
+                     (i == 0 || !IsIdentifierChar(code[i - 1]))) {
+                size_t after = i + name.size();
+                if (after < code.size() && IsIdentifierChar(code[after])) continue;
+                while (after < code.size() && std::isspace(static_cast<unsigned char>(code[after])) != 0) ++after;
+                if (after < code.size() && code[after] == '(') return i;
+            }
+        }
+        return std::string::npos;
+    }
+}
+
+ShaderKind KindOf(const std::string_view userSource) {
+    return FindTopLevelCall(WithoutComments(userSource), "Vertex") != std::string::npos ? ShaderKind::Vertex : ShaderKind::Post;
+}
+
+ShaderKind KindOfAsset(const std::string& shader) {
+    std::string text;
+    return ReadSource(shader, text) ? KindOf(text) : ShaderKind::Post;
 }
 
 ParsedSource Parse(const std::string_view userSource) {
@@ -313,6 +370,19 @@ ParsedSource Parse(const std::string_view userSource) {
     result.body = std::string(userSource);
 
     const std::string code = WithoutComments(userSource);
+
+    result.kind = FindTopLevelCall(code, "Vertex") != std::string::npos ? ShaderKind::Vertex : ShaderKind::Post;
+    static const std::regex maskCall(R"(\bSurfaceMask\s*\()");
+    result.usesMask = result.kind == ShaderKind::Post && std::regex_search(code, maskCall);
+    if (result.kind == ShaderKind::Vertex) {
+        // The engine calls it as Vertex(v) with v inout; another shape would
+        // compile and quietly change nothing.
+        const size_t at = FindTopLevelCall(code, "Vertex");
+        static const std::regex shape(R"(^Vertex\s*\(\s*inout\s+VertexData\s+[A-Za-z_]\w*\s*\))");
+        if (!std::regex_search(code.substr(at), shape, std::regex_constants::match_continuous))
+            result.errors.push_back({LineAt(code, at), "Write it as: void Vertex(inout VertexData v)"});
+    }
+    const std::vector<std::string_view>& builtIns = BuiltInNames(result.kind);
     std::set<std::string> declared;
 
     int braceDepth = 0;
@@ -409,7 +479,7 @@ ParsedSource Parse(const std::string_view userSource) {
                 cursor = valueEnd;
             }
 
-            if (std::ranges::find(BuiltInNames(), name) != BuiltInNames().end()) {
+            if (std::ranges::find(builtIns, name) != builtIns.end()) {
                 result.errors.push_back({nameLine, "'" + name + "' is one of the engine's own names; it is already declared for you. Pick another name."});
                 valid = false;
             } else if (!declared.insert(name).second) {
@@ -446,17 +516,117 @@ std::string_view GlVertexSource() {
     return vertex ? *vertex : std::string_view{};
 }
 
+std::string_view WorldVertexSource() {
+    const std::optional<std::string_view> vertex = EmbeddedShaders::Find("Rendering/Rendering.vs.glsl");
+    return vertex ? *vertex : std::string_view{};
+}
+
+std::string HookUniformName(const std::string_view name) {
+    return "tilkyUser_" + std::string(name);
+}
+
+namespace {
+    // `body` with every use of a uniform's name (outside comments, and not a
+    // member like `.a`) given its HookUniformName.
+    std::string RenameHookUniforms(const std::string& body, const std::vector<UserUniform>& uniforms) {
+        if (uniforms.empty()) return body;
+
+        std::string out;
+        out.reserve(body.size() + uniforms.size() * 32);
+        const auto isStart = [](const char c) { return std::isalpha(static_cast<unsigned char>(c)) || c == '_'; };
+        const auto isPart = [](const char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+
+        size_t i = 0;
+        while (i < body.size()) {
+            const char c = body[i];
+
+            // Comments go through unchanged.
+            if (c == '/' && i + 1 < body.size() && body[i + 1] == '/') {
+                const size_t end = std::min(body.find('\n', i), body.size());
+                out.append(body, i, end - i);
+                i = end;
+                continue;
+            }
+            if (c == '/' && i + 1 < body.size() && body[i + 1] == '*') {
+                const size_t close = body.find("*/", i + 2);
+                const size_t end = close == std::string::npos ? body.size() : close + 2;
+                out.append(body, i, end - i);
+                i = end;
+                continue;
+            }
+
+            if (isStart(c)) {
+                size_t end = i + 1;
+                while (end < body.size() && isPart(body[end])) ++end;
+                const std::string_view word(body.data() + i, end - i);
+
+                // A member (v.color.a) is not the uniform.
+                size_t before = i;
+                while (before > 0 && (body[before - 1] == ' ' || body[before - 1] == '\t')) --before;
+                const bool member = before > 0 && body[before - 1] == '.';
+
+                const bool uniform = !member && std::ranges::any_of(uniforms, [&](const UserUniform& u) { return u.name == word; });
+                if (uniform) out += HookUniformName(word);
+                else out.append(word);
+                i = end;
+                continue;
+            }
+
+            // Numbers whole, so 1e5 or 0x1f never look like names.
+            if (std::isdigit(static_cast<unsigned char>(c))) {
+                size_t end = i + 1;
+                while (end < body.size() && (isPart(body[end]) || body[end] == '.')) ++end;
+                out.append(body, i, end - i);
+                i = end;
+                continue;
+            }
+
+            out += c;
+            ++i;
+        }
+        return out;
+    }
+}
+
+std::string BuildWorldVertexSource(const ParsedSource& parsed) {
+    constexpr std::string_view BEGIN = "// @TILKY_VERTEX_HOOK_BEGIN@";
+    constexpr std::string_view END = "// @TILKY_VERTEX_HOOK_END@";
+
+    const std::string_view engine = WorldVertexSource();
+    const size_t begin = engine.find(BEGIN);
+    const size_t endMarker = begin == std::string_view::npos ? std::string_view::npos : engine.find(END, begin);
+    if (endMarker == std::string_view::npos) return std::string(engine);
+
+    // From the start of the BEGIN line to the end of the END line.
+    const size_t lineStart = engine.rfind('\n', begin) == std::string_view::npos ? 0 : engine.rfind('\n', begin) + 1;
+    size_t after = engine.find('\n', endMarker);
+    after = after == std::string_view::npos ? engine.size() : after + 1;
+
+    // The engine's line number of the line after END (1-based).
+    const int nextLine = 1 + static_cast<int>(std::count(engine.begin(), engine.begin() + static_cast<std::ptrdiff_t>(after), '\n'));
+
+    std::string source(engine.substr(0, lineStart));
+    source += "#define TILKY_VERTEX_HOOK 1\n";
+    source += "#line 1 1\n";
+    source += RenameHookUniforms(parsed.body, parsed.uniforms);
+    source += "\n#line " + std::to_string(nextLine) + " 0\n";
+    source += engine.substr(after);
+    return source;
+}
+
 std::vector<Diagnostic> Validate(const std::string_view userSource) {
     const ParsedSource parsed = Parse(userSource);
     std::vector<Diagnostic> diagnostics = parsed.errors;
 
     EnsureGlslang();
 
-    const std::string source = BuildGlFragmentSource(parsed);
+    const bool vertex = parsed.kind == ShaderKind::Vertex;
+    const std::string source = vertex ? BuildWorldVertexSource(parsed) : BuildGlFragmentSource(parsed);
+    const int userString = vertex ? 1 : -1;
 
     glslang_input_t input{};
     input.language = GLSLANG_SOURCE_GLSL;
-    input.stage = GLSLANG_STAGE_FRAGMENT;
+    input.stage = vertex ? GLSLANG_STAGE_VERTEX : GLSLANG_STAGE_FRAGMENT;
     // Plain desktop GLSL, as an OpenGL driver takes it (no SPIR-V rules).
     input.client = GLSLANG_CLIENT_NONE;
     input.target_language = GLSLANG_TARGET_NONE;
@@ -472,13 +642,13 @@ std::vector<Diagnostic> Validate(const std::string_view userSource) {
     std::vector<Diagnostic> compileErrors;
 
     if (!glslang_shader_preprocess(shader, &input) || !glslang_shader_parse(shader, &input)) {
-        ReadGlslangLog(glslang_shader_get_info_log(shader), compileErrors);
+        ReadGlslangLog(glslang_shader_get_info_log(shader), compileErrors, userString);
         if (compileErrors.empty()) compileErrors.push_back({0, "The shader doesn't compile."});
     } else {
         glslang_program_t* program = glslang_program_create();
         glslang_program_add_shader(program, shader);
         if (!glslang_program_link(program, GLSLANG_MSG_DEFAULT_BIT)) {
-            ReadGlslangLog(glslang_program_get_info_log(program), compileErrors);
+            ReadGlslangLog(glslang_program_get_info_log(program), compileErrors, userString);
             // Link errors name no line ("Missing entry point" = no main()).
             if (compileErrors.empty()) compileErrors.push_back({0, "The shader doesn't link."});
         }
@@ -497,7 +667,49 @@ std::vector<Diagnostic> Validate(const std::string_view userSource) {
     return diagnostics;
 }
 
-std::string NewShaderTemplate() {
+std::string NewShaderTemplate(const ShaderKind kind) {
+    if (kind == ShaderKind::Vertex) return
+R"glsl(// A vertex shader: moves the corners of the world's walls, floors,
+// ceilings, sprites and models before they're drawn. Every wall is a few
+// corners and every floor a few triangles, so a big flat wall moves as a
+// whole; it can't ripple in the middle.
+// It only changes the picture: collision, rays and picking use the real
+// places, so keep the moves small.
+//
+// Only one runs at a time. Turn it on from Lua, with a `public Shader effect`
+// field on a script:
+//     Renderer.SetVertexShader(effect)      Renderer.SetVertexShader(nil) turns it off
+// or for every level: Project Settings > Default Assets > Vertex Shader.
+//
+// The engine calls Vertex() once for each corner. v holds:
+//   vec3  v.position   the corner in the world (Y is up). Change it to move the corner.
+//   vec3  v.normal     the way the surface faces (walls and sprites: towards the camera)
+//   vec2  v.uv         where on the texture: walls and floors count texture repeats,
+//                      sprites go 0..1, models use their own
+//   vec4  v.color      tint with the sector's light in it (rgb), and alpha
+//   int   v.kind       VERTEX_WALL, VERTEX_FLAT, VERTEX_SPRITE or VERTEX_MODEL
+//   int   v.state      the Object State of the wall, floor or entity it belongs to
+//   bool  v.ceiling    true on a ceiling (v.kind == VERTEX_FLAT)
+//
+// The engine declares these for you; don't declare them again:
+//   uniform float uTime          seconds the game has run (real seconds in the editor)
+//   uniform float uDeltaTime     seconds since the last frame
+//   uniform vec3  uCameraWorldPos
+//   uniform mat4  uView, uProjection
+//
+// Your own values: float, int, bool, vec2, vec3 or vec4, at the top of the file.
+// They start at what's after "=" (0 / false without one). Change them from Lua:
+//     Renderer.SetShaderParam(effect, "strength", 0.5)
+
+uniform float strength = 1.0;
+
+void Vertex(inout VertexData v) {
+    // Floors with Object State 1 bob up and down, each corner at its own time.
+    if (v.kind == VERTEX_FLAT && !v.ceiling && v.state == 1)
+        v.position.y += sin(uTime * 2.0 + v.position.x * 0.05 + v.position.z * 0.05) * 4.0 * strength;
+}
+)glsl";
+
     return
 R"glsl(// A post shader: runs over the whole picture after the world is drawn and
 // before the UI. UI entities with "Affected by Post Shaders" ticked are drawn
@@ -523,6 +735,9 @@ R"glsl(// A post shader: runs over the whole picture after the world is drawn an
 //   float LinearDepth(vec2 uv)    distance from the camera there, in world units
 //   vec3  ViewPosition(vec2 uv)   the surface there, in camera space
 //   vec3  WorldPosition(vec2 uv)  the surface there, in the world
+//   int   SurfaceMask(vec2 uv)    the Shader Mask (0-255) of what's drawn there:
+//                                 set it on walls, floors and entities in the
+//                                 inspector (Information), 0 = none
 //
 // Your own values: float, int, bool, vec2, vec3 or vec4, at the top of the file.
 // They start at what's after "=" (0 / false without one). Change them from Lua:
@@ -556,6 +771,12 @@ void main() {
 bool IsShaderPath(const std::string_view path) {
     if (path.size() < kExtension.size()) return false;
     return Lower(std::string(path.substr(path.size() - kExtension.size()))) == kExtension;
+}
+
+std::vector<std::string> ListShaderAssets(const ShaderKind kind) {
+    std::vector<std::string> shaders = ListShaderAssets();
+    std::erase_if(shaders, [kind](const std::string& shader) { return KindOfAsset(shader) != kind; });
+    return shaders;
 }
 
 std::vector<std::string> ListShaderAssets() {
@@ -631,8 +852,8 @@ SourceCheck PollSource(SourceWatch& watch, const std::string& shader) {
     return SourceCheck::Changed;
 }
 
-void ReportError(const std::string& shader, const std::string& message) {
-    const std::string text = "Post shader " + shader + ": " + message;
+void ReportError(const std::string& shader, const std::string& message, const ShaderKind kind) {
+    const std::string text = (kind == ShaderKind::Vertex ? "Vertex shader " : "Post shader ") + shader + ": " + message;
     spdlog::error("{}", text);
     EditorFunctions::Print(text, Vector3{200.0f, 60.0f, 60.0f}, 15.0f);
 }
@@ -644,11 +865,13 @@ void ReportError(const std::string& shader, const std::string& message) {
 void ResetForLevel() {
     stack = settings.defaultStack;
     std::erase_if(stack, [](const std::string& shader) { return shader.empty(); });
+    vertexShader = settings.defaultVertexShader;
     params.clear();
 }
 
 void Clear() {
     stack.clear();
+    vertexShader.clear();
     params.clear();
 }
 
@@ -714,6 +937,32 @@ std::vector<std::string> ActiveStack(const bool editorView) {
 }
 
 // ----------------------------------------------------------------------
+// Vertex shader
+// ----------------------------------------------------------------------
+
+void SetVertexShader(const std::string& shader) { vertexShader = shader; }
+const std::string& CurrentVertexShader() { return vertexShader; }
+
+void SetVertexPreview(const PreviewMode mode, const std::string& shader) {
+    vertexPreviewMode = mode;
+    vertexPreviewShader = mode == PreviewMode::Shader ? shader : std::string{};
+}
+
+PreviewMode GetVertexPreviewMode() { return vertexPreviewMode; }
+const std::string& GetVertexPreviewShader() { return vertexPreviewShader; }
+
+std::string ActiveVertexShader(const bool editorView) {
+    if (!editorView) return vertexShader;
+
+    switch (vertexPreviewMode) {
+        case PreviewMode::None: return {};
+        case PreviewMode::ProjectDefault: return settings.defaultVertexShader;
+        case PreviewMode::Shader: return vertexPreviewShader;
+    }
+    return {};
+}
+
+// ----------------------------------------------------------------------
 // Settings
 // ----------------------------------------------------------------------
 
@@ -732,6 +981,11 @@ bool LoadFromProjectSettings(const std::filesystem::path& settingsPath) {
         }
 
         const json root = json::parse(text);
+
+        if (const auto vertex = root.find("vertexShader"); vertex != root.end() && vertex->is_object())
+            if (const auto shader = vertex->find("default"); shader != vertex->end() && shader->is_string())
+                settings.defaultVertexShader = shader->get<std::string>();
+
         const auto it = root.find(SETTINGS_KEY);
         if (it == root.end() || !it->is_object()) return true; // older project: none
 
@@ -748,14 +1002,21 @@ bool LoadFromProjectSettings(const std::filesystem::path& settingsPath) {
 
 void WriteToProjectSettings(json& out) {
     out[SETTINGS_KEY] = json{{"defaultStack", settings.defaultStack}};
+    out["vertexShader"] = json{{"default", settings.defaultVertexShader}};
 }
 
 bool RenameReference(const std::string& oldReference, const std::string& newReference) {
     if (previewShader == oldReference) previewShader = newReference;
+    if (vertexPreviewShader == oldReference) vertexPreviewShader = newReference;
+    if (vertexShader == oldReference) vertexShader = newReference;
     for (std::string& shader : stack)
         if (shader == oldReference) shader = newReference;
 
     bool changed = false;
+    if (settings.defaultVertexShader == oldReference) {
+        settings.defaultVertexShader = newReference;
+        changed = true;
+    }
     for (std::string& shader : settings.defaultStack)
         if (shader == oldReference) {
             shader = newReference;

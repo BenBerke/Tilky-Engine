@@ -112,6 +112,13 @@ namespace RendererGpu {
         Vector4 data;
     };
 
+    struct alignas(16) IntVector4 {
+        int x = -1;
+        int y = -1;
+        int z = -1;
+        int w = -1;
+    };
+
     struct GpuWall {
         Vector4 startEnd;
         Vector4 color;
@@ -131,14 +138,12 @@ namespace RendererGpu {
         //y = flipY
         //z = distance from the wall's start to the piece's start
         //w = length of the whole wall
+        IntVector4 info;
+        //x = the wall's Object State (Rendering.vs.glsl's Vertex() reads it)
+        //y = Shader Mask (bits 0-7) and Draw Only To Mask (bit 8)
     };
 
-    struct alignas(16) IntVector4 {
-        int x = -1;
-        int y = -1;
-        int z = -1;
-        int w = -1;
-    };
+    static_assert(sizeof(GpuWall) == 112);
 
     struct GpuSprite {
         Vector4 positionSize;
@@ -158,6 +163,9 @@ namespace RendererGpu {
 
         IntVector4 flags;
         // flags.x = isStatic
+        // flags.y = SurfaceMetaData flags of the owning entity
+        // flags.z = the owning entity's Object State (0 for particles and stains)
+        // flags.w = the owning entity's Shader Mask (+256: Draw Only To Mask)
     };
 
     static_assert(sizeof(GpuSprite) == 112);
@@ -185,7 +193,11 @@ namespace RendererGpu {
 
         // xy = floor scale X/Y, zw = ceiling scale X/Y
         Vector4 textureScales = {1.0f, 1.0f, 1.0f, 1.0f};
+
+        IntVector4 info; // x = the floor layer's Object State, y = its Shader Mask (+256: Draw Only To Mask)
     };
+
+    static_assert(sizeof(GpuSectorFloor) == 144);
 
     struct GpuCollider {
         Vector4 positionType; // World x, y, z; type. 0 = sphere, 1 = AABB
@@ -209,9 +221,10 @@ namespace RendererGpu {
         float modelMatrix[16]{};  // mat4: transform.position * rotation * scale
         float normalMatrix[12]{}; // mat3: std430 pads each column to a vec4
         Vector4 color;            // rgb = sector light, a = SurfaceMetaData flags
+        IntVector4 info;          // x = the owning entity's Object State, y = its Shader Mask (+256: Draw Only To Mask)
     };
 
-    static_assert(sizeof(GpuModelInstance) == 128);
+    static_assert(sizeof(GpuModelInstance) == 144);
 
     // A standalone texture (not in the atlas): previews, the sky, the 2D
     // editor's images. `id` is the backend's handle for it, 0 = none.
@@ -526,6 +539,24 @@ protected:
     int editorGizmoVertexCount = 0; // triangles
 
     void BuildGpuSectors();
+
+    // Shader Mask (bits 0-7) and Draw Only To Mask (bit 8) as one int, as
+    // Rendering.vs.glsl reads them (info.y, sprite flags.w). Notes that the
+    // source has a Draw Only To Mask object.
+    enum class MaskSource { Walls, Floors, Sprites, Models, Count };
+    int PackShaderMask(const uint8_t shaderMask, const bool maskOnly, const MaskSource source) {
+        maskOnlyIn[static_cast<int>(source)] |= maskOnly;
+        return shaderMask | (maskOnly ? 256 : 0);
+    }
+    // Per source, as each is rebuilt on its own schedule (walls only when the
+    // map changes): cleared by that source's builder, set by PackShaderMask.
+    bool maskOnlyIn[static_cast<int>(MaskSource::Count)] = {};
+    // The Draw Only To Mask pass only runs when something has it.
+    [[nodiscard]] bool AnyMaskOnly() const {
+        for (const bool any : maskOnlyIn) if (any) return true;
+        return false;
+    }
+    void ClearMaskOnly(const MaskSource source) { maskOnlyIn[static_cast<int>(source)] = false; }
     void BuildGpuSprites();
     void BuildGpuColliders();
     void BuildGpuEntityMarkers();

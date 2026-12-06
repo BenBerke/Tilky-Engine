@@ -2674,6 +2674,22 @@ namespace RuntimeEditorUi {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", text.c_str());
     }
 
+    // A Shader (.glsl) dragged from the Asset Browser onto either preview
+    // dropdown (the last item) previews it: a vertex shader in the vertex
+    // preview, a post shader in the post one, whichever dropdown it lands on.
+    void AcceptShaderPreviewDrop() {
+        if (!ImGui::BeginDragDropTarget()) return;
+
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::Shader))) {
+            const std::string shader = AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::Shader);
+            if (PostShaders::KindOfAsset(shader) == PostShaders::ShaderKind::Vertex)
+                PostShaders::SetVertexPreview(PostShaders::PreviewMode::Shader, shader);
+            else PostShaders::SetPreview(PostShaders::PreviewMode::Shader, shader);
+        }
+
+        ImGui::EndDragDropTarget();
+    }
+
     // Shows `icon` (a Font Awesome glyph) when this context's icon font
     // loaded, otherwise `fallback`. `active` draws it pressed, for the tool
     // that's selected.
@@ -2895,7 +2911,7 @@ namespace RuntimeEditorUi {
                         PostShaders::SetPreview(PostShaders::PreviewMode::ProjectDefault);
                     HoverTooltip(Localisation::Get("runtime_editor.tooltip.post_shader_preview.project_default"));
 
-                    const std::vector<std::string> shaders = PostShaders::ListShaderAssets();
+                    const std::vector<std::string> shaders = PostShaders::ListShaderAssets(PostShaders::ShaderKind::Post);
                     if (!shaders.empty()) ImGui::Separator();
                     for (const std::string& shader : shaders) {
                         const bool selected = mode == PostShaders::PreviewMode::Shader && PostShaders::GetPreviewShader() == shader;
@@ -2906,6 +2922,42 @@ namespace RuntimeEditorUi {
                     ImGui::EndCombo();
                 }
                 HoverTooltip(Localisation::Get("runtime_editor.tooltip.post_shader_preview"));
+                AcceptShaderPreviewDrop();
+            }
+
+            // ---- Vertex shader preview: this view only, never Play.
+            ImGui::Spacing();
+            ImGui::TextUnformatted(Localisation::Get("runtime_editor.vertex_shader_preview").c_str());
+            HoverTooltip(Localisation::Get("runtime_editor.tooltip.vertex_shader_preview"));
+            ImGui::Separator();
+            {
+                const PostShaders::PreviewMode mode = PostShaders::GetVertexPreviewMode();
+                const std::string noneLabel = Localisation::Get("runtime_editor.post_shader_preview.none");
+                const std::string defaultLabel = Localisation::Get("runtime_editor.post_shader_preview.project_default");
+                const std::string preview = mode == PostShaders::PreviewMode::None ? noneLabel
+                    : mode == PostShaders::PreviewMode::ProjectDefault ? defaultLabel
+                    : PostShaders::GetVertexPreviewShader();
+
+                ImGui::SetNextItemWidth(TOOLBAR_SLIDER_WIDTH);
+                if (ImGui::BeginCombo("##VertexShaderPreview", preview.c_str())) {
+                    if (ImGui::Selectable(noneLabel.c_str(), mode == PostShaders::PreviewMode::None))
+                        PostShaders::SetVertexPreview(PostShaders::PreviewMode::None);
+                    if (ImGui::Selectable(defaultLabel.c_str(), mode == PostShaders::PreviewMode::ProjectDefault))
+                        PostShaders::SetVertexPreview(PostShaders::PreviewMode::ProjectDefault);
+                    HoverTooltip(Localisation::Get("runtime_editor.tooltip.vertex_shader_preview.project_default"));
+
+                    const std::vector<std::string> shaders = PostShaders::ListShaderAssets(PostShaders::ShaderKind::Vertex);
+                    if (!shaders.empty()) ImGui::Separator();
+                    for (const std::string& shader : shaders) {
+                        const bool selected = mode == PostShaders::PreviewMode::Shader && PostShaders::GetVertexPreviewShader() == shader;
+                        if (ImGui::Selectable(shader.c_str(), selected)) PostShaders::SetVertexPreview(PostShaders::PreviewMode::Shader, shader);
+                    }
+                    if (shaders.empty()) ImGui::TextDisabled("%s", Localisation::Get("runtime_editor.vertex_shader_preview.no_shaders").c_str());
+
+                    ImGui::EndCombo();
+                }
+                HoverTooltip(Localisation::Get("runtime_editor.tooltip.vertex_shader_preview"));
+                AcceptShaderPreviewDrop();
             }
 
             // ImGui's own running average, so the number is readable instead

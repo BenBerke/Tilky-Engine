@@ -356,6 +356,7 @@ void OpenGL::BuildGpuModels() {
 
     modelBatches.clear();
     gpuModelInstances.clear();
+    ClearMaskOnly(MaskSource::Models);
 
     // Entities are grouped per asset so each mesh is drawn once, instanced,
     // for every entity that uses its file.
@@ -387,6 +388,10 @@ void OpenGL::BuildGpuModels() {
 
         GpuModelInstance instance = BuildModelInstance(*transform, modelComponent.offset, level, fullbright);
         instance.color.w = static_cast<float>(EntityMetaData(modelComponent.ownerID));
+        // For the project's vertex shader (Vertex() in Rendering.vs.glsl).
+        const Entity* owner = level.GetEntity(modelComponent.ownerID);
+        instance.info = {owner != nullptr ? owner->state : 0,
+                         owner != nullptr ? PackShaderMask(owner->shaderMask, owner->HasFlag(Entity::EntityFlag::MASK_ONLY), MaskSource::Models) : 0, 0, 0};
 
         instancesByBatch[batch->second].push_back(instance);
     }

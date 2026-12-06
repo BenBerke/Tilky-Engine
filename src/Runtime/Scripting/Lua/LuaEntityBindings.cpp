@@ -201,6 +201,8 @@ namespace {
                 {.name = "name", .luaType = "string", .doc = "The Entity's display name."},
                 {.name = "enabled", .luaType = "boolean", .doc = "Active state. False takes the entity out of the game: no scripts, drawing, physics, rays, sounds or events."},
                 {.name = "state", .luaType = "integer", .doc = "Object State: a 32-bit whole number (-2147483648 to 2147483647) (set in the inspector under Information) that events read and Set Variable changes. Values outside are clamped."},
+                {.name = "shaderMask", .luaType = "integer", .doc = "Shader Mask: 0 to 255, written for each of its pixels into the mask post shaders read with SurfaceMask(vUV). 0 = none. Values outside are clamped. Its sprite, model or (drawn under the post shaders) UI sprite."},
+                {.name = "maskOnly", .luaType = "boolean", .doc = "Draw Only To Mask: not drawn, only writes its shaderMask, for a post shader to draw it from what's behind it."},
                 {.name = "hasTransform", .luaType = "boolean", .readOnly = true, .doc = "True if this Entity has a Transform."},
                 {.name = "transform", .luaType = "Transform?", .readOnly = true, .doc = "nil if this Entity has no Transform."},
                 {.name = "hasSprite", .luaType = "boolean", .readOnly = true, .doc = "True if this Entity has a Sprite."},
@@ -292,6 +294,12 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
 
         "state",
         sol::property(&ScriptEntity::GetState, &ScriptEntity::SetState),
+
+        "shaderMask",
+        sol::property(&ScriptEntity::GetShaderMask, &ScriptEntity::SetShaderMask),
+
+        "maskOnly",
+        sol::property(&ScriptEntity::GetMaskOnly, &ScriptEntity::SetMaskOnly),
 
         // Queues this Entity for destruction; the actual removal happens
         // once, after every script has finished running this frame.

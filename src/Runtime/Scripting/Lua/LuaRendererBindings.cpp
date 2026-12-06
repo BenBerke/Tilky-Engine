@@ -21,9 +21,10 @@ namespace {
             " `shader` is a Shader field's value (`public Shader effect`) or a path in Assets such as \"Shaders/Glow.glsl\".";
 
         RegisterType(GlobalTable("Renderer",
-            "Switches on the renderer that draws the game, and the post shaders: Shader (.glsl) files run over the "
-            "whole picture after the world is drawn, before the UI, in the order they were added. Every level starts "
-            "with Project Settings' default post shaders.",
+            "Switches on the renderer that draws the game, the post shaders: Shader (.glsl) files run over the "
+            "whole picture after the world is drawn, before the UI, in the order they were added, and the vertex "
+            "shader, which moves the world's corners before they're drawn. Every level starts with Project "
+            "Settings' defaults.",
             {},
             {
                 Method("SetFullbright", {Param("enabled", "boolean")}, {},
@@ -37,6 +38,13 @@ namespace {
                        "Stops every post shader and runs only this one." + shaderDoc),
                 Method("ClearPostShaders", {}, {},
                        "Stops every post shader. The next level starts with the project's default ones again."),
+                Method("SetVertexShader", {Param("shader", "string|nil")}, {},
+                       "Runs this vertex shader (a Shader file with a `Vertex(inout VertexData v)` function) on the world's "
+                       "walls, floors, sprites and models instead of the one running now; nil turns it off. Only one runs at "
+                       "a time, and only the picture changes: collision and rays use the real places. The next level starts "
+                       "with the project's default (Project Settings > Default Assets) again." + shaderDoc),
+                Method("GetVertexShader", {}, "string|nil",
+                       "The vertex shader running now, as a path in Assets, or nil."),
                 Method("SetShaderParam", {Param("shader", "string"), Param("name", "string"), Param("value", "number|boolean|Vector2|Vector3|Vector4")}, {},
                        "Sets one of the shader's own uniforms (`uniform float strength = 1.0;` in its file) until the level "
                        "ends, whether or not the shader is on. Numbers go to float and int uniforms, true/false to bool, "
@@ -81,6 +89,17 @@ void LuaScriptSystem::RegisterRendererBindings(sol::state& lua) {
 
     rendererTable.set_function("ClearPostShaders", [] {
         PostShaders::ClearStack();
+    });
+
+    rendererTable.set_function("SetVertexShader", [](const sol::object& shader) {
+        const auto path = ShaderArgument(shader, "SetVertexShader");
+        PostShaders::SetVertexShader(path ? *path : std::string());
+    });
+
+    rendererTable.set_function("GetVertexShader", [](sol::this_state state) -> sol::object {
+        const std::string& shader = PostShaders::CurrentVertexShader();
+        if (shader.empty()) return sol::lua_nil;
+        return sol::make_object(state, shader);
     });
 
     rendererTable.set_function("SetShaderParam", [](const sol::object& shader, const std::string& name, const sol::object& value) {

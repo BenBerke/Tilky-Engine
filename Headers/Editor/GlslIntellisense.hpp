@@ -32,6 +32,8 @@ namespace GlslIntellisense {
     // GLSL's own functions, the engine's built-ins, keywords and types.
     [[nodiscard]] const std::vector<KnownName>& BuiltInFunctions();
     [[nodiscard]] const std::vector<KnownName>& EngineNames();
+    // A vertex shader's (Vertex(), Rendering.vs.glsl): VertexData, VERTEX_*, uTime ...
+    [[nodiscard]] const std::vector<KnownName>& VertexEngineNames();
     [[nodiscard]] const std::vector<KnownName>& Keywords(); // keywords and types
     [[nodiscard]] const std::vector<KnownName>& Directives(); // after '#', without it
 
