@@ -18,15 +18,6 @@ namespace {
     constexpr GLuint POST_SCENE_UNIT = 4;
     constexpr GLuint POST_DEPTH_UNIT = 5;
 
-    // How often a file on disk is checked for edits from other programs.
-    constexpr Uint64 POST_FILE_CHECK_MS = 500;
-
-    void ReportPostShaderError(const std::string& shader, const std::string& message) {
-        const std::string text = "Post shader " + shader + ": " + message;
-        spdlog::error("{}", text);
-        EditorFunctions::Print(text, Vector3{200.0f, 60.0f, 60.0f}, 15.0f);
-    }
-
     GLuint CompileStage(const GLenum stage, const std::string& source, std::string& log) {
         const GLuint shader = glCreateShader(stage);
         const char* text = source.c_str();
@@ -67,10 +58,10 @@ namespace {
 void OpenGL::CompilePostProgram(PostShaderProgram& entry, const std::string& shader) {
     ZoneScopedN("Compile Post Shader");
 
-    const PostShaders::ParsedSource parsed = PostShaders::Parse(entry.source);
+    const PostShaders::ParsedSource parsed = PostShaders::Parse(entry.watch.source);
     if (!parsed.errors.empty()) {
         const PostShaders::Diagnostic& first = parsed.errors.front();
-        ReportPostShaderError(shader, (first.line > 0 ? "line " + std::to_string(first.line) + ": " : std::string()) + first.message
+        PostShaders::ReportError(shader, (first.line > 0 ? "line " + std::to_string(first.line) + ": " : std::string()) + first.message
                                       + (entry.program != 0 ? " (still running the last version that worked)" : ""));
         return;
     }
@@ -78,14 +69,14 @@ void OpenGL::CompilePostProgram(PostShaderProgram& entry, const std::string& sha
     std::string log;
     const GLuint vertex = CompileStage(GL_VERTEX_SHADER, std::string(PostShaders::GlVertexSource()), log);
     if (vertex == 0) {
-        ReportPostShaderError(shader, "the engine's vertex shader didn't compile: " + log);
+        PostShaders::ReportError(shader, "the engine's vertex shader didn't compile: " + log);
         return;
     }
 
     const GLuint fragment = CompileStage(GL_FRAGMENT_SHADER, PostShaders::BuildGlFragmentSource(parsed), log);
     if (fragment == 0) {
         glDeleteShader(vertex);
-        ReportPostShaderError(shader, log + (entry.program != 0 ? " (still running the last version that worked)" : ""));
+        PostShaders::ReportError(shader, log + (entry.program != 0 ? " (still running the last version that worked)" : ""));
         return;
     }
 
@@ -104,7 +95,7 @@ void OpenGL::CompilePostProgram(PostShaderProgram& entry, const std::string& sha
         log.assign(static_cast<size_t>(std::max(length, 1)), '\0');
         glGetProgramInfoLog(program, length, nullptr, log.data());
         glDeleteProgram(program);
-        ReportPostShaderError(shader, log + (entry.program != 0 ? " (still running the last version that worked)" : ""));
+        PostShaders::ReportError(shader, log + (entry.program != 0 ? " (still running the last version that worked)" : ""));
         return;
     }
 
@@ -135,34 +126,10 @@ void OpenGL::CompilePostProgram(PostShaderProgram& entry, const std::string& sha
 OpenGL::PostShaderProgram* OpenGL::AcquirePostProgram(const std::string& shader) {
     PostShaderProgram& entry = postPrograms[shader];
 
-    const std::uint64_t revision = PostShaders::SourceRevision();
-    const Uint64 now = SDL_GetTicks();
-    const bool firstLook = entry.checkedRevision == 0;
-
-    // Saved from the editor (revision), or maybe changed by another program.
-    const bool look = firstLook || revision != entry.checkedRevision
-                      || (!AssetFS::IsPacked() && now - entry.lastCheckTicks >= POST_FILE_CHECK_MS);
-    if (!look) return entry.program != 0 ? &entry : nullptr;
-
-    const bool revisionChanged = revision != entry.checkedRevision;
-    entry.checkedRevision = revision;
-    entry.lastCheckTicks = now;
-
-    const std::int64_t stamp = AssetFS::IsPacked() ? entry.writeStamp : PostShaders::WriteStamp(shader);
-    if (!firstLook && !revisionChanged && stamp == entry.writeStamp) return entry.program != 0 ? &entry : nullptr;
-    entry.writeStamp = stamp;
-
-    std::string text;
-    if (!PostShaders::ReadSource(shader, text)) {
-        if (!entry.missingReported) ReportPostShaderError(shader, "there's no such file in Assets");
-        entry.missingReported = true;
-        return nullptr;
-    }
-    entry.missingReported = false;
-
-    if (firstLook || text != entry.source) {
-        entry.source = std::move(text);
-        CompilePostProgram(entry, shader);
+    switch (PostShaders::PollSource(entry.watch, shader)) {
+        case PostShaders::SourceCheck::Missing: return nullptr;
+        case PostShaders::SourceCheck::Changed: CompilePostProgram(entry, shader); break;
+        case PostShaders::SourceCheck::Unchanged: break;
     }
 
     return entry.program != 0 ? &entry : nullptr;

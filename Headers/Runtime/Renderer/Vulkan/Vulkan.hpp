@@ -32,6 +32,7 @@
 
 #include <volk.h>
 
+#include "Headers/Runtime/Renderer/PostShaders.hpp"
 #include "Headers/Runtime/Renderer/RendererCore.hpp"
 
 struct VmaAllocator_T;
@@ -260,8 +261,9 @@ protected:
 
     // The level's UI Sprites and Texts over what's drawn (the end of Update).
     // `automap` (if any) goes over the UI Sprites with a negative Draw
-    // Order and under the rest.
-    void DrawLevelUI(Level& level, const Editor2D::Frame* automap = nullptr);
+    // Order and under the rest. `uiPass` is a UIPass: all of it, or only the
+    // UI in / out of the post shaders.
+    void DrawLevelUI(Level& level, const Editor2D::Frame* automap = nullptr, int uiPass = 0);
 public:
     void DrawLoadingScreen(Level& uiLevel) override;
 protected:
@@ -506,6 +508,12 @@ private:
     std::unique_ptr<Program> LoadProgram(const std::string& name, std::string_view vertexShader,
                                          std::string_view fragmentShader, const char* define,
                                          std::vector<VulkanInternal::VertexAttribute> attributes);
+    // The same from GLSL text (the project's post shaders). `error`, if
+    // given, gets what went wrong.
+    std::unique_ptr<Program> LoadProgramFromSource(const std::string& name, const std::string& vertexSource,
+                                                   const std::string& fragmentSource, const char* define,
+                                                   std::vector<VulkanInternal::VertexAttribute> attributes,
+                                                   std::string* error = nullptr);
     VkPipeline GetPipeline(const VulkanInternal::PipelineKey& key);
     void DestroyPrograms();
 
@@ -552,6 +560,56 @@ private:
     void DrawUIRectangle(const Vector2& position, const Vector2& size, const Vector4& color, float rotation, const std::string& texture);
     bool InitScenePrograms();
 
+    // ---- Post shaders (VulkanPostShaders.cpp, see PostShaders.hpp) ----
+    // Which UI DrawLevelUI draws: everything, or the ones in / out of the
+    // post shaders (Entity "Affected by Post Shaders").
+    enum class UIPass { All, AffectedByPostShaders, NotAffectedByPostShaders };
+
+    struct PostShaderProgram {
+        std::unique_ptr<Program> program;   // the last version that compiled
+        PostShaders::SourceWatch watch;     // the text it was built from (or last tried)
+        std::vector<PostShaders::UserUniform> uniforms;
+    };
+    std::unordered_map<std::string, PostShaderProgram> postPrograms;
+    std::unique_ptr<Program> postCopyProgram; // Post/Copy.fs.glsl
+    bool postCopyTried = false;
+
+    // The world draws into postScene (as if it were a panel target, so the
+    // drawing code is unchanged). Each shader reads the picture so far and
+    // draws into postWork's colour, which then swaps with postSpare, so
+    // postSpare holds the latest. The result goes back into postScene for
+    // what's drawn after the shaders, and onto the real target at the end.
+    VulkanInternal::PanelTargetImages postScene;
+    VulkanInternal::PanelTargetImages postWork; // its depth only to match the pipelines
+    Image postSpare;
+    VkImageView postDepthView = VK_NULL_HANDLE; // postScene.depth's depth part, for uDepth
+    uint32_t postDepthSlot = UINT32_MAX;        // its bindless slot (0 = black: no depth to read)
+    VulkanInternal::PanelTargetImages* postOriginalTarget = nullptr;
+
+    // This frame's: the programs to run, and their Shader assets (for Lua's values).
+    std::vector<PostShaderProgram*> postFramePrograms;
+    std::vector<std::string> postFrameShaders;
+
+    PostShaderProgram* AcquirePostProgram(const std::string& shader);
+    void CompilePostProgram(PostShaderProgram& entry, const std::string& shader);
+    // Retires a program the GPU may still be using: its pipelines and modules.
+    void RetireProgram(std::unique_ptr<Program>& retired);
+    bool EnsurePostTargets(int width, int height);
+    void DestroyPostTargets(bool deferred);
+    void DestroyPostShaders();
+    // A full-screen triangle with the current program; state as a post pass needs it.
+    void DrawPostTriangle();
+    // True if any post shader runs this frame; the world then draws into postScene.
+    bool BeginPostFrame();
+    // Runs them over postScene and leaves postScene the target, holding their result.
+    void RunPostShaders(const ComponentCamera& camera, const Vector3& eye);
+    // Copies postScene onto the real target, which is the target again.
+    void EndPostFrame();
+
+public:
+    void PreparePostShaders(const std::vector<std::string>& shaders) override;
+
+private:
     // ---- VulkanModel.cpp ----
     void BuildGpuModels();
     void DrawGpuModels();

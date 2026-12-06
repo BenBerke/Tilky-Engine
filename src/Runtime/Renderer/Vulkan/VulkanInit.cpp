@@ -92,6 +92,7 @@ void Vulkan::Shutdown() {
         freeStandaloneIds.clear();
 
         ShutdownImGui();
+        DestroyPostShaders();
         DestroyPrograms();
     }
 

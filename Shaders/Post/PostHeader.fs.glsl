@@ -23,6 +23,20 @@ uniform mat4 uProjection;
 uniform mat4 uInverseView;
 uniform mat4 uInverseProjection;
 
+#ifdef TILKY_VULKAN
+// Vulkan stores a rendered picture top row first, OpenGL bottom row first.
+// Every lookup is flipped here, so vUV, gl_FragCoord and texture() mean the
+// same on both renderers and the user's file needn't care. (A post shader's
+// samplers are all rendered pictures: users can't declare their own.)
+vec2 TilkyFlipUV(vec2 uv) { return vec2(uv.x, 1.0 - uv.y); }
+#define texture(s, uv) texture(s, TilkyFlipUV(uv))
+#define textureLod(s, uv, lod) textureLod(s, TilkyFlipUV(uv), lod)
+#define textureGrad(s, uv, dx, dy) textureGrad(s, TilkyFlipUV(uv), (dx) * vec2(1.0, -1.0), (dy) * vec2(1.0, -1.0))
+#define textureOffset(s, uv, offset) textureOffset(s, TilkyFlipUV(uv), (offset) * ivec2(1, -1))
+#define textureLodOffset(s, uv, lod, offset) textureLodOffset(s, TilkyFlipUV(uv), lod, (offset) * ivec2(1, -1))
+#define texelFetch(s, p, lod) texelFetch(s, ivec2((p).x, textureSize(s, lod).y - 1 - (p).y), lod)
+#endif
+
 float SceneDepth(vec2 uv) {
     return texture(uDepth, uv).r;
 }

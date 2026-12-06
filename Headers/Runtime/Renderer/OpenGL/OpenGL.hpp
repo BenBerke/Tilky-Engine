@@ -310,11 +310,7 @@ private:
     // working program stays.
     struct PostShaderProgram {
         GLuint program = 0;
-        std::string source;           // the text `program` was built from (or last tried)
-        std::uint64_t checkedRevision = 0;
-        std::int64_t writeStamp = 0;
-        Uint64 lastCheckTicks = 0;
-        bool missingReported = false;
+        PostShaders::SourceWatch watch; // the text `program` was built from (or last tried)
         std::vector<PostShaders::UserUniform> uniforms;
         std::vector<GLint> uniformLocations; // one per uniforms entry
         GLint scene = -1, depth = -1, resolution = -1, time = -1, deltaTime = -1;

@@ -50,6 +50,16 @@ namespace {
     constexpr uint32_t BLOCK_CLIP_ENABLED_OFFSET = BLOCK_TARGET_HEIGHT_OFFSET + 4;
     constexpr uint32_t BLOCK_HEADER_SIZE = BLOCK_CLIP_ENABLED_OFFSET + 4;
 
+    // While LoadProgramFromSource runs with an error out: what went wrong,
+    // for the caller to show (post shaders go to the editor's console).
+    std::string* errorSink = nullptr;
+
+    void NoteError(const std::string& text) {
+        if (errorSink == nullptr) return;
+        if (!errorSink->empty()) *errorSink += "\n";
+        *errorSink += text;
+    }
+
     bool ReadFile(const std::filesystem::path& path, std::string& out) {
         std::ifstream file(path, std::ios::binary);
         if (!file) return false;
@@ -92,7 +102,10 @@ namespace {
         glslang_shader_t* shader = glslang_shader_create(&input);
         const bool ok = glslang_shader_preprocess(shader, &input) != 0;
 
-        if (!ok) spdlog::error("Vulkan: preprocessing {} failed: {}", label, glslang_shader_get_info_log(shader));
+        if (!ok) {
+            spdlog::error("Vulkan: preprocessing {} failed: {}", label, glslang_shader_get_info_log(shader));
+            NoteError(glslang_shader_get_info_log(shader));
+        }
         else out = glslang_shader_get_preprocessed_code(shader);
 
         glslang_shader_delete(shader);
@@ -117,6 +130,7 @@ namespace {
 
         const auto fail = [&](const char* what, const char* log) {
             spdlog::error("Vulkan: {} {} failed: {}", what, label, log != nullptr ? log : "");
+            NoteError(std::string("Vulkan ") + what + " failed: " + (log != nullptr ? log : ""));
 
             // The line numbers in the log are of this text.
             std::istringstream lines(source);
@@ -316,6 +330,7 @@ namespace {
                 std::smatch bindingMatch;
                 if (!std::regex_search(layout, bindingMatch, bindingPattern)) {
                     spdlog::error("Vulkan: {}: buffer '{}' has no binding", label, std::string(match[3]));
+                    NoteError("buffer '" + std::string(match[3]) + "' has no binding");
                     return false;
                 }
                 storage.binding = std::stoi(bindingMatch[1]);
@@ -325,6 +340,7 @@ namespace {
                 storage.body = match[4];
                 if (std::string(match[5]).size() > 0) {
                     spdlog::error("Vulkan: {}: named buffer blocks are not supported ({})", label, storage.typeName);
+                    NoteError("named buffer blocks are not supported (" + storage.typeName + ")");
                     return false;
                 }
 
@@ -376,6 +392,7 @@ namespace {
             }
             else if (!TypeLayout(uniform.type, size, alignment)) {
                 spdlog::error("Vulkan: uniform '{}' has a type the translator doesn't know ({})", uniform.name, uniform.type);
+                NoteError("Vulkan can't use uniform '" + uniform.name + "' (" + uniform.type + ")");
                 continue;
             }
 
@@ -765,8 +782,18 @@ std::unique_ptr<Program> Vulkan::LoadProgram(const std::string& name, const std:
         spdlog::error("Vulkan: shaders for {} aren't embedded ({}, {})", name, vertexShader, fragmentShader);
         return nullptr;
     }
-    const std::string vertexSource(*vertexEmbedded);
-    const std::string fragmentSource(*fragmentEmbedded);
+
+    return LoadProgramFromSource(name, std::string(*vertexEmbedded), std::string(*fragmentEmbedded), define, std::move(attributes));
+}
+
+std::unique_ptr<Program> Vulkan::LoadProgramFromSource(const std::string& name, const std::string& vertexSource,
+                                                       const std::string& fragmentSource, const char* define,
+                                                       std::vector<VertexAttribute> attributes, std::string* error) {
+    // Errors from the steps below go to `error` too, until this returns.
+    struct Sink {
+        explicit Sink(std::string* to) { errorSink = to; }
+        ~Sink() { errorSink = nullptr; }
+    } sink(error);
 
     const bool useCache = !BuildVariant::IsStandalone();
     const std::string cacheInput = useCache ? ShaderCacheInput(name, define, vertexSource, fragmentSource) : std::string();
@@ -846,6 +873,7 @@ std::unique_ptr<Program> Vulkan::LoadProgram(const std::string& name, const std:
 
     if (program->vertex == VK_NULL_HANDLE || program->fragment == VK_NULL_HANDLE) {
         spdlog::error("Vulkan: vkCreateShaderModule failed for {}", name);
+        NoteError("vkCreateShaderModule failed");
         if (program->vertex != VK_NULL_HANDLE) vkDestroyShaderModule(device, program->vertex, nullptr);
         if (program->fragment != VK_NULL_HANDLE) vkDestroyShaderModule(device, program->fragment, nullptr);
         return nullptr;

@@ -421,6 +421,17 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
 
     CameraSystem::RebuildCameraMatrices(renderCameraTransform, *camera);
 
+#ifndef TILKY_STANDALONE
+    const bool drawUI = renderUI;
+#else
+    // The game always draws its UI.
+    (void)renderUI;
+    constexpr bool drawUI = true;
+#endif
+
+    // With post shaders on, everything up to them draws offscreen.
+    const bool postShaders = BeginPostFrame();
+
     // This frame's gateways.
     gatewayOpenings.clear();
     if (Gateways::AnyLinked(level)) Gateways::Collect(level, gatewayOpenings);
@@ -501,6 +512,12 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
         state.depthCompare = VK_COMPARE_OP_GREATER;
     }
 
+    if (postShaders) {
+        // UI ticked "Affected by Post Shaders" goes under them with the world.
+        if (drawUI) DrawLevelUI(level, nullptr, static_cast<int>(UIPass::AffectedByPostShaders));
+        RunPostShaders(*camera, renderCameraTransform.position);
+    }
+
 #ifndef TILKY_STANDALONE
     {
         ZoneScopedN("Build Colliders");
@@ -570,15 +587,28 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
         }
     }
 
-    if (!renderUI) return;
 #else
     (void)renderDebug;
-    (void)renderUI;
 #endif
-    DrawLevelUI(level, automapFrame);
+    if (drawUI) DrawLevelUI(level, automapFrame, static_cast<int>(postShaders ? UIPass::NotAffectedByPostShaders : UIPass::All));
+
+    if (postShaders) EndPostFrame();
 }
 
-void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap) {
+void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int uiPass) {
+    const auto pass = static_cast<UIPass>(uiPass);
+
+    // Whether this pass draws the UI entity's things.
+    const auto inPass = [&](const ID ownerID) {
+        if (pass == UIPass::All) return true;
+        const Entity* entity = level.GetEntity(ownerID);
+        const bool affected = entity != nullptr && entity->HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS);
+        return affected == (pass == UIPass::AffectedByPostShaders);
+    };
+
+    // Post shaders never cover the automap.
+    if (pass == UIPass::AffectedByPostShaders) automap = nullptr;
+
     {
         ZoneScopedN("Rendering UI Sprites");
 
@@ -589,7 +619,8 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap) {
 
         UseProgram(uiProgram.get());
 
-        UISystem::UpdateAllTransforms(level, screenWidth, screenHeight);
+        // Once a frame: the pass after the post shaders reuses them.
+        if (pass != UIPass::NotAffectedByPostShaders) UISystem::UpdateAllTransforms(level, screenWidth, screenHeight);
 
         // Every Sprite by Draw Order, then every Text. Text drawing switches
         // programs, so the sprite state is set again after it.
@@ -617,7 +648,7 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap) {
                 };
 
                 if (!sprite.isActive || !sprite.ownerEnabled || color.w <= 0.0f) return;
-                if (level.IsUIHidden(sprite.ownerID)) return;
+                if (level.IsUIHidden(sprite.ownerID) || !inPass(sprite.ownerID)) return;
 
                 const std::string& texture = sprite.buttonTexture.empty() ? sprite.texture : sprite.buttonTexture;
                 if (texture.empty() && !sprite.fillWhenEmpty) return;
@@ -647,7 +678,7 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap) {
             [&](const ComponentUIText& text) {
                 drawAutomap();
 
-                if (!text.ownerEnabled || level.IsUIHidden(text.ownerID)) return;
+                if (!text.ownerEnabled || level.IsUIHidden(text.ownerID) || !inPass(text.ownerID)) return;
 
                 const ComponentUITransform* transform = level.ui_transforms.Get(text.ownerID);
 

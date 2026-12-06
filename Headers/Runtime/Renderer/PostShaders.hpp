@@ -62,8 +62,10 @@ namespace PostShaders {
     // values that aren't plain numbers.
     ParsedSource Parse(std::string_view userSource);
 
-    // The full fragment shader for OpenGL: the engine's header, a #line so
-    // compile errors name the user's lines, then `parsed.body`.
+    // The full fragment shader: the engine's header, a #line so compile
+    // errors name the user's lines, then `parsed.body`. OpenGL compiles it as
+    // is; Vulkan runs it through its GL-to-Vulkan translator with TILKY_VULKAN
+    // defined, which the header uses to read rendered images the right way up.
     std::string BuildGlFragmentSource(const ParsedSource& parsed);
     // The engine's full-screen vertex shader for them.
     std::string_view GlVertexSource();
@@ -98,6 +100,31 @@ namespace PostShaders {
     void NotifySourceSaved(const std::string& shader);
     // The write time of the file, for noticing outside edits (0: no file).
     std::int64_t WriteStamp(const std::string& shader);
+
+    // ---- A renderer's compiled copy of one shader ----
+
+    // What a renderer remembers about the text it compiled.
+    struct SourceWatch {
+        std::string source;           // the text last compiled (or tried)
+        std::uint64_t checkedRevision = 0;
+        std::int64_t writeStamp = 0;
+        std::uint64_t lastCheckMs = 0;
+        bool missingReported = false;
+    };
+
+    enum class SourceCheck : std::uint8_t {
+        Unchanged, // compile nothing
+        Changed,   // watch.source holds new text: compile it
+        Missing    // no such file (reported once)
+    };
+
+    // Looks at the file when first asked, after a save from the editor, and
+    // every half second for edits from other programs (not in an exported
+    // game, whose files don't change).
+    SourceCheck PollSource(SourceWatch& watch, const std::string& shader);
+
+    // "Post shader <shader>: <message>" in the log and the editor's console.
+    void ReportError(const std::string& shader, const std::string& message);
 
     // ---- The stack ----
 

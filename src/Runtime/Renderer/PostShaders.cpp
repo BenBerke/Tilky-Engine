@@ -18,6 +18,9 @@
 #include "Headers/Engine/AssetFileIndex.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Renderer/EmbeddedShaders.hpp"
+#include "Headers/Runtime/RuntimeEditor/EditorFunctions.hpp"
+
+#include <SDL3/SDL_timer.h>
 
 namespace PostShaders {
 namespace {
@@ -445,7 +448,19 @@ R"glsl(// A post shader: runs over the whole picture after the world is drawn an
 uniform float strength = 1.0;
 
 void main() {
+    // texture(picture, place) reads one colour out of a picture.
+    //   picture: uScene is the picture drawn so far (uDepth is the depth buffer).
+    //   place:   where to read, from (0, 0) at the bottom left to (1, 1) at
+    //            the top right. vUV is the pixel being drawn, so this reads
+    //            the colour right under it.
+    // It gives back a vec4: red, green, blue and alpha, each 0 to 1. Use
+    // .rgb for the colour alone, or .r / .g / .b for one channel.
+    //
+    // The place doesn't have to be your own: vUV + vec2(0.01, 0.0) reads a
+    // little to the right (shifts, blurs), vUV * 0.5 + 0.25 zooms in.
+    // 1.0 / uResolution is the size of one pixel in these units.
     vec4 color = texture(uScene, vUV);
+
     FragColor = vec4(color.rgb * strength, color.a);
 }
 )glsl";
@@ -499,6 +514,44 @@ std::int64_t WriteStamp(const std::string& shader) {
     fs::file_time_type time;
     if (shader.empty() || !AssetFS::WriteTime(ProjectManager::GetAssetsPath() / fs::path(shader), time)) return 0;
     return static_cast<std::int64_t>(time.time_since_epoch().count());
+}
+
+SourceCheck PollSource(SourceWatch& watch, const std::string& shader) {
+    // How often a file on disk is checked for edits from other programs.
+    constexpr std::uint64_t FILE_CHECK_MS = 500;
+
+    const std::uint64_t revision = SourceRevision();
+    const std::uint64_t now = SDL_GetTicks();
+    const bool firstLook = watch.checkedRevision == 0;
+    const bool revisionChanged = revision != watch.checkedRevision;
+
+    const bool look = firstLook || revisionChanged || (!AssetFS::IsPacked() && now - watch.lastCheckMs >= FILE_CHECK_MS);
+    if (!look) return SourceCheck::Unchanged;
+
+    watch.checkedRevision = revision;
+    watch.lastCheckMs = now;
+
+    const std::int64_t stamp = AssetFS::IsPacked() ? watch.writeStamp : WriteStamp(shader);
+    if (!firstLook && !revisionChanged && stamp == watch.writeStamp) return SourceCheck::Unchanged;
+    watch.writeStamp = stamp;
+
+    std::string text;
+    if (!ReadSource(shader, text)) {
+        if (!watch.missingReported) ReportError(shader, "there's no such file in Assets");
+        watch.missingReported = true;
+        return SourceCheck::Missing;
+    }
+    watch.missingReported = false;
+
+    if (!firstLook && text == watch.source) return SourceCheck::Unchanged;
+    watch.source = std::move(text);
+    return SourceCheck::Changed;
+}
+
+void ReportError(const std::string& shader, const std::string& message) {
+    const std::string text = "Post shader " + shader + ": " + message;
+    spdlog::error("{}", text);
+    EditorFunctions::Print(text, Vector3{200.0f, 60.0f, 60.0f}, 15.0f);
 }
 
 // ----------------------------------------------------------------------
