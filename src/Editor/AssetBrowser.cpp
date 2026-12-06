@@ -33,6 +33,7 @@
 #include "Headers/Editor/ImGuiDrawFunctions.hpp"
 #include "Headers/Editor/WadImport.hpp"
 #include "Headers/Editor/EditorTextureCache.hpp"
+#include "Headers/Editor/GlslIntellisense.hpp"
 #include "Headers/Project/AssetSets.hpp"
 #include "Headers/Project/DefaultAssets.hpp"
 #include "Headers/Project/ProjectManager.hpp"
@@ -133,6 +134,34 @@ namespace {
             }
 
             return lua;
+        }();
+
+        return definition;
+    }
+
+    // Post shaders: TextEditor's GLSL definition is really C's (C keywords,
+    // C library functions), so only its coloring rules are kept. Keywords and
+    // types color as keywords; GLSL's functions and the engine's built-ins
+    // as known names, with their signature and docs on hover.
+    const TextEditor::LanguageDefinition& ShaderLanguageDefinition() {
+        static const TextEditor::LanguageDefinition definition = [] {
+            TextEditor::LanguageDefinition glsl = TextEditor::LanguageDefinition::GLSL();
+            glsl.mName = "GLSL";
+            glsl.mKeywords.clear();
+            glsl.mIdentifiers.clear();
+            glsl.mPreprocIdentifiers.clear();
+
+            for (const GlslIntellisense::KnownName& keyword : GlslIntellisense::Keywords()) glsl.mKeywords.insert(keyword.name);
+
+            const auto addIdentifier = [&](const GlslIntellisense::KnownName& known) {
+                TextEditor::Identifier identifier;
+                identifier.mDeclaration = known.detail + "\n" + WrapText(known.doc);
+                glsl.mIdentifiers.insert_or_assign(known.name, identifier);
+            };
+            for (const GlslIntellisense::KnownName& function : GlslIntellisense::BuiltInFunctions()) addIdentifier(function);
+            for (const GlslIntellisense::KnownName& name : GlslIntellisense::EngineNames()) addIdentifier(name);
+
+            return glsl;
         }();
 
         return definition;
@@ -894,8 +923,17 @@ namespace {
     }
 
     // The short label beside a suggestion.
-    const char* ItemKindLabel(const ScriptIntellisense::ItemKind kind) {
+    const char* ItemKindLabel(const ScriptIntellisense::ItemKind kind, const bool shader) {
         using K = ScriptIntellisense::ItemKind;
+        if (shader) {
+            switch (kind) {
+                case K::Field: return "uniform";
+                case K::Global: return "built-in";
+                case K::Other: return "macro";
+                case K::Type: return "type";
+                default: break;
+            }
+        }
         switch (kind) {
             case K::Keyword: return "keyword";
             case K::Local: return "local";
@@ -957,7 +995,7 @@ void AssetBrowser::RequestOpenScript(const std::filesystem::path& absolutePath) 
         scriptEditor.SetLanguageDefinition(ScriptLanguageDefinition());
         scriptEditor.SetExternalColorizer([this] { CurrentScriptAnalysis(); });
     } else if (isShader) {
-        scriptEditor.SetLanguageDefinition(TextEditor::LanguageDefinition::GLSL());
+        scriptEditor.SetLanguageDefinition(ShaderLanguageDefinition());
         scriptEditor.SetExternalColorizer({});
     } else {
         scriptEditor.SetLanguageDefinition(TextEditor::LanguageDefinition());
@@ -969,6 +1007,7 @@ void AssetBrowser::RequestOpenScript(const std::filesystem::path& absolutePath) 
     openFileIsShader = isShader;
     openScriptPath = absolutePath;
     scriptAnalysisValid = false;
+    shaderTextValid = false;
 
     scriptEditor.SetText(contents);
     scriptEditor.SetErrorMarkers({});
@@ -1042,7 +1081,7 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
         }
 
         if (ImGui::BeginMenu(Loc("editor.asset_browser.script.menu.edit").c_str())) {
-            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.toggle_comment").c_str(), "Ctrl+/", false, openFileIsLua)) ToggleLineComment();
+            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.toggle_comment").c_str(), "Ctrl+/", false, openFileIsLua || openFileIsShader)) ToggleLineComment();
             if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.duplicate_line").c_str(), "Ctrl+D")) DuplicateCurrentLine();
 
             ImGui::EndMenu();
@@ -1073,7 +1112,9 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
     bool manualSuggestions = false;
     bool manualHints = false;
 
-    if (openFileIsLua && windowFocused && io.KeyCtrl && !io.KeyAlt) {
+    const bool openFileIsCode = openFileIsLua || openFileIsShader;
+
+    if (openFileIsCode && windowFocused && io.KeyCtrl && !io.KeyAlt) {
         if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) (io.KeyShift ? manualHints : manualSuggestions) = true;
         // The space can arrive a frame apart from the key press.
         for (int i = io.InputQueueCharacters.Size - 1; i >= 0; --i)
@@ -1166,10 +1207,12 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
 
     // Bracket/quote pairing is for code only: in prose an apostrophe
     // ("don't") would get a stray closing quote.
-    if (openFileIsLua && windowFocused && typedChars.size() == 1 && !scriptEditor.IsReadOnly() && !scriptEditor.HasSelection()) {
+    if (openFileIsCode && windowFocused && typedChars.size() == 1 && !scriptEditor.IsReadOnly() && !scriptEditor.HasSelection()) {
         static const std::unordered_set<ImWchar> kClosers = {')', ']', '}', '"', '\''};
+        // GLSL has no strings: quotes there are left alone.
+        const bool isQuote = typedChars[0] == '"' || typedChars[0] == '\'';
 
-        if (kClosers.contains(typedChars[0])) {
+        if (kClosers.contains(typedChars[0]) && !(isQuote && openFileIsShader)) {
             const TextEditor::Coordinates cursor = scriptEditor.GetCursorPosition();
             const std::string line = scriptEditor.GetCurrentLineText();
             const int col = std::clamp(cursor.mColumn, 0, static_cast<int>(line.size()));
@@ -1194,15 +1237,24 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
         deleteWordLeft = ImGui::IsKeyPressed(ImGuiKey_Backspace);
         deleteWordRight = ImGui::IsKeyPressed(ImGuiKey_Delete);
 
-        if (ImGui::IsKeyPressed(ImGuiKey_Slash)) { if (openFileIsLua) ToggleLineComment(); }
+        if (ImGui::IsKeyPressed(ImGuiKey_Slash)) { if (openFileIsCode) ToggleLineComment(); }
         else if (ImGui::IsKeyPressed(ImGuiKey_D)) DuplicateCurrentLine();
     }
 
     if (scriptEditorFont != nullptr) [[likely]] ImGui::PushFont(scriptEditorFont);
 
-    const float statusBarHeight = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y;
-    const ImVec2 editorSize(ImGui::GetContentRegionAvail().x, ImGui::GetContentRegionAvail().y - statusBarHeight);
+    const float statusBarHeight = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y;
+    // The Problems panel sits between the code and the status bar while there are errors.
+    const bool showProblems = openFileIsCode && problemsPanelOpen && !syntaxErrors.empty();
+    const float problemsHeight = showProblems ? ProblemsPanelHeight() : 0.0f;
+    const ImVec2 editorSize(ImGui::GetContentRegionAvail().x,
+                            std::max(ImGui::GetTextLineHeight() * 3.0f, ImGui::GetContentRegionAvail().y - statusBarHeight - problemsHeight));
 
+    // A Problems entry was clicked: the code takes the keyboard again.
+    if (focusCodeNextFrame) {
+        ImGui::SetNextWindowFocus();
+        focusCodeNextFrame = false;
+    }
     scriptEditor.Render("##LuaCodeEditor", editorSize, false);
     if (scriptEditorFont != nullptr) [[likely]] ImGui::PopFont();
 
@@ -1216,12 +1268,13 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
     // between the pair - unless part 1 above already fully handled this
     // exact keystroke as a type-over (relevant for quotes, which are their
     // own opener AND closer).
-    if (openFileIsLua && !autoCloseHandled && windowFocused && typedChars.size() == 1 && !scriptEditor.IsReadOnly()) {
+    if (openFileIsCode && !autoCloseHandled && windowFocused && typedChars.size() == 1 && !scriptEditor.IsReadOnly()) {
         static const std::unordered_map<ImWchar, char> kOpenToClose = {
             {'(', ')'}, {'[', ']'}, {'{', '}'}, {'"', '"'}, {'\'', '\''},
         };
+        const bool typedQuote = typedChars[0] == '"' || typedChars[0] == '\'';
 
-        if (const auto it = kOpenToClose.find(typedChars[0]); it != kOpenToClose.end()) {
+        if (const auto it = kOpenToClose.find(typedChars[0]); it != kOpenToClose.end() && !(typedQuote && openFileIsShader)) {
             const TextEditor::Coordinates cursor = scriptEditor.GetCursorPosition();
             const std::string line = scriptEditor.GetCurrentLineText();
             const int col = std::clamp(cursor.mColumn, 0, static_cast<int>(line.size()));
@@ -1273,7 +1326,7 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
         autocompleteSuppressed = false;
         UpdateAutocomplete(true);
         autocompleteManual = autocompleteActive;
-    } else if (openFileIsLua && autocompleteNavDelta == 0 && !autocompleteClickPending &&
+    } else if (openFileIsCode && autocompleteNavDelta == 0 && !autocompleteClickPending &&
                ((!autocompleteActive && !autocompleteSuppressed) || scriptEditor.IsTextChanged() || scriptEditor.IsCursorPositionChanged())) {
         // Only re-derive suggestions from the buffer when something that
         // should actually invalidate the current list happened: the text
@@ -1293,7 +1346,7 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
 
     // Parameter hints open on a typed '(' or ',' (or Ctrl+Shift+Space) and
     // follow the cursor until it leaves the call.
-    if (openFileIsLua) {
+    if (openFileIsCode) {
         const bool typedOpener = windowFocused && std::ranges::any_of(typedChars, [](const ImWchar c) { return c == '(' || c == ','; });
         if (manualHints || typedOpener || signatureHelpOpen) {
             UpdateSignatureHelp();
@@ -1322,9 +1375,11 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
 
     if (saveRequested) SaveOpenScript();
 
-    ImGui::Separator();
+    if (showProblems && !syntaxErrors.empty()) DrawProblemsPanel(problemsHeight);
+    else ImGui::Separator();
 
     const TextEditor::Coordinates statusCursor = scriptEditor.GetCursorPosition();
+    ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled(
         Loc("editor.asset_browser.script.status").c_str(),
         statusCursor.mLine + 1,
@@ -1333,18 +1388,37 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
         Loc(scriptEditorDirty ? "editor.asset_browser.script.unsaved" : "editor.asset_browser.script.saved").c_str()
     );
 
-    if ((openFileIsLua || openFileIsShader) && !syntaxErrors.empty()) {
+    if (openFileIsCode && !syntaxErrors.empty()) {
+        // The error count opens and closes the Problems panel.
         ImGui::SameLine();
-        char error[512];
-        std::snprintf(error, sizeof(error), Localisation::Get("editor.script_editor.error_status").c_str(),
-                      syntaxErrors.front().line, syntaxErrors.front().message.c_str());
-        std::string text = error;
-        if (syntaxErrors.size() > 1) {
-            std::snprintf(error, sizeof(error), Localisation::Get("editor.script_editor.error_more").c_str(), static_cast<int>(syntaxErrors.size()) - 1);
-            text += " ";
-            text += error;
+        const int count = static_cast<int>(syntaxErrors.size());
+        const std::string label = std::string(ICON_FA_CIRCLE_XMARK " ") +
+            (count == 1 ? Loc("editor.script_editor.problems_one") : LocFmt("editor.script_editor.problems_many", {std::to_string(count)})) +
+            " " + (problemsPanelOpen ? ICON_FA_CHEVRON_DOWN : ICON_FA_CHEVRON_UP) + "###ProblemsToggle";
+
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.42f, 0.42f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+        if (ImGui::Button(label.c_str())) problemsPanelOpen = !problemsPanelOpen;
+        ImGui::PopStyleColor(2);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Loc("editor.script_editor.problems_toggle_tooltip").c_str());
+
+        // With the panel closed, the first error stays readable here.
+        if (!problemsPanelOpen) {
+            ImGui::SameLine();
+            ImGui::AlignTextToFramePadding();
+            char error[512];
+            std::snprintf(error, sizeof(error), Localisation::Get("editor.script_editor.error_status").c_str(),
+                          syntaxErrors.front().line, syntaxErrors.front().message.c_str());
+            ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "%s", error);
+            if (ImGui::IsItemHovered()) {
+                ImGui::BeginTooltip();
+                ImGui::PushTextWrapPos(ImGui::GetFontSize() * 40.0f);
+                ImGui::TextUnformatted(error);
+                ImGui::PopTextWrapPos();
+                ImGui::EndTooltip();
+            }
+            if (ImGui::IsItemClicked()) GoToProblem(syntaxErrors.front());
         }
-        ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "|  %s", text.c_str());
     }
 
     ImGui::End();
@@ -1353,8 +1427,7 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
 std::span<const AssetBrowser::ScriptEditorColorInfo> AssetBrowser::ScriptEditorColors() {
     using PI = TextEditor::PaletteIndex;
 
-    // Only the slots Lua and plain text actually use (no preprocessor or
-    // breakpoints).
+    // Only the slots Lua, GLSL and plain text actually use (no breakpoints).
     static constexpr ScriptEditorColorInfo kColors[] = {
         {PI::Default, "default", "editor.script_editor.color.default"},
         {PI::Keyword, "keyword", "editor.script_editor.color.keyword"},
@@ -1365,6 +1438,7 @@ std::span<const AssetBrowser::ScriptEditorColorInfo> AssetBrowser::ScriptEditorC
         {PI::KnownIdentifier, "knownIdentifier", "editor.script_editor.color.known_identifier"},
         {PI::Comment, "comment", "editor.script_editor.color.comment"},
         {PI::MultiLineComment, "multiLineComment", "editor.script_editor.color.multi_line_comment"},
+        {PI::Preprocessor, "preprocessor", "editor.script_editor.color.preprocessor"},
         {PI::Background, "background", "editor.script_editor.color.background"},
         {PI::Cursor, "cursor", "editor.script_editor.color.cursor"},
         {PI::Selection, "selection", "editor.script_editor.color.selection"},
@@ -1479,17 +1553,34 @@ const ScriptIntellisense::Context& AssetBrowser::ScriptContext() {
     return scriptContext;
 }
 
+const std::string& AssetBrowser::CurrentCodeText() {
+    if (!openFileIsShader) return CurrentScriptAnalysis().text;
+
+    // A shader has no analysis to keep: only its text and line starts.
+    const unsigned version = scriptEditor.GetTextVersion();
+    if (shaderTextValid && version == shaderTextVersion) return shaderText;
+
+    shaderText = scriptEditor.GetText();
+    shaderTextVersion = version;
+    shaderTextValid = true;
+
+    scriptLineStarts.assign(1, 0);
+    for (int i = 0; i < static_cast<int>(shaderText.size()); ++i)
+        if (shaderText[i] == '\n') scriptLineStarts.push_back(i + 1);
+    return shaderText;
+}
+
 int AssetBrowser::ScriptCursorOffset() {
-    const ScriptIntellisense::Analysis& analysis = CurrentScriptAnalysis();
+    const std::string& text = CurrentCodeText();
     const TextEditor::Coordinates cursor = scriptEditor.GetCursorPosition();
-    if (cursor.mLine < 0 || cursor.mLine >= static_cast<int>(scriptLineStarts.size())) return static_cast<int>(analysis.text.size());
+    if (cursor.mLine < 0 || cursor.mLine >= static_cast<int>(scriptLineStarts.size())) return static_cast<int>(text.size());
 
     const int index = std::max(0, scriptEditor.GetCharacterIndexOf(cursor));
-    return std::min(scriptLineStarts[cursor.mLine] + index, static_cast<int>(analysis.text.size()));
+    return std::min(scriptLineStarts[cursor.mLine] + index, static_cast<int>(text.size()));
 }
 
 TextEditor::Coordinates AssetBrowser::ScriptCoordinatesOf(const int offset) {
-    CurrentScriptAnalysis();
+    CurrentCodeText();
     const auto it = std::ranges::upper_bound(scriptLineStarts, offset);
     const int line = std::max(0, static_cast<int>(it - scriptLineStarts.begin()) - 1);
     return scriptEditor.CoordinatesOfCharacter(line, offset - scriptLineStarts[line]);
@@ -1572,8 +1663,9 @@ void AssetBrowser::UpdateAutocomplete(const bool manual) {
         return;
     }
 
-    const ScriptIntellisense::Analysis& analysis = CurrentScriptAnalysis();
-    ScriptIntellisense::Completion completion = ScriptIntellisense::Complete(analysis, ScriptCursorOffset(), manual, ScriptContext());
+    ScriptIntellisense::Completion completion = openFileIsShader
+        ? GlslIntellisense::Complete(CurrentCodeText(), ScriptCursorOffset(), manual)
+        : ScriptIntellisense::Complete(CurrentScriptAnalysis(), ScriptCursorOffset(), manual, ScriptContext());
 
     constexpr std::size_t kMaxItems = 200;
     if (completion.items.size() > kMaxItems) completion.items.resize(kMaxItems);
@@ -1606,7 +1698,7 @@ void AssetBrowser::DrawAutocompletePopup() {
     float widest = 0.0f;
     for (int i = autocompleteFirstVisible; i < autocompleteFirstVisible + rows; ++i) {
         const ScriptIntellisense::CompletionItem& item = autocompleteItems[i];
-        widest = std::max(widest, ImGui::CalcTextSize(item.text.c_str()).x + ImGui::CalcTextSize(ItemKindLabel(item.kind)).x);
+        widest = std::max(widest, ImGui::CalcTextSize(item.text.c_str()).x + ImGui::CalcTextSize(ItemKindLabel(item.kind, openFileIsShader)).x);
     }
     const float popupWidth = std::clamp(widest + padding.x * 2.0f + 24.0f, 240.0f, 480.0f);
     const float popupHeight = itemHeight * static_cast<float>(rows) + padding.y * 2.0f;
@@ -1686,7 +1778,7 @@ void AssetBrowser::DrawAutocompletePopup() {
         const float textY = itemMin.y + (itemHeight - ImGui::GetTextLineHeight()) * 0.5f;
         drawList->AddText(ImVec2(itemMin.x + padding.x, textY), textColor, autocompleteItems[i].text.c_str());
 
-        const char* kind = ItemKindLabel(autocompleteItems[i].kind);
+        const char* kind = ItemKindLabel(autocompleteItems[i].kind, openFileIsShader);
         drawList->AddText(ImVec2(itemMax.x - padding.x - ImGui::CalcTextSize(kind).x, textY), kindColor, kind);
     }
 
@@ -1767,7 +1859,9 @@ void AssetBrowser::UpdateSignatureHelp() {
         signatureHelp.reset();
         return;
     }
-    signatureHelp = ScriptIntellisense::GetSignatureHelp(CurrentScriptAnalysis(), ScriptCursorOffset(), ScriptContext());
+    signatureHelp = openFileIsShader
+        ? GlslIntellisense::GetSignatureHelp(CurrentCodeText(), ScriptCursorOffset())
+        : ScriptIntellisense::GetSignatureHelp(CurrentScriptAnalysis(), ScriptCursorOffset(), ScriptContext());
 }
 
 void AssetBrowser::DrawSignatureHelp() {
@@ -1847,20 +1941,117 @@ void AssetBrowser::CheckScriptSyntax() {
         // The engine's own header goes in front, as when it runs.
         syntaxErrors.clear();
         for (const PostShaders::Diagnostic& diagnostic : PostShaders::Validate(scriptEditor.GetText()))
-            syntaxErrors.push_back({std::max(1, diagnostic.line), diagnostic.message});
+            syntaxErrors.push_back({std::max(1, diagnostic.line), diagnostic.message, diagnostic.column});
     }
     else syntaxErrors = ScriptIntellisense::CheckSyntax(CurrentScriptAnalysis());
 
     // Keep every marker on a line the editor has.
     for (ScriptIntellisense::SyntaxError& error : syntaxErrors) error.line = std::clamp(error.line, 1, std::max(1, scriptEditor.GetTotalLines()));
 
+    // Several errors on one line share its marker.
     TextEditor::ErrorMarkers markers;
-    for (const ScriptIntellisense::SyntaxError& error : syntaxErrors) markers.emplace(error.line, error.message);
+    for (const ScriptIntellisense::SyntaxError& error : syntaxErrors) {
+        auto [it, inserted] = markers.emplace(error.line, error.message);
+        if (!inserted) it->second += "\n" + error.message;
+    }
     scriptEditor.SetErrorMarkers(markers);
+}
+
+namespace {
+    // "Ln 12, Col 5" or "Ln 12".
+    std::string ProblemLocation(const ScriptIntellisense::SyntaxError& error) {
+        return error.column > 0
+            ? LocFmt("editor.script_editor.problem_location", {std::to_string(error.line), std::to_string(error.column)})
+            : LocFmt("editor.script_editor.problem_line", {std::to_string(error.line)});
+    }
+
+    constexpr float kProblemLocationPad = 16.0f;
+}
+
+float AssetBrowser::ProblemsPanelHeight() const {
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float width = ImGui::GetContentRegionAvail().x;
+
+    // The widest location, then each message wrapped in what's left.
+    float locationWidth = 0.0f;
+    for (const ScriptIntellisense::SyntaxError& error : syntaxErrors)
+        locationWidth = std::max(locationWidth, ImGui::CalcTextSize((std::string(ICON_FA_CIRCLE_XMARK " ") + ProblemLocation(error)).c_str()).x);
+    const float messageWidth = std::max(80.0f, width - locationWidth - kProblemLocationPad - style.CellPadding.x * 4.0f - style.WindowPadding.x * 2.0f - style.ScrollbarSize);
+
+    float content = style.WindowPadding.y * 2.0f;
+    for (const ScriptIntellisense::SyntaxError& error : syntaxErrors)
+        content += ImGui::CalcTextSize(error.message.c_str(), nullptr, false, messageWidth).y + style.CellPadding.y * 2.0f;
+
+    // At most about a third of the window; the rest scrolls.
+    const float most = std::max(ImGui::GetTextLineHeightWithSpacing() * 3.0f, ImGui::GetContentRegionAvail().y * 0.35f);
+    return std::min(content, most) + style.ItemSpacing.y;
+}
+
+void AssetBrowser::DrawProblemsPanel(const float height) {
+    const ImGuiStyle& style = ImGui::GetStyle();
+
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+    const bool visible = ImGui::BeginChild("##ScriptProblems", ImVec2(0.0f, height - style.ItemSpacing.y), ImGuiChildFlags_Borders);
+    ImGui::PopStyleColor();
+
+    if (visible && ImGui::BeginTable("##ScriptProblemsTable", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+        float locationWidth = 0.0f;
+        for (const ScriptIntellisense::SyntaxError& error : syntaxErrors)
+            locationWidth = std::max(locationWidth, ImGui::CalcTextSize((std::string(ICON_FA_CIRCLE_XMARK " ") + ProblemLocation(error)).c_str()).x);
+
+        ImGui::TableSetupColumn("##Where", ImGuiTableColumnFlags_WidthFixed, locationWidth + kProblemLocationPad);
+        ImGui::TableSetupColumn("##What", ImGuiTableColumnFlags_WidthStretch);
+
+        const ImVec4 errorColor(1.0f, 0.42f, 0.42f, 1.0f);
+        const ScriptIntellisense::SyntaxError* clicked = nullptr;
+
+        for (int i = 0; i < static_cast<int>(syntaxErrors.size()); ++i) {
+            const ScriptIntellisense::SyntaxError& error = syntaxErrors[i];
+            ImGui::PushID(i);
+            ImGui::TableNextRow();
+
+            // The message first, wrapped in its column, so the row's height is known.
+            ImGui::TableSetColumnIndex(1);
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextUnformatted(error.message.c_str());
+            ImGui::PopTextWrapPos();
+            const float rowHeight = std::max(ImGui::GetTextLineHeight(), ImGui::GetItemRectSize().y);
+
+            // The whole row is one button: it goes to the error.
+            ImGui::TableSetColumnIndex(0);
+            const std::string location = std::string(ICON_FA_CIRCLE_XMARK " ") + ProblemLocation(error);
+            ImGui::PushStyleColor(ImGuiCol_Text, errorColor);
+            if (ImGui::Selectable(location.c_str(), false, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap,
+                                  ImVec2(0.0f, rowHeight)))
+                clicked = &error;
+            ImGui::PopStyleColor();
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Loc("editor.script_editor.problem_go_tooltip").c_str());
+
+            ImGui::PopID();
+        }
+
+        ImGui::EndTable();
+        if (clicked != nullptr) GoToProblem(*clicked);
+    }
+
+    ImGui::EndChild();
+}
+
+void AssetBrowser::GoToProblem(const ScriptIntellisense::SyntaxError& error) {
+    const int line = std::clamp(error.line - 1, 0, std::max(0, scriptEditor.GetTotalLines() - 1));
+    // glslang counts characters; the editor's columns count tabs as their width.
+    const TextEditor::Coordinates where = error.column > 0 ? scriptEditor.CoordinatesOfCharacter(line, error.column - 1)
+                                                           : TextEditor::Coordinates(line, 0);
+    scriptEditor.SetSelection(where, where);
+    scriptEditor.SetCursorPosition(where);
+    focusCodeNextFrame = true;
 }
 
 void AssetBrowser::ToggleLineComment() {
     if (scriptEditor.IsReadOnly()) return;
+
+    // Lua's "--" or GLSL's "//".
+    const std::string_view marker = openFileIsShader ? "//" : "--";
 
     const bool hadSelection = scriptEditor.HasSelection();
     const TextEditor::Coordinates rangeStart = hadSelection ? scriptEditor.GetSelectionStart() : scriptEditor.GetCursorPosition();
@@ -1884,7 +2075,7 @@ void AssetBrowser::ToggleLineComment() {
         const std::string text = scriptEditor.GetCurrentLineText();
         const std::size_t firstNonSpace = text.find_first_not_of(" \t");
 
-        if (firstNonSpace != std::string::npos && text.compare(firstNonSpace, 2, "--") != 0) {
+        if (firstNonSpace != std::string::npos && text.compare(firstNonSpace, 2, marker) != 0) {
             allCommented = false;
             break;
         }
@@ -1897,7 +2088,7 @@ void AssetBrowser::ToggleLineComment() {
         if (line.empty()) continue;
 
         if (allCommented) {
-            const std::size_t dashPos = line.find("--");
+            const std::size_t dashPos = line.find(marker);
             if (dashPos == std::string::npos) continue;
 
             std::size_t removeLen = 2;
@@ -1910,7 +2101,7 @@ void AssetBrowser::ToggleLineComment() {
             if (firstNonSpace == std::string::npos) firstNonSpace = 0;
 
             scriptEditor.SetCursorPosition({lineIndex, static_cast<int>(firstNonSpace)});
-            scriptEditor.InsertText("-- ");
+            scriptEditor.InsertText(std::string(marker) + " ");
         }
     }
 

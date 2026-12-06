@@ -130,6 +130,7 @@ namespace ScriptIntellisense {
     struct SyntaxError {
         int line = 0; // 1-based
         std::string message;
+        int column = 0; // 1-based, 0 when unknown
     };
 
     // Compiles the script the way the engine does (Tilky declarations, then

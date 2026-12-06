@@ -2004,6 +2004,226 @@ namespace {
         EndSettingsTable();
     }
 
+    // One labelled combo row for an enum field: options are value + en.json label key.
+    template<typename T>
+    bool EnumSettingRow(const char *id, const char *labelKey, const char *tooltipKey, T &value,
+                        const std::initializer_list<std::pair<T, const char *>> options) {
+        const std::string tooltip = Get(tooltipKey);
+        SettingRow(Get(labelKey), tooltip.c_str(), true);
+
+        const char *currentKey = options.begin()->second;
+        for (const auto &[optionValue, optionKey]: options)
+            if (optionValue == value) currentKey = optionKey;
+
+        bool changed = false;
+        if (ImGui::BeginCombo(id, Get(currentKey).c_str())) {
+            for (const auto &[optionValue, optionKey]: options) {
+                const bool selected = optionValue == value;
+                if (ImGui::Selectable(Get(optionKey).c_str(), selected) && !selected) {
+                    value = optionValue;
+                    changed = true;
+                }
+                if (selected) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+        HoverTooltip(tooltip.c_str());
+        if (changed) hasUnsavedChanges = true;
+        return changed;
+    }
+
+    // Rows for the Custom texture filtering preset, under its combo. The
+    // backend part shows the project renderer's member of the union.
+    void DrawCustomTextureSettings(CustomRendererSettings &custom) {
+        using Custom = CustomRendererSettings;
+
+        {
+            const std::string tooltip = Get("settings.rendering.custom.tooltip.generate_mipmaps");
+            SettingRow(Get("settings.rendering.custom.generate_mipmaps"), tooltip.c_str(), true);
+            if (ImGui::Checkbox("##CustomGenerateMipmaps", &custom.generateMipmaps)) hasUnsavedChanges = true;
+            HoverTooltip(tooltip.c_str());
+        }
+
+        EnumSettingRow("##CustomMagFilter", "settings.rendering.custom.mag_filter", "settings.rendering.custom.tooltip.mag_filter",
+                       custom.magFilter, {
+                           {Custom::FilterMode::NEAREST, "settings.rendering.custom.filter.nearest"},
+                           {Custom::FilterMode::LINEAR, "settings.rendering.custom.filter.linear"},
+                       });
+        EnumSettingRow("##CustomMinFilter", "settings.rendering.custom.min_filter", "settings.rendering.custom.tooltip.min_filter",
+                       custom.minFilter, {
+                           {Custom::FilterMode::NEAREST, "settings.rendering.custom.filter.nearest"},
+                           {Custom::FilterMode::LINEAR, "settings.rendering.custom.filter.linear"},
+                       });
+        EnumSettingRow("##CustomMipmapMode", "settings.rendering.custom.mipmap_mode", "settings.rendering.custom.tooltip.mipmap_mode",
+                       custom.mipmapMode, {
+                           {Custom::MipmapMode::NONE, "settings.rendering.custom.mipmap.none"},
+                           {Custom::MipmapMode::NEAREST, "settings.rendering.custom.filter.nearest"},
+                           {Custom::MipmapMode::LINEAR, "settings.rendering.custom.filter.linear"},
+                       });
+
+        const struct {
+            const char *id;
+            const char *labelKey;
+            Custom::WrapMode &value;
+        } addresses[] = {
+            {"##CustomAddressU", "settings.rendering.custom.address_u", custom.addressU},
+            {"##CustomAddressV", "settings.rendering.custom.address_v", custom.addressV},
+            {"##CustomAddressW", "settings.rendering.custom.address_w", custom.addressW},
+        };
+        for (const auto &address: addresses)
+            EnumSettingRow(address.id, address.labelKey, "settings.rendering.custom.tooltip.address", address.value, {
+                               {Custom::WrapMode::REPEAT, "settings.rendering.custom.wrap.repeat"},
+                               {Custom::WrapMode::MIRROR_REPEAT, "settings.rendering.custom.wrap.mirror_repeat"},
+                               {Custom::WrapMode::CLAMP_TO_EDGE, "settings.rendering.custom.wrap.clamp_to_edge"},
+                               {Custom::WrapMode::CLAMP_TO_BORDER, "settings.rendering.custom.wrap.clamp_to_border"},
+                               {Custom::WrapMode::MIRROR_CLAMP_TO_EDGE, "settings.rendering.custom.wrap.mirror_clamp_to_edge"},
+                           });
+
+        {
+            // GPU limits, when something has filled them in; otherwise common caps.
+            const float maxAnisotropy = custom.supportAniostropy && custom.maxAniostropy > 1.0f ? custom.maxAniostropy : 16.0f;
+            const std::string tooltip = Get("settings.rendering.custom.tooltip.anisotropy");
+            SettingRow(Get("settings.rendering.custom.anisotropy"), tooltip.c_str(), true);
+            if (ImGui::SliderFloat("##CustomAnisotropy", &custom.aniostropy, 1.0f, maxAnisotropy, "%.0fx")) {
+                custom.aniostropy = std::clamp(custom.aniostropy, 1.0f, maxAnisotropy);
+                hasUnsavedChanges = true;
+            }
+            HoverTooltip(tooltip.c_str());
+        }
+
+        {
+            const float maxLodBias = custom.maxLodBias > 0.0f ? custom.maxLodBias : 16.0f;
+            const std::string tooltip = Get("settings.rendering.custom.tooltip.lod_bias");
+            SettingRow(Get("settings.rendering.custom.lod_bias"), tooltip.c_str(), true);
+            if (ImGui::DragFloat("##CustomLodBias", &custom.lodBias, 0.05f, -maxLodBias, maxLodBias, "%.2f")) {
+                custom.lodBias = std::clamp(custom.lodBias, -maxLodBias, maxLodBias);
+                hasUnsavedChanges = true;
+            }
+            HoverTooltip(tooltip.c_str());
+        }
+
+        {
+            const std::string tooltip = Get("settings.rendering.custom.tooltip.min_lod");
+            SettingRow(Get("settings.rendering.custom.min_lod"), tooltip.c_str(), true);
+            if (ImGui::DragFloat("##CustomMinLod", &custom.minLoad, 0.05f, 0.0f, 1000.0f, "%.2f")) {
+                custom.minLoad = std::clamp(custom.minLoad, 0.0f, 1000.0f);
+                custom.maxLoad = std::max(custom.maxLoad, custom.minLoad);
+                hasUnsavedChanges = true;
+            }
+            HoverTooltip(tooltip.c_str());
+        }
+
+        {
+            const std::string tooltip = Get("settings.rendering.custom.tooltip.max_lod");
+            SettingRow(Get("settings.rendering.custom.max_lod"), tooltip.c_str(), true);
+            if (ImGui::DragFloat("##CustomMaxLod", &custom.maxLoad, 0.05f, 0.0f, 1000.0f, "%.2f")) {
+                custom.maxLoad = std::clamp(custom.maxLoad, custom.minLoad, 1000.0f);
+                hasUnsavedChanges = true;
+            }
+            HoverTooltip(tooltip.c_str());
+        }
+
+        if (custom.backendType == RendererBackend::VULKAN) {
+            Custom::Vulkan &vk = custom.backend.vk;
+            SettingRow(Get("settings.rendering.custom.vulkan"), Get("settings.rendering.custom.tooltip.vulkan").c_str(), true);
+            ImGui::Separator();
+
+            {
+                const std::string tooltip = Get("settings.rendering.custom.tooltip.compare_enable");
+                SettingRow(Get("settings.rendering.custom.compare_enable"), tooltip.c_str(), true);
+                bool compareEnable = vk.compareEnable == VK_TRUE;
+                if (ImGui::Checkbox("##CustomVkCompareEnable", &compareEnable)) {
+                    vk.compareEnable = compareEnable ? VK_TRUE : VK_FALSE;
+                    hasUnsavedChanges = true;
+                }
+                HoverTooltip(tooltip.c_str());
+            }
+
+            EnumSettingRow("##CustomVkCompareOp", "settings.rendering.custom.compare_func", "settings.rendering.custom.tooltip.compare_func",
+                           vk.compareOp, {
+                               {VK_COMPARE_OP_NEVER, "settings.rendering.custom.compare.never"},
+                               {VK_COMPARE_OP_LESS, "settings.rendering.custom.compare.less"},
+                               {VK_COMPARE_OP_EQUAL, "settings.rendering.custom.compare.equal"},
+                               {VK_COMPARE_OP_LESS_OR_EQUAL, "settings.rendering.custom.compare.less_or_equal"},
+                               {VK_COMPARE_OP_GREATER, "settings.rendering.custom.compare.greater"},
+                               {VK_COMPARE_OP_NOT_EQUAL, "settings.rendering.custom.compare.not_equal"},
+                               {VK_COMPARE_OP_GREATER_OR_EQUAL, "settings.rendering.custom.compare.greater_or_equal"},
+                               {VK_COMPARE_OP_ALWAYS, "settings.rendering.custom.compare.always"},
+                           });
+
+            EnumSettingRow("##CustomVkBorderColor", "settings.rendering.custom.border_color", "settings.rendering.custom.tooltip.border_color",
+                           vk.borderColor, {
+                               {VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK, "settings.rendering.custom.border.float_transparent_black"},
+                               {VK_BORDER_COLOR_INT_TRANSPARENT_BLACK, "settings.rendering.custom.border.int_transparent_black"},
+                               {VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK, "settings.rendering.custom.border.float_opaque_black"},
+                               {VK_BORDER_COLOR_INT_OPAQUE_BLACK, "settings.rendering.custom.border.int_opaque_black"},
+                               {VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE, "settings.rendering.custom.border.float_opaque_white"},
+                               {VK_BORDER_COLOR_INT_OPAQUE_WHITE, "settings.rendering.custom.border.int_opaque_white"},
+                           });
+
+            {
+                const std::string tooltip = Get("settings.rendering.custom.tooltip.unnormalized_coordinates");
+                SettingRow(Get("settings.rendering.custom.unnormalized_coordinates"), tooltip.c_str(), true);
+                bool unnormalized = vk.unnormalizedCoordinates == VK_TRUE;
+                if (ImGui::Checkbox("##CustomVkUnnormalized", &unnormalized)) {
+                    vk.unnormalizedCoordinates = unnormalized ? VK_TRUE : VK_FALSE;
+                    hasUnsavedChanges = true;
+                }
+                HoverTooltip(tooltip.c_str());
+            }
+        } else {
+            Custom::OpenGL &gl = custom.backend.gl;
+            SettingRow(Get("settings.rendering.custom.opengl"), Get("settings.rendering.custom.tooltip.opengl").c_str(), true);
+            ImGui::Separator();
+
+            {
+                const std::string tooltip = Get("settings.rendering.custom.tooltip.base_level");
+                SettingRow(Get("settings.rendering.custom.base_level"), tooltip.c_str(), true);
+                if (ImGui::DragInt("##CustomGlBaseLevel", &gl.baseLevel, 0.1f, 0, 1000)) {
+                    gl.baseLevel = std::clamp(gl.baseLevel, 0, 1000);
+                    gl.maxLevel = std::max(gl.maxLevel, gl.baseLevel);
+                    hasUnsavedChanges = true;
+                }
+                HoverTooltip(tooltip.c_str());
+            }
+
+            {
+                const std::string tooltip = Get("settings.rendering.custom.tooltip.max_level");
+                SettingRow(Get("settings.rendering.custom.max_level"), tooltip.c_str(), true);
+                if (ImGui::DragInt("##CustomGlMaxLevel", &gl.maxLevel, 0.1f, 0, 1000)) {
+                    gl.maxLevel = std::clamp(gl.maxLevel, gl.baseLevel, 1000);
+                    hasUnsavedChanges = true;
+                }
+                HoverTooltip(tooltip.c_str());
+            }
+
+            {
+                const std::string tooltip = Get("settings.rendering.custom.tooltip.border_color");
+                SettingRow(Get("settings.rendering.custom.border_color"), tooltip.c_str(), true);
+                if (ImGui::ColorEdit4("##CustomGlBorderColor", gl.borderColor)) hasUnsavedChanges = true;
+                HoverTooltip(tooltip.c_str());
+            }
+
+            EnumSettingRow("##CustomGlCompareMode", "settings.rendering.custom.compare_mode", "settings.rendering.custom.tooltip.compare_mode",
+                           gl.compareMode, {
+                               {static_cast<GLenum>(GL_NONE), "settings.rendering.custom.compare_mode.none"},
+                               {static_cast<GLenum>(GL_COMPARE_REF_TO_TEXTURE), "settings.rendering.custom.compare_mode.ref_to_texture"},
+                           });
+
+            EnumSettingRow("##CustomGlCompareFunc", "settings.rendering.custom.compare_func", "settings.rendering.custom.tooltip.compare_func",
+                           gl.compareFunc, {
+                               {static_cast<GLenum>(GL_NEVER), "settings.rendering.custom.compare.never"},
+                               {static_cast<GLenum>(GL_LESS), "settings.rendering.custom.compare.less"},
+                               {static_cast<GLenum>(GL_EQUAL), "settings.rendering.custom.compare.equal"},
+                               {static_cast<GLenum>(GL_LEQUAL), "settings.rendering.custom.compare.less_or_equal"},
+                               {static_cast<GLenum>(GL_GREATER), "settings.rendering.custom.compare.greater"},
+                               {static_cast<GLenum>(GL_NOTEQUAL), "settings.rendering.custom.compare.not_equal"},
+                               {static_cast<GLenum>(GL_GEQUAL), "settings.rendering.custom.compare.greater_or_equal"},
+                               {static_cast<GLenum>(GL_ALWAYS), "settings.rendering.custom.compare.always"},
+                           });
+        }
+    }
+
     void DrawRenderingSettings(Level &level) {
         if (!BeginSettingsTable("##Rendering")) return;
 
@@ -2027,6 +2247,7 @@ namespace {
                  "settings.rendering.tooltip.texture_preset.realistic_normal"},
                 {RETRO, "settings.rendering.texture_preset.retro", "settings.rendering.tooltip.texture_preset.retro"},
                 {LOW_RES, "settings.rendering.texture_preset.low_res", "settings.rendering.tooltip.texture_preset.low_res"},
+                  {CUSTOM, "settings.rendering.texture_preset.custom", "settings.rendering.tooltip.texture_preset.custom"}
             };
 
             const TexturePresetOption *selectedPreset = &presets[0];
@@ -2043,6 +2264,7 @@ namespace {
                     if (ImGui::Selectable(Get(preset.labelKey).c_str(), selected)) {
                         textureSetting = preset.value;
                         selectedPreset = &preset;
+                        hasUnsavedChanges = true;
                     }
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Get(preset.tooltipKey).c_str());
                     if (selected) ImGui::SetItemDefaultFocus();
@@ -2053,8 +2275,19 @@ namespace {
             HoverTooltip(tooltip.c_str());
 
             // What the picked preset does, under its combo.
-            HintText(Get(selectedPreset->tooltipKey).c_str());
+            if (selectedPreset->value != CUSTOM) HintText(Get(selectedPreset->tooltipKey).c_str());
+            else {
+                std::optional<CustomRendererSettings> &custom = level.rendererSettings.customSettings;
+                if (!custom) {
+                    custom.emplace();
+                    hasUnsavedChanges = true;
+                }
+                custom->UseBackend(RendererBackendFromName(ProjectManager::GetRenderer()));
+                DrawCustomTextureSettings(*custom);
+            }
         }
+
+        ImGui::NewLine();
 
         {
             const std::string tooltip = Get("settings.rendering.tooltip.wall_contrast");

@@ -11,6 +11,8 @@
 #include <string>
 #include <optional>
 #include <unordered_map>
+#include <glad/glad.h>
+#include <vulkan/vulkan_core.h>
 
 #include "Components.hpp"
 #include "Entity.hpp"
@@ -20,6 +22,7 @@
 #include "Linedef.hpp"
 #include "Event.hpp"
 #include "Headers/GlobalEventVariables.hpp"
+#include "Headers/Runtime/Renderer/RendererBackend.hpp"
 
 struct ListenerSettings {
     float masterGain = 1.0f;
@@ -148,10 +151,88 @@ enum RendererTextureSettings {
     PIXEL_ART_SMOOTH_DISTANCE,
     REALISTIC_NORMAL,
     RETRO,
-    LOW_RES
+    LOW_RES,
+    CUSTOM,
+
+    COUNT,
 };
+
+struct CustomRendererSettings {
+    enum class FilterMode : bool {
+        NEAREST = false,
+        LINEAR = true,
+    };
+
+    enum class MipmapMode : uint8_t {
+        NONE,
+        NEAREST,
+        LINEAR,
+    };
+
+    enum class WrapMode : uint8_t {
+        REPEAT,
+        MIRROR_REPEAT,
+        CLAMP_TO_EDGE,
+        CLAMP_TO_BORDER,
+        MIRROR_CLAMP_TO_EDGE
+    };
+
+    bool generateMipmaps = true;
+
+    FilterMode magFilter = FilterMode::NEAREST;
+    FilterMode minFilter = FilterMode::NEAREST;
+    MipmapMode mipmapMode = MipmapMode::LINEAR;
+
+    WrapMode addressU = WrapMode::REPEAT;
+    WrapMode addressV = WrapMode::REPEAT;
+    WrapMode addressW = WrapMode::REPEAT;
+
+    float aniostropy = 1.0f; // 1.0f = off, > 1.0f = enabled up to GPU max
+    float lodBias = .0f;
+    float minLoad = .0f;
+    float maxLoad = 1000.0f;
+
+    float maxAniostropy = 1.0f;
+    float maxLodBias = .0f;
+    bool supportAniostropy = false;
+
+    struct OpenGL {
+        GLint baseLevel = 0;
+        GLint maxLevel = 1000;
+        GLfloat borderColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+        GLenum compareMode = GL_NONE;
+        GLenum compareFunc = GL_LEQUAL;
+    };
+
+    struct Vulkan {
+        VkBool32 compareEnable = VK_FALSE;
+        VkCompareOp compareOp = VK_COMPARE_OP_ALWAYS;
+        VkBorderColor borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
+        VkBool32 unnormalizedCoordinates = VK_FALSE;
+    };
+
+    union Setting {
+        OpenGL gl{};
+        Vulkan vk;
+    };
+
+    // Which member of `backend` is live: the project's renderer
+    // (ProjectManager::GetRenderer) when the level was loaded or edited.
+    RendererBackend backendType = RendererBackend::OPENGL;
+    Setting backend{};
+
+    // Makes `type`'s member live, at its defaults, if it was not already.
+    void UseBackend(const RendererBackend type) {
+        if (backendType == type) return;
+        backendType = type;
+        if (type == RendererBackend::VULKAN) backend.vk = Vulkan{};
+        else backend.gl = OpenGL{};
+    }
+};
+
 struct RendererSettings {
     RendererTextureSettings textureSetting = PIXEL_ART_SHIMMERY;
+    std::optional<CustomRendererSettings> customSettings;
 
     // Fake contrast, in sector light units (0-255): walls running along Z
     // are lit this much brighter than their sector, walls along X this much

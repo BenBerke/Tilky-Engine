@@ -894,7 +894,9 @@ set(TILKY_EDITOR_SOURCES
         src/Editor/CommandPalette.cpp
         Headers/Editor/CommandPalette.hpp
         src/Editor/ScriptIntellisense.cpp
+        src/Editor/GlslIntellisense.cpp
         Headers/Editor/ScriptIntellisense.hpp
+        Headers/Editor/GlslIntellisense.hpp
 
         src/Map/MapTopology.cpp
         Headers/Map/MapTopology.hpp

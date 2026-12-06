@@ -43,10 +43,12 @@ namespace PostShaders {
         int line = 0;            // 1-based, in the user's file
     };
 
-    // A problem in the user's file. line is 1-based, 0 when unknown.
+    // A problem in the user's file. line and column are 1-based, 0 when
+    // unknown.
     struct Diagnostic {
         int line = 0;
         std::string message;
+        int column = 0;
     };
 
     struct ParsedSource {

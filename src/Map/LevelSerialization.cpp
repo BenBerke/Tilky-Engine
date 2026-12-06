@@ -641,6 +641,108 @@ namespace {
         link.added = presetJson.value("added", std::vector<std::string>{});
     }
 
+    // The project's renderer, which picks the live member of a level's
+    // CustomRendererSettings::backend.
+    RendererBackend ProjectRendererBackend() {
+        return RendererBackendFromName(ProjectManager::GetRenderer());
+    }
+
+    // An enum saved as an int, or `fallback` when the int is not one of [first, last].
+    template<typename E>
+    E EnumFromJson(const json &object, const char *key, const E fallback, const int first, const int last) {
+        if (!object.contains(key) || !object.at(key).is_number_integer()) return fallback;
+        const int value = object.at(key).get<int>();
+        return value >= first && value <= last ? static_cast<E>(value) : fallback;
+    }
+
+    bool IsGLCompareFunc(const GLenum func) { return func >= GL_NEVER && func <= GL_ALWAYS; }
+
+    // Only the live backend member is saved, under its own key, so a level
+    // opened with the other renderer gets that renderer's defaults.
+    json CustomRendererSettingsToJson(const CustomRendererSettings &custom) {
+        json result = {
+            {"generateMipmaps", custom.generateMipmaps},
+            {"magFilter", static_cast<int>(custom.magFilter)},
+            {"minFilter", static_cast<int>(custom.minFilter)},
+            {"mipmapMode", static_cast<int>(custom.mipmapMode)},
+            {"addressU", static_cast<int>(custom.addressU)},
+            {"addressV", static_cast<int>(custom.addressV)},
+            {"addressW", static_cast<int>(custom.addressW)},
+            {"anisotropy", custom.aniostropy},
+            {"lodBias", custom.lodBias},
+            {"minLod", custom.minLoad},
+            {"maxLod", custom.maxLoad}
+        };
+
+        if (custom.backendType == RendererBackend::VULKAN) {
+            const CustomRendererSettings::Vulkan &vk = custom.backend.vk;
+            result["vulkan"] = {
+                {"compareEnable", vk.compareEnable == VK_TRUE},
+                {"compareOp", static_cast<int>(vk.compareOp)},
+                {"borderColor", static_cast<int>(vk.borderColor)},
+                {"unnormalizedCoordinates", vk.unnormalizedCoordinates == VK_TRUE}
+            };
+        } else {
+            const CustomRendererSettings::OpenGL &gl = custom.backend.gl;
+            result["opengl"] = {
+                {"baseLevel", gl.baseLevel},
+                {"maxLevel", gl.maxLevel},
+                {"borderColor", {gl.borderColor[0], gl.borderColor[1], gl.borderColor[2], gl.borderColor[3]}},
+                {"compareMode", gl.compareMode},
+                {"compareFunc", gl.compareFunc}
+            };
+        }
+        return result;
+    }
+
+    CustomRendererSettings CustomRendererSettingsFromJson(const json &object) {
+        using Custom = CustomRendererSettings;
+        const Custom defaults;
+        Custom custom;
+
+        custom.generateMipmaps = object.value("generateMipmaps", defaults.generateMipmaps);
+        custom.magFilter = EnumFromJson(object, "magFilter", defaults.magFilter, 0, 1);
+        custom.minFilter = EnumFromJson(object, "minFilter", defaults.minFilter, 0, 1);
+        custom.mipmapMode = EnumFromJson(object, "mipmapMode", defaults.mipmapMode, 0, static_cast<int>(Custom::MipmapMode::LINEAR));
+        constexpr int lastWrap = static_cast<int>(Custom::WrapMode::MIRROR_CLAMP_TO_EDGE);
+        custom.addressU = EnumFromJson(object, "addressU", defaults.addressU, 0, lastWrap);
+        custom.addressV = EnumFromJson(object, "addressV", defaults.addressV, 0, lastWrap);
+        custom.addressW = EnumFromJson(object, "addressW", defaults.addressW, 0, lastWrap);
+        custom.aniostropy = std::max(object.value("anisotropy", defaults.aniostropy), 1.0f);
+        custom.lodBias = object.value("lodBias", defaults.lodBias);
+        custom.minLoad = std::max(object.value("minLod", defaults.minLoad), 0.0f);
+        custom.maxLoad = std::max(object.value("maxLod", defaults.maxLoad), custom.minLoad);
+
+        custom.UseBackend(ProjectRendererBackend());
+        if (custom.backendType == RendererBackend::VULKAN) {
+            if (object.contains("vulkan") && object.at("vulkan").is_object()) {
+                const json &vkJson = object.at("vulkan");
+                const Custom::Vulkan vkDefaults;
+                Custom::Vulkan &vk = custom.backend.vk;
+                vk.compareEnable = vkJson.value("compareEnable", vkDefaults.compareEnable == VK_TRUE) ? VK_TRUE : VK_FALSE;
+                vk.compareOp = EnumFromJson(vkJson, "compareOp", vkDefaults.compareOp, VK_COMPARE_OP_NEVER, VK_COMPARE_OP_ALWAYS);
+                vk.borderColor = EnumFromJson(vkJson, "borderColor", vkDefaults.borderColor,
+                                              VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK, VK_BORDER_COLOR_INT_OPAQUE_WHITE);
+                vk.unnormalizedCoordinates = vkJson.value("unnormalizedCoordinates", vkDefaults.unnormalizedCoordinates == VK_TRUE)
+                                                 ? VK_TRUE : VK_FALSE;
+            }
+        } else if (object.contains("opengl") && object.at("opengl").is_object()) {
+            const json &glJson = object.at("opengl");
+            const Custom::OpenGL glDefaults;
+            Custom::OpenGL &gl = custom.backend.gl;
+            gl.baseLevel = std::max(glJson.value("baseLevel", glDefaults.baseLevel), 0);
+            gl.maxLevel = std::max(glJson.value("maxLevel", glDefaults.maxLevel), gl.baseLevel);
+            if (glJson.contains("borderColor") && glJson.at("borderColor").is_array() && glJson.at("borderColor").size() == 4)
+                for (int i = 0; i < 4; ++i)
+                    if (glJson.at("borderColor").at(i).is_number()) gl.borderColor[i] = glJson.at("borderColor").at(i).get<GLfloat>();
+            const GLenum compareMode = glJson.value("compareMode", glDefaults.compareMode);
+            gl.compareMode = compareMode == GL_COMPARE_REF_TO_TEXTURE ? GL_COMPARE_REF_TO_TEXTURE : GL_NONE;
+            const GLenum compareFunc = glJson.value("compareFunc", glDefaults.compareFunc);
+            gl.compareFunc = IsGLCompareFunc(compareFunc) ? compareFunc : glDefaults.compareFunc;
+        }
+        return custom;
+    }
+
     void LoadLevelStats(const json &levelData, Level &level) {
         if (!levelData.contains("levelStats") ||
             !levelData["levelStats"].is_object()) {
@@ -701,7 +803,15 @@ namespace {
             const json &rendererSettingsJson = levelStatsJson["rendererSettings"];
             RendererSettings &rendererSettings = level.rendererSettings;
 
-            rendererSettings.textureSetting = rendererSettingsJson.value("textureSetting", PIXEL_ART_SHIMMERY);
+            rendererSettings.textureSetting = EnumFromJson(rendererSettingsJson, "textureSetting", PIXEL_ART_SHIMMERY,
+                                                           PIXEL_ART_SHIMMERY, CUSTOM);
+            rendererSettings.customSettings.reset();
+            if (rendererSettingsJson.contains("customSettings") && rendererSettingsJson["customSettings"].is_object())
+                rendererSettings.customSettings = CustomRendererSettingsFromJson(rendererSettingsJson["customSettings"]);
+            else if (rendererSettings.textureSetting == CUSTOM) {
+                rendererSettings.customSettings.emplace();
+                rendererSettings.customSettings->UseBackend(ProjectRendererBackend());
+            }
             rendererSettings.wallContrast = std::clamp(
                 rendererSettingsJson.value("wallContrast", RendererSettings{}.wallContrast),
                 0.0f,
@@ -769,6 +879,10 @@ namespace {
             },
             {"sky", SaveSky(level.sky)}
         };
+
+        if (rendererSettings.customSettings)
+            levelData["levelStats"]["rendererSettings"]["customSettings"] =
+                CustomRendererSettingsToJson(*rendererSettings.customSettings);
 
         SaveEventsAndDispatches(levelData["levelStats"]["worldSettings"], worldSettings.events, worldSettings.dispatches);
     }

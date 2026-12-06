@@ -156,7 +156,82 @@ namespace {
         static GlslangProcess process;
     }
 
-    // "ERROR: 0:12: 'x' : undeclared identifier" -> {12, "'x' : undeclared identifier"}.
+    // glslang's grammar token names as the user typed them.
+    std::string TokenText(const std::string_view token) {
+        static const std::unordered_map<std::string_view, std::string_view> names = {
+            {"SEMICOLON", "';'"}, {"COMMA", "','"}, {"COLON", "':'"}, {"EQUAL", "'='"}, {"DOT", "'.'"},
+            {"LEFT_PAREN", "'('"}, {"RIGHT_PAREN", "')'"}, {"LEFT_BRACKET", "'['"}, {"RIGHT_BRACKET", "']'"},
+            {"LEFT_BRACE", "'{'"}, {"RIGHT_BRACE", "'}'"}, {"BANG", "'!'"}, {"DASH", "'-'"}, {"TILDE", "'~'"},
+            {"PLUS", "'+'"}, {"STAR", "'*'"}, {"SLASH", "'/'"}, {"PERCENT", "'%'"}, {"LEFT_ANGLE", "'<'"},
+            {"RIGHT_ANGLE", "'>'"}, {"VERTICAL_BAR", "'|'"}, {"CARET", "'^'"}, {"AMPERSAND", "'&'"}, {"QUESTION", "'?'"},
+            {"INC_OP", "'++'"}, {"DEC_OP", "'--'"}, {"LE_OP", "'<='"}, {"GE_OP", "'>='"}, {"EQ_OP", "'=='"},
+            {"NE_OP", "'!='"}, {"AND_OP", "'&&'"}, {"OR_OP", "'||'"}, {"XOR_OP", "'^^'"}, {"LEFT_OP", "'<<'"},
+            {"RIGHT_OP", "'>>'"}, {"ADD_ASSIGN", "'+='"}, {"SUB_ASSIGN", "'-='"}, {"MUL_ASSIGN", "'*='"},
+            {"DIV_ASSIGN", "'/='"}, {"MOD_ASSIGN", "'%='"},
+            {"IDENTIFIER", "a name"}, {"TYPE_NAME", "a type name"}, {"FLOATCONSTANT", "a number"},
+            {"INTCONSTANT", "a number"}, {"UINTCONSTANT", "a number"}, {"DOUBLECONSTANT", "a number"},
+            {"BOOLCONSTANT", "true/false"}, {"$end", "the end of the file"}, {"end of file", "the end of the file"},
+        };
+        if (const auto it = names.find(token); it != names.end()) return std::string(it->second);
+        // A keyword or type (FLOAT, VEC3, RETURN ...): as written in the code.
+        std::string lower;
+        for (const char c : token) lower += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return "'" + lower + "'";
+    }
+
+    // glslang's wording made easier to read:
+    //   "'' : syntax error, unexpected IDENTIFIER, expecting COMMA or SEMICOLON"
+    //   -> "syntax error: unexpected a name, expecting ',' or ';'"
+    //   "'foo' : undeclared identifier" -> "'foo': undeclared identifier"
+    std::string FriendlyMessage(const std::string_view message) {
+        std::string subject;
+        std::string_view rest = message;
+        // "'<subject>' : <rest>"
+        if (rest.starts_with('\'')) {
+            const size_t split = rest.find("' : ");
+            if (split != std::string_view::npos) {
+                subject = std::string(rest.substr(1, split - 1));
+                rest.remove_prefix(split + 4);
+            }
+        }
+        while (rest.starts_with(' ')) rest.remove_prefix(1);
+
+        std::string text;
+        if (rest.starts_with("syntax error")) {
+            // Token names in the "unexpected X, expecting Y or Z" part.
+            text = "syntax error";
+            std::string_view tail = rest.substr(12);
+            if (tail.starts_with(',')) tail.remove_prefix(1);
+            if (!tail.empty()) text += ':';
+            size_t i = 0;
+            while (i < tail.size()) {
+                const char c = tail[i];
+                const bool tokenStart = std::isupper(static_cast<unsigned char>(c)) || c == '$';
+                size_t end = i;
+                if (tokenStart) {
+                    ++end;
+                    while (end < tail.size() && (std::isupper(static_cast<unsigned char>(tail[end])) ||
+                                                 std::isdigit(static_cast<unsigned char>(tail[end])) || tail[end] == '_')) ++end;
+                }
+                if (tokenStart && end - i >= 2) {
+                    text += TokenText(tail.substr(i, end - i));
+                    i = end;
+                } else {
+                    text += c;
+                    ++i;
+                }
+            }
+            // Near what: glslang names the token it stopped at.
+            if (!subject.empty()) text += " (at '" + subject + "')";
+            return text;
+        }
+
+        if (!subject.empty()) text = "'" + subject + "': ";
+        text += rest;
+        return text;
+    }
+
+    // "ERROR: 0:12:5: 'x' : undeclared identifier" -> {12, "'x': undeclared identifier", 5}.
     void ReadGlslangLog(const char* log, std::vector<Diagnostic>& out) {
         if (log == nullptr) return;
 
@@ -173,7 +248,7 @@ namespace {
             if (line.find("compilation errors") != std::string_view::npos) continue;
 
             Diagnostic diagnostic;
-            // <string>:<line>: message
+            // <string>:<line>[:<column>]: message
             const size_t firstColon = line.find(':');
             const size_t secondColon = firstColon == std::string_view::npos ? std::string_view::npos : line.find(':', firstColon + 1);
             int number = 0;
@@ -182,10 +257,18 @@ namespace {
                 if (std::from_chars(lineText.data(), lineText.data() + lineText.size(), number).ec == std::errc{}) {
                     diagnostic.line = std::max(0, number);
                     line.remove_prefix(secondColon + 1);
+
+                    const size_t columnEnd = line.find(':');
+                    int column = 0;
+                    if (columnEnd != std::string_view::npos && columnEnd > 0 &&
+                        std::from_chars(line.data(), line.data() + columnEnd, column).ptr == line.data() + columnEnd) {
+                        diagnostic.column = std::max(0, column);
+                        line.remove_prefix(columnEnd + 1);
+                    }
                 }
             }
 
-            diagnostic.message = Trimmed(line);
+            diagnostic.message = FriendlyMessage(Trimmed(line));
             if (!diagnostic.message.empty()) out.push_back(std::move(diagnostic));
         }
     }
@@ -382,7 +465,7 @@ std::vector<Diagnostic> Validate(const std::string_view userSource) {
     input.default_profile = GLSLANG_CORE_PROFILE;
     input.force_default_version_and_profile = false;
     input.forward_compatible = false;
-    input.messages = GLSLANG_MSG_DEFAULT_BIT;
+    input.messages = static_cast<glslang_messages_t>(GLSLANG_MSG_DEFAULT_BIT | GLSLANG_MSG_DISPLAY_ERROR_COLUMN);
     input.resource = glslang_default_resource();
 
     glslang_shader_t* shader = glslang_shader_create(&input);

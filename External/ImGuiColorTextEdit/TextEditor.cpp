@@ -945,8 +945,11 @@ void TextEditor::Render()
 					ImGui::Text("Error at line %d:", errorIt->first);
 					ImGui::PopStyleColor();
 					ImGui::Separator();
+					// Wrapped: compiler messages can be long.
 					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 0.2f, 1.0f));
-					ImGui::Text("%s", errorIt->second.c_str());
+					ImGui::PushTextWrapPos(ImGui::GetFontSize() * 40.0f);
+					ImGui::TextUnformatted(errorIt->second.c_str());
+					ImGui::PopTextWrapPos();
 					ImGui::PopStyleColor();
 					ImGui::EndTooltip();
 				}

@@ -558,7 +558,13 @@ private:
     // from one analysis of the open script, redone whenever its text changes.
     const ScriptIntellisense::Analysis& CurrentScriptAnalysis();
     [[nodiscard]] const ScriptIntellisense::Context& ScriptContext();
-    // The cursor as a byte offset into CurrentScriptAnalysis().text, and back.
+    // The open file's text: the Lua analysis's, or a shader's own copy
+    // (GlslIntellisense works on the text alone). Keeps scriptLineStarts.
+    const std::string& CurrentCodeText();
+    std::string shaderText;
+    unsigned shaderTextVersion = 0;
+    bool shaderTextValid = false;
+    // The cursor as a byte offset into CurrentCodeText(), and back.
     int ScriptCursorOffset();
     TextEditor::Coordinates ScriptCoordinatesOf(int offset);
     ScriptIntellisense::Analysis scriptAnalysis;
@@ -619,7 +625,14 @@ private:
     bool signatureHelpOpen = false;
 
     // Syntax errors, checked once typing pauses (see kSyntaxCheckDelay).
+    // Listed in the Problems panel under the code (DrawProblemsPanel), which
+    // the status bar's error count opens and closes.
     void CheckScriptSyntax();
+    void DrawProblemsPanel(float height);
+    [[nodiscard]] float ProblemsPanelHeight() const;
+    void GoToProblem(const ScriptIntellisense::SyntaxError& error);
+    bool problemsPanelOpen = true;
+    bool focusCodeNextFrame = false;
     std::vector<ScriptIntellisense::SyntaxError> syntaxErrors;
     double syntaxCheckDueTime = -1.0;
     unsigned syntaxScheduledVersion = 0;
