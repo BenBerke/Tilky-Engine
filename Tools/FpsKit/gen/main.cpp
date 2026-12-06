@@ -35,6 +35,9 @@ namespace {
             {"PistolStart", 0},      // 1: the next level start gives a Pistol Start (Restart Level sets it)
             // Added later, after PistolStart for the same reason. Reset at each level start.
             {"Invisible", 0}, {"LightAmp", 0},
+            // 1 to 5, Doom's skill levels, picked in the main menu. 3 (Normal) is what
+            // pressing Play in the editor gives. See Scripts/Level Logic/SkillFilter.lua.
+            {"Skill", 3},
         };
         for (const auto& [name, value] : variables) GlobalEventVariables::Create(name, value);
     }
@@ -74,6 +77,9 @@ namespace {
     // tag: the older ones keep theirs. FinishReservedTags checks nothing else
     // took that ID and moves the counter past it.
     constexpr TagId kSecretTagId = 41;
+    // Skill levels: which placed things each skill keeps (SkillFilter.lua), and the
+    // main menu's skill list and Nightmare question.
+    constexpr TagId kEasyTagId = 42, kNormalTagId = 43, kHardTagId = 44, kSkillMenuTagId = 45, kNightmareQuestionTagId = 46;
     std::vector<TagId> gReservedTags;
 
     void ReserveTag(const Str& name, const TagId id) {
@@ -130,6 +136,11 @@ int main(int argc, char** argv) {
                             "HUD", "Pause Menu", "Death Screen", "Intermission", "Victory", "Level List",
                             "Options Menu", "Gore Setting", "Kickable", "Liquid", "Water", "Nukage", "Lava"}) Tag(tag);
     ReserveTag("Secret", kSecretTagId);
+    ReserveTag("Easy", kEasyTagId);
+    ReserveTag("Normal", kNormalTagId);
+    ReserveTag("Hard", kHardTagId);
+    ReserveTag("Skill Menu", kSkillMenuTagId);
+    ReserveTag("Nightmare Question", kNightmareQuestionTagId);
 
     MakeEffects();
     MakeParticleEffects();

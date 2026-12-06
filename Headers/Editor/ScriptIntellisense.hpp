@@ -96,7 +96,9 @@ namespace ScriptIntellisense {
 
     enum class ItemKind : uint8_t {
         Keyword, Local, Parameter, Function, Field, Type, Global, EngineFunction, Callback,
-        Property, Method, EnumValue, Tag, Script, Level, Sound, Other
+        Property, Method, EnumValue, Tag, Script, Level, Sound, Other,
+        Directive, // `@editor`, `@define`, ... after a line-start `@`
+        Define     // a name this script `@define`s
     };
 
     struct CompletionItem {

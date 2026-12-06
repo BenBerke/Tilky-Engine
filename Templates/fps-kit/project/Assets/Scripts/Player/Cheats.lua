@@ -23,11 +23,16 @@
 -- Cheats always work while you test in the editor. In an exported game they
 -- only work if Cheats In Exported Game is ticked (Game.isExported tells which).
 --
+-- On Nightmare (Skill 5) only idclev works, as in Doom, unless Cheats On Nightmare
+-- is ticked.
+--
 -- God mode and noclip stay on from level to level, as in Doom. God mode is its
 -- own switch (Global.GodMode), separate from the Invulnerable power-up, so the
 -- power-up running out doesn't turn it off.
 
 public bool cheatsInExportedGame = false
+public bool cheatsOnNightmare = false   -- Doom turns every cheat but idclev off on its hardest skill
+public string skillVariable = "Skill"
 
 public Key flyUpKey = Key.Space
 public Key flyDownKey = Key.C
@@ -285,6 +290,9 @@ local function CheckTyped()
         ChangeLevel(tonumber(level))
         return
     end
+    -- Doom checks idclev on every skill, the rest only below Nightmare.
+    if not cheatsOnNightmare and Game.GetVariable(skillVariable) >= 5 then return end
+
     local track = typed:match("idmus(%d%d)$")
     if track ~= nil then
         typed = ""

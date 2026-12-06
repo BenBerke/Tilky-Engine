@@ -1260,11 +1260,68 @@ Analysis Analyze(std::string text, const Context& context) {
     return analysis;
 }
 
+namespace {
+    // What follows a line-start `@` (see LuaScriptCompiler.hpp).
+    const std::vector<CompletionItem>& DirectiveItems() {
+        static const std::vector<CompletionItem> items = {
+            {"editor", ItemKind::Directive, "@editor ... @end",
+             "The lines up to @end only exist in the editor (and in Play). Export removes them from the game."},
+            {"export", ItemKind::Directive, "@export ... @end",
+             "The lines up to @end only exist in the exported game. The editor and Play skip them."},
+            {"end", ItemKind::Directive, "@end", "Ends an @editor or @export block. Blocks don't nest."},
+            {"define", ItemKind::Directive, "@define NAME VALUE",
+             "Every NAME after this line becomes VALUE, in this script only. Strings and comments are left alone; no macros."},
+        };
+        return items;
+    }
+
+    struct DefineInfo {
+        std::string name;
+        std::string value;
+    };
+
+    // `@define NAME VALUE` in a directive token, else nullopt.
+    std::optional<DefineInfo> ParseDefine(const std::string_view line) {
+        std::size_t i = 1; // past '@'
+        if (line.substr(i, 6) != "define") return std::nullopt;
+        i += 6;
+        const auto blank = [&](const std::size_t at) { return at < line.size() && (line[at] == ' ' || line[at] == '\t'); };
+        if (!blank(i)) return std::nullopt;
+        while (blank(i)) ++i;
+        const std::size_t nameBegin = i;
+        while (i < line.size() && IsNameChar(line[i])) ++i;
+        if (i == nameBegin || !IsNameStart(line[nameBegin])) return std::nullopt;
+        DefineInfo info{std::string(line.substr(nameBegin, i - nameBegin)), {}};
+        while (blank(i)) ++i;
+        std::string_view value = line.substr(i);
+        if (const std::size_t comment = value.find("--"); comment != std::string_view::npos) value = value.substr(0, comment);
+        while (!value.empty() && (value.back() == ' ' || value.back() == '\t')) value.remove_suffix(1);
+        info.value = value;
+        return info;
+    }
+}
+
 Completion Complete(const Analysis& a, const int cursor, const bool manual, const Context& context) {
     Completion none;
     none.replaceBegin = cursor;
 
-    // Inside a comment or a directive line: nothing.
+    // Typing the word after a line-start `@`: the directives.
+    for (const Token& token : a.tokens) {
+        if (token.begin >= cursor) break;
+        if (token.kind != TokenKind::Directive || cursor > token.end) continue;
+
+        const std::string_view typed = std::string_view(a.text).substr(token.begin + 1, cursor - token.begin - 1);
+        if (!std::ranges::all_of(typed, [](const char c) { return IsNameChar(c); })) return none;
+
+        Completion completion;
+        completion.replaceBegin = token.begin + 1;
+        completion.scoped = true;
+        for (const CompletionItem& item : DirectiveItems())
+            if (StartsWithNoCase(item.text, typed) && item.text != typed) completion.items.push_back(item);
+        return completion;
+    }
+
+    // Inside a comment or the rest of a directive line: nothing.
     for (const Token& token : a.tokens) {
         if (token.begin >= cursor) break;
         if ((token.kind == TokenKind::Comment || token.kind == TokenKind::Directive) && cursor <= token.end) return none;
@@ -1331,6 +1388,15 @@ Completion Complete(const Analysis& a, const int cursor, const bool manual, cons
         if (symbol.name == word || !StartsWithNoCase(symbol.name, word)) continue;
         if (!seen.insert(symbol.name).second) continue;
         own.push_back(SymbolItem(symbol));
+    }
+    // Names @define'd on an earlier line.
+    for (const Token& token : a.tokens) {
+        if (token.begin >= cursor) break;
+        if (token.kind != TokenKind::Directive || token.end >= cursor) continue;
+        std::optional<DefineInfo> define = ParseDefine(std::string_view(a.text).substr(token.begin, token.end - token.begin));
+        if (!define || define->name == word || !StartsWithNoCase(define->name, word)) continue;
+        if (!seen.insert(define->name).second) continue;
+        own.push_back({define->name, ItemKind::Define, "@define " + define->name + " " + define->value, {}});
     }
     std::ranges::stable_sort(own, {}, [](const CompletionItem& item) { return Lower(item.text); });
 

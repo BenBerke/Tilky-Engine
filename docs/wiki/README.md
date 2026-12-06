@@ -10,6 +10,8 @@ Reference pages for everything you can place in a level and everything a Lua scr
   script, step by step.
 - [Callback Functions](CallbackFunctions.md) lists every function the engine calls on your
   scripts, when it calls it and in what order.
+- [Directives](Directives.md): `@editor` / `@export` blocks for code only the editor or only the
+  exported game gets, and `@define` for named values.
 
 ## World
 

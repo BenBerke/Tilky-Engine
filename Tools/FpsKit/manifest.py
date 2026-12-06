@@ -46,6 +46,8 @@ def main():
         manifest["pictures"][name] = png_size(os.path.join(assets, "UI", "Pictures", name + ".png"))
     for word in extract.WORDS:
         manifest["words"][word] = png_size(os.path.join(assets, "UI", "Words", word + ".png"))
+    for word in extract.WORD_PICTURES:
+        manifest["words"][word] = png_size(os.path.join(assets, "UI", "Words", word + ".png"))
     manifest["words"]["Tally Digit"] = png_size(os.path.join(assets, "UI", "Digits", "Tally 0.png"))
     # What fx_art.py adds after extract.py.
     for word in ["Options", "Gore", "Off", "Normal", "Extra"]:

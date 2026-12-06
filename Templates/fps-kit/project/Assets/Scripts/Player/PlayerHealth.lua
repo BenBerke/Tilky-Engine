@@ -23,6 +23,7 @@ public string armorVariable = "Armor"
 public string armorTypeVariable = "ArmorType"     -- 0 none, 1 green, 2 blue
 public string incomingVariable = "IncomingDamage"
 public string godModeVariable = "Invulnerable"    -- not 0: nothing hurts (the iddqd cheat sets Global.GodMode, see Cheats.lua)
+public string skillVariable = "Skill"             -- skill 1 (Please Don't Kill Me!) halves every hit, as Doom's easiest does
 
 public number greenArmorAbsorbs = 0.333           -- share of each hit armour takes
 public number blueArmorAbsorbs = 0.5
@@ -35,6 +36,10 @@ local lastPainSound = -100
 -- Called by scripts. amount is how much the hit does before armour.
 public function TakeDamage(amount)
     if Game.GetVariable(godModeVariable) ~= 0 or Global.GodMode then return end
+
+    -- Doom's easiest skill: half of every hit, rounded down.
+    if Game.GetVariable(skillVariable) == 1 then amount = math.floor(amount / 2) end
+    if amount <= 0 then return end
 
     local health = Game.GetVariable(healthVariable)
     if health <= 0 then return end -- already dead

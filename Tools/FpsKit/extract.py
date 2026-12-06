@@ -262,6 +262,12 @@ WORDS = ["New Game", "Select Level", "Quit Game", "Resume", "Restart Level", "Ma
          "You Win", "Continue", "Back", "Choose Level", "Outpost", "Keys", "Courtyard", "The Tripod", "Finished",
          "Kills", "Items", "Secret", "Time"]
 
+# Menu words whose text can't be a file name (Windows forbids "?"): file name -> text.
+# The skill names are Freedoom's own, from its M_JKILL ... M_NMARE pictures.
+WORD_PICTURES = {"Choose Skill Level": "Choose Skill Level", "Skill 1": "Please don't kill me!",
+                 "Skill 2": "Will this hurt?", "Skill 3": "Bring on the pain.", "Skill 4": "Extreme Carnage",
+                 "Skill 5": "Mayhem!"}
+
 # Sound lumps grouped into plain, readable names.
 SOUNDS = {
     "Weapons": {"DSPISTOL": "pistol", "DSSHOTGN": "shotgun", "DSSGCOCK": "shotgun cock", "DSDSHTGN": "super shotgun",
@@ -521,6 +527,15 @@ def write_words(assets, manifest):
         w, h, rgba = draw_word(word)
         write_png(os.path.join(assets, "UI", "Words", word + ".png"), w, h, rgba)
         manifest.setdefault("words", {})[word] = [w, h]
+    write_word_pictures(assets, manifest)
+
+
+def write_word_pictures(assets, manifest):
+    """WORD_PICTURES only. `python -I extract.py --words <Assets>` runs just this, without a WAD."""
+    for name, text in WORD_PICTURES.items():
+        w, h, rgba = draw_word(text)
+        write_png(os.path.join(assets, "UI", "Words", name + ".png"), w, h, rgba)
+        manifest.setdefault("words", {})[name] = [w, h]
 
 
 def write_font(assets):
@@ -616,6 +631,9 @@ def write_phase1_textures(phase1, assets, paths):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--words":
+        write_word_pictures(sys.argv[2], {})
+        return
     wad = Wad(sys.argv[1])
     assets = sys.argv[2]
     manifest = {"enemies": {}, "props": {}, "effects": {}}

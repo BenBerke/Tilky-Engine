@@ -988,6 +988,8 @@ namespace {
             case K::Script: return "script";
             case K::Level: return "level";
             case K::Sound: return "sound";
+            case K::Directive: return "directive";
+            case K::Define: return "define";
             default: return "";
         }
     }

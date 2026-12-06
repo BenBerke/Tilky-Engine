@@ -807,6 +807,10 @@ end
 an exported game. `Game.isExported` is always the opposite. Use them for things only you should get
 while testing, such as cheats or a debug overlay. Assigning to either raises an error.
 
+Code behind `if Game.isEditor` still ships in the exported game; it just doesn't run there. To leave
+it out of the game entirely, put it between `@editor` and `@end` instead. See
+[Directives](Directives.md).
+
 ---
 
 ## Sky

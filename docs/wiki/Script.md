@@ -67,6 +67,12 @@ script's switch through a [Behaviour reference](#behaviour-references): `behavio
   form, not your `.lua` source. A script with a mistake in it stops the export and is listed in its
   output.
 
+### Editor-only code
+
+Lines between `@editor` and `@end` only exist in the editor; the exported game doesn't have them.
+`@export` ... `@end` is the opposite, and `@define NAME VALUE` gives a value a name. See
+[Directives](Directives.md).
+
 ## Public fields
 
 A public field is a top-level variable the inspector can edit. Declare it with `public`, its

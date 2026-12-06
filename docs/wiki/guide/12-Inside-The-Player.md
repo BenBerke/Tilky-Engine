@@ -214,6 +214,7 @@ script has **Fuse** and **Bounciness**. How much it hurts is on `Prefabs/Effects
 
 The **Cheats** script has Doom's cheats. Type one while playing, without pressing Enter. They always work while
 you test in the editor. In an exported game they only work if you tick **Cheats In Exported Game**.
+On skill 5 (Mayhem!) only `idclev` works, as in Doom, unless you tick **Cheats On Nightmare**.
 
 | Type | What it does |
 |---|---|

@@ -18,7 +18,9 @@ local ROUTES = {
         { call = function() log("menu gore now", V("GoreLevel")); Game.SetVariable("GoreLevel", 1) end },
         { click = { 0.275, 0.605 } }, { wait = 0.2 },
         { click = { 0.275, 0.605 } }, { wait = 0.2 }, { shot = "menu_levels" },
-        { click = { 0.275, 0.505 } }, { wait = 1 },
+        { click = { 0.275, 0.505 } }, { wait = 0.2 }, { shot = "menu_skills" },
+        -- The skill list: Bring on the pain. (skill 3, Normal).
+        { click = { 0.275, 0.6275 } }, { wait = 1 },
     },
     ["Level 1 - Outpost"] = {
         { wait = 0.3 }, { shot = "l1_start" }, { report = "start" },

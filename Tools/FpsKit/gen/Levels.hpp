@@ -168,6 +168,14 @@ struct LevelB {
         return id;
     }
 
+    // Doom's skill boxes: the placed thing is only there on these skills (tags Easy,
+    // Normal, Hard; see Scripts/Level Logic/SkillFilter.lua). Untagged = every skill.
+    ID Skills(const ID id, const std::vector<Str>& skills) {
+        if (Entity* e = level.GetEntity(id))
+            for (const Str& skill : skills) e->tagIds.push_back(Tag(skill));
+        return id;
+    }
+
     // Places a prefab flat on the wall at (x, z), snapped to it the way the inspector's
     // Snap to Wall does, on the side (fromX, fromZ) is on. The snap is saved with the
     // level, so the editor shows it and keeps the prefab on the wall.
@@ -593,6 +601,7 @@ inline void Level1(LevelB& b) {
     b.Put("Pickups/Ammo/Clip", -24, 72);
     b.Put("Pickups/Ammo/Grenade", -12, 72);
     b.Put("Pickups/Health/Stimpack", 24, 72);
+    b.Skills(b.Put("Pickups/Health/Medikit", 24, 84), {"Easy"}); // an extra one on the easy skills
     b.Put("Decorations/Tall Lamp", -40, 88);
     b.Put("Decorations/Tall Lamp", 40, 88);
 
@@ -609,7 +618,7 @@ inline void Level1(LevelB& b) {
     b.Put("Pickups/Ammo/Shells", 12, 200);
     b.Put("Enemies/Zombie", -56, 260);
     b.Put("Enemies/Shotgun Zombie", 0, 270);
-    b.Put("Enemies/Zombie", 56, 260);
+    b.Skills(b.Put("Enemies/Zombie", 56, 260), {"Normal", "Hard"});
     b.Put("Hazards/Explosive Barrel", -30, 276);
     b.Put("Hazards/Explosive Barrel", 30, 276);
     b.Put("Decorations/Column", -72, 200);
@@ -620,12 +629,15 @@ inline void Level1(LevelB& b) {
     b.Put("Pickups/Ammo/Clip", 70, 240);
 
     b.Put("Enemies/Serpentipede", -40, 350);
-    b.Put("Enemies/Serpentipede", 40, 350);
+    b.Skills(b.Put("Enemies/Serpentipede", 40, 350), {"Hard"});
     b.Put("Pickups/Health/Medikit", 0, 350);
     b.PutOnWall("Level Logic/Exit Switch", 0, 432, 0, 412);
 
     b.Note(0, 8, "WELCOME! These yellow notes are comments: they only exist in the editor. "
                  "Press Play to try the level. WASD moves, the mouse looks, E uses things, left click shoots, Esc pauses.");
+    b.Note(96, 300, "SKILL LEVELS: the Zombie on the right has the tags Normal and Hard, so it's gone on the two easy skills. "
+                    "The Serpentipede on the right is Hard only, and the Medikit by the start is Easy only. "
+                    "Anything without one of those tags is there on every skill.");
     b.Note(0, 48, "THE PLAYER is a prefab: Prefabs/Player/Player. To start a level somewhere else, just move it. "
                   "Every level needs exactly one.");
     b.Note(-24, 60, "PICKUPS are prefabs too. Drag any from Prefabs/Pickups onto the map. They need no setup.");
@@ -733,7 +745,7 @@ inline void Level2(LevelB& b) {
     b.Put("Decorations/Short Green Torch", 90, 8);
 
     b.Put("Enemies/Serpentipede", -180, 30);
-    b.Put("Enemies/Serpentipede", -180, 100);
+    b.Skills(b.Put("Enemies/Serpentipede", -180, 100), {"Normal", "Hard"});
     b.Put("Enemies/Zombie", -130, 96);
     b.Put("Pickups/Keys/Red Key", -190, 64);
     b.Put("Weapons/Pickups/Super Shotgun", -150, 64);
@@ -741,7 +753,7 @@ inline void Level2(LevelB& b) {
     b.Put("Pickups/Ammo/Grenade Box", -146, 30);
 
     b.Put("Enemies/Flesh Worm", -50, 200);
-    b.Put("Enemies/Flesh Worm", 50, 200);
+    b.Skills(b.Put("Enemies/Flesh Worm", 50, 200), {"Hard"});
     b.PutOnWall("Level Logic/Switch", -72, 180, -60, 180);
     b.Put("Pickups/Health/Medikit", 60, 150);
     b.Put("Pickups/Keys/Blue Key", 0, 300);
@@ -835,7 +847,7 @@ inline void Level3(LevelB& b) {
 
     b.Put("Enemies/Serpentipede", -100, 200);
     b.Put("Enemies/Serpentipede", 100, 200);
-    b.Put("Enemies/Serpentipede", 0, 280);
+    b.Skills(b.Put("Enemies/Serpentipede", 0, 280), {"Hard"});
     b.Put("Enemies/Shotgun Zombie", -60, 90);
     b.Put("Enemies/Shotgun Zombie", 60, 90);
     b.Put("Enemies/Deadflare", 0, 60, 180, 20);
@@ -856,7 +868,7 @@ inline void Level3(LevelB& b) {
     b.Put("Pickups/Armor/Blue Armor", -30, 190);
 
     b.Put("Enemies/Flesh Worm", -192, 160, 90);
-    b.Put("Enemies/Flesh Worm", -200, 150, 90);
+    b.Skills(b.Put("Enemies/Flesh Worm", -200, 150, 90), {"Normal", "Hard"});
     b.Put("Enemies/Pain Bringer", 192, 160, 270);
     b.Put("Enemies/Serpentipede", 200, 145, 270);
     b.Put("Enemies/Minigun Zombie", 0, 350);
@@ -939,7 +951,7 @@ inline void Level4(LevelB& b) {
     b.Put("Pickups/Health/Medikit", 150, 340);
 
     b.Put("Enemies/Hangman", -120, 330);
-    b.Put("Enemies/Hangman", 120, 330);
+    b.Skills(b.Put("Enemies/Hangman", 120, 330), {"Hard"});
     b.Put("Enemies/Combat Slug", -130, 180, 90);
     b.Put("Enemies/Technospider", 130, 180, 270);
     b.Put("Enemies/Matribite", 0, 340, 180, 20);

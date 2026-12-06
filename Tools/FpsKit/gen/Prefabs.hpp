@@ -448,6 +448,11 @@ inline void MakeEnemy(const EnemySpec& s) {
         brain.publicValues["kind"] = s.kind;
         if (!s.projectile.empty()) brain.publicValues["projectilePrefab"] = PrefabRef("Prefabs/Projectiles/" + s.projectile + ".prefab");
         if (s.raisable) brain.publicValues["raisePrefab"] = PrefabRef("Prefabs/Enemies/" + s.name + ".prefab");
+        // Nightmare brings back what counts as a kill (Doom's MF_COUNTKILL), where it first stood.
+        if (s.counts) {
+            brain.publicValues["respawnPrefab"] = PrefabRef("Prefabs/Enemies/" + s.name + ".prefab");
+            brain.publicValues["fogPrefab"] = PrefabRef("Prefabs/Effects/Teleport Fog.prefab");
+        }
 
         // ── Counting ──
         if (s.counts) {
@@ -541,6 +546,8 @@ inline void MakeSpecialEnemies() {
             AddTargetAI(e, 100.0f, 0.0f);
             ComponentScript& brain = AddLua(e, "Scripts/Enemies/DoomMonster");
             brain.publicValues["kind"] = Str("CommanderKeen");
+            brain.publicValues["respawnPrefab"] = PrefabRef("Prefabs/Enemies/Captive Pod.prefab");
+            brain.publicValues["fogPrefab"] = PrefabRef("Prefabs/Effects/Teleport Fog.prefab");
             AddLua(e, "Scripts/Enemies/CaptivePod");
 
             e.events.push_back(Ev(PayloadOnStart{}, {Self("Count Me")}));
@@ -771,9 +778,17 @@ inline Dispatch AddCapped(const Str& var, const float amount, const float cap) {
     return Dp("Pick Up", AddVar(var, amount), 0.0f, {ThenIf(Inst("Cap " + var + " " + std::to_string(static_cast<int>(cap))), If(var, GT, cap))});
 }
 
+// "Add <amount> to <var>", twice over on skills 1 and 5, as Doom's P_GiveAmmo does.
+inline void AddAmmo(std::vector<Dispatch>& effects, const Str& var, const float amount) {
+    effects.push_back(Dp("Pick Up", AddVar(var, amount), 0.0f,
+                         {ThenIf(Self("Double " + var), If("Skill", EQ, 1)), ThenIf(Self("Double " + var), If("Skill", GE, 5))}));
+    effects.push_back(Dp("Double " + var, AddVar(var, amount)));
+}
+
 inline void MakePickups() {
     const auto ammo = [](const Str& name, const Str& var, const float amount, const Str& maxVar, const Str& message, const Str& art = "") {
-        PickupSpec s{"Pickups/Ammo", name, art.empty() ? name : art, IfVars(var, LT, maxVar), {Dp("Pick Up", AddVar(var, amount))}, {}, message};
+        PickupSpec s{"Pickups/Ammo", name, art.empty() ? name : art, IfVars(var, LT, maxVar), {}, {}, message};
+        AddAmmo(s.effects, var, amount);
         MakePickup(s);
     };
     ammo("Clip", "Bullets", 10, "MaxBullets", "Picked up a clip.");
@@ -787,11 +802,14 @@ inline void MakePickups() {
     ammo("Grenade", "Grenades", 1, "MaxGrenades", "Picked up a grenade.");
     ammo("Grenade Box", "Grenades", 5, "MaxGrenades", "Picked up a box of grenades.");
 
-    MakePickup({"Pickups/Ammo", "Backpack", "Backpack", {}, {
-        Dp("Pick Up", SetVar("HasBackpack", 1)), Dp("Pick Up", SetVar("MaxBullets", 400)), Dp("Pick Up", SetVar("MaxShells", 100)),
-        Dp("Pick Up", SetVar("MaxRockets", 100)), Dp("Pick Up", SetVar("MaxCells", 600)), Dp("Pick Up", SetVar("MaxGrenades", 40)),
-        Dp("Pick Up", AddVar("Bullets", 10)), Dp("Pick Up", AddVar("Shells", 4)), Dp("Pick Up", AddVar("Rockets", 1)), Dp("Pick Up", AddVar("Cells", 20)), Dp("Pick Up", AddVar("Grenades", 1))},
-        {}, "Picked up a backpack full of ammo!"});
+    {
+        std::vector<Dispatch> effects{
+            Dp("Pick Up", SetVar("HasBackpack", 1)), Dp("Pick Up", SetVar("MaxBullets", 400)), Dp("Pick Up", SetVar("MaxShells", 100)),
+            Dp("Pick Up", SetVar("MaxRockets", 100)), Dp("Pick Up", SetVar("MaxCells", 600)), Dp("Pick Up", SetVar("MaxGrenades", 40))};
+        for (const auto& [var, amount] : std::vector<std::pair<Str, float>>{{"Bullets", 10}, {"Shells", 4}, {"Rockets", 1}, {"Cells", 20}, {"Grenades", 1}})
+            AddAmmo(effects, var, amount);
+        MakePickup({"Pickups/Ammo", "Backpack", "Backpack", {}, effects, {}, "Picked up a backpack full of ammo!"});
+    }
 
     MakePickup({"Pickups/Health", "Stimpack", "Stimpack", If("Health", LT, 100), {AddCapped("Health", 10, 100)}, {}, "Picked up a stimpack."});
     MakePickup({"Pickups/Health", "Medikit", "Medikit", If("Health", LT, 100), {AddCapped("Health", 25, 100)}, {}, "Picked up a medikit."});
@@ -823,7 +841,7 @@ inline void MakePickups() {
 
     const auto weapon = [](const Str& name, const Str& owned, const Str& ammoVar, const float ammoAmount, const Str& message) {
         std::vector<Dispatch> effects{Dp("Pick Up", SetVar(owned, 1))};
-        if (!ammoVar.empty()) effects.push_back(Dp("Pick Up", AddVar(ammoVar, ammoAmount)));
+        if (!ammoVar.empty()) AddAmmo(effects, ammoVar, ammoAmount);
         MakePickup({"Weapons/Pickups", name, name, {}, effects, {}, message, "Weapons/weapon pickup"});
     };
     weapon("Chainsaw", "HasChainsaw", "", 0, "A chainsaw! Find some meat!");
@@ -1045,6 +1063,7 @@ inline void MakePlayer(const std::vector<Str>& weaponViews) {
         }
         AddLua(e, "Scripts/Player/PlayerHealth");
         AddLua(e, "Scripts/Player/Cheats");
+        AddLua(e, "Scripts/Level Logic/SkillFilter"); // removes what the Easy/Normal/Hard tags leave out
         {
             auto& powerups = AddLua(e, "Scripts/Player/Powerups");
             powerups.publicValues["invulnerabilityShader"] = AssetRef("Shaders/Invulnerability.glsl");

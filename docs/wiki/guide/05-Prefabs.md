@@ -109,6 +109,35 @@ Some prefabs have a field for you to fill in. The teleporter is the first one yo
 3. Right-click the trigger. In the inspector, find its **Teleporter** script.
 4. Drag the destination from the map or the **Hierarchy** panel into the **Destination** field.
 
+## Skill levels
+
+The main menu asks for a skill when you start a new game, as Doom does. A placed monster, item or anything
+else can be left out of some skills with three tags:
+
+| Tag | It's there on |
+|---|---|
+| **Easy** | Please Don't Kill Me! and Will This Hurt? (skills 1 and 2) |
+| **Normal** | Bring On The Pain. (skill 3) |
+| **Hard** | Extreme Carnage and Mayhem! (skills 4 and 5) |
+
+- **No skill tag:** it's there on every skill. Most things don't need one.
+- **One or more tags:** it's only there on those skills. A Zombie tagged **Normal** and **Hard** is gone
+  on the two easy skills. A Medikit tagged **Easy** is an extra one for beginners.
+
+Add the tags in the inspector, on the copy in your level. Level 1 has an example of each, with a comment
+next to them. The **SkillFilter** script on the player removes the rest the moment a level starts.
+Pressing Play in the editor gives skill 3. To try another, change the **Skill** variable in
+**Project Settings > Event Variables** to 1–5.
+
+The skill does more than choose what's there, as in Doom:
+
+- **Skill 1:** you take half damage.
+- **Skills 1 and 5:** ammo pickups give twice as much.
+- **Skill 5 (Mayhem!, Doom's Nightmare):** monsters react and fire at once, Demon-type monsters move and
+  bite twice as fast, and Imp, Cacodemon, Hell Knight and Baron fireballs fly twice as fast. A dead
+  monster can come back where it first stood after 12 seconds. Every cheat except `idclev` is off.
+- **Skills 1 and 2:** a Boss Spitter only throws every other cube.
+
 ## Changing one, or changing all of them
 
 The prefab file and the copies in your levels stay linked. This is the most useful thing to

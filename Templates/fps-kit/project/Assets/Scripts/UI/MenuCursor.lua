@@ -17,6 +17,7 @@ public string pictureTwo = "UI/Pictures/M_SKULL2.png"
 public number gap = 0.008         -- space between the skull and the button, as a share of the screen
 
 public number blinkSeconds = 0.229 -- the skull swaps pictures every 8 tics, as Doom's does
+public int startItem = 1           -- the button it starts on, counted from the top (Doom's skill list starts on the 3rd)
 
 local items = nil
 local selected = 1
@@ -32,6 +33,10 @@ local function FindItems()
     table.sort(items, function(a, b) return a.uiTransform.anchorMin.y < b.uiTransform.anchorMin.y end)
 end
 
+function Start()
+    selected = math.max(1, startItem)
+end
+
 local function Select(index)
     if index ~= selected then Audio.Play2D(moveSound) end
     selected = index
@@ -40,6 +45,7 @@ end
 function Update()
     if items == nil then FindItems() end
     if #items == 0 then return end
+    if selected > #items then selected = 1 end
 
     for index, item in ipairs(items) do
         if item.uiButton.isHovered then Select(index) end

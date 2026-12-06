@@ -20,6 +20,15 @@
 -- Kind on the prefab's DoomMonster script. Its Flipbook must have one frame per
 -- picture letter, named "A", "B", ... (see Animations/Enemies/<name>/Frames.fpk).
 -- Other scripts can add kinds too, before the level starts: Global.DoomKinds[name] = {...}.
+--
+-- Skill levels (the Skill event variable, 1 to 5, from the main menu), as Doom's:
+--   * Nightmare (5): no reaction time, so it can fire the moment it sees you; it can
+--     fire in the middle of a walk; Demons and Spectres move, bite and flinch twice
+--     as fast (their states marked fastStates); Imp, Cacodemon, Hell Knight and Baron
+--     fireballs fly at fastMissileSpeed; and 12 seconds after it dies, a monster with
+--     a Respawn Prefab may come back where it first stood, in a flash of fog.
+--   * Which monsters are in the level at all is SkillFilter.lua's job (the Easy,
+--     Normal and Hard tags).
 
 public string kind = "Zombieman"
 public Entity projectilePrefab = nil   -- what its missile attack fires
@@ -32,6 +41,9 @@ public number dropTossUp = 5           -- units a tic the drop starts upward, at
 public number dropTossUpRandom = 4     -- plus up to this much more, at random (ZDoom's)
 public number dropTossSideways = 1     -- up to this many units a tic sideways, either way (ZDoom's; 0 = straight up)
 public string soundPrefix = ""         -- put before every sound path: "Doom/" plays Doom/Sounds/... instead of Sounds/...
+public Entity respawnPrefab = nil      -- Nightmare: what comes back where it first stood (its own prefab; empty = never comes back)
+public Entity fogPrefab = nil          -- Nightmare: the flash where the body was and where it comes back
+public string skillVariable = "Skill"  -- 5 is Nightmare: see "Skill levels" below
 
 -- ── Doom's numbers ──────────────────────────────────────────────────────────
 
@@ -50,7 +62,7 @@ local function Snd(name) return "Sounds/" .. name .. ".wav" end
 local function Seq(states, name, frames, nextName)
     for i, f in ipairs(frames) do
         local following = i < #frames and (name .. (i + 1)) or nextName
-        states[name .. i] = { frame = f[1], tics = f[2], action = f[3], next = following }
+        states[name .. i] = { frame = f[1], tics = f[2], action = f[3], next = following, group = name }
     end
 end
 
@@ -129,7 +141,7 @@ do local s = {}
     Seq(s, "death", { { "I", 8 }, { "J", 8, "Scream" }, { "K", 6 }, { "L", 6, "Fall" }, { "M", -1 } }, nil)
     Seq(s, "raise", { { "M", 8 }, { "L", 8 }, { "K", 6 }, { "J", 6 }, { "I", 6 } }, "see1")
     KINDS.Imp = { states = s, speed = 8, radius = 20, mass = 100, painChance = 200, reactionTime = 8,
-        melee = "missile1", missile = true, missileSpeed = 10, missileSound = Snd("World/fireball shoot"),
+        melee = "missile1", missile = true, missileSpeed = 10, fastMissileSpeed = 20, missileSound = Snd("World/fireball shoot"),
         see = { Snd("Monsters/serpentipede sight 1"), Snd("Monsters/serpentipede sight 2") }, pain = Snd("Monsters/zombie pain"),
         death = { Snd("Monsters/serpentipede death 1"), Snd("Monsters/serpentipede death 2") },
         active = Snd("Monsters/serpentipede active"), claw = Snd("Monsters/claw") }
@@ -146,6 +158,7 @@ do local s = {}
     Seq(s, "raise", { { "N", 5 }, { "M", 5 }, { "L", 5 }, { "K", 5 }, { "J", 5 }, { "I", 5 } }, "see1")
     KINDS.Demon = { states = s, speed = 10, radius = 30, mass = 400, painChance = 180, reactionTime = 8,
         melee = "melee1", attackSound = Snd("Monsters/worm attack"),
+        fastStates = { see = true, melee = true, pain = true }, -- Doom's S_SARG_RUN1 to S_SARG_PAIN2
         see = { Snd("Monsters/worm sight") }, pain = Snd("Monsters/worm pain"), death = { Snd("Monsters/worm death") },
         active = Snd("Monsters/worm active") }
     KINDS.Spectre = {}
@@ -174,7 +187,7 @@ do local s = {}
     Seq(s, "death", { { "G", 8 }, { "H", 8, "Scream" }, { "I", 8 }, { "J", 8 }, { "K", 8, "Fall" }, { "L", -1 } }, nil)
     Seq(s, "raise", { { "L", 8 }, { "K", 8 }, { "J", 8 }, { "I", 8 }, { "H", 8 }, { "G", 8 } }, "see1")
     KINDS.Cacodemon = { states = s, speed = 8, radius = 31, mass = 400, painChance = 128, reactionTime = 8,
-        missile = true, flies = true, missileSpeed = 10, missileSound = Snd("World/fireball shoot"),
+        missile = true, flies = true, missileSpeed = 10, fastMissileSpeed = 20, missileSound = Snd("World/fireball shoot"),
         see = { Snd("Monsters/trilobite sight") }, pain = Snd("Monsters/worm pain"), death = { Snd("Monsters/trilobite death") },
         active = Snd("Monsters/worm active") }
 end
@@ -191,7 +204,7 @@ do
         Seq(s, "death", { { "I", 8 }, { "J", 8, "Scream" }, { "K", 8 }, { "L", 8, "Fall" }, { "M", 8 }, { "N", 8 }, { "O", -1 } }, nil)
         Seq(s, "raise", { { "O", 8 }, { "N", 8 }, { "M", 8 }, { "L", 8 }, { "K", 8 }, { "J", 8 }, { "I", 8 } }, "see1")
         return { states = s, speed = 8, radius = 24, mass = 1000, painChance = 50, reactionTime = 8,
-            melee = "missile1", missile = true, species = "Bruiser", missileSpeed = 15, missileSound = Snd("World/fireball shoot"),
+            melee = "missile1", missile = true, species = "Bruiser", missileSpeed = 15, fastMissileSpeed = 20, missileSound = Snd("World/fireball shoot"),
             see = { Snd(sight) }, pain = Snd("Monsters/worm pain"), death = { Snd(death) },
             active = Snd("Monsters/worm active"), claw = Snd("Monsters/claw") }
     end
@@ -375,6 +388,12 @@ local stoppedFlying = false
 local fire = nil           -- Arch-vile: its fire, while it burns
 local fireTics = 0
 local fireVictim = nil
+local nightmare = false    -- skill 5: Doom's fast monsters and respawning
+local vanished = false     -- went to Doom's S_NULL: no body left to come back
+local corpseTics = 0       -- tics since its body came to rest (Doom counts movecount up)
+local levelTic = 0         -- tics since it started: Doom tries respawns only every 32nd
+local spawnPosition = nil  -- where it first stood, and which way it faced: Nightmare brings it back there
+local spawnRotation = nil
 
 -- Doom's P_Random.
 local function P_Random() return math.random(0, 255) end
@@ -483,6 +502,7 @@ local function SetState(name)
         if name == nil then
             -- Doom's S_NULL: nothing more to show (Lost Souls and Pain Elementals vanish).
             tics = -1
+            vanished = true
             return
         end
         if name == "remove" then
@@ -501,6 +521,8 @@ local function SetState(name)
         state = st
         stateSerial = stateSerial + 1
         tics = st.tics
+        -- Nightmare halves the tics of the fast states (Demons'), as Doom's G_InitNew does.
+        if nightmare and tics > 0 and def.fastStates ~= nil and def.fastStates[st.group] then tics = math.floor(tics / 2) end
         if entity.hasFlipbook and (not entity.hasSprite or entity.sprite.isActive) then entity.flipbook:SetFrame(st.frame) end
         SetWalking(st.action == "Chase" or st.action == "VileChase" or st.action == "Hoof"
                    or st.action == "Metal" or st.action == "BabyMetal")
@@ -611,7 +633,8 @@ function Actions.Chase()
 
     if justAttacked then
         justAttacked = false
-        if Pathfinder() ~= nil then Pathfinder():PickNewDirection() end
+        -- Nightmare keeps walking the same way, so it can fire again sooner.
+        if not nightmare and Pathfinder() ~= nil then Pathfinder():PickNewDirection() end
         return
     end
 
@@ -635,7 +658,8 @@ function Actions.Chase()
         else
             midStride = pf ~= nil and pf.holdTimeLeft > pf.chaseStep + 0.0001
         end
-        if not midStride and CheckMissileRange() then
+        -- Nightmare fires mid-walk too.
+        if (nightmare or not midStride) and CheckMissileRange() then
             SetState("missile1")
             justAttacked = true
             return
@@ -729,7 +753,7 @@ local function SpawnMissile(turn, raise, extraTics)
 
     local shot = Game.CreateEntity(projectilePrefab)
     if shot == nil then return end
-    local perTic = def.missileSpeed or 10
+    local perTic = (nightmare and def.fastMissileSpeed) or def.missileSpeed or 10
     local speed = perTic * TICRATE
     local ticsAway = math.max(1, math.floor(AproxDistance(t.x - me.x, t.z - me.z) / perTic))
     local climb = (t.y - me.y) / ticsAway * TICRATE
@@ -1107,12 +1131,15 @@ function Actions.VileChase()
                         PlaySound(def.raiseSound, false, p)
 
                         Global.DoomCorpses[id] = nil
+                        local info = Global.DoomMonsters[body.id]
+                        Global.DoomMonsters[body.id] = nil
                         local rotation = body.transform.rotation
                         body:Destroy()
                         local risen = Game.CreateEntity(corpse.prefab, p, rotation)
                         if risen ~= nil then
                             Global.RaiseOrders = Global.RaiseOrders or {}
-                            Global.RaiseOrders[risen.id] = { from = entity }
+                            Global.RaiseOrders[risen.id] = { from = entity, spawnPosition = info and info.spawnPosition,
+                                                             spawnRotation = info and info.spawnRotation }
                             -- It counted toward the total once already; its Count Me adds it again.
                             Game.SetVariable("TotalKills", Game.GetVariable("TotalKills") - 1)
                         end
@@ -1161,6 +1188,45 @@ local function DoDamage(amount, source)
         threshold = BASETHRESHOLD
         if InState("spawn") and def.states.see1 ~= nil then SetState(def.seeState or "see1") end
     end
+end
+
+-- ── Nightmare: coming back ──
+
+-- Doom's P_NightmareRespawn: if nothing solid stands where it first stood, a flash
+-- where the body lies and another there, the body goes and a new monster appears.
+local function NightmareRespawn()
+    local spot = spawnPosition
+    if spot == nil or Game.GetSectorAt(spot) == nil then return end
+
+    -- Doom's P_CheckPosition: the spot must be free (things block at any height).
+    local radius = RadiusOf(entity)
+    local height = HeightOf(entity)
+    for _, other in ipairs(Game.OverlapSphere(spot + Vector3(0, height * 0.5, 0), math.max(radius, height * 0.5) + 64)) do
+        if other.id ~= entity.id and other.collider ~= nil and not other.collider.isTrigger then
+            local q = other.transform.position
+            local reach = radius + RadiusOf(other)
+            if math.abs(q.x - spot.x) < reach and math.abs(q.z - spot.z) < reach then return end
+        end
+    end
+
+    local here = entity.transform.position
+    for _, at in ipairs({ here, spot }) do
+        if fogPrefab ~= nil then Game.CreateEntity(fogPrefab, at) end
+        PlaySound(Snd("World/teleport"), false, at)
+    end
+
+    local risen = Game.CreateEntity(respawnPrefab, spot, spawnRotation)
+    if risen ~= nil then
+        Global.RespawnOrders = Global.RespawnOrders or {}
+        Global.RespawnOrders[risen.id] = { spawnPosition = spot, spawnRotation = spawnRotation }
+        if risen.monsterAI ~= nil and entity.monsterAI ~= nil then risen.monsterAI.ambush = entity.monsterAI.ambush end
+        -- Doom doesn't count it toward the level's monsters again; its Count Me would.
+        Game.SetVariable("TotalKills", Game.GetVariable("TotalKills") - 1)
+    end
+
+    if Global.DoomCorpses ~= nil then Global.DoomCorpses[entity.id] = nil end
+    Global.DoomMonsters[entity.id] = nil
+    entity:Destroy()
 end
 
 -- Called through Global.ApplyDamage (DamageRules.lua).
@@ -1236,10 +1302,21 @@ function Start()
     angle = euler.y
     if math.abs(euler.x) > 90 then angle = 180 - angle end -- QuaternionToEuler keeps Y in -90..90
 
-    Global.DoomMonsters[entity.id] = { entity = entity, kind = kind, species = def.species or kind,
-        shadow = def.shadow, isVile = def.isVile, mass = def.mass, blastProof = def.blastProof }
+    nightmare = Game.GetVariable(skillVariable) >= 5
 
-    reactiontime = def.reactionTime
+    -- Where it first stood. A monster brought back (Arch-vile, Nightmare) keeps the first one's.
+    local raise = Global.RaiseOrders and Global.RaiseOrders[entity.id]
+    local respawned = Global.RespawnOrders and Global.RespawnOrders[entity.id]
+    local carried = raise or respawned
+    spawnPosition = (carried and carried.spawnPosition) or entity.transform.position
+    spawnRotation = (carried and carried.spawnRotation) or entity.transform.rotation
+
+    Global.DoomMonsters[entity.id] = { entity = entity, kind = kind, species = def.species or kind,
+        shadow = def.shadow, isVile = def.isVile, mass = def.mass, blastProof = def.blastProof,
+        spawnPosition = spawnPosition, spawnRotation = spawnRotation }
+
+    -- Doom's P_SpawnMobj: no reaction time on Nightmare.
+    reactiontime = nightmare and 0 or def.reactionTime
     if entity.hasFlipbook then entity.flipbook:Pause() end
 
     local pf = Pathfinder()
@@ -1251,8 +1328,13 @@ function Start()
         pf.facing = PathfinderFacing.None
     end
 
+    -- Back on Nightmare: Doom gives it 18 tics before it can attack.
+    if respawned ~= nil then
+        Global.RespawnOrders[entity.id] = nil
+        reactiontime = 18
+    end
+
     -- A body an Arch-vile brought back: it gets up, then looks all around.
-    local raise = Global.RaiseOrders and Global.RaiseOrders[entity.id]
     if raise ~= nil then
         Global.RaiseOrders[entity.id] = nil
         raising = true
@@ -1291,8 +1373,17 @@ function FixedUpdate()
     if def == nil then return end
 
     if fire ~= nil then FireTic() end
+    levelTic = levelTic + 1
 
     if dead and tics == -1 then
+        -- Nightmare: Doom's P_MobjThinker tries every 32 tics, after 12 seconds, at 5 in 256.
+        if nightmare and respawnPrefab ~= nil and not vanished then
+            corpseTics = corpseTics + 1
+            if corpseTics >= 12 * TICRATE and levelTic % 32 == 0 and P_Random() <= 4 then
+                NightmareRespawn()
+                return
+            end
+        end
         -- A finished corpse: an Arch-vile can raise it.
         if raisePrefab ~= nil and def.states.raise1 ~= nil then
             Global.DoomCorpses = Global.DoomCorpses or {}

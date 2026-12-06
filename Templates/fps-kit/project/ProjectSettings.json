@@ -44,6 +44,11 @@
     ],
     "eventVariables": [
         {
+            "id": 2147483699,
+            "name": "Skill",
+            "value": 3.0
+        },
+        {
             "id": 2147483698,
             "name": "LightAmp",
             "value": 0.0
@@ -295,8 +300,8 @@
         }
     ],
     "formatVersion": 1,
-    "nextEventVariableId": 51,
-    "nextTagId": 42,
+    "nextEventVariableId": 52,
+    "nextTagId": 47,
     "postShaders": {
         "defaultStack": [
             "Shaders/Fuzz.glsl"
@@ -321,9 +326,11 @@
         "Door Secret Door 2": 31,
         "Door West Door": 27,
         "Door Yellow Door": 33,
+        "Easy": 42,
         "Enemy": 1,
         "Gore Setting": 14,
         "HUD": 7,
+        "Hard": 44,
         "Intermission": 10,
         "Kickable": 15,
         "Lava": 19,
@@ -332,6 +339,8 @@
         "Lift Lift": 26,
         "Liquid": 16,
         "Main Items": 22,
+        "Nightmare Question": 46,
+        "Normal": 43,
         "Nukage": 18,
         "Options Menu": 13,
         "Pause Menu": 8,
@@ -339,6 +348,7 @@
         "Player": 0,
         "RedKey": 4,
         "Secret": 41,
+        "Skill Menu": 45,
         "Switch 1": 20,
         "Trap": 35,
         "Trigger 1": 21,

@@ -23,6 +23,7 @@ public int lookTics = 10            -- tics between looks while waiting
 public number sightRange = 6000     -- how far it can see the player from
 public string wakeSound = ""        -- heard everywhere when it wakes
 public string spitSound = ""
+public string skillVariable = "Skill"  -- on the two easy skills it only spits every other time, as Doom's does
 
 public Entity monster1 = nil
 public int chance1 = 50
@@ -76,7 +77,14 @@ local function BrainAlive()
     return false
 end
 
+local easy = false
+
 local function Spit()
+    -- Doom's A_BrainSpit: on skills 1 and 2, every other turn does nothing.
+    easy = not easy
+    local skill = Game.GetVariable(skillVariable)
+    if skill >= 1 and skill <= 2 and not easy then return end
+
     local targets = Game.FindEntitiesWithTag("Boss Target")
     if #targets == 0 or cubePrefab == nil then return end
     table.sort(targets, function(a, b) return a.id < b.id end)

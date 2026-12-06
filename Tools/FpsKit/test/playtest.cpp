@@ -194,6 +194,21 @@ static void AddPlayerTestScript(const char* name) {
     LevelSerialization::SavePrefabToFile(file, prefab, &error);
 }
 
+// --menulua <Name>: Scripts/Test/<Name>.lua on the Player prefab and on the Main
+// Menu level's first entity, so one test can start in the menu and play on.
+static void AddMenuTestScript(const char* name) {
+    AddPlayerTestScript(name);
+    const fs::path file = ProjectManager::GetAssetsPath() / "Levels/Main Menu.bson";
+    Level level;
+    std::string error;
+    if (!LevelSerialization::LoadLevelFromFile(file, level, nullptr, &error)) std::printf("menu: %s\n", error.c_str());
+    LevelManager::ScopedCurrentLevel scope(level);
+    ComponentScript& test = level.entities[0].AddScript();
+    test.fileName = std::string("Scripts/Test/") + name;
+    test.enabled = true;
+    LevelSerialization::SaveLevelToFile(file, level, nullptr, &error);
+}
+
 // --newenemies: the Prefab Gallery with NewEnemies.lua on the player, plus a Boss
 // Spitter and two Boss Targets (Level Logic prefabs aren't in the gallery).
 static void AddNewEnemiesTest() {
@@ -628,6 +643,7 @@ int main(int argc, char** argv) {
     else if (argc > 5 && std::strcmp(argv[5], "--doommonsters") == 0) AddPlayerTestScript("DoomMonsterTest");
     // --lua <Name>: any Scripts/Test/<Name>.lua on the player (copied in by the caller).
     else if (argc > 6 && std::strcmp(argv[5], "--lua") == 0) AddPlayerTestScript(argv[6]);
+    else if (argc > 6 && std::strcmp(argv[5], "--menulua") == 0) AddMenuTestScript(argv[6]);
     else AddBot();
     PlacePrefabs(argv[2]);
     if (!Localisation::LoadLanguage("en")) return 3;
