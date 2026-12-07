@@ -1,8 +1,12 @@
 #include "Headers/Map/WallPieces.hpp"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cstdint>
+#include <thread>
 
+#include "Headers/Engine/ThreadPool.hpp"
 #include "Headers/Math/Constants.hpp"
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Objects/Level.hpp"
@@ -163,8 +167,10 @@ namespace WallPieces {
         }
 
         // Duplicates are folded into one plane that keeps every owner.
+        // Stable, so planes with the same middle keep the order they were
+        // added in, as the GPU build's insertion sort does.
         void SortAndMergeDuplicateHeights(std::vector<HeightSample>& heights) {
-            std::ranges::sort(
+            std::ranges::stable_sort(
                 heights,
                 [](const HeightSample& a, const HeightSample& b) {
                     return a.middle < b.middle;
@@ -522,10 +528,7 @@ namespace WallPieces {
     WallSurfaceSlot SlotAtHeight(const Level& level, const Wall& wall, const Vector2& point, const float height) {
         constexpr float TOLERANCE = 0.01f;
 
-        SectorBoundsCache boundsCache;
-        std::vector<WallPiece> pieces;
-
-        Build(level, wall, boundsCache, pieces);
+        const std::vector<WallPiece>& pieces = CachedPieces(level, wall);
 
         float t = 0.0f;
 
@@ -556,9 +559,7 @@ namespace WallPieces {
     bool SeenFromFront(const Level& level, const Wall& wall, const WallSurfaceSlot slot) {
         if (slot == WallSurfaceSlot::Middle) return false;
 
-        SectorBoundsCache boundsCache;
-        std::vector<WallPiece> pieces;
-        Build(level, wall, boundsCache, pieces);
+        const std::vector<WallPiece>& pieces = CachedPieces(level, wall);
 
         bool any = false;
         for (const WallPiece& piece : pieces) {
@@ -568,5 +569,171 @@ namespace WallPieces {
         }
 
         return any;
+    }
+
+    // ========================================================================
+    // Piece cache
+    // ========================================================================
+
+    namespace {
+        struct CachedWall {
+            std::uint64_t signature = 0;
+            bool built = false;
+            std::vector<WallPiece> pieces;
+        };
+
+        // One level's walls by index. A few levels are kept, since the
+        // editor and Play can each ask about their own.
+        struct LevelPieceCache {
+            const Level* level = nullptr;
+            std::uint64_t lastUse = 0;
+            std::vector<CachedWall> walls;
+        };
+
+        std::array<LevelPieceCache, 4> levelCaches;
+        std::uint64_t cacheClock = 0;
+
+        struct SignatureBuilder {
+            std::uint64_t value = 1469598103934665603ull;
+
+            void Mix(const std::uint64_t part) {
+                // splitmix64 of the running value and the part.
+                std::uint64_t z = value ^ (part + 0x9e3779b97f4a7c15ull + (value << 6) + (value >> 2));
+                z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+                z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+                value = z ^ (z >> 31);
+            }
+
+            void Mix(const float part) { Mix(static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(part))); }
+            void Mix(const Vector2& part) { Mix(part.x); Mix(part.y); }
+        };
+
+        void MixSurface(SignatureBuilder& signature, const SectorSurface& surface) {
+            signature.Mix(surface.height);
+            signature.Mix(static_cast<std::uint64_t>(surface.slopeDirection));
+            signature.Mix(surface.slopeStrength);
+        }
+
+        // Everything about a sector that Build() reads.
+        void MixSector(SignatureBuilder& signature, const Sector* sector) {
+            signature.Mix(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(sector)));
+            if (sector == nullptr) return;
+
+            signature.Mix(static_cast<std::uint64_t>(sector->floors.size()));
+
+            bool sloped = false;
+            for (const SectorFloor& floor : sector->floors) {
+                MixSurface(signature, floor.floor);
+                MixSurface(signature, floor.ceiling);
+                sloped |= floor.floor.slopeStrength != 0.0f || floor.ceiling.slopeStrength != 0.0f;
+            }
+
+            // Slopes are measured from the sector's bounds, so only then do
+            // its triangles (or, without any, its vertices) matter.
+            if (!sloped) return;
+
+            const SectorBounds bounds = ComputeSectorBounds(*sector);
+            signature.Mix(static_cast<std::uint64_t>(bounds.valid));
+            signature.Mix(bounds.minX);
+            signature.Mix(bounds.minY);
+            signature.Mix(bounds.maxX);
+            signature.Mix(bounds.maxY);
+
+            if (sector->triangles.empty())
+                for (const Vector2& vertex : sector->vertices) signature.Mix(vertex);
+        }
+
+        std::uint64_t PieceSignature(const Level& level, const Wall& wall) {
+            SignatureBuilder signature;
+
+            signature.Mix(static_cast<std::uint64_t>(wall.id));
+            signature.Mix(wall.start);
+            signature.Mix(wall.end);
+            signature.Mix(static_cast<std::uint64_t>(wall.frontSector));
+            signature.Mix(static_cast<std::uint64_t>(wall.backSector));
+            signature.Mix(static_cast<std::uint64_t>(wall.HasMiddle()));
+            for (const WallSurfaceSlot slot : WALL_SURFACE_SLOTS) signature.Mix(static_cast<std::uint64_t>(wall.Surface(slot).anchor));
+
+            const Sector* front = MapQueries::GetSectorByID(level, wall.frontSector);
+            const Sector* back = MapQueries::GetSectorByID(level, wall.backSector);
+            MixSector(signature, front);
+            MixSector(signature, back == front ? nullptr : back);
+
+            return signature.value;
+        }
+
+        LevelPieceCache& CacheFor(const Level& level) {
+            ++cacheClock;
+
+            LevelPieceCache* chosen = nullptr;
+            for (LevelPieceCache& cache : levelCaches) {
+                if (cache.level == &level) {
+                    chosen = &cache;
+                    break;
+                }
+            }
+
+            if (chosen == nullptr) {
+                // The one used longest ago makes room.
+                chosen = &levelCaches[0];
+                for (LevelPieceCache& cache : levelCaches)
+                    if (cache.lastUse < chosen->lastUse) chosen = &cache;
+
+                chosen->level = &level;
+                chosen->walls.clear();
+            }
+
+            chosen->lastUse = cacheClock;
+            if (chosen->walls.size() != level.walls.size()) {
+                chosen->walls.clear();
+                chosen->walls.resize(level.walls.size());
+            }
+
+            return *chosen;
+        }
+
+        void RefreshEntry(const Level& level, const Wall& wall, CachedWall& entry, SectorBoundsCache& boundsCache) {
+            const std::uint64_t signature = PieceSignature(level, wall);
+            if (entry.built && entry.signature == signature) return;
+
+            entry.pieces.clear();
+            Build(level, wall, boundsCache, entry.pieces);
+            entry.signature = signature;
+            entry.built = true;
+        }
+    }
+
+    const std::vector<WallPiece>& CachedPieces(const Level& level, const Wall& wall) {
+        const Wall* first = level.walls.data();
+        const bool inLevel = !level.walls.empty() && &wall >= first && &wall < first + level.walls.size();
+
+        // The cache belongs to the first thread that asks (the main thread);
+        // any other gets its pieces built each time.
+        static const std::thread::id owner = std::this_thread::get_id();
+
+        if (!inLevel || std::this_thread::get_id() != owner) {
+            thread_local std::vector<WallPiece> loose;
+            SectorBoundsCache boundsCache;
+            loose.clear();
+            Build(level, wall, boundsCache, loose);
+            return loose;
+        }
+
+        LevelPieceCache& cache = CacheFor(level);
+        CachedWall& entry = cache.walls[static_cast<size_t>(&wall - first)];
+
+        SectorBoundsCache boundsCache;
+        RefreshEntry(level, wall, entry, boundsCache);
+        return entry.pieces;
+    }
+
+    void RefreshPieceCache(const Level& level) {
+        LevelPieceCache& cache = CacheFor(level);
+
+        // Each chunk writes only its own entries; sectors are only read.
+        ThreadPool::Shared().ParallelFor(level.walls.size(), 64, [&](const size_t begin, const size_t end) {
+            SectorBoundsCache boundsCache;
+            for (size_t i = begin; i < end; ++i) RefreshEntry(level, level.walls[i], cache.walls[i], boundsCache);
+        });
     }
 }

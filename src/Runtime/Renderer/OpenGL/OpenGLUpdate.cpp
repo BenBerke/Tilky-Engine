@@ -142,21 +142,19 @@ void OpenGL::DrawSceneGeometry() {
     }
 
     {
-        ZoneScopedN("Upload GPU Walls from Map");
+        ZoneScopedN("Draw Walls");
 
-        // Walls can not have backface culling as all walls are potentially visible from both sides
-        // And they can change in runtime so we can not bake them
-        //glDisable(GL_CULL_FACE);
-        glEnable(GL_BLEND);
-
-        UploadGpuWallsFromMap();
+        // Walls can't be backface culled: they're seen from both sides. The
+        // pieces were built on the GPU this frame (BuildWallsOnGpu); each
+        // view drops the ones its culling hides.
+        SetWallCulling(cullWallsUniform);
 
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, wallSSBO);
         glEnable(GL_BLEND);
         glDepthMask(GL_TRUE);
         glDepthFunc(GL_GREATER);
         glUniform1i(renderModeUniform, RENDER_WALL);
-        glDrawArraysInstanced(GL_TRIANGLES, 0, 6, gpuWallCount);
+        DrawWallPieces();
         glDisable(GL_BLEND);
     }
 
@@ -225,7 +223,7 @@ void OpenGL::DrawMaskOnlyPass() {
     DrawFlats();
 
     glUniform1i(renderModeUniform, RENDER_WALL);
-    glDrawArraysInstanced(GL_TRIANGLES, 0, 6, gpuWallCount);
+    DrawWallPieces();
 
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
@@ -287,7 +285,7 @@ void OpenGL::CollectWallSeenPass() {
     glDeleteSync(wallSeenFence);
     wallSeenFence = nullptr;
 
-    const size_t count = wallSeenPending.sources.size();
+    const size_t count = wallSeenPending.wallCount;
     wallSeenFlags.resize(count);
 
     if (count > 0) {
@@ -300,14 +298,15 @@ void OpenGL::CollectWallSeenPass() {
 void OpenGL::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye) {
     using namespace OpenGLRendererInternal;
 
-    if (wallSeenFence != nullptr || gpuWallCount <= 0) return;
+    if (wallSeenFence != nullptr || builtWallCount == 0) return;
 
     if (!InitWallSeenPass()) {
         MarkVisibleWallsSeen();
         return;
     }
 
-    const GLsizeiptr bytes = static_cast<GLsizeiptr>(gpuWallCount) * static_cast<GLsizeiptr>(sizeof(std::uint32_t));
+    // One flag per level wall (the pieces carry their wall's index).
+    const GLsizeiptr bytes = static_cast<GLsizeiptr>(builtWallCount) * static_cast<GLsizeiptr>(sizeof(std::uint32_t));
 
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, wallSeenSSBO);
     if (bytes > wallSeenCapacity) {
@@ -333,6 +332,7 @@ void OpenGL::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye)
     glUniform1i(glGetUniformLocation(program, "uTextureCount"), static_cast<int>(textureRegions.size()));
     glUniform1f(glGetUniformLocation(program, "uTexelsPerUnit"), ProjectManager::GetTexelsPerUnit());
     glUniform1i(glGetUniformLocation(program, "renderMode"), RENDER_WALL);
+    SetWallCulling(glGetUniformLocation(program, "uCullWalls"));
 
     // Nothing written: depth tested only (reverse Z), nudged towards the
     // camera so a wall passes over its own depth.
@@ -344,7 +344,7 @@ void OpenGL::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye)
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(1.0f, 4.0f); // as the gateway box: reverse Z, so this is nearer
 
-    glDrawArraysInstanced(GL_TRIANGLES, 0, 6, gpuWallCount);
+    DrawWallPieces();
 
     glDisable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(0.0f, 0.0f);
@@ -355,7 +355,7 @@ void OpenGL::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye)
     glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
     wallSeenFence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
 
-    wallSeenPending.sources = gpuWallSources;
+    wallSeenPending.wallCount = builtWallCount;
     wallSeenPending.generation = wallSeenGeneration;
 
     projectionShader->use();
@@ -458,6 +458,9 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
         RefreshFlatTrianglesIfLayoutChanged();
     }
 
+    // Every view this frame (gateways too) draws these pieces.
+    BuildWallsOnGpu();
+
     SetupSceneShader(level, *camera, renderCameraTransform.position);
     DrawSceneGeometry();
 
@@ -536,9 +539,9 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
 
         // Not for the camera being looked through: its gizmos sit at the eye.
         BuildGpuEditorGizmos(useEditorCamera ? INVALID_ENTITY_ID : camera->ownerID, renderCameraTransform, *camera);
-        UploadSSBO(editorGizmoSSBO, 9, gpuEditorGizmoTriangles.data(), gpuEditorGizmoTriangles.size() * sizeof(GpuEditorGizmoVertex));
+        UploadSSBO(editorGizmoSSBO, 9, gpuEditorGizmos.data(), gpuEditorGizmos.size() * sizeof(GpuEditorGizmo));
 
-        if (editorGizmoVertexCount > 0) {
+        if (!gpuEditorGizmos.empty()) {
             // They write depth so an arrow's own faces sort. Always mode
             // shows them through walls by dropping the scene's depth first;
             // nothing after this pass reads it.
@@ -552,7 +555,18 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
             glDepthFunc(GL_GEQUAL);
 
             glUniform1i(renderModeUniform, RENDER_EDITOR_GIZMO);
-            glDrawArrays(GL_TRIANGLES, 0, editorGizmoVertexCount);
+            glUniform3f(gizmoEyeUniform, editorGizmoEye.x, editorGizmoEye.y, editorGizmoEye.z);
+            glUniform3f(gizmoForwardUniform, editorGizmoForward.x, editorGizmoForward.y, editorGizmoForward.z);
+            glUniform1f(gizmoWorldPerPixelUniform, editorGizmoWorldPerPixel);
+
+            // The shader makes each one's triangles: arrows, then frustum edges.
+            glUniform1i(gizmoKindUniform, 0);
+            glUniform1i(gizmoFirstUniform, 0);
+            glDrawArrays(GL_TRIANGLES, 0, editorGizmoArrowCount * EDITOR_GIZMO_ARROW_VERTICES);
+
+            glUniform1i(gizmoKindUniform, 1);
+            glUniform1i(gizmoFirstUniform, editorGizmoArrowCount);
+            glDrawArrays(GL_TRIANGLES, 0, editorGizmoBeamCount * EDITOR_GIZMO_BEAM_VERTICES);
         }
     }
 

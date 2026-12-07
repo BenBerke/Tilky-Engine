@@ -1249,6 +1249,27 @@ void Vulkan::Draw(const VkPrimitiveTopology topology, const uint32_t vertexCount
     vkCmdDraw(commands, vertexCount, instanceCount, firstVertex, 0);
 }
 
+void Vulkan::DrawIndirect(const VkPrimitiveTopology topology, const Buffer& commandBuffer, const VkDeviceSize offset) {
+    if (commandBuffer.buffer == VK_NULL_HANDLE) return;
+    if (!PrepareDraw(topology)) return;
+
+    VkCommandBuffer commands = Commands();
+
+    if (!program->attributes.empty()) {
+        // Every vertex reads the zero buffer's first bytes.
+        const VkDeviceSize zeroOffset = 0;
+        const VkDeviceSize stride = 0;
+        vkCmdBindVertexBuffers2(commands, 0, 1, &zeroBuffer.buffer, &zeroOffset, nullptr, &stride);
+    }
+
+    vkCmdDrawIndirect(commands, commandBuffer.buffer, offset, 1, sizeof(VkDrawIndirectCommand));
+}
+
+bool Vulkan::CompileComputeSpirv(const std::string& name, const std::string& source, std::vector<uint32_t>& out) {
+    EnsureGlslang();
+    return CompileSpirv(source, GLSLANG_STAGE_COMPUTE, name + " (compute)", out);
+}
+
 void Vulkan::DrawIndexed(const Buffer& vertices, const uint32_t vertexStride, const Buffer& indices, const uint32_t indexCount,
                          const uint32_t instanceCount) {
     if (indexCount == 0 || instanceCount == 0) return;

@@ -588,6 +588,10 @@ private:
     void BindStorage(int binding, VkDeviceAddress address) { storage[binding] = address; }
 
     void Draw(VkPrimitiveTopology topology, uint32_t vertexCount, uint32_t instanceCount = 1, uint32_t firstVertex = 0);
+    // One draw whose counts the GPU wrote into `commands` at `offset` (a VkDrawIndirectCommand).
+    void DrawIndirect(VkPrimitiveTopology topology, const Buffer& commands, VkDeviceSize offset = 0);
+    // GLSL compute source (already Vulkan GLSL) to SPIR-V; false and logged on failure.
+    static bool CompileComputeSpirv(const std::string& name, const std::string& source, std::vector<uint32_t>& out);
     void DrawIndexed(const Buffer& vertices, uint32_t vertexStride, const Buffer& indices, uint32_t indexCount, uint32_t instanceCount = 1);
     // Vertices from this frame's arena.
     void DrawVertices(const void* vertices, size_t bytes, uint32_t stride, uint32_t vertexCount);
@@ -602,8 +606,28 @@ private:
     void SetupSceneShader(const Level& level, const ComponentCamera& camera, const Vector3& eye);
     void DrawSceneGeometry();
     void DrawFlats();
-    void UploadGpuWalls();
     void UploadFlatTriangles();
+
+    // ---- GPU wall build (VulkanWallBuild.cpp) ----
+    // Shaders/Rendering/WallBuild.cs.glsl cuts the level's walls into the
+    // pieces in wallPieces once a frame (three compute dispatches, outside
+    // rendering) and fills wallCommand's indirect draw; every view draws those.
+    VkPipeline wallBuildPipeline = VK_NULL_HANDLE;
+    VkPipelineLayout wallBuildLayout = VK_NULL_HANDLE;
+    bool wallBuildTried = false;
+    VulkanInternal::Buffer wallPieces;  // device local, grown as needed
+    VulkanInternal::Buffer wallOffsets; // one uint per wall: piece count, then first piece
+    VulkanInternal::Buffer wallCommand; // VkDrawIndirectCommand
+    // The level walls this frame's build covered (0: no walls to draw).
+    size_t builtWallCount = 0;
+
+    bool InitWallBuild();
+    void BuildWallsOnGpu();
+    // The pieces BuildWallsOnGpu made, one indirect draw with the current program.
+    void DrawWallPieces();
+    // This view's sector visibility for the current program's wall culling.
+    void SetWallCulling();
+    void DestroyWallBuild();
     void RefreshFlatTrianglesIfLayoutChanged();
     void DrawGatewayViews(const Level& level, const GatewayView& view, int stencilRef, int& passesLeft);
     void DrawGatewayBox(const Gateways::Opening& opening, float depthBehind, bool farDepth, bool whole);

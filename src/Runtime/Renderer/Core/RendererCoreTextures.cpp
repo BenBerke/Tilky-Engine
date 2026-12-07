@@ -914,6 +914,26 @@ int RendererCore::GetTextureRegionIndex(const std::string& fileName) const {
     return found->second;
 }
 
+int RendererCore::PeekTextureRegionIndex(const std::string& fileName, bool& note) const {
+    if (fileName.empty()) return -1;
+
+    const auto found = textureRegionIndexByName.find(fileName);
+
+    if (found == textureRegionIndexByName.end()) {
+        if (lateTexturesEnabled) note = true;
+        return -1;
+    }
+
+    if (AssetSets::HasCurrentSet()) {
+        const auto index = static_cast<size_t>(found->second);
+        if (regionSetCheckedGeneration != AssetSets::SessionGeneration() || regionSetChecked.size() != textureRegions.size() ||
+            (index < regionSetChecked.size() && regionSetChecked[index] == 0))
+            note = true;
+    }
+
+    return found->second;
+}
+
 // Same tile size as GetTextureTileSize() in Rendering.vs.glsl.
 Vector2 RendererCore::SurfaceScroll(const SurfaceTexture& texture, const int regionIndex) const {
     if (texture.scrollX == 0.0 && texture.scrollY == 0.0) return {0.0f, 0.0f};

@@ -5,11 +5,14 @@
 #include "Headers/Runtime/Renderer/RendererCore.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <bit>
 #include <cmath>
 #include <cstdint>
 
 #include <spdlog/spdlog.h>
+
+#include "Headers/Engine/ThreadPool.hpp"
 
 #include "Headers/Engine/GameTime.hpp"
 #include "Headers/Map/LevelManager.hpp"
@@ -107,7 +110,9 @@ namespace {
         const Vector2 scroll,
         const float wallContrast,
         const bool fullbright,
-        const uint8_t metaData
+        const uint8_t metaData,
+        const int wallIndex,
+        const int cullingKey
     ) {
         // The showing frame's placement.
         const TextureFrame& frame = wall.Surface(piece.slot).texture.Shown();
@@ -165,58 +170,222 @@ namespace {
 
         // For the project's vertex shader (Vertex() in Rendering.vs.glsl).
         // y: Shader Mask + 256 for Draw Only To Mask (RendererCore::PackShaderMask).
-        gpuWall.info = {wall.state, wall.shaderMask | (wall.HasFlag(Wall::WallFlag::MASK_ONLY) ? 256 : 0), 0, 0};
+        // z: the level wall (the automap's seen pass), w: culling key.
+        gpuWall.info = {wall.state, wall.shaderMask | (wall.HasFlag(Wall::WallFlag::MASK_ONLY) ? 256 : 0), wallIndex, cullingKey};
 
         gpuWalls.push_back(gpuWall);
     }
 }
 
-void RendererCore::BuildGpuWallsFromMap() {
+void RendererCore::BuildGpuWallInputs() {
     Level& level = LevelManager::CurrentLevel();
 
-    gpuWalls.clear();
-    gpuWallSources.clear();
+    gpuWallInputs.clear();
+    gpuWallSectors.clear();
+    gpuPrebuiltWallPieces.clear();
+    gpuWallPieceBound = 0;
     ClearMaskOnly(MaskSource::Walls);
 
-    WallPieces::SectorBoundsCache boundsCache;
-    std::vector<WallPieces::WallPiece> pieces;
+    // Sectors: bounds of the flat triangles, light, and their run of floors
+    // in the floor buffer BuildGpuSectors just filled.
+    gpuWallSectors.resize(level.sectors.size());
 
-    const float wallContrast = level.rendererSettings.wallContrast;
+    for (size_t sectorIndex = 0; sectorIndex < level.sectors.size(); ++sectorIndex) {
+        const Sector& sector = level.sectors[sectorIndex];
+        GpuWallSector& gpuSector = gpuWallSectors[sectorIndex];
 
-    for (int wallIndex = 0; wallIndex < static_cast<int>(level.walls.size()); ++wallIndex) {
-        const Wall& wall = level.walls[wallIndex];
-        if (IsWallCulled(level, wall)) continue;
-        maskOnlyIn[static_cast<int>(MaskSource::Walls)] |= wall.HasFlag(Wall::WallFlag::MASK_ONLY);
+        const bool boundsValid = sectorIndex < flatSectorBoundsValid.size() && flatSectorBoundsValid[sectorIndex] != 0;
+        if (boundsValid) gpuSector.bounds = flatSectorBounds[sectorIndex];
 
-        // The frame showing right now.
-        const float topTextureIndex = static_cast<float>(GetTextureRegionIndex(wall.top.texture.Current()));
-        const float bottomTextureIndex = static_cast<float>(GetTextureRegionIndex(wall.bottom.texture.Current()));
-        const float middleTextureIndex = wall.HasMiddle() ? static_cast<float>(GetTextureRegionIndex(wall.middle.texture.Current())) : 0.0f;
+        gpuSector.light = {sector.light.x, sector.light.y, sector.light.z, boundsValid ? 1.0f : 0.0f};
 
-        pieces.clear();
-        WallPieces::Build(level, wall, boundsCache, pieces);
-
-        for (const WallPieces::WallPiece& piece : pieces) {
-            const float textureIndex = piece.slot == WallSurfaceSlot::Bottom ? bottomTextureIndex
-                : piece.slot == WallSurfaceSlot::Middle ? middleTextureIndex
-                : topTextureIndex;
-
-            PushGpuWallPiece(
-                gpuWalls,
-                wall,
-                piece,
-                textureIndex,
-                SurfaceScroll(wall.Surface(piece.slot).texture, static_cast<int>(textureIndex)),
-                wallContrast,
-                fullbright,
-                WallPieceMetaData(wallIndex, piece.slot)
-            );
-        }
-
-        gpuWallSources.resize(gpuWalls.size(), wallIndex);
+        const Vector4 floorData = sectorIndex < gpuSectors.size() ? gpuSectors[sectorIndex].floorData : Vector4{0.0f, 0.0f, 0.0f, 0.0f};
+        gpuSector.floors = {static_cast<int>(floorData.x), static_cast<int>(floorData.y), 0, 0};
     }
 
-    gpuWallCount = static_cast<int>(gpuWalls.size());
+    // Culling keys hold a sector index in 16 bits.
+    const bool keysFit = level.sectors.size() < 0xFFFF;
+
+    const float wallContrast = level.rendererSettings.wallContrast;
+    gpuWallInputs.resize(level.walls.size());
+
+    // Each wall's surface marks, a byte per slot (as WallPieceMetaData),
+    // in one pass over the marks instead of one per wall.
+    wallMarkMetaData.assign(level.walls.size(), 0);
+    for (const SurfaceMark& mark : surfaceMarks) {
+        if (mark.kind != MarkedSurfaceKind::Wall || mark.wallIndex < 0 || mark.wallIndex >= static_cast<int>(level.walls.size())) continue;
+        wallMarkMetaData[static_cast<size_t>(mark.wallIndex)] |= static_cast<uint32_t>(mark.metaData) << (static_cast<int>(mark.wallSlot) * 8);
+    }
+
+    // Each wall packs on its own, so the walls are shared out over the
+    // thread pool. Only plain reads happen there: the texture lookups'
+    // bookkeeping and walls the CPU builds wait for the pass after.
+    wallPieceBounds.assign(level.walls.size(), 0);
+    wallPackFlags.assign(level.walls.size(), 0);
+
+    constexpr uint8_t PACK_NOTE_TEXTURES = 1; // GetTextureRegionIndex has something to note
+    constexpr uint8_t PACK_PREBUILT = 2;      // too much for the GPU build
+
+    const auto packWall = [&](const int wallIndex) {
+        const Wall& wall = level.walls[wallIndex];
+        GpuWallInput& input = gpuWallInputs[wallIndex];
+
+        const Sector* front = MapQueries::GetSectorByID(level, wall.frontSector);
+        const Sector* back = MapQueries::GetSectorByID(level, wall.backSector);
+        if (back == front) back = nullptr;
+
+        const int frontIndex = front != nullptr ? static_cast<int>(front - level.sectors.data()) : -1;
+        const int backIndex = back != nullptr ? static_cast<int>(back - level.sectors.data()) : -1;
+        const int cullingKey = keysFit ? (frontIndex + 1) | ((backIndex + 1) << 16) : 0;
+
+        // The frame showing right now, as the CPU build used.
+        bool note = false;
+        const int topTexture = PeekTextureRegionIndex(wall.top.texture.Current(), note);
+        const int bottomTexture = PeekTextureRegionIndex(wall.bottom.texture.Current(), note);
+        const int middleTexture = wall.HasMiddle() ? PeekTextureRegionIndex(wall.middle.texture.Current(), note) : 0;
+        const int textures[3] = {topTexture, bottomTexture, middleTexture};
+
+        input.startEnd = {wall.start.x, wall.start.y, wall.end.x, wall.end.y};
+        input.color = wall.color;
+
+        const int metaData = static_cast<int>(wallMarkMetaData[static_cast<size_t>(wallIndex)]);
+        int anchorsAndFlips = 0;
+
+        for (int slotIndex = 0; slotIndex < 3; ++slotIndex) {
+            const WallSurfaceSlot slot = WALL_SURFACE_SLOTS[slotIndex];
+            const WallSurface& surface = wall.Surface(slot);
+            const TextureFrame& frame = surface.texture.Shown();
+            const Vector2 scroll = SurfaceScroll(surface.texture, textures[slotIndex]);
+
+            input.surfaceColor[slotIndex] = surface.color;
+            input.surfaceOffsetScale[slotIndex] = {
+                frame.textureOffset.x + scroll.x,
+                frame.textureOffset.y + scroll.y,
+                frame.textureScale.x,
+                frame.textureScale.y
+            };
+
+            anchorsAndFlips |= (static_cast<int>(surface.anchor) & 15) << (slotIndex * 4);
+            anchorsAndFlips |= (frame.flipTextureX ? 1 : 0) << (12 + slotIndex * 2);
+            anchorsAndFlips |= (frame.flipTextureY ? 1 : 0) << (13 + slotIndex * 2);
+        }
+
+        int flags = 0;
+        if (wall.HasMiddle()) flags |= GPU_WALL_HAS_MIDDLE;
+        if (wall.IsPortal()) flags |= GPU_WALL_IS_PORTAL;
+
+        input.build = {frontIndex, backIndex, flags, std::bit_cast<int>(wall.length)};
+        input.info = {wall.state, wall.shaderMask | (wall.HasFlag(Wall::WallFlag::MASK_ONLY) ? 256 : 0), metaData, anchorsAndFlips};
+        input.textures = {topTexture, bottomTexture, middleTexture, cullingKey};
+        input.prebuilt = {0, 0, 0, 0};
+
+        // The most pieces the GPU build can make of it: each cut of the wall
+        // (only sloped planes cross) gives at most one fewer than its planes.
+        const int planes = 2 * static_cast<int>((front != nullptr ? front->floors.size() : 0) + (back != nullptr ? back->floors.size() : 0));
+        size_t bound = 1;
+
+        if (front != nullptr || back != nullptr) {
+            const auto sloped = [](const Sector* sector) {
+                if (sector == nullptr) return false;
+                for (const SectorFloor& floor : sector->floors)
+                    if (floor.floor.slopeStrength != 0.0f || floor.ceiling.slopeStrength != 0.0f) return true;
+                return false;
+            };
+
+            const size_t cuts = sloped(front) || sloped(back) ? static_cast<size_t>(planes) * (planes - 1) / 2 + 1 : 1;
+            bound = cuts * static_cast<size_t>(std::max(planes - 1, 1));
+        }
+
+        uint8_t packFlags = note ? PACK_NOTE_TEXTURES : 0;
+        if (cpuWallPieces || planes > GPU_WALL_MAX_PLANES || bound > static_cast<size_t>(GPU_WALL_MAX_RESERVED_PIECES)) packFlags |= PACK_PREBUILT;
+
+        wallPackFlags[static_cast<size_t>(wallIndex)] = packFlags;
+        wallPieceBounds[static_cast<size_t>(wallIndex)] = static_cast<uint32_t>(std::min<size_t>(bound, UINT32_MAX));
+    };
+
+    ThreadPool::Shared().ParallelFor(level.walls.size(), 256, [&](const size_t begin, const size_t end) {
+        for (size_t i = begin; i < end; ++i) packWall(static_cast<int>(i));
+    });
+
+    // In wall order, on this thread: what the pass above left.
+    for (int wallIndex = 0; wallIndex < static_cast<int>(level.walls.size()); ++wallIndex) {
+        const Wall& wall = level.walls[wallIndex];
+        GpuWallInput& input = gpuWallInputs[wallIndex];
+        const uint8_t packFlags = wallPackFlags[static_cast<size_t>(wallIndex)];
+
+        if ((input.info.y & 256) != 0) maskOnlyIn[static_cast<int>(MaskSource::Walls)] = true;
+
+        // Same answers; this time noting missed textures and the level's set.
+        if ((packFlags & PACK_NOTE_TEXTURES) != 0) {
+            (void)GetTextureRegionIndex(wall.top.texture.Current());
+            (void)GetTextureRegionIndex(wall.bottom.texture.Current());
+            if (wall.HasMiddle()) (void)GetTextureRegionIndex(wall.middle.texture.Current());
+        }
+
+        size_t bound = wallPieceBounds[static_cast<size_t>(wallIndex)];
+
+        if ((packFlags & PACK_PREBUILT) != 0) {
+            // Too much for the GPU build: the CPU's pieces, copied there as they are.
+            const std::vector<WallPieces::WallPiece>& pieces = WallPieces::CachedPieces(level, wall);
+            const auto first = static_cast<int>(gpuPrebuiltWallPieces.size());
+            const int cullingKey = input.textures.w;
+            const int metaData = input.info.z;
+            const int textures[3] = {input.textures.x, input.textures.y, input.textures.z};
+
+            for (const WallPieces::WallPiece& piece : pieces) {
+                const int textureIndex = textures[static_cast<int>(piece.slot)];
+                PushGpuWallPiece(gpuPrebuiltWallPieces, wall, piece, static_cast<float>(textureIndex),
+                                 SurfaceScroll(wall.Surface(piece.slot).texture, textureIndex), wallContrast, fullbright,
+                                 static_cast<uint8_t>(metaData >> (static_cast<int>(piece.slot) * 8)), wallIndex, cullingKey);
+            }
+
+            input.build.z |= GPU_WALL_PREBUILT;
+            input.prebuilt = {first, static_cast<int>(gpuPrebuiltWallPieces.size()) - first, 0, 0};
+            bound = pieces.size();
+        }
+
+        gpuWallPieceBound += bound;
+    }
+}
+
+bool RendererCore::WallBuildInputsChanged() {
+    const Level& level = LevelManager::CurrentLevel();
+
+    wallBuildFloorScratch.resize(gpuSectorFloors.size() * 2);
+    for (size_t i = 0; i < gpuSectorFloors.size(); ++i) {
+        wallBuildFloorScratch[i * 2] = gpuSectorFloors[i].heights;
+        wallBuildFloorScratch[i * 2 + 1] = gpuSectorFloors[i].slopeData;
+    }
+
+    // Byte compares: the structs are plain floats and ints with no padding.
+    const auto same = [](const auto& a, const auto& b) {
+        return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(a[0])) == 0);
+    };
+
+    WallBuildKey& last = lastWallBuild;
+    if (last.valid && last.fullbright == fullbright && last.wallContrast == level.rendererSettings.wallContrast &&
+        same(last.inputs, gpuWallInputs) && same(last.sectors, gpuWallSectors) && same(last.prebuilt, gpuPrebuiltWallPieces) &&
+        same(last.floors, wallBuildFloorScratch))
+        return false;
+
+    last.inputs = gpuWallInputs;
+    last.sectors = gpuWallSectors;
+    last.prebuilt = gpuPrebuiltWallPieces;
+    last.floors.swap(wallBuildFloorScratch);
+    last.fullbright = fullbright;
+    last.wallContrast = level.rendererSettings.wallContrast;
+    last.valid = true;
+    return true;
+}
+
+bool RendererCore::BuildGpuSectorVisibility() {
+    if (!visibilityCulling) return false;
+
+    gpuSectorVisible.assign(sectorVisible.size(), 0u);
+    for (size_t i = 0; i < sectorVisible.size(); ++i) gpuSectorVisible[i] = sectorVisible[i] != 0 ? 1u : 0u;
+
+    // Keys only fit 16-bit sector indices; more sectors draw everything.
+    return !gpuSectorVisible.empty() && gpuSectorVisible.size() < 0xFFFF;
 }
 
 // ============================================================================
@@ -232,14 +401,10 @@ void RendererCore::ApplyWallSeenFlags(const std::uint32_t* flags, const size_t c
     if (!wallSeenTracking || pass.generation != wallSeenGeneration || !LevelManager::HasCurrentLevel()) return;
 
     std::vector<Wall>& walls = LevelManager::CurrentLevel().walls;
-    const size_t pieces = std::min(count, pass.sources.size());
+    const size_t flagged = std::min({count, pass.wallCount, walls.size()});
 
-    for (size_t piece = 0; piece < pieces; ++piece) {
-        if (flags[piece] == 0) continue;
-
-        const int wallIndex = pass.sources[piece];
-        if (wallIndex >= 0 && wallIndex < static_cast<int>(walls.size())) walls[wallIndex].automap |= WALL_AUTOMAP_SEEN;
-    }
+    for (size_t wallIndex = 0; wallIndex < flagged; ++wallIndex)
+        if (flags[wallIndex] != 0) walls[wallIndex].automap |= WALL_AUTOMAP_SEEN;
 }
 
 void RendererCore::MarkVisibleWallsSeen() const {
@@ -257,14 +422,17 @@ void RendererCore::BuildFlatTrianglesFromSectors() {
     flatTriangles.clear();
     flatSectorRanges.assign(level.sectors.size(), {});
     flatSectorBounds.assign(level.sectors.size(), {});
+    flatSectorBoundsValid.assign(level.sectors.size(), 0);
 
     for (int sectorIndex = 0; sectorIndex < static_cast<int>(level.sectors.size()); ++sectorIndex) {
         const Sector& sector = level.sectors[sectorIndex];
 
         flatSectorRanges[sectorIndex].first = static_cast<int>(flatTriangles.size());
 
-        if (const WallPieces::SectorBounds bounds = WallPieces::ComputeSectorBounds(sector); bounds.valid)
+        if (const WallPieces::SectorBounds bounds = WallPieces::ComputeSectorBounds(sector); bounds.valid) {
             flatSectorBounds[sectorIndex] = {bounds.minX, bounds.minY, bounds.maxX, bounds.maxY};
+            flatSectorBoundsValid[sectorIndex] = 1;
+        }
 
         for (int floorIndex = 0; floorIndex < static_cast<int>(sector.floors.size()); ++floorIndex) {
             for (const Triangle& triangle : sector.triangles) {
@@ -653,167 +821,24 @@ void RendererCore::BuildGpuEntityMarkers() {
 
 /// Runtime editor gizmos: a facing arrow on every entity and a frustum on
 /// every camera. Drawn in the scene rather than over it, so they read apart
-/// from the transform gizmo's screen-sized axis arrows.
+/// from the transform gizmo's screen-sized axis arrows. Only where they are
+/// goes to the GPU; Rendering.vs.glsl (RenderEditorGizmoVertex) makes their
+/// triangles, sizes them in screen pixels and lights them.
 
 namespace {
-    // Lengths in world units; entities face local +Z. Thickness is in screen
-    // pixels, so a gizmo up close doesn't swell - capped in world units so a
-    // far one doesn't become a blob either.
-    constexpr float FACING_ARROW_LENGTH = 8.0f;
+    // Lengths in world units; entities face local +Z. The shader holds the
+    // arrow's and beams' own sizes and colours.
     constexpr float FACING_ARROW_LIFT = 1.0f; // off the feet, so it clears the floor
-    constexpr float FACING_ARROW_HEAD_LENGTH = 2.0f;
-    constexpr float FACING_ARROW_SHAFT_PIXELS = 10.0f; // width
-    constexpr float FACING_ARROW_HEAD_PIXELS = 25.0f;
-    constexpr float FACING_ARROW_MAX_SHAFT_RADIUS = 0.4f;
-    constexpr float FACING_ARROW_MAX_HEAD_RADIUS = 1.0f;
-    constexpr int FACING_ARROW_SIDES = 6;
-
-    // Yellow: none of the axis colours, and solid where colliders are outlines.
-    const Vector3 FACING_ARROW_COLOR = {1.0f, 0.82f, 0.1f};
-
-    // Edges are solid beams rather than lines: a 1 pixel line got lost
-    // against busy textures.
     constexpr float CAMERA_FRUSTUM_DEPTH = 8.0f;
-    constexpr float CAMERA_FRUSTUM_EDGE_PIXELS = 10.0f; // width
-    constexpr float CAMERA_FRUSTUM_MAX_EDGE_RADIUS = 0.4f;
-    constexpr int CAMERA_FRUSTUM_EDGE_SIDES = 6;
-    const Vector3 CAMERA_FRUSTUM_COLOR = {1.0f, 0.3f, 0.85f};
 
-    // Fixed light, so the gizmos' shapes and directions read at a glance.
-    const Vector3 GIZMO_LIGHT_DIRECTION = Vector3Math::Normalized({0.4f, 1.0f, 0.3f});
-
-    void AddShadedTriangle(
-        std::vector<GpuEditorGizmoVertex>& vertices,
-        const Vector3& a,
-        const Vector3& b,
-        const Vector3& c,
-        const Vector3& normal,
-        const Vector3& baseColor
-    ) {
-        const float light = 0.45f + 0.55f * std::max(0.0f, Vector3Math::Dot(normal, GIZMO_LIGHT_DIRECTION));
-        const Vector4 color = {baseColor.x * light, baseColor.y * light, baseColor.z * light, 1.0f};
-
-        for (const Vector3& point : {a, b, c}) vertices.push_back({{point.x, point.y, point.z, 0.0f}, color});
-    }
-
-    // Turns a width in pixels into a radius in world units at a point, for
-    // the view the gizmos are drawn through.
-    struct PixelScale {
-        Vector3 eye;
-        Vector3 forward; // unit
-        float worldPerPixelPerDepth = 0.0f;
-
-        [[nodiscard]] float Radius(const Vector3& point, const float pixels, const float maxRadius) const {
-            constexpr float MIN_DEPTH = 0.05f;
-            const float depth = std::max(Vector3Math::Dot(point - eye, forward), MIN_DEPTH);
-            return std::min(depth * worldPerPixelPerDepth * pixels * 0.5f, maxRadius);
-        }
-    };
-
-    // Two unit vectors perpendicular to `axis` and to each other.
-    void PerpendicularBasis(const Vector3& axis, Vector3& u, Vector3& v) {
-        const Vector3 helper = std::abs(axis.y) < 0.9f ? Vector3{0.0f, 1.0f, 0.0f} : Vector3{1.0f, 0.0f, 0.0f};
-        u = Vector3Math::Normalized(Vector3Math::Cross(axis, helper));
-        v = Vector3Math::Cross(axis, u);
-    }
-
-    // An open prism from a to b, sized per end so it stays the same width on
-    // screen along its length. Each end is padded by its radius so beams
-    // meeting at a corner close the gap between them.
-    void AddBeam(
-        std::vector<GpuEditorGizmoVertex>& vertices,
-        const PixelScale& scale,
-        const Vector3& a,
-        const Vector3& b,
-        const Vector3& color
-    ) {
-        const Vector3 span = b - a;
-        if (Vector3Math::LengthSquared(span) <= Constants::Epsilon) return;
-
-        const float startRadius = scale.Radius(a, CAMERA_FRUSTUM_EDGE_PIXELS, CAMERA_FRUSTUM_MAX_EDGE_RADIUS);
-        const float endRadius = scale.Radius(b, CAMERA_FRUSTUM_EDGE_PIXELS, CAMERA_FRUSTUM_MAX_EDGE_RADIUS);
-
-        const Vector3 axis = Vector3Math::Normalized(span);
-        const Vector3 start = a - axis * startRadius;
-        const Vector3 end = b + axis * endRadius;
-
-        Vector3 u, v;
-        PerpendicularBasis(axis, u, v);
-
-        for (int side = 0; side < CAMERA_FRUSTUM_EDGE_SIDES; ++side) {
-            const float angle0 = 2.0f * Constants::Pi * static_cast<float>(side) / CAMERA_FRUSTUM_EDGE_SIDES;
-            const float angle1 = 2.0f * Constants::Pi * static_cast<float>(side + 1) / CAMERA_FRUSTUM_EDGE_SIDES;
-            const float angleMid = (angle0 + angle1) * 0.5f;
-
-            const Vector3 radial0 = u * std::cos(angle0) + v * std::sin(angle0);
-            const Vector3 radial1 = u * std::cos(angle1) + v * std::sin(angle1);
-            const Vector3 normal = u * std::cos(angleMid) + v * std::sin(angleMid);
-
-            const Vector3 start0 = start + radial0 * startRadius;
-            const Vector3 start1 = start + radial1 * startRadius;
-            const Vector3 end0 = end + radial0 * endRadius;
-            const Vector3 end1 = end + radial1 * endRadius;
-
-            AddShadedTriangle(vertices, start0, start1, end1, normal, color);
-            AddShadedTriangle(vertices, start0, end1, end0, normal, color);
-        }
-    }
-
-    void AddFacingArrow(
-        std::vector<GpuEditorGizmoVertex>& vertices,
-        const PixelScale& scale,
-        const Vector3& origin,
-        const Vector3& direction
-    ) {
-        Vector3 u, v;
-        PerpendicularBasis(direction, u, v);
-
-        const Vector3 headBase = origin + direction * (FACING_ARROW_LENGTH - FACING_ARROW_HEAD_LENGTH);
-        const Vector3 tip = origin + direction * FACING_ARROW_LENGTH;
-        const Vector3 backward = direction * -1.0f;
-
-        // One size for the whole arrow, measured at its middle - it is short
-        // enough that the taper wouldn't show.
-        const Vector3 middle = origin + direction * (FACING_ARROW_LENGTH * 0.5f);
-        const float shaftRadius = scale.Radius(middle, FACING_ARROW_SHAFT_PIXELS, FACING_ARROW_MAX_SHAFT_RADIUS);
-        const float headRadius = scale.Radius(middle, FACING_ARROW_HEAD_PIXELS, FACING_ARROW_MAX_HEAD_RADIUS);
-
-        // Slant of the head's sides, for their normals.
-        const float headSlope = headRadius / FACING_ARROW_HEAD_LENGTH;
-
-        for (int side = 0; side < FACING_ARROW_SIDES; ++side) {
-            const float angle0 = 2.0f * Constants::Pi * static_cast<float>(side) / FACING_ARROW_SIDES;
-            const float angle1 = 2.0f * Constants::Pi * static_cast<float>(side + 1) / FACING_ARROW_SIDES;
-            const float angleMid = (angle0 + angle1) * 0.5f;
-
-            const Vector3 radial0 = u * std::cos(angle0) + v * std::sin(angle0);
-            const Vector3 radial1 = u * std::cos(angle1) + v * std::sin(angle1);
-            const Vector3 radialMid = u * std::cos(angleMid) + v * std::sin(angleMid);
-
-            // Shaft side and back cap.
-            const Vector3 shaftBack0 = origin + radial0 * shaftRadius;
-            const Vector3 shaftBack1 = origin + radial1 * shaftRadius;
-            const Vector3 shaftFront0 = headBase + radial0 * shaftRadius;
-            const Vector3 shaftFront1 = headBase + radial1 * shaftRadius;
-
-            AddShadedTriangle(vertices, shaftBack0, shaftBack1, shaftFront1, radialMid, FACING_ARROW_COLOR);
-            AddShadedTriangle(vertices, shaftBack0, shaftFront1, shaftFront0, radialMid, FACING_ARROW_COLOR);
-            AddShadedTriangle(vertices, origin, shaftBack1, shaftBack0, backward, FACING_ARROW_COLOR);
-
-            // Head side and base.
-            const Vector3 headEdge0 = headBase + radial0 * headRadius;
-            const Vector3 headEdge1 = headBase + radial1 * headRadius;
-
-            AddShadedTriangle(vertices, headEdge0, headEdge1, tip, Vector3Math::Normalized(radialMid + direction * headSlope), FACING_ARROW_COLOR);
-            AddShadedTriangle(vertices, headBase, headEdge1, headEdge0, backward, FACING_ARROW_COLOR);
-        }
+    void AddBeam(std::vector<GpuEditorGizmo>& beams, const Vector3& a, const Vector3& b) {
+        beams.push_back({{a.x, a.y, a.z, 0.0f}, {b.x, b.y, b.z, 0.0f}});
     }
 
     // A pyramid from the eye along the view, with a triangle past its top
-    // edge marking up.
+    // edge marking up: 15 edges.
     void AddCameraFrustum(
-        std::vector<GpuEditorGizmoVertex>& vertices,
-        const PixelScale& scale,
+        std::vector<GpuEditorGizmo>& beams,
         const Vector3& eye,
         const ComponentCamera& camera,
         const Quaternion& entityRotation,
@@ -842,17 +867,17 @@ namespace {
         };
 
         for (int i = 0; i < 4; ++i) {
-            AddBeam(vertices, scale, eye, corners[i], CAMERA_FRUSTUM_COLOR);
-            AddBeam(vertices, scale, corners[i], corners[(i + 1) % 4], CAMERA_FRUSTUM_COLOR);
+            AddBeam(beams, eye, corners[i]);
+            AddBeam(beams, corners[i], corners[(i + 1) % 4]);
         }
 
         const Vector3 upTip = farCentre + up * (halfHeight * 1.6f);
         const Vector3 upLeft = farCentre + left * (halfWidth * 0.4f) + up * (halfHeight * 1.1f);
         const Vector3 upRight = farCentre - left * (halfWidth * 0.4f) + up * (halfHeight * 1.1f);
 
-        AddBeam(vertices, scale, upLeft, upTip, CAMERA_FRUSTUM_COLOR);
-        AddBeam(vertices, scale, upTip, upRight, CAMERA_FRUSTUM_COLOR);
-        AddBeam(vertices, scale, upRight, upLeft, CAMERA_FRUSTUM_COLOR);
+        AddBeam(beams, upLeft, upTip);
+        AddBeam(beams, upTip, upRight);
+        AddBeam(beams, upRight, upLeft);
     }
 }
 
@@ -863,12 +888,14 @@ void RendererCore::BuildGpuEditorGizmos(
 ) {
     const Level& level = LevelManager::CurrentLevel();
 
-    gpuEditorGizmoTriangles.clear();
+    gpuEditorGizmos.clear();
+    gpuEditorGizmos.reserve(level.transforms.components.size() + level.cameras.components.size() * 15);
 
-    PixelScale scale;
-    scale.eye = viewTransform.position;
-    scale.forward = Vector3Math::Normalized(CameraSystem::GetCameraForwardEngineSpace(viewCamera.yaw, viewCamera.pitch));
-    scale.worldPerPixelPerDepth = screenHeight > 0
+    // What the shader sizes them by: depth along the view, so a gizmo keeps
+    // its width on screen.
+    editorGizmoEye = viewTransform.position;
+    editorGizmoForward = Vector3Math::Normalized(CameraSystem::GetCameraForwardEngineSpace(viewCamera.yaw, viewCamera.pitch));
+    editorGizmoWorldPerPixel = screenHeight > 0
         ? 2.0f * std::tan(viewCamera.fov * Constants::DegToRad * 0.5f) / static_cast<float>(screenHeight)
         : 0.0f;
 
@@ -878,13 +905,12 @@ void RendererCore::BuildGpuEditorGizmos(
         const Vector3 facing = QuaternionMath::Rotate(transform.rotation, {0.0f, 0.0f, 1.0f});
         if (Vector3Math::LengthSquared(facing) <= Constants::Epsilon) continue;
 
-        AddFacingArrow(
-            gpuEditorGizmoTriangles,
-            scale,
-            transform.position + Vector3{0.0f, FACING_ARROW_LIFT, 0.0f},
-            Vector3Math::Normalized(facing)
-        );
+        const Vector3 origin = transform.position + Vector3{0.0f, FACING_ARROW_LIFT, 0.0f};
+        const Vector3 direction = Vector3Math::Normalized(facing);
+        gpuEditorGizmos.push_back({{origin.x, origin.y, origin.z, 0.0f}, {direction.x, direction.y, direction.z, 0.0f}});
     }
+
+    editorGizmoArrowCount = static_cast<int>(gpuEditorGizmos.size());
 
     // The aspect the camera would get if it were the one drawing.
     const float aspectRatio = screenHeight > 0 ? static_cast<float>(screenWidth) / static_cast<float>(screenHeight) : 1.0f;
@@ -905,10 +931,10 @@ void RendererCore::BuildGpuEditorGizmos(
             break;
         }
 
-        AddCameraFrustum(gpuEditorGizmoTriangles, scale, eye, camera, transform->rotation, aspectRatio);
+        AddCameraFrustum(gpuEditorGizmos, eye, camera, transform->rotation, aspectRatio);
     }
 
-    editorGizmoVertexCount = static_cast<int>(gpuEditorGizmoTriangles.size());
+    editorGizmoBeamCount = static_cast<int>(gpuEditorGizmos.size()) - editorGizmoArrowCount;
 }
 
 // ============================================================================

@@ -107,25 +107,20 @@ void Vulkan::RefreshFlatTrianglesIfLayoutChanged() {
     UploadFlatTriangles();
 }
 
-void Vulkan::UploadGpuWalls() {
-    BuildGpuWallsFromMap();
-    BindStorage(BINDING_WALLS, UploadFrame(gpuWalls.data(), gpuWalls.size() * sizeof(GpuWall)));
-}
-
 bool Vulkan::CreateMap() {
     spdlog::info("Creating Vulkan renderer map data");
 
     // Another level: seen flags still on their way belong to the old one.
     ++wallSeenGeneration;
+    ForgetWallBuild();
 
     LevelManager::TriangulateCurrentLevelSectors();
 
     BuildFlatTrianglesFromSectors();
-    BuildGpuWallsFromMap();
     UploadFlatTriangles();
     mapCreated = true;
 
-    spdlog::info("Built Vulkan map GPU data. Walls: {}, flat triangles: {}", gpuWalls.size(), flatTriangles.size());
+    spdlog::info("Built Vulkan map GPU data. Walls: {}, flat triangles: {}", LevelManager::CurrentLevel().walls.size(), flatTriangles.size());
     return true;
 }
 
@@ -133,17 +128,18 @@ void Vulkan::ReloadMap() {
     spdlog::info("Reloading Vulkan renderer map data");
 
     ++wallSeenGeneration;
+    ForgetWallBuild();
 
     LevelManager::TriangulateCurrentLevelSectors();
 
-    // Walls store atlas region indices, so the atlas comes first.
+    // Walls store atlas region indices, so the atlas comes first. They're
+    // built on the GPU every frame (BuildWallsOnGpu), nothing to bake here.
     RefreshTexturesFromLevel();
-    BuildGpuWallsFromMap();
 
     BuildFlatTrianglesFromSectors();
     UploadFlatTriangles();
 
-    spdlog::info("Reloaded Vulkan map GPU data. Walls: {}, flat triangles: {}", gpuWalls.size(), flatTriangles.size());
+    spdlog::info("Reloaded Vulkan map GPU data. Walls: {}, flat triangles: {}", LevelManager::CurrentLevel().walls.size(), flatTriangles.size());
 }
 
 // ============================================================================
@@ -243,16 +239,18 @@ void Vulkan::DrawSceneGeometry() {
     }
 
     {
-        ZoneScopedN("Upload GPU Walls from Map");
+        ZoneScopedN("Draw Walls");
 
-        // Walls can't be culled: they're seen from both sides and change at runtime.
-        UploadGpuWalls();
+        // Walls can't be backface culled: they're seen from both sides. The
+        // pieces were built on the GPU this frame (BuildWallsOnGpu); each
+        // view drops the ones its culling hides.
+        SetWallCulling();
 
         state.blend = true;
         state.depthWrite = true;
         state.depthCompare = VK_COMPARE_OP_GREATER;
         SetInt("renderMode", RENDER_WALL);
-        Draw(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 6, static_cast<uint32_t>(gpuWallCount));
+        DrawWallPieces();
         state.blend = false;
     }
 
@@ -314,7 +312,7 @@ void Vulkan::DrawMaskOnlyPass() {
     DrawFlats();
 
     SetInt("renderMode", RENDER_WALL);
-    Draw(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 6, static_cast<uint32_t>(gpuWallCount));
+    DrawWallPieces();
 
     state.cull = true;
     DrawGpuModels();
@@ -363,20 +361,21 @@ void Vulkan::CollectWallSeenPass() {
     slot.inFlight = false;
 
     InvalidateBuffer(slot.buffer);
-    const size_t count = std::min<size_t>(slot.pass.sources.size(), slot.buffer.size / sizeof(std::uint32_t));
+    const size_t count = std::min<size_t>(slot.pass.wallCount, slot.buffer.size / sizeof(std::uint32_t));
     ApplyWallSeenFlags(static_cast<const std::uint32_t*>(slot.buffer.mapped), count, slot.pass);
 }
 
 void Vulkan::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye) {
     WallSeenSlot& slot = wallSeenSlots[frameIndex];
-    if (slot.inFlight || gpuWallCount <= 0) return;
+    if (slot.inFlight || builtWallCount == 0) return;
 
     if (!InitWallSeenPass()) {
         MarkVisibleWallsSeen();
         return;
     }
 
-    const VkDeviceSize bytes = static_cast<VkDeviceSize>(gpuWallCount) * sizeof(std::uint32_t);
+    // One flag per level wall (the pieces carry their wall's index).
+    const VkDeviceSize bytes = static_cast<VkDeviceSize>(builtWallCount) * sizeof(std::uint32_t);
 
     if (slot.buffer.buffer == VK_NULL_HANDLE || slot.buffer.size < bytes) {
         const VkDeviceSize size = std::max<VkDeviceSize>(bytes, slot.buffer.size * 2);
@@ -401,6 +400,7 @@ void Vulkan::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye)
     SetInt("uTextureCount", static_cast<int>(textureRegions.size()));
     SetFloat("uTexelsPerUnit", ProjectManager::GetTexelsPerUnit());
     SetInt("renderMode", RENDER_WALL);
+    SetWallCulling();
     BindStorage(BINDING_WALL_SEEN, slot.buffer.address);
 
     // Nothing written: depth tested only (reverse Z), nudged towards the
@@ -413,13 +413,13 @@ void Vulkan::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye)
     state.depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
     state.polygonOffset = true;
 
-    Draw(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 6, static_cast<uint32_t>(gpuWallCount));
+    DrawWallPieces();
 
     state = saved;
     BindStorage(BINDING_WALL_SEEN, 0);
     UseProgram(projectionProgram);
 
-    slot.pass.sources = gpuWallSources;
+    slot.pass.wallCount = builtWallCount;
     slot.pass.generation = wallSeenGeneration;
     slot.inFlight = true;
     wallSeenRecorded = true;
@@ -522,6 +522,9 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
         RefreshFlatTrianglesIfLayoutChanged();
     }
 
+    // Every view this frame (gateways too) draws these pieces.
+    BuildWallsOnGpu();
+
     SetupSceneShader(level, *camera, renderCameraTransform.position);
     DrawSceneGeometry();
 
@@ -595,9 +598,9 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
         // Not for the camera being looked through: its gizmos sit at the eye.
         BuildGpuEditorGizmos(useEditorCamera ? INVALID_ENTITY_ID : camera->ownerID, renderCameraTransform, *camera);
         BindStorage(BINDING_EDITOR_GIZMOS,
-                    UploadFrame(gpuEditorGizmoTriangles.data(), gpuEditorGizmoTriangles.size() * sizeof(GpuEditorGizmoVertex)));
+                    UploadFrame(gpuEditorGizmos.data(), gpuEditorGizmos.size() * sizeof(GpuEditorGizmo)));
 
-        if (editorGizmoVertexCount > 0) {
+        if (!gpuEditorGizmos.empty()) {
             // They write depth so an arrow's own faces sort. Always mode
             // shows them through walls by dropping the scene's depth first;
             // nothing after this pass reads it.
@@ -611,7 +614,20 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
             state.depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
 
             SetInt("renderMode", RENDER_EDITOR_GIZMO);
-            Draw(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, static_cast<uint32_t>(editorGizmoVertexCount));
+            SetVec3("uGizmoEye", editorGizmoEye.x, editorGizmoEye.y, editorGizmoEye.z);
+            SetVec3("uGizmoForward", editorGizmoForward.x, editorGizmoForward.y, editorGizmoForward.z);
+            SetFloat("uGizmoWorldPerPixel", editorGizmoWorldPerPixel);
+
+            // The shader makes each one's triangles: arrows, then frustum edges.
+            SetInt("uGizmoKind", 0);
+            SetInt("uGizmoFirst", 0);
+            if (editorGizmoArrowCount > 0)
+                Draw(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, static_cast<uint32_t>(editorGizmoArrowCount * EDITOR_GIZMO_ARROW_VERTICES));
+
+            SetInt("uGizmoKind", 1);
+            SetInt("uGizmoFirst", editorGizmoArrowCount);
+            if (editorGizmoBeamCount > 0)
+                Draw(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, static_cast<uint32_t>(editorGizmoBeamCount * EDITOR_GIZMO_BEAM_VERTICES));
         }
     }
 

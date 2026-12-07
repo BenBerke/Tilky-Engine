@@ -158,7 +158,7 @@ protected:
     void EndTextGpu() override;
 
 private:
-    using GpuEditorGizmoVertex = RendererGpu::GpuEditorGizmoVertex;
+    using GpuEditorGizmo = RendererGpu::GpuEditorGizmo;
     using GpuModelAsset = OpenGLRendererInternal::GpuModelAsset;
     using GpuModelBatch = OpenGLRendererInternal::GpuModelBatch;
 
@@ -265,8 +265,45 @@ private:
     void ApplyModelTextureSampling(RendererTextureSettings setting);
     void DestroyAllModelAssets();
 
-    void UploadGpuWallsFromMap();
     void RefreshFlatTrianglesIfLayoutChanged();
+
+    // ---- GPU wall build (OpenGLWallBuild.cpp) ----
+    // Shaders/Rendering/WallBuild.cs.glsl cuts the level's walls into the
+    // pieces in wallSSBO once a frame and fills wallCommandBuffer's indirect
+    // draw; every view (gateways too) draws those.
+    GLuint wallBuildProgram = 0;
+    bool wallBuildTried = false;
+    GLint wallBuildPassUniform = -1;
+    GLint wallBuildCountUniform = -1;
+    GLint wallBuildCapacityUniform = -1;
+    GLint wallBuildFullbrightUniform = -1;
+    GLint wallBuildContrastUniform = -1;
+    GLuint wallInputSSBO = 0;
+    GLuint wallSectorSSBO = 0;
+    GLuint wallOffsetSSBO = 0;
+    GLuint wallPrebuiltSSBO = 0;
+    GLuint wallCommandBuffer = 0;
+    GLuint sectorVisibleSSBO = 0;
+    GLsizeiptr wallSSBOCapacity = 0; // bytes
+    // The level walls this frame's build covered (0: no walls to draw).
+    size_t builtWallCount = 0;
+    // The current program's uCullWalls (LookUpSceneUniforms).
+    GLint cullWallsUniform = -1;
+    // Runtime editor gizmos (RenderEditorGizmoVertex).
+    GLint gizmoKindUniform = -1;
+    GLint gizmoFirstUniform = -1;
+    GLint gizmoEyeUniform = -1;
+    GLint gizmoForwardUniform = -1;
+    GLint gizmoWorldPerPixelUniform = -1;
+
+    bool InitWallBuild();
+    void BuildWallsOnGpu();
+    // The pieces BuildWallsOnGpu made, one indirect draw.
+    void DrawWallPieces() const;
+    // This view's sector visibility for the wall culling in `program`
+    // (uniform location `cullUniform`).
+    void SetWallCulling(GLint cullUniform);
+    void DestroyWallBuild();
 
     void DrawFlats() const;
 

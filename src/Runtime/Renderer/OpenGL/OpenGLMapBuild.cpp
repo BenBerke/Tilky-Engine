@@ -15,21 +15,6 @@
 using OpenGLRendererInternal::GpuWall;
 using OpenGLRendererInternal::GpuFlatTriangle;
 
-void OpenGL::UploadGpuWallsFromMap() {
-    BuildGpuWallsFromMap();
-
-    glBindBuffer(GL_SHADER_STORAGE_BUFFER, wallSSBO);
-
-    glBufferData(
-        GL_SHADER_STORAGE_BUFFER,
-        gpuWalls.size() * sizeof(GpuWall),
-        gpuWalls.empty() ? nullptr : gpuWalls.data(),
-        GL_DYNAMIC_DRAW
-    );
-
-    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, wallSSBO);
-}
-
 // BuildGpuSectors() re-uploads floor data every frame, but the triangle
 // instances that draw each floor and ceiling are only baked here. Without this
 // a floor added at runtime has GPU data and no triangles, so it never renders.
@@ -58,12 +43,13 @@ void OpenGL::ReloadMap() {
 
     // Another level: seen flags still on their way belong to the old one.
     ++wallSeenGeneration;
+    ForgetWallBuild();
 
     LevelManager::TriangulateCurrentLevelSectors();
 
-    // Walls store atlas region indices, so the atlas comes first.
+    // Walls store atlas region indices, so the atlas comes first. They're
+    // built on the GPU every frame (BuildWallsOnGpu), nothing to bake here.
     RefreshTexturesFromLevel();
-    UploadGpuWallsFromMap();
 
     BuildFlatTrianglesFromSectors();
 
@@ -76,7 +62,7 @@ void OpenGL::ReloadMap() {
     );
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, flatSSBO);
 
-    spdlog::info("Reloaded OpenGL map GPU data. Walls: {}, flat triangles: {}", gpuWalls.size(), flatTriangles.size());
+    spdlog::info("Reloaded OpenGL map GPU data. Walls: {}, flat triangles: {}", LevelManager::CurrentLevel().walls.size(), flatTriangles.size());
 }
 
 bool OpenGL::CreateMap() {
@@ -89,18 +75,15 @@ bool OpenGL::CreateMap() {
     LevelManager::TriangulateCurrentLevelSectors();
 
     BuildFlatTrianglesFromSectors();
-    BuildGpuWallsFromMap();
 
-    spdlog::info("Built OpenGL map GPU data. Walls: {}, flat triangles: {}", gpuWalls.size(), flatTriangles.size());
+    spdlog::info("Built OpenGL map GPU data. Walls: {}, flat triangles: {}", LevelManager::CurrentLevel().walls.size(), flatTriangles.size());
 
+    // The wall pieces: written by the GPU wall build when its inputs change, which grows it.
     glGenBuffers(1, &wallSSBO);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, wallSSBO);
-    glBufferData(
-        GL_SHADER_STORAGE_BUFFER,
-        gpuWalls.size() * sizeof(GpuWall),
-        gpuWalls.empty() ? nullptr : gpuWalls.data(),
-        GL_DYNAMIC_DRAW
-    );
+    glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(GpuWall), nullptr, GL_DYNAMIC_DRAW);
+    wallSSBOCapacity = sizeof(GpuWall);
+    ForgetWallBuild();
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, wallSSBO);
 
     glGenBuffers(1, &flatSSBO);
@@ -205,4 +188,10 @@ void OpenGL::LookUpSceneUniforms() {
     clipPlaneUniform = glGetUniformLocation(projectionShader->ID, "uClipPlane");
     gatewayCornersUniform = glGetUniformLocation(projectionShader->ID, "uGatewayCorners");
     gatewayFarDepthUniform = glGetUniformLocation(projectionShader->ID, "uGatewayFarDepth");
+    cullWallsUniform = glGetUniformLocation(projectionShader->ID, "uCullWalls");
+    gizmoKindUniform = glGetUniformLocation(projectionShader->ID, "uGizmoKind");
+    gizmoFirstUniform = glGetUniformLocation(projectionShader->ID, "uGizmoFirst");
+    gizmoEyeUniform = glGetUniformLocation(projectionShader->ID, "uGizmoEye");
+    gizmoForwardUniform = glGetUniformLocation(projectionShader->ID, "uGizmoForward");
+    gizmoWorldPerPixelUniform = glGetUniformLocation(projectionShader->ID, "uGizmoWorldPerPixel");
 }

@@ -520,12 +520,15 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/Renderer/Vulkan/VulkanShaders.cpp
         src/Runtime/Renderer/Vulkan/VulkanTextures.cpp
         src/Runtime/Renderer/Vulkan/VulkanScene.cpp
+        src/Runtime/Renderer/Vulkan/VulkanWallBuild.cpp
         src/Runtime/Renderer/Vulkan/VulkanModel.cpp
         src/Runtime/Renderer/Vulkan/VulkanEditor2D.cpp
         src/Runtime/Renderer/Vulkan/VulkanInit.cpp
         Headers/Runtime/Renderer/Vulkan/Vulkan.hpp
 
         src/Engine/GameTime.cpp
+        src/Engine/ThreadPool.cpp
+        Headers/Engine/ThreadPool.hpp
         src/Engine/FolderWatcher.cpp
         src/Engine/AssetFileIndex.cpp
         Headers/Engine/AssetFileIndex.hpp
@@ -577,6 +580,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/Renderer/OpenGL/OpenGLInit.cpp
         src/Runtime/Renderer/OpenGL/OpenGLText.cpp
         src/Runtime/Renderer/OpenGL/OpenGLMapBuild.cpp
+        src/Runtime/Renderer/OpenGL/OpenGLWallBuild.cpp
         src/Runtime/Renderer/OpenGL/OpenGLUpdate.cpp
         src/Runtime/Renderer/OpenGL/OpenGLDestroy.cpp
         src/Runtime/Renderer/OpenGL/OpenGLBackground.cpp
@@ -1059,11 +1063,13 @@ if(MINGW)
     )
 
     # Same template load, but keeps its debug info: only -Og (Debug).
+    # -fno-lto: LTO cannot read -mbig-obj objects ("COFF object format
+    # mismatch" when linking Release).
     set_source_files_properties(
             src/Runtime/Scripting/Lua/LuaSectorBindings.cpp
             src/Runtime/Scripting/Lua/LuaWallBindings.cpp
             PROPERTIES
-            COMPILE_OPTIONS "$<$<CONFIG:Debug>:-Og>;-Wa,-mbig-obj"
+            COMPILE_OPTIONS "$<$<CONFIG:Debug>:-Og>;-Wa,-mbig-obj;-fno-lto"
     )
 endif()
 

@@ -11,6 +11,7 @@
 // One layout in every executable: no TILKY_STANDALONE in here.
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -141,9 +142,63 @@ namespace RendererGpu {
         IntVector4 info;
         //x = the wall's Object State (Rendering.vs.glsl's Vertex() reads it)
         //y = Shader Mask (bits 0-7) and Draw Only To Mask (bit 8)
+        //z = the level wall's index (the automap's seen pass)
+        //w = culling key: front sector index + 1 | (back sector index + 1) << 16, 0 for none
     };
 
     static_assert(sizeof(GpuWall) == 112);
+
+    // One level wall as Shaders/Rendering/WallBuild.cs.glsl reads it: what
+    // the GPU needs to cut it into GpuWall pieces itself, every frame.
+    struct GpuWallInput {
+        Vector4 startEnd;              // start.xy, end.xy
+        Vector4 color;                 // the wall's colour
+        Vector4 surfaceColor[3];       // top, bottom, middle (WallSurface::color)
+        Vector4 surfaceOffsetScale[3]; // xy = shown frame's offset + scroll, zw = its scale
+        IntVector4 build;              // x/y = front/back sector index (-1: none), z = GPU_WALL_* flags, w = wall length (float bits)
+        IntVector4 info;               // x = Object State, y = Shader Mask (+256), z = SurfaceMetaData top | bottom << 8 | middle << 16,
+                                       // w = anchors top | bottom << 4 | middle << 8, flips from bit 12 (topX, topY, bottomX, ...)
+        IntVector4 textures;           // xyz = texture region of top/bottom/middle, w = culling key (GpuWall::info.w)
+        IntVector4 prebuilt;           // GPU_WALL_PREBUILT: x = first piece in the prebuilt pieces, y = count
+    };
+
+    static_assert(sizeof(GpuWallInput) == 192);
+
+    // A sector as WallBuild.cs.glsl reads it.
+    struct GpuWallSector {
+        Vector4 bounds;     // minX, minY, maxX, maxY of the flat triangles (WallPieces::SectorBounds)
+        Vector4 light;      // rgb = the sector's light 0..255, w = 1 when bounds are valid
+        IntVector4 floors;  // x = first floor in the sector floor buffer, y = floor count
+    };
+
+    static_assert(sizeof(GpuWallSector) == 48);
+
+    // GpuWallInput::build.z
+    inline constexpr int GPU_WALL_HAS_MIDDLE = 1;
+    inline constexpr int GPU_WALL_IS_PORTAL = 2;
+    // Built on the CPU (WallPieces) and copied by the GPU build: a wall cut
+    // by more planes than WallBuild.cs.glsl holds (MAX_PLANES), or one that
+    // could make too many pieces to reserve room for.
+    inline constexpr int GPU_WALL_PREBUILT = 4;
+
+    // WallBuild.cs.glsl's MAX_PLANES and workgroup size.
+    inline constexpr int GPU_WALL_MAX_PLANES = 24;
+    inline constexpr int GPU_WALL_MAX_RESERVED_PIECES = 64;
+    inline constexpr int GPU_WALL_BUILD_GROUP_SIZE = 64;
+
+    // WallBuild.cs.glsl's uPass.
+    inline constexpr int GPU_WALL_PASS_COUNT = 0;
+    inline constexpr int GPU_WALL_PASS_SCAN = 1;
+    inline constexpr int GPU_WALL_PASS_WRITE = 2;
+
+    // The indirect draw the GPU build fills in (GL's DrawArraysIndirectCommand,
+    // Vulkan's VkDrawIndirectCommand).
+    struct GpuDrawCommand {
+        std::uint32_t vertexCount = 6;
+        std::uint32_t instanceCount = 0;
+        std::uint32_t firstVertex = 0;
+        std::uint32_t firstInstance = 0;
+    };
 
     struct GpuSprite {
         Vector4 positionSize;
@@ -206,14 +261,19 @@ namespace RendererGpu {
 
     static_assert(sizeof(GpuCollider) == sizeof(float) * 8);
 
-    // One corner of a runtime editor gizmo (facing arrows, camera frustums),
-    // built on the CPU in world space.
-    struct GpuEditorGizmoVertex {
-        Vector4 position; // w unused
-        Vector4 color;
+    // One runtime editor gizmo; Rendering.vs.glsl makes its triangles
+    // (RenderEditorGizmoVertex). Facing arrow: a = origin, b = unit
+    // direction. Camera frustum edge: a and b = its ends.
+    struct GpuEditorGizmo {
+        Vector4 a; // w unused
+        Vector4 b; // w unused
     };
 
-    static_assert(sizeof(GpuEditorGizmoVertex) == sizeof(float) * 8);
+    static_assert(sizeof(GpuEditorGizmo) == sizeof(float) * 8);
+
+    // Vertices the shader makes per gizmo (6 sides: 5 or 2 triangles each).
+    inline constexpr int EDITOR_GIZMO_ARROW_VERTICES = 90;
+    inline constexpr int EDITOR_GIZMO_BEAM_VERTICES = 36;
 
     // One entity drawing a model. Matches ModelInstance in Rendering.vs.glsl
     // (std430). Matrices are column major.
@@ -317,6 +377,8 @@ protected:
     using GlyphKey = RendererGpu::GlyphKey;
     using GpuFlatTriangle = RendererGpu::GpuFlatTriangle;
     using GpuWall = RendererGpu::GpuWall;
+    using GpuWallInput = RendererGpu::GpuWallInput;
+    using GpuWallSector = RendererGpu::GpuWallSector;
     using GpuSprite = RendererGpu::GpuSprite;
     using GpuSector = RendererGpu::GpuSector;
     using GPUTexture = RendererGpu::GPUTexture;
@@ -419,6 +481,10 @@ protected:
 
     int GetOrCreateTextureIndex(const std::string& fileName);
     [[nodiscard]] int GetTextureRegionIndex(const std::string& fileName) const;
+    // GetTextureRegionIndex's answer with nothing written, so threads can
+    // share it; `note` turns true when GetTextureRegionIndex would note
+    // something (a missed texture, a region not yet checked against the set).
+    [[nodiscard]] int PeekTextureRegionIndex(const std::string& fileName, bool& note) const;
     [[nodiscard]] const GPUTexture& GetTexture(int index) const;
     [[nodiscard]] int GetTextureCount() const;
     void DestroyAllTextures();
@@ -475,10 +541,39 @@ protected:
     std::vector<GpuSector> gpuSectors;
     std::vector<GpuSectorFloor> gpuSectorFloors;
 
-    std::vector<GpuWall> gpuWalls;
-    int gpuWallCount = 0;
-    // The level wall (index) each gpuWalls entry is a piece of.
-    std::vector<int> gpuWallSources;
+    // Walls are cut into pieces on the GPU (Shaders/Rendering/WallBuild.cs.glsl)
+    // once a frame; the CPU only packs the level's walls and sectors.
+    std::vector<GpuWallInput> gpuWallInputs;
+    std::vector<GpuWallSector> gpuWallSectors;
+    // Pieces of the walls the GPU build leaves to the CPU (GPU_WALL_PREBUILT).
+    std::vector<GpuWall> gpuPrebuiltWallPieces;
+    // Debugging: every wall's pieces from the CPU (WallPieces::Build), copied
+    // to the GPU as they are, so the GPU build can be checked against them.
+    bool cpuWallPieces = false;
+    // BuildGpuWallInputs' scratch: surface marks per wall, a byte per slot.
+    std::vector<uint32_t> wallMarkMetaData;
+    // ...and what each wall's parallel packing left for the pass after it.
+    std::vector<uint32_t> wallPieceBounds;
+    std::vector<uint8_t> wallPackFlags;
+
+    // What the last GPU wall build was made from (WallBuildInputsChanged):
+    // an editor frame where nothing moved uploads and dispatches nothing.
+    struct WallBuildKey {
+        std::vector<GpuWallInput> inputs;
+        std::vector<GpuWallSector> sectors;
+        std::vector<GpuWall> prebuilt;
+        std::vector<Vector4> floors; // heights and slopeData of each floor, all the build reads
+        bool fullbright = false;
+        float wallContrast = 0.0f;
+        bool valid = false;
+    };
+    WallBuildKey lastWallBuild;
+    std::vector<Vector4> wallBuildFloorScratch;
+    // Room the GPU build can't run out of: the sum of each wall's most pieces.
+    size_t gpuWallPieceBound = 0;
+    // Sector visibility for wall culling at draw time (Rendering.vs.glsl's
+    // SectorVisibleBuffer): 1 per visible sector index.
+    std::vector<std::uint32_t> gpuSectorVisible;
 
     // ---- Automap seen walls (IRenderer::SetWallSeenTracking) ----
 
@@ -491,14 +586,14 @@ protected:
     std::uint64_t wallSeenGeneration = 0;
 
     struct WallSeenPass {
-        std::vector<int> sources;      // gpuWallSources as drawn
+        size_t wallCount = 0;          // the level's walls when drawn: one flag each
         std::uint64_t generation = 0;
     };
 
 public:
     void SetWallSeenTracking(bool enabled) override;
 protected:
-    // Seen flags (one uint per piece, non-zero = seen) onto the current level.
+    // Seen flags (one uint per level wall, non-zero = seen) onto the current level.
     void ApplyWallSeenFlags(const std::uint32_t* flags, size_t count, const WallSeenPass& pass) const;
     // Without a seen pass (a GPU that can't write from fragment shaders):
     // every wall of a sector the view's culling kept counts as seen.
@@ -520,6 +615,8 @@ protected:
     // Each sector's bounds from the same triangles, so slopes on the GPU
     // match the baked flats (GpuSector::bounds).
     std::vector<Vector4> flatSectorBounds;
+    // Whether each sector had any triangles to take bounds from.
+    std::vector<uint8_t> flatSectorBoundsValid;
 
     // Fingerprint of the sector/floor/triangle layout flatTriangles was built
     // from. Floors can be added or removed while the level is live, so the
@@ -535,8 +632,14 @@ protected:
     std::vector<Vector4> gpuEntityMarkers; // xyz = position
     int entityMarkerCount = 0;
 
-    std::vector<RendererGpu::GpuEditorGizmoVertex> gpuEditorGizmoTriangles;
-    int editorGizmoVertexCount = 0; // triangles
+    // Arrows first, then frustum edges.
+    std::vector<RendererGpu::GpuEditorGizmo> gpuEditorGizmos;
+    int editorGizmoArrowCount = 0;
+    int editorGizmoBeamCount = 0;
+    // The view the gizmos are sized for (uGizmoEye/Forward/WorldPerPixel).
+    Vector3 editorGizmoEye;
+    Vector3 editorGizmoForward;
+    float editorGizmoWorldPerPixel = 0.0f;
 
     void BuildGpuSectors();
 
@@ -563,7 +666,17 @@ protected:
     // Skips `cameraOwner`'s gizmos: the view is from its own eye. The view
     // sizes them, so they keep a fixed width on screen.
     void BuildGpuEditorGizmos(ID cameraOwner, const ComponentTransform& viewTransform, const ComponentCamera& viewCamera);
-    void BuildGpuWallsFromMap();
+    // Packs the level's walls and sectors for the GPU wall build. After
+    // BuildGpuSectors (floors' places in the floor buffer) and the flat
+    // triangles (sector bounds).
+    void BuildGpuWallInputs();
+    // After BuildGpuWallInputs: false when the last build was made from the
+    // same inputs (its pieces are still right); true remembers these.
+    bool WallBuildInputsChanged();
+    // The next WallBuildInputsChanged says true (the pieces' buffer is new or gone).
+    void ForgetWallBuild() { lastWallBuild.valid = false; }
+    // gpuSectorVisible from this view's culling; false: nothing is culled.
+    bool BuildGpuSectorVisibility();
     void BuildFlatTrianglesFromSectors();
     // The flat layout no longer matches the one flatTriangles was built from.
     [[nodiscard]] bool FlatLayoutChanged() const;

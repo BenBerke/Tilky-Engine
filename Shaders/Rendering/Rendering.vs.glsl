@@ -71,6 +71,9 @@ struct Wall {
 
     ivec4 info;
 // info.x = the wall's Object State
+// info.y = Shader Mask (bits 0-7) and Draw Only To Mask (bit 8)
+// info.z = the level wall's index (the automap's seen pass)
+// info.w = culling key (IsWallPieceCulled)
 };
 
 struct FlatTriangle {
@@ -185,15 +188,35 @@ layout(std430, binding = 8) readonly buffer EntityMarkerBuffer {
     vec4 entityMarkers[]; // xyz = position
 };
 
-// Must match OpenGLRendererInternal::GpuEditorGizmoVertex (OpenGL.hpp).
-struct EditorGizmoVertex {
-    vec4 position; // w unused
-    vec4 color;
+// One runtime editor gizmo (RendererGpu::GpuEditorGizmo). Facing arrow:
+// a = origin, b = unit direction. Frustum edge (a beam): a = one end, b = the
+// other. Their triangles are made here (RenderEditorGizmoVertex).
+struct EditorGizmo {
+    vec4 a;
+    vec4 b;
 };
 
 layout(std430, binding = 9) readonly buffer EditorGizmoBuffer {
-    EditorGizmoVertex editorGizmoVertices[];
+    EditorGizmo editorGizmos[];
 };
+
+// RENDER_EDITOR_GIZMO: 0 draws arrows (90 vertices each), 1 beams (36 each),
+// from editorGizmos[uGizmoFirst]. Widths are in screen pixels: a radius is
+// depth along uGizmoForward from uGizmoEye * uGizmoWorldPerPixel * pixels / 2.
+uniform int uGizmoKind;
+uniform int uGizmoFirst;
+uniform vec3 uGizmoEye;
+uniform vec3 uGizmoForward;
+uniform float uGizmoWorldPerPixel;
+
+// Visibility culling for walls, by sector index: non-zero = the sector is
+// visible from this view (RendererCore::sectorVisible). Walls are built on
+// the GPU for the whole level once a frame (WallBuild.cs.glsl), so each
+// view drops its hidden ones here. Read only while uCullWalls is 1.
+layout(std430, binding = 15) readonly buffer SectorVisibleBuffer {
+    uint sectorVisible[];
+};
+uniform int uCullWalls;
 
 // Model vertices. Every other mode is procedural and leaves these disabled.
 layout(location = 0) in vec3 aModelPosition;
@@ -766,8 +789,27 @@ float GetWallV(float height, float anchorHeight, float tileHeight) {
     return (anchorHeight - height) / tileHeight;
 }
 
+// A wall piece's culling key (info.w): front and back sector index + 1 in
+// the low and high 16 bits, 0 for none. Hidden when no sector of it is
+// visible, as RendererCore::IsWallCulled decides on the CPU.
+bool IsWallPieceCulled(int key) {
+    if (uCullWalls == 0 || key == 0) return false;
+
+    int front = key & 0xFFFF;
+    int back = (key >> 16) & 0xFFFF;
+
+    if (front > 0 && sectorVisible[front - 1] != 0u) return false;
+    if (back > 0 && sectorVisible[back - 1] != 0u) return false;
+    return true;
+}
+
 void renderWall() {
     Wall wall = walls[gl_InstanceID];
+
+    if (IsWallPieceCulled(wall.info.w)) {
+        gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
+        return;
+    }
 
     vec2 wallStart2D = wall.startEnd.xy;
     vec2 wallEnd2D = wall.startEnd.zw;
@@ -904,7 +946,7 @@ void renderWall() {
     vColor = wall.color;
     vSurfaceMetaData = int(wall.data.w);
 #ifdef HAS_WALL_INDEX
-    vWallIndex = gl_InstanceID;
+    vWallIndex = wall.info.z; // the level wall the piece is part of
 #endif
 
     hookKind = 0; // VERTEX_WALL
@@ -954,17 +996,144 @@ void renderModel() {
     gl_Position = uProjection * uView * worldPos;
 }
 
-// Runtime editor facing arrows and camera frustums, already in world space.
+// Runtime editor facing arrows and camera frustum edges, as
+// RendererCoreScene.cpp's AddFacingArrow / AddBeam used to build them on the
+// CPU: same sizes, triangles, colours and light (keep the two in step).
+const float GIZMO_PI = 3.14159265358979;
+const int GIZMO_SIDES = 6;
+const float GIZMO_ARROW_LENGTH = 8.0;
+const float GIZMO_ARROW_HEAD_LENGTH = 2.0;
+const float GIZMO_ARROW_SHAFT_PIXELS = 10.0;
+const float GIZMO_ARROW_HEAD_PIXELS = 25.0;
+const float GIZMO_ARROW_MAX_SHAFT_RADIUS = 0.4;
+const float GIZMO_ARROW_MAX_HEAD_RADIUS = 1.0;
+const vec3 GIZMO_ARROW_COLOR = vec3(1.0, 0.82, 0.1);
+const float GIZMO_BEAM_PIXELS = 10.0;
+const float GIZMO_BEAM_MAX_RADIUS = 0.4;
+const vec3 GIZMO_BEAM_COLOR = vec3(1.0, 0.3, 0.85);
+
+float GizmoRadius(vec3 point, float pixels, float maxRadius) {
+    float depth = max(dot(point - uGizmoEye, uGizmoForward), 0.05);
+    return min(depth * uGizmoWorldPerPixel * pixels * 0.5, maxRadius);
+}
+
+void GizmoBasis(vec3 axis, out vec3 u, out vec3 v) {
+    vec3 helper = abs(axis.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    u = normalize(cross(axis, helper));
+    v = cross(axis, u);
+}
+
+vec3 GizmoRadial(vec3 u, vec3 v, float side) {
+    float angle = 2.0 * GIZMO_PI * side / float(GIZMO_SIDES);
+    return u * cos(angle) + v * sin(angle);
+}
+
 void RenderEditorGizmoVertex() {
-    EditorGizmoVertex gizmoVertex = editorGizmoVertices[gl_VertexID];
+    bool beam = uGizmoKind == 1;
+    int perGizmo = beam ? 36 : 90;
+    EditorGizmo gizmo = editorGizmos[uGizmoFirst + gl_VertexID / perGizmo];
 
-    vColor = gizmoVertex.color;
+    int local = gl_VertexID % perGizmo;
+    int trianglesPerSide = beam ? 2 : 5;
+    float side = float(local / (trianglesPerSide * 3));
+    int triangle = (local / 3) % trianglesPerSide;
+    int corner = local % 3;
 
-    vWorldPos = gizmoVertex.position.xyz;
+    vec3 position = vec3(0.0);
+    vec3 normal = vec3(0.0, 1.0, 0.0);
+    vec3 color = beam ? GIZMO_BEAM_COLOR : GIZMO_ARROW_COLOR;
+
+    if (beam) {
+        vec3 a = gizmo.a.xyz;
+        vec3 b = gizmo.b.xyz;
+        vec3 span = b - a;
+
+        if (dot(span, span) > 1e-6) {
+            float startRadius = GizmoRadius(a, GIZMO_BEAM_PIXELS, GIZMO_BEAM_MAX_RADIUS);
+            float endRadius = GizmoRadius(b, GIZMO_BEAM_PIXELS, GIZMO_BEAM_MAX_RADIUS);
+            vec3 axis = normalize(span);
+            vec3 start = a - axis * startRadius;
+            vec3 end = b + axis * endRadius;
+
+            vec3 u, v;
+            GizmoBasis(axis, u, v);
+            vec3 radial0 = GizmoRadial(u, v, side);
+            vec3 radial1 = GizmoRadial(u, v, side + 1.0);
+            normal = GizmoRadial(u, v, side + 0.5);
+
+            vec3 start0 = start + radial0 * startRadius;
+            vec3 start1 = start + radial1 * startRadius;
+            vec3 end0 = end + radial0 * endRadius;
+            vec3 end1 = end + radial1 * endRadius;
+
+            if (triangle == 0) position = corner == 0 ? start0 : corner == 1 ? start1 : end1;
+            else position = corner == 0 ? start0 : corner == 1 ? end1 : end0;
+        }
+        else {
+            // Too short to draw: nothing (every corner in one place).
+            position = a;
+        }
+    }
+    else {
+        vec3 origin = gizmo.a.xyz;
+        vec3 direction = gizmo.b.xyz;
+
+        vec3 u, v;
+        GizmoBasis(direction, u, v);
+
+        vec3 headBase = origin + direction * (GIZMO_ARROW_LENGTH - GIZMO_ARROW_HEAD_LENGTH);
+        vec3 tip = origin + direction * GIZMO_ARROW_LENGTH;
+
+        // One size for the whole arrow, measured at its middle.
+        vec3 middle = origin + direction * (GIZMO_ARROW_LENGTH * 0.5);
+        float shaftRadius = GizmoRadius(middle, GIZMO_ARROW_SHAFT_PIXELS, GIZMO_ARROW_MAX_SHAFT_RADIUS);
+        float headRadius = GizmoRadius(middle, GIZMO_ARROW_HEAD_PIXELS, GIZMO_ARROW_MAX_HEAD_RADIUS);
+        float headSlope = headRadius / GIZMO_ARROW_HEAD_LENGTH;
+
+        vec3 radial0 = GizmoRadial(u, v, side);
+        vec3 radial1 = GizmoRadial(u, v, side + 1.0);
+        vec3 radialMid = GizmoRadial(u, v, side + 0.5);
+
+        vec3 shaftBack0 = origin + radial0 * shaftRadius;
+        vec3 shaftBack1 = origin + radial1 * shaftRadius;
+        vec3 shaftFront0 = headBase + radial0 * shaftRadius;
+        vec3 shaftFront1 = headBase + radial1 * shaftRadius;
+        vec3 headEdge0 = headBase + radial0 * headRadius;
+        vec3 headEdge1 = headBase + radial1 * headRadius;
+
+        if (triangle == 0) {        // shaft side
+            position = corner == 0 ? shaftBack0 : corner == 1 ? shaftBack1 : shaftFront1;
+            normal = radialMid;
+        }
+        else if (triangle == 1) {   // shaft side
+            position = corner == 0 ? shaftBack0 : corner == 1 ? shaftFront1 : shaftFront0;
+            normal = radialMid;
+        }
+        else if (triangle == 2) {   // back cap
+            position = corner == 0 ? origin : corner == 1 ? shaftBack1 : shaftBack0;
+            normal = -direction;
+        }
+        else if (triangle == 3) {   // head side
+            position = corner == 0 ? headEdge0 : corner == 1 ? headEdge1 : tip;
+            normal = normalize(radialMid + direction * headSlope);
+        }
+        else {                      // head base
+            position = corner == 0 ? headBase : corner == 1 ? headEdge1 : headEdge0;
+            normal = -direction;
+        }
+    }
+
+    // Fixed light, so shapes and directions read at a glance.
+    vec3 lightDirection = normalize(vec3(0.4, 1.0, 0.3));
+    float light = 0.45 + 0.55 * max(0.0, dot(normal, lightDirection));
+
+    vColor = vec4(color * light, 1.0);
+
+    vWorldPos = position;
     vSurfaceCoord = vec2(0.0);
     vSurfaceSize = vec2(1.0);
 
-    gl_Position = uProjection * uView * vec4(gizmoVertex.position.xyz, 1.0);
+    gl_Position = uProjection * uView * vec4(position, 1.0);
 }
 
 // Six faces of the box around a gateway's opening, two triangles each.

@@ -3,7 +3,7 @@
 // DrawWallSeenPass): the view's walls drawn again with Rendering.vs.glsl
 // over the finished picture, no colour written. The depth test runs before
 // this shader, so only pixels of a wall piece that ended up on screen get
-// here, and they flag their piece as seen.
+// here, and they flag their level wall (one flag per wall) as seen.
 
 layout(early_fragment_tests) in;
 

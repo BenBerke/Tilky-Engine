@@ -3569,9 +3569,7 @@ namespace MapEditorInternal {
         // (the first piece without it). Nothing when the slot shows no piece.
         std::optional<float> SlotAnchorHeight(const Level& level, const Wall& wall, const WallSurfaceSlot slot,
                                               const std::optional<float> near = std::nullopt) {
-            WallPieces::SectorBoundsCache boundsCache;
-            std::vector<WallPieces::WallPiece> pieces;
-            WallPieces::Build(level, wall, boundsCache, pieces);
+            const std::vector<WallPieces::WallPiece>& pieces = WallPieces::CachedPieces(level, wall);
 
             std::optional<float> best;
             for (const WallPieces::WallPiece& piece : pieces) {

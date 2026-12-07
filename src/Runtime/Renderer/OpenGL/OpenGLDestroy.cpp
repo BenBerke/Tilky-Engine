@@ -20,6 +20,7 @@ void OpenGL::Shutdown() {
     DestroyEditor2D();
     DestroyPanelTargets();
     DestroyWallSeenPass();
+    DestroyWallBuild();
     DestroyPostShaders();
 
     if (sectorSSBO != 0) {
@@ -100,11 +101,9 @@ void OpenGL::Shutdown() {
     uiShader.reset();
 
     gpuSectors.clear();
-    gpuWalls.clear();
     flatTriangles.clear();
     gpuSprites.clear();
 
-    gpuWallCount = 0;
     flatTriangleCount = 0;
     flatLayoutSignature = 0;
     spriteCount = 0;

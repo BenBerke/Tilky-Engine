@@ -91,6 +91,7 @@ void Vulkan::Shutdown() {
         standaloneTextures.clear();
         freeStandaloneIds.clear();
 
+        DestroyWallBuild();
         ShutdownImGui();
         DestroyPostShaders();
         DestroyPrograms();
@@ -99,10 +100,8 @@ void Vulkan::Shutdown() {
     DestroyDevice();
 
     gpuSectors.clear();
-    gpuWalls.clear();
     flatTriangles.clear();
     gpuSprites.clear();
-    gpuWallCount = 0;
     flatTriangleCount = 0;
     flatLayoutSignature = 0;
     spriteCount = 0;

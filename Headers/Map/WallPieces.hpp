@@ -79,7 +79,23 @@ namespace WallPieces {
     };
 
     // Appends the visible pieces of `wall` to `pieces`.
+    // Shaders/Rendering/WallBuild.cs.glsl is this function's GLSL twin, which
+    // the renderer runs every frame: change both together.
     void Build(const Level& level, const Wall& wall, SectorBoundsCache& boundsCache, std::vector<WallPiece>& pieces);
+
+    // Build()'s pieces of `wall`, kept between calls. They're rebuilt only
+    // when something they come from changed: the wall's ends, sectors,
+    // middle texture or anchors, or its sectors' floors (heights, slopes,
+    // count) or place in memory. Checked on every call, so no edit path
+    // has to report changes. For walls of `level.walls` (anything else is
+    // built each time). The cache is the main thread's (the first to call);
+    // other threads get pieces built each time, in a vector of their own.
+    // The reference stays valid until the calling thread's next call for
+    // another level or after the level's wall count changed.
+    const std::vector<WallPiece>& CachedPieces(const Level& level, const Wall& wall);
+
+    // Brings every wall's cached pieces up to date, on the thread pool.
+    void RefreshPieceCache(const Level& level);
 
     // The texture slot showing at `height` on the wall, at map point `point`
     // (projected onto the wall). Top when no piece covers that height.

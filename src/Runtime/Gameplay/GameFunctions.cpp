@@ -271,8 +271,6 @@ namespace {
     // Scratch space reused by every ray on this thread, so a ray allocates
     // nothing once these have grown.
     struct RayScratch {
-        std::vector<WallPieces::WallPiece> pieces;
-
         std::vector<int> sectorStack;
         std::vector<int> visitedSectors;
 
@@ -351,9 +349,10 @@ namespace {
 
         // The exact 3D test for a wall the ray's top-down path crosses,
         // against the pieces the renderer draws, sloped edges included.
+        // Pieces come from the cache: built once, again only after the wall
+        // or its sectors change.
         const auto testWall = [&](Wall& wall) {
-            scratch.pieces.clear();
-            WallPieces::Build(level, wall, boundsCache, scratch.pieces);
+            const std::vector<WallPieces::WallPiece>& pieces = WallPieces::CachedPieces(level, wall);
 
             const Gateways::Opening* opening = nullptr;
             if (gateways != nullptr)
@@ -399,7 +398,7 @@ namespace {
                 submit(distance, order, hit);
             };
 
-            for (const WallPieces::WallPiece& piece : scratch.pieces) {
+            for (const WallPieces::WallPiece& piece : pieces) {
                 if (piece.slot == WallSurfaceSlot::Middle && wall.HasFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST)) continue;
                 if (piece.slot != WallSurfaceSlot::Middle && wall.HasFlag(Wall::WallFlag::UPPER_LOWER_IGNORED_BY_RAYCAST)) continue;
 
