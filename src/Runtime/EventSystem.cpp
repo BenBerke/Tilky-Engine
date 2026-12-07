@@ -2932,6 +2932,16 @@ namespace {
             }
             case FieldComponent::SCRIPT:
                 return false;
+            case FieldComponent::WALL: {
+                // `owner` is a wall's ID here.
+                Wall* wall = index == 0 ? MapQueries::GetWallByID(level, owner) : nullptr;
+                if (!wall) return false;
+                if (field == "color") { Access(wall->color, read, write); return true; }
+                if (field == "topColor") { Access(wall->top.color, read, write); return true; }
+                if (field == "bottomColor") { Access(wall->bottom.color, read, write); return true; }
+                if (field == "middleColor") { Access(wall->middle.color, read, write); return true; }
+                return false;
+            }
         }
 
         return false;
@@ -3061,11 +3071,17 @@ namespace {
     }
 
     void UpdateFieldChanges(Level& level, const float deltaTime, const float realDeltaTime) {
-        // Paused while the entity is disabled, like Move To.
-        const auto paused = [&](const FieldKey& key) { return !IsEnabledEntity(level, key.entityID); };
+        // Paused while the entity is disabled, like Move To. A wall's never is.
+        const auto paused = [&](const FieldKey& key) {
+            return key.component != FieldComponent::WALL && !IsEnabledEntity(level, key.entityID);
+        };
+        const auto gone = [&](const FieldKey& key) {
+            return key.component == FieldComponent::WALL ? MapQueries::GetWallByID(level, key.entityID) == nullptr
+                                                         : level.GetEntity(key.entityID) == nullptr;
+        };
 
         std::erase_if(fieldTweens, [&](FieldTween& tween) {
-            if (!level.GetEntity(tween.key.entityID)) return true;
+            if (gone(tween.key)) return true;
             if (paused(tween.key)) return false;
 
             const float step = tween.speed * (tween.realTime ? realDeltaTime : deltaTime);
@@ -3075,7 +3091,7 @@ namespace {
         });
 
         std::erase_if(fieldReverts, [&](FieldRevert& revert) {
-            if (!level.GetEntity(revert.key.entityID)) return true;
+            if (gone(revert.key)) return true;
             if (paused(revert.key)) return false;
 
             const bool sliding = std::ranges::any_of(fieldTweens, [&](const FieldTween& tween) { return tween.key == revert.key; });
@@ -3469,6 +3485,11 @@ namespace EventSystem {
                 StartLightEffect(level, ownerID, effect);
             },
             [&](const PayloadDispatchEntitySetField& set) {
+                // A wall's own fields on a wall, components on an entity.
+                if ((set.component == FieldComponent::WALL) != (ownerKind == EventOwnerKind::LINE)) {
+                    spdlog::warn("Set Field dispatch '{}': its component doesn't fit owner {}, skipped", dispatch.name, ownerID);
+                    return;
+                }
                 SetField(level, ownerID, set);
             },
             [&](const PayloadDispatchSectorSetLight& setLight) {

@@ -260,7 +260,8 @@ namespace {
         {FieldComponent::UI_BUTTON, "ui_button"},
         {FieldComponent::PATHFINDER, "pathfinder"},
         {FieldComponent::MONSTER_AI, "monster_ai"},
-        {FieldComponent::PARTICLE_EMITTER, "particle_emitter"}
+        {FieldComponent::PARTICLE_EMITTER, "particle_emitter"},
+        {FieldComponent::WALL, "wall"}
     };
 
     constexpr std::pair<PayloadDispatchEntitySetField::Operation, const char*> kSetFieldOperationNames[] = {

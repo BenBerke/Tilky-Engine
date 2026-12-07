@@ -5745,6 +5745,11 @@ namespace {
             wrote = true;
         }
 
+        if (ValueChanged(before.color, after.color)) {
+            target.color = after.color;
+            wrote = true;
+        }
+
         return wrote;
     }
 

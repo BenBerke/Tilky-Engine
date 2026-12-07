@@ -444,6 +444,7 @@ namespace WadLevels {
             void MakeExits();
             void BossDeaths();
             void WorldSettings();
+            void CheckScripts();
 
             // Specials
             struct Trigger {
@@ -711,8 +712,9 @@ namespace WadLevels {
                             const DSide* other = side == &front ? &back : &front;
                             if (other->upper != "-") side = other;
                         }
-                        // Between two sky ceilings Doom draws sky, not the upper texture.
-                        if (bothSky && fs.ceiling != bs.ceiling && fs.floor == bs.floor) wall->color.w = 0.0f;
+                        // Between two sky ceilings Doom draws sky, not the upper texture:
+                        // the top piece goes, the step below it stays.
+                        if (bothSky) wall->top.color.w = 0.0f;
                         if (side != nullptr && !bothSky)
                             setPiece(wall->top, side->upper, *side, upperUnpegged ? WallTextureAnchor::TopEdge : WallTextureAnchor::BottomEdge,
                                      extraU(side == &front));
@@ -1593,6 +1595,23 @@ namespace WadLevels {
             }
         }
 
+        // Kit scripts the level uses (directly or through prefabs and presets)
+        // that this project doesn't have: they would do nothing in play.
+        void Converter::CheckScripts() {
+            std::set<std::string> known, missing;
+            const auto check = [&](const std::string& fileName) {
+                if (fileName.empty() || known.contains(fileName) || missing.contains(fileName)) return;
+                std::error_code ec;
+                const fs::path path = ProjectManager::GetAssetsPath() / (fileName + ".lua");
+                (fs::exists(path, ec) ? known : missing).insert(fileName);
+            };
+            for (Entity& entity : level.entities)
+                for (const ComponentScript* script : entity.GetScripts()) check(script->fileName);
+            for (const Sector& sector : level.sectors)
+                for (const SectorScript& script : sector.scripts) check(script.fileName);
+            for (const std::string& fileName : missing) Warn("missing script " + fileName + ".lua: what uses it does nothing");
+        }
+
         void Converter::Run() {
             std::string error;
             if (!ReadMap(wad, mapName, map, error)) throw std::runtime_error(error);
@@ -1616,6 +1635,19 @@ namespace WadLevels {
 
             LevelManager::ScopedCurrentLevel scope(level);
 
+            // Only the base level's player comes along: anything else in it (a
+            // test enemy, say) would turn up at the same spot in every map.
+            {
+                const std::string playerName = Str(recipe, "playerEntity", "Player");
+                std::vector<ID> others;
+                for (const Entity& entity : level.entities)
+                    if (entity.name != playerName) others.push_back(entity.id);
+                for (const ID id : others) {
+                    if (const Entity* entity = level.GetEntity(id)) Skip("base level entity " + entity->name);
+                    level.DestroyEntity(id);
+                }
+            }
+
             BuildGeometry();
             MapSectors();
             SetSectorLooks();
@@ -1628,6 +1660,7 @@ namespace WadLevels {
             LineSpecials();
             BossDeaths();
             WorldSettings();
+            CheckScripts();
 
             MapQueries::ApplyHeightModes(level);
             Prefab::RefreshAllOverrides(level);

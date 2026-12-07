@@ -1812,7 +1812,8 @@ namespace ImGuiDrawFunctions {
         {FieldComponent::UI_BUTTON, "component.ui_button"},
         {FieldComponent::PATHFINDER, "component.pathfinder"},
         {FieldComponent::MONSTER_AI, "component.monster_ai"},
-        {FieldComponent::PARTICLE_EMITTER, "component.particle_emitter"}
+        {FieldComponent::PARTICLE_EMITTER, "component.particle_emitter"},
+        {FieldComponent::WALL, "component.wall"}
     };
 
     constexpr std::pair<PayloadDispatchEntitySetField::Operation, const char *> kSetFieldNumberOperations[] = {
@@ -3076,6 +3077,7 @@ namespace ImGuiDrawFunctions {
             case FieldComponent::PATHFINDER: return static_cast<int>(level.pathfinders.InstancesOf(owner).size());
             case FieldComponent::MONSTER_AI: return static_cast<int>(level.monsterAIs.InstancesOf(owner).size());
             case FieldComponent::PARTICLE_EMITTER: return static_cast<int>(level.particleEmitters.InstancesOf(owner).size());
+            case FieldComponent::WALL: return 0; // only on a wall, which DrawSetFieldSettings handles itself
         }
         return 0;
     }
@@ -3285,14 +3287,23 @@ namespace ImGuiDrawFunctions {
         }
     }
 
-    static void DrawSetFieldSettings(PayloadDispatchEntitySetField &set, const ID ownerID, const bool draggable) {
+    static void DrawSetFieldSettings(PayloadDispatchEntitySetField &set, const EventOwnerKind kind, const ID ownerID,
+                                     const bool draggable) {
         using Set = PayloadDispatchEntitySetField;
         Level &level = LevelManager::CurrentLevel();
 
+        // On a wall there is nothing to pick: it changes the wall's own fields.
+        const bool onWall = kind == EventOwnerKind::LINE;
+        if (onWall && set.component != FieldComponent::WALL) {
+            set.component = FieldComponent::WALL;
+            set.componentIndex = 0;
+            set.field.clear();
+        }
+
         // Component: the types the owner has, plus the picked one if it
         // doesn't have it (any more).
-        Property(Get("events.component").c_str());
-        if (ImGui::BeginCombo("##Component", Get(FieldComponentKey(set.component)).c_str())) {
+        if (!onWall) Property(Get("events.component").c_str());
+        if (!onWall && ImGui::BeginCombo("##Component", Get(FieldComponentKey(set.component)).c_str())) {
             for (const auto &[component, key]: kFieldComponentOptions) {
                 if (FieldComponentCount(level, ownerID, component) == 0 && component != set.component) continue;
                 if (ImGui::Selectable(Get(key).c_str(), component == set.component) && component != set.component) {
@@ -3304,9 +3315,9 @@ namespace ImGuiDrawFunctions {
             }
             ImGui::EndCombo();
         }
-        Tooltip(Get("editor.tooltip.dispatches.set_field_component").c_str());
+        if (!onWall) Tooltip(Get("editor.tooltip.dispatches.set_field_component").c_str());
 
-        const int count = FieldComponentCount(level, ownerID, set.component);
+        const int count = onWall ? 1 : FieldComponentCount(level, ownerID, set.component);
 
         // Which one, when there is a choice (scripts: always, by file).
         if (count > 1 || set.component == FieldComponent::SCRIPT || set.componentIndex >= count) {
@@ -4236,7 +4247,7 @@ namespace ImGuiDrawFunctions {
                                 }
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadDispatchEntitySetField>) {
-                                DrawSetFieldSettings(payload, ownerID, draggable);
+                                DrawSetFieldSettings(payload, kind, ownerID, draggable);
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadDispatchSectorStopMovement>) {
                                 Property(Get("events.surface").c_str());
@@ -5659,6 +5670,19 @@ namespace ImGuiDrawFunctions {
         }
 
         Tooltip(Get(selected->tooltipKey).c_str());
+
+        // This piece's own colour, times the wall's Colour.
+        Property(Get("wall.piece_color").c_str());
+        ImGui::ColorEdit4(
+            "##PieceColor",
+            &surface.color.x,
+            ImGuiColorEditFlags_AlphaBar |
+            ImGuiColorEditFlags_AlphaPreviewHalf |
+            ImGuiColorEditFlags_HDR |
+            ImGuiColorEditFlags_Float |
+            CompactColorFlags(ImGui::GetContentRegionAvail().x, 4)
+        );
+        Tooltip(Get("editor.tooltip.wall.piece_color").c_str());
     }
 
     // ─────────────────────────────────────────────────────────────────────────

@@ -33,6 +33,9 @@ namespace {
             Prop("length", "number", true),
             Prop("isPortal", "boolean", true),
             Prop("color", "Vector4"),
+            Prop("topColor", "Vector4", false, "The Top piece's own color, multiplied with the wall's color. Alpha 0 hides the piece."),
+            Prop("bottomColor", "Vector4", false, "The Bottom piece's own color, multiplied with the wall's color. Alpha 0 hides the piece."),
+            Prop("middleColor", "Vector4", false, "The Middle piece's own color, multiplied with the wall's color. Alpha 0 hides the piece."),
             Prop("topTexture", "string"),
             Prop("bottomTexture", "string"),
             Prop("topTextureOffset", "Vector2"),
@@ -138,6 +141,21 @@ void LuaScriptSystem::RegisterWallBindings(sol::state& lua) {
         "color", sol::property(
             &ScriptWall::GetColor,
             &ScriptWall::SetColor
+        ),
+
+        "topColor", sol::property(
+            &ScriptWall::GetTopColor,
+            &ScriptWall::SetTopColor
+        ),
+
+        "bottomColor", sol::property(
+            &ScriptWall::GetBottomColor,
+            &ScriptWall::SetBottomColor
+        ),
+
+        "middleColor", sol::property(
+            &ScriptWall::GetMiddleColor,
+            &ScriptWall::SetMiddleColor
         ),
 
         "isPortal", sol::readonly_property(

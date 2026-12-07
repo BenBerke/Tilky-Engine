@@ -1191,6 +1191,9 @@ namespace {
 
         if (const std::optional<WallTextureAnchor> anchor = FindWallTextureAnchorByName(anchorName)) surface.anchor = *anchor;
         else spdlog::warn("Unknown wall texture anchor '{}', using {}", anchorName, WALL_TEXTURE_ANCHORS[0].name);
+
+        if (const auto it = surfaceJson.find("color"); it != surfaceJson.end() && it->is_array() && it->size() == 4)
+            surface.color = {it->at(0).get<float>(), it->at(1).get<float>(), it->at(2).get<float>(), it->at(3).get<float>()};
     }
 
     void LoadWalls(const json &levelData, Level &level) {
@@ -1301,6 +1304,9 @@ namespace {
         };
 
         SaveSurfaceTexture(surfaceJson, surface.texture);
+        // Only when set, so levels without one stay as they were.
+        const Vector4& c = surface.color;
+        if (c.x != 1.0f || c.y != 1.0f || c.z != 1.0f || c.w != 1.0f) surfaceJson["color"] = {c.x, c.y, c.z, c.w};
         return surfaceJson;
     }
 

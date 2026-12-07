@@ -149,6 +149,11 @@ inline constexpr EventFieldInfo EVENT_FIELDS[] = {
     {FieldComponent::MONSTER_AI, "infights", "component.monster_ai.infights", FieldValueKind::BOOL},
     {FieldComponent::MONSTER_AI, "drivePathfinder", "component.monster_ai.drive_pathfinder", FieldValueKind::BOOL},
     {FieldComponent::MONSTER_AI, "faceTargetOnAttack", "component.monster_ai.face_target", FieldValueKind::BOOL},
+
+    {FieldComponent::WALL, "color", "events.field.color", FieldValueKind::COLOR},
+    {FieldComponent::WALL, "topColor", "events.field.top_color", FieldValueKind::COLOR},
+    {FieldComponent::WALL, "bottomColor", "events.field.bottom_color", FieldValueKind::COLOR},
+    {FieldComponent::WALL, "middleColor", "events.field.middle_color", FieldValueKind::COLOR},
 };
 
 // The engine field `key` of `component`, nullptr if there isn't one.

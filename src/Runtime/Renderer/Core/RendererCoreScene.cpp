@@ -65,8 +65,15 @@ namespace {
     // Fake contrast nudges that light by the wall's direction: +contrast for
     // a wall along Z, -contrast along X, smoothly in between (dz^2 - dx^2 of
     // the unit direction), clamped so it never goes past full or zero light.
+    // The wall's color times the piece's own (WallSurface::color).
+    Vector4 PieceColor(const Wall& wall, const WallPieces::WallPiece& piece) {
+        const Vector4& own = wall.Surface(piece.slot).color;
+        return {wall.color.x * own.x, wall.color.y * own.y, wall.color.z * own.z, wall.color.w * own.w};
+    }
+
     Vector4 LitWallColor(const Wall& wall, const WallPieces::WallPiece& piece, const float contrast, const bool fullbright) {
-        if (piece.facingSector == nullptr || fullbright) return wall.color;
+        const Vector4 color = PieceColor(wall, piece);
+        if (piece.facingSector == nullptr || fullbright) return color;
 
         Vector3 light = piece.facingSector->light;
 
@@ -85,10 +92,10 @@ namespace {
         }
 
         return {
-            wall.color.x - (255.0f - light.x) / 255.0f,
-            wall.color.y - (255.0f - light.y) / 255.0f,
-            wall.color.z - (255.0f - light.z) / 255.0f,
-            wall.color.w
+            color.x - (255.0f - light.x) / 255.0f,
+            color.y - (255.0f - light.y) / 255.0f,
+            color.z - (255.0f - light.z) / 255.0f,
+            color.w
         };
     }
 

@@ -2709,6 +2709,16 @@ struct ScriptWall {
     [[nodiscard]] Vector2 GetMiddleTextureScale() const { return GetSurface(WallSurfaceSlot::Middle).texture.Shown().textureScale; }
     void SetMiddleTextureScale(const Vector2& value) const { GetSurface(WallSurfaceSlot::Middle).texture.ForEachFrame([&](TextureFrame& frame) { frame.textureScale = value; }); }
 
+    // Each piece's own color, multiplied with the wall's color. 0..1; alpha 0 hides the piece.
+    [[nodiscard]] Vector4 GetTopColor() const { return GetSurface(WallSurfaceSlot::Top).color; }
+    void SetTopColor(const Vector4& value) const { GetSurface(WallSurfaceSlot::Top).color = value; }
+
+    [[nodiscard]] Vector4 GetBottomColor() const { return GetSurface(WallSurfaceSlot::Bottom).color; }
+    void SetBottomColor(const Vector4& value) const { GetSurface(WallSurfaceSlot::Bottom).color = value; }
+
+    [[nodiscard]] Vector4 GetMiddleColor() const { return GetSurface(WallSurfaceSlot::Middle).color; }
+    void SetMiddleColor(const Vector4& value) const { GetSurface(WallSurfaceSlot::Middle).color = value; }
+
     [[nodiscard]] int GetTopAnchor() const { return static_cast<int>(GetSurface(WallSurfaceSlot::Top).anchor); }
     void SetTopAnchor(const int value) const { GetSurface(WallSurfaceSlot::Top).anchor = ToAnchor(value); }
 

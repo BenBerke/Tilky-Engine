@@ -16,6 +16,7 @@ Useful `Wall` members:
 | Member | Type | Notes |
 |--------|------|-------|
 | `wall.color` | `Vector4` | Tint, `0..1` per channel (r, g, b, a) |
+| `wall.topColor`, `wall.bottomColor`, `wall.middleColor` | `Vector4` | One piece's own tint, multiplied with `wall.color`; alpha 0 hides that piece |
 | `wall.topTextureOffset`, `wall.bottomTextureOffset`, `wall.middleTextureOffset` | `Vector2` | Shifts a texture. Each frame has its own: reading gives the showing frame's, writing sets them all |
 | `wall.topScrollSpeed`, `wall.bottomScrollSpeed`, `wall.middleScrollSpeed` | `Vector2` | Offset / Sec: the texture scrolls by itself, no `Update` needed. Per frame, same rules |
 | `wall.topTexture`, `wall.bottomTexture`, `wall.middleTexture` | `string` | Swap a texture (replaces every frame with this one). Reading gives the frame showing now. `wall:ClearTopTexture()` / `wall:ClearBottomTexture()` / `wall:ClearMiddleTexture()` remove it |

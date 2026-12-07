@@ -132,6 +132,7 @@ instead of being blocked. See [Collider](Collider.md#step-height).
 | **Animation** | `topAnimation`, ... | See [Animated textures](#animated-textures). |
 | Each frame's **Offset**, **Scale**, **Flip**, **Offset / Sec** | `topTextureOffset`, `topTextureScale`, `topScrollSpeed`, ... | Per frame. See [Animated textures](#animated-textures). |
 | **Wall Color** | `color` | Tint, `Vector4`, `0..1` per channel. One for the whole wall. |
+| **Colour** (under each texture) | `topColor`, `bottomColor`, `middleColor` | That piece's own tint, multiplied with the Wall Color. Alpha 0 hides the piece: the sky, or whatever is behind it, shows there. A **Set Field** dispatch on the wall can change any of the four colours, over time too. |
 | **Anchor** | `topAnchor`, `bottomAnchor`, `middleAnchor` | See [Anchor](#anchor). Auto is the top edge for Middle. |
 | **Has Collision** / **Ignored by Raycast** | `middleHasCollision`, `middleIgnoredByRaycast` | Middle only. See [above](#top-bottom-and-middle-textures). |
 | **Upper/Lower Ignored by Raycast** | `upperLowerIgnoredByRaycast` | Raycasts and `LineOfSight` pass through the Top and Bottom parts. |
@@ -195,6 +196,7 @@ check `isValid`.
 | `backSector` | integer | read-only | **ID** of the back sector. |
 | `isPortal` | boolean | read-only | `true` if there is a sector on both sides, so `bottomTexture` can show. |
 | `color` | Vector4 | read/write | Tint, `0..1`. |
+| `topColor`, `bottomColor`, `middleColor` | Vector4 | read/write | One piece's own tint, `0..1`, multiplied with `color`. Alpha 0 hides the piece. |
 | `topTexture` | string | read/write | Top texture path relative to `Assets`, e.g. `"Textures/brick.png"`. Reading gives the frame showing right now; writing replaces every frame with this one texture. |
 | `bottomTexture` | string | read/write | Bottom texture path, same rules. Only shows on a portal. |
 | `topAnimation` | TextureAnimation | read/write | How the top frames play: `TextureAnimation.Loop`, `PingPong` or `Once`. |

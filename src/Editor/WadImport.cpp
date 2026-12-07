@@ -481,7 +481,8 @@ namespace WadImport {
         s.wad = std::move(wad);
         s.swapGroups = WadSwap::Groups();
         for (const std::string& group : s.swapGroups) s.swapChosen[group] = true;
-        if (WadLevels::Available()) s.maps = WadLevels::MapNames(*s.wad);
+        s.maps = WadLevels::MapNames(*s.wad);
+        s.convert = WadLevels::Available();
 
         spdlog::info("WAD import: {} is {} ({})", wadPath.string(), s.identity.gameName.empty() ? "unknown" : s.identity.gameName,
                      StatusName(s.identity.status));
@@ -557,8 +558,12 @@ namespace WadImport {
             if (!s.maps.empty()) {
                 ImGui::Spacing();
                 ImGui::Separator();
-                ImGui::Checkbox(LocFmt("editor.wad_import.convert", {std::to_string(s.maps.size())}).c_str(), &s.convert);
-                ImGui::TextDisabled("%s", LocFmt("editor.wad_import.convert_hint", {"Levels/" + s.destination.filename().string()}).c_str());
+                if (WadLevels::Available()) {
+                    ImGui::Checkbox(LocFmt("editor.wad_import.convert", {std::to_string(s.maps.size())}).c_str(), &s.convert);
+                    ImGui::TextDisabled("%s", LocFmt("editor.wad_import.convert_hint", {"Levels/" + s.destination.filename().string()}).c_str());
+                }
+                // No recipe in this project: say why the maps can't become levels.
+                else ImGui::TextDisabled("%s", LocFmt("editor.wad_import.convert_unavailable", {std::to_string(s.maps.size())}).c_str());
             }
 
             if (!s.error.empty()) ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.35f, 1.0f), "%s", s.error.c_str());

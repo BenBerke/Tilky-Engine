@@ -1184,7 +1184,8 @@ enum class FieldComponent : uint8_t {
     UI_BUTTON = 13,
     PATHFINDER = 14,
     MONSTER_AI = 15,
-    PARTICLE_EMITTER = 16
+    PARTICLE_EMITTER = 16,
+    WALL = 17 // the owner wall itself (a Set Field on a wall)
 };
 
 // What a field holds. Numbers, vectors and colours can change over time.
@@ -1238,7 +1239,8 @@ struct FieldValue {
 // its place among the owner's components of that type (as the inspector
 // lists them), so it survives prefabs and duplicating.
 struct PayloadDispatchEntitySetField {
-    static constexpr EventOwnerMask owners = OwnerBit(EventOwnerKind::ENTITY);
+    // On a wall it changes the wall's own fields (FieldComponent::WALL).
+    static constexpr EventOwnerMask owners = OwnerBit(EventOwnerKind::ENTITY) | OwnerBit(EventOwnerKind::LINE);
     transKey translationKey = "event.dispatch.entity.set_field";
     transKey saveName = "dispatch.entity.set_field"; // level file name, never change
     bool operator==(const PayloadDispatchEntitySetField&) const = default;
