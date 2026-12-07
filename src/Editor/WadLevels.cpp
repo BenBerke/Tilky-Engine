@@ -461,6 +461,22 @@ namespace WadLevels {
             bool LineIsDoomFront(const Wall& wall, int lineIndex, bool& frontIsTilkyFront) const;
             std::string NewDispatchName(const std::string& label) { return label + " " + std::to_string(nextDispatchNumber++); }
 
+            // One door (lift) dispatch per kind of door on a sector, so a door's
+            // lines on both sides drive the same door and its Toggle works. A
+            // different door on the same sector (special 1 and 31 are both
+            // "Door") gets a name of its own.
+            std::string SharedDispatch(SectorFloor& floor, const std::string& label, const DispatchPayload& payload) {
+                for (int n = 1;; ++n) {
+                    const std::string name = n == 1 ? label : label + " " + std::to_string(n);
+                    const auto it = std::ranges::find_if(floor.dispatches, [&](const Dispatch& d) { return d.name == name; });
+                    if (it == floor.dispatches.end()) {
+                        floor.dispatches.push_back(MakeDispatch(name, payload));
+                        return name;
+                    }
+                    if (it->payload == payload) return name;
+                }
+            }
+
             std::vector<DirectCall> DoorAction(const json& action, const std::vector<ID>& targets, const std::string& label);
             std::vector<DirectCall> FloorAction(const json& action, int lineIndex, const std::vector<ID>& targets, const std::string& label, bool ceiling);
             std::vector<DirectCall> LiftAction(const json& action, int lineIndex, const std::vector<ID>& targets, const std::string& label);
@@ -518,6 +534,8 @@ namespace WadLevels {
                 wall.name = name;
                 wall.SetFlag(Wall::WallFlag::BLOCKS_PATHFINDERS, (line.flags & ML_BLOCKMONSTERS) != 0);
                 wall.SetFlag(Wall::WallFlag::BLOCKS_SOUND, (line.flags & ML_SOUNDBLOCK) != 0);
+                // Doom's "never on the automap". Tilky's nearest: off the map until seen.
+                if ((line.flags & ML_DONTDRAW) != 0) wall.automap |= WALL_AUTOMAP_SECRET;
                 // Built a -> b, Doom's front is on the left (Cross > 0): see LineIsDoomFront.
                 // A one-sided line has nothing behind it.
                 if (back == nullptr) wall.SetFlag(Wall::WallFlag::FRONT_VOID, true);
@@ -591,8 +609,17 @@ namespace WadLevels {
         }
 
         void Converter::SetSectorLooks() {
+            // Sectors a door line opens from its back: shut now, open later.
+            std::set<int> manualDoors;
+            for (const DLine& line : map.lines)
+                if (line.special != 0 && line.back >= 0) {
+                    const auto it = Section("lineSpecials").find(std::to_string(line.special));
+                    if (it != Section("lineSpecials").end() && Str(*it, "trigger").starts_with("D")) manualDoors.insert(map.sides[line.back].sector);
+                }
+
             for (Sector& sector : level.sectors) {
-                const DSector& d = map.sectors[tilkyToDoom[sector.id]];
+                const int doomIndex = tilkyToDoom[sector.id];
+                const DSector& d = map.sectors[doomIndex];
                 sector.name = "S" + std::to_string(tilkyToDoom[sector.id]);
                 sector.light = {d.light, d.light, d.light};
                 SectorFloor& floor = sector.floors.front();
@@ -605,6 +632,11 @@ namespace WadLevels {
                 else floor.floor.texture.Set(FlatTexture(d.floorFlat));
                 if (IsSkyFlat(d.ceilingFlat)) floor.ceiling.color.w = 0.0f; // the sky shows through
                 else floor.ceiling.texture.Set(FlatTexture(d.ceilingFlat));
+                // A sky sector with no height that nothing opens is Doom's way of
+                // cutting the sky off at a map's edge: Doom draws sky from its
+                // floor up, so its floor goes too and the sky shows behind it.
+                if (IsSkyFlat(d.ceilingFlat) && d.ceiling <= d.floor && d.tag == 0 && !manualDoors.contains(doomIndex))
+                    floor.floor.color.w = 0.0f;
 
                 // Liquids by their flat: splashes and no blood stains (LiquidSplashes.lua).
                 for (const auto& [prefix, tags] : Section("flatTags").items())
@@ -975,10 +1007,7 @@ namespace WadLevels {
                 door.lockedMessage = Str(entry, Bool(action, "manual") ? "doorMessage" : "switchMessage", Str(entry, "doorMessage"));
             }
             for (const ID target : targets) {
-                const std::string name = label;
-                SectorFloor& floor = FloorOf(target);
-                const bool exists = std::ranges::any_of(floor.dispatches, [&](const Dispatch& d) { return d.name == name; });
-                if (!exists) floor.dispatches.push_back(MakeDispatch(name, door));
+                const std::string name = SharedDispatch(FloorOf(target), label, door);
                 calls.push_back(Call(CallTarget::SECTOR, target, name));
             }
             return calls;
@@ -1088,9 +1117,7 @@ namespace WadLevels {
                         lift.lowHeight = low;
                     }
                 }
-                const bool exists = std::ranges::any_of(floor.dispatches, [&](const Dispatch& d) { return d.name == name; });
-                if (!exists) floor.dispatches.push_back(MakeDispatch(name, lift));
-                calls.push_back(Call(CallTarget::SECTOR, target, name));
+                calls.push_back(Call(CallTarget::SECTOR, target, SharedDispatch(floor, name, lift)));
                 (void)lineIndex;
             }
             return calls;

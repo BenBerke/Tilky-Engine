@@ -101,6 +101,44 @@ Geometry:
 5. **Generator vs hand edits:** keep `wad_levels.py`, or treat the JSON as the
    source from now on?
 
+## More questions found while testing
+
+6. **The Use button stops at any entity**, even ones without a collider
+   (corpses, items). In E1M1 a dead body lying in front of a door blocks Use
+   on that door. Doom's use line ignores things entirely. Options:
+   - the player's use ray ignores entities with no collider (engine change in
+     `LevelSystem.cpp`, changes old games slightly);
+   - a "Use ray ignores entities" setting in Project Settings or the Player
+     Controller (off by default, the kit turns it on);
+   - leave it.
+7. **Zero-height sky sectors at map edges** (Doom's trick to cut the sky off,
+   e.g. the ring around DOOM2 MAP01's courtyard): Doom draws sky from their
+   floor up. The converter hides their floor (alpha 0) so the sky shows. Only
+   done when nothing can open the sector (no tag, no door line). OK?
+
+8. **"Not on automap" lines** (Doom flag 128, used ~1,000 times in the
+   IWADs): Tilky has no "never on the automap" bit, so the converter sets the
+   wall's automap Secret bit (hidden until seen) as the nearest match. Doom's
+   "secret" line flag (32, drawn as one-sided on the map) is ignored. Want a
+   real "Never" bit on walls?
+
 ## Known gaps
 
-(filled in as testing goes on)
+- **Not tested in the real editor UI.** The import dialog checkbox and the
+  progress text were never clicked; all tests ran through the harness.
+- **Finale text, episode menu:** episode ends go to the Main Menu (see 3).
+- **Demo compatibility:** not a goal. Movement and monsters play like Doom but
+  are not tic-exact.
+- **PWADs:** only the four IWADs are tested. PWAD maps that use only vanilla
+  specials should work, but the importer still requires an IWAD for the art.
+- **Two-sided middle textures tile** instead of drawing once (decision 10).
+- **6 lost sectors** listed under Results.
+- **Specials test results** (each line triggered by a generated Lua bot, monsters
+  disabled): E1M1 12/14, E1M2 39/42, DOOM2 MAP01 12/12, E1M3 34/51,
+  E2M1 teleports 6/6 (the test first counted 3 as failures because their
+  destination is next to the line). Every failure looked at was either:
+  - a door/light already in the state the line asks for (Doom does nothing
+    too),
+  - the Use ray blocked by an entity (question 6),
+  - or the test walking through an earlier line that had already used the
+    sector (test order).
