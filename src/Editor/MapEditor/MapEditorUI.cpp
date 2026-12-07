@@ -2647,7 +2647,11 @@ namespace {
         for (Level &level: LevelManager::loadedLevels) {
             for (Sector &sector: level.sectors)
                 for (SectorFloor &floor: sector.floors) std::erase(floor.tagIds, tagId);
-            for (Wall &wall: level.walls) std::erase(wall.tagIds, tagId);
+            for (Wall &wall: level.walls) {
+                std::erase(wall.tagIds, tagId);
+                std::erase(wall.collisionFilter.tags, tagId);
+            }
+            for (Linedef &linedef: level.linedefs) std::erase(linedef.collisionFilter.tags, tagId);
             for (Entity &entity: level.entities) std::erase(entity.tagIds, tagId);
         }
     }
@@ -5590,6 +5594,8 @@ namespace {
         WallSurface middle;
         bool middleHasCollision = true;
         bool middleIgnoredByRaycast = false;
+        bool upperLowerIgnoredByRaycast = false;
+        CollisionFilter collisionFilter;
         bool blocksPathfinders = false;
         bool blocksSound = false;
         bool automapSecret = false;
@@ -5718,6 +5724,8 @@ namespace {
         snapshot.middle = wall.middle;
         snapshot.middleHasCollision = wall.HasFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION);
         snapshot.middleIgnoredByRaycast = wall.HasFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST);
+        snapshot.upperLowerIgnoredByRaycast = wall.HasFlag(Wall::WallFlag::UPPER_LOWER_IGNORED_BY_RAYCAST);
+        snapshot.collisionFilter = wall.collisionFilter;
         snapshot.blocksPathfinders = wall.HasFlag(Wall::WallFlag::BLOCKS_PATHFINDERS);
         snapshot.blocksSound = wall.HasFlag(Wall::WallFlag::BLOCKS_SOUND);
         snapshot.automapSecret = wall.IsAutomapSecret();
@@ -5775,6 +5783,22 @@ namespace {
 
             if (primary.HasFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST) != before.middleIgnoredByRaycast) {
                 target.SetFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST, primary.HasFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST));
+                changedAnything = true;
+            }
+
+            if (primary.HasFlag(Wall::WallFlag::UPPER_LOWER_IGNORED_BY_RAYCAST) != before.upperLowerIgnoredByRaycast) {
+                target.SetFlag(Wall::WallFlag::UPPER_LOWER_IGNORED_BY_RAYCAST, primary.HasFlag(Wall::WallFlag::UPPER_LOWER_IGNORED_BY_RAYCAST));
+                changedAnything = true;
+            }
+
+            // Mode and tag list each as a whole.
+            if (primary.collisionFilter.mode != before.collisionFilter.mode) {
+                target.collisionFilter.mode = primary.collisionFilter.mode;
+                changedAnything = true;
+            }
+
+            if (primary.collisionFilter.tags != before.collisionFilter.tags) {
+                target.collisionFilter.tags = primary.collisionFilter.tags;
                 changedAnything = true;
             }
 

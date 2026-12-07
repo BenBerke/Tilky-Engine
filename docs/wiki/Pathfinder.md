@@ -40,7 +40,8 @@ moved one step ahead. The step is **blocked** when:
 
 - part of that square is outside the map, or the collider would touch a solid wall, a wall with a
   solid middle texture, or a wall or enabled linedef with **Blocks Pathfinders**
-  ticked (Doom's block-monsters line). Walls are checked directly, so a pillar thinner than the
+  ticked (Doom's block-monsters line), or an enabled linedef whose **Collision Filter** blocks the
+  entity. A wall whose Collision Filter lets the entity through doesn't block it. Walls are checked directly, so a pillar thinner than the
   collider blocks it too,
 - the floor there is more than the collider's **Step Height** above the floor it stands on (too high
   to climb),

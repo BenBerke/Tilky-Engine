@@ -293,8 +293,8 @@ nothing within `length`, the result is `nil`. Otherwise it is a table:
 
 | Field | Type | |
 |---|---|---|
-| `type` | string | `"Entity"`, `"Wall"`, `"SectorFloor"` or `"SectorCeiling"`. |
-| `typeID` | integer | The same as a number: `1` Entity, `2` Wall, `3` SectorFloor, `4` SectorCeiling. |
+| `type` | string | `"Entity"`, `"Wall"`, `"SectorFloor"`, `"SectorCeiling"` or `"Linedef"` (a linedef with **Blocks Rays**). |
+| `typeID` | integer | The same as a number: `1` Entity, `2` Wall, `3` SectorFloor, `4` SectorCeiling, `5` Linedef. |
 | `position` | `Vector3` | The point that was hit. |
 | `distance` | number | From `origin` to `position`. |
 | `normal` | `Vector3` | Length 1, facing back toward the ray. Tilted on a slope. For an entity it's straight back along the ray. |
@@ -302,7 +302,7 @@ nothing within `length`, the result is `nil`. Otherwise it is a table:
 | `wall` | [`Wall`](Wall.md) or `nil` | Set when a wall was hit. |
 | `sector` | [`Sector`](Sector.md) or `nil` | Set when a floor or ceiling was hit. |
 | `floorIndex` | integer or `nil` | Which of the sector's floors (1-based) the hit floor or ceiling belongs to, for `sector:HasTag(tag, hit.floorIndex)`. |
-| `entityID`, `wallID`, `sectorID` | integer | The IDs of the above. When nothing of that kind was hit, they hold a large invalid number, so test `hit.entity ~= nil` rather than the ID. |
+| `entityID`, `wallID`, `sectorID`, `linedefID` | integer | The IDs of the above (linedefs have only the ID). When nothing of that kind was hit, they hold a large invalid number, so test `hit.entity ~= nil` rather than the ID. |
 
 ### What the ray can hit
 

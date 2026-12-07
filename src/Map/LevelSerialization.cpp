@@ -520,6 +520,36 @@ namespace {
     // outTagIds (names live only in TagRegistry). A missing field produces
     // an empty vector; malformed entries (wrong JSON type) are skipped and
     // logged, keeping whatever parsed cleanly.
+    // "collisionFilter": {"mode": "ignore" | "only", "tagIds": [...]}. Missing:
+    // the owner's default stays.
+    void LoadCollisionFilter(const json& objectJson, const char* kind, const ID objectId, CollisionFilter& filter) {
+        if (!objectJson.contains("collisionFilter") || !objectJson.at("collisionFilter").is_object()) return;
+
+        const json& filterJson = objectJson.at("collisionFilter");
+
+        if (filterJson.contains("mode") && filterJson.at("mode").is_string()) {
+            if (const std::optional<CollisionFilterMode> mode = CollisionFilterModeFromName(filterJson.at("mode").get<std::string>()))
+                filter.mode = *mode;
+            else spdlog::warn("{} {}: unknown collision filter mode - kept the default", kind, objectId);
+        }
+
+        filter.tags.clear();
+
+        if (!filterJson.contains("tagIds")) return;
+
+        if (!filterJson.at("tagIds").is_array()) {
+            spdlog::warn("{} {}: malformed collision filter tags - skipped", kind, objectId);
+            return;
+        }
+
+        for (const json& tagIdJson : filterJson.at("tagIds"))
+            if (tagIdJson.is_number_unsigned() || tagIdJson.is_number_integer()) filter.tags.push_back(tagIdJson.get<uint16_t>());
+    }
+
+    json SaveCollisionFilter(const CollisionFilter& filter) {
+        return {{"mode", CollisionFilterModeName(filter.mode)}, {"tagIds", filter.tags}};
+    }
+
     void LoadTagIds(const json& objectJson, const char* kind, const ID objectId, std::vector<uint16_t>& outTagIds) {
         outTagIds.clear();
 
@@ -1214,6 +1244,7 @@ namespace {
             if (wallJson.contains("middle")) LoadWallSurface(wallJson.at("middle"), wall.middle);
             wall.SetFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION, wallJson.value("middleHasCollision", wall.HasFlag(Wall::WallFlag::MIDDLE_HAS_COLLISION)));
             wall.SetFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST, wallJson.value("middleIgnoredByRaycast", wall.HasFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST)));
+            wall.SetFlag(Wall::WallFlag::UPPER_LOWER_IGNORED_BY_RAYCAST, wallJson.value("upperLowerIgnoredByRaycast", false));
             wall.SetFlag(Wall::WallFlag::BLOCKS_PATHFINDERS, wallJson.value("blocksPathfinders", wall.HasFlag(Wall::WallFlag::BLOCKS_PATHFINDERS)));
             wall.SetFlag(Wall::WallFlag::BLOCKS_SOUND, wallJson.value("blocksSound", wall.HasFlag(Wall::WallFlag::BLOCKS_SOUND)));
             wall.automap = static_cast<uint8_t>(wallJson.value("automap", 0) & WALL_AUTOMAP_SAVED_BITS);
@@ -1251,6 +1282,7 @@ namespace {
             wall.name = wallJson.value("name", std::string{});
 
             LoadTagIds(wallJson, "Wall", wall.id, wall.tagIds);
+            LoadCollisionFilter(wallJson, "Wall", wall.id, wall.collisionFilter);
             wall.SetFlag(Wall::WallFlag::SAVE_STATE, LoadObjectState(wallJson, wall.state));
             wall.SetFlag(Wall::WallFlag::MASK_ONLY, LoadShaderMask(wallJson, wall.shaderMask));
             LoadEventsAndDispatches(wallJson, "Wall", wall.id, wall.events, wall.dispatches);
@@ -1314,6 +1346,11 @@ namespace {
                 {"angle", wall.angle}
             };
 
+            // Always written, even at their defaults: the runtime editor's
+            // multi-edit mirrors changed keys and can't mirror a removed one.
+            wallJson["upperLowerIgnoredByRaycast"] = wall.HasFlag(Wall::WallFlag::UPPER_LOWER_IGNORED_BY_RAYCAST);
+            wallJson["collisionFilter"] = SaveCollisionFilter(wall.collisionFilter);
+
             // Only written on a wall next to a hole, which most never are.
             if (wall.HasFlag(Wall::WallFlag::FRONT_VOID)) wallJson["frontVoid"] = true;
             if (wall.HasFlag(Wall::WallFlag::BACK_VOID)) wallJson["backVoid"] = true;
@@ -1361,6 +1398,8 @@ namespace {
             linedef.name = linedefJson.value("name", std::string{});
             linedef.enabled = linedefJson.value("enabled", true);
             linedef.blocksPathfinders = linedefJson.value("blocksPathfinders", false);
+            linedef.blocksRays = linedefJson.value("blocksRays", false);
+            LoadCollisionFilter(linedefJson, "Linedef", linedef.id, linedef.collisionFilter);
             linedef.saveState = LoadObjectState(linedefJson, linedef.state);
             LoadEventsAndDispatches(linedefJson, "Linedef", linedef.id, linedef.events, linedef.dispatches);
 
@@ -1380,7 +1419,9 @@ namespace {
                 {"start", {linedef.start.x, linedef.start.y}},
                 {"end", {linedef.end.x, linedef.end.y}},
                 {"enabled", linedef.enabled},
-                {"blocksPathfinders", linedef.blocksPathfinders}
+                {"blocksPathfinders", linedef.blocksPathfinders},
+                {"blocksRays", linedef.blocksRays},
+                {"collisionFilter", SaveCollisionFilter(linedef.collisionFilter)}
             };
 
             SaveObjectState(linedefJson, linedef.state, linedef.saveState);

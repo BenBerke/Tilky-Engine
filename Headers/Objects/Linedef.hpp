@@ -10,13 +10,15 @@
 #include <vector>
 
 #include "Types.hpp"
+#include "CollisionFilter.hpp"
 #include "Event.hpp"
 #include "../Math/Constants.hpp"
 #include "../Math/Vector/Vector2.hpp"
 #include "../Math/Vector/Vector2Math.hpp"
 
-// A line that carries events like a wall does, but is never drawn, never
-// collides and never splits sectors.
+// A line that carries events like a wall does, but is never drawn and never
+// splits sectors. It only collides with what its collision filter names, at
+// every height.
 struct Linedef {
     ID id = INVALID_ID;
 
@@ -34,6 +36,14 @@ struct Linedef {
     // While enabled, Pathfinders won't step across it (Doom's block-monsters
     // line). Everything else still can.
     bool blocksPathfinders = false;
+
+    // While enabled, rays stop at it at every height (Lua and engine rays,
+    // line of sight; not particles or the editors).
+    bool blocksRays = false;
+
+    // Which entities it physically blocks (Pathfinders too), at every
+    // height. Default: Only these tags, none set = blocks nothing.
+    CollisionFilter collisionFilter{CollisionFilterMode::ONLY_TAGS, {}};
 
     // Save Permanently: changes made while playing are written to disk and
     // come back when the level starts again (ObjectStateSaves).

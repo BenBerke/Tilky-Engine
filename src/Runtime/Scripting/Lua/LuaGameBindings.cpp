@@ -474,6 +474,7 @@ static const char *RayHitTypeToString(const RayHitType type) {
         case RayHitType::Wall: return "Wall";
         case RayHitType::SectorFloor: return "SectorFloor";
         case RayHitType::SectorCeiling: return "SectorCeiling";
+        case RayHitType::Linedef: return "Linedef";
         default: return "None";
     }
 }
@@ -1064,6 +1065,11 @@ sol::object LuaRayHit::ToLua(sol::state_view lua, Level &level, const std::optio
     result["sectorID"] = hit->sector != nullptr
                              ? hit->sector->id
                              : INVALID_ID;
+
+    // Linedefs have no Lua object, only their ID.
+    result["linedefID"] = hit->linedef != nullptr
+                              ? hit->linedef->id
+                              : INVALID_ID;
 
     if (hit->entity != nullptr) {
         result["entity"] = ScriptEntity{

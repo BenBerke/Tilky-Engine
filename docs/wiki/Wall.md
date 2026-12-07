@@ -134,6 +134,8 @@ instead of being blocked. See [Collider](Collider.md#step-height).
 | **Wall Color** | `color` | Tint, `Vector4`, `0..1` per channel. One for the whole wall. |
 | **Anchor** | `topAnchor`, `bottomAnchor`, `middleAnchor` | See [Anchor](#anchor). Auto is the top edge for Middle. |
 | **Has Collision** / **Ignored by Raycast** | `middleHasCollision`, `middleIgnoredByRaycast` | Middle only. See [above](#top-bottom-and-middle-textures). |
+| **Upper/Lower Ignored by Raycast** | `upperLowerIgnoredByRaycast` | Raycasts and `LineOfSight` pass through the Top and Bottom parts. |
+| **Collision Filter** | | Which entities the wall blocks, by their tags. **Ignore Collisions With Tags** (default, no tags = blocks everything) or **Only Collide With Tags** (no tags = blocks nothing). Pathfinders follow it; events, sound and rays don't. On a one-sided wall, an entity let through leaves the map. |
 | **Tags** | `HasTag`, `GetTag`, `tagCount` | Read-only from scripts. |
 | **Secret (Automap)** | `automapSecret` | Hidden on the automap until the player has seen it, when Project Settings > Automap > **Walls Shown** is **Show Everything Except Secret Walls**. See [Automap](#automap). |
 
@@ -213,6 +215,7 @@ check `isValid`.
 | `middleAnchor` | WallAnchor | read/write | Where the middle texture is pinned. |
 | `middleHasCollision` | boolean | read/write | The middle blocks entity colliders. |
 | `middleIgnoredByRaycast` | boolean | read/write | Raycasts and `LineOfSight` pass through the middle. |
+| `upperLowerIgnoredByRaycast` | boolean | read/write | Raycasts and `LineOfSight` pass through the upper and lower parts. |
 | `automapSecret` | boolean | read/write | Secret on the automap. Saved with the level when set in the editor; a script's change lasts until the level reloads. |
 | `automapSeen` | boolean | read/write | The player has seen some of it on screen, so the automap shows it. Set it to reveal a wall (a map pickup), clear it to hide it again. Not saved. |
 | `tagCount` | integer | read-only | |

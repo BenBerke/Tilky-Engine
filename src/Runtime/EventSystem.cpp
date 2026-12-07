@@ -3841,6 +3841,10 @@ namespace EventSystem {
                 if (hit->sectorFloorIndex >= 0)
                     rayReports.push_back({type, casterID, EventOwnerKind::FLOOR, FloorOwnerID(hit->sector->id, hit->sectorFloorIndex), true});
             }
+            // A linedef that blocks rays: hit at any height, even outside a
+            // sector. The loop below skips it.
+            else if (hit->HitLinedef() && HasEvent<PayloadReceiveRay>(*hit->linedef))
+                rayReports.push_back({type, casterID, EventOwnerKind::LINEDEF, hit->linedef->id, OnLinedefFront(*hit->linedef, origin2D)});
         }
 
         // Linedefs are see-through walls from the floor to the ceiling of
@@ -3855,6 +3859,7 @@ namespace EventSystem {
 
         for (const Linedef& linedef : level.linedefs) {
             if (!HasEvent<PayloadReceiveRay>(linedef)) continue;
+            if (hit && hit->linedef == &linedef) continue;
 
             // Ray: origin + path * t, linedef: start + vector * u.
             const float denominator = Vector2Math::Cross(path, linedef.vector);

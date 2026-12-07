@@ -1412,6 +1412,37 @@ namespace ImGuiDrawFunctions {
         ImGui::EndDisabled();
     }
 
+    // Wall and linedef collision filter: Ignore / Only these tags, then the
+    // tags. Its own section, collapsed by default like Tags.
+    static void DrawCollisionFilterSection(CollisionFilter &filter) {
+        if (!InspectorSection(Get("collision_filter.title"), "CollisionFilter", static_cast<int>(filter.tags.size()), false)) return;
+
+        ImGui::PushID("CollisionFilter");
+
+        const char *modeKeys[] = {"collision_filter.mode.ignore", "collision_filter.mode.only"};
+        int mode = filter.mode == CollisionFilterMode::ONLY_TAGS ? 1 : 0;
+
+        FieldWidth(-FLT_MIN);
+        if (ImGui::BeginCombo("##Mode", Get(modeKeys[mode]).c_str())) {
+            for (int option = 0; option < 2; ++option) {
+                if (ImGui::Selectable(Get(modeKeys[option]).c_str(), option == mode))
+                    filter.mode = option == 1 ? CollisionFilterMode::ONLY_TAGS : CollisionFilterMode::IGNORE_TAGS;
+                Tooltip(Get(option == 1 ? "editor.tooltip.collision_filter.only" : "editor.tooltip.collision_filter.ignore").c_str());
+            }
+            ImGui::EndCombo();
+        }
+        Tooltip(Get("editor.tooltip.collision_filter.mode").c_str());
+
+        DrawTagsEditor(filter.tags);
+
+        ImGui::TextDisabled("%s", Get(filter.BlocksEverything() ? "collision_filter.summary.everything"
+                                      : filter.BlocksNothing() ? "collision_filter.summary.nothing"
+                                      : filter.mode == CollisionFilterMode::ONLY_TAGS ? "collision_filter.summary.only"
+                                      : "collision_filter.summary.ignore").c_str());
+
+        ImGui::PopID();
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     //  Events / Dispatches — shared by the Sector / Wall / Entity inspectors
     // ─────────────────────────────────────────────────────────────────────────
@@ -5829,7 +5860,12 @@ namespace ImGuiDrawFunctions {
             }
             else TextureBlock("Top", wall.top.texture, "editor.tooltip.wall.texture", draggable,
                               [&] { DrawWallSurfaceRows(wall.top, draggable); });
+
+            FlagCheckbox(Get("wall.upper_lower_ignored_by_raycast").c_str(), wall, Wall::WallFlag::UPPER_LOWER_IGNORED_BY_RAYCAST);
+            Tooltip(Get("editor.tooltip.wall.upper_lower_ignored_by_raycast").c_str());
         }
+
+        DrawCollisionFilterSection(wall.collisionFilter);
 
         FlagCheckbox(Get("wall.blocks_pathfinders").c_str(), wall, Wall::WallFlag::BLOCKS_PATHFINDERS);
         Tooltip(Get("editor.tooltip.wall.blocks_pathfinders").c_str());
@@ -5930,7 +5966,12 @@ namespace ImGuiDrawFunctions {
 
         ImGui::Checkbox(Get("linedef.blocks_pathfinders").c_str(), &linedef.blocksPathfinders);
         Tooltip(Get("editor.tooltip.linedef.blocks_pathfinders").c_str());
+
+        ImGui::Checkbox(Get("linedef.blocks_rays").c_str(), &linedef.blocksRays);
+        Tooltip(Get("editor.tooltip.linedef.blocks_rays").c_str());
         EndSection();
+
+        DrawCollisionFilterSection(linedef.collisionFilter);
 
         // ── Information: Object State (linedefs have no tags) ────────────────
         if (InspectorSection(Get("inspector.information"), "Information", -1, false)) {

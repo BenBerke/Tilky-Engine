@@ -47,6 +47,7 @@ namespace {
             Prop("middleAnchor", "WallAnchor"),
             Prop("middleHasCollision", "boolean"),
             Prop("middleIgnoredByRaycast", "boolean"),
+            Prop("upperLowerIgnoredByRaycast", "boolean", false, "Raycasts and LineOfSight pass through the upper and lower parts (Top and Bottom)."),
             Prop("blocksPathfinders", "boolean", false, "Pathfinders won't step across this wall (Doom's block-monsters line)."),
             Prop("blocksSound", "boolean", false, "A Noise Alert crosses one of these walls and stops at the second (Doom's sound-block line)."),
             Prop("automapSecret", "boolean", false, "Kept off the automap until seen when Project Settings > Automap shows everything except secret walls."),
@@ -256,6 +257,11 @@ void LuaScriptSystem::RegisterWallBindings(sol::state& lua) {
         "middleIgnoredByRaycast", sol::property(
             &ScriptWall::GetMiddleIgnoredByRaycast,
             &ScriptWall::SetMiddleIgnoredByRaycast
+        ),
+
+        "upperLowerIgnoredByRaycast", sol::property(
+            &ScriptWall::GetUpperLowerIgnoredByRaycast,
+            &ScriptWall::SetUpperLowerIgnoredByRaycast
         ),
 
         // Read-only: tags are assigned from the editor only - no SetTag.

@@ -104,6 +104,10 @@ namespace {
     // at most.
     constexpr int MAX_WALL_PASSES = 8;
 
+    // A colliding linedef blocks at every height: one span this tall. Never
+    // a climbable step, and nothing passes over or under it.
+    constexpr float LINEDEF_SPAN_HALF_HEIGHT = 1.0e6f;
+
     // A sub-step moves a body at most this much of its half width (or half
     // height, going up or down). Its centre then can't get past a wall's
     // line before the wall pushes it back: a body that did was pushed out
@@ -944,7 +948,10 @@ namespace {
         float spanTop = 0.0f;
     };
 
-    bool FindRoundWallHit(const Wall& wall, const WallSpan& span, const Body& body, WallHit& hit) {
+    // The wall tests read only the line's start, end and normal, so they take
+    // a Wall or a Linedef.
+    template <typename Line>
+    bool FindRoundWallHit(const Line& wall, const WallSpan& span, const Body& body, WallHit& hit) {
         const float radius = body.radius;
 
         // Conservative vertical extent: the span is a trapezoid now, so the
@@ -1021,7 +1028,8 @@ namespace {
 
     // Seen from above: the box's footprint against the wall's segment,
     // separated along X, Z or the wall's normal, whichever is shallowest.
-    bool FindBoxWallHit(const Wall& wall, const WallSpan& span, const Body& body, WallHit& hit) {
+    template <typename Line>
+    bool FindBoxWallHit(const Line& wall, const WallSpan& span, const Body& body, WallHit& hit) {
         const Vector2 segmentStart = PointAlong(wall.start, wall.end, span.startT);
         const Vector2 segmentEnd = PointAlong(wall.start, wall.end, span.endT);
         const Vector2 segment = {segmentEnd.x - segmentStart.x, segmentEnd.y - segmentStart.y};
@@ -1108,7 +1116,8 @@ namespace {
     // `from` being where it started: it moved further than its own size.
     // Pushed out the normal way it would leave on the far side, so it goes
     // back to the side it came from.
-    bool FindCrossedWallHit(const Wall& wall, const WallSpan& span, const Body& body, const Vector3& from, WallHit& hit) {
+    template <typename Line>
+    bool FindCrossedWallHit(const Line& wall, const WallSpan& span, const Body& body, const Vector3& from, WallHit& hit) {
         const Vector2 segmentStart = PointAlong(wall.start, wall.end, span.startT);
         const Vector2 segmentEnd = PointAlong(wall.start, wall.end, span.endT);
         const Vector2 segment = {segmentEnd.x - segmentStart.x, segmentEnd.y - segmentStart.y};
@@ -1159,8 +1168,9 @@ namespace {
     // Is the body walking onto a step it has climbed but whose edge its centre
     // hasn't crossed? Lowered by `drop` it would be back in the step, and the
     // step's top is what it is level with now.
+    template <typename Line>
     bool IsWalkingOntoStep(
-        const Wall& wall,
+        const Line& wall,
         const WallSpan& span,
         const float stepSize,
         const Vector3& velocity,
@@ -1191,8 +1201,9 @@ namespace {
     // up lifts it too: the crossed-wall test reads the body's height along the
     // move, and a body that just climbed this span would still be below its
     // top there, and get pushed back across a whole radius.
+    template <typename Line>
     WallResult ResolveWallSpan(
-        const Wall &wall,
+        const Line &wall,
         const WallSpan &span,
         const float stepSize,
         Vector3 &from,
@@ -1402,6 +1413,26 @@ namespace PhysicsSystem {
         nearbyEntities.reserve(64);
         nearbyWalls.reserve(64);
 
+        // Linedefs that block anything at all. Almost every level has none,
+        // and then linedefs cost nothing here. Few enough to test directly,
+        // without the per-sector lists (EventSystem fills those, and they
+        // could go stale while the runtime editor adds or deletes linedefs).
+        thread_local std::vector<const Linedef*> collidingLinedefs;
+        thread_local std::vector<const Linedef*> nearbyLinedefs;
+        collidingLinedefs.clear();
+
+        for (const Linedef& linedef : level.linedefs)
+            if (linedef.enabled && !linedef.collisionFilter.BlocksNothing() && linedef.lengthSq > Constants::Epsilon)
+                collidingLinedefs.push_back(&linedef);
+
+        constexpr WallSpan LINEDEF_SPAN{
+            -LINEDEF_SPAN_HALF_HEIGHT, -LINEDEF_SPAN_HALF_HEIGHT,
+            LINEDEF_SPAN_HALF_HEIGHT, LINEDEF_SPAN_HALF_HEIGHT,
+            0.0f, 1.0f
+        };
+
+        static const std::vector<TagId> NO_TAGS;
+
         // Entities (and walls) in the sector the entity was in and the one
         // the body is over now, and their neighbours. sectorIndex is only
         // updated after physics, so once the body crossed an edge this frame
@@ -1526,14 +1557,51 @@ namespace PhysicsSystem {
             // of the map, so there is nothing to sweep.
             if (std::ranges::find(teleportedBodies, selfCollider.ownerID) != teleportedBodies.end()) sweptFrom = selfBody.base;
 
+            // Walls and linedefs block by the entity's tags (CollisionFilter).
+            const Entity* selfEntity = level.GetEntity(selfCollider.ownerID);
+            const std::vector<TagId>& selfTags = selfEntity != nullptr ? selfEntity->tagIds : NO_TAGS;
+
+            const auto wallBlocksSelf = [&](const Wall& wall) {
+                return wall.collisionFilter.BlocksEverything() || wall.collisionFilter.Blocks(selfTags);
+            };
+
+            // The colliding linedefs near its whole move, with room for the
+            // pushes this run can still give it.
+            nearbyLinedefs.clear();
+
+            if (!collidingLinedefs.empty()) {
+                const float reach = std::max({selfBody.radius, selfBody.halfX, selfBody.halfZ}) + 1.0f;
+                const float minX = std::min(sweptFrom.x, selfBody.base.x) - reach;
+                const float maxX = std::max(sweptFrom.x, selfBody.base.x) + reach;
+                const float minZ = std::min(sweptFrom.z, selfBody.base.z) - reach;
+                const float maxZ = std::max(sweptFrom.z, selfBody.base.z) + reach;
+
+                for (const Linedef* linedef : collidingLinedefs) {
+                    if (std::max(linedef->start.x, linedef->end.x) < minX || std::min(linedef->start.x, linedef->end.x) > maxX ||
+                        std::max(linedef->start.y, linedef->end.y) < minZ || std::min(linedef->start.y, linedef->end.y) > maxZ) continue;
+
+                    if (linedef->collisionFilter.Blocks(selfTags)) nearbyLinedefs.push_back(linedef);
+                }
+            }
+
             const auto resolveWalls = [&] {
                 bool pushed = true;
 
                 for (int pass = 0; pass < MAX_WALL_PASSES && pushed; ++pass) {
                     pushed = false;
 
+                    // No wall contact is reported for these: a linedef's
+                    // COLLIDE comes from EventSystem's overlap test.
+                    for (const Linedef* linedef : nearbyLinedefs) {
+                        const WallResult result =
+                            ResolveWallSpan(*linedef, LINEDEF_SPAN, selfCollider.stepSize, sweptFrom, selfBody, *selfTransform, *selfRigidbody);
+
+                        pushed = pushed || result == WallResult::PUSHED;
+                    }
+
                     for (const Wall* wall : nearbyWalls) {
                         if (wall == nullptr || level.walls.empty()) continue;
+                        if (!wallBlocksSelf(*wall)) continue;
 
                         const std::ptrdiff_t wallIndex = wall - level.walls.data();
 
@@ -1943,6 +2011,7 @@ namespace PhysicsSystem {
 
                     for (const Wall* wall : nearbyWalls) {
                         if (wall == nullptr || level.walls.empty()) continue;
+                        if (!wallBlocksSelf(*wall)) continue;
 
                         const std::ptrdiff_t wallIndex = wall - level.walls.data();
 

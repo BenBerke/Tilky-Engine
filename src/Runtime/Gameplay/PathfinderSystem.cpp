@@ -106,15 +106,24 @@ namespace {
                std::min(line.start.y, line.end.y) <= z + reach && std::max(line.start.y, line.end.y) >= z - reach;
     }
 
-    void GatherLines(const Level& level, const float x, const float z, const float reach, NearbyLines& out) {
+    // `tags` are the walker's: a wall whose collision filter lets it through
+    // is no line to it (unless the wall blocks Pathfinders), and a linedef
+    // whose filter blocks it is one.
+    void GatherLines(const Level& level, const float x, const float z, const float reach, const std::vector<TagId>& tags,
+                     NearbyLines& out) {
         out.walls.clear();
         out.linedefs.clear();
 
-        for (const Wall& wall : level.walls)
-            if (LineNear(wall, x, z, reach)) out.walls.push_back(&wall);
+        for (const Wall& wall : level.walls) {
+            if (!LineNear(wall, x, z, reach)) continue;
+            if (!wall.collisionFilter.BlocksEverything() && !wall.HasFlag(Wall::WallFlag::BLOCKS_PATHFINDERS) &&
+                !wall.collisionFilter.Blocks(tags)) continue;
+            out.walls.push_back(&wall);
+        }
 
         for (const Linedef& linedef : level.linedefs)
-            if (linedef.enabled && linedef.blocksPathfinders && LineNear(linedef, x, z, reach)) out.linedefs.push_back(&linedef);
+            if (linedef.enabled && (linedef.blocksPathfinders || linedef.collisionFilter.Blocks(tags)) && LineNear(linedef, x, z, reach))
+                out.linedefs.push_back(&linedef);
     }
 
     // The point of segment a-b closest to (x, z), and how far it is.
@@ -549,7 +558,10 @@ namespace PathfinderSystem {
             if (standStill) StopHorizontal(pathfinder, rigidbody);
             else {
                 // ── Direction (A_Chase) ─────────────────────────────────
-                GatherLines(level, x, z, body.radius + std::max(frameStep, 0.5f) + Constants::Epsilon, lines);
+                static const std::vector<TagId> noTags;
+                const Entity* walker = level.GetEntity(ownerID);
+                GatherLines(level, x, z, body.radius + std::max(frameStep, 0.5f) + Constants::Epsilon,
+                            walker != nullptr ? walker->tagIds : noTags, lines);
 
                 ChaseContext context{level, body, lines, ownerID, x, z, standing.floor, frameStep, doorRequests};
 

@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "Types.hpp"
+#include "CollisionFilter.hpp"
 #include "Event.hpp"
 #include "SurfaceTexture.hpp"
 #include "../Math/Vector/Vector2.hpp"
@@ -133,7 +134,7 @@ struct Wall {
     GatewaySide gatewaySide = GatewaySide::Both;
 
     // The wall's on/off settings, one bit each (WallFlag).
-    enum class WallFlag : uint8_t {
+    enum class WallFlag : uint16_t {
         // Save Permanently: Object State changes made while playing are written
         // to disk and come back when the level starts again (ObjectStateSaves).
         SAVE_STATE = 1u << 0,
@@ -158,18 +159,24 @@ struct Wall {
         // Draw Only To Mask: the wall isn't painted, it only writes its
         // shaderMask (see Entity::EntityFlag::MASK_ONLY).
         MASK_ONLY = 1u << 7,
+        // Raycasts pass through the upper and lower pieces (Top and Bottom),
+        // like MIDDLE_IGNORED_BY_RAYCAST does for the middle.
+        UPPER_LOWER_IGNORED_BY_RAYCAST = 1u << 8,
     };
 
-    uint8_t flags = static_cast<uint8_t>(WallFlag::MIDDLE_HAS_COLLISION);
+    uint16_t flags = static_cast<uint16_t>(WallFlag::MIDDLE_HAS_COLLISION);
 
     void SetFlag(const WallFlag flag, const bool on) {
-        const auto bit = static_cast<uint8_t>(flag);
-        flags = static_cast<uint8_t>(on ? flags | bit : flags & ~bit);
+        const auto bit = static_cast<uint16_t>(flag);
+        flags = static_cast<uint16_t>(on ? flags | bit : flags & ~bit);
     }
 
     [[nodiscard]] bool HasFlag(const WallFlag flag) const {
-        return (flags & static_cast<uint8_t>(flag)) != 0;
+        return (flags & static_cast<uint16_t>(flag)) != 0;
     }
+
+    // Which entities physics and Pathfinders let it block. Default: every one.
+    CollisionFilter collisionFilter;
 
     // WallAutomapBits.
     uint8_t automap = 0;

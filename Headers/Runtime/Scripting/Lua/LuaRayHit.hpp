@@ -14,7 +14,8 @@
 
 namespace LuaRayHit {
     // The table Game.Raycast and Camera:Raycast return: type/typeID/position/
-    // distance/entityID/wallID/sectorID and entity/wall/sector, or nil on a miss.
+    // distance/entityID/wallID/sectorID/linedefID and entity/wall/sector, or nil
+    // on a miss.
     // Defined in LuaGameBindings.cpp.
     sol::object ToLua(sol::state_view lua, Level& level, const std::optional<RayHit>& hit);
 

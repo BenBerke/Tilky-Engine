@@ -23,6 +23,7 @@ enum class RayType : uint8_t {
 };
 
 struct Wall;
+struct Linedef;
 struct Entity;
 enum class WallSurfaceSlot;
 struct Sector;
@@ -32,13 +33,17 @@ enum class RayHitType {
     Entity,
     Wall,
     SectorFloor,
-    SectorCeiling
+    SectorCeiling,
+    // A linedef with Blocks Rays on. Only game rays stop at those (not
+    // RaycastGeometry, so not particles or the editors).
+    Linedef
 };
 
 struct RayHit {
     Entity* entity = nullptr;
     Wall* wall = nullptr;
     Sector* sector = nullptr;
+    Linedef* linedef = nullptr;
 
     RayHitType type = RayHitType::None;
 
@@ -60,6 +65,7 @@ struct RayHit {
     [[nodiscard]] bool HitWall() const { return type == RayHitType::Wall && wall != nullptr; }
     [[nodiscard]] bool HitSectorFloor() const { return type == RayHitType::SectorFloor && sector != nullptr; }
     [[nodiscard]] bool HitSectorCeiling() const { return type == RayHitType::SectorCeiling && sector != nullptr; }
+    [[nodiscard]] bool HitLinedef() const { return type == RayHitType::Linedef && linedef != nullptr; }
 };
 
 #endif //TILKY_ENGINE_RAYHIT_HPP

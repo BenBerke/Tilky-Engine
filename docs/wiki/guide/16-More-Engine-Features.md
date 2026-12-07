@@ -179,6 +179,17 @@ That makes it a clean way to make a trigger with no invisible box.
 In Geometry Mode (**G**), turn on **Linedef Mode**, and draw one. **Blocks Pathfinders** stops monsters walking through it,
 which is great for keeping them in their area.
 
+A linedef can also be solid. Its **Collision Filter** picks who it blocks, at every height:
+
+- **Only Collide With Tags** (the default): blocks only entities with one of the listed tags. With no tags it blocks nothing.
+- **Ignore Collisions With Tags**: blocks every entity except those with one of the listed tags. With no tags it blocks everything.
+
+Pathfinders follow the filter too. **Blocks Rays** stops script raycasts and line of sight at the linedef, at every height.
+Particles and the editors pass through it.
+
+Walls have the same **Collision Filter**, with **Ignore Collisions With Tags** and no tags as the default, so they block
+everything. Letting an entity through a one-sided wall takes it off the map, so use it on two-sided walls.
+
 ## Sound
 
 **World Settings > Listener Settings** decides how sound fades with distance, for each level. The kit's levels use

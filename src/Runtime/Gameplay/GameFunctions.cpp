@@ -262,6 +262,11 @@ namespace {
     constexpr int ORDER_WALL = 0;
     constexpr int ORDER_ENTITY = 1;
     constexpr int ORDER_FLAT = 2;
+    constexpr int ORDER_LINEDEF = 3;
+
+    // A ray starting this close to a blocking linedef isn't stopped by it,
+    // so a caster standing on one can still see and shoot.
+    constexpr float LINEDEF_RAY_START_SLACK = 1e-4f;
 
     // Scratch space reused by every ray on this thread, so a ray allocates
     // nothing once these have grown.
@@ -309,6 +314,8 @@ namespace {
         const ID ignoredEntity,
         const bool requireCollider,
         const bool hitEntities,
+        // Linedefs with Blocks Rays on stop it (game rays only).
+        const bool hitLinedefs,
         // Gateways the ray goes through: their openings are no wall to it
         // (CastRayThroughGateways carries it on from the exit).
         const std::vector<Gateways::Opening>* gateways = nullptr
@@ -394,6 +401,7 @@ namespace {
 
             for (const WallPieces::WallPiece& piece : scratch.pieces) {
                 if (piece.slot == WallSurfaceSlot::Middle && wall.HasFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST)) continue;
+                if (piece.slot != WallSurfaceSlot::Middle && wall.HasFlag(Wall::WallFlag::UPPER_LOWER_IGNORED_BY_RAYCAST)) continue;
 
                 const Vector2 pieceStart = piece.Start(wall);
                 const Vector2 pieceEnd = piece.End(wall);
@@ -568,6 +576,31 @@ namespace {
             }
         }
 
+        // ---- Linedefs that block rays: at every height ----
+
+        if (hitLinedefs) {
+            for (Linedef& linedef : level.linedefs) {
+                if (!linedef.enabled || !linedef.blocksRays) continue;
+
+                const std::optional<float> crossing =
+                    RaySegmentCrossing2D(pos, normalizedDir, linedef.start, linedef.end, closestDistance);
+                if (!crossing.has_value() || *crossing <= LINEDEF_RAY_START_SLACK) continue;
+
+                const float distance = std::min(*crossing, closestDistance);
+                const HitOrder order{ORDER_LINEDEF, static_cast<std::size_t>(&linedef - level.linedefs.data()), 0};
+                if (!beats(distance, order)) continue;
+
+                RayHit hit;
+                hit.type = RayHitType::Linedef;
+                hit.linedef = &linedef;
+
+                hit.normal = {linedef.normal.x, 0.0f, linedef.normal.y};
+                if (hit.normal.x * normalizedDir.x + hit.normal.z * normalizedDir.z > 0.0f) hit.normal = hit.normal * -1.0f;
+
+                submit(distance, order, hit);
+            }
+        }
+
         // ---- Entities ----
 
         if (hitEntities && requireCollider) {
@@ -674,15 +707,16 @@ namespace {
         const float length,
         const ID ignoredEntity,
         const bool requireCollider,
-        const bool hitEntities
+        const bool hitEntities,
+        const bool hitLinedefs
     ) {
         if (dir.IsZero() || !Gateways::AnyLinked(level))
-            return CastRay(level, pos, dir, length, ignoredEntity, requireCollider, hitEntities);
+            return CastRay(level, pos, dir, length, ignoredEntity, requireCollider, hitEntities, hitLinedefs);
 
         thread_local std::vector<Gateways::Opening> openings;
         Gateways::Collect(level, openings);
 
-        if (openings.empty()) return CastRay(level, pos, dir, length, ignoredEntity, requireCollider, hitEntities);
+        if (openings.empty()) return CastRay(level, pos, dir, length, ignoredEntity, requireCollider, hitEntities, hitLinedefs);
 
         Vector3 origin = pos;
         Vector3 direction = Vector3Math::Normalized(dir);
@@ -690,7 +724,7 @@ namespace {
         float remaining = length;
 
         for (int hop = 0; hop <= MAX_GATEWAY_HOPS && remaining > 0.0f; ++hop) {
-            std::optional<RayHit> hit = CastRay(level, origin, direction, remaining, ignoredEntity, requireCollider, hitEntities, &openings);
+            std::optional<RayHit> hit = CastRay(level, origin, direction, remaining, ignoredEntity, requireCollider, hitEntities, hitLinedefs, &openings);
 
             // The nearest opening it goes into, before what it hit.
             const Gateways::Opening* crossed = nullptr;
@@ -746,7 +780,7 @@ namespace GameFunctions {
         const bool requireCollider,
         const RayType type
     ) {
-        std::optional<RayHit> hit = CastRayThroughGateways(level, pos, dir, length, ignoredEntity, requireCollider, true);
+        std::optional<RayHit> hit = CastRayThroughGateways(level, pos, dir, length, ignoredEntity, requireCollider, true, true);
 
         // The ignored entity is the one casting it.
         EventSystem::ReportRay(level, type, ignoredEntity, pos, dir, length, hit);
@@ -754,7 +788,7 @@ namespace GameFunctions {
     }
 
     std::optional<RayHit> RaycastGeometry(Level& level, const Vector3 pos, const Vector3& dir, const float length) {
-        return CastRayThroughGateways(level, pos, dir, length, INVALID_ENTITY_ID, false, false);
+        return CastRayThroughGateways(level, pos, dir, length, INVALID_ENTITY_ID, false, false, false);
     }
 
     bool LineOfSight(Level& level, const Vector3& from, const Vector3& to) {
@@ -763,6 +797,6 @@ namespace GameFunctions {
 
         if (distance < Constants::Epsilon) return true;
 
-        return !CastRay(level, from, delta, distance, INVALID_ENTITY_ID, false, false).has_value();
+        return !CastRay(level, from, delta, distance, INVALID_ENTITY_ID, false, false, true).has_value();
     }
 }

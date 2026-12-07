@@ -2724,6 +2724,9 @@ struct ScriptWall {
     [[nodiscard]] bool GetMiddleIgnoredByRaycast() const { return CheckedWall().HasFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST); }
     void SetMiddleIgnoredByRaycast(const bool value) const { CheckedWall().SetFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST, value); }
 
+    [[nodiscard]] bool GetUpperLowerIgnoredByRaycast() const { return CheckedWall().HasFlag(Wall::WallFlag::UPPER_LOWER_IGNORED_BY_RAYCAST); }
+    void SetUpperLowerIgnoredByRaycast(const bool value) const { CheckedWall().SetFlag(Wall::WallFlag::UPPER_LOWER_IGNORED_BY_RAYCAST, value); }
+
     [[nodiscard]] bool GetBlocksPathfinders() const { return CheckedWall().HasFlag(Wall::WallFlag::BLOCKS_PATHFINDERS); }
     void SetBlocksPathfinders(const bool value) const { CheckedWall().SetFlag(Wall::WallFlag::BLOCKS_PATHFINDERS, value); }
 
