@@ -9,6 +9,8 @@
 #include "Headers/Editor/EditorStyle.hpp"
 #endif
 
+#include "tracy/Tracy.hpp"
+
 void OpenGL::BeginFrame() {
     glEnable(GL_DEPTH_TEST);
 
@@ -31,6 +33,8 @@ void OpenGL::EndFrame() {
         return;
     }
 
+    // With vsync, or a GPU still busy, the CPU waits here.
+    ZoneScopedN("Swap Buffers");
     SDL_GL_SwapWindow(window);
 }
 

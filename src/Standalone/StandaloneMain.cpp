@@ -24,6 +24,7 @@ namespace fs = std::filesystem;
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include "tracy/Tracy.hpp"
 
 int main(int argc, char* argv[]) {
     // An exported game reads everything from its encrypted Data.pak; a
@@ -104,8 +105,15 @@ int main(int argc, char* argv[]) {
     InputManager::Initialize(nullptr);
 
     while (!InputManager::QuitRequested() && !LevelSystem::QuitRequested()) {
-        InputManager::BeginFrame();
+        {
+            ZoneScopedN("Input");
+            InputManager::BeginFrame();
+        }
+
         RuntimeSession::Update();
+
+        // One frame for Tracy: everything since the last mark, swap included.
+        FrameMark;
     }
 
     RuntimeSession::Shutdown();

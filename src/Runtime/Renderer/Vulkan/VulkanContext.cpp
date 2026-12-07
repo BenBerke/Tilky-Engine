@@ -29,6 +29,7 @@
 #endif
 
 #include "Headers/Project/ProjectManager.hpp"
+#include "tracy/Tracy.hpp"
 
 using namespace VulkanInternal;
 
@@ -1041,7 +1042,11 @@ VkCommandBuffer Vulkan::Commands() {
     Frame& frame = frames[frameIndex];
     if (frameOpen) return frame.commands;
 
-    vkWaitForFences(device, 1, &frame.fence, VK_TRUE, UINT64_MAX);
+    {
+        // The GPU still drawing this slot's last frame: the CPU waits here.
+        ZoneScopedN("Wait For GPU");
+        vkWaitForFences(device, 1, &frame.fence, VK_TRUE, UINT64_MAX);
+    }
 
     for (auto& deletion : frame.deletions) deletion();
     frame.deletions.clear();
@@ -1125,6 +1130,7 @@ bool Vulkan::AcquireWindowImage() {
     Frame& frame = frames[frameIndex];
 
     for (int attempt = 0; attempt < 2; ++attempt) {
+        ZoneScopedN("Acquire Swapchain Image");
         const VkResult result = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, frame.imageAvailable, VK_NULL_HANDLE, &swapchainImageIndex);
         if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
             if (result == VK_SUBOPTIMAL_KHR) swapchainDirty = true;
@@ -1282,9 +1288,14 @@ void Vulkan::EndFrame() {
         submit.pSignalSemaphores = &renderFinished[swapchainImageIndex];
     }
 
-    if (vkQueueSubmit(queue, 1, &submit, frame.fence) != VK_SUCCESS) spdlog::error("Vulkan: vkQueueSubmit failed");
+    {
+        ZoneScopedN("Submit");
+        if (vkQueueSubmit(queue, 1, &submit, frame.fence) != VK_SUCCESS) spdlog::error("Vulkan: vkQueueSubmit failed");
+    }
 
     if (present) {
+        // With vsync (FIFO) the CPU can wait here.
+        ZoneScopedN("Present");
         VkPresentInfoKHR presentInfo{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
         presentInfo.waitSemaphoreCount = 1;
         presentInfo.pWaitSemaphores = &renderFinished[swapchainImageIndex];

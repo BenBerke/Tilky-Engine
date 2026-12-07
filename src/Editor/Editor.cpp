@@ -22,6 +22,7 @@
 #include "Headers/Engine/Local/Local.hpp"
 #include "Headers/Runtime/RuntimeSession.hpp"
 #include "Headers/Runtime/Renderer/IRenderer.hpp"
+#include "tracy/Tracy.hpp"
 
 
 namespace MapEditorInternal {
@@ -431,6 +432,7 @@ namespace Editor {
     }
 
     void Update() {
+        ZoneScopedN("Editor Frame");
         using namespace MapEditorInternal;
 
         canvasRenderer->MakeCurrent();
@@ -565,7 +567,10 @@ namespace Editor {
             UIEditorDraw();
         }
 
-        ImGui::Render();
+        {
+            ZoneScopedN("ImGui Render");
+            ImGui::Render();
+        }
 
         // ImGui's SDL3 backend may stop text input because ImGuiColorTextEdit
         // is a custom widget rather than ImGui::InputText.
@@ -573,10 +578,16 @@ namespace Editor {
             if (!SDL_StartTextInput(window))
                 spdlog::error("SDL_StartTextInput failed: {}", SDL_GetError());
 
-        canvasRenderer->RenderImGuiDrawData(ImGui::GetDrawData(), windowWidth, windowHeight);
+        {
+            ZoneScopedN("Draw ImGui");
+            canvasRenderer->RenderImGuiDrawData(ImGui::GetDrawData(), windowWidth, windowHeight);
+        }
 
         // The panels pulled out of the window, each into its own OS window.
-        if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) canvasRenderer->RenderImGuiPlatformWindows();
+        if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
+            ZoneScopedN("ImGui Platform Windows");
+            canvasRenderer->RenderImGuiPlatformWindows();
+        }
 
         if (sceneRunning) {
             // Its overlays, then its input (as it always ran: after drawing).

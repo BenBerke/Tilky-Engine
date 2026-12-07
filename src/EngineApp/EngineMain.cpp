@@ -20,6 +20,7 @@
 #include <spdlog/spdlog.h>
 #include <spdlog/sinks/basic_file_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
+#include "tracy/Tracy.hpp"
 
 /// This script is only used by Tilky_Engine.
 /// Exported games use Tilky_Standalone.
@@ -344,9 +345,15 @@ int main(const int argc, char** argv) {
     InputManager::Initialize(Editor::GetWindow());
 
     while (modeActive) {
-        InputManager::BeginFrame();
+        {
+            ZoneScopedN("Input");
+            InputManager::BeginFrame();
+        }
 
         if (!UpdateCurrentMode()) break;
+
+        // One frame for Tracy: everything since the last mark, swap included.
+        FrameMark;
     }
 
     // Covers unexpected exits where a mode is still running.
