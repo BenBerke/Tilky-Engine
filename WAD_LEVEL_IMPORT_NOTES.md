@@ -142,3 +142,18 @@ Geometry:
   - the Use ray blocked by an entity (question 6),
   - or the test walking through an earlier line that had already used the
     sector (test order).
+- **Wider test runs (2026-12-07):**
+  - Doom episode 1, all 9 maps: 339/417 lines pass, no Lua errors.
+  - DOOM2 MAP01-MAP11: 425/504 lines pass, no Lua errors.
+  - Same failure kinds as above. Some extra test-only misses come from use
+    switches only 8 units long, and from "self-referencing" lines that have
+    one sector on both sides but lie inside another sector (DOOM2 MAP05 line
+    517). The bot can't stand where Doom's player would.
+- **Also verified:**
+  - MAP07 boss deaths (666 lowers, 667 raises), E1M8 boss death.
+  - Damage floors 4/5/7/11/16 at the right rate.
+  - Exit and Secret Exit level fields, and following the E1M3 secret exit to
+    E1M9.
+  - Sky at map edges.
+- **Type 11 (E1M8 end):** damage tested; the "exit when health drops below 11"
+  part was not tested.
