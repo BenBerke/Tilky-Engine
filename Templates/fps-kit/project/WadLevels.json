@@ -1,0 +1,2335 @@
+{
+ "about": "How the editor turns a Doom WAD's maps into levels made of this template (Import WAD > Convert the maps). Edit it to change what a Doom line special, sector type or thing becomes. Units are Doom's: speeds in units a second, waits in tics (35 a second). Written by Tools/FpsKit/wad_levels.py.",
+ "version": 1,
+ "baseLevel": "Levels/Blank Base Level.bson",
+ "playerEntity": "Player",
+ "skyFlat": "F_SKY1",
+ "tags": {
+  "player": "Player",
+  "monster": "Enemy",
+  "hurts": "Hurts",
+  "intermission": "Intermission",
+  "easy": "Easy",
+  "normal": "Normal",
+  "hard": "Hard"
+ },
+ "keys": {
+  "blue": {
+   "tag": "BlueKey",
+   "doorMessage": "You need a blue key to open this door.",
+   "switchMessage": "You need a blue key to activate this object."
+  },
+  "yellow": {
+   "tag": "YellowKey",
+   "doorMessage": "You need a yellow key to open this door.",
+   "switchMessage": "You need a yellow key to activate this object."
+  },
+  "red": {
+   "tag": "RedKey",
+   "doorMessage": "You need a red key to open this door.",
+   "switchMessage": "You need a red key to activate this object."
+  }
+ },
+ "sounds": {
+  "doorOpen": "Sounds/World/door open.wav",
+  "doorClose": "Sounds/World/door close.wav",
+  "blazeOpen": "Sounds/World/fast door open.wav",
+  "blazeClose": "Sounds/World/fast door close.wav",
+  "liftStart": "Sounds/World/lift start.wav",
+  "liftStop": "Sounds/World/lift stop.wav",
+  "floorMove": "Sounds/World/floor move.wav",
+  "switchOn": "Sounds/World/switch on.wav",
+  "switchExit": "Sounds/World/switch exit.wav",
+  "teleport": "Sounds/World/teleport.wav",
+  "locked": "Sounds/Player/no way.wav"
+ },
+ "scripts": {
+  "levelExit": "Scripts/Level Logic/LevelExit",
+  "crusher": "Scripts/World/Crusher"
+ },
+ "prefabs": {
+  "bossDeath": "Prefabs/Level Logic/Boss Death.prefab"
+ },
+ "presets": {
+  "crusher": "Presets/Crusher.sectorpreset"
+ },
+ "lineSpecials": {
+  "1": {
+   "trigger": "DR",
+   "action": "door",
+   "type": "openWaitClose",
+   "label": "Door",
+   "speed": 70.0,
+   "monsters": true,
+   "monstersOpen": true,
+   "manual": true
+  },
+  "2": {
+   "trigger": "W1",
+   "action": "door",
+   "type": "openStay",
+   "label": "Open Door",
+   "speed": 70.0
+  },
+  "3": {
+   "trigger": "W1",
+   "action": "door",
+   "type": "closeStay",
+   "label": "Close Door",
+   "speed": 70.0
+  },
+  "4": {
+   "trigger": "W1",
+   "action": "door",
+   "type": "openWaitClose",
+   "label": "Door",
+   "speed": 70.0,
+   "monsters": true,
+   "monstersOpen": true
+  },
+  "5": {
+   "trigger": "W1",
+   "action": "floor",
+   "to": "lowestNeighborCeilingCapped",
+   "label": "Raise Floor",
+   "speed": 35.0
+  },
+  "6": {
+   "trigger": "W1",
+   "action": "crusher",
+   "op": "start",
+   "label": "Crusher",
+   "speed": 70.0,
+   "fast": true
+  },
+  "7": {
+   "trigger": "S1",
+   "action": "stairs",
+   "label": "Stairs",
+   "step": 8,
+   "speed": 8.75
+  },
+  "8": {
+   "trigger": "W1",
+   "action": "stairs",
+   "label": "Stairs",
+   "step": 8,
+   "speed": 8.75
+  },
+  "9": {
+   "trigger": "S1",
+   "action": "donut",
+   "label": "Donut",
+   "speed": 17.5
+  },
+  "10": {
+   "trigger": "W1",
+   "action": "lift",
+   "type": "downWaitUp",
+   "label": "Lift",
+   "speed": 140.0,
+   "waitTics": 105,
+   "monsters": true
+  },
+  "11": {
+   "trigger": "S1",
+   "action": "exit",
+   "type": "normal"
+  },
+  "12": {
+   "trigger": "W1",
+   "action": "light",
+   "to": "brightestNeighbor",
+   "label": "Lights On"
+  },
+  "13": {
+   "trigger": "W1",
+   "action": "light",
+   "to": "value",
+   "label": "Lights On",
+   "value": 255
+  },
+  "14": {
+   "trigger": "S1",
+   "action": "floor",
+   "to": "relative",
+   "label": "Raise Floor 32",
+   "speed": 17.5,
+   "offset": 32,
+   "change": "texture",
+   "model": "trigger"
+  },
+  "15": {
+   "trigger": "S1",
+   "action": "floor",
+   "to": "relative",
+   "label": "Raise Floor 24",
+   "speed": 17.5,
+   "offset": 24,
+   "change": "texture",
+   "model": "trigger"
+  },
+  "16": {
+   "trigger": "W1",
+   "action": "door",
+   "type": "closeWaitOpen",
+   "label": "Close Door 30s",
+   "speed": 70.0,
+   "waitTics": 1050
+  },
+  "17": {
+   "trigger": "W1",
+   "action": "light",
+   "to": "strobe",
+   "label": "Strobe"
+  },
+  "18": {
+   "trigger": "S1",
+   "action": "floor",
+   "to": "nextHigherNeighborFloor",
+   "label": "Raise Floor",
+   "speed": 35.0
+  },
+  "19": {
+   "trigger": "W1",
+   "action": "floor",
+   "to": "highestNeighborFloor",
+   "label": "Lower Floor",
+   "speed": 35.0
+  },
+  "20": {
+   "trigger": "S1",
+   "action": "floor",
+   "to": "nextHigherNeighborFloor",
+   "label": "Raise Floor",
+   "speed": 17.5,
+   "change": "textureClearType",
+   "model": "trigger"
+  },
+  "21": {
+   "trigger": "S1",
+   "action": "lift",
+   "type": "downWaitUp",
+   "label": "Lift",
+   "speed": 140.0,
+   "waitTics": 105
+  },
+  "22": {
+   "trigger": "W1",
+   "action": "floor",
+   "to": "nextHigherNeighborFloor",
+   "label": "Raise Floor",
+   "speed": 17.5,
+   "change": "textureClearType",
+   "model": "trigger"
+  },
+  "23": {
+   "trigger": "S1",
+   "action": "floor",
+   "to": "lowestNeighborFloor",
+   "label": "Lower Floor",
+   "speed": 35.0
+  },
+  "24": {
+   "trigger": "G1",
+   "action": "floor",
+   "to": "lowestNeighborCeilingCapped",
+   "label": "Raise Floor",
+   "speed": 35.0
+  },
+  "25": {
+   "trigger": "W1",
+   "action": "crusher",
+   "op": "start",
+   "label": "Crusher",
+   "speed": 35.0
+  },
+  "26": {
+   "trigger": "DR",
+   "action": "door",
+   "type": "openWaitClose",
+   "label": "Blue Door",
+   "speed": 70.0,
+   "key": "blue",
+   "manual": true
+  },
+  "27": {
+   "trigger": "DR",
+   "action": "door",
+   "type": "openWaitClose",
+   "label": "Yellow Door",
+   "speed": 70.0,
+   "key": "yellow",
+   "manual": true
+  },
+  "28": {
+   "trigger": "DR",
+   "action": "door",
+   "type": "openWaitClose",
+   "label": "Red Door",
+   "speed": 70.0,
+   "key": "red",
+   "manual": true
+  },
+  "29": {
+   "trigger": "S1",
+   "action": "door",
+   "type": "openWaitClose",
+   "label": "Door",
+   "speed": 70.0
+  },
+  "30": {
+   "trigger": "W1",
+   "action": "floor",
+   "to": "shortestLowerTexture",
+   "label": "Raise Floor",
+   "speed": 35.0
+  },
+  "31": {
+   "trigger": "D1",
+   "action": "door",
+   "type": "openStay",
+   "label": "Door",
+   "speed": 70.0,
+   "manual": true
+  },
+  "32": {
+   "trigger": "D1",
+   "action": "door",
+   "type": "openStay",
+   "label": "Blue Door",
+   "speed": 70.0,
+   "key": "blue",
+   "manual": true
+  },
+  "33": {
+   "trigger": "D1",
+   "action": "door",
+   "type": "openStay",
+   "label": "Red Door",
+   "speed": 70.0,
+   "key": "red",
+   "manual": true
+  },
+  "34": {
+   "trigger": "D1",
+   "action": "door",
+   "type": "openStay",
+   "label": "Yellow Door",
+   "speed": 70.0,
+   "key": "yellow",
+   "manual": true
+  },
+  "35": {
+   "trigger": "W1",
+   "action": "light",
+   "to": "value",
+   "label": "Lights Off",
+   "value": 35
+  },
+  "36": {
+   "trigger": "W1",
+   "action": "floor",
+   "to": "highestNeighborFloorAbove",
+   "label": "Lower Floor",
+   "speed": 140.0,
+   "offset": 8
+  },
+  "37": {
+   "trigger": "W1",
+   "action": "floor",
+   "to": "lowestNeighborFloor",
+   "label": "Lower Floor",
+   "speed": 35.0,
+   "change": "textureAndType",
+   "model": "numeric"
+  },
+  "38": {
+   "trigger": "W1",
+   "action": "floor",
+   "to": "lowestNeighborFloor",
+   "label": "Lower Floor",
+   "speed": 35.0
+  },
+  "39": {
+   "trigger": "W1",
+   "action": "teleport",
+   "monsters": true
+  },
+  "40": {
+   "trigger": "W1",
+   "action": "ceiling",
+   "to": "highestNeighborCeiling",
+   "label": "Open Up",
+   "speed": 35.0,
+   "also": {
+    "trigger": "W1",
+    "action": "floor",
+    "to": "lowestNeighborFloor",
+    "label": "Open Up",
+    "speed": 35.0
+   }
+  },
+  "41": {
+   "trigger": "S1",
+   "action": "ceiling",
+   "to": "floor",
+   "label": "Lower Ceiling",
+   "speed": 35.0
+  },
+  "42": {
+   "trigger": "SR",
+   "action": "door",
+   "type": "closeStay",
+   "label": "Close Door",
+   "speed": 70.0
+  },
+  "43": {
+   "trigger": "SR",
+   "action": "ceiling",
+   "to": "floor",
+   "label": "Lower Ceiling",
+   "speed": 35.0
+  },
+  "44": {
+   "trigger": "W1",
+   "action": "crusher",
+   "op": "lowerAndCrush",
+   "label": "Crusher",
+   "speed": 35.0
+  },
+  "45": {
+   "trigger": "SR",
+   "action": "floor",
+   "to": "highestNeighborFloor",
+   "label": "Lower Floor",
+   "speed": 35.0
+  },
+  "46": {
+   "trigger": "GR",
+   "action": "door",
+   "type": "openStay",
+   "label": "Open Door",
+   "speed": 70.0
+  },
+  "47": {
+   "trigger": "G1",
+   "action": "floor",
+   "to": "nextHigherNeighborFloor",
+   "label": "Raise Floor",
+   "speed": 17.5,
+   "change": "textureClearType",
+   "model": "trigger"
+  },
+  "48": {
+   "action": "scroll",
+   "speed": 35.0
+  },
+  "49": {
+   "trigger": "S1",
+   "action": "crusher",
+   "op": "start",
+   "label": "Crusher",
+   "speed": 35.0
+  },
+  "50": {
+   "trigger": "S1",
+   "action": "door",
+   "type": "closeStay",
+   "label": "Close Door",
+   "speed": 70.0
+  },
+  "51": {
+   "trigger": "S1",
+   "action": "exit",
+   "type": "secret"
+  },
+  "52": {
+   "trigger": "W1",
+   "action": "exit",
+   "type": "normal"
+  },
+  "53": {
+   "trigger": "W1",
+   "action": "lift",
+   "type": "perpetual",
+   "label": "Moving Floor",
+   "speed": 140.0,
+   "waitTics": 105
+  },
+  "54": {
+   "trigger": "W1",
+   "action": "lift",
+   "type": "stop",
+   "label": "Stop Moving Floor",
+   "speed": 140.0,
+   "waitTics": 105
+  },
+  "55": {
+   "trigger": "S1",
+   "action": "crusher",
+   "op": "raiseFloor",
+   "label": "Crushing Floor",
+   "speed": 35.0
+  },
+  "56": {
+   "trigger": "W1",
+   "action": "crusher",
+   "op": "raiseFloor",
+   "label": "Crushing Floor",
+   "speed": 35.0
+  },
+  "57": {
+   "trigger": "W1",
+   "action": "crusher",
+   "op": "stop",
+   "label": "Stop Crusher",
+   "speed": 35.0
+  },
+  "58": {
+   "trigger": "W1",
+   "action": "floor",
+   "to": "relative",
+   "label": "Raise Floor 24",
+   "speed": 35.0,
+   "offset": 24
+  },
+  "59": {
+   "trigger": "W1",
+   "action": "floor",
+   "to": "relative",
+   "label": "Raise Floor 24",
+   "speed": 35.0,
+   "offset": 24,
+   "change": "textureAndType",
+   "model": "trigger"
+  },
+  "60": {
+   "trigger": "SR",
+   "action": "floor",
+   "to": "lowestNeighborFloor",
+   "label": "Lower Floor",
+   "speed": 35.0
+  },
+  "61": {
+   "trigger": "SR",
+   "action": "door",
+   "type": "openStay",
+   "label": "Open Door",
+   "speed": 70.0
+  },
+  "62": {
+   "trigger": "SR",
+   "action": "lift",
+   "type": "downWaitUp",
+   "label": "Lift",
+   "speed": 140.0,
+   "waitTics": 105
+  },
+  "63": {
+   "trigger": "SR",
+   "action": "door",
+   "type": "openWaitClose",
+   "label": "Door",
+   "speed": 70.0
+  },
+  "64": {
+   "trigger": "SR",
+   "action": "floor",
+   "to": "lowestNeighborCeilingCapped",
+   "label": "Raise Floor",
+   "speed": 35.0
+  },
+  "65": {
+   "trigger": "SR",
+   "action": "crusher",
+   "op": "raiseFloor",
+   "label": "Crushing Floor",
+   "speed": 35.0
+  },
+  "66": {
+   "trigger": "SR",
+   "action": "floor",
+   "to": "relative",
+   "label": "Raise Floor 24",
+   "speed": 17.5,
+   "offset": 24,
+   "change": "texture",
+   "model": "trigger"
+  },
+  "67": {
+   "trigger": "SR",
+   "action": "floor",
+   "to": "relative",
+   "label": "Raise Floor 32",
+   "speed": 17.5,
+   "offset": 32,
+   "change": "texture",
+   "model": "trigger"
+  },
+  "68": {
+   "trigger": "SR",
+   "action": "floor",
+   "to": "nextHigherNeighborFloor",
+   "label": "Raise Floor",
+   "speed": 17.5,
+   "change": "textureClearType",
+   "model": "trigger"
+  },
+  "69": {
+   "trigger": "SR",
+   "action": "floor",
+   "to": "nextHigherNeighborFloor",
+   "label": "Raise Floor",
+   "speed": 35.0
+  },
+  "70": {
+   "trigger": "SR",
+   "action": "floor",
+   "to": "highestNeighborFloorAbove",
+   "label": "Lower Floor",
+   "speed": 140.0,
+   "offset": 8
+  },
+  "71": {
+   "trigger": "S1",
+   "action": "floor",
+   "to": "highestNeighborFloorAbove",
+   "label": "Lower Floor",
+   "speed": 140.0,
+   "offset": 8
+  },
+  "72": {
+   "trigger": "WR",
+   "action": "crusher",
+   "op": "lowerAndCrush",
+   "label": "Crusher",
+   "speed": 35.0
+  },
+  "73": {
+   "trigger": "WR",
+   "action": "crusher",
+   "op": "start",
+   "label": "Crusher",
+   "speed": 35.0
+  },
+  "74": {
+   "trigger": "WR",
+   "action": "crusher",
+   "op": "stop",
+   "label": "Stop Crusher",
+   "speed": 35.0
+  },
+  "75": {
+   "trigger": "WR",
+   "action": "door",
+   "type": "closeStay",
+   "label": "Close Door",
+   "speed": 70.0
+  },
+  "76": {
+   "trigger": "WR",
+   "action": "door",
+   "type": "closeWaitOpen",
+   "label": "Close Door 30s",
+   "speed": 70.0,
+   "waitTics": 1050
+  },
+  "77": {
+   "trigger": "WR",
+   "action": "crusher",
+   "op": "start",
+   "label": "Crusher",
+   "speed": 70.0,
+   "fast": true
+  },
+  "79": {
+   "trigger": "WR",
+   "action": "light",
+   "to": "value",
+   "label": "Lights Off",
+   "value": 35
+  },
+  "80": {
+   "trigger": "WR",
+   "action": "light",
+   "to": "brightestNeighbor",
+   "label": "Lights On"
+  },
+  "81": {
+   "trigger": "WR",
+   "action": "light",
+   "to": "value",
+   "label": "Lights On",
+   "value": 255
+  },
+  "82": {
+   "trigger": "WR",
+   "action": "floor",
+   "to": "lowestNeighborFloor",
+   "label": "Lower Floor",
+   "speed": 35.0
+  },
+  "83": {
+   "trigger": "WR",
+   "action": "floor",
+   "to": "highestNeighborFloor",
+   "label": "Lower Floor",
+   "speed": 35.0
+  },
+  "84": {
+   "trigger": "WR",
+   "action": "floor",
+   "to": "lowestNeighborFloor",
+   "label": "Lower Floor",
+   "speed": 35.0,
+   "change": "textureAndType",
+   "model": "numeric"
+  },
+  "86": {
+   "trigger": "WR",
+   "action": "door",
+   "type": "openStay",
+   "label": "Open Door",
+   "speed": 70.0
+  },
+  "87": {
+   "trigger": "WR",
+   "action": "lift",
+   "type": "perpetual",
+   "label": "Moving Floor",
+   "speed": 140.0,
+   "waitTics": 105
+  },
+  "88": {
+   "trigger": "WR",
+   "action": "lift",
+   "type": "downWaitUp",
+   "label": "Lift",
+   "speed": 140.0,
+   "waitTics": 105,
+   "monsters": true
+  },
+  "89": {
+   "trigger": "WR",
+   "action": "lift",
+   "type": "stop",
+   "label": "Stop Moving Floor",
+   "speed": 140.0,
+   "waitTics": 105
+  },
+  "90": {
+   "trigger": "WR",
+   "action": "door",
+   "type": "openWaitClose",
+   "label": "Door",
+   "speed": 70.0
+  },
+  "91": {
+   "trigger": "WR",
+   "action": "floor",
+   "to": "lowestNeighborCeilingCapped",
+   "label": "Raise Floor",
+   "speed": 35.0
+  },
+  "92": {
+   "trigger": "WR",
+   "action": "floor",
+   "to": "relative",
+   "label": "Raise Floor 24",
+   "speed": 35.0,
+   "offset": 24
+  },
+  "93": {
+   "trigger": "WR",
+   "action": "floor",
+   "to": "relative",
+   "label": "Raise Floor 24",
+   "speed": 35.0,
+   "offset": 24,
+   "change": "textureAndType",
+   "model": "trigger"
+  },
+  "94": {
+   "trigger": "WR",
+   "action": "crusher",
+   "op": "raiseFloor",
+   "label": "Crushing Floor",
+   "speed": 35.0
+  },
+  "95": {
+   "trigger": "WR",
+   "action": "floor",
+   "to": "nextHigherNeighborFloor",
+   "label": "Raise Floor",
+   "speed": 17.5,
+   "change": "textureClearType",
+   "model": "trigger"
+  },
+  "96": {
+   "trigger": "WR",
+   "action": "floor",
+   "to": "shortestLowerTexture",
+   "label": "Raise Floor",
+   "speed": 35.0
+  },
+  "97": {
+   "trigger": "WR",
+   "action": "teleport",
+   "monsters": true
+  },
+  "98": {
+   "trigger": "WR",
+   "action": "floor",
+   "to": "highestNeighborFloorAbove",
+   "label": "Lower Floor",
+   "speed": 140.0,
+   "offset": 8
+  },
+  "99": {
+   "trigger": "SR",
+   "action": "door",
+   "type": "openStay",
+   "label": "Blue Door",
+   "speed": 280.0,
+   "blaze": true,
+   "key": "blue"
+  },
+  "100": {
+   "trigger": "W1",
+   "action": "stairs",
+   "label": "Stairs",
+   "step": 16,
+   "speed": 140.0
+  },
+  "101": {
+   "trigger": "S1",
+   "action": "floor",
+   "to": "lowestNeighborCeilingCapped",
+   "label": "Raise Floor",
+   "speed": 35.0
+  },
+  "102": {
+   "trigger": "S1",
+   "action": "floor",
+   "to": "highestNeighborFloor",
+   "label": "Lower Floor",
+   "speed": 35.0
+  },
+  "103": {
+   "trigger": "S1",
+   "action": "door",
+   "type": "openStay",
+   "label": "Open Door",
+   "speed": 70.0
+  },
+  "104": {
+   "trigger": "W1",
+   "action": "light",
+   "to": "darkestNeighbor",
+   "label": "Lights Off"
+  },
+  "105": {
+   "trigger": "WR",
+   "action": "door",
+   "type": "openWaitClose",
+   "label": "Fast Door",
+   "speed": 280.0,
+   "blaze": true
+  },
+  "106": {
+   "trigger": "WR",
+   "action": "door",
+   "type": "openStay",
+   "label": "Fast Door",
+   "speed": 280.0,
+   "blaze": true
+  },
+  "107": {
+   "trigger": "WR",
+   "action": "door",
+   "type": "closeStay",
+   "label": "Fast Door",
+   "speed": 280.0,
+   "blaze": true
+  },
+  "108": {
+   "trigger": "W1",
+   "action": "door",
+   "type": "openWaitClose",
+   "label": "Fast Door",
+   "speed": 280.0,
+   "blaze": true
+  },
+  "109": {
+   "trigger": "W1",
+   "action": "door",
+   "type": "openStay",
+   "label": "Fast Door",
+   "speed": 280.0,
+   "blaze": true
+  },
+  "110": {
+   "trigger": "W1",
+   "action": "door",
+   "type": "closeStay",
+   "label": "Fast Door",
+   "speed": 280.0,
+   "blaze": true
+  },
+  "111": {
+   "trigger": "S1",
+   "action": "door",
+   "type": "openWaitClose",
+   "label": "Fast Door",
+   "speed": 280.0,
+   "blaze": true
+  },
+  "112": {
+   "trigger": "S1",
+   "action": "door",
+   "type": "openStay",
+   "label": "Fast Door",
+   "speed": 280.0,
+   "blaze": true
+  },
+  "113": {
+   "trigger": "S1",
+   "action": "door",
+   "type": "closeStay",
+   "label": "Fast Door",
+   "speed": 280.0,
+   "blaze": true
+  },
+  "114": {
+   "trigger": "SR",
+   "action": "door",
+   "type": "openWaitClose",
+   "label": "Fast Door",
+   "speed": 280.0,
+   "blaze": true
+  },
+  "115": {
+   "trigger": "SR",
+   "action": "door",
+   "type": "openStay",
+   "label": "Fast Door",
+   "speed": 280.0,
+   "blaze": true
+  },
+  "116": {
+   "trigger": "SR",
+   "action": "door",
+   "type": "closeStay",
+   "label": "Fast Door",
+   "speed": 280.0,
+   "blaze": true
+  },
+  "117": {
+   "trigger": "DR",
+   "action": "door",
+   "type": "openWaitClose",
+   "label": "Fast Door",
+   "speed": 280.0,
+   "blaze": true,
+   "manual": true
+  },
+  "118": {
+   "trigger": "D1",
+   "action": "door",
+   "type": "openStay",
+   "label": "Fast Door",
+   "speed": 280.0,
+   "blaze": true,
+   "manual": true
+  },
+  "119": {
+   "trigger": "W1",
+   "action": "floor",
+   "to": "nextHigherNeighborFloor",
+   "label": "Raise Floor",
+   "speed": 35.0
+  },
+  "120": {
+   "trigger": "WR",
+   "action": "lift",
+   "type": "downWaitUp",
+   "label": "Fast Lift",
+   "speed": 280.0,
+   "waitTics": 105
+  },
+  "121": {
+   "trigger": "W1",
+   "action": "lift",
+   "type": "downWaitUp",
+   "label": "Fast Lift",
+   "speed": 280.0,
+   "waitTics": 105
+  },
+  "122": {
+   "trigger": "S1",
+   "action": "lift",
+   "type": "downWaitUp",
+   "label": "Fast Lift",
+   "speed": 280.0,
+   "waitTics": 105
+  },
+  "123": {
+   "trigger": "SR",
+   "action": "lift",
+   "type": "downWaitUp",
+   "label": "Fast Lift",
+   "speed": 280.0,
+   "waitTics": 105
+  },
+  "124": {
+   "trigger": "W1",
+   "action": "exit",
+   "type": "secret"
+  },
+  "125": {
+   "trigger": "W1",
+   "action": "teleport",
+   "monstersOnly": true
+  },
+  "126": {
+   "trigger": "WR",
+   "action": "teleport",
+   "monstersOnly": true
+  },
+  "127": {
+   "trigger": "S1",
+   "action": "stairs",
+   "label": "Stairs",
+   "step": 16,
+   "speed": 140.0
+  },
+  "128": {
+   "trigger": "WR",
+   "action": "floor",
+   "to": "nextHigherNeighborFloor",
+   "label": "Raise Floor",
+   "speed": 35.0
+  },
+  "129": {
+   "trigger": "WR",
+   "action": "floor",
+   "to": "nextHigherNeighborFloor",
+   "label": "Raise Floor",
+   "speed": 140.0
+  },
+  "130": {
+   "trigger": "W1",
+   "action": "floor",
+   "to": "nextHigherNeighborFloor",
+   "label": "Raise Floor",
+   "speed": 140.0
+  },
+  "131": {
+   "trigger": "S1",
+   "action": "floor",
+   "to": "nextHigherNeighborFloor",
+   "label": "Raise Floor",
+   "speed": 140.0
+  },
+  "132": {
+   "trigger": "SR",
+   "action": "floor",
+   "to": "nextHigherNeighborFloor",
+   "label": "Raise Floor",
+   "speed": 140.0
+  },
+  "133": {
+   "trigger": "S1",
+   "action": "door",
+   "type": "openStay",
+   "label": "Blue Door",
+   "speed": 280.0,
+   "blaze": true,
+   "key": "blue"
+  },
+  "134": {
+   "trigger": "SR",
+   "action": "door",
+   "type": "openStay",
+   "label": "Red Door",
+   "speed": 280.0,
+   "blaze": true,
+   "key": "red"
+  },
+  "135": {
+   "trigger": "S1",
+   "action": "door",
+   "type": "openStay",
+   "label": "Red Door",
+   "speed": 280.0,
+   "blaze": true,
+   "key": "red"
+  },
+  "136": {
+   "trigger": "SR",
+   "action": "door",
+   "type": "openStay",
+   "label": "Yellow Door",
+   "speed": 280.0,
+   "blaze": true,
+   "key": "yellow"
+  },
+  "137": {
+   "trigger": "S1",
+   "action": "door",
+   "type": "openStay",
+   "label": "Yellow Door",
+   "speed": 280.0,
+   "blaze": true,
+   "key": "yellow"
+  },
+  "138": {
+   "trigger": "SR",
+   "action": "light",
+   "to": "value",
+   "label": "Lights On",
+   "value": 255
+  },
+  "139": {
+   "trigger": "SR",
+   "action": "light",
+   "to": "value",
+   "label": "Lights Off",
+   "value": 35
+  },
+  "140": {
+   "trigger": "S1",
+   "action": "floor",
+   "to": "relative",
+   "label": "Raise Floor 512",
+   "speed": 35.0,
+   "offset": 512
+  },
+  "141": {
+   "trigger": "W1",
+   "action": "crusher",
+   "op": "start",
+   "label": "Crusher",
+   "speed": 35.0,
+   "silent": true
+  }
+ },
+ "sectorTypes": {
+  "1": {
+   "light": {
+    "type": "flicker",
+    "brightTics": 64,
+    "dimTics": 7
+   }
+  },
+  "2": {
+   "light": {
+    "type": "strobe",
+    "brightTics": 5,
+    "dimTics": 15
+   }
+  },
+  "3": {
+   "light": {
+    "type": "strobe",
+    "brightTics": 5,
+    "dimTics": 35
+   }
+  },
+  "4": {
+   "preset": "Presets/Damage Floor 20.sectorpreset",
+   "damage": true,
+   "light": {
+    "type": "strobe",
+    "brightTics": 5,
+    "dimTics": 15
+   }
+  },
+  "5": {
+   "preset": "Presets/Damage Floor 10.sectorpreset",
+   "damage": true
+  },
+  "7": {
+   "preset": "Presets/Damage Floor 5.sectorpreset",
+   "damage": true
+  },
+  "8": {
+   "light": {
+    "type": "glow",
+    "speed": 280
+   }
+  },
+  "9": {
+   "preset": "Presets/Secret.sectorpreset"
+  },
+  "10": {
+   "door": {
+    "type": "close",
+    "afterSeconds": 30
+   }
+  },
+  "11": {
+   "preset": "Presets/Exit Damage Floor.sectorpreset",
+   "damage": true,
+   "exitLevel": true
+  },
+  "12": {
+   "light": {
+    "type": "strobe",
+    "brightTics": 5,
+    "dimTics": 35,
+    "sync": true
+   }
+  },
+  "13": {
+   "light": {
+    "type": "strobe",
+    "brightTics": 5,
+    "dimTics": 15,
+    "sync": true
+   }
+  },
+  "14": {
+   "door": {
+    "type": "open",
+    "afterSeconds": 300
+   }
+  },
+  "16": {
+   "preset": "Presets/Damage Floor 20.sectorpreset",
+   "damage": true
+  },
+  "17": {
+   "light": {
+    "type": "fireFlicker",
+    "intervalTics": 4
+   }
+  }
+ },
+ "things": {
+  "1": {
+   "player": true
+  },
+  "2": {
+   "skip": true
+  },
+  "3": {
+   "skip": true
+  },
+  "4": {
+   "skip": true
+  },
+  "5": {
+   "prefab": "Prefabs/Pickups/Keys/Blue Key.prefab"
+  },
+  "6": {
+   "prefab": "Prefabs/Pickups/Keys/Yellow Key.prefab"
+  },
+  "7": {
+   "prefab": "Prefabs/Enemies/Large Technospider.prefab"
+  },
+  "8": {
+   "prefab": "Prefabs/Pickups/Ammo/Backpack.prefab"
+  },
+  "9": {
+   "prefab": "Prefabs/Enemies/Shotgun Zombie.prefab"
+  },
+  "10": {
+   "prefab": "Prefabs/Decorations/Bloody Mess.prefab"
+  },
+  "11": {
+   "skip": true
+  },
+  "12": {
+   "prefab": "Prefabs/Decorations/Bloody Mess.prefab"
+  },
+  "13": {
+   "prefab": "Prefabs/Pickups/Keys/Red Key.prefab"
+  },
+  "14": {
+   "prefab": "Prefabs/Level Logic/Teleport Destination.prefab",
+   "teleportDestination": true
+  },
+  "15": {
+   "prefab": "Prefabs/Decorations/Dead Player.prefab"
+  },
+  "16": {
+   "prefab": "Prefabs/Enemies/Assault Tripod.prefab"
+  },
+  "17": {
+   "prefab": "Prefabs/Pickups/Ammo/Cell Pack.prefab"
+  },
+  "18": {
+   "prefab": "Prefabs/Decorations/Dead Zombie.prefab"
+  },
+  "19": {
+   "prefab": "Prefabs/Decorations/Dead Shotgun Zombie.prefab"
+  },
+  "20": {
+   "prefab": "Prefabs/Decorations/Dead Serpentipede.prefab"
+  },
+  "21": {
+   "prefab": "Prefabs/Decorations/Dead Flesh Worm.prefab"
+  },
+  "22": {
+   "prefab": "Prefabs/Decorations/Dead Trilobite.prefab"
+  },
+  "23": {
+   "skip": true
+  },
+  "24": {
+   "prefab": "Prefabs/Decorations/Skull Pile.prefab"
+  },
+  "25": {
+   "prefab": "Prefabs/Decorations/Impaled.prefab"
+  },
+  "26": {
+   "prefab": "Prefabs/Decorations/Impaled Twitching.prefab"
+  },
+  "27": {
+   "prefab": "Prefabs/Decorations/Skull On Pole.prefab"
+  },
+  "28": {
+   "prefab": "Prefabs/Decorations/Skulls On Pole.prefab"
+  },
+  "29": {
+   "prefab": "Prefabs/Decorations/Fire Shrine.prefab"
+  },
+  "30": {
+   "prefab": "Prefabs/Decorations/Tall Green Pillar.prefab"
+  },
+  "31": {
+   "prefab": "Prefabs/Decorations/Short Green Pillar.prefab"
+  },
+  "32": {
+   "prefab": "Prefabs/Decorations/Tall Red Pillar.prefab"
+  },
+  "33": {
+   "prefab": "Prefabs/Decorations/Short Red Pillar.prefab"
+  },
+  "34": {
+   "prefab": "Prefabs/Decorations/Candle.prefab"
+  },
+  "35": {
+   "prefab": "Prefabs/Decorations/Candelabra.prefab"
+  },
+  "36": {
+   "prefab": "Prefabs/Decorations/Heart Pillar.prefab"
+  },
+  "37": {
+   "prefab": "Prefabs/Decorations/Skull Pillar.prefab"
+  },
+  "38": {
+   "prefab": "Prefabs/Pickups/Keys/Red Skull.prefab"
+  },
+  "39": {
+   "prefab": "Prefabs/Pickups/Keys/Yellow Skull.prefab"
+  },
+  "40": {
+   "prefab": "Prefabs/Pickups/Keys/Blue Skull.prefab"
+  },
+  "41": {
+   "prefab": "Prefabs/Decorations/Evil Eye.prefab"
+  },
+  "42": {
+   "prefab": "Prefabs/Decorations/Floating Skull.prefab"
+  },
+  "43": {
+   "prefab": "Prefabs/Decorations/Burnt Tree.prefab"
+  },
+  "44": {
+   "prefab": "Prefabs/Decorations/Blue Torch.prefab"
+  },
+  "45": {
+   "prefab": "Prefabs/Decorations/Green Torch.prefab"
+  },
+  "46": {
+   "prefab": "Prefabs/Decorations/Red Torch.prefab"
+  },
+  "47": {
+   "prefab": "Prefabs/Decorations/Stump.prefab"
+  },
+  "48": {
+   "prefab": "Prefabs/Decorations/Tech Pillar.prefab"
+  },
+  "49": {
+   "prefab": "Prefabs/Decorations/Hanging Twitch.prefab"
+  },
+  "50": {
+   "prefab": "Prefabs/Decorations/Hanging Body.prefab"
+  },
+  "51": {
+   "prefab": "Prefabs/Decorations/Hanging Legs.prefab"
+  },
+  "52": {
+   "prefab": "Prefabs/Decorations/Hanging Torso.prefab"
+  },
+  "53": {
+   "prefab": "Prefabs/Decorations/Hanging Meat.prefab"
+  },
+  "54": {
+   "prefab": "Prefabs/Decorations/Big Tree.prefab"
+  },
+  "55": {
+   "prefab": "Prefabs/Decorations/Short Blue Torch.prefab"
+  },
+  "56": {
+   "prefab": "Prefabs/Decorations/Short Green Torch.prefab"
+  },
+  "57": {
+   "prefab": "Prefabs/Decorations/Short Red Torch.prefab"
+  },
+  "58": {
+   "prefab": "Prefabs/Enemies/Stealth Worm.prefab"
+  },
+  "59": {
+   "prefab": "Prefabs/Decorations/Hanging Body.prefab"
+  },
+  "60": {
+   "prefab": "Prefabs/Decorations/Hanging Torso.prefab"
+  },
+  "61": {
+   "prefab": "Prefabs/Decorations/Hanging Legs.prefab"
+  },
+  "62": {
+   "prefab": "Prefabs/Decorations/Hanging Meat.prefab"
+  },
+  "63": {
+   "prefab": "Prefabs/Decorations/Hanging Twitch.prefab"
+  },
+  "64": {
+   "prefab": "Prefabs/Enemies/Necromancer.prefab"
+  },
+  "65": {
+   "prefab": "Prefabs/Enemies/Minigun Zombie.prefab"
+  },
+  "66": {
+   "prefab": "Prefabs/Enemies/Hangman.prefab"
+  },
+  "67": {
+   "prefab": "Prefabs/Enemies/Combat Slug.prefab"
+  },
+  "68": {
+   "prefab": "Prefabs/Enemies/Technospider.prefab"
+  },
+  "69": {
+   "prefab": "Prefabs/Enemies/Pain Bringer.prefab"
+  },
+  "70": {
+   "prefab": "Prefabs/Decorations/Burning Barrel.prefab"
+  },
+  "71": {
+   "prefab": "Prefabs/Enemies/Matribite.prefab"
+  },
+  "72": {
+   "prefab": "Prefabs/Enemies/Captive Pod.prefab"
+  },
+  "73": {
+   "prefab": "Prefabs/Decorations/Hanging Victim 1.prefab"
+  },
+  "74": {
+   "prefab": "Prefabs/Decorations/Hanging Victim 2.prefab"
+  },
+  "75": {
+   "prefab": "Prefabs/Decorations/Hanging Victim 3.prefab"
+  },
+  "76": {
+   "prefab": "Prefabs/Decorations/Hanging Victim 4.prefab"
+  },
+  "77": {
+   "prefab": "Prefabs/Decorations/Hanging Victim 5.prefab"
+  },
+  "78": {
+   "prefab": "Prefabs/Decorations/Hanging Victim 6.prefab"
+  },
+  "79": {
+   "prefab": "Prefabs/Decorations/Blood Pool.prefab"
+  },
+  "80": {
+   "prefab": "Prefabs/Decorations/Small Blood Pool.prefab"
+  },
+  "81": {
+   "prefab": "Prefabs/Decorations/Gore Pile.prefab"
+  },
+  "82": {
+   "prefab": "Prefabs/Weapons/Pickups/Super Shotgun.prefab"
+  },
+  "83": {
+   "prefab": "Prefabs/Pickups/Health/Mega Sphere.prefab"
+  },
+  "84": {
+   "prefab": "Prefabs/Enemies/Sailor.prefab"
+  },
+  "85": {
+   "prefab": "Prefabs/Decorations/Tall Lamp.prefab"
+  },
+  "86": {
+   "prefab": "Prefabs/Decorations/Short Lamp.prefab"
+  },
+  "87": {
+   "prefab": "Prefabs/Level Logic/Boss Target.prefab"
+  },
+  "88": {
+   "prefab": "Prefabs/Enemies/Boss Brain.prefab"
+  },
+  "89": {
+   "prefab": "Prefabs/Level Logic/Boss Spitter.prefab"
+  },
+  "2001": {
+   "prefab": "Prefabs/Weapons/Pickups/Shotgun.prefab"
+  },
+  "2002": {
+   "prefab": "Prefabs/Weapons/Pickups/Minigun.prefab"
+  },
+  "2003": {
+   "prefab": "Prefabs/Weapons/Pickups/Rocket Launcher.prefab"
+  },
+  "2004": {
+   "prefab": "Prefabs/Weapons/Pickups/Plasma Rifle.prefab"
+  },
+  "2005": {
+   "prefab": "Prefabs/Weapons/Pickups/Chainsaw.prefab"
+  },
+  "2006": {
+   "prefab": "Prefabs/Weapons/Pickups/SKAG 1337.prefab"
+  },
+  "2007": {
+   "prefab": "Prefabs/Pickups/Ammo/Clip.prefab"
+  },
+  "2008": {
+   "prefab": "Prefabs/Pickups/Ammo/Shells.prefab"
+  },
+  "2010": {
+   "prefab": "Prefabs/Pickups/Ammo/Rocket.prefab"
+  },
+  "2011": {
+   "prefab": "Prefabs/Pickups/Health/Stimpack.prefab"
+  },
+  "2012": {
+   "prefab": "Prefabs/Pickups/Health/Medikit.prefab"
+  },
+  "2013": {
+   "prefab": "Prefabs/Pickups/Health/Soul Sphere.prefab"
+  },
+  "2014": {
+   "prefab": "Prefabs/Pickups/Health/Health Bonus.prefab"
+  },
+  "2015": {
+   "prefab": "Prefabs/Pickups/Armor/Armor Bonus.prefab"
+  },
+  "2018": {
+   "prefab": "Prefabs/Pickups/Armor/Green Armor.prefab"
+  },
+  "2019": {
+   "prefab": "Prefabs/Pickups/Armor/Blue Armor.prefab"
+  },
+  "2022": {
+   "prefab": "Prefabs/Pickups/Powerups/Invulnerability.prefab"
+  },
+  "2023": {
+   "prefab": "Prefabs/Pickups/Powerups/Berserk.prefab"
+  },
+  "2024": {
+   "prefab": "Prefabs/Pickups/Powerups/Partial Invisibility.prefab"
+  },
+  "2025": {
+   "prefab": "Prefabs/Pickups/Powerups/Radiation Suit.prefab"
+  },
+  "2026": {
+   "prefab": "Prefabs/Pickups/Powerups/Computer Map.prefab"
+  },
+  "2028": {
+   "prefab": "Prefabs/Decorations/Column.prefab"
+  },
+  "2035": {
+   "prefab": "Prefabs/Hazards/Explosive Barrel.prefab"
+  },
+  "2045": {
+   "prefab": "Prefabs/Pickups/Powerups/Vision Goggles.prefab"
+  },
+  "2046": {
+   "prefab": "Prefabs/Pickups/Ammo/Rocket Box.prefab"
+  },
+  "2047": {
+   "prefab": "Prefabs/Pickups/Ammo/Cell.prefab"
+  },
+  "2048": {
+   "prefab": "Prefabs/Pickups/Ammo/Ammo Box.prefab"
+  },
+  "2049": {
+   "prefab": "Prefabs/Pickups/Ammo/Shell Box.prefab"
+  },
+  "3001": {
+   "prefab": "Prefabs/Enemies/Serpentipede.prefab"
+  },
+  "3002": {
+   "prefab": "Prefabs/Enemies/Flesh Worm.prefab"
+  },
+  "3003": {
+   "prefab": "Prefabs/Enemies/Pain Lord.prefab"
+  },
+  "3004": {
+   "prefab": "Prefabs/Enemies/Zombie.prefab"
+  },
+  "3005": {
+   "prefab": "Prefabs/Enemies/Trilobite.prefab"
+  },
+  "3006": {
+   "prefab": "Prefabs/Enemies/Deadflare.prefab"
+  }
+ },
+ "flatTags": {
+  "NUKAGE": [
+   "Liquid",
+   "Nukage"
+  ],
+  "SLIME": [
+   "Liquid",
+   "Nukage"
+  ],
+  "FWATER": [
+   "Liquid",
+   "Water"
+  ],
+  "SWATER": [
+   "Liquid",
+   "Water"
+  ],
+  "BLOOD": [
+   "Liquid",
+   "Water"
+  ],
+  "LAVA": [
+   "Liquid",
+   "Lava"
+  ]
+ },
+ "animations": [
+  {
+   "flat": true,
+   "first": "NUKAGE1",
+   "last": "NUKAGE3",
+   "tics": 8
+  },
+  {
+   "flat": true,
+   "first": "FWATER1",
+   "last": "FWATER4",
+   "tics": 8
+  },
+  {
+   "flat": true,
+   "first": "SWATER1",
+   "last": "SWATER4",
+   "tics": 8
+  },
+  {
+   "flat": true,
+   "first": "LAVA1",
+   "last": "LAVA4",
+   "tics": 8
+  },
+  {
+   "flat": true,
+   "first": "BLOOD1",
+   "last": "BLOOD3",
+   "tics": 8
+  },
+  {
+   "flat": true,
+   "first": "RROCK05",
+   "last": "RROCK08",
+   "tics": 8
+  },
+  {
+   "flat": true,
+   "first": "SLIME01",
+   "last": "SLIME04",
+   "tics": 8
+  },
+  {
+   "flat": true,
+   "first": "SLIME05",
+   "last": "SLIME08",
+   "tics": 8
+  },
+  {
+   "flat": true,
+   "first": "SLIME09",
+   "last": "SLIME12",
+   "tics": 8
+  },
+  {
+   "flat": false,
+   "first": "BLODGR1",
+   "last": "BLODGR4",
+   "tics": 8
+  },
+  {
+   "flat": false,
+   "first": "SLADRIP1",
+   "last": "SLADRIP3",
+   "tics": 8
+  },
+  {
+   "flat": false,
+   "first": "BLODRIP1",
+   "last": "BLODRIP4",
+   "tics": 8
+  },
+  {
+   "flat": false,
+   "first": "FIREWALA",
+   "last": "FIREWALL",
+   "tics": 8
+  },
+  {
+   "flat": false,
+   "first": "GSTFONT1",
+   "last": "GSTFONT3",
+   "tics": 8
+  },
+  {
+   "flat": false,
+   "first": "FIRELAVA",
+   "last": "FIRELAV3",
+   "tics": 8
+  },
+  {
+   "flat": false,
+   "first": "FIREMAG1",
+   "last": "FIREMAG3",
+   "tics": 8
+  },
+  {
+   "flat": false,
+   "first": "FIREBLU1",
+   "last": "FIREBLU2",
+   "tics": 8
+  },
+  {
+   "flat": false,
+   "first": "ROCKRED1",
+   "last": "ROCKRED3",
+   "tics": 8
+  },
+  {
+   "flat": false,
+   "first": "BFALL1",
+   "last": "BFALL4",
+   "tics": 8
+  },
+  {
+   "flat": false,
+   "first": "SFALL1",
+   "last": "SFALL4",
+   "tics": 8
+  },
+  {
+   "flat": false,
+   "first": "WFALL1",
+   "last": "WFALL4",
+   "tics": 8
+  },
+  {
+   "flat": false,
+   "first": "DBRAIN1",
+   "last": "DBRAIN4",
+   "tics": 8
+  }
+ ],
+ "switches": [
+  [
+   "SW1BRCOM",
+   "SW2BRCOM"
+  ],
+  [
+   "SW1BRIK",
+   "SW2BRIK"
+  ],
+  [
+   "SW1BRN1",
+   "SW2BRN1"
+  ],
+  [
+   "SW1BRN2",
+   "SW2BRN2"
+  ],
+  [
+   "SW1BRNGN",
+   "SW2BRNGN"
+  ],
+  [
+   "SW1BROWN",
+   "SW2BROWN"
+  ],
+  [
+   "SW1COMM",
+   "SW2COMM"
+  ],
+  [
+   "SW1COMP",
+   "SW2COMP"
+  ],
+  [
+   "SW1DIRT",
+   "SW2DIRT"
+  ],
+  [
+   "SW1EXIT",
+   "SW2EXIT"
+  ],
+  [
+   "SW1GRAY",
+   "SW2GRAY"
+  ],
+  [
+   "SW1GRAY1",
+   "SW2GRAY1"
+  ],
+  [
+   "SW1METAL",
+   "SW2METAL"
+  ],
+  [
+   "SW1PIPE",
+   "SW2PIPE"
+  ],
+  [
+   "SW1SLAD",
+   "SW2SLAD"
+  ],
+  [
+   "SW1STARG",
+   "SW2STARG"
+  ],
+  [
+   "SW1STON1",
+   "SW2STON1"
+  ],
+  [
+   "SW1STON2",
+   "SW2STON2"
+  ],
+  [
+   "SW1STONE",
+   "SW2STONE"
+  ],
+  [
+   "SW1STRTN",
+   "SW2STRTN"
+  ],
+  [
+   "SW1BLUE",
+   "SW2BLUE"
+  ],
+  [
+   "SW1CMT",
+   "SW2CMT"
+  ],
+  [
+   "SW1GARG",
+   "SW2GARG"
+  ],
+  [
+   "SW1GSTON",
+   "SW2GSTON"
+  ],
+  [
+   "SW1HOT",
+   "SW2HOT"
+  ],
+  [
+   "SW1LION",
+   "SW2LION"
+  ],
+  [
+   "SW1SATYR",
+   "SW2SATYR"
+  ],
+  [
+   "SW1SKIN",
+   "SW2SKIN"
+  ],
+  [
+   "SW1VINE",
+   "SW2VINE"
+  ],
+  [
+   "SW1WOOD",
+   "SW2WOOD"
+  ],
+  [
+   "SW1PANEL",
+   "SW2PANEL"
+  ],
+  [
+   "SW1ROCK",
+   "SW2ROCK"
+  ],
+  [
+   "SW1MET2",
+   "SW2MET2"
+  ],
+  [
+   "SW1WDMET",
+   "SW2WDMET"
+  ],
+  [
+   "SW1MOD1",
+   "SW2MOD1"
+  ],
+  [
+   "SW1ZIM",
+   "SW2ZIM"
+  ],
+  [
+   "SW1STON6",
+   "SW2STON6"
+  ],
+  [
+   "SW1TEK",
+   "SW2TEK"
+  ],
+  [
+   "SW1MARB",
+   "SW2MARB"
+  ],
+  [
+   "SW1SKULL",
+   "SW2SKULL"
+  ]
+ ],
+ "maps": {
+  "E1M1": {
+   "sky": "SKY1",
+   "music": "D_E1M1",
+   "next": "E1M2"
+  },
+  "E1M2": {
+   "sky": "SKY1",
+   "music": "D_E1M2",
+   "next": "E1M3"
+  },
+  "E1M3": {
+   "sky": "SKY1",
+   "music": "D_E1M3",
+   "next": "E1M4",
+   "secret": "E1M9"
+  },
+  "E1M4": {
+   "sky": "SKY1",
+   "music": "D_E1M4",
+   "next": "E1M5"
+  },
+  "E1M5": {
+   "sky": "SKY1",
+   "music": "D_E1M5",
+   "next": "E1M6"
+  },
+  "E1M6": {
+   "sky": "SKY1",
+   "music": "D_E1M6",
+   "next": "E1M7"
+  },
+  "E1M7": {
+   "sky": "SKY1",
+   "music": "D_E1M7",
+   "next": "E1M8"
+  },
+  "E1M8": {
+   "sky": "SKY1",
+   "music": "D_E1M8",
+   "next": "Main Menu",
+   "bossDeaths": [
+    {
+     "enemy": "Pain Lord",
+     "tag": 666,
+     "action": {
+      "action": "floor",
+      "to": "lowestNeighborFloor",
+      "label": "Boss Floor",
+      "speed": 35.0
+     }
+    }
+   ]
+  },
+  "E1M9": {
+   "sky": "SKY1",
+   "music": "D_E1M9",
+   "next": "E1M4"
+  },
+  "E2M1": {
+   "sky": "SKY2",
+   "music": "D_E2M1",
+   "next": "E2M2"
+  },
+  "E2M2": {
+   "sky": "SKY2",
+   "music": "D_E2M2",
+   "next": "E2M3"
+  },
+  "E2M3": {
+   "sky": "SKY2",
+   "music": "D_E2M3",
+   "next": "E2M4"
+  },
+  "E2M4": {
+   "sky": "SKY2",
+   "music": "D_E2M4",
+   "next": "E2M5"
+  },
+  "E2M5": {
+   "sky": "SKY2",
+   "music": "D_E2M5",
+   "next": "E2M6",
+   "secret": "E2M9"
+  },
+  "E2M6": {
+   "sky": "SKY2",
+   "music": "D_E2M6",
+   "next": "E2M7"
+  },
+  "E2M7": {
+   "sky": "SKY2",
+   "music": "D_E2M7",
+   "next": "E2M8"
+  },
+  "E2M8": {
+   "sky": "SKY2",
+   "music": "D_E2M8",
+   "next": "Main Menu",
+   "bossDeaths": [
+    {
+     "enemy": "Assault Tripod",
+     "exit": true
+    }
+   ]
+  },
+  "E2M9": {
+   "sky": "SKY2",
+   "music": "D_E2M9",
+   "next": "E2M6"
+  },
+  "E3M1": {
+   "sky": "SKY3",
+   "music": "D_E3M1",
+   "next": "E3M2"
+  },
+  "E3M2": {
+   "sky": "SKY3",
+   "music": "D_E3M2",
+   "next": "E3M3"
+  },
+  "E3M3": {
+   "sky": "SKY3",
+   "music": "D_E3M3",
+   "next": "E3M4"
+  },
+  "E3M4": {
+   "sky": "SKY3",
+   "music": "D_E3M4",
+   "next": "E3M5"
+  },
+  "E3M5": {
+   "sky": "SKY3",
+   "music": "D_E3M5",
+   "next": "E3M6"
+  },
+  "E3M6": {
+   "sky": "SKY3",
+   "music": "D_E3M6",
+   "next": "E3M7",
+   "secret": "E3M9"
+  },
+  "E3M7": {
+   "sky": "SKY3",
+   "music": "D_E3M7",
+   "next": "E3M8"
+  },
+  "E3M8": {
+   "sky": "SKY3",
+   "music": "D_E3M8",
+   "next": "Main Menu",
+   "bossDeaths": [
+    {
+     "enemy": "Large Technospider",
+     "exit": true
+    }
+   ]
+  },
+  "E3M9": {
+   "sky": "SKY3",
+   "music": "D_E3M9",
+   "next": "E3M7"
+  },
+  "E4M1": {
+   "sky": "SKY4",
+   "music": "D_E3M4",
+   "next": "E4M2"
+  },
+  "E4M2": {
+   "sky": "SKY4",
+   "music": "D_E3M2",
+   "next": "E4M3",
+   "secret": "E4M9"
+  },
+  "E4M3": {
+   "sky": "SKY4",
+   "music": "D_E3M3",
+   "next": "E4M4"
+  },
+  "E4M4": {
+   "sky": "SKY4",
+   "music": "D_E1M5",
+   "next": "E4M5"
+  },
+  "E4M5": {
+   "sky": "SKY4",
+   "music": "D_E2M7",
+   "next": "E4M6"
+  },
+  "E4M6": {
+   "sky": "SKY4",
+   "music": "D_E2M4",
+   "next": "E4M7",
+   "bossDeaths": [
+    {
+     "enemy": "Assault Tripod",
+     "tag": 666,
+     "action": {
+      "action": "door",
+      "type": "openStay",
+      "label": "Boss Door",
+      "speed": 280.0,
+      "blaze": true
+     }
+    }
+   ]
+  },
+  "E4M7": {
+   "sky": "SKY4",
+   "music": "D_E2M6",
+   "next": "E4M8"
+  },
+  "E4M8": {
+   "sky": "SKY4",
+   "music": "D_E2M5",
+   "next": "Main Menu",
+   "bossDeaths": [
+    {
+     "enemy": "Large Technospider",
+     "tag": 666,
+     "action": {
+      "action": "floor",
+      "to": "lowestNeighborFloor",
+      "label": "Boss Floor",
+      "speed": 35.0
+     }
+    }
+   ]
+  },
+  "E4M9": {
+   "sky": "SKY4",
+   "music": "D_E1M9",
+   "next": "E4M3"
+  },
+  "MAP01": {
+   "sky": "SKY1",
+   "music": "D_RUNNIN",
+   "next": "MAP02"
+  },
+  "MAP02": {
+   "sky": "SKY1",
+   "music": "D_STALKS",
+   "next": "MAP03"
+  },
+  "MAP03": {
+   "sky": "SKY1",
+   "music": "D_COUNTD",
+   "next": "MAP04"
+  },
+  "MAP04": {
+   "sky": "SKY1",
+   "music": "D_BETWEE",
+   "next": "MAP05"
+  },
+  "MAP05": {
+   "sky": "SKY1",
+   "music": "D_DOOM",
+   "next": "MAP06"
+  },
+  "MAP06": {
+   "sky": "SKY1",
+   "music": "D_THE_DA",
+   "next": "MAP07"
+  },
+  "MAP07": {
+   "sky": "SKY1",
+   "music": "D_SHAWN",
+   "next": "MAP08",
+   "bossDeaths": [
+    {
+     "enemy": "Combat Slug",
+     "tag": 666,
+     "action": {
+      "action": "floor",
+      "to": "lowestNeighborFloor",
+      "label": "Boss Floor",
+      "speed": 35.0
+     }
+    },
+    {
+     "enemy": "Technospider",
+     "tag": 667,
+     "action": {
+      "action": "floor",
+      "to": "shortestLowerTexture",
+      "label": "Boss Floor",
+      "speed": 35.0
+     }
+    }
+   ]
+  },
+  "MAP08": {
+   "sky": "SKY1",
+   "music": "D_DDTBLU",
+   "next": "MAP09"
+  },
+  "MAP09": {
+   "sky": "SKY1",
+   "music": "D_IN_CIT",
+   "next": "MAP10"
+  },
+  "MAP10": {
+   "sky": "SKY1",
+   "music": "D_DEAD",
+   "next": "MAP11"
+  },
+  "MAP11": {
+   "sky": "SKY1",
+   "music": "D_STLKS2",
+   "next": "MAP12"
+  },
+  "MAP12": {
+   "sky": "SKY2",
+   "music": "D_THEDA2",
+   "next": "MAP13"
+  },
+  "MAP13": {
+   "sky": "SKY2",
+   "music": "D_DOOM2",
+   "next": "MAP14"
+  },
+  "MAP14": {
+   "sky": "SKY2",
+   "music": "D_DDTBL2",
+   "next": "MAP15"
+  },
+  "MAP15": {
+   "sky": "SKY2",
+   "music": "D_RUNNI2",
+   "next": "MAP16",
+   "secret": "MAP31"
+  },
+  "MAP16": {
+   "sky": "SKY2",
+   "music": "D_DEAD2",
+   "next": "MAP17"
+  },
+  "MAP17": {
+   "sky": "SKY2",
+   "music": "D_STLKS3",
+   "next": "MAP18"
+  },
+  "MAP18": {
+   "sky": "SKY2",
+   "music": "D_ROMERO",
+   "next": "MAP19"
+  },
+  "MAP19": {
+   "sky": "SKY2",
+   "music": "D_SHAWN2",
+   "next": "MAP20"
+  },
+  "MAP20": {
+   "sky": "SKY2",
+   "music": "D_MESSAG",
+   "next": "MAP21"
+  },
+  "MAP21": {
+   "sky": "SKY3",
+   "music": "D_COUNT2",
+   "next": "MAP22"
+  },
+  "MAP22": {
+   "sky": "SKY3",
+   "music": "D_DDTBL3",
+   "next": "MAP23"
+  },
+  "MAP23": {
+   "sky": "SKY3",
+   "music": "D_AMPIE",
+   "next": "MAP24"
+  },
+  "MAP24": {
+   "sky": "SKY3",
+   "music": "D_THEDA3",
+   "next": "MAP25"
+  },
+  "MAP25": {
+   "sky": "SKY3",
+   "music": "D_ADRIAN",
+   "next": "MAP26"
+  },
+  "MAP26": {
+   "sky": "SKY3",
+   "music": "D_MESSG2",
+   "next": "MAP27"
+  },
+  "MAP27": {
+   "sky": "SKY3",
+   "music": "D_ROMER2",
+   "next": "MAP28"
+  },
+  "MAP28": {
+   "sky": "SKY3",
+   "music": "D_TENSE",
+   "next": "MAP29"
+  },
+  "MAP29": {
+   "sky": "SKY3",
+   "music": "D_SHAWN3",
+   "next": "MAP30"
+  },
+  "MAP30": {
+   "sky": "SKY3",
+   "music": "D_OPENIN",
+   "next": "Main Menu"
+  },
+  "MAP31": {
+   "sky": "SKY3",
+   "music": "D_EVIL",
+   "next": "MAP16",
+   "secret": "MAP32"
+  },
+  "MAP32": {
+   "sky": "SKY3",
+   "music": "D_ULTIMA",
+   "next": "MAP16",
+   "bossDeaths": [
+    {
+     "enemy": "Captive Pod",
+     "tag": 666,
+     "action": {
+      "action": "door",
+      "type": "openStay",
+      "label": "Keen Door",
+      "speed": 70.0
+     }
+    }
+   ]
+  }
+ }
+}
