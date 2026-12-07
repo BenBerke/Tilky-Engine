@@ -30,6 +30,7 @@ end
 
 local function near(value, expected, slack) return value ~= nil and math.abs(value - expected) <= slack end
 local function Ceiling() return sector:GetFloor(1).ceilingHeight end
+local function Floor() return sector:GetFloor(1).floorHeight end
 local function Health() return Game.GetVariable("Health") end
 local function Find(name) return Game.FindEntities(name)[1] end
 
@@ -172,9 +173,28 @@ local steps = {
         if Ceiling() >= TOP - 0.01 and mark.top == nil then mark.top = time end
         if mark.top ~= nil and time > mark.top + 2 then
             check("Crush Once goes back up and waits at the top", near(Ceiling(), TOP, 0.01), Ceiling())
+            Game.SetVariable("Health", 100000)
+            mark.floorStart = Floor()
+            Game.Signal("Raise Floor And Crush")
+            mark.raised = nil
             return true
         end
         if time > mark.downLimit + mark.upLimit then check("Crush Once comes back up", false, Ceiling()); return true end
+        return false
+    end,
+    -- Doom's floor crushers (55/56/65/94): the floor rises to 8 under the ceiling.
+    function()
+        if mark.raised == nil and Floor() >= TOP - 8 - 0.01 then mark.raised = time end
+        if mark.raised ~= nil and time > mark.raised + 1 then
+            check("Raise Floor And Crush stops 8 under the ceiling", near(Floor(), TOP - 8, 0.01), Floor())
+            check("the ceiling stayed put", near(Ceiling(), TOP, 0.01), Ceiling())
+            check("the floor squeezed the player", Health() < 100000, Health())
+            return true
+        end
+        if time > (TOP - mark.floorStart) / 35 * 3 + 2 then
+            check("Raise Floor And Crush reaches the top", false, Floor())
+            return true
+        end
         return false
     end,
 }

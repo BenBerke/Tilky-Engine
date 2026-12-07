@@ -504,6 +504,9 @@ namespace LevelSystem {
                                   const std::string& functionName) {
                 scriptingSystem.CallPublicFunction(lvl, ownerKind == EventOwnerKind::SECTOR, ownerID, script, functionName);
             },
+            .onTeleported = [](Level& lvl, const ID entityID, const Vector3& from) {
+                scriptingSystem.DispatchTeleport(lvl, entityID, from);
+            },
             .destroyEntity = [](const ID entityID) { LuaScriptRuntime::QueueEntityDestroy(entityID); },
             .spawnPrefab = [](Level& lvl, const std::string& prefab) {
                 const ID id = Prefab::Instantiate(lvl, prefab);

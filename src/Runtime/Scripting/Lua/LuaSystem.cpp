@@ -200,6 +200,7 @@ namespace {
         sol::protected_function onPainFunction;
         sol::protected_function onActiveFunction;
         sol::protected_function onDeathFunction;
+        sol::protected_function onTeleportFunction;
         sol::protected_function onHoverExitFunction;
 
         bool started = false;   // Start() has run at least once
@@ -520,6 +521,9 @@ namespace {
                 "Monster AI: called now and then while chasing, Doom's active sound. See activeChance."}},
             {&ScriptInstance::onDeathFunction, {"OnDeath", CallbackOwner::Entity, {Param("attacker", "Entity?")},
                 "Monster AI: called when its health reaches 0. attacker is nil if nobody did it."}},
+            {&ScriptInstance::onTeleportFunction, {"OnTeleport", CallbackOwner::Entity, {Param("from", "Vector3")},
+                "Called right after a Teleport, Teleport Entities Inside or Teleport Entity dispatch moved this entity. "
+                "from is where it stood before. Not called for scripts that set the position themselves."}},
         };
 
         return callbacks;
@@ -2381,6 +2385,19 @@ void LuaScriptSystem::DispatchMonsterNotice(Level& level, const ID entityID, con
         if (!passesEntity) CallLifecycle(instance, instance.*callback, name);
         else if (level.GetEntity(otherID) != nullptr) CallLifecycle(instance, instance.*callback, name, ScriptEntity{&level, otherID});
         else CallLifecycle(instance, instance.*callback, name, sol::lua_nil);
+    }
+}
+
+void LuaScriptSystem::DispatchTeleport(Level&, const ID entityID, const Vector3& from) {
+    // By index: a handler can attach a script, which can grow the vector.
+    for (size_t i = 0; i < scriptInstances.size(); ++i) {
+        const ScriptInstance& candidate = scriptInstances[i];
+        if (candidate.ownerKind != ScriptOwnerKind::Entity || candidate.ownerID != entityID) continue;
+        if (candidate.destroyed || !candidate.enabled || !candidate.onTeleportFunction.valid()) continue;
+
+        // Copied: the instance can move while the handler runs.
+        const ScriptInstance instance = candidate;
+        CallLifecycle(instance, instance.onTeleportFunction, "OnTeleport", from);
     }
 }
 

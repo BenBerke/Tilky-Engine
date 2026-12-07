@@ -301,7 +301,7 @@
     ],
     "formatVersion": 1,
     "nextEventVariableId": 52,
-    "nextTagId": 49,
+    "nextTagId": 52,
     "postShaders": {
         "defaultStack": [
             "Shaders/Fuzz.glsl"
@@ -331,6 +331,7 @@
         "Gore Setting": 14,
         "HUD": 7,
         "Hard": 44,
+        "Hurts": 49,
         "Intermission": 10,
         "Kickable": 15,
         "Lava": 19,
@@ -352,6 +353,8 @@
         "Secret": 41,
         "Skill Menu": 45,
         "Switch 1": 20,
+        "Text Screen Background": 50,
+        "Text Screen Text": 51,
         "Trap": 35,
         "Trigger 1": 21,
         "Victory": 11,

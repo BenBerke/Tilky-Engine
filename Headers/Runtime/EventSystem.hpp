@@ -25,6 +25,9 @@ namespace EventSystem {
         // copy of `script` on the entity / sector (ownerKind ENTITY or SECTOR).
         std::function<void(Level& level, EventOwnerKind ownerKind, ID ownerID, const std::string& script,
                            const std::string& functionName)> callLuaFunction;
+        // After a Teleport, Teleport Entities Inside or Teleport Entity
+        // dispatch moved the entity: calls OnTeleport(from) on its scripts.
+        std::function<void(Level& level, ID entityID, const Vector3& from)> onTeleported;
         // Destroys the entity at the end of the frame.
         std::function<void(ID entityID)> destroyEntity;
         // Copies the prefab into the level and starts its scripts. Returns

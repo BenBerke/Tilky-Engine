@@ -82,6 +82,12 @@ namespace {
     constexpr TagId kEasyTagId = 42, kNormalTagId = 43, kHardTagId = 44, kSkillMenuTagId = 45, kNightmareQuestionTagId = 46;
     // The main menu's one-level-at-a-time level picker (LevelSelect.lua) and its arrows.
     constexpr TagId kLevelArrowsTagId = 47, kLevelPickerTagId = 48;
+    // Damage floors only hurt while their floor has "Hurts" (AddHurtFloor), so a
+    // Doom sector type change is an Add/Remove Tag.
+    constexpr TagId kHurtsTagId = 49;
+    // The Text Screen layout's picture and text (TextScreen.lua finds them by these).
+    // The next new kit tag reserves 52.
+    constexpr TagId kTextScreenBackgroundTagId = 50, kTextScreenTextTagId = 51;
     std::vector<TagId> gReservedTags;
 
     void ReserveTag(const Str& name, const TagId id) {
@@ -145,6 +151,9 @@ int main(int argc, char** argv) {
     ReserveTag("Nightmare Question", kNightmareQuestionTagId);
     ReserveTag("Level Arrows", kLevelArrowsTagId);
     ReserveTag("Level Picker", kLevelPickerTagId);
+    ReserveTag("Hurts", kHurtsTagId);
+    ReserveTag("Text Screen Background", kTextScreenBackgroundTagId);
+    ReserveTag("Text Screen Text", kTextScreenTextTagId);
 
     MakeEffects();
     MakeParticleEffects();
@@ -167,6 +176,7 @@ int main(int argc, char** argv) {
     // used, and levels store IDs, so new tags go after every tag the levels above make.
     MakeSpecialEnemies();
     MakeCrusherPreset(); // before the Prefab Gallery, which has a crusher
+    MakeDoomSectorPresets();
     BuildLevel("Prefab Gallery", layouts, LevelGallery);
     BuildLevel("Gateway Showcase", layouts, LevelGateways);
 

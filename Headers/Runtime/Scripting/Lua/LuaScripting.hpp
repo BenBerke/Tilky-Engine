@@ -110,6 +110,10 @@ public:
     // script of the entity. From MonsterAISystem through LevelSystem.
     void DispatchMonsterNotice(Level& level, ID entityID, MonsterAISystem::NoticeKind kind, ID otherID);
 
+    // Calls OnTeleport(from) on every enabled script of an entity a Teleport
+    // dispatch just moved; `from` is where it stood before. From EventSystem.
+    void DispatchTeleport(Level& level, ID entityID, const Vector3& from);
+
     // Set Field dispatches on script fields (EventSystem::Hooks): the public
     // field `field` of the entity's `scriptIndex`-th script, read from / written
     // to its running Lua instance. Int, Float, Bool, String, Vector2/3/4, Enum

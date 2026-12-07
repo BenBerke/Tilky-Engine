@@ -1286,14 +1286,24 @@ namespace {
         }
     }
 
+    std::vector<TagId>* OwnerTags(Level& level, EventOwnerKind kind, ID ownerID);
+
     // Object State is the flow's dispatch's own object (the call's Self).
-    bool FlowConditionHolds(const Level& level, const FlowCondition& condition, const EventOwnerKind callerKind,
+    bool FlowConditionHolds(Level& level, const FlowCondition& condition, const EventOwnerKind callerKind,
                             const ID callerID, const ID instigatorID) {
         return std::visit([&]<typename Kind>(const Kind& kind) {
             if constexpr (std::is_same_v<Kind, FlowVariable>)
                 return CheckOwnerCondition(level, kind.condition, callerKind, callerID, instigatorID);
             else if constexpr (std::is_same_v<Kind, FlowChance>)
                 return kind.chance >= 100.0f || MathFunctions::GetRandomFloat(0.0f, 100.0f) < kind.chance;
+            else if constexpr (std::is_same_v<Kind, FlowHasTag>) {
+                // Nobody to ask (no instigator, a sector or level): no tags.
+                const std::vector<TagId>* tags = kind.instigator
+                    ? (level.GetEntity(instigatorID) ? &level.GetEntity(instigatorID)->tagIds : nullptr)
+                    : OwnerTags(level, callerKind, callerID);
+                const bool found = tags != nullptr && std::ranges::find(*tags, kind.tag) != tags->end();
+                return found == kind.has;
+            }
             else return true;
         }, condition);
     }
@@ -1788,6 +1798,7 @@ namespace {
         ComponentTransform* transform = level.transforms.Get(ownerID);
         if (!transform) return false;
 
+        const Vector3 from = transform->position;
         std::optional<Quaternion> targetRotation;
 
         switch (teleport.target) {
@@ -1839,6 +1850,9 @@ namespace {
             if (ComponentRigidbody* rigidbody = level.rigidbodies.Get(ownerID)) rigidbody->velocity = {0.0f, 0.0f, 0.0f};
 
         teleportLocks[ownerID] = SectorIDAt(level, transform->sectorIndex);
+
+        // Last: a script's OnTeleport can move or destroy it.
+        if (hooks.onTeleported) hooks.onTeleported(level, ownerID, from);
         return true;
     }
 
@@ -2485,14 +2499,21 @@ namespace {
         return clock;
     }
 
-    // The darkest neighbouring sector's light, nullopt without neighbours.
-    std::optional<Vector3> DarkestNeighborLight(const Level& level, const ID sectorID) {
-        std::optional<Vector3> darkest;
+    // The darkest (or brightest) neighbouring sector's light, by the sum of
+    // its channels; nullopt without neighbours.
+    std::optional<Vector3> ExtremeNeighborLight(const Level& level, const ID sectorID, const bool brightest) {
+        std::optional<Vector3> best;
         for (const Sector* neighbor : NeighborSectors(level, sectorID)) {
             const Vector3& light = neighbor->light;
-            if (!darkest || light.x + light.y + light.z < darkest->x + darkest->y + darkest->z) darkest = light;
+            const float sum = light.x + light.y + light.z;
+            if (!best) best = light;
+            else if (const float bestSum = best->x + best->y + best->z; brightest ? sum > bestSum : sum < bestSum) best = light;
         }
-        return darkest;
+        return best;
+    }
+
+    std::optional<Vector3> DarkestNeighborLight(const Level& level, const ID sectorID) {
+        return ExtremeNeighborLight(level, sectorID, false);
     }
 
     void StopLightEffect(Level& level, const ID sectorID, const bool restore) {
@@ -3452,6 +3473,15 @@ namespace EventSystem {
                 Sector* sector = level.GetSector(ownerID);
                 if (!sector) return;
 
+                // The target first: a neighbour's light as it is now.
+                Vector3 target = setLight.light;
+                if (setLight.mode != PayloadDispatchSectorSetLight::COLOR) {
+                    const std::optional<Vector3> neighbor =
+                        ExtremeNeighborLight(level, ownerID, setLight.mode == PayloadDispatchSectorSetLight::BRIGHTEST_NEIGHBOR);
+                    if (!neighbor) return;
+                    target = *neighbor;
+                }
+
                 // Set Light ends a light effect; the fade starts from where
                 // the effect left the light.
                 StopLightEffect(level, ownerID, false);
@@ -3459,11 +3489,11 @@ namespace EventSystem {
                 // A fade long enough for the channel that has furthest to go
                 // to get there at `speed`; advanced (and passed on to child
                 // sectors) by Level::UpdateSectorMovement.
-                const Vector3 difference = setLight.light - sector->light;
+                const Vector3 difference = target - sector->light;
                 const float furthest = std::max({std::abs(difference.x), std::abs(difference.y), std::abs(difference.z)});
                 const float duration = setLight.speed > 0.0f ? furthest / setLight.speed : 0.0f;
 
-                sector->lightFade = {true, sector->light, setLight.light, 0.0f, duration};
+                sector->lightFade = {true, sector->light, target, 0.0f, duration};
             },
             [&](const PayloadDispatchSectorSetTexture& setTexture) {
                 Sector* sector = level.GetSector(ownerID);
@@ -3520,6 +3550,10 @@ namespace EventSystem {
                         PlayTeleportSound(level, teleport, entityID);
                         soundPlayed = true;
                     }
+            },
+            [&](const PayloadDispatchLineTeleportEntity& teleport) {
+                if (instigatorID == INVALID_ID || !IsEnabledEntity(level, instigatorID)) return;
+                if (Teleport(level, instigatorID, teleport)) PlayTeleportSound(level, teleport, instigatorID);
             },
             [&](const PayloadDispatchEntityDisable&) {
                 if (Entity* entity = level.GetEntity(ownerID)) level.SetEntityEnabled(*entity, false);

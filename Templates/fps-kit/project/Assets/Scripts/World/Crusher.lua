@@ -1,7 +1,8 @@
 -- Scripts/World/Crusher.lua
 --
--- ONE JOB: a Doom crushing ceiling. It comes down to just above the floor, squashes
--- whatever is under it, and goes back up.
+-- ONE JOB: a Doom crusher. Usually the ceiling comes down to just above the floor,
+-- squashes whatever is under it, and goes back up. RaiseFloorAndCrush instead lifts
+-- the floor up to just under the ceiling, squashing whatever stands on it.
 --
 -- It is a SECTOR script. The Crusher preset (Presets) puts it on a sector together
 -- with one dispatch per function below, on the sector's floor 1:
@@ -11,6 +12,8 @@
 --     Crush Once       -> CrushOnce()       one trip down and back up, then it waits at the top
 --     Lower And Crush  -> LowerAndCrush()   comes down and stays down
 --     Raise Crusher    -> RaiseCrusher()    goes back up and waits there
+--     Raise Floor And Crush -> RaiseFloorAndCrush()  the FLOOR rises to `lip` under the
+--                                                    ceiling and stays up (Doom's 55/56/65/94)
 --
 -- To work a crusher from a switch: give the crusher's floor 1 a tag of its own (say
 -- "Crusher 1") and have the switch call the dispatch "Start Crusher" on Tagged
@@ -28,12 +31,14 @@
 --   * It never stops for anything: the ceiling goes through bodies, the floor keeps
 --     them standing. The view stays 4 units under the ceiling (the engine does that).
 --
--- The top is where the ceiling was when the level started.
+-- The top is where the ceiling was when the level started. A rising floor crushes by
+-- the same rules, but never slows down (Doom's floors don't).
 
 public int floorIndex = 1             -- which floor of the sector crushes (1 = the bottom one)
 public number lip = 8                 -- how far above the floor it stops. Doom's: 8
 public number downSpeed = 35          -- units a second going down. Doom's: 1 a tic (fast crushers: 70)
 public number upSpeed = 35            -- units a second going up. Doom's: 1 a tic (fast crushers: 70)
+public number floorSpeed = 35         -- RaiseFloorAndCrush: units a second. Doom's: 1 a tic
 public number crushSlowdown = 8       -- squeezing something divides the speed by this until the bottom. 1 = never slows
 public bool startOnLevelStart = false -- start crushing as soon as the level starts
 
@@ -53,6 +58,7 @@ local stopped = false        -- frozen by StopCrusher (Doom's "in stasis")
 local loop = false           -- turn round at the top and come down again
 local stayDown = false       -- LowerAndCrush: done at the bottom
 local slowed = false         -- squeezed something on this trip down
+local floorRising = false    -- RaiseFloorAndCrush is under way
 
 local topHeight = nil
 local damageClock = 0
@@ -140,6 +146,16 @@ public function RaiseCrusher()
     SetOff(UP, false, false)
 end
 
+-- The floor comes up to `lip` under the ceiling, crushing, and stays there
+-- (Doom's "raise floor to 8 below ceiling and crush"). The ceiling crusher is
+-- left alone.
+public function RaiseFloorAndCrush()
+    local target = Floor().ceilingHeight - lip
+    if Floor().floorHeight >= target then return end
+    floorRising = true
+    sector:MoveFloorTo(floorIndex, target, floorSpeed, SectorCollision.ForceMove)
+end
+
 -- ── Squashing ──
 
 local function HeightOf(e)
@@ -221,21 +237,36 @@ function Start()
     if startOnLevelStart then StartCrusher() end
 end
 
+-- The rising floor's tic: crushes while it moves, done when it stops.
+local function FloorTic(hurt)
+    Squeeze(hurt)
+    if not sector:IsFloorMoving(floorIndex) then
+        floorRising = false
+        PlaySound(endSound)
+    end
+end
+
 function FixedUpdate()
-    if direction == IDLE or stopped then return end
+    local ceilingCrushing = direction ~= IDLE and not stopped
+    if not ceilingCrushing and not floorRising then return end
     local dt = GameTime.fixedDeltaTime
 
     damageClock = damageClock + dt
     local hurt = damageClock >= damageInterval
     if hurt then damageClock = damageClock - damageInterval end
 
-    local squeezing = Squeeze(hurt)
-
     soundClock = soundClock + dt
     if soundClock >= moveSoundInterval then
         soundClock = 0
         PlaySound(moveSound)
     end
+
+    if floorRising then
+        FloorTic(hurt and not ceilingCrushing) -- one hit per tic when both move
+    end
+    if not ceilingCrushing then return end
+
+    local squeezing = Squeeze(hurt)
 
     if direction == DOWN and squeezing and not slowed and crushSlowdown > 1 then
         slowed = true

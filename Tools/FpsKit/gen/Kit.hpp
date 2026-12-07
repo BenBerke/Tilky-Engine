@@ -105,6 +105,12 @@ inline DispatchFlow Then(DirectCall call, float wait = 0.0f) { return {std::move
 inline DispatchFlow ThenIf(DirectCall call, Condition condition, float wait = 0.0f) {
     return {std::move(call), wait, FlowVariable{condition}};
 }
+// Goes on only while Self (the dispatch's own floor, wall or entity) has the tag.
+inline DispatchFlow ThenIfTagged(DirectCall call, const Str& selfTag, float wait = 0.0f) {
+    FlowHasTag hasTag;
+    hasTag.tag = TagRegistry::GetOrCreate(selfTag, TagRegistry::TagKind::NORMAL);
+    return {std::move(call), wait, hasTag};
+}
 
 // ── Dispatch payload shortcuts ──────────────────────────────────────────────
 

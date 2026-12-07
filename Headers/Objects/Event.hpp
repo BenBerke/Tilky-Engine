@@ -965,7 +965,16 @@ struct PayloadDispatchSectorSetLight {
     transKey saveName = "dispatch.sector.set_light"; // level file name, never change
     bool operator==(const PayloadDispatchSectorSetLight&) const = default;
 
-    Vector3 light = {255.0f, 255.0f, 255.0f}; // 0-255, like the inspector
+    // Where the new light comes from. The neighbours' is read when the
+    // dispatch runs (Doom's light to brightest / darkest neighbour).
+    enum Mode : uint8_t {
+        COLOR = 0,              // `light`
+        BRIGHTEST_NEIGHBOR = 1, // the brightest neighbouring sector's light
+        DARKEST_NEIGHBOR = 2    // the darkest neighbouring sector's light
+    };
+
+    Mode mode = COLOR;
+    Vector3 light = {255.0f, 255.0f, 255.0f}; // 0-255, like the inspector. COLOR only
     float speed = 100.0f; // light units (0-255) per second. 0 or less = instant
 };
 
@@ -1051,6 +1060,15 @@ struct PayloadDispatchSectorTeleportInside : TeleportSettings {
 
     TagFilter filter{TagType::ALL, {}};
     int insideFloor = 0;
+};
+
+// Teleports the event's instigator: whoever crossed, touched or used the
+// wall or linedef (Doom's teleport lines). No instigator: nothing happens.
+struct PayloadDispatchLineTeleportEntity : TeleportSettings {
+    static constexpr EventOwnerMask owners = OwnerBit(EventOwnerKind::LINE) | OwnerBit(EventOwnerKind::LINEDEF);
+    transKey translationKey = "event.dispatch.line.teleport_entity";
+    transKey saveName = "dispatch.line.teleport_entity"; // level file name, never change
+    bool operator==(const PayloadDispatchLineTeleportEntity&) const = default;
 };
 
 struct PayloadDispatchEntityDisable {
@@ -1535,7 +1553,7 @@ using DispatchPayload = std::variant<
     PayloadDispatchSectorMoveCeilingToFloor, PayloadDispatchSectorMoveFloorToCeiling, PayloadDispatchSectorMoveToHeight,
     PayloadDispatchSectorDoor, PayloadDispatchSectorLift, PayloadDispatchSectorRaiseStairs,
     PayloadDispatchSectorStopMovement, PayloadDispatchSectorSetLight, PayloadDispatchSectorLightEffect, PayloadDispatchSectorSetTexture,
-    PayloadDispatchSectorTeleportInside,
+    PayloadDispatchSectorTeleportInside, PayloadDispatchLineTeleportEntity,
     PayloadDispatchEntityCallFunction, PayloadDispatchCallLuaFunction, PayloadDispatchEntityDestroy, PayloadDispatchEntityDisable, PayloadDispatchEntityEnable,
     PayloadDispatchEntityTeleport, PayloadDispatchEntityChangeVelocity, PayloadDispatchEntityMoveTo, PayloadDispatchEntitySetComponent,
     PayloadDispatchEntitySetField, PayloadDispatchEntitySetSprite, PayloadDispatchEntityPathfinder,
@@ -1635,7 +1653,19 @@ struct FlowChance {
     float chance = 50.0f;
 };
 
-using FlowCondition = std::variant<FlowAlways, FlowVariable, FlowChance>;
+// Goes on when Self (the dispatch's own object: an entity, wall or floor)
+// or the instigator has `tag`, or, with `has` off, doesn't have it.
+struct FlowHasTag {
+    transKey translationKey = "events.flow.condition.has_tag";
+    transKey saveName = "has_tag"; // level file name, never change
+    bool operator==(const FlowHasTag&) const = default;
+
+    bool instigator = false; // whose tags: Self's, or the instigator's
+    bool has = true;
+    TagId tag = 0;
+};
+
+using FlowCondition = std::variant<FlowAlways, FlowVariable, FlowChance, FlowHasTag>;
 
 // One step after a dispatch runs: `wait` seconds later (0 = the next frame),
 // if the condition holds, runs the named dispatches of the call's target.

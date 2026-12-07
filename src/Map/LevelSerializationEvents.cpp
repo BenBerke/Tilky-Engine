@@ -237,6 +237,12 @@ namespace {
         {PayloadDispatchSectorLightEffect::LOWEST_NEIGHBOR, "lowest_neighbor"}
     };
 
+    constexpr std::pair<PayloadDispatchSectorSetLight::Mode, const char*> kSetLightModeNames[] = {
+        {PayloadDispatchSectorSetLight::COLOR, "color"},
+        {PayloadDispatchSectorSetLight::BRIGHTEST_NEIGHBOR, "brightest_neighbor"},
+        {PayloadDispatchSectorSetLight::DARKEST_NEIGHBOR, "darkest_neighbor"}
+    };
+
     constexpr std::pair<FieldComponent, const char*> kFieldComponentNames[] = {
         {FieldComponent::TRANSFORM, "transform"},
         {FieldComponent::SPRITE, "sprite"},
@@ -514,6 +520,7 @@ namespace {
         if constexpr (std::is_same_v<Payload, PayloadDispatchSectorSetLight>) {
             j["light"] = {payload.light.x, payload.light.y, payload.light.z};
             j["speed"] = payload.speed;
+            if (payload.mode != PayloadDispatchSectorSetLight::COLOR) j["lightMode"] = EnumName(kSetLightModeNames, payload.mode);
         }
 
         if constexpr (std::is_same_v<Payload, PayloadDispatchSectorLift>) {
@@ -830,6 +837,7 @@ namespace {
         if constexpr (std::is_same_v<Payload, PayloadDispatchSectorSetLight>) {
             ReadOptionalVector3(j, "light", payload.light);
             ReadOptional(j, "speed", payload.speed);
+            ReadOptionalEnum(j, "lightMode", kSetLightModeNames, payload.mode);
         }
 
         if constexpr (std::is_same_v<Payload, PayloadDispatchSectorLift>) {
@@ -1069,6 +1077,11 @@ namespace LevelSerializationEvents {
                 c["comparison"] = std::move(c["type"]);
             }
             else if constexpr (std::is_same_v<Kind, FlowChance>) c["chance"] = kind.chance;
+            else if constexpr (std::is_same_v<Kind, FlowHasTag>) {
+                c["instigator"] = kind.instigator;
+                c["has"] = kind.has;
+                c["tag"] = kind.tag;
+            }
 
             c["type"] = Kind::saveName;
             return c;
@@ -1099,6 +1112,13 @@ namespace LevelSerializationEvents {
                 FlowChance chance;
                 ReadOptional(c, "chance", chance.chance);
                 flow.condition = chance;
+            }
+            else if (type == FlowHasTag::saveName) {
+                FlowHasTag hasTag;
+                ReadOptional(c, "instigator", hasTag.instigator);
+                ReadOptional(c, "has", hasTag.has);
+                ReadOptional(c, "tag", hasTag.tag);
+                flow.condition = hasTag;
             }
             else throw std::runtime_error("unknown flow condition \"" + type + "\"");
         }

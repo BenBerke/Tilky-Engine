@@ -24,6 +24,22 @@ struct Room {
     ID id = INVALID_ID;
 };
 
+// A floor that hurts whoever stands in the sector: `damage` every `interval`
+// seconds, through the same "Take Damage" dispatch enemies use, unless they wear
+// the Radiation Suit (then only `suitLeak` percent of the time; Doom's 20 floors).
+// It only hurts while the floor has the "Hurts" tag, so Add/Remove Tag
+// dispatches switch it on and off: that is how a Doom sector type change is done.
+inline void AddHurtFloor(SectorFloor& floor, const float damage, const float interval, const float suitLeak) {
+    floor.tagIds.push_back(Tag("Hurts"));
+    PayloadSectorEntityStay stay;
+    stay.filter = Only("Player");
+    stay.interval = interval;
+    floor.events.push_back(Ev(stay, {Self("Set Toxic Damage")}, If("RadSuit", EQ, 0)));
+    if (suitLeak > 0.0f) floor.events.push_back(Ev(stay, {Self("Set Toxic Damage")}, If("RadSuit", GT, 0), 0, suitLeak));
+    floor.dispatches.push_back(Dp("Set Toxic Damage", SetVar("IncomingDamage", damage), 0.0f,
+                                  {ThenIfTagged(Inst("Take Damage"), "Hurts")}));
+}
+
 struct LevelB {
     Level& level;
     const LayoutIDs& layouts;
@@ -357,19 +373,13 @@ struct LevelB {
         }
     }
 
-    // A floor that hurts unless you wear the Radiation Suit. It works through the
-    // same "Take Damage" dispatch enemies use.
+    // A floor that hurts unless you wear the Radiation Suit (see AddHurtFloor).
     // On the sector's bottom floor's own layer, so a bridge (a floor above)
     // stays safe.
     void MakeToxic(const Str& name, const float damage) {
         Sector* sector = Find(name);
         if (sector == nullptr) return;
-        PayloadSectorEntityStay stay;
-        stay.filter = Only("Player");
-        stay.interval = 1.0f;
-        SectorFloor& floor = sector->floors.front();
-        floor.events.push_back(Ev(stay, {Self("Set Toxic Damage")}, If("RadSuit", EQ, 0)));
-        floor.dispatches.push_back(Dp("Set Toxic Damage", SetVar("IncomingDamage", damage), 0.0f, {Then(Inst("Take Damage"))}));
+        AddHurtFloor(sector->floors.front(), damage, 1.0f, 0.0f);
     }
 
     // A secret, Doom style: the bottom floor carries the "Secret" tag, counts
@@ -528,12 +538,69 @@ inline void BuildLevel(const Str& name, const LayoutIDs& layouts, const std::fun
 
 // The dispatches the Crusher preset puts on floor 1, and the public function of
 // Scripts/World/Crusher.lua each one calls.
-inline constexpr std::array<std::array<const char*, 2>, 5> kCrusherDispatches = {{
+// Doom's damaging sector types, as floor presets for converted Doom levels (and
+// anyone's): Damage Floor 5 / 10 / 20 hurt 5, 10 or 20 every 32 tics unless you
+// wear the Radiation Suit (types 7, 5 and 16; the 20 one hurts through the suit
+// now and then, as Doom's does). Exit Damage Floor is type 11, the end of E1M8
+// (Scripts/World/ExitDamageFloor.lua). Each is made on a scratch sector.
+inline void MakeDoomSectorPresets() {
+    const auto make = [](const Str& preset, const std::function<void(Level&, Sector&)>& fill, const std::uint32_t parts) {
+        LevelManager::loadedLevels.clear();
+        LevelManager::loadedLevels.emplace_back();
+        LevelManager::currentLevelIndex = 0;
+        Level& level = LevelManager::loadedLevels[0];
+        level.name = preset + " Preset";
+
+        MapTopology::NewSectorParams params;
+        params.floors[0].floor.height = 0.0f;
+        params.floors[0].ceiling.height = OldDefaults::kSectorCeiling;
+        if (!MapTopology::ApplyDrawnGeometry(level, {{0, 0}, {32, 0}, {32, 32}, {0, 32}, {0, 0}}, params).success ||
+            level.sectors.empty()) {
+            Fail(preset + " preset: couldn't draw its sector");
+            return;
+        }
+        Sector& sector = level.sectors.front();
+        fill(level, sector);
+
+        const Str reference = "Presets/" + preset + std::string(SectorPreset::kExtension);
+        std::string error;
+        if (!SectorPreset::CreateFromSector(level, sector, SectorPreset::kWholeSector, reference, parts, nullptr, &error))
+            Fail("sector preset " + reference + ": " + error);
+
+        // As MakeCrusherPreset: keep the ceiling in old units for doom_units.py.
+        if (const SectorPreset::Data* made = SectorPreset::Get(reference)) {
+            SectorPreset::Data data = *made;
+            for (auto& f : data.sector.floors)
+                if (f.ceiling.height == DEFAULT_SECTOR_CEILING_HEIGHT) f.ceiling.height = DEFAULT_SECTOR_CEILING_HEIGHT / 4.0f;
+            if (!SectorPreset::Save(reference, data, level, &error)) Fail("sector preset " + reference + ": " + error);
+        }
+        else Fail("sector preset " + reference + " didn't load after saving");
+    };
+
+    constexpr float doomTics32 = 32.0f / 35.0f;
+    constexpr float suitLeak = 5.0f / 256.0f * 100.0f; // Doom: P_Random() < 5
+    for (const float damage : {5.0f, 10.0f, 20.0f}) {
+        const Str name = "Damage Floor " + std::to_string(static_cast<int>(damage));
+        make(name, [&](Level&, Sector& sector) {
+            AddHurtFloor(sector.floors.front(), damage, doomTics32, damage >= 20.0f ? suitLeak : 0.0f);
+        }, SECTOR_PRESET_EVENTS | SECTOR_PRESET_TAGS);
+    }
+
+    make("Exit Damage Floor", [](Level&, Sector& sector) {
+        const Str script = "Scripts/World/ExitDamageFloor";
+        MapEditorInternal::AddScriptToSector(sector, script);
+        if (sector.scripts.empty() || sector.scripts.front().publicValues.empty())
+            Fail("exit damage floor preset: " + script + " has no public fields (missing, or it doesn't compile)");
+    }, SECTOR_PRESET_SCRIPTS);
+}
+
+inline constexpr std::array<std::array<const char*, 2>, 6> kCrusherDispatches = {{
     {"Start Crusher", "StartCrusher"},
     {"Stop Crusher", "StopCrusher"},
     {"Crush Once", "CrushOnce"},
     {"Lower And Crush", "LowerAndCrush"},
     {"Raise Crusher", "RaiseCrusher"},
+    {"Raise Floor And Crush", "RaiseFloorAndCrush"},
 }};
 
 // Presets/Crusher: a Doom crushing ceiling. The sector gets Crusher.lua and its
@@ -778,7 +845,7 @@ inline void Level2(LevelB& b) {
     // hurting, "Nukage" adds the splashes and the floor. The pool's floor stays
     // linked to Nukage.
     b.MakeToxic("Toxic Pool", 5.0f);
-    b.Preset("Toxic Pool", "Toxic Floor", SECTOR_PRESET_EVENTS);
+    b.Preset("Toxic Pool", "Toxic Floor", SECTOR_PRESET_EVENTS | SECTOR_PRESET_TAGS);
     b.MakeLiquid("Toxic Pool", "Nukage");
     b.AnimateFloor("Toxic Pool", "NUKAGE", 3);
     b.Preset("Toxic Pool", "Nukage", SECTOR_PRESET_EVENTS | SECTOR_PRESET_TAGS | SECTOR_PRESET_FLOOR);

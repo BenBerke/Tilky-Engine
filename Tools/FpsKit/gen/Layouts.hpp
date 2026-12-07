@@ -6,7 +6,7 @@
 #include "Kit.hpp"
 
 struct LayoutIDs {
-    uint64_t hud = 0, pause = 0, death = 0, intermission = 0, victory = 0, mainMenu = 0;
+    uint64_t hud = 0, pause = 0, death = 0, intermission = 0, victory = 0, mainMenu = 0, textScreen = 0;
 };
 
 inline const Str kHudFont = "Fonts/Classic HUD.ttf";
@@ -442,6 +442,12 @@ inline void BuildIntermission(LayoutB& i) {
     const ID control = i.Add("Intermission Control", {0, 0}, {0, 0}, tags);
     i.At(control).dispatches.push_back(Dp("Show", PayloadDispatchPause{}));
     i.At(control).dispatches.push_back(Dp("Show", SetVar("MenuState", 2)));
+    // Lua ends a level with Game.Signal("Exit Level") (Boss Death, Exit Damage Floor).
+    {
+        PayloadLuaSignal exitLevel;
+        exitLevel.name = "Exit Level";
+        i.At(control).events.push_back(Ev(exitLevel, {Tagged("Intermission", "Show")}, {}, 1));
+    }
 
     shown.push_back(i.Image("Black", {0, 0}, {1, 1}, "", {0, 0, 0, 1}, tags, false));
     shown.push_back(i.Image("Background", D(0, 0), D(320, 200), "UI/Pictures/INTERPIC.png", {1, 1, 1, 1}, tags, false));
@@ -483,8 +489,6 @@ inline void BuildIntermission(LayoutB& i) {
         button->hoverColor = button->normalColor;
         button->pressedColor = button->normalColor;
 
-        PayloadDispatchLoadLevel next;
-        next.nextLevel = true;
         const std::vector<DirectCall> goCalls = {Self("Go"), Tagged("Intermission", "Hide")};
         PayloadLuaSignal picked;
         picked.name = "Menu Pick Next Level";
@@ -492,12 +496,23 @@ inline void BuildIntermission(LayoutB& i) {
         e.events.push_back(Ev(PayloadUIButtonRelease{}, {Self("Skip")}, If("TallyDone", EQ, 0)));
         e.events.push_back(Ev(picked, goCalls));
         e.dispatches.push_back(Dp("Go", PayloadDispatchResume{}));
-        e.dispatches.push_back(Dp("Go", next));
+        // The level the exit asked for (LevelExit.lua), else the next listed one.
+        AddLua(e, "Scripts/UI/IntermissionNext");
+        e.dispatches.push_back(Dp("Go", PayloadDispatchEntityCallFunction{"GoOn"}));
         e.dispatches.push_back(Dp("Skip", SetVar("TallySkip", 1)));
         shown.push_back(entityID);
     }
 
     for (const ID entityID : shown) i.Showable(entityID);
+}
+
+// Doom's story text: a picture and letters typed over it. Scripts/UI/TextScreen.lua,
+// on the Text Screen prefab in the level, fills both in and moves on.
+inline void BuildTextScreen(LayoutB& t) {
+    t.Image("Black", {0, 0}, {1, 1}, "", {0, 0, 0, 1});
+    t.Image("Background", D(0, 0), D(320, 200), "UI/Pictures/BOSSBACK.png", {1, 1, 1, 1}, {"Text Screen Background"});
+    // Doom's text starts 10 pixels in from the top left.
+    t.Label("Text", D(10, 10), "", 43.2f, {0.92f, 0.92f, 0.92f, 1}, kHudFont, {"Text Screen Text"});
 }
 
 inline void BuildVictory(LayoutB& v) {
@@ -672,5 +687,6 @@ inline LayoutIDs MakeLayouts() {
     BuildLayout("Intermission", ids.intermission, BuildIntermission);
     BuildLayout("Victory", ids.victory, BuildVictory);
     BuildLayout("Main Menu", ids.mainMenu, BuildMainMenu);
+    BuildLayout("Text Screen", ids.textScreen, BuildTextScreen);
     return ids;
 }

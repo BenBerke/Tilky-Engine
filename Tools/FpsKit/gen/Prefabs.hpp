@@ -470,6 +470,9 @@ inline void MakeEnemy(const EnemySpec& s) {
         // DoomMonster.lua drops it when it dies, tossed by Scripts/World/DroppedItem.lua.
         if (!s.drop.empty()) e.GetScript(brainID)->publicValues["dropPrefab"] = PrefabRef(s.drop);
 
+        // Doom's teleport rules after a Teleport dispatch (telefrag, blocked, fog).
+        AddLua(e, "Scripts/Level Logic/Teleported").publicValues["fogPrefab"] = PrefabRef("Prefabs/Effects/Teleport Fog.prefab");
+
         if (s.extra) s.extra(level, e, *e.GetScript(brainID));
     });
 }
@@ -893,6 +896,28 @@ inline void MakeDecorations() {
         });
     }
 
+    // Doom's dead bodies (things 10, 12, 15 and 18 to 22): the last picture of a death,
+    // lying where it was put. Walked through, never shot, never raised, and drawn on
+    // the monster's own canvas so it lies as that monster's corpse would. (Doom's dead
+    // Lost Soul, thing 23, vanishes at once, so it has none.)
+    const std::vector<std::array<Str, 4>> corpses = {
+        {"Dead Zombie", "enemies", "Zombie", "L"},
+        {"Dead Shotgun Zombie", "enemies", "Shotgun Zombie", "L"},
+        {"Dead Serpentipede", "enemies", "Serpentipede", "M"},
+        {"Dead Flesh Worm", "enemies", "Flesh Worm", "N"},
+        {"Dead Trilobite", "enemies", "Trilobite", "L"},
+        {"Dead Player", "props", "Player", "N"},
+        {"Bloody Mess", "props", "Player", "W"},
+    };
+    for (const auto& [name, group, actor, letter] : corpses) {
+        const json& art = Art(group, actor);
+        MakePrefab("Prefabs/Decorations/" + name + ".prefab", false, [&](Level&, Entity& e) {
+            e.GetComponent<ComponentTransform>()->heightMode = HeightMode::FLOOR;
+            auto* sprite = AddSprite(e, art["w"], art["h"], false);
+            SetSpriteFrame(sprite, ArtFrame(art, letter, 1.0f));
+        });
+    }
+
     // The barrel uses a Monster AI only so it can be hurt: it can't see, hear or walk.
     const json& art = Art("props", "Barrel");
     const auto frames = ArtFrames(art, "AB", 0.2f);
@@ -960,9 +985,16 @@ inline void MakeLevelLogic() {
 
     // Just the switch plate from Doom's exit switch (Sprites/Switch Plates), at eye height.
     const Str exitOff = "Sprites/Switch Plates/Screen Panel Off.png", exitOn = "Sprites/Switch Plates/Screen Panel On.png";
-    useSwitch("Exit Switch", 32, 32, 24, exitOff, exitOn, "World/switch exit", [](Entity&, std::vector<DirectCall>& calls) {
+    // LevelExit.lua's `level` says where the Intermission goes next (empty: the next
+    // listed level). The secret ones are the same, named for the converter and the map.
+    const auto exitTo = [](Entity& e, std::vector<DirectCall>& calls) {
+        AddLua(e, "Scripts/Level Logic/LevelExit");
+        e.dispatches.push_back(Dp("Exit", PayloadDispatchEntityCallFunction{"Exit"}));
+        calls.push_back(Self("Exit"));
         calls.push_back(Tagged("Intermission", "Show"));
-    }, 1);
+    };
+    useSwitch("Exit Switch", 32, 32, 24, exitOff, exitOn, "World/switch exit", exitTo, 1);
+    useSwitch("Secret Exit Switch", 32, 32, 24, exitOff, exitOn, "World/switch exit", exitTo, 1);
     useSwitch("End Game Switch", 32, 32, 24, exitOff, exitOn, "World/switch exit", [](Entity&, std::vector<DirectCall>& calls) {
         calls.push_back(Tagged("Victory", "Show"));
     }, 1);
@@ -996,10 +1028,14 @@ inline void MakeLevelLogic() {
     PayloadEntityCollide playerTouch;
     playerTouch.filter = Only("Player");
 
-    trigger("Exit Trigger", 16, 32, [&](Entity& e) {
-        e.events.push_back(Ev(playerTouch, {Self("Press"), Tagged("Intermission", "Show")}, {}, 1));
-        e.dispatches.push_back(Dp("Press", Play("World/switch exit")));
-    });
+    for (const Str name : {"Exit Trigger", "Secret Exit Trigger"}) {
+        trigger(name, 16, 32, [&](Entity& e) {
+            AddLua(e, "Scripts/Level Logic/LevelExit");
+            e.events.push_back(Ev(playerTouch, {Self("Press"), Self("Exit"), Tagged("Intermission", "Show")}, {}, 1));
+            e.dispatches.push_back(Dp("Press", Play("World/switch exit")));
+            e.dispatches.push_back(Dp("Exit", PayloadDispatchEntityCallFunction{"Exit"}));
+        });
+    }
     // Secrets are a floor preset (Presets/Secret), made by LevelB::MakeSecret.
     trigger("Walk Over Trigger", 16, 32, [&](Entity& e) {
         // Fires the event tag "Trigger 1" once, when the player walks here.
@@ -1014,6 +1050,16 @@ inline void MakeLevelLogic() {
     });
     MakePrefab("Prefabs/Level Logic/Teleport Destination.prefab", false, [&](Level&, Entity& e) {
         e.GetComponent<ComponentTransform>()->scale = {1, 1, 1};
+    });
+    // Doom's A_BossDeath: a Lua Signal once every enemy of one kind is dead (BossDeath.lua).
+    MakePrefab("Prefabs/Level Logic/Boss Death.prefab", false, [&](Level&, Entity& e) {
+        e.GetComponent<ComponentTransform>()->scale = {1, 1, 1};
+        AddLua(e, "Scripts/Level Logic/BossDeath");
+    });
+    // Doom's story text between episodes, on the "Text Screen" UI layout (TextScreen.lua).
+    MakePrefab("Prefabs/Level Logic/Text Screen.prefab", false, [&](Level&, Entity& e) {
+        e.GetComponent<ComponentTransform>()->scale = {1, 1, 1};
+        AddLua(e, "Scripts/UI/TextScreen");
     });
 }
 
@@ -1070,6 +1116,7 @@ inline void MakePlayer(const std::vector<Str>& weaponViews) {
             powerups.publicValues["invisibilityShader"] = AssetRef("Shaders/Partial Invisibility.glsl");
         }
         AddLua(e, "Scripts/Player/ViewFeel");
+        AddLua(e, "Scripts/Level Logic/Teleported").publicValues["fogPrefab"] = PrefabRef("Prefabs/Effects/Teleport Fog.prefab");
         AddLua(e, "Scripts/World/LiquidSplashes");
         {
             // The boot and the throwing hand: six frames each, in UI/Actions.

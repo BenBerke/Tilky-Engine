@@ -227,6 +227,7 @@ namespace LevelManager {
 
             if (auto* teleport = std::get_if<PayloadDispatchEntityTeleport>(&dispatch.payload)) rename(teleport->sound);
             if (auto* teleport = std::get_if<PayloadDispatchSectorTeleportInside>(&dispatch.payload)) rename(teleport->sound);
+            if (auto* teleport = std::get_if<PayloadDispatchLineTeleportEntity>(&dispatch.payload)) rename(teleport->sound);
 
             if (auto* lift = std::get_if<PayloadDispatchSectorLift>(&dispatch.payload)) {
                 rename(lift->startSound);

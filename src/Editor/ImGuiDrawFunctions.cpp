@@ -1789,6 +1789,12 @@ namespace ImGuiDrawFunctions {
         {PayloadDispatchSectorLightEffect::LOWEST_NEIGHBOR, "events.light_effect.dim_mode.lowest_neighbor"}
     };
 
+    constexpr std::pair<PayloadDispatchSectorSetLight::Mode, const char *> kSetLightModeOptions[] = {
+        {PayloadDispatchSectorSetLight::COLOR, "events.set_light.mode.color"},
+        {PayloadDispatchSectorSetLight::BRIGHTEST_NEIGHBOR, "events.set_light.mode.brightest_neighbor"},
+        {PayloadDispatchSectorSetLight::DARKEST_NEIGHBOR, "events.set_light.mode.darkest_neighbor"}
+    };
+
     constexpr std::pair<FieldComponent, const char *> kFieldComponentOptions[] = {
         {FieldComponent::TRANSFORM, "component.transform"},
         {FieldComponent::SPRITE, "component.sprite"},
@@ -1891,6 +1897,16 @@ namespace ImGuiDrawFunctions {
         {NoiseTarget::PLAYER, "events.noise.target.player"},
         {NoiseTarget::INSTIGATOR, "events.noise.target.instigator"},
         {NoiseTarget::SELF, "events.noise.target.self"}
+    };
+
+    constexpr std::pair<bool, const char *> kFlowTagWhoOptions[] = {
+        {false, "events.flow.has_tag.who.self"},
+        {true, "events.flow.has_tag.who.instigator"}
+    };
+
+    constexpr std::pair<bool, const char *> kFlowTagHasOptions[] = {
+        {true, "events.flow.has_tag.has.yes"},
+        {false, "events.flow.has_tag.has.no"}
     };
 
     constexpr std::pair<bool, const char *> kTagOperationOptions[] = {
@@ -3457,6 +3473,12 @@ namespace ImGuiDrawFunctions {
             else if constexpr (std::is_same_v<Kind, FlowChance>) {
                 sentence += ", " + FormatEventNumber(kind.chance) + "% " + Get("events.flow.sentence.chance");
             }
+            else if constexpr (std::is_same_v<Kind, FlowHasTag>) {
+                sentence += ", " + Get("events.flow.sentence.if") + " " +
+                        Get(kind.instigator ? "events.flow.has_tag.who.instigator" : "events.flow.has_tag.who.self") + " " +
+                        Get(kind.has ? "events.flow.sentence.has_tag" : "events.flow.sentence.lacks_tag") + " " +
+                        TagRegistry::GetName(kind.tag).value_or("?");
+            }
         }, flow.condition);
 
         sentence += "  ->  " + Get("events.flow.sentence.call") + " " + FlowTargetText(level, flow.call, callerKind) +
@@ -3509,6 +3531,18 @@ namespace ImGuiDrawFunctions {
                 Property(Get("events.chance").c_str());
                 ImGui::SliderFloat("##FlowChance", &chance->chance, 0.0f, 100.0f, "%.1f%%", ImGuiSliderFlags_AlwaysClamp);
                 Tooltip(Get("editor.tooltip.dispatches.flow_chance").c_str());
+            }
+            else if (auto *hasTag = std::get_if<FlowHasTag>(&flow.condition)) {
+                Property(Get("events.flow.has_tag.who").c_str());
+                DrawEnumCombo("##FlowTagWho", hasTag->instigator, kFlowTagWhoOptions);
+                Tooltip(Get("editor.tooltip.dispatches.flow_has_tag_who").c_str());
+
+                Property(Get("events.flow.has_tag.has").c_str());
+                DrawEnumCombo("##FlowTagHas", hasTag->has, kFlowTagHasOptions);
+
+                Property(Get("events.tag").c_str());
+                DrawTagCombo("##FlowTag", hasTag->tag, TagRegistry::TagKind::NORMAL);
+                Tooltip(Get("editor.tooltip.dispatches.flow_has_tag").c_str());
             }
 
             bool remove = false;
@@ -4206,11 +4240,17 @@ namespace ImGuiDrawFunctions {
                                 DrawFloorIndexRow(payload.floorIndex, ownerID, false);
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadDispatchSectorSetLight>) {
-                                // 0-255 like the sector inspector's light.
-                                float color[3] = {payload.light.x / 255.0f, payload.light.y / 255.0f, payload.light.z / 255.0f};
-                                Property(Get("events.light").c_str());
-                                if (ImGui::ColorEdit3("##Light", color, CompactColorFlags(ImGui::GetContentRegionAvail().x, 3)))
-                                    payload.light = {color[0] * 255.0f, color[1] * 255.0f, color[2] * 255.0f};
+                                Property(Get("events.set_light.mode").c_str());
+                                DrawEnumCombo("##LightMode", payload.mode, kSetLightModeOptions);
+                                Tooltip(Get("editor.tooltip.dispatches.set_light_mode").c_str());
+
+                                if (payload.mode == PayloadDispatchSectorSetLight::COLOR) {
+                                    // 0-255 like the sector inspector's light.
+                                    float color[3] = {payload.light.x / 255.0f, payload.light.y / 255.0f, payload.light.z / 255.0f};
+                                    Property(Get("events.light").c_str());
+                                    if (ImGui::ColorEdit3("##Light", color, CompactColorFlags(ImGui::GetContentRegionAvail().x, 3)))
+                                        payload.light = {color[0] * 255.0f, color[1] * 255.0f, color[2] * 255.0f};
+                                }
 
                                 Property(Get("events.speed").c_str());
                                 if (InputOrDrag("##Speed", &payload.speed, draggable, 1.0f))
