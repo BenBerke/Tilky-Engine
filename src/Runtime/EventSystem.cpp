@@ -128,6 +128,7 @@ namespace {
         EventOwnerKind ownerKind;
         ID ownerID;
         bool fromFront; // lines only: the ray came from the front side
+        bool throughOpening = false; // passed through a wall's opening (Through Openings)
     };
 
     // One caster's ray of one type on one owner, for First Hit Only.
@@ -1185,6 +1186,7 @@ namespace {
                 level, report.ownerKind, report.ownerID, report.casterID, EntityTags(level, report.casterID),
                 [&](const PayloadReceiveRay& receive) {
                     if (receive.rayType != report.type) return false;
+                    if (report.throughOpening && !receive.throughOpenings) return false;
                     if (receive.firstHitOnly && !firstHit) return false;
                     return !isLine || SideMatches(receive.side, report.fromFront);
                 });
@@ -3861,11 +3863,54 @@ namespace EventSystem {
         Trigger(level, event, ownerKind, ownerID, instigatorID, EntityTags(level, instigatorID));
     }
 
+    static void ReportLinedefsPassed(Level& level, RayType type, ID casterID, const Vector3& origin, const Vector3& unit,
+                                     float reach, const std::optional<RayHit>& hit);
+
     void ReportRay(Level& level, const RayType type, const ID casterID, const Vector3& origin, const Vector3& direction,
                    const float length, const std::optional<RayHit>& hit) {
         if (!running || type == RayType::GENERAL) return;
 
         const Vector2 origin2D = {origin.x, origin.z};
+
+        const float directionLength = std::sqrt(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z);
+        if (directionLength <= 0.0f) return;
+        const Vector3 unit = direction / directionLength;
+        float reach = hit ? hit->distance : length;
+
+        // Walls whose Receive Ray events take rays through their openings:
+        // the nearest one passed before the ray stops ends it, for events.
+        {
+            const Wall* nearest = nullptr;
+            float nearestT = 1.0f;
+            const Vector2 path = Vector2{unit.x, unit.z} * reach;
+            for (const Wall& wall : level.walls) {
+                if (wall.events.empty() || (hit && hit->wall == &wall)) continue;
+                const bool wants = std::ranges::any_of(wall.events, [&](const Event& event) {
+                    const auto* receive = std::get_if<PayloadReceiveRay>(&event.payload);
+                    return receive != nullptr && receive->throughOpenings && receive->rayType == type;
+                });
+                if (!wants) continue;
+                const Vector2 vector = wall.end - wall.start;
+                const float denominator = Vector2Math::Cross(path, vector);
+                if (std::abs(denominator) <= std::numeric_limits<float>::epsilon()) continue;
+                const Vector2 toStart = wall.start - origin2D;
+                const float t = Vector2Math::Cross(toStart, vector) / denominator;
+                const float u = Vector2Math::Cross(toStart, path) / denominator;
+                if (t < 0.0f || t >= nearestT || u < 0.0f || u > 1.0f) continue;
+                nearest = &wall;
+                nearestT = t;
+            }
+            if (nearest != nullptr) {
+                rayReports.push_back({type, casterID, EventOwnerKind::LINE, nearest->id, OnWallFront(level, *nearest, origin2D), true});
+                reach *= nearestT;
+                // What the ray hit lies beyond it.
+                if (hit && hit->distance > reach) {
+                    std::optional<RayHit> none;
+                    ReportLinedefsPassed(level, type, casterID, origin, unit, reach, none);
+                    return;
+                }
+            }
+        }
 
         if (hit) {
             if (hit->HitEntity()) rayReports.push_back({type, casterID, EventOwnerKind::ENTITY, hit->entity->id, true});
@@ -3881,14 +3926,14 @@ namespace EventSystem {
                 rayReports.push_back({type, casterID, EventOwnerKind::LINEDEF, hit->linedef->id, OnLinedefFront(*hit->linedef, origin2D)});
         }
 
-        // Linedefs are see-through walls from the floor to the ceiling of
-        // the sector the ray meets them in: every one passed before the ray
-        // stops is hit.
-        const float directionLength = std::sqrt(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z);
-        if (directionLength <= 0.0f) return;
+        ReportLinedefsPassed(level, type, casterID, origin, unit, reach, hit);
+    }
 
-        const Vector3 unit = direction / directionLength;
-        const float reach = hit ? hit->distance : length;
+    // Linedefs are see-through walls from the floor to the ceiling of the
+    // sector the ray meets them in: every one passed within `reach` is hit.
+    static void ReportLinedefsPassed(Level& level, const RayType type, const ID casterID, const Vector3& origin, const Vector3& unit,
+                              const float reach, const std::optional<RayHit>& hit) {
+        const Vector2 origin2D = {origin.x, origin.z};
         const Vector2 path = Vector2{unit.x, unit.z} * reach;
 
         for (const Linedef& linedef : level.linedefs) {

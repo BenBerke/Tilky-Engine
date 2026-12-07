@@ -542,7 +542,13 @@ namespace WadLevels {
             const Vector2 middle = (a + b) * 0.5f;
             const Vector2 dir = (b - a) / std::max(0.001f, std::sqrt((b - a).x * (b - a).x + (b - a).y * (b - a).y));
             const Vector2 frontPoint = {middle.x - dir.y, middle.y + dir.x};
-            frontIsTilkyFront = Cross(wall.start, wall.end, frontPoint) < 0.0f;
+            // The engine's own rule (EventSystem's OnWallFront): the front is the
+            // side its front sector is on, found by a probe off the normal side.
+            const Vector2 wallMiddle = (wall.start + wall.end) * 0.5f;
+            const int probe = MapQueries::FindSectorContainingPoint(level.sectors, wallMiddle + wall.normal * 0.01f);
+            const ID probeSector = probe >= 0 ? level.sectors[probe].id : INVALID_ID;
+            const bool frontIsNormalSide = probeSector != wall.backSector || wall.backSector == INVALID_ID;
+            frontIsTilkyFront = (Cross(wall.start, wall.end, frontPoint) >= 0.0f) == frontIsNormalSide;
             return true;
         }
 
@@ -1322,7 +1328,11 @@ namespace WadLevels {
                 ray.filter = filter;
                 ray.rayType = trigger.kind == 'G' ? RayType::BULLET : RayType::INTERACT;
                 // Doom only uses a line from its front (a one-sided line has no other side anyway).
-                if (line.back >= 0) ray.side = frontIsTilkyFront ? LineSide::FRONT : LineSide::BACK;
+                if (line.back >= 0) {
+                    ray.side = frontIsTilkyFront ? LineSide::FRONT : LineSide::BACK;
+                    // An open door is still used by pressing on it, as in Doom.
+                    ray.throughOpenings = true;
+                }
                 wall->events.push_back(MakeEvent(ray, wallCalls, maxTriggers));
             }
         }

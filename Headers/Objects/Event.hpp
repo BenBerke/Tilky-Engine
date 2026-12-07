@@ -395,6 +395,11 @@ struct PayloadReceiveRay {
 
     // Lines only: the side the ray came from.
     LineSide side = LineSide::EITHER;
+
+    // Walls only: also fires when the ray passes through the wall's opening
+    // (an open door, a window), the way Doom uses and shoots lines. The ray
+    // stops there for events: nothing beyond the nearest such wall fires.
+    bool throughOpenings = false;
 };
 
 // Fires when the event's own Condition goes from false to true. No instigator.

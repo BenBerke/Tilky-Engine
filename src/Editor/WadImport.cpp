@@ -18,6 +18,7 @@
 #include <spdlog/spdlog.h>
 
 #include "imgui.h"
+#include "Headers/Editor/WadLevels.hpp"
 #include "Headers/Editor/WadSwap.hpp"
 #include "Headers/Engine/WadReader.hpp"
 #include "Headers/Engine/Local/Local.hpp"
@@ -179,7 +180,7 @@ namespace WadAssets {
 
 namespace WadImport {
     namespace {
-        enum class Phase { Confirm, Working, Done };
+        enum class Phase { Confirm, Working, Converting, Done };
 
         // Not movable (atomics, the worker): lives in place in `session`.
         struct Session {
@@ -199,6 +200,15 @@ namespace WadImport {
             std::map<std::string, bool> swapChosen;
             std::atomic<bool> swapping{false}; // the worker has moved on to the swap
             WadSwap::Result swapResult;
+
+            // Turning its maps into levels (WadLevels): offered when the WAD
+            // has maps and the project ships WadLevels.json. Main thread, one
+            // map a frame, after extraction.
+            std::vector<std::string> maps; // empty: not offered
+            bool convert = true;
+            nlohmann::json recipe;
+            std::size_t nextMap = 0;
+            std::vector<WadLevels::MapResult> mapResults;
             bool justOpened = true;
             std::string summary;
             std::string error;
@@ -471,6 +481,7 @@ namespace WadImport {
         s.wad = std::move(wad);
         s.swapGroups = WadSwap::Groups();
         for (const std::string& group : s.swapGroups) s.swapChosen[group] = true;
+        if (WadLevels::Available()) s.maps = WadLevels::MapNames(*s.wad);
 
         spdlog::info("WAD import: {} is {} ({})", wadPath.string(), s.identity.gameName.empty() ? "unknown" : s.identity.gameName,
                      StatusName(s.identity.status));
@@ -543,6 +554,13 @@ namespace WadImport {
                 }
             }
 
+            if (!s.maps.empty()) {
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::Checkbox(LocFmt("editor.wad_import.convert", {std::to_string(s.maps.size())}).c_str(), &s.convert);
+                ImGui::TextDisabled("%s", LocFmt("editor.wad_import.convert_hint", {"Levels/" + s.destination.filename().string()}).c_str());
+            }
+
             if (!s.error.empty()) ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.35f, 1.0f), "%s", s.error.c_str());
 
             ImGui::Spacing();
@@ -578,12 +596,54 @@ namespace WadImport {
             if (s.workerFinished) {
                 s.worker.join();
                 if (s.error.empty()) {
-                    s.phase = Phase::Done;
-                    s.wad.reset(); // the bytes aren't needed any more
-                    finished = s.destination;
                     if (s.swapping) AddSwapSummary(s);
+                    std::string recipeError;
+                    if (s.convert && !s.maps.empty()) s.recipe = WadLevels::LoadRecipe(WadLevels::RecipePath(), recipeError);
+                    if (!recipeError.empty()) s.summary += "\n\n" + LocFmt("editor.wad_import.convert_error", {recipeError});
+                    if (s.convert && !s.recipe.is_null()) s.phase = Phase::Converting;
+                    else {
+                        s.phase = Phase::Done;
+                        s.wad.reset(); // the bytes aren't needed any more
+                        finished = s.destination;
+                    }
                 }
                 else s.phase = Phase::Confirm; // shows the error, can retry or cancel
+            }
+        }
+        else if (s.phase == Phase::Converting) {
+            const std::size_t total = s.maps.size();
+            ImGui::TextWrapped("%s", LocFmt("editor.wad_import.converting", {file}).c_str());
+            ImGui::Spacing();
+            const std::string label = s.nextMap < total ? s.maps[s.nextMap] : std::string{};
+            ImGui::ProgressBar(static_cast<float>(s.nextMap) / static_cast<float>(total), ImVec2(ImGui::GetFontSize() * 34.0f, 0.0f), label.c_str());
+
+            if (s.nextMap < total) {
+                // One map a frame keeps the dialog drawing.
+                const std::string stem = s.destination.filename().string();
+                WadLevels::Options options;
+                options.wadFolder = s.destination.lexically_relative(s.assetsRoot).generic_string();
+                options.levelsFolder = "Levels/" + stem;
+                options.levelPrefix = stem;
+                s.mapResults.push_back(WadLevels::ConvertMap(*s.wad, s.recipe, s.maps[s.nextMap], options));
+                ++s.nextMap;
+            }
+            else {
+                int converted = 0, skipped = 0, warned = 0;
+                for (const WadLevels::MapResult& r : s.mapResults) {
+                    if (r.error.empty()) ++converted;
+                    else spdlog::warn("WAD levels: {}: {}", r.map, r.error);
+                    skipped += static_cast<int>(r.skipped.size());
+                    warned += static_cast<int>(r.warnings.size());
+                }
+                const fs::path report = ProjectManager::GetProjectFolder() / ("WadLevels report " + s.destination.filename().string() + ".txt");
+                std::ofstream(report) << WadLevels::Report(s.mapResults);
+                s.summary += "\n\n" + LocFmt("editor.wad_import.convert_done",
+                                              {std::to_string(converted), std::to_string(total), "Levels/" + s.destination.filename().string(),
+                                               std::to_string(skipped), std::to_string(warned), report.filename().string()});
+                spdlog::info("WAD levels: {} of {} maps converted, report in {}", converted, total, report.string());
+                s.phase = Phase::Done;
+                s.wad.reset();
+                finished = s.destination;
             }
         }
         else {

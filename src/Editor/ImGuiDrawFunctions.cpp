@@ -3001,6 +3001,11 @@ namespace ImGuiDrawFunctions {
                                     DrawEnumCombo("##Side", payload.side, kLineSideOptions);
                                     Tooltip(Get("editor.tooltip.events.ray_side").c_str());
                                 }
+                                if (kind == EventOwnerKind::LINE) {
+                                    Property(Get("events.through_openings").c_str());
+                                    ImGui::Checkbox("##ThroughOpenings", &payload.throughOpenings);
+                                    Tooltip(Get("editor.tooltip.events.through_openings").c_str());
+                                }
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadTimer>) {
                                 Property(Get("events.interval").c_str());

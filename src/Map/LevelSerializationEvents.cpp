@@ -450,6 +450,7 @@ namespace {
             j["rayType"] = EnumName(kRayTypeNames, payload.rayType);
             j["firstHitOnly"] = payload.firstHitOnly;
             j["side"] = EnumName(kLineSideNames, payload.side);
+            if (payload.throughOpenings) j["throughOpenings"] = true;
         }
 
         if constexpr (std::is_same_v<Payload, PayloadTimer>) {
@@ -765,6 +766,7 @@ namespace {
             ReadOptionalEnum(j, "rayType", kRayTypeNames, payload.rayType);
             ReadOptional(j, "firstHitOnly", payload.firstHitOnly);
             ReadOptionalEnum(j, "side", kLineSideNames, payload.side);
+            ReadOptional(j, "throughOpenings", payload.throughOpenings);
         }
 
         if constexpr (std::is_same_v<Payload, PayloadTimer>) {
