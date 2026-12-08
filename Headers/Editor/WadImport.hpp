@@ -51,8 +51,10 @@ namespace WadImport {
 
     // Reads and identifies the WAD and opens the import dialog in `owner`'s
     // window. Returns an error message (empty on success) when the WAD can't
-    // be imported.
-    std::string Begin(const void* owner, const std::filesystem::path& wadPath, const std::filesystem::path& assetsRoot);
+    // be imported. `browseFolder` is where the dialog's file picker (locating
+    // a moved game WAD) starts: the folder the Asset Browser shows.
+    std::string Begin(const void* owner, const std::filesystem::path& wadPath, const std::filesystem::path& assetsRoot,
+                      const std::filesystem::path& browseFolder = {});
 
     // Draws the dialog if `owner` opened it. Returns the folder the WAD was
     // extracted to on the frame extraction finishes.

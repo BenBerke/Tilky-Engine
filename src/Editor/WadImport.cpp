@@ -206,6 +206,7 @@ namespace WadImport {
             std::unique_ptr<Wad::File> wad;
             Wad::Identity identity;
             fs::path destination;
+            fs::path browseFolder; // where the file picker starts (the Asset Browser's folder)
             int unknownChoice = 0; // 0 = treat as copyrighted, 1 = free to redistribute
             Phase phase = Phase::Confirm;
 
@@ -267,7 +268,17 @@ namespace WadImport {
         std::mutex pickedMutex;
         std::optional<fs::path> pickedBase;
 
+        // The editor's working folder before the picker opened. Windows' Open
+        // dialog changes it to wherever the user browsed (OFN_NOCHANGEDIR does
+        // nothing for Open dialogs), and the editor saves imgui.ini and reads
+        // other files relative to it.
+        fs::path folderBeforePicker;
+
         void SDLCALL BasePicked(void*, const char* const* fileList, int) {
+            if (!folderBeforePicker.empty()) {
+                std::error_code ec;
+                fs::current_path(folderBeforePicker, ec);
+            }
             if (fileList == nullptr || fileList[0] == nullptr) return; // error or cancelled
             std::lock_guard lock(pickedMutex);
             pickedBase = PathFromUtf8(fileList[0]);
@@ -664,7 +675,7 @@ namespace WadImport {
         return extension == ".wad" && fs::is_regular_file(path, ec);
     }
 
-    std::string Begin(const void* owner, const fs::path& wadPath, const fs::path& assetsRoot) {
+    std::string Begin(const void* owner, const fs::path& wadPath, const fs::path& assetsRoot, const fs::path& browseFolder) {
         if (session.has_value()) return Loc("editor.wad_import.error.busy");
 
         auto wad = std::make_unique<Wad::File>();
@@ -690,6 +701,7 @@ namespace WadImport {
         s.owner = owner;
         s.wadPath = wadPath;
         s.assetsRoot = assetsRoot;
+        s.browseFolder = browseFolder;
         s.pwad = !wad->IsIwad();
         s.identity = s.pwad ? Wad::Identity{} : Wad::Identify(*wad);
         s.destination = ChooseDestination(assetsRoot, wadPath, Wad::ToHex(wad->FileMd5()));
@@ -767,7 +779,21 @@ namespace WadImport {
                 ImGui::TextColored(ImVec4(0.95f, 0.6f, 0.3f, 1.0f), "%s", s.baseProblem.c_str());
                 if (ImGui::Button(LocFmt("editor.wad_import.pwad_base_locate", {s.bases[s.baseIndex].file}).c_str())) {
                     static const SDL_DialogFileFilter filters[] = {{Loc("editor.wad_import.pwad_base_filter").c_str(), "wad;WAD"}};
-                    SDL_ShowOpenFileDialog(&BasePicked, nullptr, nullptr, filters, 1, nullptr, false);
+                    // Starts in the folder the Asset Browser shows, with the WAD's name
+                    // filled in. A file path, not a folder: Windows only honours a start
+                    // folder the first time, then opens wherever a file was last picked,
+                    // but it always opens in the folder of a file path. Kept until the
+                    // picker answers.
+                    static std::string startLocation;
+                    std::error_code ec;
+                    startLocation.clear();
+                    if (!s.browseFolder.empty() && fs::is_directory(s.browseFolder, ec)) {
+                        const std::string wadName = fs::path(s.bases[s.baseIndex].file).filename().string();
+                        startLocation = PathToUtf8((s.browseFolder.lexically_normal() / (wadName.empty() ? "DOOM2.WAD" : wadName)).make_preferred());
+                    }
+                    std::error_code cwdError;
+                    folderBeforePicker = fs::current_path(cwdError);
+                    SDL_ShowOpenFileDialog(&BasePicked, nullptr, nullptr, filters, 1, startLocation.empty() ? nullptr : startLocation.c_str(), false);
                 }
             }
 

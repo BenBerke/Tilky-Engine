@@ -2763,7 +2763,7 @@ bool AssetBrowser::ImportExternalFile(const std::filesystem::path& sourceAbsolut
     // A WAD isn't copied in: its walls and flats are extracted (after a
     // notice about whose they are) - see WadImport.
     if (WadImport::IsWadFile(sourceAbsolutePath)) {
-        lastOperationError = WadImport::Begin(this, sourceAbsolutePath, rootDirectory);
+        lastOperationError = WadImport::Begin(this, sourceAbsolutePath, rootDirectory, currentDirectory);
         if (!lastOperationError.empty()) spdlog::warn("Asset browser: {}", lastOperationError);
         return lastOperationError.empty();
     }
