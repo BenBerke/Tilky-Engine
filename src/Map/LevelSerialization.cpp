@@ -769,6 +769,8 @@ namespace {
                 vk.compareOp = EnumFromJson(vkJson, "compareOp", vkDefaults.compareOp, VK_COMPARE_OP_NEVER, VK_COMPARE_OP_ALWAYS);
                 vk.borderColor = EnumFromJson(vkJson, "borderColor", vkDefaults.borderColor,
                                               VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK, VK_BORDER_COLOR_INT_OPAQUE_WHITE);
+                // Integer colours aren't offered any more (the textures are RGBA8): their float twin.
+                if (vk.borderColor % 2 == 1) vk.borderColor = static_cast<VkBorderColor>(vk.borderColor - 1);
                 vk.unnormalizedCoordinates = vkJson.value("unnormalizedCoordinates", vkDefaults.unnormalizedCoordinates == VK_TRUE)
                                                  ? VK_TRUE : VK_FALSE;
             }
@@ -851,6 +853,9 @@ namespace {
 
             rendererSettings.textureSetting = EnumFromJson(rendererSettingsJson, "textureSetting", PIXEL_ART_SHIMMERY,
                                                            PIXEL_ART_SHIMMERY, CUSTOM);
+            // Retired presets that drew exactly like these: they look the same.
+            if (rendererSettings.textureSetting == RETRO) rendererSettings.textureSetting = PIXEL_ART_SMOOTH_DISTANCE;
+            else if (rendererSettings.textureSetting == LOW_RES) rendererSettings.textureSetting = REALISTIC_NORMAL;
             rendererSettings.customSettings.reset();
             if (rendererSettingsJson.contains("customSettings") && rendererSettingsJson["customSettings"].is_object())
                 rendererSettings.customSettings = CustomRendererSettingsFromJson(rendererSettingsJson["customSettings"]);

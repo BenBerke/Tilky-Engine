@@ -6,6 +6,8 @@
 
 #include <spdlog/spdlog.h>
 
+#include "Headers/Map/LevelManager.hpp"
+
 unsigned OpenGL::UploadTextureGpu(const void* pixels, const int width, const int height) {
     GLuint textureID = 0;
     glGenTextures(1, &textureID);
@@ -59,11 +61,12 @@ void OpenGL::UploadAtlasPage(const int page, const unsigned char* pixels) {
     glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, page, ATLAS_SIZE, ATLAS_SIZE, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
 }
 
-void OpenGL::FinishAtlasGpu(const RendererTextureSettings setting) {
+void OpenGL::FinishAtlasGpu(const TextureSampling& sampling) {
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-    OpenGLRendererInternal::ApplyTextureSampling(setting, GL_TEXTURE_2D_ARRAY);
+    OpenGLRendererInternal::ApplyTextureSampling(sampling, GL_TEXTURE_2D_ARRAY);
+    atlasSampling = sampling;
 
     glGenBuffers(1, &textureRegionSSBO);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, textureRegionSSBO);
@@ -84,18 +87,29 @@ void OpenGL::UploadAtlasRegionGpu(const int page, const int x, const int y, cons
     glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, x, y, page, width, height, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
 }
 
-void OpenGL::RefreshAtlasGpu(const RendererTextureSettings setting) {
+void OpenGL::RefreshAtlasGpu(const TextureSampling& sampling) {
     if (atlasTexture == 0) return;
 
     // Mips again (where the setting uses them), then the longer region list.
     glBindTexture(GL_TEXTURE_2D_ARRAY, atlasTexture);
-    OpenGLRendererInternal::ApplyTextureSampling(setting, GL_TEXTURE_2D_ARRAY);
+    OpenGLRendererInternal::ApplyTextureSampling(sampling, GL_TEXTURE_2D_ARRAY);
+    atlasSampling = sampling;
 
     if (textureRegionSSBO == 0) glGenBuffers(1, &textureRegionSSBO);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, textureRegionSSBO);
     glBufferData(GL_SHADER_STORAGE_BUFFER, textureRegions.size() * sizeof(RendererGpu::GPUTextureRegion),
                  textureRegions.empty() ? nullptr : textureRegions.data(), GL_STATIC_DRAW);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, textureRegionSSBO);
+}
+
+void OpenGL::SyncAtlasSampling() {
+    if (atlasTexture == 0) return;
+    const TextureSampling sampling = ResolveTextureSampling(LevelManager::CurrentLevel().rendererSettings);
+    if (sampling == atlasSampling) return;
+
+    glBindTexture(GL_TEXTURE_2D_ARRAY, atlasTexture);
+    OpenGLRendererInternal::ApplyTextureSampling(sampling, GL_TEXTURE_2D_ARRAY);
+    atlasSampling = sampling;
 }
 
 void OpenGL::DestroyAtlasGpu() {

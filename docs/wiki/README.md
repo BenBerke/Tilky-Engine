@@ -69,6 +69,8 @@ Besides these, a script also gets `entity` (or `sector` in a sector script) and 
 
 ## More
 
+- [Rendering Settings](RenderingSettings.md): a level's texture filtering, distance fade, wall shading, sky and
+  particle limits, in **World Settings**.
 - **Shaders (advanced):** [Shaders](Shaders.md) is the overview: making, previewing, turning on and
   exporting them. Then [Post Shaders](PostShaders.md), [Vertex Shaders](VertexShaders.md) and
   [Shader Examples](ShaderExamples.md).

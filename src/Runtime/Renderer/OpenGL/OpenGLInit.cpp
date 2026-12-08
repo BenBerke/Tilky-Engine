@@ -36,41 +36,64 @@
 namespace fs = std::filesystem;
 
 namespace OpenGLRendererInternal {
-    void ApplyTextureSampling(const RendererTextureSettings setting, const GLenum target) {
-        switch (setting) {
-            case PIXEL_ART_SHIMMERY:
-                glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-                glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-                break;
-            case PIXEL_ART_LESS_MOIRE:
-                glGenerateMipmap(target);
-                glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
-                glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-                break;
-            case PIXEL_ART_SMOOTH_DISTANCE:
-                glGenerateMipmap(target);
-                glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_LINEAR);
-                glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-                break;
-            case REALISTIC_NORMAL:
-                glGenerateMipmap(target);
-                glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-                glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                break;
-            case RETRO:
-                glGenerateMipmap(target);
-                glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_LINEAR);
-                glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-                break;
-            case LOW_RES:
-                glGenerateMipmap(target);
-                glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-                glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                break;
-            default:
-                glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-                glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-                break;
+    namespace {
+        GLint WrapToGl(const CustomRendererSettings::WrapMode wrap) {
+            using Wrap = CustomRendererSettings::WrapMode;
+            switch (wrap) {
+                case Wrap::MIRROR_REPEAT: return GL_MIRRORED_REPEAT;
+                case Wrap::CLAMP_TO_EDGE: return GL_CLAMP_TO_EDGE;
+                case Wrap::CLAMP_TO_BORDER: return GL_CLAMP_TO_BORDER;
+                case Wrap::MIRROR_CLAMP_TO_EDGE: return GL_MIRROR_CLAMP_TO_EDGE;
+                case Wrap::REPEAT:
+                default: return GL_REPEAT;
+            }
+        }
+
+        // The driver's anisotropy limit: 1 where it has none (core in 4.6,
+        // an extension before).
+        float MaxAnisotropy() {
+            static float maxAnisotropy = -1.0f;
+            if (maxAnisotropy < 0.0f) {
+                maxAnisotropy = 1.0f;
+                if (GLAD_GL_VERSION_4_6 || SDL_GL_ExtensionSupported("GL_ARB_texture_filter_anisotropic") ||
+                    SDL_GL_ExtensionSupported("GL_EXT_texture_filter_anisotropic")) {
+                    GLfloat value = 1.0f;
+                    glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &value);
+                    if (glGetError() == GL_NO_ERROR && value > 1.0f) maxAnisotropy = value;
+                }
+            }
+            return maxAnisotropy;
+        }
+    }
+
+    void ApplyTextureSampling(const TextureSampling& sampling, const GLenum target, const bool wraps) {
+        using Mip = CustomRendererSettings::MipmapMode;
+
+        if (sampling.mipmaps) glGenerateMipmap(target);
+
+        GLint minFilter = sampling.minLinear ? GL_LINEAR : GL_NEAREST;
+        if (sampling.mipmapMode == Mip::NEAREST)
+            minFilter = sampling.minLinear ? GL_LINEAR_MIPMAP_NEAREST : GL_NEAREST_MIPMAP_NEAREST;
+        else if (sampling.mipmapMode == Mip::LINEAR)
+            minFilter = sampling.minLinear ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST_MIPMAP_LINEAR;
+
+        glTexParameteri(target, GL_TEXTURE_MIN_FILTER, minFilter);
+        glTexParameteri(target, GL_TEXTURE_MAG_FILTER, sampling.magLinear ? GL_LINEAR : GL_NEAREST);
+
+        glTexParameterf(target, GL_TEXTURE_LOD_BIAS, sampling.lodBias);
+        glTexParameterf(target, GL_TEXTURE_MIN_LOD, sampling.minLod);
+        glTexParameterf(target, GL_TEXTURE_MAX_LOD, sampling.maxLod);
+        glTexParameteri(target, GL_TEXTURE_BASE_LEVEL, sampling.baseLevel);
+        glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, sampling.maxLevel);
+
+        const float maxAnisotropy = MaxAnisotropy();
+        if (maxAnisotropy > 1.0f)
+            glTexParameterf(target, GL_TEXTURE_MAX_ANISOTROPY, std::clamp(sampling.anisotropy, 1.0f, maxAnisotropy));
+
+        if (wraps) {
+            glTexParameteri(target, GL_TEXTURE_WRAP_S, WrapToGl(sampling.wrapU));
+            glTexParameteri(target, GL_TEXTURE_WRAP_T, WrapToGl(sampling.wrapV));
+            glTexParameterfv(target, GL_TEXTURE_BORDER_COLOR, sampling.borderColor.data());
         }
     }
 }

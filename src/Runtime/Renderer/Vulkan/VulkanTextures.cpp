@@ -114,16 +114,15 @@ void Vulkan::UploadAtlasPage(const int page, const unsigned char* pixels) {
     EndOneShot(commands);
 }
 
-void Vulkan::FinishAtlasGpu(const RendererTextureSettings setting) {
+void Vulkan::FinishAtlasGpu(const TextureSampling&) {
     DestroyBuffer(atlasStaging); // every copy was waited for
     if (atlas.image == VK_NULL_HANDLE) return;
 
-    // Every level, whatever the setting: its sampler decides whether they're read.
+    // Every level, whatever the setting: its sampler (SyncLevelSamplers) decides whether they're read.
     VkCommandBuffer commands = BeginOneShot();
     GenerateMips(commands, atlas);
     EndOneShot(commands);
 
-    atlasSetting = setting;
     atlas.slot = AllocateTextureSlot(true);
     WriteTextureSlot(atlas, true);
 
@@ -155,14 +154,13 @@ void Vulkan::UploadAtlasRegionGpu(const int page, const int x, const int y, cons
     DestroyBuffer(staging); // the copy was waited for
 }
 
-void Vulkan::RefreshAtlasGpu(const RendererTextureSettings setting) {
+void Vulkan::RefreshAtlasGpu(const TextureSampling&) {
     if (atlas.image == VK_NULL_HANDLE) return;
 
     VkCommandBuffer commands = BeginOneShot();
     Transition(commands, atlas, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     GenerateMips(commands, atlas);
     EndOneShot(commands);
-    atlasSetting = setting;
 
     // Frames in flight keep reading the old list until they finish.
     DeferDestroyBuffer(textureRegionBuffer);

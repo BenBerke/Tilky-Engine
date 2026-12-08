@@ -395,12 +395,12 @@ protected:
     virtual void UploadAtlasPage(int page, const unsigned char* pixels) = 0;
     // After every page is uploaded: sampling for the level's setting and the
     // region list (textureRegions) for the shaders.
-    virtual void FinishAtlasGpu(RendererTextureSettings setting) = 0;
+    virtual void FinishAtlasGpu(const TextureSampling& sampling) = 0;
     virtual void DestroyAtlasGpu() = 0;
     // A late texture, already padded, into a built atlas: then
     // RefreshAtlasGpu redoes the mips and the region list.
     virtual void UploadAtlasRegionGpu(int page, int x, int y, int width, int height, const unsigned char* pixels) = 0;
-    virtual void RefreshAtlasGpu(RendererTextureSettings setting) = 0;
+    virtual void RefreshAtlasGpu(const TextureSampling& sampling) = 0;
 
     // A standalone RGBA8 texture, mipmapped and repeating. Returns its id (not 0).
     virtual unsigned UploadTextureGpu(const void* pixels, int width, int height) = 0;

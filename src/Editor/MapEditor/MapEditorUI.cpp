@@ -2068,7 +2068,6 @@ namespace {
         } addresses[] = {
             {"##CustomAddressU", "settings.rendering.custom.address_u", custom.addressU},
             {"##CustomAddressV", "settings.rendering.custom.address_v", custom.addressV},
-            {"##CustomAddressW", "settings.rendering.custom.address_w", custom.addressW},
         };
         for (const auto &address: addresses)
             EnumSettingRow(address.id, address.labelKey, "settings.rendering.custom.tooltip.address", address.value, {
@@ -2128,49 +2127,12 @@ namespace {
             SettingRow(Get("settings.rendering.custom.vulkan"), Get("settings.rendering.custom.tooltip.vulkan").c_str(), true);
             ImGui::Separator();
 
-            {
-                const std::string tooltip = Get("settings.rendering.custom.tooltip.compare_enable");
-                SettingRow(Get("settings.rendering.custom.compare_enable"), tooltip.c_str(), true);
-                bool compareEnable = vk.compareEnable == VK_TRUE;
-                if (ImGui::Checkbox("##CustomVkCompareEnable", &compareEnable)) {
-                    vk.compareEnable = compareEnable ? VK_TRUE : VK_FALSE;
-                    hasUnsavedChanges = true;
-                }
-                HoverTooltip(tooltip.c_str());
-            }
-
-            EnumSettingRow("##CustomVkCompareOp", "settings.rendering.custom.compare_func", "settings.rendering.custom.tooltip.compare_func",
-                           vk.compareOp, {
-                               {VK_COMPARE_OP_NEVER, "settings.rendering.custom.compare.never"},
-                               {VK_COMPARE_OP_LESS, "settings.rendering.custom.compare.less"},
-                               {VK_COMPARE_OP_EQUAL, "settings.rendering.custom.compare.equal"},
-                               {VK_COMPARE_OP_LESS_OR_EQUAL, "settings.rendering.custom.compare.less_or_equal"},
-                               {VK_COMPARE_OP_GREATER, "settings.rendering.custom.compare.greater"},
-                               {VK_COMPARE_OP_NOT_EQUAL, "settings.rendering.custom.compare.not_equal"},
-                               {VK_COMPARE_OP_GREATER_OR_EQUAL, "settings.rendering.custom.compare.greater_or_equal"},
-                               {VK_COMPARE_OP_ALWAYS, "settings.rendering.custom.compare.always"},
-                           });
-
             EnumSettingRow("##CustomVkBorderColor", "settings.rendering.custom.border_color", "settings.rendering.custom.tooltip.border_color",
                            vk.borderColor, {
                                {VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK, "settings.rendering.custom.border.float_transparent_black"},
-                               {VK_BORDER_COLOR_INT_TRANSPARENT_BLACK, "settings.rendering.custom.border.int_transparent_black"},
                                {VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK, "settings.rendering.custom.border.float_opaque_black"},
-                               {VK_BORDER_COLOR_INT_OPAQUE_BLACK, "settings.rendering.custom.border.int_opaque_black"},
                                {VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE, "settings.rendering.custom.border.float_opaque_white"},
-                               {VK_BORDER_COLOR_INT_OPAQUE_WHITE, "settings.rendering.custom.border.int_opaque_white"},
                            });
-
-            {
-                const std::string tooltip = Get("settings.rendering.custom.tooltip.unnormalized_coordinates");
-                SettingRow(Get("settings.rendering.custom.unnormalized_coordinates"), tooltip.c_str(), true);
-                bool unnormalized = vk.unnormalizedCoordinates == VK_TRUE;
-                if (ImGui::Checkbox("##CustomVkUnnormalized", &unnormalized)) {
-                    vk.unnormalizedCoordinates = unnormalized ? VK_TRUE : VK_FALSE;
-                    hasUnsavedChanges = true;
-                }
-                HoverTooltip(tooltip.c_str());
-            }
         } else {
             Custom::OpenGL &gl = custom.backend.gl;
             SettingRow(Get("settings.rendering.custom.opengl"), Get("settings.rendering.custom.tooltip.opengl").c_str(), true);
@@ -2203,24 +2165,6 @@ namespace {
                 if (ImGui::ColorEdit4("##CustomGlBorderColor", gl.borderColor)) hasUnsavedChanges = true;
                 HoverTooltip(tooltip.c_str());
             }
-
-            EnumSettingRow("##CustomGlCompareMode", "settings.rendering.custom.compare_mode", "settings.rendering.custom.tooltip.compare_mode",
-                           gl.compareMode, {
-                               {static_cast<GLenum>(GL_NONE), "settings.rendering.custom.compare_mode.none"},
-                               {static_cast<GLenum>(GL_COMPARE_REF_TO_TEXTURE), "settings.rendering.custom.compare_mode.ref_to_texture"},
-                           });
-
-            EnumSettingRow("##CustomGlCompareFunc", "settings.rendering.custom.compare_func", "settings.rendering.custom.tooltip.compare_func",
-                           gl.compareFunc, {
-                               {static_cast<GLenum>(GL_NEVER), "settings.rendering.custom.compare.never"},
-                               {static_cast<GLenum>(GL_LESS), "settings.rendering.custom.compare.less"},
-                               {static_cast<GLenum>(GL_EQUAL), "settings.rendering.custom.compare.equal"},
-                               {static_cast<GLenum>(GL_LEQUAL), "settings.rendering.custom.compare.less_or_equal"},
-                               {static_cast<GLenum>(GL_GREATER), "settings.rendering.custom.compare.greater"},
-                               {static_cast<GLenum>(GL_NOTEQUAL), "settings.rendering.custom.compare.not_equal"},
-                               {static_cast<GLenum>(GL_GEQUAL), "settings.rendering.custom.compare.greater_or_equal"},
-                               {static_cast<GLenum>(GL_ALWAYS), "settings.rendering.custom.compare.always"},
-                           });
         }
     }
 
@@ -2245,8 +2189,6 @@ namespace {
                  "settings.rendering.tooltip.texture_preset.pixel_art_smooth_distance"},
                 {REALISTIC_NORMAL, "settings.rendering.texture_preset.realistic_normal",
                  "settings.rendering.tooltip.texture_preset.realistic_normal"},
-                {RETRO, "settings.rendering.texture_preset.retro", "settings.rendering.tooltip.texture_preset.retro"},
-                {LOW_RES, "settings.rendering.texture_preset.low_res", "settings.rendering.tooltip.texture_preset.low_res"},
                   {CUSTOM, "settings.rendering.texture_preset.custom", "settings.rendering.tooltip.texture_preset.custom"}
             };
 

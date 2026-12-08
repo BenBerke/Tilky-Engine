@@ -70,11 +70,12 @@ namespace OpenGLRendererInternal {
         GLsizei instanceCount = 0;
     };
 
-    // Min/mag filtering and mipmaps for the texture bound to `target`,
-    // following the level's texture setting. Shared by the atlas (a
-    // GL_TEXTURE_2D_ARRAY, one layer per page) and model textures so both
-    // look the same.
-    void ApplyTextureSampling(RendererTextureSettings setting, GLenum target = GL_TEXTURE_2D);
+    // Filtering, mipmaps, anisotropy and LOD range for the texture bound to
+    // `target`, following the level's texture setting. Shared by the atlas (a
+    // GL_TEXTURE_2D_ARRAY, one layer per page, always clamped) and model
+    // textures so both look the same; `wraps` sets the wraps and border
+    // colour too (models).
+    void ApplyTextureSampling(const TextureSampling& sampling, GLenum target = GL_TEXTURE_2D, bool wraps = false);
 }
 
 class OpenGL final : public RendererCore {
@@ -133,9 +134,9 @@ protected:
     [[nodiscard]] int MaxAtlasPages() const override;
     void CreateAtlasGpu(int pageCount) override;
     void UploadAtlasPage(int page, const unsigned char* pixels) override;
-    void FinishAtlasGpu(RendererTextureSettings setting) override;
+    void FinishAtlasGpu(const TextureSampling& sampling) override;
     void UploadAtlasRegionGpu(int page, int x, int y, int width, int height, const unsigned char* pixels) override;
-    void RefreshAtlasGpu(RendererTextureSettings setting) override;
+    void RefreshAtlasGpu(const TextureSampling& sampling) override;
 
     // The level's UI Sprites and Texts over what's drawn (the end of Update).
     // `automap` (if any) goes over the UI Sprites with a negative Draw
@@ -237,7 +238,10 @@ private:
     // broken reference is not retried every frame (cleared by
     // RefreshTexturesFromLevel, the editor's "assets may have changed" signal).
     std::unordered_map<std::string, GpuModelAsset> modelAssets;
-    RendererTextureSettings modelTextureSetting = PIXEL_ART_SHIMMERY;
+    TextureSampling modelTextureSetting;
+    // What the atlas was last sampled with: SyncAtlasSampling re-applies the
+    // level's setting when it changes (a preset or a Custom field edited).
+    TextureSampling atlasSampling;
 
     std::vector<GpuModelInstance> gpuModelInstances;
     std::vector<GpuModelInstance> uploadedModelInstances;
@@ -262,7 +266,8 @@ private:
     void DrawGpuModels() const;
     GpuModelAsset* AcquireModelAsset(const std::string& fileName);
     void ReleaseUnusedModelAssets(Uint64 nowTicks);
-    void ApplyModelTextureSampling(RendererTextureSettings setting);
+    void ApplyModelTextureSampling(const TextureSampling& setting);
+    void SyncAtlasSampling(); // OpenGLTexture.cpp
     void DestroyAllModelAssets();
 
     void RefreshFlatTrianglesIfLayoutChanged();

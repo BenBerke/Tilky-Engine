@@ -28,6 +28,7 @@
 #include <vk_mem_alloc.h>
 #endif
 
+#include "Headers/Map/LevelManager.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "tracy/Tracy.hpp"
 
@@ -120,20 +121,16 @@ namespace {
         return sampler;
     }
 
-    // GL's filtering for each level texture setting (ApplyTextureSampling).
-    VkSampler MakeSettingSampler(const VkDevice device, const RendererTextureSettings setting, const VkSamplerAddressMode address) {
-        switch (setting) {
-            case PIXEL_ART_LESS_MOIRE:
-                return MakeSampler(device, VK_FILTER_NEAREST, VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_LOD_CLAMP_NONE, address, address);
-            case PIXEL_ART_SMOOTH_DISTANCE:
-            case RETRO:
-                return MakeSampler(device, VK_FILTER_NEAREST, VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_LOD_CLAMP_NONE, address, address);
-            case REALISTIC_NORMAL:
-            case LOW_RES:
-                return MakeSampler(device, VK_FILTER_LINEAR, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_LOD_CLAMP_NONE, address, address);
-            case PIXEL_ART_SHIMMERY:
-            default:
-                return MakeSampler(device, VK_FILTER_NEAREST, VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, 0.0f, address, address);
+    VkSamplerAddressMode WrapToVk(const CustomRendererSettings::WrapMode wrap, const bool mirrorClampSupported) {
+        using Wrap = CustomRendererSettings::WrapMode;
+        switch (wrap) {
+            case Wrap::MIRROR_REPEAT: return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+            case Wrap::CLAMP_TO_EDGE: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+            case Wrap::CLAMP_TO_BORDER: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+            case Wrap::MIRROR_CLAMP_TO_EDGE:
+                return mirrorClampSupported ? VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+            case Wrap::REPEAT:
+            default: return VK_SAMPLER_ADDRESS_MODE_REPEAT;
         }
     }
 
@@ -291,6 +288,21 @@ bool Vulkan::InitDevice() {
     VkPhysicalDeviceFeatures maskFeatures{};
     maskFeatures.independentBlend = VK_TRUE;
     independentBlendSupported = vkbPhysical.enable_features_if_present(maskFeatures);
+
+    // Wanted, not needed: a Custom texture setting's anisotropic filtering
+    // and Mirror Once, then Clamp wrap. Without them they're left out.
+    VkPhysicalDeviceFeatures anisotropyFeatures{};
+    anisotropyFeatures.samplerAnisotropy = VK_TRUE;
+    samplerAnisotropySupported = vkbPhysical.enable_features_if_present(anisotropyFeatures);
+    VkPhysicalDeviceVulkan12Features mirrorClampFeatures{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+    mirrorClampFeatures.samplerMirrorClampToEdge = VK_TRUE; // merged into the required 1.2 features
+    mirrorClampToEdgeSupported = vkbPhysical.enable_extension_features_if_present(mirrorClampFeatures);
+    {
+        VkPhysicalDeviceProperties limitsProperties{};
+        vkGetPhysicalDeviceProperties(vkbPhysical.physical_device, &limitsProperties);
+        maxSamplerAnisotropy = std::max(limitsProperties.limits.maxSamplerAnisotropy, 1.0f);
+        maxSamplerLodBias = limitsProperties.limits.maxSamplerLodBias;
+    }
     if (!independentBlendSupported) spdlog::warn("Vulkan: the GPU lacks independentBlend; post shaders' SurfaceMask reads 0 everywhere");
 
     vkb::DeviceBuilder deviceBuilder(vkbPhysical);
@@ -578,10 +590,11 @@ bool Vulkan::InitSamplers() {
     samplers[SAMPLER_LINEAR_CLAMP] = MakeSampler(device, VK_FILTER_LINEAR, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, 0.0f, clamp, clamp);
     samplers[SAMPLER_NEAREST_CLAMP] = MakeSampler(device, VK_FILTER_NEAREST, VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, 0.0f, clamp, clamp);
 
-    for (int setting = 0; setting < 8; ++setting) {
-        samplers[SAMPLER_ATLAS_FIRST + setting] = MakeSettingSampler(device, static_cast<RendererTextureSettings>(setting), clamp);
-        samplers[SAMPLER_MODEL_FIRST + setting] = MakeSettingSampler(device, static_cast<RendererTextureSettings>(setting), repeat);
-    }
+    // Placeholders until SyncLevelSamplers makes the level's (descriptors
+    // can't be left empty here: the sampler binding isn't partially bound).
+    samplers[SAMPLER_ATLAS] = MakeSampler(device, VK_FILTER_NEAREST, VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, 0.0f, clamp, clamp);
+    samplers[SAMPLER_MODEL] = MakeSampler(device, VK_FILTER_NEAREST, VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, 0.0f, repeat, repeat);
+    levelSamplersMade = false;
 
     std::vector<VkDescriptorImageInfo> infos;
     for (const VkSampler sampler : samplers) {
@@ -597,6 +610,77 @@ bool Vulkan::InitSamplers() {
     write.pImageInfo = infos.data();
     vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
     return true;
+}
+
+// SAMPLER_ATLAS and SAMPLER_MODEL from the level's texture setting. Called
+// with no frame open (Commands): the sampler binding can't be updated while
+// a command buffer that uses it is pending, so this waits for the GPU, which
+// only happens when the setting changes.
+void Vulkan::SyncLevelSamplers() {
+    using Mip = CustomRendererSettings::MipmapMode;
+    if (bindlessSet == VK_NULL_HANDLE || samplers[SAMPLER_ATLAS] == VK_NULL_HANDLE) return;
+    const TextureSampling sampling = ResolveTextureSampling(LevelManager::CurrentLevel().rendererSettings);
+    if (levelSamplersMade && sampling == levelSampling) return;
+
+    VkSamplerCreateInfo info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    info.magFilter = sampling.magLinear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    info.minFilter = sampling.minLinear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    info.mipmapMode = sampling.mipmapMode == Mip::LINEAR ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    // The atlas and model images always have mips: the LOD range decides
+    // whether they're read. Without mipmaps only the full image is.
+    info.minLod = sampling.mipmaps ? sampling.minLod : 0.0f;
+    info.maxLod = sampling.mipmaps ? sampling.maxLod : 0.0f;
+#ifdef __APPLE__
+    info.mipLodBias = 0.0f; // MoltenVK has no samplerMipLodBias
+#else
+    info.mipLodBias = std::clamp(sampling.lodBias, -maxSamplerLodBias, maxSamplerLodBias);
+#endif
+    if (samplerAnisotropySupported && sampling.anisotropy > 1.0f) {
+        info.anisotropyEnable = VK_TRUE;
+        info.maxAnisotropy = std::min(sampling.anisotropy, maxSamplerAnisotropy);
+    }
+    info.borderColor = sampling.vkBorderColor;
+
+    VkSamplerCreateInfo atlasInfo = info;
+    atlasInfo.addressModeU = atlasInfo.addressModeV = atlasInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    VkSamplerCreateInfo modelInfo = info;
+    modelInfo.addressModeU = WrapToVk(sampling.wrapU, mirrorClampToEdgeSupported);
+    modelInfo.addressModeV = WrapToVk(sampling.wrapV, mirrorClampToEdgeSupported);
+    modelInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+
+    VkSampler atlasSampler = VK_NULL_HANDLE;
+    VkSampler modelSampler = VK_NULL_HANDLE;
+    if (vkCreateSampler(device, &atlasInfo, nullptr, &atlasSampler) != VK_SUCCESS ||
+        vkCreateSampler(device, &modelInfo, nullptr, &modelSampler) != VK_SUCCESS) {
+        if (atlasSampler != VK_NULL_HANDLE) vkDestroySampler(device, atlasSampler, nullptr);
+        spdlog::error("Vulkan: making the samplers for the level's texture setting failed");
+        levelSampling = sampling; // don't retry every frame
+        levelSamplersMade = true;
+        return;
+    }
+
+    vkDeviceWaitIdle(device); // frames in flight may still read the old ones
+
+    vkDestroySampler(device, samplers[SAMPLER_ATLAS], nullptr);
+    vkDestroySampler(device, samplers[SAMPLER_MODEL], nullptr);
+    samplers[SAMPLER_ATLAS] = atlasSampler;
+    samplers[SAMPLER_MODEL] = modelSampler;
+
+    const VkDescriptorImageInfo infos[2] = {
+        {atlasSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
+        {modelSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
+    };
+    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    write.dstSet = bindlessSet;
+    write.dstBinding = BINDING_SAMPLERS;
+    write.dstArrayElement = SAMPLER_ATLAS;
+    write.descriptorCount = 2;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+    write.pImageInfo = infos;
+    vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+
+    levelSampling = sampling;
+    levelSamplersMade = true;
 }
 
 void Vulkan::DestroyDevice() {
@@ -1059,6 +1143,9 @@ VkCommandBuffer Vulkan::Commands() {
     frame.arena.used = 0;
 
     vkResetCommandPool(device, frame.pool, 0);
+
+    // A new texture setting (or Custom field): new samplers, while no frame is recorded.
+    SyncLevelSamplers();
 
     VkCommandBufferBeginInfo beginInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;

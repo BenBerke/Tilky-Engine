@@ -196,6 +196,8 @@ enemy adds that script to the drop for you, so change these numbers in the scrip
 **Roll Friction** (0.7) and **Stop Speed** (64). Throwing it is on the **QuickActions** script of the Player:
 **Throw Speed** (680) and **Throw Lift** (160).
 
+To play without grenades or kicks, untick **Can Throw Grenades** or **Can Kick** on the same QuickActions script.
+
 Each explosion is on the **Explosion** script of its prefab in `Prefabs/Effects`: **Radius** (128), **Damage**
 (128, Doom's), **Knockback** (340), **Lift** (0.45), and the shake fields [above](#screen-shake-and-recoil).
 **Wait For Frame Event** makes it go off when its flipbook reaches a frame whose **Event Function** is `Explode`,
@@ -229,5 +231,8 @@ These pages list the rest:
 - Movement, jumping, the Use key, health and armor: [Inside the player](12-Inside-The-Player.md).
 - Enemy speed, health, pain and attacks: [Change the enemies](13-Change-Enemies.md).
 - Weapon damage, ammo and pickups: [Change the weapons and pickups](14-Change-Weapons-And-Pickups.md).
+
+To turn the kit's extras off one by one (grenades, the kick, shake, screen blood and more), see
+[Common changes](19-Common-Changes.md).
 
 Next: back to the [guide's contents](README.md)

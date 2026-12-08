@@ -41,7 +41,7 @@ namespace {
         const int width,
         const int height,
         const int rowLengthPixels,
-        const RendererTextureSettings setting
+        const TextureSampling& setting
     ) {
         GLuint texture = 0;
         glGenTextures(1, &texture);
@@ -56,10 +56,8 @@ namespace {
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 
         // Model UVs routinely leave 0..1 to tile a texture across a surface.
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-
-        ApplyTextureSampling(setting);
+        // (Repeat unless a Custom texture setting says otherwise.)
+        ApplyTextureSampling(setting, GL_TEXTURE_2D, true);
 
         glBindTexture(GL_TEXTURE_2D, 0);
 
@@ -68,7 +66,7 @@ namespace {
 
     GLuint CreateModelTexture(
         const ModelLoader::ModelTextureSource& source,
-        const RendererTextureSettings setting,
+        const TextureSampling& setting,
         const std::string& modelFileName
     ) {
         if (!source.rgbaPixels.empty())
@@ -312,7 +310,7 @@ void OpenGL::ReleaseUnusedModelAssets(const Uint64 nowTicks) {
     }
 }
 
-void OpenGL::ApplyModelTextureSampling(const RendererTextureSettings setting) {
+void OpenGL::ApplyModelTextureSampling(const TextureSampling& setting) {
     modelTextureSetting = setting;
 
     for (const GpuModelAsset& asset : modelAssets | std::views::values) {
@@ -320,7 +318,7 @@ void OpenGL::ApplyModelTextureSampling(const RendererTextureSettings setting) {
             if (texture == 0) continue;
 
             glBindTexture(GL_TEXTURE_2D, texture);
-            ApplyTextureSampling(setting);
+            ApplyTextureSampling(setting, GL_TEXTURE_2D, true);
         }
     }
 
@@ -349,8 +347,8 @@ void OpenGL::BuildGpuModels() {
     Level& level = LevelManager::CurrentLevel();
 
     // Before acquiring, so newly loaded textures already use the current setting.
-    if (level.rendererSettings.textureSetting != modelTextureSetting)
-        ApplyModelTextureSampling(level.rendererSettings.textureSetting);
+    const TextureSampling sampling = ResolveTextureSampling(level.rendererSettings);
+    if (sampling != modelTextureSetting) ApplyModelTextureSampling(sampling);
 
     const Uint64 nowTicks = SDL_GetTicks();
 

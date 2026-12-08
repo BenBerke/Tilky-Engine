@@ -38,6 +38,7 @@ whenever you need them, in any order, though page 11 helps with all the others.
 | 16 | [More engine features](16-More-Engine-Features.md) | Every event and dispatch, chains, linedefs, lighting, sound and scripts |
 | 17 | [When something goes wrong](17-Troubleshooting.md) | Common problems and how to fix them |
 | 18 | [Tune the feel](18-Tune-The-Feel.md) | Every field for screen shake, view bob, weapon sway, screen blood, gore, the face and more |
+| 19 | [Common changes](19-Common-Changes.md) | Recipes: remove grenades, the kick, screen shake, screen blood, the crosshair and more |
 
 ## Words you'll meet
 

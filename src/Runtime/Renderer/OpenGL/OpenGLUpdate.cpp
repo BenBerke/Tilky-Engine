@@ -89,6 +89,7 @@ void OpenGL::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     glUniform4f(clipPlaneUniform, 0.0f, 0.0f, 0.0f, 1.0f);
 
     glActiveTexture(GL_TEXTURE0);
+    SyncAtlasSampling(); // a preset or Custom field changed since: re-sample (binds the atlas)
     glBindTexture(GL_TEXTURE_2D_ARRAY, atlasTexture);
 
     glUniform1i(glGetUniformLocation(projectionShader->ID, "uAtlas"), 0);

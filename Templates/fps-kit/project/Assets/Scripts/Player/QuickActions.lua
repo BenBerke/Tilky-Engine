@@ -10,7 +10,12 @@
 -- Change the keys and numbers below in the inspector, on the Player prefab. To make
 -- something kickable without hurting it, give it the Kickable tag and a Rigidbody:
 -- that's how the Explosive Barrel works.
+--
+-- Untick Can Kick or Can Throw Grenades to play without them. With grenades off, the
+-- HUD's grenade counter (the entities in GRENADE_HUD below) is hidden too.
 
+public bool canKick = true
+public bool canThrowGrenades = true
 public Key kickKey = Key.F
 public Key grenadeKey = Key.G
 
@@ -43,6 +48,10 @@ public number throwFlipbookSeconds = 0.42
 public string throwSound = "Sounds/FX/grenade throw.wav"
 public string pinSound = "Sounds/FX/grenade pin.wav"
 public string noneSound = "Sounds/Player/no way.wav"
+
+-- The HUD entities that show grenades, hidden while Can Throw Grenades is off.
+local GRENADE_HUD = { "Grenade Icon", "Grenades Number", "Grenades Digit 1", "Grenades Digit 2" }
+local grenadeHudShown = nil
 
 local kickWait = 0
 local kickLands = -1
@@ -154,8 +163,19 @@ local function ThrowGrenade()
     Audio.Play2D(throwSound)
 end
 
+-- Checked every frame, so a script can turn grenades on and off while the game runs.
+local function ShowGrenadeHud(show)
+    if show == grenadeHudShown then return end
+    grenadeHudShown = show
+    for _, name in ipairs(GRENADE_HUD) do
+        local hud = Game.FindEntity(name)
+        if hud ~= nil and hud.isValid then hud.enabled = show end
+    end
+end
+
 function Update()
     local dt = GameTime.deltaTime
+    ShowGrenadeHud(canThrowGrenades)
     kickWait = kickWait - dt
     throwWait = throwWait - dt
     actionLeft = actionLeft - dt
@@ -174,14 +194,14 @@ function Update()
 
     if GameTime.timeScale == 0 or not alive then return end
 
-    if Input.GetKeyDown(kickKey) and kickWait <= 0 then
+    if canKick and Input.GetKeyDown(kickKey) and kickWait <= 0 then
         kickWait = kickTime
         kickLands = kickHitDelay
         Audio.Play2D(kickSwingSound)
         ShowAction(kickFlipbook, kickFlipbookSeconds)
     end
 
-    if Input.GetKeyDown(grenadeKey) and throwWait <= 0 then
+    if canThrowGrenades and Input.GetKeyDown(grenadeKey) and throwWait <= 0 then
         if Game.GetVariable(ammoVariable) > 0 then
             throwWait = throwTime
             throwLeaves = throwReleaseDelay

@@ -301,9 +301,9 @@ protected:
     [[nodiscard]] int MaxAtlasPages() const override;
     void CreateAtlasGpu(int pageCount) override;
     void UploadAtlasPage(int page, const unsigned char* pixels) override;
-    void FinishAtlasGpu(RendererTextureSettings setting) override;
+    void FinishAtlasGpu(const TextureSampling& sampling) override;
     void UploadAtlasRegionGpu(int page, int x, int y, int width, int height, const unsigned char* pixels) override;
-    void RefreshAtlasGpu(RendererTextureSettings setting) override;
+    void RefreshAtlasGpu(const TextureSampling& sampling) override;
 
     // The level's UI Sprites and Texts over what's drawn (the end of Update).
     // `automap` (if any) goes over the UI Sprites with a negative Draw
@@ -408,9 +408,9 @@ private:
         SAMPLER_LINEAR_REPEAT,    // the 2D canvas
         SAMPLER_LINEAR_CLAMP,     // the 2D canvas, glyphs
         SAMPLER_NEAREST_CLAMP,    // panel images
-        SAMPLER_ATLAS_FIRST,      // + RendererTextureSettings, clamped
-        SAMPLER_MODEL_FIRST = SAMPLER_ATLAS_FIRST + 8, // + RendererTextureSettings, repeat
-        SAMPLER_COUNT = SAMPLER_MODEL_FIRST + 8
+        SAMPLER_ATLAS,            // the level's texture setting, clamped (SyncLevelSamplers)
+        SAMPLER_MODEL,            // the level's texture setting, its wraps (models)
+        SAMPLER_COUNT
     };
     std::array<VkSampler, SAMPLER_COUNT> samplers{};
 
@@ -481,7 +481,6 @@ private:
 
     // ---- The level's GPU data ----
     std::unordered_map<std::string, VulkanInternal::ModelAsset> modelAssets;
-    RendererTextureSettings modelTextureSetting = PIXEL_ART_SHIMMERY;
     std::vector<GpuModelInstance> gpuModelInstances;
     std::vector<VulkanInternal::ModelBatch> modelBatches;
     VkDeviceAddress modelInstanceAddress = 0;
@@ -490,7 +489,14 @@ private:
     Buffer textureRegionBuffer; // binding 5
     Buffer flatBuffer;          // binding 1, rebuilt when the flat layout changes
     Buffer atlasStaging;        // one page, while the atlas is being filled
-    RendererTextureSettings atlasSetting = PIXEL_ART_SHIMMERY;
+    // What SAMPLER_ATLAS and SAMPLER_MODEL were made from. Commands() remakes
+    // them, between frames, when the level's texture setting changes.
+    TextureSampling levelSampling;
+    bool levelSamplersMade = false;
+    bool samplerAnisotropySupported = false;
+    float maxSamplerAnisotropy = 1.0f;
+    float maxSamplerLodBias = 0.0f;
+    bool mirrorClampToEdgeSupported = false;
     std::vector<Image> standaloneTextures; // by GPUTexture::id - 1
     std::vector<unsigned> freeStandaloneIds;
     std::vector<Image> glyphPages;
@@ -506,6 +512,7 @@ private:
     bool InitFrames();
     bool InitBindless();
     bool InitSamplers();
+    void SyncLevelSamplers(); // VulkanContext.cpp
     void DestroyDevice();
 
     // hostReadable: mapped memory the CPU reads back (InvalidateBuffer first).
@@ -745,7 +752,7 @@ private:
     // ---- VulkanTextures.cpp ----
     [[nodiscard]] const Image* StandaloneImage(unsigned id) const;
     void DestroyPanelTargets();
-    uint32_t AtlasSampler() const { return SAMPLER_ATLAS_FIRST + static_cast<uint32_t>(atlasSetting); }
+    uint32_t AtlasSampler() const { return SAMPLER_ATLAS; }
 
     // Vulkan.cpp variant parts.
     bool InitImGui();

@@ -660,7 +660,7 @@ bool RendererCore::BuildTextureAtlasFromLevel() {
         UploadAtlasPage(currentPage, atlasPixels.data());
     }
 
-    FinishAtlasGpu(level.rendererSettings.textureSetting);
+    FinishAtlasGpu(ResolveTextureSampling(level.rendererSettings));
 
     atlasSignature = signature;
 
@@ -775,7 +775,7 @@ void RendererCore::ServiceLateTextures() {
         return;
     }
 
-    if (added) RefreshAtlasGpu(level.rendererSettings.textureSetting);
+    if (added) RefreshAtlasGpu(ResolveTextureSampling(level.rendererSettings));
 }
 
 // Decodes an image to RGBA8 once and keeps it until the file changes on disk,

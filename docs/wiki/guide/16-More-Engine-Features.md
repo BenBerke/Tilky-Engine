@@ -130,6 +130,7 @@ secret room's walls can stay off the map until found; see [Wall](../Wall.md#auto
 corridors flicker.
 
 **World Settings > Rendering** has the sky and the fade into the distance, which you met on [page 10](10-Finish-Your-Game.md).
+Every setting there is on [Rendering Settings](../RenderingSettings.md).
 
 The **Lamp** decorations don't give off light by themselves. Sectors do. To fake a lamp's glow, draw a small brighter sector around it.
 

@@ -6,6 +6,7 @@
 #define TILKY_ENGINE_LEVEL_H
 
 #include <AL/al.h>
+#include <algorithm>
 #include <array>
 #include <vector>
 #include <string>
@@ -144,14 +145,17 @@ struct WorldSettings {
     std::vector<std::uint64_t> uiLayouts;
 };
 
-// See src/Runtime/Renderer/OpenGL/OpenGLInit.cpp
+// The level's Texture Filtering Preset. The values are saved as numbers, so
+// they keep their places: RETRO and LOW_RES are no longer offered (they drew
+// exactly like PIXEL_ART_SMOOTH_DISTANCE and REALISTIC_NORMAL), and levels
+// saved with them load as those (LevelSerialization).
 enum RendererTextureSettings {
     PIXEL_ART_SHIMMERY,
     PIXEL_ART_LESS_MOIRE,
     PIXEL_ART_SMOOTH_DISTANCE,
     REALISTIC_NORMAL,
-    RETRO,
-    LOW_RES,
+    RETRO,   // retired: loads as PIXEL_ART_SMOOTH_DISTANCE
+    LOW_RES, // retired: loads as REALISTIC_NORMAL
     CUSTOM,
 
     COUNT,
@@ -258,6 +262,97 @@ struct RendererSettings {
     // through a gateway seen in it. Openings past it are drawn black.
     int gatewayDepth = 2;
 };
+
+// What a level's texture setting asks the GPU for: the preset, or Custom's
+// fields. Both renderers sample walls, floors, sprites (the atlas) and models
+// from this. The atlas is always clamped, because its shader tiles each
+// texture itself: the wraps and border colour are for models only.
+struct TextureSampling {
+    using Custom = CustomRendererSettings;
+
+    bool mipmaps = false;    // make (OpenGL) and use the smaller copies
+    bool magLinear = false;
+    bool minLinear = false;
+    Custom::MipmapMode mipmapMode = Custom::MipmapMode::NONE; // NONE whenever !mipmaps
+    float anisotropy = 1.0f; // 1 = off; each renderer clamps to its GPU's limit
+    float lodBias = 0.0f;
+    float minLod = 0.0f;
+    float maxLod = 1000.0f;
+    Custom::WrapMode wrapU = Custom::WrapMode::REPEAT;
+    Custom::WrapMode wrapV = Custom::WrapMode::REPEAT;
+    std::array<float, 4> borderColor{0.0f, 0.0f, 0.0f, 0.0f}; // OpenGL
+    VkBorderColor vkBorderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK; // Vulkan, float colours only
+    int baseLevel = 0;       // OpenGL only
+    int maxLevel = 1000;     // OpenGL only
+
+    bool operator==(const TextureSampling&) const = default;
+};
+
+inline TextureSampling ResolveTextureSampling(const RendererSettings& settings) {
+    using Custom = CustomRendererSettings;
+    TextureSampling sampling;
+
+    switch (settings.textureSetting) {
+        case PIXEL_ART_LESS_MOIRE:
+            sampling.mipmaps = true;
+            sampling.mipmapMode = Custom::MipmapMode::NEAREST;
+            break;
+        case PIXEL_ART_SMOOTH_DISTANCE:
+        case RETRO:
+            sampling.mipmaps = true;
+            sampling.mipmapMode = Custom::MipmapMode::LINEAR;
+            break;
+        case REALISTIC_NORMAL:
+        case LOW_RES:
+            sampling.mipmaps = true;
+            sampling.magLinear = true;
+            sampling.minLinear = true;
+            sampling.mipmapMode = Custom::MipmapMode::LINEAR;
+            break;
+        case CUSTOM: {
+            const Custom custom = settings.customSettings.value_or(Custom{});
+            sampling.mipmaps = custom.generateMipmaps && custom.mipmapMode != Custom::MipmapMode::NONE;
+            sampling.magLinear = custom.magFilter == Custom::FilterMode::LINEAR;
+            sampling.minLinear = custom.minFilter == Custom::FilterMode::LINEAR;
+            sampling.mipmapMode = sampling.mipmaps ? custom.mipmapMode : Custom::MipmapMode::NONE;
+            sampling.anisotropy = std::max(custom.aniostropy, 1.0f);
+            sampling.lodBias = custom.lodBias;
+            sampling.minLod = std::max(custom.minLoad, 0.0f);
+            sampling.maxLod = std::max(custom.maxLoad, sampling.minLod);
+            sampling.wrapU = custom.addressU;
+            sampling.wrapV = custom.addressV;
+            if (custom.backendType == RendererBackend::VULKAN) {
+                // Integer border colours don't suit the RGBA8 textures: their float twins.
+                switch (custom.backend.vk.borderColor) {
+                    case VK_BORDER_COLOR_INT_OPAQUE_BLACK:
+                    case VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK:
+                        sampling.vkBorderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
+                        sampling.borderColor = {0.0f, 0.0f, 0.0f, 1.0f};
+                        break;
+                    case VK_BORDER_COLOR_INT_OPAQUE_WHITE:
+                    case VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE:
+                        sampling.vkBorderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+                        sampling.borderColor = {1.0f, 1.0f, 1.0f, 1.0f};
+                        break;
+                    default:
+                        break;
+                }
+            }
+            else {
+                const Custom::OpenGL& gl = custom.backend.gl;
+                for (int i = 0; i < 4; ++i) sampling.borderColor[i] = gl.borderColor[i];
+                sampling.baseLevel = std::max(gl.baseLevel, 0);
+                sampling.maxLevel = std::max(gl.maxLevel, sampling.baseLevel);
+            }
+            break;
+        }
+        case PIXEL_ART_SHIMMERY:
+        default:
+            break;
+    }
+
+    return sampling;
+}
 
 constexpr int MAX_GATEWAY_DEPTH = 8;
 

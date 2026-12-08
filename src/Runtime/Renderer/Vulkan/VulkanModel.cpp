@@ -169,8 +169,7 @@ void Vulkan::DestroyAllModelAssets() {
 void Vulkan::BuildGpuModels() {
     Level& level = LevelManager::CurrentLevel();
 
-    // The sampler follows the level's setting (OpenGL re-sets its textures).
-    modelTextureSetting = level.rendererSettings.textureSetting;
+    // SAMPLER_MODEL follows the level's setting (SyncLevelSamplers; OpenGL re-sets its textures).
 
     const Uint64 nowTicks = SDL_GetTicks();
 
@@ -235,7 +234,7 @@ void Vulkan::DrawGpuModels() {
     BindStorage(MODEL_INSTANCE_BINDING, modelInstanceAddress);
     SetInt("renderMode", RENDER_MODEL);
 
-    const uint32_t sampler = SAMPLER_MODEL_FIRST + static_cast<uint32_t>(modelTextureSetting);
+    const uint32_t sampler = SAMPLER_MODEL;
 
     for (const ModelBatch& batch : modelBatches) {
         SetInt("uModelInstanceOffset", batch.firstInstance);
