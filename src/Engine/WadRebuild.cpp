@@ -31,6 +31,7 @@ namespace WadRebuild {
         struct Need {
             std::string path;
             std::size_t wad = 0;
+            std::vector<std::size_t> stack; // the WADs it's made from, game WAD first, when an add-on WAD is involved
             std::string lump;
             int kind = -1;    // -1: a kind this game doesn't know, never rebuilt
             std::string hash; // Wad::PixelHash for pictures, Wad::DataHash for sounds and music
@@ -176,6 +177,12 @@ namespace WadRebuild {
                 spdlog::error("WAD art: {} has a damaged recipe", need.path);
                 need.kind = -1;
             }
+            bool stackOk = true;
+            for (const nlohmann::json& index : file.value("stack", nlohmann::json::array())) {
+                stackOk = stackOk && index.is_number_unsigned() && index.get<std::size_t>() < wads.size();
+                if (stackOk) need.stack.push_back(index.get<std::size_t>());
+            }
+            if (!stackOk) need.kind = -1;
             if (!need.path.empty() && need.wad < wads.size()) needs.push_back(std::move(need));
         }
 
@@ -229,6 +236,8 @@ namespace WadRebuild {
         // Every WAD found, kept (with what it decoded) for the by-name pass
         // below when the export allows it.
         std::vector<OpenWad> substitutes;
+        // Every WAD that opened, for art made from a game WAD with an add-on on top.
+        std::vector<fs::path> gameWads, addOnWads;
 
         // Each WAD found is tried for whatever is still missing; the art must
         // match exactly, so the version of the WAD doesn't matter.
@@ -243,8 +252,10 @@ namespace WadRebuild {
                 const int palette = wad.file.Find("PLAYPAL");
                 return palette >= 0 && wad.file.Lumps()[palette].size >= 768;
             };
-            if (!wad.file.Open(candidate, error) || !hasPalette()) {
-                spdlog::info("WAD art: skipping {} ({})", candidate.string(), error.empty() ? "not a game WAD" : error);
+            const bool opened = wad.file.Open(candidate, error);
+            if (opened) (wad.file.IsIwad() ? gameWads : addOnWads).push_back(candidate);
+            if (!opened || !hasPalette()) {
+                spdlog::info("WAD art: skipping {} ({})", candidate.string(), error.empty() ? "not a game WAD on its own" : error);
                 continue;
             }
 
@@ -255,6 +266,30 @@ namespace WadRebuild {
             spdlog::info("WAD art: {} file(s) from {}", used, candidate.string());
 
             if (freedoomAllowed) substitutes.push_back(std::move(wad));
+        }
+
+        // Art made from an add-on WAD loaded over a game WAD: each pair the
+        // player has is tried, the add-on on top, for what is still missing.
+        const auto stackNeedsLeft = [&] {
+            return std::ranges::any_of(needs, [](const Need& need) { return !need.done && need.stack.size() > 1; });
+        };
+        for (const fs::path& gamePath : gameWads) {
+            for (const fs::path& addOnPath : addOnWads) {
+                if (!stackNeedsLeft()) break;
+
+                OpenWad stack{addOnPath};
+                Wad::File addOn;
+                std::string error;
+                if (!stack.file.Open(gamePath, error) || !addOn.Open(addOnPath, error) || !stack.file.AddOnTop(addOn, error)) {
+                    spdlog::info("WAD art: can't load {} over {} ({})", addOnPath.string(), gamePath.string(), error);
+                    continue;
+                }
+
+                int used = 0;
+                for (Need& need : needs)
+                    if (!need.done && need.stack.size() > 1 && take(stack, need, true)) ++used;
+                spdlog::info("WAD art: {} file(s) from {} loaded over {}", used, addOnPath.string(), gamePath.string());
+            }
         }
 
         // What no WAD had exactly: a file of the same name from any WAD the
@@ -272,8 +307,12 @@ namespace WadRebuild {
 
         AssetFS::AddGeneratedFiles(std::move(generated));
 
-        for (const Need& need : needs)
-            if (!need.done) ++wads[need.wad].missingFiles;
+        for (const Need& need : needs) {
+            if (need.done) continue;
+            ++wads[need.wad].missingFiles;
+            // Made over a game WAD and the player has none: that one is missing too.
+            if (need.stack.size() > 1 && gameWads.empty() && need.stack.front() != need.wad) ++wads[need.stack.front()].missingFiles;
+        }
         for (const MissingWad& wad : wads)
             if (wad.missingFiles > 0) missing.push_back(wad);
 

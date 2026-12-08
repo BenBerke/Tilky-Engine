@@ -21,6 +21,7 @@ namespace WadRebuild {
     // In the pack's root, written by the exporter:
     // {"wads": [{"file", "game"}...],
     //  "files": [{"path" (from the pack root), "wad" (index), "lump",
+    //             "stack" (indexes, game WAD first: made from an add-on WAD loaded over it; optional),
     //             "kind" ("wall"/"flat"/"sprite"/"graphic"/"compose"/"sound"/"music"),
     //             "compose" (kind "compose" only: see ParseCompose),
     //             "pixels" (Wad::PixelHash; pictures) or "data" (Wad::DataHash; sounds, music)}...],

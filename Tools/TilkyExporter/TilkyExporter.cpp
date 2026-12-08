@@ -1317,20 +1317,31 @@ static bool PrepareWadArt(const fs::path& projectDir, const fs::path& stagingDir
             continue;
         }
 
-        const std::string wadMd5 = entry->value("wad", "");
-        auto [index, added] = wadIndex.emplace(wadMd5, list["wads"].size());
-        if (added) {
-            const nlohmann::json& info = wadInfo.contains(wadMd5) ? wadInfo[wadMd5] : emptyObject;
-            const std::string wadFile = info.value("file", "the WAD");
-            const std::string game = info.value("game", "");
-            list["wads"].push_back({{"file", wadFile}, {"game", game}});
-            out.wads.push_back(game.empty() ? wadFile : wadFile + " (" + game + ")");
-        }
+        // Each WAD's place in the list, added the first time a file needs it.
+        const auto indexOf = [&](const std::string& wadMd5) {
+            auto [index, added] = wadIndex.emplace(wadMd5, list["wads"].size());
+            if (added) {
+                const nlohmann::json& info = wadInfo.contains(wadMd5) ? wadInfo[wadMd5] : emptyObject;
+                const std::string wadFile = info.value("file", "the WAD");
+                const std::string game = info.value("game", "");
+                list["wads"].push_back({{"file", wadFile}, {"game", game}});
+                out.wads.push_back(game.empty() ? wadFile : wadFile + " (" + game + ")");
+            }
+            return index->second;
+        };
+
+        // An add-on WAD's file: the game WAD first, then the add-on (the
+        // game WAD comes first in the summary too).
+        nlohmann::json stack = nlohmann::json::array();
+        if (entry->contains("stack") && (*entry)["stack"].is_array())
+            for (const nlohmann::json& wadMd5 : (*entry)["stack"])
+                if (wadMd5.is_string()) stack.push_back(indexOf(wadMd5.get<std::string>()));
 
         nlohmann::json item = {
-            {"path", "Assets/" + key}, {"wad", index->second}, {"lump", entry->value("lump", "")},
+            {"path", "Assets/" + key}, {"wad", indexOf(entry->value("wad", ""))}, {"lump", entry->value("lump", "")},
             {"kind", kind}, {audio ? "data" : "pixels", pixels},
         };
+        if (stack.size() > 1) item["stack"] = std::move(stack);
         // A template file the swap put together from several lumps: how to do it again.
         if (entry->contains("compose")) item["compose"] = (*entry)["compose"];
         list["files"].push_back(std::move(item));

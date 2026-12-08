@@ -65,7 +65,7 @@ nothing. Check `isValid` on any entity you keep around between frames.
 | `id` | integer | read-only | Stable ID, unique within the level. It never changes while the level is loaded. |
 | `isValid` | boolean | read-only | `false` once the entity has been destroyed. |
 | `name` | string | read/write | The display name. |
-| `enabled` | boolean | read/write | Whether the entity's scripts run. See [enabled](#enabled). |
+| `enabled` | boolean | read/write | Whether the entity is switched on: drawn, solid, heard and running its scripts. See [enabled](#enabled). |
 | `tagCount` | integer | read-only | Number of tags. |
 | `hasScript` | boolean | read-only | `true` if any script is attached. |
 
@@ -161,17 +161,31 @@ end
 
 ## enabled
 
-`entity.enabled` is the entity's on/off switch **for scripts**:
+`entity.enabled` switches the whole entity off and on, like the Enabled box at the top of the
+inspector. While it is `false`:
 
-- When it is `false`, none of the entity's scripts get `Update` or `FixedUpdate`, and they don't
-  receive collision, trigger or sector-change callbacks. Each script gets `OnDisable` once.
-- Turning it back on calls `OnEnable` (and `Start`, the first time) on every script whose own
-  Enabled box is ticked.
-- It does **not** hide the entity, stop its physics or stop its sound. A disabled entity is still
-  drawn, still collides and is still counted inside its sector. To make something disappear, change
-  the components themselves: shrink its [Transform](Transform.md) scale to 0 so its sprite or model
-  isn't drawn, and turn off its [collider](Collider.md). See the example below.
-- It is saved with the level.
+- **Scripts:** none of its scripts get `Update` or `FixedUpdate`, and they don't receive collision,
+  trigger or sector-change callbacks. Each script gets `OnDisable` once.
+- **Drawing:** its sprites, models, UI sprites and UI texts aren't drawn. In the editor it is
+  still shown, greyed out, so you can find and select it.
+- **Physics:** its colliders leave physics, so nothing bumps into it and rays pass through it. A
+  rigidbody stops where it is but keeps its velocity, and carries on when the entity is enabled
+  again. It isn't carried by moving floors.
+- **Everything else:** its sounds pause, its flipbooks pause on the current frame, its particle
+  emitters stop, its Player Controller ignores input, its Pathfinder and Monster AI stop thinking
+  and its UI buttons can't be clicked. If its camera is the active one, the screen shows
+  *No Active Camera*.
+- **Events:** its own events (triggers, Receive Ray, timers) don't fire, and dispatches sent to it
+  are ignored, except **Enable Entity** and **Destroy Entity**.
+- It is still found by `Game.FindEntity`, `Game.FindEntitiesWithTag` and the like, and its handle
+  stays valid.
+
+Turning it back on resumes all of that where it stopped, and calls `OnEnable` (and `Start`, the
+first time) on every script whose own Enabled box is ticked. If it is enabled while standing inside
+a trigger, the trigger's enter callback fires again. Disabling it inside a trigger doesn't fire the
+exit callback.
+
+It is saved with the level.
 
 ## Destroying entities
 
@@ -424,30 +438,23 @@ end
 
 ### Hide and show an entity
 
-`enabled` doesn't hide anything, so change the parts you can see and touch. A sprite's colour
-alpha doesn't hide it either (only transparent pixels in the texture are cut out), but a sprite or
-model with a scale of 0 isn't drawn:
+Set `enabled` from another entity's script: a disabled entity's own scripts don't run, so it can't
+switch itself back on. This lever hides every entity tagged `Bridge` and shows it again on the next
+use:
 
 ```lua
--- Scripts/Hideable.lua (entity with a Sprite or Model, and optionally a Collider)
-local shownScale
+-- Scripts/BridgeLever.lua (on the lever, with a trigger Collider)
+function OnTriggerEnter(other)
+    if not other.hasPlayerController then return end
 
-function Start()
-    shownScale = entity.transform.scale
-end
-
-public function SetShown(shown)
-    if shown then
-        entity.transform.scale = shownScale
-    else
-        entity.transform.scale = Vector3(0, 0, 0)
+    for _, part in ipairs(Game.FindEntitiesWithTag("Bridge")) do
+        part.enabled = not part.enabled
     end
-
-    if entity.collider ~= nil then entity.collider.isActive = shown end
 end
 ```
 
-Other scripts call it with `thing:GetScript("Hideable"):SetShown(false)`.
+Disabled entities are still found by tag, so the same loop finds them to show them again. To hide
+only a sprite and keep the entity solid and running, set the [sprite's](Sprite.md#is-active) `isActive` instead.
 
 ### Pick up whatever touches you
 

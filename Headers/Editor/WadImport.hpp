@@ -3,7 +3,10 @@
 
 // Dropping a .wad on the Asset Browser: tells the user what the WAD is
 // (commercial, free, or asks when unknown), then extracts its art, sounds and
-// music to Assets/WAD/<name>/. In a project made from a template that ships
+// music to Assets/WAD/<name>/. An add-on WAD (PWAD) is read loaded over a
+// game WAD (IWAD) imported before, which the user picks; only what it adds
+// or changes is extracted, and each file is copyrighted when any lump it was
+// made from is. In a project made from a template that ships
 // WadSwap.json the dialog also offers to replace the template's own files
 // with the WAD's (WadSwap).
 //

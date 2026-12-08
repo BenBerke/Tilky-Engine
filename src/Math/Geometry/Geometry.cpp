@@ -272,12 +272,14 @@ namespace Geometry {
         if (n < 3) return false;
 
         for (size_t i = 0, j = n - 1; i < n; j = i++) {
-            const bool isBetweenY =(polygon[i].y > point.y) != (polygon[j].y > point.y);
+            // Only edges spanning the point's y can cross the ray, and only
+            // they have a non-zero dy, so the division waits until then.
+            if ((polygon[i].y > point.y) == (polygon[j].y > point.y)) continue;
 
             const float value = (polygon[j].x - polygon[i].x) * (point.y - polygon[i].y) / (polygon[j].y - polygon[i].y) +
                 polygon[i].x;
 
-            if (isBetweenY && point.x < value) inside = !inside;
+            if (point.x < value) inside = !inside;
         }
 
         return inside;
@@ -288,6 +290,23 @@ namespace Geometry {
 
         for (const std::vector<Vector2>& hole : holes) {
             if (IsPointInPolygon(hole, point)) return false;
+        }
+
+        return true;
+    }
+
+    bool IsPointInSector(const Sector& sector, const Vector2& point) {
+        // A box cache that doesn't match the loops (someone wrote them
+        // without RecalculateBounds) is not trusted: plain test instead.
+        if (!sector.boundsValid || sector.innerLoopBounds.size() != sector.innerLoops.size())
+            return IsPointInPolygon(sector.vertices, sector.innerLoops, point);
+
+        if (!sector.bounds.Contains(point)) return false;
+        if (!IsPointInPolygon(sector.vertices, point)) return false;
+
+        for (size_t i = 0; i < sector.innerLoops.size(); ++i) {
+            if (!sector.innerLoopBounds[i].Contains(point)) continue;
+            if (IsPointInPolygon(sector.innerLoops[i], point)) return false;
         }
 
         return true;

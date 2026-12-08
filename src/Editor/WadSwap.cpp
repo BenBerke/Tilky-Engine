@@ -116,6 +116,7 @@ namespace WadSwap {
             std::optional<Wad::Image> image;
             const std::vector<std::uint8_t>* bytes = nullptr; // a sound or song (lives in the Context's cache)
             std::optional<WadRebuild::ComposeSpec> compose;
+            std::uint32_t sources = 0; // a sound's or song's (a picture's is in `image`)
             // Filled in when written:
             bool ok = false;
             std::string md5, hash, error;
@@ -125,8 +126,7 @@ namespace WadSwap {
         struct Context {
             const Wad::File& wad;
             const bool free;
-            const bool copyrighted;
-            const std::string& wadMd5;
+            const Origin& origin;
             const int wadPhase;
             const fs::path assets;
             const json& md5;    // the template's MD5 per file
@@ -262,10 +262,14 @@ namespace WadSwap {
                     std::erase_if(c.result.sizes, [&](const SizeChange& change) { return !change.actor && change.files.front() == job.path; });
                     continue;
                 }
+                // Unknown sources (a picture no lump drew): the strictest answer.
+                std::uint32_t sources = job.image ? job.image->sources : job.sources;
+                if (sources == 0) sources = ~0u;
                 json entry = {
-                    {"wad", c.wadMd5}, {"lump", job.lump}, {"kind", job.kind}, {"copyrighted", c.copyrighted},
+                    {"wad", c.origin.wadMd5}, {"lump", job.lump}, {"kind", job.kind}, {"copyrighted", (sources & c.origin.copyrightedSources) != 0},
                     {"md5", job.md5}, {"template", true}, {"wadPhase", c.wadPhase},
                 };
+                if (!c.origin.stack.empty()) entry["stack"] = c.origin.stack;
                 entry[job.image ? "pixels" : "data"] = job.hash;
                 if (job.compose) entry["compose"] = WadRebuild::ComposeToJson(*job.compose);
                 c.assetsEntries[job.path] = std::move(entry);
@@ -317,6 +321,7 @@ namespace WadSwap {
                     else {
                         Job job{path, lump, kind};
                         job.bytes = &it->second.bytes;
+                        job.sources = it->second.sources;
                         c.jobs.push_back(std::move(job));
                     }
                 }
@@ -490,7 +495,7 @@ namespace WadSwap {
         return groups;
     }
 
-    Result Run(const Wad::File& wad, const Wad::Identity& identity, const bool copyrighted, const std::string& wadMd5,
+    Result Run(const Wad::File& wad, const Wad::Identity& identity, const Origin& origin,
                const std::set<std::string>& groups, json& registry, std::atomic<int>& done, std::atomic<int>& total) {
         Result result;
         const json plan = LoadPlan(result.error);
@@ -506,7 +511,7 @@ namespace WadSwap {
         total = count;
 
         const json emptyObject = json::object();
-        Context c{wad, identity.status == Wad::Status::Free, copyrighted, wadMd5, WadPhase(wad), assets,
+        Context c{wad, identity.status == Wad::Status::Free, origin, WadPhase(wad), assets,
                   plan.contains("md5") && plan["md5"].is_object() ? plan["md5"] : emptyObject, registry["assets"], result, done};
 
         for (const json& recipe : plan["recipes"]) {

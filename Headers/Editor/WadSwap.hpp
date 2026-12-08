@@ -60,11 +60,19 @@ namespace WadSwap {
         std::string error; // the recipe file can't be read: nothing was done
     };
 
+    // Where the swapped files come from, for their registry entries.
+    struct Origin {
+        std::string wadMd5;             // the registry's "wad": the WAD dropped
+        std::vector<std::string> stack; // an add-on WAD over a game WAD: their MD5s, game WAD first; else empty
+        std::uint32_t copyrightedSources = 0; // Wad::SourceBit of each file of `wad` that is copyrighted
+    };
+
     // Overwrites the template's files in the chosen groups with `wad`'s
     // versions and adds their entries to `registry` (WadAssets.json's
     // content; the caller saves it). Runs on the import's worker thread.
-    // `total` is set once the work is known; `done` counts up.
-    Result Run(const Wad::File& wad, const Wad::Identity& identity, bool copyrighted, const std::string& wadMd5,
+    // `identity` is the game WAD's. A file is copyrighted when any lump it
+    // was made from is. `total` is set once the work is known; `done` counts up.
+    Result Run(const Wad::File& wad, const Wad::Identity& identity, const Origin& origin,
                const std::set<std::string>& groups, nlohmann::json& registry, std::atomic<int>& done, std::atomic<int>& total);
 
     // Resizes prefabs and UI layout pictures for `result.sizes`, and brings

@@ -229,7 +229,7 @@ namespace MapQueries {
     {
         // Fast path: still in the same sector (overwhelmingly common)
         if (hintSector >= 0 && hintSector < static_cast<int>(sectors.size())) {
-            if (Geometry::IsPointInPolygon(sectors[hintSector].vertices, sectors[hintSector].innerLoops, position)) return hintSector;
+            if (Geometry::IsPointInSector(sectors[hintSector], position)) return hintSector;
 
             // Check neighbours before doing a full scan. This is also
             // what catches the hint sector having been left through a
@@ -239,7 +239,7 @@ namespace MapQueries {
             for (const Sector* nb : sectors[hintSector].neighbors) {
                 if (nb == nullptr) continue;
                 const int ni = static_cast<int>(nb - sectors.data());
-                if (Geometry::IsPointInPolygon(sectors[ni].vertices, sectors[ni].innerLoops, position)) return ni;
+                if (Geometry::IsPointInSector(sectors[ni], position)) return ni;
             }
         }
 
@@ -253,8 +253,8 @@ namespace MapQueries {
         float bestArea = std::numeric_limits<float>::max();
 
         for (int i = 0; i < static_cast<int>(sectors.size()); ++i) {
-            if (!Geometry::IsPointInPolygon(sectors[i].vertices, sectors[i].innerLoops, position)) continue;
-            const float area = Geometry::PolygonAreaAbs(sectors[i].vertices);
+            if (!Geometry::IsPointInSector(sectors[i], position)) continue;
+            const float area = sectors[i].boundsValid ? sectors[i].area : Geometry::PolygonAreaAbs(sectors[i].vertices);
             if (area < bestArea) {
                 bestArea = area;
                 bestSector = i;
@@ -445,6 +445,7 @@ namespace MapQueries {
     }
 
     void RebuildSectorRuntimeLinks(Level& level) {
+        for (Sector& sector : level.sectors) sector.RecalculateBounds();
         RebuildLevelLookups(level);
         AssignWallsToSectors(level);
         AssignNeighborsToSectors(level);

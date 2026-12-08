@@ -1,10 +1,13 @@
 #include "Headers/Editor/WadLevels.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 
@@ -13,6 +16,7 @@
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Engine/WadReader.hpp"
 #include "Headers/Map/LevelManager.hpp"
+#include "Headers/Math/Geometry/Geometry.hpp"
 #include "Headers/Map/LevelSerialization.hpp"
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Map/MapTopology.hpp"
@@ -77,6 +81,14 @@ namespace WadLevels {
             for (int i = static_cast<int>(wad.Lumps().size()) - 1; i >= 0; --i)
                 if (wad.Lumps()[i].name == mapName) { marker = i; break; }
             if (marker < 0) { error = "no map " + mapName; return false; }
+            if (MapLump(wad, marker, 1, "TEXTMAP") >= 0) {
+                error = mapName + " is a UDMF map (text format), which the converter can't read yet";
+                return false;
+            }
+            if (MapLump(wad, marker, 11, "BEHAVIOR") >= 0) {
+                error = mapName + " is a Hexen-format map, which the converter can't read yet";
+                return false;
+            }
 
             const int things = MapLump(wad, marker, 1, "THINGS"), lines = MapLump(wad, marker, 2, "LINEDEFS");
             const int sides = MapLump(wad, marker, 3, "SIDEDEFS"), vertices = MapLump(wad, marker, 4, "VERTEXES");
@@ -312,6 +324,112 @@ namespace WadLevels {
             return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
         }
 
+        // ── UMAPINFO ────────────────────────────────────────────────────────
+        // The per-map info lump of Doom ports (an add-on WAD's next map,
+        // music, sky...). Parsed into {"MAP01": {"next": [["MAP02"]], ...}}:
+        // key lower case, one entry per time the key is given, each the list
+        // of its comma-separated values (strings, or numbers).
+
+        json ParseUmapinfo(const std::string& text, std::string& error) {
+            struct Token {
+                enum Kind { Word, Text, Number, Symbol, End } kind = End;
+                std::string value;
+            };
+            std::size_t at = 0;
+            const auto next = [&]() -> Token {
+                while (at < text.size()) {
+                    const char c = text[at];
+                    if (std::isspace(static_cast<unsigned char>(c))) { ++at; continue; }
+                    if (text.compare(at, 2, "//") == 0) { while (at < text.size() && text[at] != '\n') ++at; continue; }
+                    if (text.compare(at, 2, "/*") == 0) {
+                        const std::size_t end = text.find("*/", at + 2);
+                        at = end == std::string::npos ? text.size() : end + 2;
+                        continue;
+                    }
+                    break;
+                }
+                if (at >= text.size()) return {};
+                const char c = text[at];
+                if (c == '"') {
+                    std::string value;
+                    for (++at; at < text.size() && text[at] != '"'; ++at) {
+                        if (text[at] == '\\' && at + 1 < text.size()) ++at;
+                        value += text[at];
+                    }
+                    ++at;
+                    return {Token::Text, value};
+                }
+                if (std::isdigit(static_cast<unsigned char>(c)) || ((c == '-' || c == '+' || c == '.') && at + 1 < text.size() &&
+                                                                    std::isdigit(static_cast<unsigned char>(text[at + 1])))) {
+                    const std::size_t start = at++;
+                    while (at < text.size() && (std::isalnum(static_cast<unsigned char>(text[at])) || text[at] == '.')) ++at;
+                    return {Token::Number, text.substr(start, at - start)};
+                }
+                if (std::isalpha(static_cast<unsigned char>(c)) || c == '_') {
+                    const std::size_t start = at;
+                    while (at < text.size() && (std::isalnum(static_cast<unsigned char>(text[at])) || text[at] == '_')) ++at;
+                    return {Token::Word, text.substr(start, at - start)};
+                }
+                ++at;
+                return {Token::Symbol, std::string(1, c)};
+            };
+            const auto lower = [](std::string value) {
+                std::ranges::transform(value, value.begin(), [](const unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+                return value;
+            };
+            const auto upper = [](std::string value) {
+                std::ranges::transform(value, value.begin(), [](const unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+                return value;
+            };
+
+            json maps = json::object();
+            Token token = next();
+            while (token.kind != Token::End) {
+                if (token.kind != Token::Word || lower(token.value) != "map") { error = "expected 'map', found '" + token.value + "'"; return maps; }
+                const Token name = next();
+                if (name.kind != Token::Word && name.kind != Token::Text) { error = "a map has no name"; return maps; }
+                json& entry = maps[upper(name.value)];
+                if (!entry.is_object()) entry = json::object();
+                if (const Token open = next(); open.value != "{") { error = upper(name.value) + ": expected '{'"; return maps; }
+
+                token = next();
+                while (token.kind != Token::End && token.value != "}") {
+                    if (token.kind != Token::Word) { error = upper(name.value) + ": unexpected '" + token.value + "'"; return maps; }
+                    const std::string key = lower(token.value);
+                    if (const Token equals = next(); equals.value != "=") { error = upper(name.value) + ": expected '=' after " + key; return maps; }
+                    json values = json::array();
+                    for (;;) {
+                        const Token value = next();
+                        if (value.kind == Token::Number) {
+                            try { values.push_back(std::stod(value.value)); }
+                            catch (...) { values.push_back(value.value); }
+                        }
+                        else if (value.kind == Token::Text || value.kind == Token::Word) values.push_back(value.value);
+                        else { error = upper(name.value) + ": " + key + " has no value"; return maps; }
+                        token = next();
+                        if (token.value != ",") break;
+                    }
+                    entry[key].push_back(std::move(values));
+                }
+                if (token.kind == Token::End) { error = upper(name.value) + ": missing '}'"; return maps; }
+                token = next();
+            }
+            return maps;
+        }
+
+        // UMAPINFO's actor names (bossaction) as Doom thing numbers.
+        int UmapinfoThingNumber(std::string name) {
+            std::ranges::transform(name, name.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            static const std::map<std::string, int> kThings = {
+                {"zombieman", 3004}, {"shotgunguy", 9}, {"chaingunguy", 65}, {"wolfensteinss", 84}, {"doomimp", 3001},
+                {"demon", 3002}, {"spectre", 58}, {"lostsoul", 3006}, {"cacodemon", 3005}, {"hellknight", 69},
+                {"baronofhell", 3003}, {"arachnotron", 68}, {"painelemental", 71}, {"revenant", 66}, {"fatso", 67},
+                {"archvile", 64}, {"spidermastermind", 7}, {"cyberdemon", 16}, {"bossbrain", 88}, {"commanderkeen", 72},
+            };
+            const auto it = kThings.find(name);
+            return it != kThings.end() ? it->second : -1;
+        }
+
         // ── The converter ───────────────────────────────────────────────────
 
         // Doom's 35 tics a second.
@@ -345,6 +463,12 @@ namespace WadLevels {
             ID exitEntity = INVALID_ID, secretExitEntity = INVALID_ID;
             int nextDispatchNumber = 1;
             std::set<std::string> missingTextures;
+            std::set<std::string> missingLevels; // game WAD levels an add-on's exits lead to that don't exist
+            // This map's entry of the recipe's "maps", with the WAD's UMAPINFO
+            // laid over it (see BuildMapInfo).
+            json mapInfo = json::object();
+
+            void BuildMapInfo();
 
             // ── Small helpers ──
 
@@ -379,18 +503,47 @@ namespace WadLevels {
                 return options.levelPrefix.empty() ? map : options.levelPrefix + " " + map;
             }
 
+            // An exit's level for the map `next`: this WAD's level of it; for
+            // an add-on WAD, the game WAD's level of a map it doesn't have;
+            // anything else (the kit's menu) as it is.
+            std::string ExitLevel(const std::string& next) {
+                if (options.ownMaps.empty()) return wad.Find(next) >= 0 ? LevelName(next) : next;
+                if (std::ranges::find(options.ownMaps, next) != options.ownMaps.end()) return LevelName(next);
+                if (!IsMapName(next) || wad.Find(next) < 0) return next;
+
+                const std::string name = options.baseLevelPrefix.empty() ? next : options.baseLevelPrefix + " " + next;
+                if (!fs::exists(ProjectManager::GetAssetsPath() / options.baseLevelsFolder / (name + ".bson")) && missingLevels.insert(name).second)
+                    Warn("the exit to " + next + " leads to the game WAD's level " + name + ", which isn't in " + options.baseLevelsFolder +
+                         " (turn the game WAD's maps into levels to make it)");
+                return name;
+            }
+
+            // `<folder>/<kind>/<NAME><extension>` from the first WAD folder that
+            // has it with any of `extensions` (an add-on's own folder, then its
+            // game WAD's); empty when none does.
+            std::string FindArt(const char* kind, const std::string& name, const std::initializer_list<const char*> extensions) const {
+                std::vector<const std::string*> folders = {&options.wadFolder};
+                for (const std::string& folder : options.fallbackWadFolders) folders.push_back(&folder);
+                for (const std::string* folder : folders)
+                    for (const char* extension : extensions) {
+                        const std::string path = *folder + "/" + kind + "/" + SafeFileName(name) + extension;
+                        if (fs::exists(ProjectManager::GetAssetsPath() / path)) return path;
+                    }
+                return {};
+            }
+
             std::string WallTexture(const std::string& name) {
                 if (name.empty() || name == "-") return {};
-                const std::string path = options.wadFolder + "/Walls/" + SafeFileName(name) + ".png";
-                if (!fs::exists(ProjectManager::GetAssetsPath() / path) && missingTextures.insert(name).second)
-                    Warn("texture " + name + " isn't in " + options.wadFolder + "/Walls");
-                return path;
+                const std::string path = FindArt("Walls", name, {".png"});
+                if (!path.empty()) return path;
+                if (missingTextures.insert(name).second) Warn("texture " + name + " isn't in " + options.wadFolder + "/Walls");
+                return options.wadFolder + "/Walls/" + SafeFileName(name) + ".png";
             }
             std::string FlatTexture(const std::string& name) {
-                const std::string path = options.wadFolder + "/Flats/" + SafeFileName(name) + ".png";
-                if (!fs::exists(ProjectManager::GetAssetsPath() / path) && missingTextures.insert(name).second)
-                    Warn("flat " + name + " isn't in " + options.wadFolder + "/Flats");
-                return path;
+                const std::string path = FindArt("Flats", name, {".png"});
+                if (!path.empty()) return path;
+                if (missingTextures.insert(name).second) Warn("flat " + name + " isn't in " + options.wadFolder + "/Flats");
+                return options.wadFolder + "/Flats/" + SafeFileName(name) + ".png";
             }
 
             bool IsSkyFlat(const std::string& flat) const { return flat == Str(recipe, "skyFlat", "F_SKY1"); }
@@ -460,6 +613,15 @@ namespace WadLevels {
             void AddTrigger(int lineIndex, const Trigger& trigger, std::vector<DirectCall> calls, bool isExit, bool frontOnly);
             std::vector<ID> ManualDoorSectors(int lineIndex) const;
             bool LineIsDoomFront(const Wall& wall, int lineIndex, bool& frontIsTilkyFront) const;
+
+            // MapQueries::FindSectorContainingPoint's full scan (the smallest
+            // sector containing the point wins, the first of equal ones), with
+            // a bounding-box test first: an add-on WAD's map can have thousands
+            // of sectors, asked about once for every wall. Same answers.
+            struct SectorBox { float minX, minY, maxX, maxY, area; };
+            mutable std::vector<SectorBox> sectorBoxes;
+            mutable const Sector* boxedSectors = nullptr; // what sectorBoxes were made from
+            int FindSector(Vector2 point) const;
             std::string NewDispatchName(const std::string& label) { return label + " " + std::to_string(nextDispatchNumber++); }
 
             // One door (lift) dispatch per kind of door on a sector, so a door's
@@ -551,6 +713,41 @@ namespace WadLevels {
             }
         }
 
+        int Converter::FindSector(const Vector2 point) const {
+            // Made again whenever the sectors change (they are built once, in BuildGeometry).
+            if (boxedSectors != level.sectors.data() || sectorBoxes.size() != level.sectors.size()) {
+                sectorBoxes.clear();
+                sectorBoxes.reserve(level.sectors.size());
+                for (const Sector& sector : level.sectors) {
+                    SectorBox box{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(),
+                                  std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(),
+                                  Geometry::PolygonAreaAbs(sector.vertices)};
+                    // Holes lie inside the outline, so the outline bounds the sector.
+                    for (const Vector2& v : sector.vertices) {
+                        box.minX = std::min(box.minX, v.x);
+                        box.minY = std::min(box.minY, v.y);
+                        box.maxX = std::max(box.maxX, v.x);
+                        box.maxY = std::max(box.maxY, v.y);
+                    }
+                    sectorBoxes.push_back(box);
+                }
+                boxedSectors = level.sectors.data();
+            }
+
+            constexpr float SLACK = 0.01f; // a point on the outline still gets the exact test
+            int best = -1;
+            float bestArea = std::numeric_limits<float>::max();
+            for (int i = 0; i < static_cast<int>(sectorBoxes.size()); ++i) {
+                const SectorBox& box = sectorBoxes[i];
+                if (point.x < box.minX - SLACK || point.x > box.maxX + SLACK || point.y < box.minY - SLACK || point.y > box.maxY + SLACK) continue;
+                if (box.area >= bestArea) continue; // can't win
+                if (!Geometry::IsPointInPolygon(level.sectors[i].vertices, level.sectors[i].innerLoops, point)) continue;
+                best = i;
+                bestArea = box.area;
+            }
+            return best;
+        }
+
         // Whether the Doom front sidedef faces the wall's front sector (Tilky's
         // front is where Cross < 0, see BuildGeometry's FRONT_VOID).
         bool Converter::LineIsDoomFront(const Wall& wall, const int lineIndex, bool& frontIsTilkyFront) const {
@@ -564,7 +761,7 @@ namespace WadLevels {
             // The engine's own rule (EventSystem's OnWallFront): the front is the
             // side its front sector is on, found by a probe off the normal side.
             const Vector2 wallMiddle = (wall.start + wall.end) * 0.5f;
-            const int probe = MapQueries::FindSectorContainingPoint(level.sectors, wallMiddle + wall.normal * 0.01f);
+            const int probe = FindSector(wallMiddle + wall.normal * 0.01f);
             const ID probeSector = probe >= 0 ? level.sectors[probe].id : INVALID_ID;
             const bool frontIsNormalSide = probeSector != wall.backSector || wall.backSector == INVALID_ID;
             frontIsTilkyFront = (Cross(wall.start, wall.end, frontPoint) >= 0.0f) == frontIsNormalSide;
@@ -887,11 +1084,9 @@ namespace WadLevels {
 
                 // Exit Damage Floor (type 11): where the level goes after.
                 if (Bool(type, "exitLevel")) {
-                    const json& maps = Section("maps");
-                    const auto entry = maps.find(mapName);
-                    const std::string next = entry != maps.end() ? Str(*entry, "next") : std::string{};
+                    const std::string next = Str(mapInfo, "next");
                     for (SectorScript& script : sector.scripts)
-                        if (!next.empty()) script.publicValues["level"] = ScriptValue{wad.Find(next) >= 0 ? LevelName(next) : next};
+                        if (!next.empty()) script.publicValues["level"] = ScriptValue{ExitLevel(next)};
                 }
             }
         }
@@ -1455,7 +1650,7 @@ namespace WadLevels {
                 }
 
                 const float x = -thing.x, z = thing.y;
-                const int sectorIndex = MapQueries::FindSectorContainingPoint(level.sectors, {x, z});
+                const int sectorIndex = FindSector({x, z});
                 if (sectorIndex < 0) { Warn("thing " + std::to_string(thing.type) + " at " + std::to_string(static_cast<int>(thing.x)) + "," + std::to_string(static_cast<int>(thing.y)) + " is outside the map"); continue; }
                 const float floorHeight = level.sectors[sectorIndex].floors.front().floor.height;
 
@@ -1503,9 +1698,7 @@ namespace WadLevels {
         // ── Exits, boss deaths, world ───────────────────────────────────────
 
         void Converter::MakeExits() {
-            const json& maps = Section("maps");
-            const auto entry = maps.find(mapName);
-            const json& info = entry != maps.end() ? *entry : json::object();
+            const json& info = mapInfo;
             const std::string script = Str(Section("scripts"), "levelExit", "Scripts/Level Logic/LevelExit");
             const TagId intermission = Tag(Str(Section("tags"), "intermission", "Intermission"));
 
@@ -1519,7 +1712,7 @@ namespace WadLevels {
                 exit.fileName = script;
                 exit.enabled = true;
                 // A map of this WAD by its level name; anything else (the kit's menu) as it is.
-                exit.publicValues["level"] = ScriptValue{wad.Find(next) >= 0 ? LevelName(next) : next};
+                exit.publicValues["level"] = ScriptValue{ExitLevel(next)};
                 PayloadDispatchEntityCallFunction call;
                 call.functionName = "Exit";
                 Dispatch dispatch = MakeDispatch("Exit", call);
@@ -1533,15 +1726,12 @@ namespace WadLevels {
             };
             exitEntity = make("Exit", Str(info, "next"));
             secretExitEntity = make("Secret Exit", Str(info, "secret"));
-            if (exitEntity == INVALID_ID) Warn(mapName + " has no next level in the recipe: its exits do nothing");
+            if (exitEntity == INVALID_ID) Warn(mapName + " has no next level in the recipe or the WAD's UMAPINFO: its exits do nothing");
         }
 
         void Converter::BossDeaths() {
-            const json& maps = Section("maps");
-            const auto entry = maps.find(mapName);
-            if (entry == maps.end()) return;
-            const auto deaths = entry->find("bossDeaths");
-            if (deaths == entry->end() || !deaths->is_array()) return;
+            const auto deaths = mapInfo.find("bossDeaths");
+            if (deaths == mapInfo.end() || !deaths->is_array()) return;
             const std::string prefab = Str(Section("prefabs"), "bossDeath", "Prefabs/Level Logic/Boss Death.prefab");
 
             int n = 1;
@@ -1575,9 +1765,7 @@ namespace WadLevels {
         }
 
         void Converter::WorldSettings() {
-            const json& maps = Section("maps");
-            const auto entry = maps.find(mapName);
-            const json& info = entry != maps.end() ? *entry : json::object();
+            const json& info = mapInfo;
 
             if (const std::string sky = Str(info, "sky"); !sky.empty()) {
                 level.sky.mode = SkyMode::Cylinder;
@@ -1585,11 +1773,7 @@ namespace WadLevels {
             }
             if (const std::string music = Str(info, "music"); !music.empty()) {
                 // The import writes MUS as .mid, MIDI and Ogg as they are.
-                std::string track;
-                for (const char* extension : {".mid", ".ogg", ".mp3"}) {
-                    const std::string path = options.wadFolder + "/Music/" + SafeFileName(music) + extension;
-                    if (fs::exists(ProjectManager::GetAssetsPath() / path)) { track = path; break; }
-                }
+                const std::string track = FindArt("Music", music, {".mid", ".ogg", ".mp3"});
                 if (!track.empty()) level.worldSettings.music.tracks = {track};
                 else Warn("music " + music + " isn't in " + options.wadFolder + "/Music");
             }
@@ -1612,9 +1796,83 @@ namespace WadLevels {
             for (const std::string& fileName : missing) Warn("missing script " + fileName + ".lua: what uses it does nothing");
         }
 
+        // The recipe's entry for this map, then what the WAD's UMAPINFO says
+        // about it (an add-on WAD's maps are seldom in the recipe):
+        //   next -> next, nextsecret -> secret, music -> music, skytexture -> sky,
+        //   endgame / endpic / endbunny / endcast -> next = the recipe's
+        //   "endLevel" (the kit's menu), bossaction -> bossDeaths (any
+        //   bossaction replaces the recipe's, as in Doom ports).
+        // Other keys (level name, intermission text...) are listed as skipped.
+        void Converter::BuildMapInfo() {
+            const json& maps = Section("maps");
+            if (const auto entry = maps.find(mapName); entry != maps.end() && entry->is_object()) mapInfo = *entry;
+
+            const int lump = wad.Find("UMAPINFO");
+            if (lump < 0) return;
+            std::string parseError;
+            const json parsed = ParseUmapinfo(std::string(reinterpret_cast<const char*>(wad.Data(lump)), wad.Lumps()[lump].size), parseError);
+            if (!parseError.empty()) Warn("UMAPINFO: " + parseError + " (read up to there)");
+            const auto ours = parsed.find(mapName);
+            if (ours == parsed.end()) return;
+
+            const auto first = [](const json& occurrence) -> std::string {
+                return !occurrence.empty() && occurrence[0].is_string() ? occurrence[0].get<std::string>() : std::string{};
+            };
+            const auto upper = [](std::string value) {
+                std::ranges::transform(value, value.begin(), [](const unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                return value;
+            };
+            const auto isTrue = [&](const json& occurrence) {
+                const std::string value = upper(first(occurrence));
+                return value == "TRUE" || (!occurrence.empty() && occurrence[0].is_number() && occurrence[0].get<double>() != 0);
+            };
+
+            bool endsGame = false;
+            std::optional<json> bossDeaths;
+            for (auto it = ours->begin(); it != ours->end(); ++it) {
+                const std::string& key = it.key();
+                const json& last = it.value().back();
+                if (key == "next") mapInfo["next"] = upper(first(last));
+                else if (key == "nextsecret") mapInfo["secret"] = upper(first(last));
+                else if (key == "music") mapInfo["music"] = upper(first(last));
+                else if (key == "skytexture") mapInfo["sky"] = upper(first(last));
+                else if (key == "endpic") endsGame = endsGame || !first(last).empty();
+                else if (key == "endgame" || key == "endbunny" || key == "endcast") endsGame = endsGame || isTrue(last);
+                else if (key == "bossaction") {
+                    bossDeaths = json::array();
+                    for (const json& occurrence : it.value()) {
+                        if (upper(first(occurrence)) == "CLEAR") { bossDeaths = json::array(); continue; }
+                        if (occurrence.size() != 3 || !occurrence[1].is_number() || !occurrence[2].is_number()) {
+                            Warn("UMAPINFO bossaction " + occurrence.dump() + " isn't thing, line special, tag");
+                            continue;
+                        }
+                        const int thing = UmapinfoThingNumber(first(occurrence));
+                        const json& things = Section("things");
+                        const auto thingEntry = thing >= 0 ? things.find(std::to_string(thing)) : things.end();
+                        const std::string prefab = thingEntry != things.end() ? Str(*thingEntry, "prefab") : std::string{};
+                        const int special = static_cast<int>(occurrence[1].get<double>());
+                        const json& specials = Section("lineSpecials");
+                        const auto action = specials.find(std::to_string(special));
+                        if (prefab.empty() || action == specials.end()) {
+                            Skip("UMAPINFO bossaction " + first(occurrence) + " / line special " + std::to_string(special));
+                            continue;
+                        }
+                        json death = {{"enemy", fs::path(prefab).stem().string()}, {"tag", occurrence[2].get<double>()}};
+                        if (Str(*action, "action") == "exit") death["exit"] = true;
+                        else death["action"] = *action;
+                        bossDeaths->push_back(std::move(death));
+                    }
+                }
+                else Skip("UMAPINFO " + key);
+            }
+            if (endsGame) mapInfo["next"] = Str(recipe, "endLevel", "Main Menu");
+            if (bossDeaths) mapInfo["bossDeaths"] = std::move(*bossDeaths);
+        }
+
         void Converter::Run() {
             std::string error;
             if (!ReadMap(wad, mapName, map, error)) throw std::runtime_error(error);
+            BuildMapInfo();
             for (const std::string& gap : CloseSectorGaps(map, Num(recipe, "closeGapsUpTo", 64.0f))) Warn(gap);
             textures = ReadTextureInfo(wad);
             flatOrder = ReadFlatOrder(wad);
@@ -1691,7 +1949,8 @@ namespace WadLevels {
         std::vector<std::string> names;
         const auto& lumps = wad.Lumps();
         for (std::size_t i = 0; i + 1 < lumps.size(); ++i)
-            if (IsMapName(lumps[i].name) && lumps[i + 1].name == "THINGS" &&
+            // UDMF maps (TEXTMAP) are listed too, so the report says why they weren't converted.
+            if (IsMapName(lumps[i].name) && (lumps[i + 1].name == "THINGS" || lumps[i + 1].name == "TEXTMAP") &&
                 std::ranges::find(names, lumps[i].name) == names.end())
                 names.push_back(lumps[i].name);
         return names;

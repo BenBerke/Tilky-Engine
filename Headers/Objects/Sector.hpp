@@ -24,6 +24,29 @@ struct Triangle {
     Vector2 a, b, c;
 };
 
+// Axis-aligned box on the map plane (x, y of Vector2 = world x, z).
+struct SectorBox {
+    float minX = 0.0f, minY = 0.0f, maxX = 0.0f, maxY = 0.0f;
+
+    [[nodiscard]] bool Contains(const Vector2 point) const {
+        return point.x >= minX && point.x <= maxX && point.y >= minY && point.y <= maxY;
+    }
+
+    [[nodiscard]] static SectorBox Of(const std::vector<Vector2>& loop) {
+        SectorBox box;
+        if (loop.empty()) return box;
+        box.minX = box.maxX = loop[0].x;
+        box.minY = box.maxY = loop[0].y;
+        for (const Vector2& v : loop) {
+            box.minX = std::min(box.minX, v.x);
+            box.maxX = std::max(box.maxX, v.x);
+            box.minY = std::min(box.minY, v.y);
+            box.maxY = std::max(box.maxY, v.y);
+        }
+        return box;
+    }
+};
+
 // Towards
 enum SlopeDirection {
     PLUS_X = 0,
@@ -384,6 +407,32 @@ struct Sector {
     std::vector<std::vector<Vector2>> innerLoops;
 
     std::vector<Triangle> triangles;
+
+    // Cache derived from `vertices`/`innerLoops` so point lookups can skip
+    // the full polygon test: a box round the outer boundary, one per inner
+    // loop, and the outer boundary's area (smallest-area tie-break).
+    // Refilled by RecalculateBounds wherever those loops are written and by
+    // MapQueries::RebuildSectorRuntimeLinks. Until then boundsValid is
+    // false and lookups fall back to the plain polygon test. Not
+    // serialized.
+    SectorBox bounds;
+    std::vector<SectorBox> innerLoopBounds;
+    float area = 0.0f;
+    bool boundsValid = false;
+
+    void RecalculateBounds() {
+        bounds = SectorBox::Of(vertices);
+        innerLoopBounds.clear();
+        innerLoopBounds.reserve(innerLoops.size());
+        for (const std::vector<Vector2>& loop : innerLoops) innerLoopBounds.push_back(SectorBox::Of(loop));
+
+        float twiceArea = 0.0f;
+        for (size_t i = 0, j = vertices.empty() ? 0 : vertices.size() - 1; i < vertices.size(); j = i++)
+            twiceArea += vertices[j].x * vertices[i].y - vertices[i].x * vertices[j].y;
+        area = std::fabs(twiceArea) * 0.5f;
+
+        boundsValid = true;
+    }
 
     ID id = INVALID_ID;
 

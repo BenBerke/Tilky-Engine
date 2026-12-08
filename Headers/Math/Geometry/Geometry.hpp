@@ -15,6 +15,12 @@ namespace Geometry {
     // inside only when it is inside `outer` and inside none of `holes`.
     bool IsPointInPolygon(const std::vector<Vector2>& outer, const std::vector<std::vector<Vector2>>& holes, const Vector2& point);
 
+    // IsPointInPolygon(sector.vertices, sector.innerLoops, point), with the
+    // sector's cached boxes tried first when they are valid: a point outside
+    // the outer box is out without walking an edge, and a hole is only
+    // walked when the point is inside that hole's box.
+    bool IsPointInSector(const Sector& sector, const Vector2& point);
+
     float PolygonAreaAbs(const std::vector<Vector2>& polygon);
 
     std::vector<Triangle> Triangulate(std::vector<Vector2> vertices);

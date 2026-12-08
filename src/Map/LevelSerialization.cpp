@@ -1816,6 +1816,7 @@ namespace {
 
             LoadPresetLink(sectorJson, sector.presetLink);
 
+            sector.RecalculateBounds();
             level.sectors.push_back(std::move(sector));
         }
 

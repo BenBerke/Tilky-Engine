@@ -26,7 +26,11 @@ namespace Wad {
         std::string name; // upper case, at most 8 characters
         std::uint32_t offset = 0;
         std::uint32_t size = 0;
+        std::uint8_t source = 0; // which file of a stack it came from (see File::AddOnTop): 0 = the first
     };
+
+    // Bit `source` of a picture's or sound's `sources` mask.
+    inline std::uint32_t SourceBit(const int source) { return 1u << (source < 31 ? source : 31); }
 
     class File {
     public:
@@ -35,7 +39,15 @@ namespace Wad {
         [[nodiscard]] bool IsIwad() const { return iwad; }
         [[nodiscard]] const std::vector<Lump>& Lumps() const { return lumps; }
         [[nodiscard]] const std::vector<std::uint8_t>& Bytes() const { return bytes; }
-        [[nodiscard]] const Md5& FileMd5() const { return md5; }
+        [[nodiscard]] const Md5& FileMd5() const { return md5; } // the first file's, in a stack
+
+        // Loads `top`'s lumps after this file's, the way Doom loads an add-on
+        // WAD (PWAD) over the game's WAD (IWAD): a lump of the same name in
+        // `top` wins, marker sections of both count. Each lump keeps the
+        // number of the file it came from (Lump::source).
+        bool AddOnTop(const File& top, std::string& error);
+        // How many files this one is made of (1 unless AddOnTop was used).
+        [[nodiscard]] int SourceCount() const { return static_cast<int>(sourceMd5s.size()); }
 
         // The LAST lump with this name (what Doom's W_CheckNumForName finds), or -1.
         [[nodiscard]] int Find(const std::string& name) const;
@@ -48,6 +60,7 @@ namespace Wad {
         std::vector<std::uint8_t> bytes;
         std::vector<Lump> lumps;
         Md5 md5{};
+        std::vector<Md5> sourceMd5s; // one per file in the stack
         bool iwad = false;
     };
 
@@ -66,8 +79,9 @@ namespace Wad {
 
     Identity Identify(const File& wad);
 
-    // Why this WAD can't be imported yet (a PWAD, or not a Doom-format IWAD),
-    // as a localisation key; empty when it can.
+    // Why this WAD can't be imported (an IWAD that isn't in Doom's format),
+    // as a localisation key; empty when it can. A PWAD is always accepted:
+    // it's imported on top of an IWAD.
     std::string UnsupportedReasonKey(const File& wad);
 
     // ---- Pictures ----
@@ -77,6 +91,7 @@ namespace Wad {
         int width = 0;
         int height = 0;
         std::vector<std::uint8_t> rgba; // width * height * 4, rows top to bottom
+        std::uint32_t sources = 0; // SourceBit of each file of a stack whose lumps drew it (the palette not counted)
     };
 
     // Every wall texture in TEXTURE1 then TEXTURE2 (the first of a name wins,
@@ -96,6 +111,10 @@ namespace Wad {
     // Every other picture outside the marker sections and levels: status
     // bar, menus, fonts, title and intermission screens...
     std::vector<Image> DecodeGraphics(const File& wad, std::vector<std::string>& warnings);
+
+    // The patch names PNAMES lists (upper case), the wall pieces textures are
+    // made of. An add-on WAD often keeps them outside P_START...P_END.
+    std::vector<std::string> PatchNames(const File& wad);
 
     // ---- Pictures put together ----
     // What an FPS template's art is made of (see WadSwap): lumps placed on a
@@ -132,6 +151,7 @@ namespace Wad {
         std::string name;      // lump name
         std::string extension; // ".wav", ".mid" or ".ogg"
         std::vector<std::uint8_t> bytes; // the whole file
+        std::uint32_t sources = 0; // SourceBit of the file of a stack it came from
     };
 
     // The DS* sound effects as 8-bit mono WAVs (the PC speaker's DP* are left out).

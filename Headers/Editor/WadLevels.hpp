@@ -34,7 +34,8 @@ namespace WadLevels {
     // Whether the open project ships WadLevels.json.
     bool Available();
 
-    // The map names in the WAD (E1M1..., MAP01...), in WAD order.
+    // The map names in the WAD (E1M1..., MAP01...), in WAD order. UDMF and
+    // Hexen maps are listed too; ConvertMap reports them as unsupported.
     std::vector<std::string> MapNames(const Wad::File& wad);
 
     struct Options {
@@ -46,6 +47,19 @@ namespace WadLevels {
         // Level names are "<prefix> <map>" ("DOOM2 MAP01"), so maps of two
         // WADs never share a name. Empty: just the map name.
         std::string levelPrefix;
+
+        // An add-on WAD (PWAD) loaded over a game WAD (the converter is then
+        // given the two as one Wad::File, see File::AddOnTop):
+        // - art the add-on doesn't change is in the game WAD's folder,
+        //   searched after `wadFolder` ("WAD/DOOM2");
+        // - `ownMaps` are the add-on's maps. An exit to a map it doesn't have
+        //   leads to the game WAD's level of that map, as in Doom
+        //   ("<baseLevelPrefix> MAP03" in `baseLevelsFolder`).
+        // Empty for a game WAD of its own.
+        std::vector<std::string> fallbackWadFolders;
+        std::vector<std::string> ownMaps;
+        std::string baseLevelsFolder;
+        std::string baseLevelPrefix;
     };
 
     struct MapResult {

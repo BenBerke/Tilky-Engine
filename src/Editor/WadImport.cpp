@@ -8,7 +8,9 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
+#include <unordered_map>
 #include <thread>
 #include <vector>
 
@@ -40,6 +42,20 @@ namespace {
             position += arg.size();
         }
         return text;
+    }
+
+    // Paths go into the registry as UTF-8.
+    std::string PathToUtf8(const fs::path& path) {
+        const std::u8string text = path.u8string();
+        return {text.begin(), text.end()};
+    }
+
+    fs::path PathFromUtf8(const std::string& text) { return fs::path(std::u8string(text.begin(), text.end())); }
+
+    Wad::Status StatusFromName(const std::string& name) {
+        if (name == "commercial") return Wad::Status::Commercial;
+        if (name == "free") return Wad::Status::Free;
+        return Wad::Status::Unknown;
     }
 
     std::string StatusName(const Wad::Status status) {
@@ -193,6 +209,24 @@ namespace WadImport {
             int unknownChoice = 0; // 0 = treat as copyrighted, 1 = free to redistribute
             Phase phase = Phase::Confirm;
 
+            // An add-on WAD (PWAD) is imported on top of a game WAD (IWAD)
+            // imported earlier, which the user picks from `bases`. Only what
+            // the add-on adds or changes is extracted.
+            struct Base {
+                std::string md5, file, game;
+                fs::path path; // where it was imported from (empty for imports before paths were kept)
+                std::string folder; // Assets-relative folder its art went to ("WAD/DOOM2"); empty if none is left
+                Wad::Status status = Wad::Status::Unknown;
+                bool copyrighted = true;
+            };
+            bool pwad = false;
+            std::vector<Base> bases;
+            int baseIndex = 0;
+            std::unique_ptr<Wad::File> base; // the chosen game WAD, opened; null while it can't be used
+            std::string baseProblem;         // why not
+            std::unique_ptr<Wad::File> stacked; // the game WAD with the add-on on top, kept for the maps
+            int unchanged = 0;               // the add-on's files left out for being the same as the game WAD's
+
             // Replacing the template's own art too (WadSwap): offered only in
             // a project made from a template that ships the recipes.
             std::vector<std::string> swapGroups; // empty: not offered
@@ -228,6 +262,82 @@ namespace WadImport {
         };
 
         std::optional<Session> session;
+
+        // The system's file picker answers on its own thread.
+        std::mutex pickedMutex;
+        std::optional<fs::path> pickedBase;
+
+        void SDLCALL BasePicked(void*, const char* const* fileList, int) {
+            if (fileList == nullptr || fileList[0] == nullptr) return; // error or cancelled
+            std::lock_guard lock(pickedMutex);
+            pickedBase = PathFromUtf8(fileList[0]);
+        }
+
+        // Every game WAD (IWAD) imported into this project, from the registry.
+        std::vector<Session::Base> ImportedGameWads(const json& registry) {
+            std::vector<Session::Base> bases;
+            if (!registry.contains("wads") || !registry["wads"].is_object()) return bases;
+            for (auto it = registry["wads"].begin(); it != registry["wads"].end(); ++it) {
+                const json& entry = it.value();
+                if (!entry.is_object() || entry.value("pwad", false)) continue;
+                Session::Base base;
+                base.md5 = it.key();
+                base.file = entry.value("file", "");
+                base.game = entry.value("game", "");
+                base.path = PathFromUtf8(entry.value("path", ""));
+                base.status = StatusFromName(entry.value("status", ""));
+                base.copyrighted = entry.value("copyrighted", true);
+                // Where its own extraction went (not files a template swap wrote with its art).
+                if (registry.contains("assets") && registry["assets"].is_object())
+                    for (auto asset = registry["assets"].begin(); asset != registry["assets"].end() && base.folder.empty(); ++asset)
+                        if (asset.value().is_object() && asset.value().value("wad", "") == base.md5 && !asset.value().value("template", false))
+                            base.folder = fs::path(asset.key()).parent_path().parent_path().generic_string(); // WAD/DOOM2/Walls/X.png
+                bases.push_back(std::move(base));
+            }
+            return bases;
+        }
+
+        // Opens `path` as the chosen game WAD: it must be the very file
+        // imported (same MD5). `remember` saves its place in the registry.
+        void OpenBase(Session& s, const fs::path& path, const bool remember) {
+            Session::Base& chosen = s.bases[s.baseIndex];
+            s.base.reset();
+
+            auto file = std::make_unique<Wad::File>();
+            std::string error;
+            if (!file->Open(path, error)) {
+                s.baseProblem = LocFmt("editor.wad_import.pwad_base_unreadable", {PathToUtf8(path.filename()), error});
+                return;
+            }
+            if (Wad::ToHex(file->FileMd5()) != chosen.md5) {
+                s.baseProblem = LocFmt("editor.wad_import.pwad_base_different", {PathToUtf8(path.filename()), chosen.file});
+                return;
+            }
+
+            s.base = std::move(file);
+            s.baseProblem.clear();
+            if (!remember || chosen.path == path) return;
+
+            chosen.path = path;
+            json registry = LoadRegistry();
+            if (registry.contains("wads") && registry["wads"].contains(chosen.md5)) {
+                registry["wads"][chosen.md5]["path"] = PathToUtf8(path);
+                SaveRegistry(registry);
+            }
+        }
+
+        void SelectBase(Session& s, const int index) {
+            s.baseIndex = index;
+            s.base.reset();
+            const Session::Base& chosen = s.bases[index];
+            std::error_code ec;
+            if (chosen.path.empty() || !fs::is_regular_file(chosen.path, ec)) {
+                s.baseProblem = chosen.path.empty() ? LocFmt("editor.wad_import.pwad_base_unknown_place", {chosen.file})
+                                                    : LocFmt("editor.wad_import.pwad_base_missing", {chosen.file, PathToUtf8(chosen.path)});
+                return;
+            }
+            OpenBase(s, chosen.path, false);
+        }
 
         // A WAD name as a file name: characters Windows refuses become '^'
         // (SLADE's choice for the '\' in names like VILE\), and DOS device
@@ -300,19 +410,74 @@ namespace WadImport {
             return Wad::ToHex(Wad::ComputeMd5(bytes.data(), bytes.size()));
         }
 
+        // Drops every item the game WAD alone decodes the same (same name and
+        // hash): what's left is what the add-on WAD adds or changes.
+        template <typename T, typename Decode, typename Hash>
+        void KeepChanged(std::vector<T>& items, const Wad::File& base, Decode decode, Hash hash, int& unchanged) {
+            std::unordered_map<std::string, std::string> baseHashes;
+            {
+                std::vector<std::string> ignored; // the game WAD's own warnings were shown when it was imported
+                for (const T& item : decode(base, ignored)) baseHashes.emplace(item.name, hash(item));
+            }
+            const auto before = items.size();
+            std::erase_if(items, [&](const T& item) {
+                const auto found = baseHashes.find(item.name);
+                return found != baseHashes.end() && found->second == hash(item);
+            });
+            unchanged += static_cast<int>(before - items.size());
+        }
+
         void Extract(Session& s) {
             const auto started = std::chrono::steady_clock::now();
-            const bool copyrighted = s.identity.status == Wad::Status::Commercial ||
-                                     (s.identity.status == Wad::Status::Unknown && s.unknownChoice == 0);
+            // For an add-on WAD the user always answers: the engine can't tell who made it.
+            const bool copyrighted = s.pwad ? s.unknownChoice == 0
+                                            : s.identity.status == Wad::Status::Commercial ||
+                                                  (s.identity.status == Wad::Status::Unknown && s.unknownChoice == 0);
             const std::string wadMd5 = Wad::ToHex(s.wad->FileMd5());
 
+            // An add-on WAD is read loaded over its game WAD, as Doom loads it.
+            const Wad::File* source = s.wad.get();
+            std::vector<std::string> stack; // the stack's MD5s, game WAD first
+            std::uint32_t copyrightedSources = copyrighted ? Wad::SourceBit(0) : 0;
+            const Session::Base* base = s.pwad ? &s.bases[s.baseIndex] : nullptr;
+            if (s.pwad) {
+                std::string error;
+                s.stacked = std::make_unique<Wad::File>(*s.base);
+                if (!s.stacked->AddOnTop(*s.wad, error)) {
+                    s.stacked.reset();
+                    s.error = LocFmt("editor.wad_import.error.read", {s.wadPath.filename().string(), error});
+                    return;
+                }
+                source = s.stacked.get();
+                stack = {base->md5, wadMd5};
+                copyrightedSources = (base->copyrighted ? Wad::SourceBit(0) : 0) | (copyrighted ? Wad::SourceBit(1) : 0);
+            }
+
             std::vector<std::string> warnings;
-            const std::vector<Wad::Image> walls = Wad::DecodeWalls(*s.wad, warnings);
-            const std::vector<Wad::Image> flats = Wad::DecodeFlats(*s.wad, warnings);
-            const std::vector<Wad::Image> sprites = Wad::DecodeSprites(*s.wad, warnings);
-            const std::vector<Wad::Image> graphics = Wad::DecodeGraphics(*s.wad, warnings);
-            const std::vector<Wad::Audio> sounds = Wad::DecodeSounds(*s.wad, warnings);
-            const std::vector<Wad::Audio> music = Wad::DecodeMusic(*s.wad, warnings);
+            std::vector<Wad::Image> walls = Wad::DecodeWalls(*source, warnings);
+            std::vector<Wad::Image> flats = Wad::DecodeFlats(*source, warnings);
+            std::vector<Wad::Image> sprites = Wad::DecodeSprites(*source, warnings);
+            std::vector<Wad::Image> graphics = Wad::DecodeGraphics(*source, warnings);
+            std::vector<Wad::Audio> sounds = Wad::DecodeSounds(*source, warnings);
+            std::vector<Wad::Audio> music = Wad::DecodeMusic(*source, warnings);
+
+            if (s.pwad) {
+                // Wall patches it keeps outside P_START...P_END are parts of
+                // walls, not pictures of their own.
+                const std::vector<std::string> patchList = Wad::PatchNames(*source);
+                const std::set<std::string> patches(patchList.begin(), patchList.end());
+                std::erase_if(graphics, [&](const Wad::Image& image) { return patches.contains(image.name); });
+
+                s.unchanged = 0;
+                const auto pixels = [](const Wad::Image& image) { return Wad::PixelHash(image); };
+                const auto data = [](const Wad::Audio& audio) { return audio.extension + Wad::DataHash(audio.bytes); };
+                KeepChanged(walls, *s.base, [](const Wad::File& f, std::vector<std::string>& w) { return Wad::DecodeWalls(f, w); }, pixels, s.unchanged);
+                KeepChanged(flats, *s.base, [](const Wad::File& f, std::vector<std::string>& w) { return Wad::DecodeFlats(f, w); }, pixels, s.unchanged);
+                KeepChanged(sprites, *s.base, [](const Wad::File& f, std::vector<std::string>& w) { return Wad::DecodeSprites(f, w); }, pixels, s.unchanged);
+                KeepChanged(graphics, *s.base, [](const Wad::File& f, std::vector<std::string>& w) { return Wad::DecodeGraphics(f, w); }, pixels, s.unchanged);
+                KeepChanged(sounds, *s.base, [](const Wad::File& f, std::vector<std::string>& w) { return Wad::DecodeSounds(f, w); }, data, s.unchanged);
+                KeepChanged(music, *s.base, [](const Wad::File& f, std::vector<std::string>& w) { return Wad::DecodeMusic(f, w); }, data, s.unchanged);
+            }
 
             // A folder per kind, only for kinds the WAD has.
             std::error_code ec;
@@ -333,11 +498,16 @@ namespace WadImport {
 
             json& wadEntry = registry["wads"][wadMd5];
             wadEntry["file"] = s.wadPath.filename().string();
+            wadEntry["path"] = PathToUtf8(fs::absolute(s.wadPath)); // an add-on WAD dropped later is read over it
             wadEntry["size"] = s.wad->Bytes().size();
             wadEntry["game"] = s.identity.gameName;
             wadEntry["status"] = StatusName(s.identity.status);
             wadEntry["copyrighted"] = copyrighted;
             if (s.identity.status == Wad::Status::Unknown) wadEntry["userSaidFree"] = !copyrighted;
+            if (s.pwad) {
+                wadEntry["pwad"] = true;
+                wadEntry["base"] = base->md5; // the game WAD it was last imported over
+            }
 
 
             // Encoding PNGs is the slow part: spread it over a few threads.
@@ -374,10 +544,15 @@ namespace WadImport {
                     Job& job = jobs[i];
                     const bool written = job.image != nullptr ? WritePng(*job.image, job.file, job.error) : WriteBytes(job.audio->bytes, job.file, job.error);
                     if (written) {
+                        // Copyrighted when any lump it was made from is (unknown: the strictest answer).
+                        std::uint32_t sources = job.image != nullptr ? job.image->sources : job.audio->sources;
+                        if (sources == 0) sources = ~0u;
                         job.entry = {
                             {"wad", wadMd5}, {"lump", job.image != nullptr ? job.image->name : job.audio->name}, {"kind", job.kind},
-                            {"copyrighted", copyrighted}, {"md5", FileMd5(job.file)},
+                            {"copyrighted", (sources & copyrightedSources) != 0}, {"md5", FileMd5(job.file)},
                         };
+                        // The game rebuilds it from the same WADs loaded the same way.
+                        if (!stack.empty()) job.entry["stack"] = stack;
                         // What the game checks the player's WAD against.
                         if (job.image != nullptr) job.entry["pixels"] = Wad::PixelHash(*job.image);
                         else job.entry["data"] = Wad::DataHash(job.audio->bytes);
@@ -408,7 +583,10 @@ namespace WadImport {
                 s.progressDone = 0;
                 s.progressTotal = 0;
                 s.swapping = true;
-                s.swapResult = WadSwap::Run(*s.wad, s.identity, copyrighted, wadMd5, groups, registry, s.progressDone, s.progressTotal);
+                const WadSwap::Origin origin{wadMd5, stack, copyrightedSources};
+                // The look of the swap (Freedoom's layouts...) follows the game WAD.
+                const Wad::Identity identity = s.pwad ? Wad::Identity{base->status, base->game} : s.identity;
+                s.swapResult = WadSwap::Run(*source, identity, origin, groups, registry, s.progressDone, s.progressTotal);
             }
 
             if (!SaveRegistry(registry)) warnings.push_back("could not write " + WadAssets::RegistryPath().string());
@@ -424,11 +602,35 @@ namespace WadImport {
             const std::string relative = s.destination.lexically_relative(s.assetsRoot).generic_string();
             s.summary = LocFmt("editor.wad_import.done", {std::to_string(walls.size()), std::to_string(flats.size()), std::to_string(sprites.size()),
                                                           std::to_string(graphics.size()), std::to_string(sounds.size()), std::to_string(music.size()), relative});
+            if (s.pwad && s.unchanged > 0) s.summary += "\n\n" + LocFmt("editor.wad_import.pwad_unchanged", {std::to_string(s.unchanged), base->file});
             if (!warnings.empty()) s.summary += "\n\n" + LocFmt("editor.wad_import.done_warnings", {std::to_string(warnings.size())});
         }
     }
 
     namespace {
+        // Turns the next of the WAD's maps into a level. Main thread.
+        void ConvertNextMap(Session& s) {
+            const std::string stem = s.destination.filename().string();
+            WadLevels::Options options;
+            options.wadFolder = s.destination.lexically_relative(s.assetsRoot).generic_string();
+            options.levelsFolder = "Levels/" + stem;
+            options.levelPrefix = stem;
+            const Wad::File* mapSource = s.wad.get();
+            if (s.pwad && s.stacked) {
+                // Over its game WAD: the game WAD's art for what it doesn't
+                // change, the game WAD's levels for maps it doesn't have.
+                const Session::Base& base = s.bases[s.baseIndex];
+                const std::string baseStem = fs::path(base.folder).filename().string();
+                if (!base.folder.empty()) options.fallbackWadFolders = {base.folder};
+                options.ownMaps = s.maps;
+                options.baseLevelPrefix = baseStem.empty() ? fs::path(base.file).stem().string() : baseStem;
+                options.baseLevelsFolder = "Levels/" + options.baseLevelPrefix;
+                mapSource = s.stacked.get();
+            }
+            s.mapResults.push_back(WadLevels::ConvertMap(*mapSource, s.recipe, s.maps[s.nextMap], options));
+            ++s.nextMap;
+        }
+
         // Main thread, after the worker: resizes prefabs and layouts for the
         // swapped pictures and says what happened.
         void AddSwapSummary(Session& s) {
@@ -472,17 +674,44 @@ namespace WadImport {
         if (const std::string reason = Wad::UnsupportedReasonKey(*wad); !reason.empty())
             return LocFmt(reason.c_str(), {wadPath.filename().string()});
 
+        // An add-on WAD needs a game WAD imported before it.
+        std::vector<Session::Base> bases;
+        if (!wad->IsIwad()) {
+            bases = ImportedGameWads(LoadRegistry());
+            if (bases.empty()) return LocFmt("editor.wad_import.error.pwad_no_iwad", {wadPath.filename().string()});
+        }
+
+        {
+            std::lock_guard lock(pickedMutex);
+            pickedBase.reset(); // an answer meant for an earlier import
+        }
+
         Session& s = session.emplace();
         s.owner = owner;
         s.wadPath = wadPath;
         s.assetsRoot = assetsRoot;
-        s.identity = Wad::Identify(*wad);
+        s.pwad = !wad->IsIwad();
+        s.identity = s.pwad ? Wad::Identity{} : Wad::Identify(*wad);
         s.destination = ChooseDestination(assetsRoot, wadPath, Wad::ToHex(wad->FileMd5()));
         s.wad = std::move(wad);
         s.swapGroups = WadSwap::Groups();
         for (const std::string& group : s.swapGroups) s.swapChosen[group] = true;
+        // An add-on's own maps only: they are read from it loaded over the game WAD.
         s.maps = WadLevels::MapNames(*s.wad);
         s.convert = WadLevels::Available();
+        if (s.pwad) {
+            s.bases = std::move(bases);
+            // The first game WAD that can be found, else the first.
+            int chosen = 0;
+            for (int i = 0; i < static_cast<int>(s.bases.size()); ++i) {
+                std::error_code ec;
+                if (!s.bases[i].path.empty() && fs::is_regular_file(s.bases[i].path, ec)) {
+                    chosen = i;
+                    break;
+                }
+            }
+            SelectBase(s, chosen);
+        }
 
         spdlog::info("WAD import: {} is {} ({})", wadPath.string(), s.identity.gameName.empty() ? "unknown" : s.identity.gameName,
                      StatusName(s.identity.status));
@@ -509,10 +738,52 @@ namespace WadImport {
         std::optional<fs::path> finished;
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 34.0f);
 
+        if (s.pwad && s.phase == Phase::Confirm) {
+            std::optional<fs::path> picked;
+            {
+                std::lock_guard lock(pickedMutex);
+                picked.swap(pickedBase);
+            }
+            if (picked) OpenBase(s, *picked, true);
+        }
+
         const std::string file = s.wadPath.filename().string();
         const std::string folder = s.destination.lexically_relative(s.assetsRoot).generic_string();
 
-        if (s.phase == Phase::Confirm) {
+        if (s.phase == Phase::Confirm && s.pwad) {
+            ImGui::TextWrapped("%s", LocFmt("editor.wad_import.pwad", {file, folder}).c_str());
+            ImGui::Spacing();
+            ImGui::TextUnformatted(Loc("editor.wad_import.pwad_base").c_str());
+            ImGui::Indent();
+            for (int i = 0; i < static_cast<int>(s.bases.size()); ++i) {
+                const Session::Base& base = s.bases[i];
+                const std::string label = (base.game.empty() ? base.file : base.file + " (" + base.game + ")") + "##base" + std::to_string(i);
+                if (ImGui::RadioButton(label.c_str(), s.baseIndex == i) && s.baseIndex != i) SelectBase(s, i);
+            }
+            ImGui::Unindent();
+
+            if (s.base) ImGui::TextDisabled("%s", PathToUtf8(s.bases[s.baseIndex].path).c_str());
+            else {
+                ImGui::TextColored(ImVec4(0.95f, 0.6f, 0.3f, 1.0f), "%s", s.baseProblem.c_str());
+                if (ImGui::Button(LocFmt("editor.wad_import.pwad_base_locate", {s.bases[s.baseIndex].file}).c_str())) {
+                    static const SDL_DialogFileFilter filters[] = {{Loc("editor.wad_import.pwad_base_filter").c_str(), "wad;WAD"}};
+                    SDL_ShowOpenFileDialog(&BasePicked, nullptr, nullptr, filters, 1, nullptr, false);
+                }
+            }
+
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::TextWrapped("%s", Loc("editor.wad_import.pwad_copyright").c_str());
+            ImGui::RadioButton(Loc("editor.wad_import.unknown_restricted").c_str(), &s.unknownChoice, 0);
+            ImGui::RadioButton(Loc("editor.wad_import.unknown_free").c_str(), &s.unknownChoice, 1);
+            if (s.unknownChoice == 0) {
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(0.95f, 0.6f, 0.3f, 1.0f), "%s", Loc("editor.wad_import.commercial_warning").c_str());
+            }
+            if (s.bases[s.baseIndex].copyrighted)
+                ImGui::TextDisabled("%s", LocFmt("editor.wad_import.pwad_mixed_hint", {s.bases[s.baseIndex].file}).c_str());
+        }
+        else if (s.phase == Phase::Confirm) {
             switch (s.identity.status) {
                 case Wad::Status::Commercial:
                     ImGui::TextWrapped("%s", LocFmt("editor.wad_import.commercial", {file, s.identity.gameName, folder}).c_str());
@@ -534,6 +805,9 @@ namespace WadImport {
                     break;
             }
 
+        }
+
+        if (s.phase == Phase::Confirm) {
             if (!s.swapGroups.empty()) {
                 ImGui::Spacing();
                 ImGui::Separator();
@@ -561,6 +835,12 @@ namespace WadImport {
                 if (WadLevels::Available()) {
                     ImGui::Checkbox(LocFmt("editor.wad_import.convert", {std::to_string(s.maps.size())}).c_str(), &s.convert);
                     ImGui::TextDisabled("%s", LocFmt("editor.wad_import.convert_hint", {"Levels/" + s.destination.filename().string()}).c_str());
+                    // Doom goes on to the game WAD's next map after an add-on's last.
+                    if (s.pwad) {
+                        const Session::Base& base = s.bases[s.baseIndex];
+                        const std::string stem = fs::path(base.folder).filename().string();
+                        ImGui::TextDisabled("%s", LocFmt("editor.wad_import.convert_pwad_hint", {base.file, "Levels/" + (stem.empty() ? fs::path(base.file).stem().string() : stem)}).c_str());
+                    }
                 }
                 // No recipe in this project: say why the maps can't become levels.
                 else ImGui::TextDisabled("%s", LocFmt("editor.wad_import.convert_unavailable", {std::to_string(s.maps.size())}).c_str());
@@ -569,7 +849,11 @@ namespace WadImport {
             if (!s.error.empty()) ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.35f, 1.0f), "%s", s.error.c_str());
 
             ImGui::Spacing();
-            if (ImGui::Button(Loc("editor.wad_import.extract").c_str())) {
+            const bool canExtract = !s.pwad || s.base != nullptr;
+            ImGui::BeginDisabled(!canExtract);
+            const bool extract = ImGui::Button(Loc("editor.wad_import.extract").c_str());
+            ImGui::EndDisabled();
+            if (extract) {
                 s.error.clear();
                 s.progressDone = 0;
                 s.progressTotal = 0;
@@ -609,6 +893,7 @@ namespace WadImport {
                     else {
                         s.phase = Phase::Done;
                         s.wad.reset(); // the bytes aren't needed any more
+                        s.stacked.reset();
                         finished = s.destination;
                     }
                 }
@@ -624,13 +909,7 @@ namespace WadImport {
 
             if (s.nextMap < total) {
                 // One map a frame keeps the dialog drawing.
-                const std::string stem = s.destination.filename().string();
-                WadLevels::Options options;
-                options.wadFolder = s.destination.lexically_relative(s.assetsRoot).generic_string();
-                options.levelsFolder = "Levels/" + stem;
-                options.levelPrefix = stem;
-                s.mapResults.push_back(WadLevels::ConvertMap(*s.wad, s.recipe, s.maps[s.nextMap], options));
-                ++s.nextMap;
+                ConvertNextMap(s);
             }
             else {
                 int converted = 0, skipped = 0, warned = 0;
@@ -648,6 +927,7 @@ namespace WadImport {
                 spdlog::info("WAD levels: {} of {} maps converted, report in {}", converted, total, report.string());
                 s.phase = Phase::Done;
                 s.wad.reset();
+                s.stacked.reset();
                 finished = s.destination;
             }
         }

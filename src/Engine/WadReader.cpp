@@ -152,6 +152,35 @@ namespace Wad {
         }
 
         md5 = ComputeMd5(bytes.data(), bytes.size());
+        sourceMd5s = {md5};
+        return true;
+    }
+
+    bool File::AddOnTop(const File& top, std::string& error) {
+        if (sourceMd5s.empty() || top.sourceMd5s.empty()) {
+            error = "the WAD isn't open";
+            return false;
+        }
+        if (sourceMd5s.size() + top.sourceMd5s.size() > 32) {
+            error = "too many WADs on top of each other";
+            return false;
+        }
+
+        const std::uint64_t base = bytes.size();
+        if (base + top.bytes.size() > 0xFFFFFFFFull) {
+            error = "the WADs are too big together";
+            return false;
+        }
+
+        const auto shift = static_cast<std::uint8_t>(sourceMd5s.size());
+        bytes.insert(bytes.end(), top.bytes.begin(), top.bytes.end());
+        lumps.reserve(lumps.size() + top.lumps.size());
+        for (Lump lump : top.lumps) {
+            lump.offset += static_cast<std::uint32_t>(base);
+            lump.source = static_cast<std::uint8_t>(lump.source + shift);
+            lumps.push_back(std::move(lump));
+        }
+        sourceMd5s.insert(sourceMd5s.end(), top.sourceMd5s.begin(), top.sourceMd5s.end());
         return true;
     }
 
@@ -252,7 +281,7 @@ namespace Wad {
     }
 
     std::string UnsupportedReasonKey(const File& wad) {
-        if (!wad.IsIwad()) return "editor.wad_import.error.pwad";
+        if (!wad.IsIwad()) return {}; // imported on top of an IWAD, which has what it lacks
         if (wad.Find("PLAYPAL") < 0 || wad.Lumps()[wad.Find("PLAYPAL")].size < 768) return "editor.wad_import.error.not_doom_format";
         if (wad.Find("PNAMES") < 0 || wad.Find("TEXTURE1") < 0) return "editor.wad_import.error.not_doom_format";
         return {};
@@ -279,6 +308,20 @@ namespace Wad {
         const std::vector<std::pair<std::string, std::string>> kFlatMarkers = {
             {"F_START", "F_END"}, {"FF_START", "FF_END"}, {"FF_START", "F_END"},
         };
+
+        // The lump named `name` in its namespace (between `markers`), else
+        // anywhere. In a stack a later file wins even when its lump is outside
+        // the markers: an add-on WAD made for Doom itself (which looks
+        // patches up by name only) often has no P_START.
+        int FindInNamespace(const File& wad, const std::string& name, const std::vector<std::pair<std::string, std::string>>& markers) {
+            const int inNamespace = wad.FindBetween(name, markers);
+            const int anywhere = wad.Find(name);
+            if (inNamespace < 0) return anywhere;
+            if (anywhere >= 0 && wad.Lumps()[anywhere].source > wad.Lumps()[inNamespace].source) return anywhere;
+            return inNamespace;
+        }
+
+        std::uint32_t LumpBit(const File& wad, const int lump) { return SourceBit(wad.Lumps()[lump].source); }
 
         // Draws a Doom picture (patch) into `indices` (-1 = empty) at (originX, originY),
         // mirrored left to right when `flip`. Returns false if the patch data is malformed.
@@ -355,10 +398,7 @@ namespace Wad {
             const std::int32_t count = ReadS32(data);
 
             for (std::int32_t i = 0; i < count && 4 + static_cast<std::uint32_t>(i + 1) * 8 <= size; ++i) {
-                const std::string name = LumpName(data + 4 + i * 8);
-                int patch = wad.FindBetween(name, kPatchMarkers);
-                if (patch < 0) patch = wad.Find(name);
-                patchLumps.push_back(patch);
+                patchLumps.push_back(FindInNamespace(wad, LumpName(data + 4 + i * 8), kPatchMarkers));
             }
         }
 
@@ -398,6 +438,7 @@ namespace Wad {
                 }
 
                 std::vector<int> indices(static_cast<std::size_t>(width) * height, -1);
+                std::uint32_t sources = 0;
 
                 for (int p = 0; p < patchCount; ++p) {
                     const std::uint8_t* entry = texture + 22 + p * 10;
@@ -411,11 +452,13 @@ namespace Wad {
                     }
 
                     const int patchLump = patchLumps[patchNumber];
+                    sources |= LumpBit(wad, patchLump);
                     if (!DrawPatch(wad.Data(patchLump), wad.Lumps()[patchLump].size, originX, originY, width, height, indices))
                         warnings.push_back("texture " + name + ": patch " + wad.Lumps()[patchLump].name + " is damaged");
                 }
 
                 walls.push_back(ToImage(name, width, height, indices, palette));
+                walls.back().sources = sources;
             }
         }
 
@@ -462,6 +505,7 @@ namespace Wad {
             for (std::size_t p = 0; p < indices.size(); ++p) indices[p] = data[p];
 
             Image image = ToImage(lump.name, width, height, indices, palette);
+            image.sources = LumpBit(wad, i);
             if (const auto it = byName.find(lump.name); it != byName.end()) flats[it->second] = std::move(image);
             else {
                 byName[lump.name] = flats.size();
@@ -513,7 +557,9 @@ namespace Wad {
 
             std::vector<int> indices(static_cast<std::size_t>(width) * height, -1);
             if (!DrawPatch(data, size, 0, 0, width, height, indices)) return std::nullopt;
-            return ToImage(name, width, height, indices, palette);
+            Image image = ToImage(name, width, height, indices, palette);
+            image.sources = LumpBit(wad, lump);
+            return image;
         }
 
         Image Mirrored(const Image& image, const std::string& name) {
@@ -615,6 +661,17 @@ namespace Wad {
         return graphics;
     }
 
+    std::vector<std::string> PatchNames(const File& wad) {
+        std::vector<std::string> names;
+        const int lump = wad.Find("PNAMES");
+        if (lump < 0 || wad.Lumps()[lump].size < 4) return names;
+        const std::uint8_t* data = wad.Data(lump);
+        const std::uint32_t size = wad.Lumps()[lump].size;
+        const std::int32_t count = ReadS32(data);
+        for (std::int32_t i = 0; i < count && 4 + static_cast<std::uint32_t>(i + 1) * 8 <= size; ++i) names.push_back(LumpName(data + 4 + i * 8));
+        return names;
+    }
+
     // ---- Pictures put together ----
 
     std::optional<PictureHeader> ReadPictureHeader(const File& wad, const std::string& lump) {
@@ -634,16 +691,17 @@ namespace Wad {
         }
 
         std::vector<int> indices(static_cast<std::size_t>(width) * height, -1);
+        std::uint32_t sources = 0;
         for (const Layer& layer : layers) {
             if (layer.flat) {
-                int lump = wad.FindBetween(layer.lump, kFlatMarkers);
-                if (lump < 0) lump = wad.Find(layer.lump);
+                const int lump = FindInNamespace(wad, layer.lump, kFlatMarkers);
                 const std::uint32_t size = lump >= 0 ? wad.Lumps()[lump].size : 0;
                 const int side = static_cast<int>(std::lround(std::sqrt(static_cast<double>(size))));
                 if (lump < 0 || side <= 0 || static_cast<std::uint32_t>(side * side) != size) {
                     error = name + ": no flat " + layer.lump;
                     return std::nullopt;
                 }
+                sources |= LumpBit(wad, lump);
                 const std::uint8_t* data = wad.Data(lump);
                 // A tiled flat covers the canvas from (x, y); otherwise one copy at (x, y).
                 for (int y = 0; y < height; ++y)
@@ -665,13 +723,16 @@ namespace Wad {
                 error = name + ": no picture " + layer.lump;
                 return std::nullopt;
             }
+            sources |= LumpBit(wad, lump);
             if (!DrawPatch(wad.Data(lump), wad.Lumps()[lump].size, layer.x, layer.y, width, height, indices, layer.flip)) {
                 error = name + ": " + layer.lump + " is damaged";
                 return std::nullopt;
             }
         }
 
-        return ToImage(name, width, height, indices, ReadPalette(wad));
+        Image image = ToImage(name, width, height, indices, ReadPalette(wad));
+        image.sources = sources;
+        return image;
     }
 
     // ---- Sounds and music ----
@@ -866,7 +927,7 @@ namespace Wad {
             if (!StartsWith(lump.name, "DS") || lump.size == 0) continue;
 
             if (std::optional<std::vector<std::uint8_t>> wav = DmxToWav(wad.Data(i), lump.size))
-                AddAudio(sounds, byName, {lump.name, ".wav", std::move(*wav)});
+                AddAudio(sounds, byName, {lump.name, ".wav", std::move(*wav), LumpBit(wad, i)});
             else warnings.push_back("sound " + lump.name + " is not a Doom sound");
         }
         return sounds;
@@ -881,10 +942,11 @@ namespace Wad {
             if (!StartsWith(lump.name, "D_") || lump.size < 4) continue;
 
             const std::uint8_t* data = wad.Data(i);
-            if (std::memcmp(data, "MThd", 4) == 0) AddAudio(songs, byName, {lump.name, ".mid", {data, data + lump.size}});
-            else if (std::memcmp(data, "OggS", 4) == 0) AddAudio(songs, byName, {lump.name, ".ogg", {data, data + lump.size}});
+            const std::uint32_t source = LumpBit(wad, i);
+            if (std::memcmp(data, "MThd", 4) == 0) AddAudio(songs, byName, {lump.name, ".mid", {data, data + lump.size}, source});
+            else if (std::memcmp(data, "OggS", 4) == 0) AddAudio(songs, byName, {lump.name, ".ogg", {data, data + lump.size}, source});
             else if (std::optional<std::vector<std::uint8_t>> midi = MusToMidi(data, lump.size))
-                AddAudio(songs, byName, {lump.name, ".mid", std::move(*midi)});
+                AddAudio(songs, byName, {lump.name, ".mid", std::move(*midi), source});
             else warnings.push_back("music " + lump.name + " is in a format the engine can't play");
         }
         return songs;

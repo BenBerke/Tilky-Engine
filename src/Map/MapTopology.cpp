@@ -941,6 +941,7 @@ namespace {
             sector.vertices = reconciledFace.face->vertices;
             sector.innerLoops = reconciledFace.face->holes;
             sector.triangles = reconciledFace.face->triangles;
+            sector.RecalculateBounds();
 
             if (reconciledFace.source != nullptr) {
                 sector.floors = reconciledFace.source->floors;

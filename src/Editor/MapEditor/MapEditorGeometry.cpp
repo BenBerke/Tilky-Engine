@@ -2245,6 +2245,7 @@ namespace MapEditorInternal {
 
                 if (enclosingLoopIndex < static_cast<int>(sector.innerLoops.size()))
                     sector.innerLoops.erase(sector.innerLoops.begin() + enclosingLoopIndex);
+                sector.RecalculateBounds();
 
                 break;
             }
