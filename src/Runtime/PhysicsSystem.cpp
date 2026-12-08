@@ -21,6 +21,7 @@
 #include "Headers/Math/SIMD/SSECompat.hpp"
 #include "Headers/Math/Vector/Vector3Math.hpp"
 #include "Headers/Objects/Level.hpp"
+#include "Headers/Runtime/Blockmap.hpp"
 
 // Every SIMD use in physics goes through these, and each has a plain twin
 // for NOSIMD builds, like the math headers.
@@ -506,6 +507,10 @@ namespace {
         std::vector<std::vector<WallSpan>> spans;
         std::vector<uint8_t> wallBuilt;
 
+        // Set by UpdateWallSpans when a wall moved, came or went, or got
+        // different sectors: what the wall blockmap is built from.
+        bool wallLayoutChanged = true;
+
         std::vector<float> scratchKey;
     };
 
@@ -561,6 +566,7 @@ namespace {
         }
 
         const size_t wallCount = level.walls.size();
+        cache.wallLayoutChanged = cache.wallKeys.size() != wallCount;
         cache.wallKeys.resize(wallCount);
         cache.spans.resize(wallCount);
         cache.wallBuilt.resize(wallCount, 0);
@@ -605,6 +611,12 @@ namespace {
             const bool sectorsChanged =
                 (key.frontIndex >= 0 && cache.sectorChanged[key.frontIndex]) ||
                 (key.backIndex >= 0 && cache.sectorChanged[key.backIndex]);
+
+            if (!cache.wallBuilt[wallIndex] ||
+                cached.start != key.start ||
+                cached.end != key.end ||
+                cached.frontIndex != key.frontIndex ||
+                cached.backIndex != key.backIndex) cache.wallLayoutChanged = true;
 
             if (cache.wallBuilt[wallIndex] &&
                 !sectorsChanged &&
@@ -1374,6 +1386,79 @@ namespace PhysicsSystem {
         teleportedBodies.push_back(entityID);
     }
 
+    // The walls a body is tested against, by index: the ones in some
+    // sector's wall list (a front or back sector exists), so no wall the
+    // sector-and-neighbours gather never handed back. Rebuilt when
+    // UpdateWallSpans sees the walls' layout change.
+    Blockmap wallBlockmap;
+
+    // Every entity with a collider in physics that is in a sector, by ID, at
+    // its position when filled: at the start of each run, and again before
+    // the trigger tests, after every push.
+    Blockmap entityBlockmap;
+
+    // How far the body reaches from its base along X and Z.
+    float ReachX(const Body& body) { return body.isBox ? body.halfX : body.radius; }
+    float ReachZ(const Body& body) { return body.isBox ? body.halfZ : body.radius; }
+
+    void RebuildWallBlockmap(const Level& level) {
+        ZoneScopedN("Build wall blockmap");
+
+        // Over the walls: anything outside is filed under the edge cells.
+        // No walls at all leaves these infinite, and Reset picks a default.
+        float minX = std::numeric_limits<float>::infinity();
+        float minZ = std::numeric_limits<float>::infinity();
+        float maxX = -std::numeric_limits<float>::infinity();
+        float maxZ = -std::numeric_limits<float>::infinity();
+
+        for (const Wall& wall : level.walls) {
+            minX = std::min({minX, wall.start.x, wall.end.x});
+            minZ = std::min({minZ, wall.start.y, wall.end.y});
+            maxX = std::max({maxX, wall.start.x, wall.end.x});
+            maxZ = std::max({maxZ, wall.start.y, wall.end.y});
+        }
+
+        wallBlockmap.Reset(minX, minZ, maxX, maxZ);
+        entityBlockmap.Reset(minX, minZ, maxX, maxZ);
+
+        const std::vector<WallSpanCache::WallKey>& keys = wallSpanCache.wallKeys;
+
+        for (size_t index = 0; index < level.walls.size() && index < keys.size(); ++index) {
+            if (keys[index].frontIndex < 0 && keys[index].backIndex < 0) continue;
+
+            const Wall& wall = level.walls[index];
+
+            wallBlockmap.Insert(static_cast<uint32_t>(index),
+                                std::min(wall.start.x, wall.end.x), std::min(wall.start.y, wall.end.y),
+                                std::max(wall.start.x, wall.end.x), std::max(wall.start.y, wall.end.y));
+        }
+    }
+
+    // Returns the highest ID filed (0 for none).
+    ID FillEntityBlockmap(const Level& level) {
+        ZoneScopedN("Fill entity blockmap");
+
+        entityBlockmap.Clear();
+
+        const int sectorCount = static_cast<int>(level.sectors.size());
+        ID highest = 0;
+
+        for (const ComponentCollider& collider : level.colliders.ActiveColliders()) {
+            const ComponentTransform* transform = level.transforms.Get(collider.ownerID);
+            if (transform == nullptr || transform->sectorIndex < 0 || transform->sectorIndex >= sectorCount) continue;
+
+            const Body body = MakeBody(*transform, collider);
+
+            entityBlockmap.Insert(collider.ownerID,
+                                  body.base.x - ReachX(body), body.base.z - ReachZ(body),
+                                  body.base.x + ReachX(body), body.base.z + ReachZ(body));
+
+            highest = std::max(highest, collider.ownerID);
+        }
+
+        return highest;
+    }
+
     void Run(Level& level, Contacts& contacts, const float deltaTime) {
         ZoneScopedN("PhysicsSystem::Run");
 
@@ -1406,6 +1491,10 @@ namespace PhysicsSystem {
             UpdateWallSpans(level, boundsCache);
         }
 
+        if (wallSpanCache.wallLayoutChanged || !wallBlockmap.IsReset()) RebuildWallBlockmap(level);
+
+        const ID highestFiledEntity = FillEntityBlockmap(level);
+
         const std::vector<std::vector<WallSpan>>& wallSpans = wallSpanCache.spans;
 
         std::vector<ID> nearbyEntities;
@@ -1433,46 +1522,37 @@ namespace PhysicsSystem {
 
         static const std::vector<TagId> NO_TAGS;
 
-        // Entities (and walls) in the sector the entity was in and the one
-        // the body is over now, and their neighbours. sectorIndex is only
-        // updated after physics, so once the body crossed an edge this frame
-        // (or an earlier sub-step) it is stale, and the walls of the sector
-        // it moved into went untested - and a fast body can land in a sector
-        // that isn't even a neighbour of the old one. False when the body's
-        // entity isn't in a sector.
-        const auto gatherNearby = [&](const ComponentTransform& transform, const Body& body, const bool withWalls) {
+        // A body (or trigger) whose entity isn't in a sector is left alone.
+        const auto inSector = [&](const ComponentTransform& transform) {
+            return transform.sectorIndex >= 0 && transform.sectorIndex < static_cast<int>(level.sectors.size());
+        };
+
+        thread_local std::vector<uint32_t> blockmapItems;
+
+        // The entities filed under the cells this box touches, by ID: the
+        // order the old sorted gather handed them back in, so bodies are
+        // still pushed in the same order.
+        const auto gatherEntities = [&](const float minX, const float minZ, const float maxX, const float maxZ) {
             ZoneScopedN("Candidate gather");
 
-            const int sectorIndex = transform.sectorIndex;
-            if (sectorIndex < 0 || sectorIndex >= static_cast<int>(level.sectors.size())) return false;
+            blockmapItems.clear();
+            entityBlockmap.Query(minX, minZ, maxX, maxZ, blockmapItems);
+            std::ranges::sort(blockmapItems);
 
-            const int bodySectorIndex = MapQueries::FindSectorContainingPoint(level.sectors, {body.base.x, body.base.z}, sectorIndex);
+            nearbyEntities.assign(blockmapItems.begin(), blockmapItems.end());
+        };
 
-            nearbyEntities.clear();
+        // The walls filed under the cells this box touches, in wall order.
+        const auto gatherWalls = [&](const float minX, const float minZ, const float maxX, const float maxZ) {
+            ZoneScopedN("Candidate gather");
+
+            blockmapItems.clear();
+            wallBlockmap.Query(minX, minZ, maxX, maxZ, blockmapItems);
+            std::ranges::sort(blockmapItems);
+
             nearbyWalls.clear();
-
-            const auto addSector = [&](const Sector& sector) {
-                nearbyEntities.insert(nearbyEntities.end(), sector.entitiesInside.begin(), sector.entitiesInside.end());
-                if (withWalls) nearbyWalls.insert(nearbyWalls.end(), sector.walls.begin(), sector.walls.end());
-            };
-
-            const auto addWithNeighbours = [&](const Sector& sector) {
-                addSector(sector);
-
-                for (const Sector* neighbour : sector.neighbors)
-                    if (neighbour != nullptr) [[likely]] addSector(*neighbour);
-            };
-
-            addWithNeighbours(level.sectors[sectorIndex]);
-            if (bodySectorIndex >= 0 && bodySectorIndex != sectorIndex) addWithNeighbours(level.sectors[bodySectorIndex]);
-
-            std::ranges::sort(nearbyEntities);
-            nearbyEntities.erase(std::unique(nearbyEntities.begin(), nearbyEntities.end()), nearbyEntities.end());
-
-            std::ranges::sort(nearbyWalls, std::less<const Wall*>{});
-            nearbyWalls.erase(std::unique(nearbyWalls.begin(), nearbyWalls.end()), nearbyWalls.end());
-
-            return true;
+            for (const uint32_t index : blockmapItems)
+                if (index < level.walls.size()) nearbyWalls.push_back(&level.walls[index]);
         };
 
         // A solid collider on an entity with a non-static Rigidbody: the
@@ -1491,13 +1571,33 @@ namespace PhysicsSystem {
         {
             ZoneScopedN("Entity narrowphase");
 
+            // How far this pass has pushed each filed entity from where the
+            // blockmap has it, and the most any has been: a body looks that
+            // much further, so a neighbour pushed toward it is still found.
+            thread_local std::vector<float> pushedSoFar;
+            pushedSoFar.assign(static_cast<size_t>(highestFiledEntity) + 1, 0.0f);
+            float mostPushed = 0.0f;
+
+            const auto notePush = [&](const ID entityID, const float distance) {
+                if (entityID >= pushedSoFar.size()) return;
+
+                pushedSoFar[entityID] += distance;
+                mostPushed = std::max(mostPushed, pushedSoFar[entityID]);
+            };
+
             for (ComponentCollider& selfCollider : colliders.ActiveColliders()) {
                 ComponentTransform* selfTransform;
                 ComponentRigidbody* selfRigidbody;
                 if (!getMovingBody(selfCollider, selfTransform, selfRigidbody)) continue;
+                if (!inSector(*selfTransform)) continue;
 
                 Body selfBody = MakeBody(*selfTransform, selfCollider);
-                if (!gatherNearby(*selfTransform, selfBody, false)) continue;
+
+                // Room for the pushes its own neighbours give it on the way.
+                const float reach = 2.0f * std::max(ReachX(selfBody), ReachZ(selfBody)) + mostPushed;
+
+                gatherEntities(selfBody.base.x - ReachX(selfBody) - reach, selfBody.base.z - ReachZ(selfBody) - reach,
+                               selfBody.base.x + ReachX(selfBody) + reach, selfBody.base.z + ReachZ(selfBody) + reach);
 
                 for (const ID otherID : nearbyEntities) {
                     if (otherID == selfCollider.ownerID) continue;
@@ -1524,10 +1624,15 @@ namespace PhysicsSystem {
                         });
 
                         const Vector3 correction = pushDirection * std::max(0.0f, penetration - PENETRATION_SLOP);
+                        const float selfShare = otherIsStatic ? 1.0f : 0.5f;
 
-                        selfTransform->AddPosition(correction * (otherIsStatic ? 1.0f : 0.5f));
+                        selfTransform->AddPosition(correction * selfShare);
+                        notePush(selfCollider.ownerID, Vector3Math::Length(correction) * selfShare);
 
-                        if (!otherIsStatic) otherTransform->AddPosition(correction * -0.5f);
+                        if (!otherIsStatic) {
+                            otherTransform->AddPosition(correction * -0.5f);
+                            notePush(otherID, Vector3Math::Length(correction) * 0.5f);
+                        }
 
                         selfBody = MakeBody(*selfTransform, selfCollider);
                     }
@@ -1542,10 +1647,11 @@ namespace PhysicsSystem {
             ComponentRigidbody* selfRigidbody;
             if (!getMovingBody(selfCollider, selfTransform, selfRigidbody)) continue;
 
+            if (!inSector(*selfTransform)) continue;
+
             const int sectorIndex = selfTransform->sectorIndex;
 
             Body selfBody = MakeBody(*selfTransform, selfCollider);
-            if (!gatherNearby(*selfTransform, selfBody, true)) continue;
 
             // Where it was before this step's move: LevelSystem moved it by
             // velocity * deltaTime right before this run. Moves that don't
@@ -1556,6 +1662,15 @@ namespace PhysicsSystem {
             // Just came out of a gateway: its move started on the other side
             // of the map, so there is nothing to sweep.
             if (std::ranges::find(teleportedBodies, selfCollider.ownerID) != teleportedBodies.end()) sweptFrom = selfBody.base;
+
+            // The walls near its whole move, with room for the pushes this
+            // run can still give it.
+            {
+                const float reach = 2.0f * std::max(ReachX(selfBody), ReachZ(selfBody)) + 1.0f;
+
+                gatherWalls(std::min(sweptFrom.x, selfBody.base.x) - reach, std::min(sweptFrom.z, selfBody.base.z) - reach,
+                            std::max(sweptFrom.x, selfBody.base.x) + reach, std::max(sweptFrom.z, selfBody.base.z) + reach);
+            }
 
             // Walls and linedefs block by the entity's tags (CollisionFilter).
             const Entity* selfEntity = level.GetEntity(selfCollider.ownerID);
@@ -2071,12 +2186,18 @@ namespace PhysicsSystem {
             // After every push-out above, so overlaps are tested at the
             // frame's final positions. Triggers don't need a rigidbody -
             // a static trigger volume is the common case.
+            FillEntityBlockmap(level);
+
             for (const ComponentCollider& trigger : colliders.ActiveColliders()) {
                 if (!trigger.isTrigger) continue;
 
                 const ComponentTransform* triggerTransform = level.transforms.Get(trigger.ownerID);
+                if (!inSector(*triggerTransform)) continue;
+
                 const Body triggerBody = MakeBody(*triggerTransform, trigger);
-                if (!gatherNearby(*triggerTransform, triggerBody, false)) continue;
+
+                gatherEntities(triggerBody.base.x - ReachX(triggerBody), triggerBody.base.z - ReachZ(triggerBody),
+                               triggerBody.base.x + ReachX(triggerBody), triggerBody.base.z + ReachZ(triggerBody));
 
                 for (const ID otherID : nearbyEntities) {
                     if (otherID == trigger.ownerID) continue;

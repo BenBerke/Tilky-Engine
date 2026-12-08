@@ -594,6 +594,7 @@ set(TILKY_RUNTIME_SOURCES
         Headers/Runtime/Renderer/PostShaders.hpp
 
         src/Runtime/PhysicsSystem.cpp
+        src/Runtime/Blockmap.cpp
 
         src/Runtime/Scripting/Lua/LuaSystem.cpp
         src/Runtime/Scripting/Lua/LuaWrapperCache.cpp
@@ -674,6 +675,7 @@ set(TILKY_RUNTIME_SOURCES
         Headers/Runtime/Renderer/OpenGL/OpenGL.hpp
 
         Headers/Runtime/PhysicsSystem.hpp
+        Headers/Runtime/Blockmap.hpp
         Headers/UISystem.hpp
         Headers/Math/Quaternion/Quaternion.hpp
         Headers/TagRegistry.hpp
@@ -933,6 +935,7 @@ set(TILKY_EDITOR_SOURCES
         Headers/Objects/RayHit.hpp
         Headers/Map/LevelSerialization.hpp
         Headers/Runtime/PhysicsSystem.hpp
+        Headers/Runtime/Blockmap.hpp
         Headers/Math/Constants.hpp
         Headers/Math/SIMD/SSECompat.hpp
         Headers/Objects/ComponentRegistry.hpp
