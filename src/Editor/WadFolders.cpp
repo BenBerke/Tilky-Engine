@@ -39,7 +39,7 @@ namespace WadFolders {
     }
 
     bool Available() {
-        if (ProjectManager::GetTemplateId().empty()) return false;
+        // Shipped only with a template; older launchers leave out the stamp.
         std::error_code ec;
         const fs::path file = RulesPath();
         return !file.empty() && fs::is_regular_file(file, ec);

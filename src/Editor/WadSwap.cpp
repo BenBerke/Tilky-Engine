@@ -477,7 +477,9 @@ namespace WadSwap {
     }
 
     bool Available() {
-        if (ProjectManager::GetTemplateId().empty()) return false;
+        // The plan only ships with a template, so it alone says where the project
+        // came from: a launcher older than the project.tilky "template" stamp
+        // makes kit projects without it.
         std::error_code ec;
         const fs::path plan = PlanPath();
         return !plan.empty() && fs::is_regular_file(plan, ec);
