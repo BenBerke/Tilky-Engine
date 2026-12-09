@@ -2399,6 +2399,7 @@ void AssetBrowser::OpenFind(const bool showReplace) {
 void AssetBrowser::CloseFind() {
     doc->findOpen = false;
     doc->findFieldActive = false;
+    doc->replaceFieldActive = false;
     doc->scriptEditor.SetHighlights({});
     doc->focusCodeNextFrame = true;
 }
@@ -2549,9 +2550,31 @@ void AssetBrowser::DrawFindBar() {
     }
 
     UpdateFindMatches();
-    const ImGuiIO& io = ImGui::GetIO();
     const bool readOnly = doc->scriptEditor.IsReadOnly();
     bool fieldActive = false;
+
+    // While a field has the keyboard, Down / Up go to the next / previous
+    // match and Enter in the Replace field replaces. These keys are read
+    // here, then locked for the rest of the frame so neither the field, ImGui's
+    // keyboard navigation nor the code sees them: Enter would make the field
+    // let go of the keyboard, and navigation then hands the next Enter to the
+    // code as a new line.
+    int arrowStep = 0;
+    bool enterPressed = false;
+    if (doc->findFieldActive) {
+        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) arrowStep = 1;
+        else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) arrowStep = -1;
+        enterPressed = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+        const ImGuiID keyOwner = ImGui::GetID("##FindBarKeys");
+        for (const ImGuiKey key : {ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_Enter, ImGuiKey_KeypadEnter})
+            ImGui::SetKeyOwner(key, keyOwner, ImGuiInputFlags_LockThisFrame);
+    }
+    if (arrowStep != 0) FindNext(arrowStep < 0);
+    if (enterPressed && doc->replaceFieldActive && !readOnly) ReplaceCurrentMatch();
+
+    // History callbacks make a field claim Up / Down, so keyboard navigation
+    // doesn't move away from it on them; the keys themselves are handled above.
+    const ImGuiInputTextCallback keepArrows = [](ImGuiInputTextCallbackData*) { return 0; };
 
     ImGui::PushID("##FindBar");
 
@@ -2575,18 +2598,13 @@ void AssetBrowser::DrawFindBar() {
         doc->findFocusQuery = false;
     }
     ImGui::SetNextItemWidth(fieldWidth);
-    const bool queryEnter = ImGui::InputTextWithHint("##Find", Loc("editor.script_editor.find.hint").c_str(), queryBuffer, sizeof(queryBuffer),
-                                                     ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+    ImGui::InputTextWithHint("##Find", Loc("editor.script_editor.find.hint").c_str(), queryBuffer, sizeof(queryBuffer),
+                             ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_CallbackHistory, keepArrows);
     fieldActive |= ImGui::IsItemActive();
     if (findQuery != queryBuffer) {
         findQuery = queryBuffer;
         ++findSearchVersion;
         FindNext(false, true);
-    }
-    if (queryEnter) {
-        FindNext(io.KeyShift); // Enter: next, Shift+Enter: previous
-        ImGui::SetKeyboardFocusHere(-1); // Enter let go of the field: keep typing in it
-        fieldActive = true;
     }
 
     // Match Case and Whole Word.
@@ -2634,20 +2652,17 @@ void AssetBrowser::DrawFindBar() {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Loc("editor.script_editor.find.close").c_str());
 
     // What to put in its place.
+    bool replaceActive = false;
     if (doc->findShowReplace && !readOnly) {
         ImGui::SetCursorPosX(fieldX);
         char replaceBuffer[512];
         std::snprintf(replaceBuffer, sizeof(replaceBuffer), "%s", findReplacement.c_str());
         ImGui::SetNextItemWidth(fieldWidth);
-        const bool replaceEnter = ImGui::InputTextWithHint("##Replace", Loc("editor.script_editor.find.replace_hint").c_str(), replaceBuffer,
-                                                           sizeof(replaceBuffer), ImGuiInputTextFlags_EnterReturnsTrue);
-        fieldActive |= ImGui::IsItemActive();
+        ImGui::InputTextWithHint("##Replace", Loc("editor.script_editor.find.replace_hint").c_str(), replaceBuffer,
+                                 sizeof(replaceBuffer), ImGuiInputTextFlags_CallbackHistory, keepArrows);
+        replaceActive = ImGui::IsItemActive();
+        fieldActive |= replaceActive;
         findReplacement = replaceBuffer;
-        if (replaceEnter) {
-            ReplaceCurrentMatch();
-            ImGui::SetKeyboardFocusHere(-1);
-            fieldActive = true;
-        }
 
         ImGui::SameLine();
         ImGui::BeginDisabled(matchCount == 0);
@@ -2661,6 +2676,7 @@ void AssetBrowser::DrawFindBar() {
 
     ImGui::PopID();
     doc->findFieldActive = fieldActive;
+    doc->replaceFieldActive = replaceActive;
 
     if (closeRequested) CloseFind();
 }

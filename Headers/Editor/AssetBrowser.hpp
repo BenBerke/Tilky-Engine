@@ -618,6 +618,7 @@ private:
         bool findShowReplace = false;
         bool findFocusQuery = false;  // put the keyboard in the Find field next frame
         bool findFieldActive = false; // a Find/Replace field had the keyboard last frame
+        bool replaceFieldActive = false; // the Replace field had it
         // Matches as byte offsets into the text, rebuilt when the text or the search changes.
         struct FindMatch { int begin; int end; };
         std::vector<FindMatch> findMatches;
