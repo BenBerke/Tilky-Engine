@@ -308,6 +308,25 @@ namespace SearchCombo {
         ImGui::EndCombo();
     }
 
+    // Search box for a plain list (Project Settings tags, event variables):
+    // shown, like a combo's, only when the list has more than
+    // SEARCH_THRESHOLD entries. Returns the lower-case needle to pass to
+    // ListMatches, empty when nothing is filtered.
+    inline std::string ListSearchBox(const char *id, std::string &text, const std::size_t count) {
+        if (count <= static_cast<std::size_t>(SEARCH_THRESHOLD)) return {};
+
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputTextWithHint(id, Localisation::Get("editor.combo_search.hint").c_str(), &text);
+
+        std::string needle = text;
+        for (char &c: needle) c = Detail::Lower(c);
+        return needle;
+    }
+
+    inline bool ListMatches(const std::string &name, const std::string &needle) {
+        return needle.empty() || Detail::Contains(name.c_str(), name.c_str() + name.size(), needle);
+    }
+
     // ImGui::Combo with search.
     inline bool Combo(const char *label, int *current, const char *const items[], const int count,
                       const ImGuiComboFlags comboFlags = 0) {

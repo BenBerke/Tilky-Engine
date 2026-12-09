@@ -1293,8 +1293,14 @@ namespace {
 
         ImGui::PushID(id);
 
+        // Search box once the list is long; filters by the saved name.
+        static std::unordered_map<std::string, std::string> searchTexts;
+        const std::string needle = SearchCombo::ListSearchBox("##Search", searchTexts[id], rows.size());
+        const std::size_t shownCount = static_cast<std::size_t>(std::ranges::count_if(
+            rows, [&](const EventVariableRow &row) { return SearchCombo::ListMatches(row.name, needle); }));
+
         const float childHeight = std::min(
-            static_cast<float>(rows.size()) * ImGui::GetFrameHeightWithSpacing() +
+            static_cast<float>(std::max<std::size_t>(shownCount, 1)) * ImGui::GetFrameHeightWithSpacing() +
             ImGui::GetStyle().WindowPadding.y * 2.0f,
             180.0f
         );
@@ -1306,8 +1312,10 @@ namespace {
         ImGui::BeginChild("##VariableList", ImVec2(0.0f, std::max(childHeight, 32.0f)), /*border=*/true);
 
         if (rows.empty()) ImGui::TextDisabled("%s", Get("variables.none_found").c_str());
+        else if (shownCount == 0) ImGui::TextDisabled("%s", Get("editor.combo_search.no_matches").c_str());
 
         for (const EventVariableRow &row: rows) {
+            if (!SearchCombo::ListMatches(row.name, needle)) continue;
             ImGui::PushID(static_cast<int>(row.id));
 
             auto &buffer = nameBuffers[row.id];
@@ -2643,8 +2651,15 @@ namespace {
         // the row loop below is still iterating over them.
         std::optional<std::pair<std::string, TagId> > tagPendingDeletion;
 
+        // Search box once the list is long; filters by the saved name.
+        static std::string searchTextByKind[2];
+        const std::string needle = SearchCombo::ListSearchBox("##TagSearch", searchTextByKind[kindIndex],
+                                                              sortedTags.size());
+        const std::size_t shownCount = static_cast<std::size_t>(std::ranges::count_if(
+            sortedTags, [&](const auto &entry) { return SearchCombo::ListMatches(entry.first, needle); }));
+
         const float childHeight = std::min(
-            static_cast<float>(sortedTags.size()) * ImGui::GetFrameHeightWithSpacing() +
+            static_cast<float>(std::max<std::size_t>(shownCount, 1)) * ImGui::GetFrameHeightWithSpacing() +
             ImGui::GetStyle().WindowPadding.y * 2.0f,
             180.0f
         );
@@ -2657,8 +2672,11 @@ namespace {
 
         if (sortedTags.empty())
             ImGui::TextDisabled("%s", Get("tags.none_found").c_str());
+        else if (shownCount == 0)
+            ImGui::TextDisabled("%s", Get("editor.combo_search.no_matches").c_str());
 
         for (const auto &[name, id]: sortedTags) {
+            if (!SearchCombo::ListMatches(name, needle)) continue;
             ImGui::PushID(static_cast<int>(id));
 
             auto &buffer = tagNameBuffers[id];

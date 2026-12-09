@@ -131,8 +131,6 @@ else can be left out of some skills with three tags:
 
 Add the tags in the inspector, on the copy in your level. Level 1 has an example of each, with a comment
 next to them. The **SkillFilter** script on the player removes the rest the moment a level starts.
-Pressing Play in the editor gives skill 3. To try another, change the **Skill** variable in
-**Project Settings > Event Variables** to 1–5.
 
 The skill does more than choose what's there, as in Doom:
 
@@ -142,6 +140,17 @@ The skill does more than choose what's there, as in Doom:
   bite twice as fast, and Imp, Cacodemon, Hell Knight and Baron fireballs fly twice as fast. A dead
   monster can come back where it first stood after 12 seconds. Every cheat except `idclev` is off.
 - **Skills 1 and 2:** a Boss Spitter only throws every other cube.
+
+### Playing a level on another skill in the editor
+
+Pressing **P** in the editor skips the menu and gives skill 3. To try another:
+
+1. Open **Project Settings** and find **Global Event Variables**.
+2. Set **Skill** to 1–5 (1–2 Easy, 3 Normal, 4–5 Hard, 5 is Nightmare).
+3. Press **P**.
+
+Set it back to 3 when you're done: it's also the skill an exported game starts on until the player picks
+one in the menu.
 
 ## Changing one, or changing all of them
 

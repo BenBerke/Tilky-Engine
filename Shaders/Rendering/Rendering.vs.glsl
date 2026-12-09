@@ -1001,12 +1001,12 @@ void renderModel() {
 // CPU: same sizes, triangles, colours and light (keep the two in step).
 const float GIZMO_PI = 3.14159265358979;
 const int GIZMO_SIDES = 6;
-const float GIZMO_ARROW_LENGTH = 8.0;
-const float GIZMO_ARROW_HEAD_LENGTH = 2.0;
-const float GIZMO_ARROW_SHAFT_PIXELS = 10.0;
-const float GIZMO_ARROW_HEAD_PIXELS = 25.0;
-const float GIZMO_ARROW_MAX_SHAFT_RADIUS = 0.4;
-const float GIZMO_ARROW_MAX_HEAD_RADIUS = 1.0;
+const float GIZMO_ARROW_LENGTH = 20.0;
+const float GIZMO_ARROW_HEAD_LENGTH = 6.0;
+const float GIZMO_ARROW_SHAFT_PIXELS = 18.0;
+const float GIZMO_ARROW_HEAD_PIXELS = 45.0;
+const float GIZMO_ARROW_MAX_SHAFT_RADIUS = 0.9;
+const float GIZMO_ARROW_MAX_HEAD_RADIUS = 2.0;
 const vec3 GIZMO_ARROW_COLOR = vec3(1.0, 0.82, 0.1);
 const float GIZMO_BEAM_PIXELS = 10.0;
 const float GIZMO_BEAM_MAX_RADIUS = 0.4;
