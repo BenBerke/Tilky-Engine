@@ -40,7 +40,8 @@ namespace WadLevels {
 
     struct Options {
         // Assets-relative folder the WAD's art was extracted to ("WAD/DOOM"):
-        // walls are <wadFolder>/Walls/<NAME>.png, flats <wadFolder>/Flats/.
+        // walls are under <wadFolder>/Walls (Walls/Metal/<NAME>.png when sorted,
+        // see WadFolders), flats under <wadFolder>/Flats.
         std::string wadFolder;
         // Assets-relative folder the levels are written to ("Levels/DOOM").
         std::string levelsFolder;

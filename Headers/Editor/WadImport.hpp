@@ -8,7 +8,8 @@
 // or changes is extracted, and each file is copyrighted when any lump it was
 // made from is. In a project made from a template that ships
 // WadSwap.json the dialog also offers to replace the template's own files
-// with the WAD's (WadSwap).
+// with the WAD's (WadSwap). One that ships WadFolders.json gets the files
+// sorted into subfolders (Walls/Metal, Sprites/Enemies/Imp...; WadFolders).
 //
 // Every extracted file is recorded in WadAssets: which WAD it came from and
 // whether that WAD is copyrighted, so Export can keep those out of Data.pak

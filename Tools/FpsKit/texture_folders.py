@@ -1,7 +1,8 @@
 """Which folder under Assets/Textures each wall, flat and sky texture goes in.
 
-Used by extract.py (writes the pictures there) and manifest.py (tells gen/ where
-they are). Rules are tried in order, first match wins; names are Freedoom's lump
+Used by extract.py (writes the pictures there), manifest.py (tells gen/ where
+they are) and wad_folders.py (sorts a dropped WAD the same way: rerun it after
+changing a rule). Rules are tried in order, first match wins; names are Freedoom's lump
 names. A wall and a flat may share a name (STEP1), so they must not end up in
 the same folder.
 """

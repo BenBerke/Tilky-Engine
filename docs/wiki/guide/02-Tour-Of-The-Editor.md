@@ -66,6 +66,7 @@ You won't need these yet, but it helps to know where they are:
   it shows.
 - **Project Settings** holds what belongs to the whole game: the list of levels, the tags and the
   exporter.
+- **User Settings** holds customization settings such as color of things in the 2D editor. They do not affect functionality, purely visual.
 - The **UI Editor** (**U**) is where menus and the HUD are made.
 - The **Runtime Editor** (**V**) lets you fly through the level in 3D and adjust things while seeing
   the result.

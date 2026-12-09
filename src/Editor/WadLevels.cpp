@@ -463,6 +463,9 @@ namespace WadLevels {
             ID exitEntity = INVALID_ID, secretExitEntity = INVALID_ID;
             int nextDispatchNumber = 1;
             std::set<std::string> missingTextures;
+            // Per "<WAD folder>/<kind>": upper-case file name -> Assets-relative
+            // path, found anywhere below it (the import may sort into subfolders).
+            mutable std::map<std::string, std::map<std::string, std::string>> artIndex;
             std::set<std::string> missingLevels; // game WAD levels an add-on's exits lead to that don't exist
             // This map's entry of the recipe's "maps", with the WAD's UMAPINFO
             // laid over it (see BuildMapInfo).
@@ -518,17 +521,49 @@ namespace WadLevels {
                 return name;
             }
 
-            // `<folder>/<kind>/<NAME><extension>` from the first WAD folder that
-            // has it with any of `extensions` (an add-on's own folder, then its
-            // game WAD's); empty when none does.
+            // Every file under `<folder>/<kind>`, at any depth, read once.
+            // Where a name is there twice (an import before sorting, then a
+            // sorted one), the deeper file wins: it is the newer layout.
+            const std::map<std::string, std::string>& ArtIndex(const std::string& folder, const char* kind) const {
+                const std::string key = folder + "/" + kind;
+                if (const auto found = artIndex.find(key); found != artIndex.end()) return found->second;
+
+                std::map<std::string, std::string>& index = artIndex[key];
+                std::map<std::string, int> depth;
+                const fs::path root = ProjectManager::GetAssetsPath() / fs::path(std::u8string(key.begin(), key.end()));
+                std::error_code ec;
+                for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+                    if (!it->is_regular_file(ec)) continue;
+                    const std::u8string name8 = it->path().filename().u8string();
+                    std::string name(name8.begin(), name8.end());
+                    std::ranges::transform(name, name.begin(), [](const unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                    const std::u8string relative8 = it->path().lexically_relative(root).generic_u8string();
+                    const std::string relative(relative8.begin(), relative8.end());
+                    const int level = static_cast<int>(std::ranges::count(relative, '/'));
+                    const auto [old, added] = depth.try_emplace(name, level);
+                    if (!added) {
+                        if (level < old->second || (level == old->second && key + "/" + relative > index[name])) continue;
+                        old->second = level;
+                    }
+                    index[name] = key + "/" + relative;
+                }
+                return index;
+            }
+
+            // `<folder>/<kind>/.../<NAME><extension>` from the first WAD folder
+            // that has it with any of `extensions` (an add-on's own folder, then
+            // its game WAD's); empty when none does.
             std::string FindArt(const char* kind, const std::string& name, const std::initializer_list<const char*> extensions) const {
                 std::vector<const std::string*> folders = {&options.wadFolder};
                 for (const std::string& folder : options.fallbackWadFolders) folders.push_back(&folder);
-                for (const std::string* folder : folders)
+                for (const std::string* folder : folders) {
+                    const std::map<std::string, std::string>& index = ArtIndex(*folder, kind);
                     for (const char* extension : extensions) {
-                        const std::string path = *folder + "/" + kind + "/" + SafeFileName(name) + extension;
-                        if (fs::exists(ProjectManager::GetAssetsPath() / path)) return path;
+                        std::string file = SafeFileName(name) + extension;
+                        std::ranges::transform(file, file.begin(), [](const unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                        if (const auto found = index.find(file); found != index.end()) return found->second;
                     }
+                }
                 return {};
             }
 

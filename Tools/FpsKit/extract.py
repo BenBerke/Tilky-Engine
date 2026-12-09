@@ -713,6 +713,7 @@ def main():
     if missing:
         print("MISSING:", " ".join(missing))
     print("Now run wad_swap.py so the template's WadSwap.json matches the new files.")
+    print("If a folder or sprite table changed, run wad_folders.py too (WadFolders.json sorts WAD imports).")
 
 
 if __name__ == "__main__":

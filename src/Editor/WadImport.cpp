@@ -21,6 +21,7 @@
 
 #include "imgui.h"
 #include "Headers/Editor/EditorTextureCache.hpp"
+#include "Headers/Editor/WadFolders.hpp"
 #include "Headers/Editor/WadLevels.hpp"
 #include "Headers/Editor/WadSwap.hpp"
 #include "Headers/Engine/WadReader.hpp"
@@ -285,6 +286,28 @@ namespace WadImport {
             pickedBase = PathFromUtf8(fileList[0]);
         }
 
+        // The folder each kind of asset goes in, under the WAD's folder.
+        const char* KindFolder(const std::string& kind) {
+            if (kind == "wall") return "Walls";
+            if (kind == "flat") return "Flats";
+            if (kind == "sprite") return "Sprites";
+            if (kind == "graphic") return "Graphics";
+            if (kind == "sound") return "Sounds";
+            if (kind == "music") return "Music";
+            return nullptr;
+        }
+
+        // The WAD's folder an extracted asset is in: the parent of its kind's
+        // folder, however deep it was sorted (WAD/DOOM2/Walls/Metal/X.png ->
+        // WAD/DOOM2). Empty when the path has no such folder.
+        std::string WadFolderOf(const std::string& assetKey, const std::string& kind) {
+            const char* kindFolder = KindFolder(kind);
+            if (kindFolder == nullptr) return {};
+            for (fs::path folder = fs::path(assetKey).parent_path(); !folder.empty(); folder = folder.parent_path())
+                if (folder.filename() == kindFolder) return folder.parent_path().generic_string();
+            return {};
+        }
+
         // Every game WAD (IWAD) imported into this project, from the registry.
         std::vector<Session::Base> ImportedGameWads(const json& registry) {
             std::vector<Session::Base> bases;
@@ -303,7 +326,7 @@ namespace WadImport {
                 if (registry.contains("assets") && registry["assets"].is_object())
                     for (auto asset = registry["assets"].begin(); asset != registry["assets"].end() && base.folder.empty(); ++asset)
                         if (asset.value().is_object() && asset.value().value("wad", "") == base.md5 && !asset.value().value("template", false))
-                            base.folder = fs::path(asset.key()).parent_path().parent_path().generic_string(); // WAD/DOOM2/Walls/X.png
+                            base.folder = WadFolderOf(asset.key(), asset.value().value("kind", ""));
                 bases.push_back(std::move(base));
             }
             return bases;
@@ -491,14 +514,50 @@ namespace WadImport {
                 KeepChanged(music, *s.base, [](const Wad::File& f, std::vector<std::string>& w) { return Wad::DecodeMusic(f, w); }, data, s.unchanged);
             }
 
-            // A folder per kind, only for kinds the WAD has.
-            std::error_code ec;
-            const std::pair<const char*, bool> folders[] = {
-                {"Walls", !walls.empty()}, {"Flats", !flats.empty()}, {"Sprites", !sprites.empty()},
-                {"Graphics", !graphics.empty()}, {"Sounds", !sounds.empty()}, {"Music", !music.empty()},
+            // Encoding PNGs is the slow part: spread it over a few threads.
+            struct Job {
+                const Wad::Image* image; // a picture, or
+                const Wad::Audio* audio; // a sound or song
+                const char* kind;
+                fs::path file;
+                json entry;       // null when writing failed
+                std::string error;
             };
-            for (const auto& [folder, used] : folders)
-                if (used && !ec) fs::create_directories(s.destination / folder, ec);
+
+            // A folder per kind (only kinds the WAD has), sorted further in a
+            // template that ships WadFolders.json (Walls/Metal, Sprites/Enemies/Imp...).
+            std::string sortingError;
+            const std::optional<WadFolders::Rules> sorting = WadFolders::Load(sortingError);
+            if (!sortingError.empty()) warnings.push_back(sortingError + " (the files went in unsorted folders)");
+            // Doom's names for folders when the game is id's (for an add-on, the game WAD it goes over).
+            const bool doomNames = (s.pwad ? base->status : s.identity.status) == Wad::Status::Commercial;
+            const auto fileFor = [&](const char* kind, const std::string& name, const std::string& extension) {
+                fs::path folder = s.destination / KindFolder(kind);
+                if (sorting)
+                    if (const std::string sub = sorting->Folder(kind, name, doomNames); !sub.empty()) folder /= PathFromUtf8(sub);
+                return folder / (SafeFileName(name) + extension);
+            };
+
+            std::vector<Job> jobs;
+            jobs.reserve(walls.size() + flats.size() + sprites.size() + graphics.size() + sounds.size() + music.size());
+            const auto addImages = [&](const std::vector<Wad::Image>& images, const char* kind) {
+                for (const Wad::Image& image : images) jobs.push_back({&image, nullptr, kind, fileFor(kind, image.name, ".png"), {}, {}});
+            };
+            const auto addAudio = [&](const std::vector<Wad::Audio>& list, const char* kind) {
+                for (const Wad::Audio& audio : list) jobs.push_back({nullptr, &audio, kind, fileFor(kind, audio.name, audio.extension), {}, {}});
+            };
+            addImages(walls, "wall");
+            addImages(flats, "flat");
+            addImages(sprites, "sprite");
+            addImages(graphics, "graphic");
+            addAudio(sounds, "sound");
+            addAudio(music, "music");
+
+            std::error_code ec;
+            std::set<fs::path> folders;
+            for (const Job& job : jobs) folders.insert(job.file.parent_path());
+            for (const fs::path& folder : folders)
+                if (!ec) fs::create_directories(folder, ec);
             if (ec) {
                 s.error = LocFmt("editor.wad_import.error.write", {s.destination.string(), ec.message()});
                 return;
@@ -522,32 +581,6 @@ namespace WadImport {
             }
 
 
-            // Encoding PNGs is the slow part: spread it over a few threads.
-            struct Job {
-                const Wad::Image* image; // a picture, or
-                const Wad::Audio* audio; // a sound or song
-                const char* kind;
-                fs::path file;
-                json entry;       // null when writing failed
-                std::string error;
-            };
-
-            std::vector<Job> jobs;
-            jobs.reserve(walls.size() + flats.size() + sprites.size() + graphics.size() + sounds.size() + music.size());
-            const auto addImages = [&](const std::vector<Wad::Image>& images, const char* kind, const char* folder) {
-                for (const Wad::Image& image : images)
-                    jobs.push_back({&image, nullptr, kind, s.destination / folder / (SafeFileName(image.name) + ".png"), {}, {}});
-            };
-            const auto addAudio = [&](const std::vector<Wad::Audio>& list, const char* kind, const char* folder) {
-                for (const Wad::Audio& audio : list)
-                    jobs.push_back({nullptr, &audio, kind, s.destination / folder / (SafeFileName(audio.name) + audio.extension), {}, {}});
-            };
-            addImages(walls, "wall", "Walls");
-            addImages(flats, "flat", "Flats");
-            addImages(sprites, "sprite", "Sprites");
-            addImages(graphics, "graphic", "Graphics");
-            addAudio(sounds, "sound", "Sounds");
-            addAudio(music, "music", "Music");
             s.progressTotal = static_cast<int>(jobs.size());
 
             std::atomic<std::size_t> next{0};
