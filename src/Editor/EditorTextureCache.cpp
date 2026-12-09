@@ -118,8 +118,17 @@ namespace EditorTextureCache {
     const Texture* Get(const std::string& relativeFileName) {
         if (relativeFileName.empty() || textureRenderer == nullptr) return nullptr;
 
-        if (const auto found = cache.find(relativeFileName); found != cache.end())
-            return found->second.has_value() ? &*found->second : nullptr; // nullopt: a previously failed load
+        if (const auto found = cache.find(relativeFileName); found != cache.end()) {
+            if (!found->second.has_value()) return nullptr; // a previously failed load
+
+            // The renderer re-uploads a texture whose file changed (a WAD
+            // swap overwrites the template's pictures) and frees the old
+            // one, so the id is read again rather than kept: a kept OpenGL
+            // id could name another picture by then.
+            if (IRenderer::LoadedTexture loaded; textureRenderer->FindLoadedTexture(relativeFileName, &loaded))
+                *found->second = Texture{loaded.imguiID, loaded.id, loaded.width, loaded.height};
+            return &*found->second;
+        }
 
         if (pending.contains(relativeFileName)) return nullptr;
 
@@ -211,6 +220,10 @@ namespace EditorTextureCache {
     void Invalidate(const std::string& relativeFileName) {
         pending.erase(relativeFileName);
         cache.erase(relativeFileName);
+    }
+
+    void ReloadChangedFiles() {
+        if (textureRenderer != nullptr) textureRenderer->ReloadChangedTextureFiles();
     }
 
     void Destroy() {

@@ -166,7 +166,12 @@ bool LoadFromProjectSettings(const fs::path& settingsPath) {
 
         const json root = json::parse(text);
         const auto it = root.find("assetLoading");
-        if (it == root.end() || !it->is_object()) return true;
+        if (it == root.end() || !it->is_object()) {
+            // Settings from before "assetLoading": that project exported
+            // everything, and still does.
+            settings.stripUnusedOnExport = false;
+            return true;
+        }
 
         const json& data = *it;
         if (const auto list = data.find("alwaysLoaded"); list != data.end() && list->is_array())

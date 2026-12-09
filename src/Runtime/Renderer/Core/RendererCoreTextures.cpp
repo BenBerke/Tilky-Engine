@@ -860,6 +860,21 @@ void RendererCore::CancelBackgroundAtlas() {
 // which stalls a frame. A texture already in the atlas needs none of that:
 // walls and flats look their region up by name every frame. So only a name
 // the atlas has never seen - an image added since it was built - pays.
+void RendererCore::ReloadChangedTextureFiles() {
+    // The previews (standalone textures) first: the atlas below reuses
+    // itself when the image signature looks unchanged.
+    ReloadChangedTextures();
+
+#ifndef TILKY_STANDALONE
+    // Don't wait for the image watcher to notice the writes: read every
+    // write time again, so the atlas sees them now.
+    cachedImageGeneration = 0;
+    cachedWriteTimes.clear();
+#endif
+
+    RefreshTexturesFromLevel();
+}
+
 void RendererCore::RefreshTexturesIfLevelNeedsNew() {
     // A new name is drawn as missing once, then ServiceLateTextures adds it
     // to the atlas's spare room at the start of the next frame.

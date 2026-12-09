@@ -41,7 +41,9 @@ namespace AssetSets {
     struct Settings {
         // Files or folders in Assets (generic paths); a folder covers everything in it.
         std::vector<std::string> alwaysLoaded;
-        bool stripUnusedOnExport = false;
+        // On for new projects. A project whose settings were saved before
+        // the option existed keeps it off (LoadFromProjectSettings).
+        bool stripUnusedOnExport = true;
         // Shown while an exported game loads a level (0 = none: the last frame stays).
         std::uint64_t loadingScreenLayout = 0;
         // A global event variable set to 0..100 while it loads (0 = none).

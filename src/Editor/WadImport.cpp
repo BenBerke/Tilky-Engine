@@ -20,6 +20,7 @@
 #include <spdlog/spdlog.h>
 
 #include "imgui.h"
+#include "Headers/Editor/EditorTextureCache.hpp"
 #include "Headers/Editor/WadLevels.hpp"
 #include "Headers/Editor/WadSwap.hpp"
 #include "Headers/Engine/WadReader.hpp"
@@ -652,6 +653,8 @@ namespace WadImport {
                 int prefabs = 0, layouts = 0;
                 std::vector<std::string> problems;
                 WadSwap::ApplySizeChanges(r, prefabs, layouts, problems);
+                // The swapped pictures went over files the editor already shows.
+                if (r.written > 0) EditorTextureCache::ReloadChangedFiles();
                 for (const std::string& problem : problems) spdlog::warn("WAD swap: {}", problem);
 
                 text = LocFmt("editor.wad_import.swap_done", {std::to_string(r.written), std::to_string(prefabs), std::to_string(layouts)});

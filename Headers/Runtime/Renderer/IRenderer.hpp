@@ -82,6 +82,13 @@ public:
         RefreshTexturesFromLevel();
     }
 
+    // Re-reads every image whose file was written since it was loaded (a
+    // WAD swap overwriting the template's pictures), then rebuilds the atlas,
+    // so previews and the level show the new pictures. Editor only.
+    virtual void ReloadChangedTextureFiles() {
+        RefreshTexturesFromLevel();
+    }
+
     // The engine's first texture atlas is built in the background, so the
     // editor opens at once; the 3D view shows untextured surfaces until it
     // is in. The exported game builds it before its first frame instead.

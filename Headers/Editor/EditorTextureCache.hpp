@@ -48,6 +48,11 @@ namespace EditorTextureCache {
     // reloads a changed file's texture by itself.)
     void Invalidate(const std::string& relativeFileName);
 
+    // After the editor itself overwrote images (a WAD swap): the renderer
+    // re-reads every changed file and rebuilds the atlas. Main thread, with
+    // the renderer's context current.
+    void ReloadChangedFiles();
+
     // Stops the worker threads and frees every decoded image. The textures
     // belong to the renderer, which frees them. Call once, before the
     // renderer shuts down.

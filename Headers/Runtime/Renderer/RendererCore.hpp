@@ -349,6 +349,7 @@ public:
 
     void RefreshTexturesFromLevel() override;
     void RefreshTexturesIfLevelNeedsNew() override;
+    void ReloadChangedTextureFiles() override;
 
     void RenderTextRaw(const std::string& text, Vector2 position, Vector2 scale, Vector3 color) override;
     [[nodiscard]] FontMetrics GetFontMetrics(const std::string& font, float pixelSize) override;

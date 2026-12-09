@@ -6,7 +6,7 @@
 #include "Kit.hpp"
 
 struct LayoutIDs {
-    uint64_t hud = 0, pause = 0, death = 0, intermission = 0, victory = 0, mainMenu = 0, textScreen = 0;
+    uint64_t hud = 0, pause = 0, death = 0, intermission = 0, victory = 0, mainMenu = 0, textScreen = 0, loading = 0;
 };
 
 inline const Str kHudFont = "Fonts/Classic HUD.ttf";
@@ -515,6 +515,13 @@ inline void BuildTextScreen(LayoutB& t) {
     t.Label("Text", D(10, 10), "", 43.2f, {0.92f, 0.92f, 0.92f, 1}, kHudFont, {"Text Screen Text"});
 }
 
+// Shown by the exported game while the next level's pictures and sounds load
+// (Project Settings > Asset Loading). Only drawn, no scripts run: black and one word.
+inline void BuildLoading(LayoutB& l) {
+    l.Image("Black", {0, 0}, {1, 1}, "", {0, 0, 0, 1});
+    l.WordCentred("Loading", (200.0f - WordSize("Loading").second) * 0.5f, "Loading");
+}
+
 inline void BuildVictory(LayoutB& v) {
     const std::vector<Str> tags = {"Victory"};
     std::vector<ID> shown;
@@ -688,5 +695,6 @@ inline LayoutIDs MakeLayouts() {
     BuildLayout("Victory", ids.victory, BuildVictory);
     BuildLayout("Main Menu", ids.mainMenu, BuildMainMenu);
     BuildLayout("Text Screen", ids.textScreen, BuildTextScreen);
+    BuildLayout("Loading", ids.loading, BuildLoading);
     return ids;
 }

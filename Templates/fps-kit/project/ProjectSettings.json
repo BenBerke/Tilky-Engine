@@ -1,4 +1,10 @@
 {
+    "assetLoading": {
+        "alwaysLoaded": [],
+        "loadingProgressVariable": 0,
+        "loadingScreenLayout": 1456178366799532196,
+        "stripUnusedOnExport": true
+    },
     "automap": {
         "backgroundColor": [
             0.0,

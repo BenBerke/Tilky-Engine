@@ -260,7 +260,7 @@ FACES = ["STFST%d%d" % (band, look) for band in range(5) for look in range(3)] +
 # Every word the menus show, drawn with letters.py. Add one here to use it in a layout.
 WORDS = ["New Game", "Select Level", "Quit Game", "Resume", "Restart Level", "Main Menu", "Try Again", "You Died",
          "You Win", "Continue", "Back", "Choose Level", "Outpost", "Keys", "Courtyard", "The Tripod", "Finished",
-         "Kills", "Items", "Secret", "Time"]
+         "Kills", "Items", "Secret", "Time", "Loading"]
 
 # Menu words whose text can't be a file name (Windows forbids "?"): file name -> text.
 # The skill names are Freedoom's own, from its M_JKILL ... M_NMARE pictures.

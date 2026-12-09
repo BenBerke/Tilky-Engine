@@ -57,6 +57,10 @@ namespace {
         std::ofstream(project / "project.tilky") << data.dump(4);
     }
 
+    // Project Settings > Asset Loading: strip on, and the Loading layout as the
+    // loading screen once MakeLayouts has made it (0 before).
+    uint64_t gLoadingLayoutID = 0;
+
     void WriteSettings(const fs::path& project) {
         json settings = {
             {"formatVersion", 1},
@@ -69,6 +73,12 @@ namespace {
         // The spectre fuzz runs on every level (Stealth Worms are drawn only by it).
         // The shaders are hand-written files in the template's Assets/Shaders.
         settings["postShaders"] = {{"defaultStack", {"Shaders/Fuzz.glsl"}}};
+        settings["assetLoading"] = {
+            {"alwaysLoaded", json::array()},
+            {"stripUnusedOnExport", true},
+            {"loadingScreenLayout", gLoadingLayoutID},
+            {"loadingProgressVariable", 0},
+        };
         std::ofstream(project / "ProjectSettings.json") << settings.dump(4);
     }
 
@@ -165,6 +175,7 @@ int main(int argc, char** argv) {
     MakePlayer(MakeWeaponViews());
 
     const LayoutIDs layouts = MakeLayouts();
+    gLoadingLayoutID = layouts.loading;
 
     BuildLevel("Main Menu", layouts, LevelMainMenu);
     BuildLevel(kLevels[0], layouts, Level1);
