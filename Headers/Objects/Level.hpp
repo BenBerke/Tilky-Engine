@@ -12,6 +12,7 @@
 #include <string>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <glad/glad.h>
 #include <vulkan/vulkan_core.h>
 
@@ -480,6 +481,11 @@ struct Level {
 
     // Snapped entities, by entity ID.
     std::unordered_map<ID, WallSnapData> wallSnaps;
+
+    // The editor's Snap to Floor toggle (MapQueries::ApplyEditorFloorSnaps):
+    // every entity snaps unless it is listed here, so new entities and
+    // entities of levels saved before the toggle start snapped.
+    std::unordered_set<ID> floorSnapOff;
 
     std::array<EditorSelectionGroup, EDITOR_SELECTION_GROUP_COUNT> selectionGroups;
 

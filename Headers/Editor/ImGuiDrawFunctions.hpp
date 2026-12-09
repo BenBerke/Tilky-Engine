@@ -28,9 +28,11 @@ namespace ImGuiDrawFunctions {
         // entity window's title (with its own "###id") and no Delete.
         std::string windowTitle;
         bool allowDelete = true;
-        // A Snap to Floor button, for inspectors of a level's entities. It
-        // only sets snapToFloorRequested; the caller does the snapping and
-        // clears it. Centralise on Sector comes with it, the same way
+        // A Snap to Floor toggle button, for inspectors of a level's
+        // entities. The caller fills in snapToFloorOn (and snapToFloorBlocked:
+        // a Height Mode other than Free wins) before drawing; a click only
+        // sets snapToFloorRequested, and the caller toggles and clears it.
+        // Centralise on Sector comes with it, as a plain button
         // (centreInSectorRequested).
         bool allowSnapToFloor = true;
         // Play and Stop on Particle Emitters. Only where the view can show them.
@@ -38,6 +40,8 @@ namespace ImGuiDrawFunctions {
         // The window's close button (off for the editor's Inspector panel,
         // which always stays open).
         bool closeButton = true;
+        bool snapToFloorOn = false;
+        bool snapToFloorBlocked = false;
         bool snapToFloorRequested = false;
         bool centreInSectorRequested = false;
 

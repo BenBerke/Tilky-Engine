@@ -54,6 +54,17 @@ namespace MapQueries {
     // ApplyHeightMode for every transform. True when any moved.
     bool ApplyHeightModes(Level& level);
 
+    // Editor only: whether the entity's Snap to Floor toggle is on
+    // (Level::floorSnapOff), and whether it is held there - on, and its
+    // Height Mode Free (any other Height Mode wins over the toggle).
+    [[nodiscard]] bool FloorSnapOn(const Level& level, ID entityID);
+    [[nodiscard]] bool FloorSnapApplies(const Level& level, const ComponentTransform& transform);
+
+    // Editor only, once a frame after anything that moves entities: puts
+    // every entity FloorSnapApplies to on its floor (as SnapToFloor). True
+    // when any moved.
+    bool ApplyEditorFloorSnaps(Level& level);
+
     void RebuildSectorIDLookup(Level& level);
     void RebuildWallIDLookup(Level& level);
     void RebuildLinedefIDLookup(Level& level);

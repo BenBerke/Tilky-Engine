@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 
 #include "Headers/Map/WallPieces.hpp"
 #include "Headers/Math/Geometry/Geometry.hpp"
@@ -73,21 +74,29 @@ namespace MapQueries {
         return best;
     }
 
-    bool SnapToFloor(Level& level, ComponentTransform& transform) {
+    // The height SnapToFloor puts the transform's feet at; none outside
+    // every sector.
+    static std::optional<float> SnapFloorHeight(const Level& level, const ComponentTransform& transform) {
         const Vector2 point = {transform.position.x, transform.position.z};
         const int hint = transform.sectorIndex >= 0 && transform.sectorIndex < static_cast<int>(level.sectors.size())
             ? transform.sectorIndex
             : -1;
 
         const int sectorIndex = FindSectorContainingPoint(level.sectors, point, hint);
-        if (sectorIndex < 0) return false;
+        if (sectorIndex < 0) return std::nullopt;
 
         const Sector& sector = level.sectors[sectorIndex];
 
         const int floorIndex = FindFloorAtHeight(sector, point, transform.position.y);
-        if (floorIndex < 0) return false;
+        if (floorIndex < 0) return std::nullopt;
 
-        const float floorHeight = SurfaceHeightAt(sector, sector.floors[floorIndex].floor, point);
+        return SurfaceHeightAt(sector, sector.floors[floorIndex].floor, point);
+    }
+
+    bool SnapToFloor(Level& level, ComponentTransform& transform) {
+        const std::optional<float> height = SnapFloorHeight(level, transform);
+        if (!height.has_value()) return false;
+        const float floorHeight = *height;
 
         transform.SetPosition({transform.position.x, floorHeight, transform.position.z});
         transform.isDirty = true;
@@ -222,6 +231,32 @@ namespace MapQueries {
         bool moved = false;
         for (ComponentTransform& transform : level.transforms.components)
             if (ApplyHeightMode(level, transform)) moved = true;
+        return moved;
+    }
+
+    bool FloorSnapOn(const Level& level, const ID entityID) {
+        return !level.floorSnapOff.contains(entityID);
+    }
+
+    bool FloorSnapApplies(const Level& level, const ComponentTransform& transform) {
+        return transform.heightMode == HeightMode::FREE && FloorSnapOn(level, transform.ownerID);
+    }
+
+    bool ApplyEditorFloorSnaps(Level& level) {
+        bool moved = false;
+
+        for (ComponentTransform& transform : level.transforms.components) {
+            if (!FloorSnapApplies(level, transform)) continue;
+
+            // Only what is off its floor, so the rest aren't marked dirty
+            // every frame.
+            const std::optional<float> height = SnapFloorHeight(level, transform);
+            if (!height.has_value() || std::abs(*height - transform.position.y) <= 1e-4f) continue;
+
+            SnapToFloor(level, transform);
+            moved = true;
+        }
+
         return moved;
     }
 

@@ -6213,6 +6213,10 @@ namespace {
                                                 : snap != nullptr ? WallSnapStatus::Snapped
                                                 : WallSnapStatus::Off;
             if (snap != nullptr) entityInspectorState.wallSnapGap = snap->gap;
+
+            const ComponentTransform* transform = level.transforms.Get(entity.id);
+            entityInspectorState.snapToFloorOn = MapQueries::FloorSnapOn(level, entity.id);
+            entityInspectorState.snapToFloorBlocked = transform != nullptr && transform->heightMode != HeightMode::FREE;
         }
 
         BeginInspectorEdit(level, entityInspectorEdit, entity.id);
@@ -6258,25 +6262,35 @@ namespace {
 
         // After the propagation above, which would otherwise pass the
         // primary's snap on to the others as a move.
+        // Snap to Floor toggles: the selection all takes the primary's new
+        // state. Turning it on snaps them now; one undo step puts back both
+        // the toggles and where they were.
         if (entityInspectorState.snapToFloorRequested) {
             entityInspectorState.snapToFloorRequested = false;
 
-            EntityTransformUndo before;
-            int snapped = 0;
+            const bool turnOn = !MapQueries::FloorSnapOn(level, entity.id);
+
+            UndoStep step;
+            step.kind = UNDO_ENTITY_POSITIONS;
+            step.labelKey = turnOn ? "editor.history.snap_to_floor" : "editor.history.snap_to_floor_off";
+            step.floorSnapOff = level.floorSnapOff;
 
             for (const ID entityID : multiEdit ? selectedEntities : std::vector<ID>{entity.id}) {
+                if (MapQueries::FloorSnapOn(level, entityID) == turnOn) continue;
+
+                if (turnOn) level.floorSnapOff.erase(entityID);
+                else level.floorSnapOff.insert(entityID);
+                ++step.count;
+
                 ComponentTransform* transform = level.transforms.Get(entityID);
                 if (transform == nullptr) continue;
 
-                const Vector3 position = transform->position;
-                if (!MapQueries::SnapToFloor(level, *transform)) continue;
-
-                before.positions.emplace_back(entityID, position);
-                ++snapped;
+                step.positions.positions.emplace_back(entityID, transform->position);
+                if (MapQueries::FloorSnapApplies(level, *transform)) MapQueries::SnapToFloor(level, *transform);
             }
 
-            if (snapped > 0) {
-                PushEntityPositionsUndo(std::move(before), "editor.history.snap_to_floor", snapped);
+            if (step.count > 0) {
+                PushUndoStep(std::move(step));
                 hasUnsavedChanges = true;
             }
         }

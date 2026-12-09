@@ -4645,6 +4645,7 @@ namespace MapEditorInternal {
             Level& level = LevelManager::CurrentLevel();
 
             if (step.wallSnaps.has_value()) std::swap(*step.wallSnaps, WallSnap::All());
+            if (step.floorSnapOff.has_value()) std::swap(*step.floorSnapOff, level.floorSnapOff);
             if (step.carriedEntities.has_value()) SwapEntityPositions(level, *step.carriedEntities);
 
             switch (step.kind) {

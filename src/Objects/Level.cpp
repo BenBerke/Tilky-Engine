@@ -236,6 +236,7 @@ ID Level::CreateEntity(Entity& copy) {
             const WallSnapData data = snap->second; // the insert below can rehash
             wallSnaps[entity.id] = data;
         }
+        if (floorSnapOff.contains(copy.id)) floorSnapOff.insert(entity.id);
     }
 
     CopyComponents(transforms, copy.id, entity.id, entity.componentsMask, CMP_TRANSFORM);

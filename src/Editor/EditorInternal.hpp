@@ -2341,6 +2341,10 @@ namespace MapEditorInternal {
         // with WallSnap::All() along with the step's own state.
         std::optional<WallSnap::Snaps> wallSnaps;
 
+        // Set on steps that toggle Snap to Floor: Level::floorSnapOff, swapped
+        // the same way.
+        std::optional<std::unordered_set<ID>> floorSnapOff;
+
         // Set on geometry steps that also moved entities (sector drags carry
         // the entities inside, floors carry what stands on them): their
         // positions, swapped along with the step's own state.

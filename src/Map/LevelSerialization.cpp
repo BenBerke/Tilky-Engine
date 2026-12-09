@@ -2811,6 +2811,11 @@ namespace {
                 }
             }
 
+            // Snap to Floor turned off; missing means every entity snaps.
+            if (metadatajson.contains("floorSnapOff") && metadatajson["floorSnapOff"].is_array())
+                for (const json& id : metadatajson["floorSnapOff"])
+                    if (id.is_number_integer()) level.floorSnapOff.insert(id.get<ID>());
+
             const auto loadIDs = [](const json& groupJson, const char* key, std::vector<ID>& out) {
                 if (!groupJson.contains(key) || !groupJson[key].is_array()) return;
 
@@ -2906,6 +2911,13 @@ namespace {
         }
 
         metadatajson["wallSnaps"] = std::move(wallSnapsJson);
+
+        // Sorted, so saving twice writes the same file.
+        std::vector<ID> floorSnapOff;
+        for (const ID entityID : level.floorSnapOff)
+            if (level.GetEntity(entityID) != nullptr) floorSnapOff.push_back(entityID);
+        std::ranges::sort(floorSnapOff);
+        metadatajson["floorSnapOff"] = floorSnapOff;
 
         json groupsJson = json::array();
 

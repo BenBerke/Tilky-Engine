@@ -6476,7 +6476,9 @@ namespace ImGuiDrawFunctions {
             // Side by side, each as wide as its label plus an even share of
             // the spare room. Centralise on Sector comes with Snap to Floor;
             // when the row can't fit every label it goes on a row of its own.
-            struct SnapButton { const std::string* label; const char* tooltip; bool* request; };
+            // Snap to Floor is a toggle: drawn pressed while on, greyed while
+            // Height Mode holds the entity instead.
+            struct SnapButton { const std::string* label; const char* tooltip; bool* request; bool on = false; bool disabled = false; };
             std::vector<SnapButton> buttons;
             if (state.allowSnapToWall)
                 buttons.push_back({&wallLabel,
@@ -6485,7 +6487,11 @@ namespace ImGuiDrawFunctions {
                     : "editor.tooltip.entity.snap_to_wall",
                     &state.wallSnapButtonRequested});
             if (state.allowSnapToFloor) {
-                buttons.push_back({&floorLabel, "editor.tooltip.entity.snap_to_floor", &state.snapToFloorRequested});
+                buttons.push_back({&floorLabel,
+                    state.snapToFloorBlocked ? "editor.tooltip.entity.snap_to_floor_blocked"
+                    : state.snapToFloorOn ? "editor.tooltip.entity.snap_to_floor_on"
+                    : "editor.tooltip.entity.snap_to_floor",
+                    &state.snapToFloorRequested, state.snapToFloorOn && !state.snapToFloorBlocked, state.snapToFloorBlocked});
                 buttons.push_back({&centreLabel, "editor.tooltip.entity.centre_in_sector", &state.centreInSectorRequested});
             }
 
@@ -6502,9 +6508,15 @@ namespace ImGuiDrawFunctions {
 
                 for (size_t i = first; i < last; ++i) {
                     if (i > first) ImGui::SameLine();
-                    if (ImGui::Button(buttons[i].label->c_str(), ImVec2(LabelWidth(buttons[i]) + extra, 0.0f)))
-                        *buttons[i].request = true;
-                    Tooltip(Get(buttons[i].tooltip).c_str());
+                    const SnapButton& button = buttons[i];
+                    if (button.on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+                    ImGui::BeginDisabled(button.disabled);
+                    if (ImGui::Button(button.label->c_str(), ImVec2(LabelWidth(button) + extra, 0.0f)))
+                        *button.request = true;
+                    ImGui::EndDisabled();
+                    if (button.on) ImGui::PopStyleColor();
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
+                        ImGui::SetTooltip("%s", Get(button.tooltip).c_str());
                 }
             };
 

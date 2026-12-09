@@ -3636,6 +3636,7 @@ namespace RuntimeEditor {
         // on it before anything draws.
         if (WallSnap::Enforce(level)) MapEditorInternal::MarkUnsavedChanges();
         if (MapQueries::ApplyHeightModes(level)) MapEditorInternal::MarkUnsavedChanges();
+        if (MapQueries::ApplyEditorFloorSnaps(level)) MapEditorInternal::MarkUnsavedChanges();
 
         //endregion
 

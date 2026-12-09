@@ -534,6 +534,9 @@ namespace Editor {
             // along the wall, and after anything that changes a floor.
             if (MapQueries::ApplyHeightModes(LevelManager::CurrentLevel())) MarkUnsavedChanges();
 
+            // The Snap to Floor toggle, editor only, after the same.
+            if (MapQueries::ApplyEditorFloorSnaps(LevelManager::CurrentLevel())) MarkUnsavedChanges();
+
             // After the input, so what it changed is drawn this frame: into
             // the Map panel's texture, which DrawEditorUI shows with the
             // legend and comment icons on top.
