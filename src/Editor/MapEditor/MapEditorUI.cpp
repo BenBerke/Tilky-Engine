@@ -3,6 +3,7 @@
 //
 
 #include "Headers/Runtime/RuntimeSession.hpp"
+#include "Headers/Editor/SearchCombo.hpp"
 #include "Headers/Engine/AssetFileIndex.hpp"
 #include "Headers/Runtime/RuntimeEditor/RuntimeEditor.hpp"
 #include "Headers/Runtime/Renderer/IRenderer.hpp"
@@ -1520,15 +1521,14 @@ namespace {
     template <size_t N>
     bool KeyCombo(const char *id, int &current, const char *const (&keys)[N]) {
         bool changed = false;
-        if (ImGui::BeginCombo(id, Get(keys[current]).c_str())) {
+        if (SearchCombo::Begin(id, Get(keys[current]).c_str())) {
             for (int i = 0; i < static_cast<int>(N); ++i) {
-                if (ImGui::Selectable(Get(keys[i]).c_str(), i == current)) {
+                if (SearchCombo::Item(Get(keys[i]).c_str(), i == current)) {
                     current = i;
                     changed = true;
                 }
-                if (i == current) ImGui::SetItemDefaultFocus();
             }
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
         return changed;
     }
@@ -1787,10 +1787,10 @@ namespace {
                 const char *preview = modes[0].second;
                 for (const auto &[mode, key]: modes) if (mode == music.mode) preview = key;
 
-                if (ImGui::BeginCombo("##MusicMode", Get(preview).c_str())) {
+                if (SearchCombo::Begin("##MusicMode", Get(preview).c_str())) {
                     for (const auto &[mode, key]: modes)
-                        if (ImGui::Selectable(Get(key).c_str(), mode == music.mode)) music.mode = mode;
-                    ImGui::EndCombo();
+                        if (SearchCombo::Item(Get(key).c_str(), mode == music.mode)) music.mode = mode;
+                    SearchCombo::End();
                 }
                 HoverTooltip(tooltip.c_str());
             }
@@ -1865,7 +1865,7 @@ namespace {
 
             if (info == nullptr) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.00f, 0.65f, 0.30f, 1.00f));
             ImGui::SetNextItemWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x - editWidth - ImGui::GetStyle().ItemSpacing.x));
-            const bool comboOpen = ImGui::BeginCombo("##Layout", info != nullptr ? info->name.c_str() : Get("settings.ui_layouts.missing").c_str());
+            const bool comboOpen = SearchCombo::Begin("##Layout", info != nullptr ? info->name.c_str() : Get("settings.ui_layouts.missing").c_str());
             if (info == nullptr) ImGui::PopStyleColor();
 
             if (comboOpen) {
@@ -1874,13 +1874,13 @@ namespace {
                     if (listed && candidate.id != layouts[i]) continue;
 
                     ImGui::PushID(static_cast<int>(candidate.id & 0x7FFFFFFF));
-                    if (ImGui::Selectable(candidate.name.c_str(), candidate.id == layouts[i]) && candidate.id != layouts[i]) {
+                    if (SearchCombo::Item(candidate.name.c_str(), candidate.id == layouts[i]) && candidate.id != layouts[i]) {
                         layouts[i] = candidate.id;
                         MarkUnsavedChanges();
                     }
                     ImGui::PopID();
                 }
-                ImGui::EndCombo();
+                SearchCombo::End();
             }
             HoverTooltip(Get("settings.ui_layouts.tooltip.layout").c_str());
 
@@ -2016,16 +2016,15 @@ namespace {
             if (optionValue == value) currentKey = optionKey;
 
         bool changed = false;
-        if (ImGui::BeginCombo(id, Get(currentKey).c_str())) {
+        if (SearchCombo::Begin(id, Get(currentKey).c_str())) {
             for (const auto &[optionValue, optionKey]: options) {
                 const bool selected = optionValue == value;
-                if (ImGui::Selectable(Get(optionKey).c_str(), selected) && !selected) {
+                if (SearchCombo::Item(Get(optionKey).c_str(), selected) && !selected) {
                     value = optionValue;
                     changed = true;
                 }
-                if (selected) ImGui::SetItemDefaultFocus();
             }
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
         HoverTooltip(tooltip.c_str());
         if (changed) hasUnsavedChanges = true;
@@ -2199,20 +2198,19 @@ namespace {
             const std::string tooltip = Get("settings.rendering.tooltip.texture_preset");
             SettingRow(Get("settings.rendering.texture_preset"), tooltip.c_str());
 
-            if (ImGui::BeginCombo("##TexturePreset", Get(selectedPreset->labelKey).c_str())) {
+            if (SearchCombo::Begin("##TexturePreset", Get(selectedPreset->labelKey).c_str())) {
                 for (const TexturePresetOption &preset: presets) {
                     const bool selected = preset.value == textureSetting;
 
-                    if (ImGui::Selectable(Get(preset.labelKey).c_str(), selected)) {
+                    if (SearchCombo::Item(Get(preset.labelKey).c_str(), selected)) {
                         textureSetting = preset.value;
                         selectedPreset = &preset;
                         hasUnsavedChanges = true;
                     }
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Get(preset.tooltipKey).c_str());
-                    if (selected) ImGui::SetItemDefaultFocus();
                 }
 
-                ImGui::EndCombo();
+                SearchCombo::End();
             }
             HoverTooltip(tooltip.c_str());
 
@@ -2313,16 +2311,15 @@ namespace {
         if (selectedMode == nullptr) selectedMode = &SKY_MODES[0];
 
         SettingRow(Get("settings.rendering.sky.mode"), Get(selectedMode->tooltipKey).c_str());
-        if (ImGui::BeginCombo("##SkyMode", Get(selectedMode->labelKey).c_str())) {
+        if (SearchCombo::Begin("##SkyMode", Get(selectedMode->labelKey).c_str())) {
             for (const SkyModeInfo &mode : SKY_MODES) {
                 const bool selected = mode.mode == sky.mode;
 
-                if (ImGui::Selectable(Get(mode.labelKey).c_str(), selected)) sky.mode = mode.mode;
+                if (SearchCombo::Item(Get(mode.labelKey).c_str(), selected)) sky.mode = mode.mode;
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Get(mode.tooltipKey).c_str());
-                if (selected) ImGui::SetItemDefaultFocus();
             }
 
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
         HoverTooltip(Get(selectedMode->tooltipKey).c_str());
 
@@ -3289,16 +3286,15 @@ namespace {
             // one applies it straight away, and Save below keeps it.
             const EditorStyle::Design *activeDesign = EditorStyle::FindDesign(EditorStyle::ActiveDesign());
 
-            if (ImGui::BeginCombo(Get("editor.user_settings.ui_design").c_str(),
+            if (SearchCombo::Begin(Get("editor.user_settings.ui_design").c_str(),
                                   activeDesign != nullptr ? Get(activeDesign->labelKey).c_str() : "")) {
                 for (const EditorStyle::Design &design : EditorStyle::Designs()) {
                     const bool selected = &design == activeDesign;
 
-                    if (ImGui::Selectable(Get(design.labelKey).c_str(), selected)) EditorStyle::Apply(design.id);
-                    if (selected) ImGui::SetItemDefaultFocus();
+                    if (SearchCombo::Item(Get(design.labelKey).c_str(), selected)) EditorStyle::Apply(design.id);
                 }
 
-                ImGui::EndCombo();
+                SearchCombo::End();
             }
             HoverTooltip(Get("editor.tooltip.user_settings.ui_design").c_str());
 
@@ -3485,20 +3481,20 @@ namespace {
             : layout != nullptr ? layout->name : Get("settings.ui_layouts.missing");
 
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-        if (ImGui::BeginCombo("##LoadingScreen", layoutPreview.c_str())) {
-            if (ImGui::Selectable(Get("editor.project.loading_screen_none").c_str(), settings.loadingScreenLayout == 0)) {
+        if (SearchCombo::Begin("##LoadingScreen", layoutPreview.c_str())) {
+            if (SearchCombo::Item(Get("editor.project.loading_screen_none").c_str(), settings.loadingScreenLayout == 0)) {
                 settings.loadingScreenLayout = 0;
                 changed = true;
             }
             for (const UILayouts::Info& info : UILayouts::List()) {
                 ImGui::PushID(static_cast<int>(info.id ^ (info.id >> 32)));
-                if (ImGui::Selectable(info.name.c_str(), info.id == settings.loadingScreenLayout)) {
+                if (SearchCombo::Item(info.name.c_str(), info.id == settings.loadingScreenLayout)) {
                     settings.loadingScreenLayout = info.id;
                     changed = true;
                 }
                 ImGui::PopID();
             }
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
 
         if (layout != nullptr && !LoadingLayoutShowsSomething(settings.loadingScreenLayout)) {
@@ -3517,8 +3513,8 @@ namespace {
             : variableName ? *variableName : Get("editor.project.loading_progress_missing");
 
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-        if (ImGui::BeginCombo("##LoadingProgress", variablePreview.c_str())) {
-            if (ImGui::Selectable(Get("editor.project.loading_screen_none").c_str(), settings.loadingProgressVariable == 0)) {
+        if (SearchCombo::Begin("##LoadingProgress", variablePreview.c_str())) {
+            if (SearchCombo::Item(Get("editor.project.loading_screen_none").c_str(), settings.loadingProgressVariable == 0)) {
                 settings.loadingProgressVariable = 0;
                 changed = true;
             }
@@ -3529,13 +3525,13 @@ namespace {
 
             for (const auto& [name, id] : variables) {
                 ImGui::PushID(static_cast<int>(id));
-                if (ImGui::Selectable(name.c_str(), id == settings.loadingProgressVariable)) {
+                if (SearchCombo::Item(name.c_str(), id == settings.loadingProgressVariable)) {
                     settings.loadingProgressVariable = id;
                     changed = true;
                 }
                 ImGui::PopID();
             }
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
 
         ImGui::Spacing();
@@ -3558,16 +3554,16 @@ namespace {
         const std::string soundFontLabel = Get("editor.project.midi_synth.soundfont");
 
         ImGui::SetNextItemWidth(180.0f);
-        if (ImGui::BeginCombo(Get("editor.project.midi_synth").c_str(), soundFontSynth ? soundFontLabel.c_str() : oplLabel.c_str())) {
-            if (ImGui::Selectable(oplLabel.c_str(), !soundFontSynth) && soundFontSynth) {
+        if (SearchCombo::Begin(Get("editor.project.midi_synth").c_str(), soundFontSynth ? soundFontLabel.c_str() : oplLabel.c_str())) {
+            if (SearchCombo::Item(oplLabel.c_str(), !soundFontSynth) && soundFontSynth) {
                 midi.synth = ProjectManager::MIDI_SYNTH_OPL;
                 changed = true;
             }
-            if (ImGui::Selectable(soundFontLabel.c_str(), soundFontSynth) && !soundFontSynth) {
+            if (SearchCombo::Item(soundFontLabel.c_str(), soundFontSynth) && !soundFontSynth) {
                 midi.synth = ProjectManager::MIDI_SYNTH_SOUNDFONT;
                 changed = true;
             }
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
         HoverTooltip(Get("editor.tooltip.project.midi_synth").c_str());
 
@@ -3801,15 +3797,15 @@ namespace {
         };
         int reveal = static_cast<int>(settings.reveal);
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-        if (ImGui::BeginCombo("##AutomapReveal", Get(REVEAL_LABELS[reveal]).c_str())) {
+        if (SearchCombo::Begin("##AutomapReveal", Get(REVEAL_LABELS[reveal]).c_str())) {
             for (int index = 0; index < AutomapSettings::REVEAL_COUNT; ++index) {
-                if (ImGui::Selectable(Get(REVEAL_LABELS[index]).c_str(), index == reveal)) {
+                if (SearchCombo::Item(Get(REVEAL_LABELS[index]).c_str(), index == reveal)) {
                     settings.reveal = static_cast<AutomapSettings::Reveal>(index);
                     changed = true;
                 }
                 HoverTooltip(Get(std::string("editor.tooltip.") + (REVEAL_LABELS[index] + std::strlen("editor."))).c_str());
             }
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
         HoverTooltip(Get("editor.tooltip.project.automap.reveal").c_str());
         ImGui::Spacing();
@@ -4221,16 +4217,15 @@ namespace {
             if (option.mode == current) currentLabelKey = option.labelKey;
 
         ImGui::SetNextItemWidth(180.0f);
-        if (ImGui::BeginCombo(Get("editor.engine_settings.vsync").c_str(), Get(currentLabelKey).c_str())) {
+        if (SearchCombo::Begin(Get("editor.engine_settings.vsync").c_str(), Get(currentLabelKey).c_str())) {
             for (const VSyncOption& option : options) {
                 const bool selected = option.mode == current;
-                if (ImGui::Selectable(Get(option.labelKey).c_str(), selected) && !selected) {
+                if (SearchCombo::Item(Get(option.labelKey).c_str(), selected) && !selected) {
                     RuntimeSession::SetVSyncMode(option.mode);
                     SaveUserSettings();
                 }
-                if (selected) ImGui::SetItemDefaultFocus();
             }
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
         HoverTooltip(Get("editor.tooltip.engine_settings.vsync").c_str());
     }
@@ -6737,16 +6732,15 @@ namespace MapEditorInternal {
             const int current = static_cast<int>(gridStyle);
 
             ImGui::SetNextItemWidth(110.0f);
-            if (ImGui::BeginCombo((Get("editor.grid.style") + "##EditorGridStyle").c_str(), Get(labelKeys[current]).c_str())) {
+            if (SearchCombo::Begin((Get("editor.grid.style") + "##EditorGridStyle").c_str(), Get(labelKeys[current]).c_str())) {
                 for (int style = 0; style < static_cast<int>(GridStyle::Count); ++style) {
                     const bool selected = style == current;
-                    if (ImGui::Selectable(Get(labelKeys[style]).c_str(), selected)) {
+                    if (SearchCombo::Item(Get(labelKeys[style]).c_str(), selected)) {
                         gridStyle = static_cast<GridStyle>(style);
                         SaveUserSettings();
                     }
-                    if (selected) ImGui::SetItemDefaultFocus();
                 }
-                ImGui::EndCombo();
+                SearchCombo::End();
             }
             HoverTooltip(Get("editor.tooltip.grid.style").c_str());
         }
@@ -7750,14 +7744,13 @@ namespace MapEditorInternal {
             const int current = static_cast<int>(textureViewMode);
 
             ImGui::SetNextItemWidth(180.0f);
-            if (ImGui::BeginCombo(Get("editor.texture_view_mode").c_str(), Get(labelKeys[current]).c_str())) {
+            if (SearchCombo::Begin(Get("editor.texture_view_mode").c_str(), Get(labelKeys[current]).c_str())) {
                 for (int mode = 0; mode < static_cast<int>(TextureViewMode::Count); ++mode) {
                     const bool selected = mode == current;
-                    if (ImGui::Selectable(Get(labelKeys[mode]).c_str(), selected))
+                    if (SearchCombo::Item(Get(labelKeys[mode]).c_str(), selected))
                         textureViewMode = static_cast<TextureViewMode>(mode);
-                    if (selected) ImGui::SetItemDefaultFocus();
                 }
-                ImGui::EndCombo();
+                SearchCombo::End();
             }
             HoverTooltip(FormatKeyBinds(Get("editor.tooltip.texture_view_mode")).c_str());
         }

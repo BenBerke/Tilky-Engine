@@ -2,6 +2,7 @@
 // Created by berke on 5/4/2026.
 //
 #include "Headers/Launcher/LauncherApp.hpp"
+#include "Headers/Editor/SearchCombo.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1079,19 +1080,18 @@ namespace {
         const std::string currentSortLabel = Localisation::Get(sortLabelKeys[sortIndex]);
 
         ImGui::SetNextItemWidth(200.0f);
-        if (ImGui::BeginCombo("##sort_mode", currentSortLabel.c_str())) {
+        if (SearchCombo::Begin("##sort_mode", currentSortLabel.c_str())) {
             for (int i = 0; i < 3; ++i) {
                 const bool isSelected = (i == sortIndex);
-                if (ImGui::Selectable(Localisation::Get(sortLabelKeys[i]).c_str(), isSelected)) {
+                if (SearchCombo::Item(Localisation::Get(sortLabelKeys[i]).c_str(), isSelected)) {
                     currentSortMode = static_cast<SortMode>(i);
                     visibleProjectListDirty = true;
                     if (launcherVariables != nullptr) {
                         (*launcherVariables)["sortMode"] = sortModeStrings[i];
                     }
                 }
-                if (isSelected) ImGui::SetItemDefaultFocus();
             }
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
 
         ImGui::Spacing();
@@ -1416,12 +1416,11 @@ namespace {
                 : ("v" + newProjectSelectedVersion);
 
             ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-            if (ImGui::BeginCombo("##new_project_engine_version", comboLabel.c_str())) {
+            if (SearchCombo::Begin("##new_project_engine_version", comboLabel.c_str())) {
                 const bool isNoneSelected = newProjectSelectedVersion.empty();
-                if (ImGui::Selectable(Localisation::Get("launcher.engine_version_unpinned").c_str(), isNoneSelected)) {
+                if (SearchCombo::Item(Localisation::Get("launcher.engine_version_unpinned").c_str(), isNoneSelected)) {
                     newProjectSelectedVersion.clear();
                 }
-                if (isNoneSelected) ImGui::SetItemDefaultFocus();
 
                 for (const EngineVersionManager::VersionInfo& info : installedVersions) {
                     const bool isSelected = (info.version == newProjectSelectedVersion);
@@ -1429,12 +1428,11 @@ namespace {
                     std::string optionLabel = "v" + info.version;
                     if (!info.channel.empty() && info.channel != "unknown") optionLabel += "  [" + info.channel + "]";
 
-                    if (ImGui::Selectable(optionLabel.c_str(), isSelected)) {
+                    if (SearchCombo::Item(optionLabel.c_str(), isSelected)) {
                         newProjectSelectedVersion = info.version;
                     }
-                    if (isSelected) ImGui::SetItemDefaultFocus();
                 }
-                ImGui::EndCombo();
+                SearchCombo::End();
             }
         }
 
@@ -2241,10 +2239,10 @@ namespace {
         if (availableWidth > comboWidth) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + availableWidth - comboWidth);
 
         ImGui::SetNextItemWidth(comboWidth);
-        if (ImGui::BeginCombo("##language_select", currentLangDisplay.c_str())) {
+        if (SearchCombo::Begin("##language_select", currentLangDisplay.c_str())) {
             for (const auto& [code, display] : languages) {
                 const bool isSelected = (code == currentLangCode);
-                if (ImGui::Selectable(display.c_str(), isSelected)) {
+                if (SearchCombo::Item(display.c_str(), isSelected)) {
                     if (code != currentLangCode) {
                         if (Localisation::LoadLanguage(code)) {
                             spdlog::info("Changed language to {}", code);
@@ -2256,9 +2254,8 @@ namespace {
                         }
                     }
                 }
-                if (isSelected) ImGui::SetItemDefaultFocus();
             }
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
     }
 

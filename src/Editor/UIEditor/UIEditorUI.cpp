@@ -11,6 +11,7 @@
 #include "misc/cpp/imgui_stdlib.h"
 
 #include "src/Editor/EditorInternal.hpp"
+#include "Headers/Editor/SearchCombo.hpp"
 #include "Headers/Editor/CommandPalette.hpp"
 #include "Headers/Project/DefaultAssets.hpp"
 #include "External/tracy/profiler/src/profiler/IconsFontAwesome6.h"
@@ -1089,13 +1090,12 @@ namespace {
             for (const UIComponentType type : addable) names.push_back(Get(UIComponentDisplayNameKey(type)));
 
             ImGuiDrawFunctions::FieldWidth(200.0f);
-            if (ImGui::BeginCombo(Get("component.component").c_str(), names[state.componentToAdd].c_str())) {
+            if (SearchCombo::Begin(Get("component.component").c_str(), names[state.componentToAdd].c_str())) {
                 for (int i = 0; i < static_cast<int>(addable.size()); ++i) {
                     const bool isSelected = state.componentToAdd == i;
-                    if (ImGui::Selectable(names[i].c_str(), isSelected)) state.componentToAdd = i;
-                    if (isSelected) ImGui::SetItemDefaultFocus();
+                    if (SearchCombo::Item(names[i].c_str(), isSelected)) state.componentToAdd = i;
                 }
-                ImGui::EndCombo();
+                SearchCombo::End();
             }
 
             if (ImGui::Button(Get("common.add").c_str())) {
@@ -1811,23 +1811,23 @@ namespace {
         const float newWidth = ImGui::CalcTextSize(newLabel.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f;
         ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - newWidth - ImGui::GetStyle().ItemSpacing.x));
 
-        if (ImGui::BeginCombo("##UIEditedLayout", preview.c_str())) {
-            if (ImGui::Selectable(Get("editor.ui.layout.level_ui").c_str(), edited == 0)) SetUIEditedLayout(0);
+        if (SearchCombo::Begin("##UIEditedLayout", preview.c_str())) {
+            if (SearchCombo::Item(Get("editor.ui.layout.level_ui").c_str(), edited == 0)) SetUIEditedLayout(0);
 
             const std::vector<UILayouts::Info>& layouts = UILayouts::List();
-            if (!layouts.empty()) ImGui::Separator();
+            if (!layouts.empty()) SearchCombo::Separator();
 
             for (const UILayouts::Info& info : layouts) {
                 ImGui::PushID(static_cast<int>(info.id & 0x7FFFFFFF));
 
                 std::string label = info.name;
                 if (LevelUsesLayout(level, info.id)) label += "  " + Get("editor.ui.layout.used_marker");
-                if (ImGui::Selectable(label.c_str(), info.id == edited)) SetUIEditedLayout(info.id);
+                if (SearchCombo::Item(label.c_str(), info.id == edited)) SetUIEditedLayout(info.id);
 
                 ImGui::PopID();
             }
 
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
         HoverTooltip(Get("editor.tooltip.ui.layout.editing").c_str());
 

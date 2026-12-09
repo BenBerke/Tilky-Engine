@@ -3,6 +3,7 @@
 //
 
 #include "Headers/Editor/FlipbookEditor.hpp"
+#include "Headers/Editor/SearchCombo.hpp"
 
 #include <algorithm>
 #include <array>
@@ -165,7 +166,7 @@ void FlipbookEditor::DrawSettings(Document& document) {
 
     int loopMode = static_cast<int>(asset.loopMode);
     ImGui::SetNextItemWidth(120.0f);
-    if (ImGui::Combo(Get("flipbook_editor.loop_mode").c_str(), &loopMode, loopModes, 3)) {
+    if (SearchCombo::Combo(Get("flipbook_editor.loop_mode").c_str(), &loopMode, loopModes, 3)) {
         asset.loopMode = static_cast<FlipbookLoopMode>(loopMode);
         document.dirty = true;
     }

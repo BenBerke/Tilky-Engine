@@ -1738,6 +1738,8 @@
   "editor.ref_field.tooltip.wall": "Pick a wall from the list, or press Pick and click one on the map (right-click in the Scene view).",
   "editor.ref_field.tooltip.sector": "Pick a sector from the list, or press Pick and click one on the map (right-click in the Scene view): in the Scene view, its floor or ceiling.",
   "editor.ref_field.tooltip.component": "Pick one from the list, or press Pick and click an entity on the map (right-click in the Scene view) to use its first component of this type.",
+  "editor.combo_search.hint": "Search...",
+  "editor.combo_search.no_matches": "No matches",
   "editor.object_pick.pick": "Pick",
   "editor.object_pick.cancel": "Cancel",
   "editor.tooltip.object_pick.pick": "Then click the object on the 2D map, or right-click it in the Scene view, to put it in this field.",

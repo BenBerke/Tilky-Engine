@@ -17,6 +17,7 @@
 // • DrawRuntimeHUD: compact transparent overlay with keybind hints
 
 #include "Headers/Editor/ImGuiDrawFunctions.hpp"
+#include "Headers/Editor/SearchCombo.hpp"
 #include "Headers/Engine/AssetFileIndex.hpp"
 
 #include "imgui.h"
@@ -310,15 +311,15 @@ namespace {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(200.0f);
 
-        if (ImGui::BeginCombo("##refPicker", preview.c_str())) {
-            if (ImGui::Selectable("(None)", id == INVALID_ID)) {
+        if (SearchCombo::Begin("##refPicker", preview.c_str())) {
+            if (SearchCombo::Item("(None)", id == INVALID_ID)) {
                 id = INVALID_ID;
                 changed = true;
             }
 
             drawOptions(id, changed);
 
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
 
         ImGuiDrawFunctions::Tooltip(Localisation::Get(tooltipKey).c_str());
@@ -349,12 +350,10 @@ namespace {
                 for (const Entity &candidate : level.entities) {
                     const bool isSelected = candidate.id == id;
 
-                    if (ImGui::Selectable(DescribeEntity(candidate).c_str(), isSelected)) {
+                    if (SearchCombo::Item(DescribeEntity(candidate).c_str(), isSelected)) {
                         id = candidate.id;
                         changed = true;
                     }
-
-                    if (isSelected) ImGui::SetItemDefaultFocus();
                 }
             }
         );
@@ -388,12 +387,10 @@ namespace {
                 for (const Wall &candidate : level.walls) {
                     const bool isSelected = candidate.id == id;
 
-                    if (ImGui::Selectable(DescribeWall(candidate).c_str(), isSelected)) {
+                    if (SearchCombo::Item(DescribeWall(candidate).c_str(), isSelected)) {
                         id = candidate.id;
                         changed = true;
                     }
-
-                    if (isSelected) ImGui::SetItemDefaultFocus();
                 }
             }
         );
@@ -414,12 +411,10 @@ namespace {
                 for (const Sector &candidate : level.sectors) {
                     const bool isSelected = candidate.id == id;
 
-                    if (ImGui::Selectable(DescribeSector(candidate).c_str(), isSelected)) {
+                    if (SearchCombo::Item(DescribeSector(candidate).c_str(), isSelected)) {
                         id = candidate.id;
                         changed = true;
                     }
-
-                    if (isSelected) ImGui::SetItemDefaultFocus();
                 }
             }
         );
@@ -462,8 +457,8 @@ namespace {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(200.0f);
 
-        if (ImGui::BeginCombo("##componentPicker", preview.c_str())) {
-            if (ImGui::Selectable("(None)", ref.entityId == INVALID_ID)) {
+        if (SearchCombo::Begin("##componentPicker", preview.c_str())) {
+            if (SearchCombo::Item("(None)", ref.entityId == INVALID_ID)) {
                 ref.entityId = INVALID_ID;
                 ref.instanceId = INVALID_COMPONENT_INSTANCE_ID;
                 changed = true;
@@ -474,18 +469,17 @@ namespace {
                     const bool isSelected = candidate.id == ref.entityId && instanceID == ref.instanceId;
 
                     ImGui::PushID(std::to_string(instanceID).c_str());
-                    if (ImGui::Selectable(DescribeComponent(candidate, componentType, instanceID).c_str(), isSelected)) {
+                    if (SearchCombo::Item(DescribeComponent(candidate, componentType, instanceID).c_str(), isSelected)) {
                         ref.entityId = candidate.id;
                         ref.instanceId = instanceID;
                         changed = true;
                     }
                     ImGui::PopID();
 
-                    if (isSelected) ImGui::SetItemDefaultFocus();
                 }
             }
 
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
 
         ImGuiDrawFunctions::Tooltip(Localisation::Get("editor.ref_field.tooltip.component").c_str());
@@ -536,8 +530,8 @@ namespace {
         ImGui::TextUnformatted(label);
         ImGui::SetNextItemWidth(240.0f);
 
-        if (ImGui::BeginCombo("##behaviourPicker", preview.c_str())) {
-            if (ImGui::Selectable("(None)", ref.entityId == INVALID_ID)) {
+        if (SearchCombo::Begin("##behaviourPicker", preview.c_str())) {
+            if (SearchCombo::Item("(None)", ref.entityId == INVALID_ID)) {
                 ref = BehaviourRefValue{};
                 changed = true;
             }
@@ -551,17 +545,16 @@ namespace {
 
                     const bool isSelected = candidate.id == ref.entityId && script->instanceID == ref.instanceId;
 
-                    if (ImGui::Selectable(entry.c_str(), isSelected)) {
+                    if (SearchCombo::Item(entry.c_str(), isSelected)) {
                         ref.entityId = candidate.id;
                         ref.instanceId = script->instanceID;
                         changed = true;
                     }
 
-                    if (isSelected) ImGui::SetItemDefaultFocus();
                 }
             }
 
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
 
         // A picked entity gives its first script.
@@ -644,17 +637,16 @@ namespace {
                 for (std::size_t i = 0; i < field.enumOptions.size(); ++i)
                     if (field.enumOptions[i].value == *iv) { currentIndex = i; break; }
 
-                if (ImGui::BeginCombo(field.displayName.c_str(), field.enumOptions[currentIndex].name.c_str())) {
+                if (SearchCombo::Begin(field.displayName.c_str(), field.enumOptions[currentIndex].name.c_str())) {
                     for (std::size_t i = 0; i < field.enumOptions.size(); ++i) {
                         const bool isSelected = i == currentIndex;
 
-                        if (ImGui::Selectable(field.enumOptions[i].name.c_str(), isSelected))
+                        if (SearchCombo::Item(field.enumOptions[i].name.c_str(), isSelected))
                             *iv = field.enumOptions[i].value;
 
-                        if (isSelected) ImGui::SetItemDefaultFocus();
                     }
 
-                    ImGui::EndCombo();
+                    SearchCombo::End();
                 }
 
                 break;
@@ -1157,19 +1149,18 @@ namespace ImGuiDrawFunctions {
             Property(Get("texture.animation").c_str());
             FieldWidth(-FLT_MIN);
             ImGui::BeginDisabled(texture.frames.size() < 2);
-            if (ImGui::BeginCombo("##Animation", Get(selected->labelKey).c_str())) {
+            if (SearchCombo::Begin("##Animation", Get(selected->labelKey).c_str())) {
                 for (const TextureAnimationModeInfo &mode: TEXTURE_ANIMATION_MODES) {
                     const bool isSelected = mode.mode == texture.animation;
 
-                    if (ImGui::Selectable(Get(mode.labelKey).c_str(), isSelected)) {
+                    if (SearchCombo::Item(Get(mode.labelKey).c_str(), isSelected)) {
                         texture.animation = mode.mode;
                         texture.ResetTiming();
                     }
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Get(mode.tooltipKey).c_str());
-                    if (isSelected) ImGui::SetItemDefaultFocus();
                 }
 
-                ImGui::EndCombo();
+                SearchCombo::End();
             }
             ImGui::EndDisabled();
             Tooltip(Get(texture.frames.size() < 2 ? "editor.tooltip.texture.animation.needs_frames" : selected->tooltipKey).c_str());
@@ -1401,12 +1392,12 @@ namespace ImGuiDrawFunctions {
         ImGui::BeginDisabled(availableTags.empty());
 
         const std::string preview = Get(availableTags.empty() ? "tags.none_available" : "tags.add_placeholder");
-        if (ImGui::BeginCombo("##NewTag", preview.c_str())) {
+        if (SearchCombo::Begin("##NewTag", preview.c_str())) {
             for (const auto &[name, id]: availableTags) {
-                if (ImGui::Selectable(name.c_str())) tagIds.push_back(id);
+                if (SearchCombo::Item(name.c_str())) tagIds.push_back(id);
             }
 
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
 
         ImGui::EndDisabled();
@@ -1423,13 +1414,13 @@ namespace ImGuiDrawFunctions {
         int mode = filter.mode == CollisionFilterMode::ONLY_TAGS ? 1 : 0;
 
         FieldWidth(-FLT_MIN);
-        if (ImGui::BeginCombo("##Mode", Get(modeKeys[mode]).c_str())) {
+        if (SearchCombo::Begin("##Mode", Get(modeKeys[mode]).c_str())) {
             for (int option = 0; option < 2; ++option) {
-                if (ImGui::Selectable(Get(modeKeys[option]).c_str(), option == mode))
+                if (SearchCombo::Item(Get(modeKeys[option]).c_str(), option == mode))
                     filter.mode = option == 1 ? CollisionFilterMode::ONLY_TAGS : CollisionFilterMode::IGNORE_TAGS;
                 Tooltip(Get(option == 1 ? "editor.tooltip.collision_filter.only" : "editor.tooltip.collision_filter.ignore").c_str());
             }
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
         Tooltip(Get("editor.tooltip.collision_filter.mode").c_str());
 
@@ -1452,8 +1443,8 @@ namespace ImGuiDrawFunctions {
     // The last entry of an event menu tag dropdown: opens the New Tag popup.
     // Call inside the combo; true when clicked.
     static bool NewTagEntry(const bool afterTags) {
-        if (afterTags) ImGui::Separator();
-        return ImGui::Selectable(Get("tags.new_entry").c_str());
+        if (afterTags) SearchCombo::Separator();
+        return SearchCombo::FixedItem(Get("tags.new_entry").c_str());
     }
 
     static std::string newTagName;
@@ -1516,24 +1507,23 @@ namespace ImGuiDrawFunctions {
 
         bool changed = false;
         bool openNewTag = false;
-        if (ImGui::BeginCombo(label, preview.c_str())) {
-            if (useTag && ImGui::Selectable(Get("events.no_link_tag").c_str(), !*useTag)) {
+        if (SearchCombo::Begin(label, preview.c_str())) {
+            if (useTag && SearchCombo::Item(Get("events.no_link_tag").c_str(), !*useTag)) {
                 *useTag = false;
                 changed = true;
             }
 
             for (const auto &[tagName, id]: tags) {
                 const bool selected = id == tag && (!useTag || *useTag);
-                if (ImGui::Selectable(tagName.c_str(), selected)) {
+                if (SearchCombo::Item(tagName.c_str(), selected)) {
                     tag = id;
                     if (useTag) *useTag = true;
                     changed = true;
                 }
-                if (selected) ImGui::SetItemDefaultFocus();
             }
 
             openNewTag = NewTagEntry(!tags.empty());
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
 
         if (openNewTag) OpenNewTagPopup();
@@ -1563,17 +1553,16 @@ namespace ImGuiDrawFunctions {
             if (optionValue == value) previewKey = key;
 
         bool changed = false;
-        if (ImGui::BeginCombo(label, Get(previewKey).c_str())) {
+        if (SearchCombo::Begin(label, Get(previewKey).c_str())) {
             for (const auto &[optionValue, key]: options) {
                 const bool selected = optionValue == value;
-                if (ImGui::Selectable(Get(key).c_str(), selected)) {
+                if (SearchCombo::Item(Get(key).c_str(), selected)) {
                     value = optionValue;
                     changed = true;
                 }
                 OptionTooltip(key);
-                if (selected) ImGui::SetItemDefaultFocus();
             }
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
 
         return changed;
@@ -1954,26 +1943,25 @@ namespace ImGuiDrawFunctions {
         bool changed = false;
 
         FieldWidth(width);
-        if (!ImGui::BeginCombo(label, EventVariableLabel(level, id).c_str())) return false;
+        if (!SearchCombo::Begin(label, EventVariableLabel(level, id).c_str())) return false;
 
-        if (allowNone && ImGui::Selectable(Get("events.variable.none").c_str(), id == 0)) {
+        if (allowNone && SearchCombo::Item(Get("events.variable.none").c_str(), id == 0)) {
             id = 0;
             changed = true;
         }
 
         if (allowStates) {
-            ImGui::SeparatorText(Get("events.variable.state_header").c_str());
+            SearchCombo::SeparatorText(Get("events.variable.state_header").c_str());
             for (const auto &[stateID, key, tooltipKey]: {
                      std::tuple{OBJECT_STATE_VARIABLE, "events.variable.object_state", "editor.tooltip.events.variable.object_state"},
                      std::tuple{INSTIGATOR_STATE_VARIABLE, "events.variable.instigator_state", "editor.tooltip.events.variable.instigator_state"}
                  }) {
                 const bool selected = stateID == id;
-                if (ImGui::Selectable(Get(key).c_str(), selected)) {
+                if (SearchCombo::Item(Get(key).c_str(), selected)) {
                     id = stateID;
                     changed = true;
                 }
                 Tooltip(Get(tooltipKey).c_str());
-                if (selected) ImGui::SetItemDefaultFocus();
             }
         }
 
@@ -1989,15 +1977,14 @@ namespace ImGuiDrawFunctions {
         const auto drawGroup = [&](const char *headerKey, const auto &variables) {
             if (variables.empty()) return;
 
-            ImGui::SeparatorText(Get(headerKey).c_str());
+            SearchCombo::SeparatorText(Get(headerKey).c_str());
             for (const auto &[variableID, name]: variables) {
                 ImGui::PushID(static_cast<int>(variableID));
                 const bool selected = variableID == id;
-                if (ImGui::Selectable(name.c_str(), selected)) {
+                if (SearchCombo::Item(name.c_str(), selected)) {
                     id = variableID;
                     changed = true;
                 }
-                if (selected) ImGui::SetItemDefaultFocus();
                 ImGui::PopID();
             }
         };
@@ -2008,7 +1995,7 @@ namespace ImGuiDrawFunctions {
         if (levelVariables.empty() && globalVariables.empty() && !allowStates)
             ImGui::TextDisabled("%s", Get("events.variable.none_available").c_str());
 
-        ImGui::EndCombo();
+        SearchCombo::End();
         return changed;
     }
 
@@ -2106,13 +2093,13 @@ namespace ImGuiDrawFunctions {
     // fields, except a tag filter both types have.
     template<typename Variant>
     static void DrawPayloadTypeCombo(Variant &payload, const EventOwnerKind kind, const ID ownerID) {
-        if (!ImGui::BeginCombo("##Type", Get(GetTranslationKey(payload)).c_str())) return;
+        if (!SearchCombo::Begin("##Type", Get(GetTranslationKey(payload)).c_str())) return;
 
         ForEachPayloadType<Variant>([&]<typename Payload>(std::type_identity<Payload>) {
             if (!PayloadAllowedOn<Payload>(kind, ownerID)) return;
 
             const bool selected = std::holds_alternative<Payload>(payload);
-            const bool picked = ImGui::Selectable(Get(Payload::translationKey).c_str(), selected);
+            const bool picked = SearchCombo::Item(Get(Payload::translationKey).c_str(), selected);
             OptionTooltip(Payload::translationKey);
             if (picked && !selected) {
                 const TagFilter *oldFilter = FilterOfVariant(payload);
@@ -2125,10 +2112,9 @@ namespace ImGuiDrawFunctions {
 
                 payload = std::move(replacement);
             }
-            if (selected) ImGui::SetItemDefaultFocus();
         });
 
-        ImGui::EndCombo();
+        SearchCombo::End();
     }
 
     // "Add event..." / "Add dispatch..." listing the types valid for `kind`.
@@ -2136,12 +2122,12 @@ namespace ImGuiDrawFunctions {
     static void DrawAddEntryCombo(const char *placeholderKey, std::vector<Entry> &entries, const EventOwnerKind kind,
                                   const ID ownerID) {
         FieldWidth(ImGui::GetContentRegionAvail().x);
-        if (!ImGui::BeginCombo("##Add", Get(placeholderKey).c_str())) return;
+        if (!SearchCombo::Begin("##Add", Get(placeholderKey).c_str())) return;
 
         using Variant = decltype(Entry::payload);
         ForEachPayloadType<Variant>([&]<typename Payload>(std::type_identity<Payload>) {
             if (!PayloadAllowedOn<Payload>(kind, ownerID)) return;
-            const bool picked = ImGui::Selectable(Get(Payload::translationKey).c_str());
+            const bool picked = SearchCombo::Item(Get(Payload::translationKey).c_str());
             OptionTooltip(Payload::translationKey);
             if (!picked) return;
 
@@ -2164,7 +2150,7 @@ namespace ImGuiDrawFunctions {
             entries.push_back(std::move(entry));
         });
 
-        ImGui::EndCombo();
+        SearchCombo::End();
     }
 
     // Property rows: the filter type, then the filter's tags as removable
@@ -2199,12 +2185,12 @@ namespace ImGuiDrawFunctions {
 
         FieldWidth(-FLT_MIN);
         bool openNewTag = false;
-        if (ImGui::BeginCombo("##AddFilterTag", Get("events.filter_tag_add").c_str())) {
+        if (SearchCombo::Begin("##AddFilterTag", Get("events.filter_tag_add").c_str())) {
             for (const auto &[name, id]: availableTags)
-                if (ImGui::Selectable(name.c_str())) filter.tags.push_back(id);
+                if (SearchCombo::Item(name.c_str())) filter.tags.push_back(id);
 
             openNewTag = NewTagEntry(!availableTags.empty());
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
         Tooltip(Get("editor.tooltip.events.filter_tags").c_str());
 
@@ -2306,12 +2292,12 @@ namespace ImGuiDrawFunctions {
         };
 
         Property(Get(labelKey).c_str());
-        if (ImGui::BeginCombo("##Floor", floorLabel(floorIndex).c_str())) {
-            if (allowAny && ImGui::Selectable(floorLabel(-1).c_str(), floorIndex < 0)) floorIndex = -1;
+        if (SearchCombo::Begin("##Floor", floorLabel(floorIndex).c_str())) {
+            if (allowAny && SearchCombo::Item(floorLabel(-1).c_str(), floorIndex < 0)) floorIndex = -1;
 
             for (int floor = 0; floor < floorCount; ++floor)
-                if (ImGui::Selectable(floorLabel(floor).c_str(), floor == floorIndex)) floorIndex = floor;
-            ImGui::EndCombo();
+                if (SearchCombo::Item(floorLabel(floor).c_str(), floor == floorIndex)) floorIndex = floor;
+            SearchCombo::End();
         }
     }
 
@@ -2329,8 +2315,8 @@ namespace ImGuiDrawFunctions {
         Property(Get("events.level").c_str());
 
         const std::string preview = nextLevel ? Get("events.level_next") : levelName.empty() ? Get("events.level_none") : levelName;
-        if (ImGui::BeginCombo("##Level", preview.c_str())) {
-            if (ImGui::Selectable(Get("events.level_next").c_str(), nextLevel)) nextLevel = true;
+        if (SearchCombo::Begin("##Level", preview.c_str())) {
+            if (SearchCombo::Item(Get("events.level_next").c_str(), nextLevel)) nextLevel = true;
 
             std::vector<std::string> names;
             for (const std::filesystem::path &file: LevelSerialization::ListLevelFiles())
@@ -2339,13 +2325,13 @@ namespace ImGuiDrawFunctions {
             names.erase(std::unique(names.begin(), names.end()), names.end());
 
             for (const std::string &name: names)
-                if (ImGui::Selectable(name.c_str(), !nextLevel && name == levelName)) {
+                if (SearchCombo::Item(name.c_str(), !nextLevel && name == levelName)) {
                     levelName = name;
                     nextLevel = false;
                 }
 
             if (names.empty()) ImGui::TextDisabled("%s", Get("events.level_none_available").c_str());
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
         Tooltip(Get("editor.tooltip.dispatches.level").c_str());
     }
@@ -2535,7 +2521,6 @@ namespace ImGuiDrawFunctions {
     static void DrawLevelObjectPicker(const char *imguiID, const EventOwnerKind kind, ID &targetID,
                                       const char *tooltipKey = nullptr, const ID excludeID = INVALID_ID) {
         Level &level = LevelManager::CurrentLevel();
-        static std::string search;
 
         std::string preview = Get("events.call.pick_object");
         MapEditorInternal::ObjectPickKind pickKind = MapEditorInternal::ObjectPickKind::ENTITY;
@@ -2567,29 +2552,15 @@ namespace ImGuiDrawFunctions {
         }
 
         ImGui::SetNextItemWidth(-std::max(ObjectPickButtonWidth(), FLT_MIN));
-        if (ImGui::BeginCombo(imguiID, preview.c_str(), ImGuiComboFlags_HeightLarge)) {
-            if (ImGui::IsWindowAppearing()) {
-                search.clear();
-                ImGui::SetKeyboardFocusHere();
-            }
-            ImGui::SetNextItemWidth(-FLT_MIN);
-            ImGui::InputTextWithHint("##Search", Get("events.call.search").c_str(), &search);
-
-            std::string needle = search;
-            std::ranges::transform(needle, needle.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
-
+        if (SearchCombo::Begin(imguiID, preview.c_str(), ImGuiComboFlags_HeightLarge)) {
             for (const auto &[id, label]: options) {
-                std::string lower = label;
-                std::ranges::transform(lower, lower.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                if (!needle.empty() && lower.find(needle) == std::string::npos) continue;
-
                 ImGui::PushID(static_cast<int>(id));
-                if (ImGui::Selectable(label.c_str(), id == targetID)) targetID = id;
+                if (SearchCombo::Item(label.c_str(), id == targetID)) targetID = id;
                 ImGui::PopID();
             }
 
             if (options.empty()) ImGui::TextDisabled("%s", Get("events.call.no_objects").c_str());
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
         if (tooltipKey != nullptr) Tooltip(Get(tooltipKey).c_str());
 
@@ -2631,20 +2602,20 @@ namespace ImGuiDrawFunctions {
         const std::string removeLabel = "x";
         if (removable) FieldWidth(WidthBeforeButtons({removeLabel.c_str()}));
 
-        if (ImGui::BeginCombo("##Target", CallTargetLabel(call.target, callerKind, instigatorKey).c_str())) {
+        if (SearchCombo::Begin("##Target", CallTargetLabel(call.target, callerKind, instigatorKey).c_str())) {
             for (const CallTarget target: {CallTarget::SELF, CallTarget::INSTIGATOR, CallTarget::ENTITY, CallTarget::SECTOR,
                                            CallTarget::WALL, CallTarget::LINEDEF, CallTarget::TAGGED}) {
                 if (target == CallTarget::INSTIGATOR && !instigatorKey) continue;
                 if (inPrefab && IsPickedTarget(target)) continue;
 
-                if (ImGui::Selectable(CallTargetLabel(target, callerKind, instigatorKey).c_str(), target == call.target) &&
+                if (SearchCombo::Item(CallTargetLabel(target, callerKind, instigatorKey).c_str(), target == call.target) &&
                     target != call.target) {
                     call.target = target;
                     call.targetID = INVALID_ID;
                 }
                 OptionTooltip(CallTargetTooltipKey(target));
             }
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
         Tooltip(Get("editor.tooltip.events.call_target").c_str());
 
@@ -2670,24 +2641,19 @@ namespace ImGuiDrawFunctions {
 
         Property(Get("events.call_dispatch").c_str());
         const std::string preview = call.dispatch.empty() ? Get("events.call.pick_dispatch") : call.dispatch;
-        if (ImGui::BeginCombo("##Dispatch", preview.c_str())) {
-            static std::string typed;
-            if (ImGui::IsWindowAppearing()) typed = call.dispatch;
-
-            ImGui::SetNextItemWidth(-FLT_MIN);
-            if (ImGui::InputTextWithHint("##Typed", Get("events.call.type_name").c_str(), &typed,
-                                         ImGuiInputTextFlags_EnterReturnsTrue)) {
-                call.dispatch = typed;
-                ImGui::CloseCurrentPopup();
-            }
+        // The search box doubles as the name box: typing filters the names,
+        // Enter takes the highlighted one (Up/Down) or else the typed text.
+        if (SearchCombo::Begin("##Dispatch", preview.c_str(), 0, SearchCombo::Flags_AlwaysSearch | SearchCombo::Flags_TypedText,
+                               Get("events.call.type_name").c_str())) {
+            if (SearchCombo::SubmittedText() && !SearchCombo::Text().empty()) call.dispatch = SearchCombo::Text();
 
             for (const auto &[name, count]: names) {
                 const std::string label = count > 1 ? name + "  (x" + std::to_string(count) + ")" : name;
-                if (ImGui::Selectable(label.c_str(), name == call.dispatch)) call.dispatch = name;
+                if (SearchCombo::Item(label.c_str(), name == call.dispatch)) call.dispatch = name;
             }
 
             if (names.empty()) ImGui::TextDisabled("%s", Get("events.call.no_names").c_str());
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
         Tooltip(Get("editor.tooltip.events.call_dispatch").c_str());
 
@@ -3209,12 +3175,12 @@ namespace ImGuiDrawFunctions {
                     for (const ScriptEnumOption &option: choice.script->enumOptions)
                         if (option.value == current) preview = option.name;
 
-                if (ImGui::BeginCombo("##Value", preview.c_str())) {
+                if (SearchCombo::Begin("##Value", preview.c_str())) {
                     if (choice.script)
                         for (const ScriptEnumOption &option: choice.script->enumOptions)
-                            if (ImGui::Selectable(option.name.c_str(), option.value == current))
+                            if (SearchCombo::Item(option.name.c_str(), option.value == current))
                                 value.number.x = static_cast<float>(option.value);
-                    ImGui::EndCombo();
+                    SearchCombo::End();
                 }
                 break;
             }
@@ -3244,13 +3210,13 @@ namespace ImGuiDrawFunctions {
         Property(Get("events.call_lua.script").c_str());
         const std::string preview = call.script.empty() ? Get("events.call_lua.no_script")
                                     : attached ? call.script : call.script + " " + Get("events.field.missing");
-        if (ImGui::BeginCombo("##Script", preview.c_str())) {
+        if (SearchCombo::Begin("##Script", preview.c_str())) {
             for (const std::string &script: scripts)
-                if (ImGui::Selectable(script.c_str(), script == call.script)) call.script = script;
+                if (SearchCombo::Item(script.c_str(), script == call.script)) call.script = script;
             if (scripts.empty())
                 ImGui::TextDisabled("%s", Get(kind == EventOwnerKind::ENTITY ? "events.call_lua.no_scripts_entity"
                                                                              : "events.call_lua.no_scripts_sector").c_str());
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
         Tooltip(Get("editor.tooltip.dispatches.call_lua_script").c_str());
 
@@ -3263,13 +3229,13 @@ namespace ImGuiDrawFunctions {
         ImGui::InputText("##Function", &call.functionName);
         Tooltip(Get("editor.tooltip.dispatches.call_lua_function").c_str());
         ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-        if (ImGui::BeginCombo("##PickFunction", "", ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft)) {
+        if (SearchCombo::Begin("##PickFunction", "", ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft)) {
             if (functions != nullptr)
                 for (const std::string &function: *functions)
-                    if (ImGui::Selectable(function.c_str(), function == call.functionName)) call.functionName = function;
+                    if (SearchCombo::Item(function.c_str(), function == call.functionName)) call.functionName = function;
             if (functions == nullptr || functions->empty())
                 ImGui::TextDisabled("%s", Get("events.call_lua.no_public_functions").c_str());
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
         Tooltip(Get("editor.tooltip.dispatches.call_lua_pick").c_str());
 
@@ -3303,17 +3269,17 @@ namespace ImGuiDrawFunctions {
         // Component: the types the owner has, plus the picked one if it
         // doesn't have it (any more).
         if (!onWall) Property(Get("events.component").c_str());
-        if (!onWall && ImGui::BeginCombo("##Component", Get(FieldComponentKey(set.component)).c_str())) {
+        if (!onWall && SearchCombo::Begin("##Component", Get(FieldComponentKey(set.component)).c_str())) {
             for (const auto &[component, key]: kFieldComponentOptions) {
                 if (FieldComponentCount(level, ownerID, component) == 0 && component != set.component) continue;
-                if (ImGui::Selectable(Get(key).c_str(), component == set.component) && component != set.component) {
+                if (SearchCombo::Item(Get(key).c_str(), component == set.component) && component != set.component) {
                     set.component = component;
                     set.componentIndex = 0;
                     set.field.clear();
                 }
                 OptionTooltip(key);
             }
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
         if (!onWall) Tooltip(Get("editor.tooltip.dispatches.set_field_component").c_str());
 
@@ -3326,14 +3292,14 @@ namespace ImGuiDrawFunctions {
                 ? FieldComponentLabel(level, ownerID, set.component, set.componentIndex)
                 : Get("events.field.missing_component");
 
-            if (ImGui::BeginCombo("##Which", preview.c_str())) {
+            if (SearchCombo::Begin("##Which", preview.c_str())) {
                 for (int i = 0; i < count; ++i)
-                    if (ImGui::Selectable(FieldComponentLabel(level, ownerID, set.component, i).c_str(), i == set.componentIndex) &&
+                    if (SearchCombo::Item(FieldComponentLabel(level, ownerID, set.component, i).c_str(), i == set.componentIndex) &&
                         i != set.componentIndex) {
                         set.componentIndex = i;
                         if (set.component == FieldComponent::SCRIPT) set.field.clear();
                     }
-                ImGui::EndCombo();
+                SearchCombo::End();
             }
             Tooltip(Get("editor.tooltip.dispatches.set_field_which").c_str());
         }
@@ -3345,9 +3311,9 @@ namespace ImGuiDrawFunctions {
         Property(Get("events.field").c_str());
         const std::string fieldPreview = picked != choices.end() ? picked->label
                                          : set.field.empty() ? Get("events.field.none") : set.field + " " + Get("events.field.missing");
-        if (ImGui::BeginCombo("##Field", fieldPreview.c_str())) {
+        if (SearchCombo::Begin("##Field", fieldPreview.c_str())) {
             for (const FieldChoice &choice: choices) {
-                if (!ImGui::Selectable(choice.label.c_str(), choice.key == set.field) || choice.key == set.field) continue;
+                if (!SearchCombo::Item(choice.label.c_str(), choice.key == set.field) || choice.key == set.field) continue;
 
                 set.field = choice.key;
                 set.value = CurrentFieldValue(level, ownerID, set, choice);
@@ -3360,7 +3326,7 @@ namespace ImGuiDrawFunctions {
                 if (!keeps) set.operation = Set::SET;
             }
             if (choices.empty()) ImGui::TextDisabled("%s", Get("events.field.none_available").c_str());
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
         Tooltip(Get("editor.tooltip.dispatches.set_field_field").c_str());
 
@@ -3529,16 +3495,15 @@ namespace ImGuiDrawFunctions {
             Tooltip(Get("editor.tooltip.dispatches.flow_wait").c_str());
 
             Property(Get("events.flow.condition").c_str());
-            if (ImGui::BeginCombo("##FlowCondition", Get(std::visit([](const auto &c) {
+            if (SearchCombo::Begin("##FlowCondition", Get(std::visit([](const auto &c) {
                 return std::decay_t<decltype(c)>::translationKey;
             }, flow.condition)).c_str())) {
                 ForEachPayloadType<FlowCondition>([&]<typename Kind>(std::type_identity<Kind>) {
                     const bool selected = std::holds_alternative<Kind>(flow.condition);
-                    if (ImGui::Selectable(Get(Kind::translationKey).c_str(), selected) && !selected) flow.condition = Kind{};
+                    if (SearchCombo::Item(Get(Kind::translationKey).c_str(), selected) && !selected) flow.condition = Kind{};
                     OptionTooltip(Kind::translationKey);
-                    if (selected) ImGui::SetItemDefaultFocus();
                 });
-                ImGui::EndCombo();
+                SearchCombo::End();
             }
             Tooltip(Get("editor.tooltip.dispatches.flow_condition").c_str());
 
@@ -3682,10 +3647,10 @@ namespace ImGuiDrawFunctions {
                                 // Where to. A prefab has no level objects to pick.
                                 const bool inPrefab = EditingPrefab();
                                 Property(Get("events.teleport.to").c_str());
-                                if (ImGui::BeginCombo("##TeleportTo", Get(EnumOptionKey(payload.target, kTeleportTargetOptions)).c_str())) {
+                                if (SearchCombo::Begin("##TeleportTo", Get(EnumOptionKey(payload.target, kTeleportTargetOptions)).c_str())) {
                                     for (const auto &[option, key]: kTeleportTargetOptions) {
                                         if (inPrefab && option != TeleportTarget::COORDINATES) continue;
-                                        if (ImGui::Selectable(Get(key).c_str(), option == payload.target) && option != payload.target) {
+                                        if (SearchCombo::Item(Get(key).c_str(), option == payload.target) && option != payload.target) {
                                             payload.target = option;
                                             payload.targetID = INVALID_ID;
                                             payload.floorIndex = 0;
@@ -3694,7 +3659,7 @@ namespace ImGuiDrawFunctions {
                                         }
                                         OptionTooltip(key);
                                     }
-                                    ImGui::EndCombo();
+                                    SearchCombo::End();
                                 }
                                 Tooltip(Get("editor.tooltip.dispatches.teleport_to").c_str());
 
@@ -3721,13 +3686,13 @@ namespace ImGuiDrawFunctions {
 
                                     Property(Get("events.teleport.floor").c_str());
                                     ImGui::BeginDisabled(floorCount <= 1);
-                                    if (ImGui::BeginCombo("##TeleportFloor", floorLabel(payload.floorIndex).c_str())) {
+                                    if (SearchCombo::Begin("##TeleportFloor", floorLabel(payload.floorIndex).c_str())) {
                                         for (int f = 0; f < floorCount; ++f) {
                                             ImGui::PushID(f);
-                                            if (ImGui::Selectable(floorLabel(f).c_str(), f == payload.floorIndex)) payload.floorIndex = f;
+                                            if (SearchCombo::Item(floorLabel(f).c_str(), f == payload.floorIndex)) payload.floorIndex = f;
                                             ImGui::PopID();
                                         }
-                                        ImGui::EndCombo();
+                                        SearchCombo::End();
                                     }
                                     ImGui::EndDisabled();
                                     Tooltip(Get("editor.tooltip.dispatches.teleport_floor").c_str());
@@ -3735,13 +3700,13 @@ namespace ImGuiDrawFunctions {
 
                                 // Which way it faces after.
                                 Property(Get("events.teleport.facing").c_str());
-                                if (ImGui::BeginCombo("##TeleportFacing", Get(EnumOptionKey(payload.facing, kTeleportFacingOptions)).c_str())) {
+                                if (SearchCombo::Begin("##TeleportFacing", Get(EnumOptionKey(payload.facing, kTeleportFacingOptions)).c_str())) {
                                     for (const auto &[option, key]: kTeleportFacingOptions) {
                                         if (option == TeleportFacing::TARGET && payload.target != TeleportTarget::ENTITY) continue;
-                                        if (ImGui::Selectable(Get(key).c_str(), option == payload.facing)) payload.facing = option;
+                                        if (SearchCombo::Item(Get(key).c_str(), option == payload.facing)) payload.facing = option;
                                         OptionTooltip(key);
                                     }
-                                    ImGui::EndCombo();
+                                    SearchCombo::End();
                                 }
                                 Tooltip(Get("editor.tooltip.dispatches.teleport_facing").c_str());
 
@@ -3798,17 +3763,17 @@ namespace ImGuiDrawFunctions {
                                 // A prefab has no level objects to pick.
                                 const bool inPrefab = EditingPrefab();
                                 Property(Get("events.pathfinder.action").c_str());
-                                if (ImGui::BeginCombo("##PathfinderAction", Get(EnumOptionKey(payload.action, kPathfinderActionOptions)).c_str())) {
+                                if (SearchCombo::Begin("##PathfinderAction", Get(EnumOptionKey(payload.action, kPathfinderActionOptions)).c_str())) {
                                     for (const auto &[option, key]: kPathfinderActionOptions) {
                                         if (inPrefab && (option == PathfinderAction::GO_TO_SECTOR || option == PathfinderAction::FOLLOW_ENTITY)) continue;
-                                        if (ImGui::Selectable(Get(key).c_str(), option == payload.action) && option != payload.action) {
+                                        if (SearchCombo::Item(Get(key).c_str(), option == payload.action) && option != payload.action) {
                                             payload.action = option;
                                             payload.targetID = INVALID_ID;
                                             payload.floorIndex = 0;
                                         }
                                         OptionTooltip(key);
                                     }
-                                    ImGui::EndCombo();
+                                    SearchCombo::End();
                                 }
                                 Tooltip(Get("editor.tooltip.dispatches.pathfinder_action").c_str());
 
@@ -3866,16 +3831,16 @@ namespace ImGuiDrawFunctions {
                             else if constexpr (std::is_same_v<Payload, PayloadDispatchEntityMonsterAI>) {
                                 const bool inPrefab = EditingPrefab();
                                 Property(Get("events.pathfinder.action").c_str());
-                                if (ImGui::BeginCombo("##MonsterAction", Get(EnumOptionKey(payload.action, kMonsterAIActionOptions)).c_str())) {
+                                if (SearchCombo::Begin("##MonsterAction", Get(EnumOptionKey(payload.action, kMonsterAIActionOptions)).c_str())) {
                                     for (const auto &[option, key]: kMonsterAIActionOptions) {
                                         if (inPrefab && option == MonsterAIAction::WAKE_ON_ENTITY) continue;
-                                        if (ImGui::Selectable(Get(key).c_str(), option == payload.action) && option != payload.action) {
+                                        if (SearchCombo::Item(Get(key).c_str(), option == payload.action) && option != payload.action) {
                                             payload.action = option;
                                             payload.targetID = INVALID_ID;
                                         }
                                         OptionTooltip(key);
                                     }
-                                    ImGui::EndCombo();
+                                    SearchCombo::End();
                                 }
                                 Tooltip(Get("editor.tooltip.dispatches.monster_ai_action").c_str());
 
@@ -4432,11 +4397,11 @@ namespace ImGuiDrawFunctions {
                                     };
 
                                     Property(Get("events.music.track").c_str());
-                                    if (ImGui::BeginCombo("##Track", trackLabel(payload.track).c_str())) {
+                                    if (SearchCombo::Begin("##Track", trackLabel(payload.track).c_str())) {
                                         for (int t = 0; t < static_cast<int>(tracks.size()); ++t)
-                                            if (ImGui::Selectable(trackLabel(t).c_str(), t == payload.track)) payload.track = t;
+                                            if (SearchCombo::Item(trackLabel(t).c_str(), t == payload.track)) payload.track = t;
                                         if (tracks.empty()) ImGui::TextDisabled("%s", Get("events.music.no_tracks").c_str());
-                                        ImGui::EndCombo();
+                                        SearchCombo::End();
                                     }
                                     Tooltip(Get("editor.tooltip.dispatches.music_track").c_str());
                                 }
@@ -4617,7 +4582,7 @@ namespace ImGuiDrawFunctions {
 
             Property(Get("inspector.slope").c_str());
             FieldWidth(64.0f);
-            if (ImGui::Combo("##SlopeDirection", &slopeDirection, slopeDirections, IM_ARRAYSIZE(slopeDirections)))
+            if (SearchCombo::Combo("##SlopeDirection", &slopeDirection, slopeDirections, IM_ARRAYSIZE(slopeDirections)))
                 surface.slopeDirection = static_cast<SlopeDirection>(slopeDirection);
             Tooltip(Get("sector.slope_direction").c_str());
 
@@ -4773,15 +4738,15 @@ namespace ImGuiDrawFunctions {
         static std::vector<std::string> presets;
 
         ImGui::SetNextItemWidth(buttonWidth);
-        if (ImGui::BeginCombo("##ApplyPreset", Get("sector_preset.apply").c_str(), ImGuiComboFlags_HeightLarge)) {
-            if (ImGui::IsWindowAppearing()) presets = ScanSectorPresets();
+        if (SearchCombo::Begin("##ApplyPreset", Get("sector_preset.apply").c_str(), ImGuiComboFlags_HeightLarge)) {
+            if (SearchCombo::Appearing()) presets = ScanSectorPresets();
             if (presets.empty()) ImGui::TextDisabled("%s", Get("sector_preset.none_found").c_str());
 
             for (const std::string &reference : presets) {
                 const bool current = reference == SectorPreset::LinkOf(sector, floor).preset;
                 const std::string label = std::filesystem::path(reference).stem().string() + "##" + reference;
 
-                if (ImGui::Selectable(label.c_str(), current)) {
+                if (SearchCombo::Item(label.c_str(), current)) {
                     request.presetAction = Action::Apply;
                     request.presetReference = reference;
                     request.presetFloor = floor;
@@ -4789,7 +4754,7 @@ namespace ImGuiDrawFunctions {
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", reference.c_str());
             }
 
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
         Tooltip(Get(onFloor ? "editor.tooltip.sector_preset.apply_floor" : "editor.tooltip.sector_preset.apply").c_str());
 
@@ -5389,12 +5354,10 @@ namespace ImGuiDrawFunctions {
 
                         const bool isSelected = candidate.id == id;
 
-                        if (ImGui::Selectable(DescribeSector(candidate).c_str(), isSelected)) {
+                        if (SearchCombo::Item(DescribeSector(candidate).c_str(), isSelected)) {
                             id = candidate.id;
                             changed = true;
                         }
-
-                        if (isSelected) ImGui::SetItemDefaultFocus();
                     }
                 },
                 [sectorID = sector.id](const ID id) { return !LevelManager::CurrentLevel().IsSectorAncestor(sectorID, id); },
@@ -5657,16 +5620,15 @@ namespace ImGuiDrawFunctions {
 
         Property(Get("wall.anchor").c_str());
 
-        if (ImGui::BeginCombo("##Anchor", Get(selected->labelKey).c_str())) {
+        if (SearchCombo::Begin("##Anchor", Get(selected->labelKey).c_str())) {
             for (const WallTextureAnchorInfo &anchor : WALL_TEXTURE_ANCHORS) {
                 const bool isSelected = anchor.anchor == surface.anchor;
 
-                if (ImGui::Selectable(Get(anchor.labelKey).c_str(), isSelected)) surface.anchor = anchor.anchor;
+                if (SearchCombo::Item(Get(anchor.labelKey).c_str(), isSelected)) surface.anchor = anchor.anchor;
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Get(anchor.tooltipKey).c_str());
-                if (isSelected) ImGui::SetItemDefaultFocus();
             }
 
-            ImGui::EndCombo();
+            SearchCombo::End();
         }
 
         Tooltip(Get(selected->tooltipKey).c_str());
@@ -5727,12 +5689,10 @@ namespace ImGuiDrawFunctions {
 
                         const bool isSelected = candidate.id == id;
 
-                        if (ImGui::Selectable(DescribeWall(candidate).c_str(), isSelected)) {
+                        if (SearchCombo::Item(DescribeWall(candidate).c_str(), isSelected)) {
                             id = candidate.id;
                             changed = true;
                         }
-
-                        if (isSelected) ImGui::SetItemDefaultFocus();
                     }
                 },
                 [wallID = wall.id](const ID id) { return id != wallID; },
@@ -5780,13 +5740,12 @@ namespace ImGuiDrawFunctions {
                 ImGui::SameLine();
                 ImGui::SetNextItemWidth(-FLT_MIN);
 
-                if (ImGui::BeginCombo("##GatewaySide", Get(SIDE_KEYS[current]).c_str())) {
+                if (SearchCombo::Begin("##GatewaySide", Get(SIDE_KEYS[current]).c_str())) {
                     for (int side = 0; side < 3; ++side) {
-                        if (ImGui::Selectable(Get(SIDE_KEYS[side]).c_str(), side == current))
+                        if (SearchCombo::Item(Get(SIDE_KEYS[side]).c_str(), side == current))
                             wall.gatewaySide = static_cast<GatewaySide>(side);
-                        if (side == current) ImGui::SetItemDefaultFocus();
                     }
-                    ImGui::EndCombo();
+                    SearchCombo::End();
                 }
                 Tooltip(Get("editor.tooltip.wall.gateway.side").c_str());
             }
@@ -6601,7 +6560,7 @@ namespace ImGuiDrawFunctions {
                 if (mode < 0 || mode > 2) mode = 0;
 
                 Property(Get("entity.height_mode").c_str());
-                if (ImGui::Combo("##HeightModeCombo", &mode, modeLabels, 3)) {
+                if (SearchCombo::Combo("##HeightModeCombo", &mode, modeLabels, 3)) {
                     transform->heightMode = static_cast<HeightMode>(mode);
                     transform->isDirty = true;
                 }
@@ -6857,12 +6816,12 @@ namespace ImGuiDrawFunctions {
             ImGui::Separator();
             ImGui::Spacing();
             FieldWidth(-FLT_MIN);
-            if (ImGui::BeginCombo("##AddComponent", Get("entity.add_component_placeholder").c_str())) {
+            if (SearchCombo::Begin("##AddComponent", Get("entity.add_component_placeholder").c_str())) {
                 for (int i = 0; i < CMP_COUNT; i++) {
                     if (i == CMP_TRANSFORM || componentNames[i].empty()) continue;
-                    if (ImGui::Selectable(componentNames[i].c_str())) AddEditorComponentByType(entity, i);
+                    if (SearchCombo::Item(componentNames[i].c_str())) AddEditorComponentByType(entity, i);
                 }
-                ImGui::EndCombo();
+                SearchCombo::End();
             }
 
             ImGui::PopID();
@@ -7043,7 +7002,7 @@ namespace ImGuiDrawFunctions {
 
                     ImGui::SetNextItemWidth(160.0f);
 
-                    if (ImGui::Combo("##sprite_direction_mode", &directionMode, directionModes, 3)) {
+                    if (SearchCombo::Combo("##sprite_direction_mode", &directionMode, directionModes, 3)) {
                         if (directionMode == 0) c->sideCount = SIDECOUNT_SINGLE;
                         else if (directionMode == 1) c->sideCount = SIDECOUNT_90;
                         else if (directionMode == 2) c->sideCount = SIDECOUNT_45;
@@ -7436,7 +7395,7 @@ namespace ImGuiDrawFunctions {
                 {
                     PrefabField prefabField("type");
                     FieldWidth(140.0f);
-                    if (ImGui::Combo(Get("component.collider.type").c_str(),
+                    if (SearchCombo::Combo(Get("component.collider.type").c_str(),
                                      &selectedColliderIndex, items, IM_ARRAYSIZE(items))) {
                         // Type decides where the collider sits in the storage, so it goes
                         // through SetType. That can move the component, so fetch it again.
@@ -7659,18 +7618,18 @@ namespace ImGuiDrawFunctions {
                 {
                     PrefabField prefabField("spriteInstanceID");
                     FieldWidth(160.0f);
-                    if (ImGui::BeginCombo(Get("component.flipbook.sprite").c_str(), spriteLabel(selectedSprite).c_str())) {
-                        if (ImGui::Selectable(spriteLabel(-1).c_str(), selectedSprite == -1))
+                    if (SearchCombo::Begin(Get("component.flipbook.sprite").c_str(), spriteLabel(selectedSprite).c_str())) {
+                        if (SearchCombo::Item(spriteLabel(-1).c_str(), selectedSprite == -1))
                             c->spriteInstanceID = INVALID_COMPONENT_INSTANCE_ID;
 
                         for (int i = 0; i < static_cast<int>(sprites.size()); ++i) {
                             ImGui::PushID(i);
-                            if (ImGui::Selectable(spriteLabel(i).c_str(), selectedSprite == i))
+                            if (SearchCombo::Item(spriteLabel(i).c_str(), selectedSprite == i))
                                 c->spriteInstanceID = sprites[i];
                             ImGui::PopID();
                         }
 
-                        ImGui::EndCombo();
+                        SearchCombo::End();
                     }
                     Tooltip(Get("editor.tooltip.component.flipbook.sprite").c_str());
                 }
@@ -7756,10 +7715,10 @@ namespace ImGuiDrawFunctions {
                     };
                     const int input = static_cast<int>(c->input);
                     FieldWidth(160.0f);
-                    if (ImGui::BeginCombo(Get("component.pathfinder.input").c_str(), inputLabels[input].c_str())) {
+                    if (SearchCombo::Begin(Get("component.pathfinder.input").c_str(), inputLabels[input].c_str())) {
                         for (int i = 0; i < 2; ++i)
-                            if (ImGui::Selectable(inputLabels[i].c_str(), input == i)) c->input = static_cast<PathfinderInput>(i);
-                        ImGui::EndCombo();
+                            if (SearchCombo::Item(inputLabels[i].c_str(), input == i)) c->input = static_cast<PathfinderInput>(i);
+                        SearchCombo::End();
                     }
                     Tooltip(Get("editor.tooltip.component.pathfinder.input").c_str());
                 }
@@ -7787,11 +7746,10 @@ namespace ImGuiDrawFunctions {
                                 for (const Entity &candidate : level.entities) {
                                     if (candidate.id == selfID) continue;
                                     const bool isSelected = candidate.id == id;
-                                    if (ImGui::Selectable(DescribeEntity(candidate).c_str(), isSelected)) {
+                                    if (SearchCombo::Item(DescribeEntity(candidate).c_str(), isSelected)) {
                                         id = candidate.id;
                                         changed = true;
                                     }
-                                    if (isSelected) ImGui::SetItemDefaultFocus();
                                 }
                             },
                             [selfID](const ID id) { return id != selfID; },
@@ -7864,10 +7822,10 @@ namespace ImGuiDrawFunctions {
                     };
                     const int value = static_cast<int>(c->facing);
                     FieldWidth(160.0f);
-                    if (ImGui::BeginCombo(Get("component.pathfinder.facing").c_str(), labels[value].c_str())) {
+                    if (SearchCombo::Begin(Get("component.pathfinder.facing").c_str(), labels[value].c_str())) {
                         for (int i = 0; i < 3; ++i)
-                            if (ImGui::Selectable(labels[i].c_str(), value == i)) c->facing = static_cast<PathfinderFacing>(i);
-                        ImGui::EndCombo();
+                            if (SearchCombo::Item(labels[i].c_str(), value == i)) c->facing = static_cast<PathfinderFacing>(i);
+                        SearchCombo::End();
                     }
                     Tooltip(Get("editor.tooltip.component.pathfinder.facing").c_str());
                 }
@@ -7876,10 +7834,10 @@ namespace ImGuiDrawFunctions {
                     const std::string labels[] = {Get("component.pathfinder.turning.steps_45"), Get("component.pathfinder.turning.snap")};
                     const int value = static_cast<int>(c->turning);
                     FieldWidth(160.0f);
-                    if (ImGui::BeginCombo(Get("component.pathfinder.turning").c_str(), labels[value].c_str())) {
+                    if (SearchCombo::Begin(Get("component.pathfinder.turning").c_str(), labels[value].c_str())) {
                         for (int i = 0; i < 2; ++i)
-                            if (ImGui::Selectable(labels[i].c_str(), value == i)) c->turning = static_cast<PathfinderTurning>(i);
-                        ImGui::EndCombo();
+                            if (SearchCombo::Item(labels[i].c_str(), value == i)) c->turning = static_cast<PathfinderTurning>(i);
+                        SearchCombo::End();
                     }
                     Tooltip(Get("editor.tooltip.component.pathfinder.turning").c_str());
                 }
@@ -8032,10 +7990,10 @@ namespace ImGuiDrawFunctions {
                     };
                     const int value = static_cast<int>(c->collision);
                     FieldWidth(160.0f);
-                    if (ImGui::BeginCombo(Get("component.particle_emitter.collision").c_str(), labels[value].c_str())) {
+                    if (SearchCombo::Begin(Get("component.particle_emitter.collision").c_str(), labels[value].c_str())) {
                         for (int i = 0; i < 3; ++i)
-                            if (ImGui::Selectable(labels[i].c_str(), value == i)) c->collision = static_cast<ParticleCollision>(i);
-                        ImGui::EndCombo();
+                            if (SearchCombo::Item(labels[i].c_str(), value == i)) c->collision = static_cast<ParticleCollision>(i);
+                        SearchCombo::End();
                     }
                     Tooltip(Get("editor.tooltip.component.particle_emitter.collision").c_str());
                 }

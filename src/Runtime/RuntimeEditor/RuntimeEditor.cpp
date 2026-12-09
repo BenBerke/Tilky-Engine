@@ -3,6 +3,7 @@
 //
 
 #include "Headers/Runtime/RuntimeEditor/RuntimeEditor.hpp"
+#include "Headers/Editor/SearchCombo.hpp"
 
 #include "Headers/Runtime/Gameplay/GameFunctions.hpp"
 
@@ -2904,22 +2905,22 @@ namespace RuntimeEditorUi {
                     : PostShaders::GetPreviewShader();
 
                 ImGui::SetNextItemWidth(TOOLBAR_SLIDER_WIDTH);
-                if (ImGui::BeginCombo("##PostShaderPreview", preview.c_str())) {
-                    if (ImGui::Selectable(noneLabel.c_str(), mode == PostShaders::PreviewMode::None))
+                if (SearchCombo::Begin("##PostShaderPreview", preview.c_str())) {
+                    if (SearchCombo::Item(noneLabel.c_str(), mode == PostShaders::PreviewMode::None))
                         PostShaders::SetPreview(PostShaders::PreviewMode::None);
-                    if (ImGui::Selectable(defaultLabel.c_str(), mode == PostShaders::PreviewMode::ProjectDefault))
+                    if (SearchCombo::Item(defaultLabel.c_str(), mode == PostShaders::PreviewMode::ProjectDefault))
                         PostShaders::SetPreview(PostShaders::PreviewMode::ProjectDefault);
                     HoverTooltip(Localisation::Get("runtime_editor.tooltip.post_shader_preview.project_default"));
 
                     const std::vector<std::string> shaders = PostShaders::ListShaderAssets(PostShaders::ShaderKind::Post);
-                    if (!shaders.empty()) ImGui::Separator();
+                    if (!shaders.empty()) SearchCombo::Separator();
                     for (const std::string& shader : shaders) {
                         const bool selected = mode == PostShaders::PreviewMode::Shader && PostShaders::GetPreviewShader() == shader;
-                        if (ImGui::Selectable(shader.c_str(), selected)) PostShaders::SetPreview(PostShaders::PreviewMode::Shader, shader);
+                        if (SearchCombo::Item(shader.c_str(), selected)) PostShaders::SetPreview(PostShaders::PreviewMode::Shader, shader);
                     }
                     if (shaders.empty()) ImGui::TextDisabled("%s", Localisation::Get("runtime_editor.post_shader_preview.no_shaders").c_str());
 
-                    ImGui::EndCombo();
+                    SearchCombo::End();
                 }
                 HoverTooltip(Localisation::Get("runtime_editor.tooltip.post_shader_preview"));
                 AcceptShaderPreviewDrop();
@@ -2939,22 +2940,22 @@ namespace RuntimeEditorUi {
                     : PostShaders::GetVertexPreviewShader();
 
                 ImGui::SetNextItemWidth(TOOLBAR_SLIDER_WIDTH);
-                if (ImGui::BeginCombo("##VertexShaderPreview", preview.c_str())) {
-                    if (ImGui::Selectable(noneLabel.c_str(), mode == PostShaders::PreviewMode::None))
+                if (SearchCombo::Begin("##VertexShaderPreview", preview.c_str())) {
+                    if (SearchCombo::Item(noneLabel.c_str(), mode == PostShaders::PreviewMode::None))
                         PostShaders::SetVertexPreview(PostShaders::PreviewMode::None);
-                    if (ImGui::Selectable(defaultLabel.c_str(), mode == PostShaders::PreviewMode::ProjectDefault))
+                    if (SearchCombo::Item(defaultLabel.c_str(), mode == PostShaders::PreviewMode::ProjectDefault))
                         PostShaders::SetVertexPreview(PostShaders::PreviewMode::ProjectDefault);
                     HoverTooltip(Localisation::Get("runtime_editor.tooltip.vertex_shader_preview.project_default"));
 
                     const std::vector<std::string> shaders = PostShaders::ListShaderAssets(PostShaders::ShaderKind::Vertex);
-                    if (!shaders.empty()) ImGui::Separator();
+                    if (!shaders.empty()) SearchCombo::Separator();
                     for (const std::string& shader : shaders) {
                         const bool selected = mode == PostShaders::PreviewMode::Shader && PostShaders::GetVertexPreviewShader() == shader;
-                        if (ImGui::Selectable(shader.c_str(), selected)) PostShaders::SetVertexPreview(PostShaders::PreviewMode::Shader, shader);
+                        if (SearchCombo::Item(shader.c_str(), selected)) PostShaders::SetVertexPreview(PostShaders::PreviewMode::Shader, shader);
                     }
                     if (shaders.empty()) ImGui::TextDisabled("%s", Localisation::Get("runtime_editor.vertex_shader_preview.no_shaders").c_str());
 
-                    ImGui::EndCombo();
+                    SearchCombo::End();
                 }
                 HoverTooltip(Localisation::Get("runtime_editor.tooltip.vertex_shader_preview"));
                 AcceptShaderPreviewDrop();
