@@ -79,6 +79,28 @@ namespace {
             {"loadingScreenLayout", gLoadingLayoutID},
             {"loadingProgressVariable", 0},
         };
+        // Project Settings > Default Assets: what the editor fills into new doors,
+        // lifts, teleports, buttons, texts, sectors and Make Door. Doom's own picks:
+        // menu move/select sounds as in MenuCursor, Make Door as Doom Builder's.
+        settings["defaultAssets"] = {
+            {"doorOpenSound", Sound("World/door open")},
+            {"doorCloseSound", Sound("World/door close")},
+            {"lockedSound", Sound("Player/no way")},
+            {"liftStartSound", Sound("World/lift start")},
+            {"liftStopSound", Sound("World/lift stop")},
+            {"teleportSound", Sound("World/teleport")},
+            {"buttonHoverSound", Sound("World/lift stop")},
+            {"buttonClickSound", Sound("Weapons/pistol")},
+            {"uiTextFont", kHudFont},
+            {"sectorWallTopTexture", TexturePath("wall", "STARTAN2")},
+            {"sectorWallBottomTexture", TexturePath("wall", "STARTAN2")},
+            {"sectorCeilingTexture", TexturePath("flat", "CEIL1_1")},
+            {"sectorFloorTexture", TexturePath("flat", "FLOOR0_1")},
+            {"doorTexture", TexturePath("wall", "BIGDOOR2")},
+            {"doorTrackTexture", TexturePath("wall", "DOORTRAK")},
+            {"doorCeilingTexture", TexturePath("flat", "FLAT20")},
+            {"doorFloorTexture", TexturePath("flat", "FLAT20")},
+        };
         std::ofstream(project / "ProjectSettings.json") << settings.dump(4);
     }
 

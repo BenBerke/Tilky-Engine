@@ -366,5 +366,24 @@
         "Victory": 11,
         "Water": 17,
         "YellowKey": 6
+    },
+    "defaultAssets": {
+        "doorOpenSound": "Sounds/World/door open.wav",
+        "doorCloseSound": "Sounds/World/door close.wav",
+        "lockedSound": "Sounds/Player/no way.wav",
+        "liftStartSound": "Sounds/World/lift start.wav",
+        "liftStopSound": "Sounds/World/lift stop.wav",
+        "teleportSound": "Sounds/World/teleport.wav",
+        "buttonHoverSound": "Sounds/World/lift stop.wav",
+        "buttonClickSound": "Sounds/Weapons/pistol.wav",
+        "uiTextFont": "Fonts/Classic HUD.ttf",
+        "sectorWallTopTexture": "Textures/Technology/STARTAN2.png",
+        "sectorWallBottomTexture": "Textures/Technology/STARTAN2.png",
+        "sectorCeilingTexture": "Textures/Ceilings/CEIL1_1.png",
+        "sectorFloorTexture": "Textures/Floors/FLOOR0_1.png",
+        "doorTexture": "Textures/Doors/BIGDOOR2.png",
+        "doorTrackTexture": "Textures/Doors/DOORTRAK.png",
+        "doorCeilingTexture": "Textures/Floors/FLAT20.png",
+        "doorFloorTexture": "Textures/Floors/FLAT20.png"
     }
 }
