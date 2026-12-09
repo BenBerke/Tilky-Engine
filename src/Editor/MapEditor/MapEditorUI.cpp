@@ -830,6 +830,10 @@ namespace {
 
     bool engineSettingsOpen = false;
 
+    // The Guide window and the page it shows (an index into GUIDE_PAGES).
+    bool guideOpen = false;
+    int guidePage = 0;
+
     bool createLevelModalRequested = false;
 
     // Confirmation guards
@@ -4251,6 +4255,106 @@ namespace {
         ImGui::End();
     }
 
+    // ---- Guide: short pages on the editor's basics and its less obvious
+    // features. Each page is "editor.guide.<id>.title" and ".body" in the
+    // language files; {key:...} in a body names the key the user bound.
+    constexpr const char* GUIDE_PAGES[] = {
+        "welcome", "panels", "map_navigation", "modes", "sectors", "drawing",
+        "selecting", "deleting_sectors", "geometry", "walls_and_textures",
+        "number_fields", "inspector_tips", "asset_browser", "creating_files",
+        "entities", "prefabs", "events", "tags_and_variables", "scene_view",
+        "scene_texture_tools", "grid", "editing_shortcuts", "selection_groups",
+        "comments", "command_palette", "undo", "levels_and_play", "settings",
+        "key_bindings", "linedefs", "sector_presets", "ui_editor", "export",
+    };
+
+    constexpr const char* GUIDE_WIKI_URL = "https://github.com/BenBerke/Tilky-Engine/wiki";
+
+    // One page body: blank lines split paragraphs, lines starting "- " are
+    // bullets. Everything wraps to the pane's width.
+    void DrawGuideBody(const std::string& body) {
+        std::size_t position = 0;
+        bool lastWasBlank = false;
+
+        while (position <= body.size()) {
+            const std::size_t end = std::min(body.find('\n', position), body.size());
+            const std::string_view line(body.data() + position, end - position);
+            position = end + 1;
+
+            if (line.empty()) {
+                if (!lastWasBlank) ImGui::Spacing();
+                lastWasBlank = true;
+                continue;
+            }
+            lastWasBlank = false;
+
+            if (line.starts_with("- ")) {
+                ImGui::Bullet();
+                ImGui::PushTextWrapPos(0.0f);
+                ImGui::TextUnformatted(line.data() + 2, line.data() + line.size());
+                ImGui::PopTextWrapPos();
+            } else {
+                ImGui::PushTextWrapPos(0.0f);
+                ImGui::TextUnformatted(line.data(), line.data() + line.size());
+                ImGui::PopTextWrapPos();
+            }
+        }
+    }
+
+    void DrawGuideWindow() {
+        ImGui::SetNextWindowSize(ImVec2(820.0f, 540.0f), ImGuiCond_FirstUseEver);
+
+        const bool windowVisible = ImGui::Begin((Get("editor.guide") + "###EditorGuide").c_str(), &guideOpen);
+
+        if (windowVisible) {
+            if (ImGui::Button(Get("editor.guide.open_wiki").c_str())) {
+                if (!SDL_OpenURL(GUIDE_WIKI_URL)) spdlog::error("Failed to open the wiki: {}", SDL_GetError());
+            }
+            HoverTooltip(Get("editor.tooltip.guide.open_wiki").c_str());
+
+            ImGui::Separator();
+
+            constexpr int pageCount = static_cast<int>(std::size(GUIDE_PAGES));
+            guidePage = std::clamp(guidePage, 0, pageCount - 1);
+
+            bool pageChanged = false;
+
+            const float listWidth = std::min(230.0f, ImGui::GetContentRegionAvail().x * 0.4f);
+            if (ImGui::BeginChild("##GuidePages", ImVec2(listWidth, 0.0f), ImGuiChildFlags_Borders)) {
+                for (int i = 0; i < pageCount; ++i) {
+                    const std::string title = Get(std::string("editor.guide.") + GUIDE_PAGES[i] + ".title");
+                    ImGui::PushID(i);
+                    if (ImGui::Selectable(title.c_str(), guidePage == i) && guidePage != i) {
+                        guidePage = i;
+                        pageChanged = true;
+                    }
+                    ImGui::PopID();
+                }
+            }
+            ImGui::EndChild();
+
+            ImGui::SameLine();
+
+            if (ImGui::BeginChild("##GuidePage", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders)) {
+                if (pageChanged) ImGui::SetScrollY(0.0f);
+
+                const std::string id = std::string("editor.guide.") + GUIDE_PAGES[guidePage];
+
+                ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.3f);
+                ImGui::TextUnformatted(Get(id + ".title").c_str());
+                ImGui::PopFont();
+
+                ImGui::Separator();
+                ImGui::Spacing();
+
+                DrawGuideBody(FormatKeyBinds(Get(id + ".body")));
+            }
+            ImGui::EndChild();
+        }
+
+        ImGui::End();
+    }
+
     // ---- Export Game: the folder comes from the system's folder picker, which
     // answers on its own thread like the OBJ one below.
     std::mutex gameExportMutex;
@@ -4740,6 +4844,9 @@ namespace {
             if (ImGui::MenuItem(Get("editor.menu.engine_settings").c_str(), nullptr, engineSettingsOpen))
                 engineSettingsOpen = !engineSettingsOpen;
 
+            if (ImGui::MenuItem(Get("editor.guide").c_str(), nullptr, guideOpen))
+                guideOpen = !guideOpen;
+
             // The Project menu is usually closed, so progress shows here too.
             if (gameExportJob) {
                 ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetStyle().ItemSpacing.x);
@@ -4762,6 +4869,7 @@ namespace {
         if (userSettingsWasOpen && !userSettingsOpen) SaveUserSettings();
         userSettingsWasOpen = userSettingsOpen;
         if (engineSettingsOpen) DrawEngineSettingsWindow();
+        if (guideOpen) DrawGuideWindow();
 
         DrawShutdownConfirmModal();
         DrawExportQuitModal();

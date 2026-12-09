@@ -51,7 +51,7 @@ Right-click a file to copy, duplicate or delete it.
 | **Ctrl + Z** | Undo. Use it freely, nearly everything can be undone. |
 | **Delete** | Delete what's selected |
 | **Ctrl + Delete** | Delete the selected sectors but leave a hole where they were (see [Sectors](03-Sectors.md#deleting-a-sector-fill-it-or-leave-a-hole)) |
-| **C** | Add a comment pin, a note to yourself on the map |
+| **Right Shift + C** | Add a comment, a note to yourself on the map: on whatever is under the cursor, or a pin over empty space |
 | **M** | Change what the map shows: floor textures, ceiling textures, heights |
 | **N** | Turn snapping to the grid on or off |
 | **,** and **.** | Make the grid smaller or larger |
