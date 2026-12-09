@@ -1,10 +1,10 @@
-Ad# 🛠️ Tilky Engine 
+# 🛠️ Tilky Engine 
 
 **Tilky Engine** is a custom **sector-based 3D game engine, editor, and project toolchain** built in C++20.
 
 Inspired by classic 90s engines such as *Doom* and *Build Engine*, Tilky Engine uses a specialized 3D rendering pipeline where maps are constructed from topological sectors, textured walls, floors, ceilings, slopes, sprites, and entities.
 
-Tilky Engine is designed as a complete development environment rather than only a rendering library. It includes a project launcher, visual level editor, asset browser, embedded Lua editor, OpenGL and Vulkan renderers, custom physics, OpenAL audio, engine version management, automated releases, localization tooling, profiling, and standalone project exporting.
+Tilky Engine is designed as a complete development environment rather than only a rendering library. It includes a project launcher, visual level editor, asset browser, embedded Lua and shader editors, Doom WAD import, OpenGL and Vulkan renderers, custom physics, OpenAL audio, engine version management, automated releases, localization tooling, profiling, and standalone project exporting.
 
 The engine runs on **Windows**, **Linux**, and **macOS** (Apple Silicon), and games can be exported for all three from any of them.
 
@@ -84,6 +84,11 @@ The sector architecture supports:
 * **3D Models:** `.glb`, `.gltf`, `.obj`, `.fbx`, `.dae`, `.3ds`, `.ply`, and `.stl` models load through Assimp, with embedded or external textures and backface culling.
 * **OpenGL and Vulkan:** Each project picks its renderer (Project > Switch Renderer). Both draw the same scene from SSBO-backed data, and Vulkan falls back to OpenGL if it cannot start. macOS uses Vulkan through MoltenVK.
 * **Embedded Shaders:** Shaders are built into the executables, so no shader files ship with a game.
+* **Custom Shaders:** Post-processing shader stacks on OpenGL and Vulkan, a vertex shader hook for bending walls, floors, and sprites, and a 0-255 Shader Mask so a shader affects only the surfaces and entities you choose.
+* **GPU Wall Building:** Walls are built on the GPU, and walls that didn't change are skipped.
+* **Wall Piece Colours:** Top, bottom, and middle wall pieces each have their own colour.
+* **Texture Sampling:** Pick a sampling preset per level, or set every filtering option yourself with Custom.
+* **Automap:** A Doom-style automap, set up in Project Settings, that fills in as the player explores, with secret and hidden lines.
 
 ### Entity Component System
 
@@ -103,7 +108,9 @@ Available systems include:
 * Multiple components of the same type on one entity.
 * Prefabs with per-field overrides on each placed copy.
 * Entities that can be disabled, and that can persist between levels.
-* Project-wide tags on entities, walls, and sectors.
+* Project-wide tags on entities, walls, sectors, and floors.
+* Object State on walls, floors, entities, and linedefs, with an option to save it permanently.
+* Height Mode on Transform: keep an entity free, on the floor, or on the ceiling.
 * Component serialization and project loading.
 * Fast component lookup through entity ownership IDs.
 
@@ -122,6 +129,9 @@ Features include:
 * Ground detection and ground-normal calculation.
 * Sector floor and ceiling collision.
 * Multi-floor sector selection.
+* A Doom-style blockmap, so large maps with many moving bodies stay fast.
+* Doom-style smooth stepping up and down stairs.
+* Linedefs that block by tag, block rays, or let everything through.
 * Correct handling of entities above ceilings and between vertical sector levels.
 * SIMD-accelerated mathematical and collision operations.
 * Tracy profiling instrumentation for collision and physics workloads.
@@ -131,13 +141,25 @@ Features include:
 Much of a level's behaviour can be built in the inspector without writing a script. An **event** is something that happens, and a **dispatch** is what it does in response.
 
 * Doors with five types, split floor and ceiling movement, and locks that check the instigator's tags.
-* Lifts, Doom-style stairs, teleporters, sector light effects, and one-click **Make Door**-style tools.
+* Lifts, Doom-style stairs, teleporters, crushers, sector light effects, and one-click **Make Door**-style tools.
+* **Sector Presets:** save a sector's look and behaviour as a `.sectorpreset` and reuse it, with per-field overrides on each copy.
+* Dispatches that call a script's public Lua function, teleport entities, and check tags in flow control.
 * Events from collisions, triggers, rays, timers, key presses, buttons, and level start, with chance and trigger limits.
 * Dispatches that change variables, set component fields, play sounds, show messages, emit particles, and load levels.
 * Flow control: chain dispatches with targets, conditions, and waits.
 * Level and global event variables, shown directly on the HUD by UI Text.
 * Linedefs: invisible lines on the map that can fire events, with no collision and without splitting sectors.
 * Event tags and named dispatches for connecting switches to what they control.
+
+### Doom WAD Import
+
+Drag a `.wad` file into the Asset Browser to bring a Doom game's content into your project.
+
+* Walls, flats, sprites, menu and HUD pictures, sounds, and music are extracted into `Assets/WAD/<name>`.
+* Doom-format maps are converted into Tilky levels, with doors, lifts, switches, teleporters, exits, secrets, damage floors, and light effects wired up with the Classic FPS Kit's prefabs.
+* PWADs (player-made WADs) are stacked on an IWAD you already imported. UMAPINFO sets level order, music, skies, end screens, and boss actions.
+* In a Classic FPS Kit project, one checkbox swaps the kit's Freedoom art for the WAD's, resizing prefabs so hitboxes stay the same.
+* Art from a commercial WAD is never packed into an exported game. The game rebuilds it at startup from the player's own copy of the WAD, so such a game cannot be sold or ship the WAD. A free WAD such as Freedoom is packed like any other asset.
 
 ### Audio and Music
 
@@ -197,6 +219,13 @@ The Dear ImGui-powered editor provides dedicated editing modes for sectors, wall
 * Search every editor action with the Command Palette.
 * Edit prefabs in the Prefab Editor, and build reusable HUDs and menus as UI layouts.
 * Snap entities to walls, save selection groups, and paint selections with a brush.
+* Scale entities with a Scale gizmo in the Scene panel and scale handles on the map.
+* Turn Snap to Floor off for any entity.
+* Delete a sector and leave a hole in its place (`Ctrl + Delete`).
+* Set the sounds, font, and textures that new doors, lifts, teleporters, sectors, and UI start with in Project Settings > Default Assets.
+* Search inside every long dropdown.
+* Read the built-in **Guide** window for help with every part of the editor.
+* Use three-key shortcuts, and a grid that can scale with zoom.
 * Check levels with brightness and height view modes, the Tag Explorer, and comments pinned to the map.
 * Copy textures between surfaces, and export levels to OBJ.
 
@@ -209,7 +238,9 @@ The integrated asset browser provides project-level file management without leav
 * Rename, delete, copy, cut, paste, and duplicate assets.
 * Use file and folder context menus.
 * Preview supported image assets (PNG, JPG, and more) and play audio files.
-* Drag and drop assets into compatible editor fields.
+* Drag and drop assets into compatible editor fields, pick them with the Pick button, or drop Lua scripts straight onto sectors, floors, and entities.
+* Drop a Doom `.wad` file to import its content.
+* Stay fast in projects with thousands of files.
 * Open Lua scripts directly inside the editor.
 * Validate asset paths against the project root.
 
@@ -230,6 +261,10 @@ Lua scripts can be edited directly inside Tilky Engine.
 * Asset-browser integration.
 * Project-root path protection.
 * Direct editing of entity gameplay scripts.
+
+### Shader Editor
+
+GLSL shaders are edited in the same editor, with completion, hover information, parameter hints, a Problems panel, and readable compile errors.
 
 ### Runtime
 
@@ -254,7 +289,8 @@ Projects can be packaged into standalone builds using the integrated export pipe
 * Choose OpenGL or Vulkan for the exported game.
 * Pack every asset into one encrypted `Data.pak`, so no loose asset files ship with the game.
 * Work out which assets each level uses, so levels load only what they need. Assets can be marked Always Loaded in the Asset Browser.
-* Optionally strip assets that no level uses, and read an export report afterwards.
+* Strip assets that no level uses (on by default for new projects), and read an export report afterwards.
+* Leave art from commercial Doom WADs out of the package, and rebuild it from the player's own WAD when the game starts.
 * Precompile Lua scripts to bytecode.
 * Copy required runtime libraries and generate a distributable project directory.
 * Launch exported projects independently from the editor.
@@ -317,6 +353,10 @@ The scripting environment supports:
 * `Saving` for values that stay when the game closes, such as progress and options.
 * `Music` for controlling the level's playlist.
 * Adding components and scripts, tags, and new entities from prefabs at runtime.
+* `Game.Levels()` and `Game.levelIndex` for listing and loading the project's levels.
+* `SetFlag` and `HasFlag` on entities, walls, and floors.
+* A preprocessor with `@editor`, `@export`, `@end`, and `@define`.
+* Fast component access and calls, with cached wrappers.
 * Logging to the in-game console and the engine log.
 * Runtime Lua error reporting.
 
@@ -355,11 +395,17 @@ The full scripting reference lives in [`docs/wiki`](docs/wiki/README.md), starti
 
 The **Classic FPS Kit** is a project template for making a Doom-style game by dragging prefabs onto a map. Choose it when you create a project in the launcher.
 
-* 16 enemies, 9 weapons, pickups, keys, switches, menus, and a HUD.
-* Kicking and grenades that work with any weapon.
+* 20 enemies, 9 weapons, pickups, keys, switches, menus, and a HUD.
+* Doom's own monster logic, running at Doom's 35 tics per second, with Doom's movement, weapon bob, and weapon switching.
+* Skill levels (Easy, Normal, Hard, and Nightmare), a level picker, secrets, crushers, power-ups, and Doom cheat codes.
+* Feel values such as speeds and bob strength exposed as public fields, with Doom's values as defaults.
+* Kicking and grenades that work with any weapon, and can each be turned off.
 * Blood stains, liquid splashes, gibs, and blood on the screen, with a gore setting in the Options menu.
-* Four example levels, a blank starting level, and a gallery of every prefab.
-* Art and sound from [Freedoom](https://freedoom.github.io/) under a BSD licence, and CC0 music.
+* Four example levels, a blank starting level, a gallery of every prefab, and a gateway showcase.
+* A loading screen between levels.
+* Art, sound, and MIDI music from [Freedoom](https://freedoom.github.io/) under a BSD licence.
+* Works in Doom units, so Doom's numbers can be used as they are.
+* Drop in a Doom WAD to swap the kit's art for Doom's.
 
 New to the engine? [**Make a Doom-Style Game**](docs/wiki/guide/README.md) is a beginner's guide that uses the kit and needs no programming.
 
@@ -464,7 +510,7 @@ Pass `-DTILKY_ENABLE_TRACY=OFF` to build without the Tracy profiler.
 | `[` / `]`                  | Fewer or more polygon sides (Sector Mode)                     |
 | `Alt`                      | Flip which end of a staircase is the bottom (Sector Mode)     |
 | `Escape`                   | Cancel drawing (Sector Mode), or release the mouse in the runtime |
-| `Ctrl + Z` / `Ctrl + Y`    | Undo / redo                                                   |
+| `Ctrl + Z` / `Ctrl + Y` or `Ctrl + Shift + Z` | Undo / redo                                      |
 | `Ctrl + C` / `Ctrl + V`    | Copy / paste entities                                         |
 | `Ctrl + D`                 | Duplicate                                                     |
 | `Ctrl + S`                 | Save                                                          |
@@ -516,6 +562,13 @@ These are the defaults. Every key can be rebound in the editor.
 * [x] **Asset Packing:** Added an encrypted `Data.pak`, per-level asset loading, loading screens, and unused-asset stripping.
 * [x] **Script Editor Intellisense:** Added type inference, parameter hints, and live syntax errors to the Lua editor.
 * [x] **Online Templates:** Project templates are downloaded online and update without a new engine release.
+* [x] **Doom WAD Import:** Added IWAD and PWAD import of art, sounds, music, and maps, with copyright-aware export.
+* [x] **Custom Shaders:** Added post-processing shaders, a vertex shader hook, Shader Mask, and a GLSL editor.
+* [x] **MIDI Music:** Added MIDI playback through a SoundFont or an OPL FM synth.
+* [x] **Automap:** Added a Doom-style automap.
+* [x] **GPU Walls and Blockmap:** Moved wall building to the GPU and added a blockmap for physics.
+* [x] **Doom-Accurate FPS Kit:** Rebuilt the kit's monsters, movement, and weapons to match Doom.
+* [x] **Editor Guide:** Added a built-in guide window.
 
 ## 🔨 Future Milestones
 
