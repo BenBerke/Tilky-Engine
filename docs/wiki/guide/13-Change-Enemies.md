@@ -75,13 +75,13 @@ Here's every enemy. **Speed** is Doom's, in units per walking step. **Pain** is 
 | Flesh Worm | Demon | 150 | 10 | 180 | Bite 4 to 40 |
 | Stealth Worm | Spectre | 150 | 10 | 180 | Bite 4 to 40. Hard to aim at. |
 | Deadflare | LostSoul | 100 | 8 | 256 | Flies, charges: 3 to 24 |
-| Trilobite | Cacodemon | 400 | 8 | 128 | Flies, bite 10 to 60, Green Ball |
+| Trilobite | Cacodemon | 400 | 8 | 128 | Flies, bite 10 to 60, Red Ball |
 | Hangman | Revenant | 300 | 10 | 100 | Punch 6 to 60, homing Tracer |
 | Combat Slug | Mancubus | 600 | 8 | 80 | 6 Slug Balls in 3 pairs |
 | Technospider | Arachnotron | 500 | 12 | 128 | Spider Plasma, keeps firing |
 | Matribite | PainElemental | 400 | 8 | 128 | Flies, spits Deadflares (at most 20 in the level). Spits 3 more when it dies. |
-| Pain Bringer | HellKnight | 500 | 8 | 50 | Claw 10 to 80, Red Ball |
-| Pain Lord | BaronOfHell | 1000 | 8 | 50 | Claw 10 to 80, Red Ball |
+| Pain Bringer | HellKnight | 500 | 8 | 50 | Claw 10 to 80, Green Ball |
+| Pain Lord | BaronOfHell | 1000 | 8 | 50 | Claw 10 to 80, Green Ball |
 | Necromancer | ArchVile | 700 | 15 | 10 | Fire on the target, then 20 and a blast of up to 70 nearby. Raises the dead. |
 | Assault Tripod | Cyberdemon | 4000 | 16 | 20 | 3 Rockets |
 | Large Technospider | SpiderMastermind | 3000 | 12 | 40 | 3 pellets, 3 to 15 each, keeps firing |
@@ -111,9 +111,9 @@ The damage is on the projectile, in its **Projectile** script:
 | Projectile | Speed | Damage |
 |---|---:|---:|
 | Fireball | 350 | 3 to 24 |
-| Green Ball | 350 | 5 to 40 |
+| Red Ball | 350 | 5 to 40 |
 | Tracer | 350 | 10 to 80, homing |
-| Red Ball | 525 | 8 to 64 |
+| Green Ball | 525 | 8 to 64 |
 | Slug Ball | 700 | 8 to 64 |
 | Rocket | 700 | 20 to 160 |
 | Spider Plasma | 875 | 5 to 40 |
@@ -150,7 +150,7 @@ Let's make a **Fire Lord**, a Serpentipede that takes many more hits.
 
 1. Right-click **Prefabs/Enemies/Serpentipede** and choose **Duplicate**. Name the copy **Fire Lord**.
 2. Double-click it, and set **Monster AI > Health** to 200.
-3. Set **Projectile Prefab**, in **DoomMonster**, to `Prefabs/Projectiles/Red Ball`, so it throws a Baron's
+3. Set **Projectile Prefab**, in **DoomMonster**, to `Prefabs/Projectiles/Green Ball`, so it throws a Baron's
    fireballs.
 4. Set **Raise Prefab** to the Fire Lord itself, so that a Necromancer brings back a Fire Lord and not a
    Serpentipede.

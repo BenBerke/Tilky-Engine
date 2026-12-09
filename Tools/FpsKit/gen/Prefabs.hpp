@@ -347,8 +347,8 @@ inline void MakeProjectiles() {
     // Doom's missiles: (1d8) x damage, and their radius (a quarter here). Monsters
     // fire them at Doom's speed whatever Speed says (DoomMonster.lua).
     MakeProjectile("Fireball", "Fireball", "AB", 87.5f, 3, 24, "Fireball Hit", 0.0f, 3, 6.0f / 4.0f);
-    MakeProjectile("Red Ball", "Plasma Ball Red", "AB", 131.25f, 8, 64, "Red Ball Hit", 0.0f, 8, 6.0f / 4.0f);
-    MakeProjectile("Green Ball", "Plasma Ball Green", "AB", 87.5f, 5, 40, "Green Ball Hit", 0.0f, 5, 6.0f / 4.0f);
+    MakeProjectile("Red Ball", "Plasma Ball Red", "AB", 87.5f, 5, 40, "Red Ball Hit", 0.0f, 5, 6.0f / 4.0f);
+    MakeProjectile("Green Ball", "Plasma Ball Green", "AB", 131.25f, 8, 64, "Green Ball Hit", 0.0f, 8, 6.0f / 4.0f);
     // Doom's A_Tracer: up to 16.875 degrees every 4 tics.
     MakeProjectile("Tracer", "Tracer", "AB", 87.5f, 10, 80, "Tracer Hit", 16.875f, 10, 11.0f / 4.0f);
     MakeProjectile("Slug Ball", "Slug Ball", "AB", 175.0f, 8, 64, "Slug Explosion", 0.0f, 8, 6.0f / 4.0f);
@@ -491,9 +491,9 @@ inline void MakeEnemies() {
     {EnemySpec s{"Flesh Worm", "Demon", 150, 7.5f, 14, 43.75f, "A"}; MakeEnemy(s);}
     {EnemySpec s{"Stealth Worm", "Spectre", 150, 7.5f, 14, 43.75f, "A"}; s.alpha = 0.3f; s.shaderMask = 7; s.maskOnly = true; MakeEnemy(s);}
     {EnemySpec s{"Deadflare", "LostSoul", 100, 4, 14, 11.667f, "A"}; s.flies = true; s.bleeds = false; s.raisable = false; s.counts = false; MakeEnemy(s);}
-    {EnemySpec s{"Trilobite", "Cacodemon", 400, 7.75f, 14, 23.333f, "A"}; s.projectile = "Green Ball"; s.flies = true; s.bleeds = false; MakeEnemy(s);}
-    {EnemySpec s{"Pain Bringer", "HellKnight", 500, 6, 16, 23.333f, "A"}; s.projectile = "Red Ball"; MakeEnemy(s);}
-    {EnemySpec s{"Pain Lord", "BaronOfHell", 1000, 6, 16, 23.333f, "A"}; s.projectile = "Red Ball"; MakeEnemy(s);}
+    {EnemySpec s{"Trilobite", "Cacodemon", 400, 7.75f, 14, 23.333f, "A"}; s.projectile = "Red Ball"; s.flies = true; s.bleeds = false; MakeEnemy(s);}
+    {EnemySpec s{"Pain Bringer", "HellKnight", 500, 6, 16, 23.333f, "A"}; s.projectile = "Green Ball"; MakeEnemy(s);}
+    {EnemySpec s{"Pain Lord", "BaronOfHell", 1000, 6, 16, 23.333f, "A"}; s.projectile = "Green Ball"; MakeEnemy(s);}
     {EnemySpec s{"Hangman", "Revenant", 300, 5, 14, 43.75f, "A"}; s.projectile = "Tracer"; s.bleeds = false; MakeEnemy(s);}
     {EnemySpec s{"Combat Slug", "Mancubus", 600, 12, 16, 17.5f, "A"}; s.projectile = "Slug Ball"; s.spawnTics = 15; MakeEnemy(s);}
     {EnemySpec s{"Technospider", "Arachnotron", 500, 16, 16, 35.0f, "A"}; s.projectile = "Spider Plasma"; s.bleeds = false; MakeEnemy(s);}
