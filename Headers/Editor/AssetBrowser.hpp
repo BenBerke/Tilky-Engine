@@ -345,10 +345,13 @@ public:
     // nothing there takes that kind. See RequestAssignToEditTarget().
     using AssignHandler = std::function<bool(AssetKind, const std::string&)>;
 
-    // Opens a .lua script, or a plain text file (see IsPlainTextFile), in
-    // the shared script editor. Text files get no highlighting and none of
-    // the Lua-only tools (autocomplete, comment toggling, bracket pairing).
+    // Opens a .lua script, a .glsl shader or a plain text file (see
+    // IsPlainTextFile) in a script editor window of its own, docked as a tab
+    // beside the script window used last, or brings its window to the front
+    // if it's already open. Text files get no highlighting and none of the
+    // code tools (autocomplete, comment toggling, bracket pairing).
     void RequestOpenScript(const std::filesystem::path& absolutePath);
+    // Draws every open script editor window.
     void DrawTextEditorWindow(ImFont* scriptEditorFont);
 
     // Files the script editor opens as plain text: .txt, .md and .json.
@@ -366,8 +369,8 @@ public:
 
     // The script editor's colors, saved with the user settings. Defaults
     // to TextEditor::GetDarkPalette().
-    [[nodiscard]] const TextEditor::Palette& GetScriptEditorPalette() const { return scriptEditor.GetPalette(); }
-    void SetScriptEditorPalette(const TextEditor::Palette& palette) { scriptEditor.SetPalette(palette); }
+    [[nodiscard]] const TextEditor::Palette& GetScriptEditorPalette() const { return scriptPalette; }
+    void SetScriptEditorPalette(const TextEditor::Palette& palette);
 
     // Opens a .fpk in its own flipbook editor window (or focuses the one
     // already showing it). Every editor that hosts this browser draws the
@@ -541,20 +544,129 @@ public:
     void DrawCreatePrefabSubmenuItems(const std::filesystem::path& destinationDirectory);
 
 private:
+    // One open file in the script editor, each in its own ImGui window
+    // (DrawTextEditorWindow() draws them all). The member functions below
+    // that work on "the open script" work on `doc`, which
+    // DrawScriptDocument() points at the document it is drawing.
+    struct ScriptDocument {
+        TextEditor scriptEditor;
+        std::filesystem::path openScriptPath;
+        std::string windowName; // "###TilkyScript:<path>": the window's ID, whatever its title shows
+
+        bool scriptEditorOpen = true;
+        bool scriptEditorDirty = false;
+        // False while a plain text file is open: switches off highlighting and
+        // the Lua-only editor tools.
+        bool openFileIsLua = true;
+        bool openFileIsShader = false; // a .glsl: checked with PostShaders::Validate
+
+        // Docking: a document opened from the browser docks as a tab beside
+        // the script window used last (see DrawScriptDocument()).
+        bool dockBesideLast = false;
+        bool focusWindow = false;   // bring this window (or its tab) to the front next frame
+        ImGuiID dockId = 0;         // the dock node it was in last frame (0 = floating)
+        ImVec2 windowPos{}, windowSize{};
+        // The window's close button was pressed with unsaved changes: ask first.
+        bool confirmClose = false;
+        bool closeNow = false;
+
+        // The open file's text: the Lua analysis's, or a shader's own copy
+        // (GlslIntellisense works on the text alone). See CurrentCodeText().
+        std::string shaderText;
+        unsigned shaderTextVersion = 0;
+        bool shaderTextValid = false;
+        ScriptIntellisense::Analysis scriptAnalysis;
+        std::vector<int> scriptLineStarts;
+        unsigned analyzedTextVersion = 0;
+        bool scriptAnalysisValid = false;
+
+        std::vector<ScriptIntellisense::CompletionItem> autocompleteItems;
+        int autocompleteReplaceBegin = 0; // byte offset accepting replaces from, up to the cursor
+        int autocompleteSelectedIndex = 0;
+        int autocompleteFirstVisible = 0;
+        bool autocompleteScrollToSelection = false; // set by the arrow keys
+        bool autocompleteActive = false;
+        bool autocompleteManual = false;
+        // Set by Escape and by accepting a suggestion: keeps the popup closed until the text or cursor
+        // changes, so the next Enter/Tab reaches the editor instead.
+        bool autocompleteSuppressed = false;
+
+        // Screen rect the popup last drew itself into (see DrawAutocompletePopup()).
+        // Cached because DrawTextEditorWindow() needs to know whether THIS
+        // frame's mouse click lands inside it BEFORE calling scriptEditor.
+        // Render() - the popup itself is only (re)drawn AFTER Render(), since
+        // its position depends on the caret's THIS-frame screen position, so
+        // last frame's rect is the best information available at that point;
+        // in practice it barely moves between two consecutive frames of typing.
+        ImVec2 autocompletePopupMin{};
+        ImVec2 autocompletePopupMax{};
+
+        // Parameter hints: open on '(' or ',' and with Ctrl+Shift+Space, close
+        // when the cursor leaves the call's parentheses or on Escape.
+        std::optional<ScriptIntellisense::SignatureHelp> signatureHelp;
+        bool signatureHelpOpen = false;
+
+        bool problemsPanelOpen = true;
+        bool focusCodeNextFrame = false;
+        std::vector<ScriptIntellisense::SyntaxError> syntaxErrors;
+        double syntaxCheckDueTime = -1.0;
+        unsigned syntaxScheduledVersion = 0;
+
+        // Find / Replace bar (Ctrl+F / Ctrl+H) above the code. What is
+        // searched for is shared by every window (findQuery etc. below).
+        bool findOpen = false;
+        bool findShowReplace = false;
+        bool findFocusQuery = false;  // put the keyboard in the Find field next frame
+        bool findFieldActive = false; // a Find/Replace field had the keyboard last frame
+        // Matches as byte offsets into the text, rebuilt when the text or the search changes.
+        struct FindMatch { int begin; int end; };
+        std::vector<FindMatch> findMatches;
+        unsigned findTextVersion = 0;
+        unsigned findSearchVersion = 0;
+        bool findMatchesValid = false;
+        std::string findText;          // the text the matches were found in
+        std::vector<int> findLineStarts;
+    };
+
+    std::vector<std::unique_ptr<ScriptDocument>> scriptDocuments;
+    ScriptDocument* doc = nullptr;              // the document being drawn
+    ScriptDocument* lastFocusedDocument = nullptr; // where newly opened files dock
+    // Every document's colors (the Colors menu), saved with the user settings.
+    TextEditor::Palette scriptPalette = TextEditor::GetDarkPalette();
+
+    void DrawScriptDocument(ScriptDocument& document, ImFont* scriptEditorFont);
+    void OpenScriptDocument(const std::filesystem::path& absolutePath, bool dockBesideLast);
     void SaveOpenScript();
+    void CloseScriptDocument(ScriptDocument& document);
+
+    // The open scripts, kept in OpenScripts.txt beside the Assets folder so
+    // they open again with the project.
+    void SaveOpenScriptList() const;
+    void RestoreOpenScripts();
+    std::filesystem::path openScriptsFile;
+
+    // Find / Replace (see ScriptDocument). Shared by every window.
+    void DrawFindBar();
+    void UpdateFindMatches();
+    // Selects the next (or previous) match after the selection, wrapping
+    // around; `includeCurrent` starts at the selection's start instead, so
+    // typing in the Find field keeps a match that still fits.
+    void FindNext(bool backwards, bool includeCurrent = false);
+    void SelectFindMatch(int index);
+    void ReplaceCurrentMatch();
+    void ReplaceAllMatches();
+    void OpenFind(bool showReplace);
+    void CloseFind();
+    [[nodiscard]] int CurrentFindMatch() const; // index of the selected match, or -1
+    TextEditor::Coordinates FindCoordinatesOf(int offset) const;
+    std::string findQuery;
+    std::string findReplacement;
+    bool findMatchCase = false;
+    bool findWholeWord = false;
+    unsigned findSearchVersion = 1; // bumped whenever the query or an option changes
 
     FlipbookEditor flipbookEditor;
     PrefabEditor prefabEditor;
-
-    TextEditor scriptEditor;
-    std::filesystem::path openScriptPath;
-
-    bool scriptEditorOpen = false;
-    bool scriptEditorDirty = false;
-    // False while a plain text file is open: switches off highlighting and
-    // the Lua-only editor tools.
-    bool openFileIsLua = true;
-    bool openFileIsShader = false; // a .glsl: checked with PostShaders::Validate
 
     // The script editor's language smarts (see ScriptIntellisense.hpp):
     // coloring, autocomplete, parameter hints and syntax-error markers, all
@@ -564,16 +676,9 @@ private:
     // The open file's text: the Lua analysis's, or a shader's own copy
     // (GlslIntellisense works on the text alone). Keeps scriptLineStarts.
     const std::string& CurrentCodeText();
-    std::string shaderText;
-    unsigned shaderTextVersion = 0;
-    bool shaderTextValid = false;
     // The cursor as a byte offset into CurrentCodeText(), and back.
     int ScriptCursorOffset();
     TextEditor::Coordinates ScriptCoordinatesOf(int offset);
-    ScriptIntellisense::Analysis scriptAnalysis;
-    std::vector<int> scriptLineStarts;
-    unsigned analyzedTextVersion = 0;
-    bool scriptAnalysisValid = false;
 
     // Other scripts, for GetScript("Name") members, and the project's names
     // for string arguments (tags, scripts, levels, sounds). Rescanned at most
@@ -599,33 +704,8 @@ private:
     void DrawAutocompletePopup();
     void AcceptAutocomplete(int index);
 
-    std::vector<ScriptIntellisense::CompletionItem> autocompleteItems;
-    int autocompleteReplaceBegin = 0; // byte offset accepting replaces from, up to the cursor
-    int autocompleteSelectedIndex = 0;
-    int autocompleteFirstVisible = 0;
-    bool autocompleteScrollToSelection = false; // set by the arrow keys
-    bool autocompleteActive = false;
-    bool autocompleteManual = false;
-    // Set by Escape and by accepting a suggestion: keeps the popup closed until the text or cursor
-    // changes, so the next Enter/Tab reaches the editor instead.
-    bool autocompleteSuppressed = false;
-
-    // Screen rect the popup last drew itself into (see DrawAutocompletePopup()).
-    // Cached because DrawTextEditorWindow() needs to know whether THIS
-    // frame's mouse click lands inside it BEFORE calling scriptEditor.
-    // Render() - the popup itself is only (re)drawn AFTER Render(), since
-    // its position depends on the caret's THIS-frame screen position, so
-    // last frame's rect is the best information available at that point;
-    // in practice it barely moves between two consecutive frames of typing.
-    ImVec2 autocompletePopupMin{};
-    ImVec2 autocompletePopupMax{};
-
-    // Parameter hints: open on '(' or ',' and with Ctrl+Shift+Space, close
-    // when the cursor leaves the call's parentheses or on Escape.
     void UpdateSignatureHelp();
     void DrawSignatureHelp();
-    std::optional<ScriptIntellisense::SignatureHelp> signatureHelp;
-    bool signatureHelpOpen = false;
 
     // Syntax errors, checked once typing pauses (see kSyntaxCheckDelay).
     // Listed in the Problems panel under the code (DrawProblemsPanel), which
@@ -634,11 +714,6 @@ private:
     void DrawProblemsPanel(float height);
     [[nodiscard]] float ProblemsPanelHeight() const;
     void GoToProblem(const ScriptIntellisense::SyntaxError& error);
-    bool problemsPanelOpen = true;
-    bool focusCodeNextFrame = false;
-    std::vector<ScriptIntellisense::SyntaxError> syntaxErrors;
-    double syntaxCheckDueTime = -1.0;
-    unsigned syntaxScheduledVersion = 0;
 
     // IDE QoL commands - see DrawTextEditorWindow() in AssetBrowser.cpp for
     // the keybindings that trigger these (Ctrl+/, Ctrl+D, ...).

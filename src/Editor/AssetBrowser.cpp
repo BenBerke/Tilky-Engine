@@ -1001,9 +1001,23 @@ bool AssetBrowser::IsPlainTextFile(const std::filesystem::path& path) {
 }
 
 void AssetBrowser::RequestOpenScript(const std::filesystem::path& absolutePath) {
+    OpenScriptDocument(absolutePath, true);
+}
+
+void AssetBrowser::OpenScriptDocument(const std::filesystem::path& absolutePath, const bool dockBesideLast) {
     if (!IsPathWithinRoot(absolutePath)) {
         lastOperationError = LocFmt("editor.asset_browser.error.file_outside_root", {absolutePath.string()});
         return;
+    }
+
+    // Already open: bring its window (or tab) to the front.
+    for (const std::unique_ptr<ScriptDocument>& open : scriptDocuments) {
+        std::error_code ec;
+        if (open->openScriptPath == absolutePath || fs::equivalent(open->openScriptPath, absolutePath, ec)) {
+            open->focusWindow = true;
+            lastOperationError.clear();
+            return;
+        }
     }
 
     const bool isLua = LowerCopy(absolutePath.extension().string()) == ".lua";
@@ -1026,73 +1040,135 @@ void AssetBrowser::RequestOpenScript(const std::filesystem::path& absolutePath) 
         std::istreambuf_iterator<char>{}
     };
 
-    // One editor serves both kinds, so set the colorizer every time a file
-    // is opened: scripts are colored from their ScriptIntellisense analysis
-    // (the language definition only supplies the hover tooltips), plain text
-    // not at all.
+    auto created = std::make_unique<ScriptDocument>();
+    ScriptDocument& document = *created;
+    document.scriptEditor.SetPalette(scriptPalette);
+
+    // Scripts are colored from their ScriptIntellisense analysis (the
+    // language definition only supplies the hover tooltips), plain text not
+    // at all. The colorizer runs inside Render(), but points `doc` at its own
+    // document anyway.
     if (isLua) {
-        scriptEditor.SetLanguageDefinition(ScriptLanguageDefinition());
-        scriptEditor.SetExternalColorizer([this] { CurrentScriptAnalysis(); });
+        document.scriptEditor.SetLanguageDefinition(ScriptLanguageDefinition());
+        document.scriptEditor.SetExternalColorizer([this, target = &document] {
+            ScriptDocument* const previous = doc;
+            doc = target;
+            CurrentScriptAnalysis();
+            doc = previous;
+        });
     } else if (isShader) {
-        scriptEditor.SetLanguageDefinition(ShaderLanguageDefinition());
-        scriptEditor.SetExternalColorizer({});
+        document.scriptEditor.SetLanguageDefinition(ShaderLanguageDefinition());
+        document.scriptEditor.SetExternalColorizer({});
     } else {
-        scriptEditor.SetLanguageDefinition(TextEditor::LanguageDefinition());
-        scriptEditor.SetExternalColorizer({});
+        document.scriptEditor.SetLanguageDefinition(TextEditor::LanguageDefinition());
+        document.scriptEditor.SetExternalColorizer({});
     }
-    scriptEditor.SetColorizerEnable(isLua || isShader);
+    document.scriptEditor.SetColorizerEnable(isLua || isShader);
 
-    openFileIsLua = isLua;
-    openFileIsShader = isShader;
-    openScriptPath = absolutePath;
-    scriptAnalysisValid = false;
-    shaderTextValid = false;
+    document.openFileIsLua = isLua;
+    document.openFileIsShader = isShader;
+    document.openScriptPath = absolutePath;
+    document.windowName = "###TilkyScript:" + absolutePath.generic_string();
+    document.dockBesideLast = dockBesideLast;
+    document.focusWindow = dockBesideLast;
 
-    scriptEditor.SetText(contents);
-    scriptEditor.SetErrorMarkers({});
+    document.scriptEditor.SetText(contents);
+    document.scriptEditor.SetErrorMarkers({});
 
-    scriptEditorOpen = true;
-    scriptEditorDirty = false;
-    autocompleteActive = false;
-    autocompleteManual = false;
-    autocompleteSuppressed = false;
-    signatureHelpOpen = false;
-    syntaxErrors.clear();
-    syntaxScheduledVersion = scriptEditor.GetTextVersion();
-    syntaxCheckDueTime = isLua || isShader ? 0.0 : -1.0; // check a script right away
+    document.syntaxScheduledVersion = document.scriptEditor.GetTextVersion();
+    document.syntaxCheckDueTime = isLua || isShader ? 0.0 : -1.0; // check a script right away
+
+    scriptDocuments.push_back(std::move(created));
+    SaveOpenScriptList();
+    lastOperationError.clear();
+}
+
+void AssetBrowser::SetScriptEditorPalette(const TextEditor::Palette& palette) {
+    scriptPalette = palette;
+    for (const std::unique_ptr<ScriptDocument>& open : scriptDocuments) open->scriptEditor.SetPalette(palette);
+}
+
+void AssetBrowser::CloseScriptDocument(ScriptDocument& document) {
+    document.closeNow = true;
+}
+
+void AssetBrowser::SaveOpenScriptList() const {
+    if (openScriptsFile.empty()) return;
+
+    std::ofstream out(openScriptsFile, std::ios::trunc);
+    for (const std::unique_ptr<ScriptDocument>& open : scriptDocuments) {
+        if (open->closeNow) continue;
+        out << open->openScriptPath.lexically_normal().lexically_relative(rootDirectory.lexically_normal()).generic_string() << '\n';
+    }
+    if (!out) spdlog::error("Script editor: failed to save the open scripts to {}", openScriptsFile.string());
+}
+
+void AssetBrowser::RestoreOpenScripts() {
+    const fs::path file = rootDirectory.parent_path() / "OpenScripts.txt";
+    if (file == openScriptsFile) return; // same project: already restored
+
+    std::vector<std::string> relative;
+    {
+        std::ifstream in(file);
+        for (std::string line; std::getline(in, line);) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (!line.empty()) relative.push_back(line);
+        }
+    }
+
+    // Set first: opening each one saves the list again. Files gone since are dropped.
+    openScriptsFile = file;
+    for (const std::string& line : relative) {
+        const fs::path path = (rootDirectory / fs::path(line)).lexically_normal();
+        std::error_code ec;
+        if (fs::is_regular_file(path, ec)) OpenScriptDocument(path, false);
+    }
+    SaveOpenScriptList();
     lastOperationError.clear();
 }
 
 void AssetBrowser::SaveOpenScript() {
-    if (openScriptPath.empty()) return;
+    if (doc->openScriptPath.empty()) return;
 
-    std::ofstream file(openScriptPath, std::ios::binary | std::ios::trunc);
+    std::ofstream file(doc->openScriptPath, std::ios::binary | std::ios::trunc);
 
     if (!file.is_open()) {
-        lastOperationError = LocFmt("editor.asset_browser.error.save_file", {openScriptPath.string()});
+        lastOperationError = LocFmt("editor.asset_browser.error.save_file", {doc->openScriptPath.string()});
         return;
     }
 
-    file << scriptEditor.GetText();
+    file << doc->scriptEditor.GetText();
 
     if (!file.good()) {
-        lastOperationError = LocFmt("editor.asset_browser.error.write_failed", {openScriptPath.string()});
+        lastOperationError = LocFmt("editor.asset_browser.error.write_failed", {doc->openScriptPath.string()});
         return;
     }
 
-    scriptEditorDirty = false;
+    doc->scriptEditorDirty = false;
     lastOperationError.clear();
 
     // Whatever runs this shader compiles it again.
-    if (openFileIsShader) PostShaders::NotifySourceSaved(ToAssetReference(openScriptPath, AssetKind::Shader));
+    if (doc->openFileIsShader) PostShaders::NotifySourceSaved(ToAssetReference(doc->openScriptPath, AssetKind::Shader));
 }
 
 void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
-    if (!scriptEditorOpen) return;
+    // By index: nothing drawn here opens another document, but stay safe if it ever does.
+    for (std::size_t i = 0; i < scriptDocuments.size(); ++i) DrawScriptDocument(*scriptDocuments[i], scriptEditorFont);
 
-    std::string title = openScriptPath.filename().string();
+    const std::size_t closed = std::erase_if(scriptDocuments, [this](const std::unique_ptr<ScriptDocument>& open) {
+        if (!open->closeNow) return false;
+        if (lastFocusedDocument == open.get()) lastFocusedDocument = nullptr;
+        return true;
+    });
+    if (closed > 0) SaveOpenScriptList();
+}
 
-    if (scriptEditorDirty) title += " *";
+void AssetBrowser::DrawScriptDocument(ScriptDocument& document, ImFont* scriptEditorFont) {
+    doc = &document;
+
+    std::string title = doc->openScriptPath.filename().string();
+
+    if (doc->scriptEditorDirty) title += " *";
 
     // "###" (not "##") pins the window's ID to the fixed suffix alone.
     // With plain "##", ImGui still hashes the text before it into the ID -
@@ -1100,28 +1176,77 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
     // on every save) made this look like a BRAND NEW window each time,
     // resetting it to its ImGuiCond_FirstUseEver size/position and
     // stealing focus. That's what made the editor appear to randomly
-    // resize itself and lose focus while typing/saving.
-    title += "###TilkyScriptEditor";
+    // resize itself and lose focus while typing/saving. The suffix holds
+    // the file's path, so every open file is a window of its own.
+    title += doc->windowName;
 
     ImGui::SetNextWindowSize(ImVec2(800.0f, 600.0f),ImGuiCond_FirstUseEver);
 
-    if (!ImGui::Begin(title.c_str(), &scriptEditorOpen, ImGuiWindowFlags_MenuBar)) {
+    // A file just opened from the browser goes in as a tab beside the
+    // script window used last. That one floating on its own gets a dock
+    // node of its own first, where it is, holding both.
+    if (doc->dockBesideLast) {
+        doc->dockBesideLast = false;
+        const ScriptDocument* last = lastFocusedDocument;
+        if (last != nullptr && last != doc && !last->closeNow) {
+            if (last->dockId != 0) {
+                ImGui::SetNextWindowDockID(last->dockId, ImGuiCond_Always);
+            } else if (last->windowSize.x > 0.0f) {
+                const ImGuiID node = ImGui::DockBuilderAddNode(0, ImGuiDockNodeFlags_None);
+                ImGui::DockBuilderSetNodePos(node, last->windowPos);
+                ImGui::DockBuilderSetNodeSize(node, last->windowSize);
+                ImGui::DockBuilderDockWindow(last->windowName.c_str(), node);
+                ImGui::DockBuilderDockWindow(doc->windowName.c_str(), node);
+                ImGui::DockBuilderFinish(node);
+            }
+        }
+    }
+
+    if (doc->focusWindow) {
+        ImGui::SetNextWindowFocus();
+        doc->focusWindow = false;
+    }
+
+    bool windowOpen = true;
+    const bool windowVisible = ImGui::Begin(title.c_str(), &windowOpen, ImGuiWindowFlags_MenuBar);
+    doc->dockId = ImGui::GetWindowDockID();
+    doc->windowPos = ImGui::GetWindowPos();
+    doc->windowSize = ImGui::GetWindowSize();
+
+    // The close button: unsaved changes ask first (the window comes to the
+    // front for that, in case it was a tab in the background).
+    if (!windowOpen) {
+        if (doc->scriptEditorDirty) {
+            doc->confirmClose = true;
+            doc->focusWindow = true;
+        } else {
+            CloseScriptDocument(*doc);
+        }
+    }
+
+    if (!windowVisible) {
         ImGui::End();
+        doc = nullptr;
         return;
     }
+
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || lastFocusedDocument == nullptr) lastFocusedDocument = doc;
 
     bool saveRequested = false;
 
     if (ImGui::BeginMenuBar()) {
         if (ImGui::BeginMenu(Loc("editor.asset_browser.script.menu.file").c_str())) {
-            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.save").c_str(), "Ctrl+S", false, scriptEditorDirty)) saveRequested = true;
+            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.save").c_str(), "Ctrl+S", false, doc->scriptEditorDirty)) saveRequested = true;
 
             ImGui::EndMenu();
         }
 
         if (ImGui::BeginMenu(Loc("editor.asset_browser.script.menu.edit").c_str())) {
-            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.toggle_comment").c_str(), "Ctrl+/", false, openFileIsLua || openFileIsShader)) ToggleLineComment();
+            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.toggle_comment").c_str(), "Ctrl+/", false, doc->openFileIsLua || doc->openFileIsShader)) ToggleLineComment();
             if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.duplicate_line").c_str(), "Ctrl+D")) DuplicateCurrentLine();
+            ImGui::Separator();
+            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.find").c_str(), "Ctrl+F")) OpenFind(false);
+            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.replace").c_str(), "Ctrl+H", false, !doc->scriptEditor.IsReadOnly())) OpenFind(true);
 
             ImGui::EndMenu();
         }
@@ -1133,6 +1258,27 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
 
     const bool windowFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     ImGuiIO& io = ImGui::GetIO();
+
+    // Keys meant for the code, not for the Find bar's fields.
+    const bool codeFocused = windowFocused && !doc->findFieldActive;
+
+    // Another window has the keyboard: this one's popups close, so they
+    // can't take its Enter, Tab or Escape.
+    if (!codeFocused) {
+        doc->autocompleteActive = false;
+        doc->autocompleteManual = false;
+        doc->signatureHelpOpen = false;
+    }
+
+    // Find (Ctrl+F), Replace (Ctrl+H), next / previous match (F3 / Shift+F3).
+    if (windowFocused && io.KeyCtrl && !io.KeyAlt && !io.KeyShift) {
+        if (ImGui::IsKeyPressed(ImGuiKey_F, false)) OpenFind(false);
+        else if (ImGui::IsKeyPressed(ImGuiKey_H, false) && !doc->scriptEditor.IsReadOnly()) OpenFind(true);
+    }
+    if (windowFocused && !io.KeyCtrl && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_F3)) {
+        UpdateFindMatches();
+        FindNext(io.KeyShift);
+    }
 
     // While the autocomplete popup is up, Tab/Enter/Up/Down/Escape are
     // reserved for accepting/navigating/dismissing the suggestion list
@@ -1151,9 +1297,9 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
     bool manualSuggestions = false;
     bool manualHints = false;
 
-    const bool openFileIsCode = openFileIsLua || openFileIsShader;
+    const bool openFileIsCode = doc->openFileIsLua || doc->openFileIsShader;
 
-    if (openFileIsCode && windowFocused && io.KeyCtrl && !io.KeyAlt) {
+    if (openFileIsCode && codeFocused && io.KeyCtrl && !io.KeyAlt) {
         if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) (io.KeyShift ? manualHints : manualSuggestions) = true;
         // The space can arrive a frame apart from the key press.
         for (int i = io.InputQueueCharacters.Size - 1; i >= 0; --i)
@@ -1161,9 +1307,11 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
     }
 
     // Escape closes the suggestion list first, then the parameter hints.
-    if (!autocompleteActive && signatureHelpOpen && windowFocused && ImGui::IsKeyPressed(ImGuiKey_Escape)) signatureHelpOpen = false;
+    if (!doc->autocompleteActive && doc->signatureHelpOpen && codeFocused && ImGui::IsKeyPressed(ImGuiKey_Escape)) doc->signatureHelpOpen = false;
+    // Then the Find bar.
+    else if (!doc->autocompleteActive && doc->findOpen && codeFocused && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) CloseFind();
 
-    if (autocompleteActive) {
+    if (doc->autocompleteActive) {
         if (ImGui::IsKeyPressed(ImGuiKey_Escape)) autocompleteDismiss = true;
         else if (ImGui::IsKeyPressed(ImGuiKey_Tab) || ImGui::IsKeyPressed(ImGuiKey_Enter) ||
                  ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)) autocompleteAccept = true;
@@ -1171,7 +1319,7 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
         else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) autocompleteNavDelta = -1;
 
         if (autocompleteAccept || autocompleteDismiss || autocompleteNavDelta != 0)
-            scriptEditor.SetHandleKeyboardInputs(false);
+            doc->scriptEditor.SetHandleKeyboardInputs(false);
 
         // Keyboard navigation would otherwise scroll the code view with
         // Up/Down (ImGui's fallback scroll for a window with no navigable
@@ -1204,20 +1352,20 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
     // to be taken again every frame the mouse is over the list.
     const ImGuiID wheelOwner = ImGui::GetID("##AutocompleteWheel");
 
-    if (autocompleteActive) {
+    if (doc->autocompleteActive) {
         const ImVec2 mousePos = io.MousePos;
         const bool mouseInsidePopup =
-            mousePos.x >= autocompletePopupMin.x && mousePos.x <= autocompletePopupMax.x &&
-            mousePos.y >= autocompletePopupMin.y && mousePos.y <= autocompletePopupMax.y;
+            mousePos.x >= doc->autocompletePopupMin.x && mousePos.x <= doc->autocompletePopupMax.x &&
+            mousePos.y >= doc->autocompletePopupMin.y && mousePos.y <= doc->autocompletePopupMax.y;
 
         if (mouseInsidePopup) {
-            scriptEditor.SetHandleMouseInputs(false);
+            doc->scriptEditor.SetHandleMouseInputs(false);
 
             ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, wheelOwner);
             if (io.MouseWheel != 0.0f) {
                 const int rowsPerNotch = 3;
                 const int delta = static_cast<int>(std::lround(-io.MouseWheel * static_cast<float>(rowsPerNotch)));
-                autocompleteFirstVisible += delta != 0 ? delta : (io.MouseWheel > 0.0f ? -1 : 1);
+                doc->autocompleteFirstVisible += delta != 0 ? delta : (io.MouseWheel > 0.0f ? -1 : 1);
             }
 
             // Also keep this frame from re-deriving the suggestion list
@@ -1246,19 +1394,19 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
 
     // Bracket/quote pairing is for code only: in prose an apostrophe
     // ("don't") would get a stray closing quote.
-    if (openFileIsCode && windowFocused && typedChars.size() == 1 && !scriptEditor.IsReadOnly() && !scriptEditor.HasSelection()) {
+    if (openFileIsCode && codeFocused && typedChars.size() == 1 && !doc->scriptEditor.IsReadOnly() && !doc->scriptEditor.HasSelection()) {
         static const std::unordered_set<ImWchar> kClosers = {')', ']', '}', '"', '\''};
         // GLSL has no strings: quotes there are left alone.
         const bool isQuote = typedChars[0] == '"' || typedChars[0] == '\'';
 
-        if (kClosers.contains(typedChars[0]) && !(isQuote && openFileIsShader)) {
-            const TextEditor::Coordinates cursor = scriptEditor.GetCursorPosition();
-            const std::string line = scriptEditor.GetCurrentLineText();
+        if (kClosers.contains(typedChars[0]) && !(isQuote && doc->openFileIsShader)) {
+            const TextEditor::Coordinates cursor = doc->scriptEditor.GetCursorPosition();
+            const std::string line = doc->scriptEditor.GetCurrentLineText();
             const int col = std::clamp(cursor.mColumn, 0, static_cast<int>(line.size()));
 
             if (col < static_cast<int>(line.size()) && line[col] == static_cast<char>(typedChars[0])) {
                 io.InputQueueCharacters.resize(0); // don't let Render() also insert this keystroke
-                scriptEditor.MoveRight(1, false, false);
+                doc->scriptEditor.MoveRight(1, false, false);
                 autoCloseHandled = true;
             }
         }
@@ -1272,7 +1420,7 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
     bool deleteWordLeft = false;
     bool deleteWordRight = false;
 
-    if (windowFocused && !scriptEditor.IsReadOnly() && io.KeyCtrl && !io.KeyShift && !io.KeyAlt) {
+    if (codeFocused && !doc->scriptEditor.IsReadOnly() && io.KeyCtrl && !io.KeyShift && !io.KeyAlt) {
         deleteWordLeft = ImGui::IsKeyPressed(ImGuiKey_Backspace);
         deleteWordRight = ImGui::IsKeyPressed(ImGuiKey_Delete);
 
@@ -1280,42 +1428,60 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
         else if (ImGui::IsKeyPressed(ImGuiKey_D)) DuplicateCurrentLine();
     }
 
+    // The Find bar sits above the code.
+    DrawFindBar();
+
     if (scriptEditorFont != nullptr) [[likely]] ImGui::PushFont(scriptEditorFont);
 
     const float statusBarHeight = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y;
     // The Problems panel sits between the code and the status bar while there are errors.
-    const bool showProblems = openFileIsCode && problemsPanelOpen && !syntaxErrors.empty();
+    const bool showProblems = openFileIsCode && doc->problemsPanelOpen && !doc->syntaxErrors.empty();
     const float problemsHeight = showProblems ? ProblemsPanelHeight() : 0.0f;
     const ImVec2 editorSize(ImGui::GetContentRegionAvail().x,
                             std::max(ImGui::GetTextLineHeight() * 3.0f, ImGui::GetContentRegionAvail().y - statusBarHeight - problemsHeight));
 
     // A Problems entry was clicked: the code takes the keyboard again.
-    if (focusCodeNextFrame) {
+    if (doc->focusCodeNextFrame) {
         ImGui::SetNextWindowFocus();
-        focusCodeNextFrame = false;
+        doc->focusCodeNextFrame = false;
     }
-    scriptEditor.Render("##LuaCodeEditor", editorSize, false);
+
+    // Every match of the Find bar is highlighted, the selected one brighter.
+    std::vector<TextEditor::Highlight> highlights;
+    if (doc->findOpen) {
+        UpdateFindMatches();
+        const int current = CurrentFindMatch();
+        highlights.reserve(doc->findMatches.size());
+        for (int i = 0; i < static_cast<int>(doc->findMatches.size()); ++i) {
+            const ScriptDocument::FindMatch& match = doc->findMatches[i];
+            highlights.push_back({FindCoordinatesOf(match.begin), FindCoordinatesOf(match.end),
+                                  i == current ? IM_COL32(255, 190, 60, 150) : IM_COL32(255, 190, 60, 70)});
+        }
+    }
+    doc->scriptEditor.SetHighlights(std::move(highlights));
+
+    doc->scriptEditor.Render("##LuaCodeEditor", editorSize, false);
     if (scriptEditorFont != nullptr) [[likely]] ImGui::PopFont();
 
-    scriptEditor.SetHandleKeyboardInputs(true);
-    scriptEditor.SetHandleMouseInputs(true);
+    doc->scriptEditor.SetHandleKeyboardInputs(true);
+    doc->scriptEditor.SetHandleMouseInputs(true);
 
-    if (scriptEditor.IsTextChanged()) scriptEditorDirty = true;
+    if (doc->scriptEditor.IsTextChanged()) doc->scriptEditorDirty = true;
 
     // Auto-close bracket/quote pairs, part 2: a freshly-typed opener gets
     // its closer inserted right after it, with the cursor left sitting
     // between the pair - unless part 1 above already fully handled this
     // exact keystroke as a type-over (relevant for quotes, which are their
     // own opener AND closer).
-    if (openFileIsCode && !autoCloseHandled && windowFocused && typedChars.size() == 1 && !scriptEditor.IsReadOnly()) {
+    if (openFileIsCode && !autoCloseHandled && codeFocused && typedChars.size() == 1 && !doc->scriptEditor.IsReadOnly()) {
         static const std::unordered_map<ImWchar, char> kOpenToClose = {
             {'(', ')'}, {'[', ']'}, {'{', '}'}, {'"', '"'}, {'\'', '\''},
         };
         const bool typedQuote = typedChars[0] == '"' || typedChars[0] == '\'';
 
-        if (const auto it = kOpenToClose.find(typedChars[0]); it != kOpenToClose.end() && !(typedQuote && openFileIsShader)) {
-            const TextEditor::Coordinates cursor = scriptEditor.GetCursorPosition();
-            const std::string line = scriptEditor.GetCurrentLineText();
+        if (const auto it = kOpenToClose.find(typedChars[0]); it != kOpenToClose.end() && !(typedQuote && doc->openFileIsShader)) {
+            const TextEditor::Coordinates cursor = doc->scriptEditor.GetCursorPosition();
+            const std::string line = doc->scriptEditor.GetCurrentLineText();
             const int col = std::clamp(cursor.mColumn, 0, static_cast<int>(line.size()));
             const char nextChar = col < static_cast<int>(line.size()) ? line[col] : '\0';
 
@@ -1326,9 +1492,9 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
             const bool nextIsWordChar = std::isalnum(static_cast<unsigned char>(nextChar)) != 0 || nextChar == '_';
 
             if (!(isQuote && nextIsWordChar)) {
-                scriptEditor.InsertText(std::string(1, it->second));
-                scriptEditor.MoveLeft(1, false, false);
-                scriptEditorDirty = true;
+                doc->scriptEditor.InsertText(std::string(1, it->second));
+                doc->scriptEditor.MoveLeft(1, false, false);
+                doc->scriptEditorDirty = true;
             }
         }
     }
@@ -1337,36 +1503,36 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
         // Backspace() is private on TextEditor; Delete() is public and,
         // like Backspace(), just removes whatever's currently selected -
         // equivalent once MoveLeft has already made the word the selection.
-        if (!scriptEditor.HasSelection()) scriptEditor.MoveLeft(1, true, true);
-        scriptEditor.Delete();
-        scriptEditorDirty = true;
+        if (!doc->scriptEditor.HasSelection()) doc->scriptEditor.MoveLeft(1, true, true);
+        doc->scriptEditor.Delete();
+        doc->scriptEditorDirty = true;
     } else if (deleteWordRight) {
-        if (!scriptEditor.HasSelection()) scriptEditor.MoveRight(1, true, true);
-        scriptEditor.Delete();
-        scriptEditorDirty = true;
+        if (!doc->scriptEditor.HasSelection()) doc->scriptEditor.MoveRight(1, true, true);
+        doc->scriptEditor.Delete();
+        doc->scriptEditorDirty = true;
     }
 
-    if (autocompleteNavDelta != 0 && !autocompleteItems.empty()) {
-        const int count = static_cast<int>(autocompleteItems.size());
-        autocompleteSelectedIndex = (autocompleteSelectedIndex + autocompleteNavDelta + count) % count;
-        autocompleteScrollToSelection = true;
+    if (autocompleteNavDelta != 0 && !doc->autocompleteItems.empty()) {
+        const int count = static_cast<int>(doc->autocompleteItems.size());
+        doc->autocompleteSelectedIndex = (doc->autocompleteSelectedIndex + autocompleteNavDelta + count) % count;
+        doc->autocompleteScrollToSelection = true;
     }
 
     // Typing or moving the cursor ends an Escape dismissal.
-    if (scriptEditor.IsTextChanged() || scriptEditor.IsCursorPositionChanged()) autocompleteSuppressed = false;
+    if (doc->scriptEditor.IsTextChanged() || doc->scriptEditor.IsCursorPositionChanged()) doc->autocompleteSuppressed = false;
 
     if (autocompleteDismiss) {
-        autocompleteActive = false;
-        autocompleteManual = false;
-        autocompleteSuppressed = true;
-    } else if (autocompleteAccept && !autocompleteItems.empty()) {
-        AcceptAutocomplete(autocompleteSelectedIndex);
+        doc->autocompleteActive = false;
+        doc->autocompleteManual = false;
+        doc->autocompleteSuppressed = true;
+    } else if (autocompleteAccept && !doc->autocompleteItems.empty()) {
+        AcceptAutocomplete(doc->autocompleteSelectedIndex);
     } else if (manualSuggestions) {
-        autocompleteSuppressed = false;
+        doc->autocompleteSuppressed = false;
         UpdateAutocomplete(true);
-        autocompleteManual = autocompleteActive;
+        doc->autocompleteManual = doc->autocompleteActive;
     } else if (openFileIsCode && autocompleteNavDelta == 0 && !autocompleteClickPending &&
-               ((!autocompleteActive && !autocompleteSuppressed) || scriptEditor.IsTextChanged() || scriptEditor.IsCursorPositionChanged())) {
+               ((!doc->autocompleteActive && !doc->autocompleteSuppressed) || doc->scriptEditor.IsTextChanged() || doc->scriptEditor.IsCursorPositionChanged())) {
         // Only re-derive suggestions from the buffer when something that
         // should actually invalidate the current list happened: the text
         // changed, the cursor moved for a reason other than interacting
@@ -1379,33 +1545,33 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
         // sitting still over a suggestion, ...) undid the selection change
         // applied two lines above almost as soon as it happened, which is
         // why arrow-key navigation looked like it did nothing.
-        UpdateAutocomplete(autocompleteManual);
-        if (!autocompleteActive) autocompleteManual = false;
+        UpdateAutocomplete(doc->autocompleteManual);
+        if (!doc->autocompleteActive) doc->autocompleteManual = false;
     }
 
     // Parameter hints open on a typed '(' or ',' (or Ctrl+Shift+Space) and
     // follow the cursor until it leaves the call.
     if (openFileIsCode) {
-        const bool typedOpener = windowFocused && std::ranges::any_of(typedChars, [](const ImWchar c) { return c == '(' || c == ','; });
-        if (manualHints || typedOpener || signatureHelpOpen) {
+        const bool typedOpener = codeFocused && std::ranges::any_of(typedChars, [](const ImWchar c) { return c == '(' || c == ','; });
+        if (manualHints || typedOpener || doc->signatureHelpOpen) {
             UpdateSignatureHelp();
-            signatureHelpOpen = signatureHelp.has_value();
+            doc->signatureHelpOpen = doc->signatureHelp.has_value();
         }
     } else {
-        signatureHelpOpen = false;
+        doc->signatureHelpOpen = false;
     }
 
-    if (autocompleteActive) DrawAutocompletePopup();
-    if (signatureHelpOpen) DrawSignatureHelp();
+    if (doc->autocompleteActive) DrawAutocompletePopup();
+    if (doc->signatureHelpOpen) DrawSignatureHelp();
 
     // Syntax check once typing has paused for a moment.
-    if (openFileIsLua || openFileIsShader) {
-        if (scriptEditor.GetTextVersion() != syntaxScheduledVersion) {
-            syntaxScheduledVersion = scriptEditor.GetTextVersion();
-            syntaxCheckDueTime = ImGui::GetTime() + kSyntaxCheckDelay;
+    if (doc->openFileIsLua || doc->openFileIsShader) {
+        if (doc->scriptEditor.GetTextVersion() != doc->syntaxScheduledVersion) {
+            doc->syntaxScheduledVersion = doc->scriptEditor.GetTextVersion();
+            doc->syntaxCheckDueTime = ImGui::GetTime() + kSyntaxCheckDelay;
         }
-        if (syntaxCheckDueTime >= 0.0 && ImGui::GetTime() >= syntaxCheckDueTime) {
-            syntaxCheckDueTime = -1.0;
+        if (doc->syntaxCheckDueTime >= 0.0 && ImGui::GetTime() >= doc->syntaxCheckDueTime) {
+            doc->syntaxCheckDueTime = -1.0;
             CheckScriptSyntax();
         }
     }
@@ -1414,40 +1580,40 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
 
     if (saveRequested) SaveOpenScript();
 
-    if (showProblems && !syntaxErrors.empty()) DrawProblemsPanel(problemsHeight);
+    if (showProblems && !doc->syntaxErrors.empty()) DrawProblemsPanel(problemsHeight);
     else ImGui::Separator();
 
-    const TextEditor::Coordinates statusCursor = scriptEditor.GetCursorPosition();
+    const TextEditor::Coordinates statusCursor = doc->scriptEditor.GetCursorPosition();
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled(
         Loc("editor.asset_browser.script.status").c_str(),
         statusCursor.mLine + 1,
         statusCursor.mColumn + 1,
-        scriptEditor.GetTotalLines(),
-        Loc(scriptEditorDirty ? "editor.asset_browser.script.unsaved" : "editor.asset_browser.script.saved").c_str()
+        doc->scriptEditor.GetTotalLines(),
+        Loc(doc->scriptEditorDirty ? "editor.asset_browser.script.unsaved" : "editor.asset_browser.script.saved").c_str()
     );
 
-    if (openFileIsCode && !syntaxErrors.empty()) {
+    if (openFileIsCode && !doc->syntaxErrors.empty()) {
         // The error count opens and closes the Problems panel.
         ImGui::SameLine();
-        const int count = static_cast<int>(syntaxErrors.size());
+        const int count = static_cast<int>(doc->syntaxErrors.size());
         const std::string label = std::string(ICON_FA_CIRCLE_XMARK " ") +
             (count == 1 ? Loc("editor.script_editor.problems_one") : LocFmt("editor.script_editor.problems_many", {std::to_string(count)})) +
-            " " + (problemsPanelOpen ? ICON_FA_CHEVRON_DOWN : ICON_FA_CHEVRON_UP) + "###ProblemsToggle";
+            " " + (doc->problemsPanelOpen ? ICON_FA_CHEVRON_DOWN : ICON_FA_CHEVRON_UP) + "###ProblemsToggle";
 
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.42f, 0.42f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-        if (ImGui::Button(label.c_str())) problemsPanelOpen = !problemsPanelOpen;
+        if (ImGui::Button(label.c_str())) doc->problemsPanelOpen = !doc->problemsPanelOpen;
         ImGui::PopStyleColor(2);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Loc("editor.script_editor.problems_toggle_tooltip").c_str());
 
         // With the panel closed, the first error stays readable here.
-        if (!problemsPanelOpen) {
+        if (!doc->problemsPanelOpen) {
             ImGui::SameLine();
             ImGui::AlignTextToFramePadding();
             char error[512];
             std::snprintf(error, sizeof(error), Localisation::Get("editor.script_editor.error_status").c_str(),
-                          syntaxErrors.front().line, syntaxErrors.front().message.c_str());
+                          doc->syntaxErrors.front().line, doc->syntaxErrors.front().message.c_str());
             ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "%s", error);
             if (ImGui::IsItemHovered()) {
                 ImGui::BeginTooltip();
@@ -1456,11 +1622,40 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
                 ImGui::PopTextWrapPos();
                 ImGui::EndTooltip();
             }
-            if (ImGui::IsItemClicked()) GoToProblem(syntaxErrors.front());
+            if (ImGui::IsItemClicked()) GoToProblem(doc->syntaxErrors.front());
         }
     }
 
+    // Closing with unsaved changes.
+    if (doc->confirmClose) {
+        ImGui::OpenPopup("###UnsavedScript");
+        doc->confirmClose = false;
+    }
+    if (ImGui::BeginPopupModal((Loc("editor.script_editor.unsaved.title") + "###UnsavedScript").c_str(), nullptr,
+                               ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted(LocFmt("editor.script_editor.unsaved.message", {doc->openScriptPath.filename().string()}).c_str());
+        ImGui::Spacing();
+
+        if (ImGui::Button(Loc("editor.script_editor.unsaved.save").c_str())) {
+            SaveOpenScript();
+            // A failed save keeps the window open (the browser shows why).
+            if (!doc->scriptEditorDirty) CloseScriptDocument(*doc);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button(Loc("editor.script_editor.unsaved.dont_save").c_str())) {
+            CloseScriptDocument(*doc);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button(Loc("editor.script_editor.unsaved.cancel").c_str()) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+            ImGui::CloseCurrentPopup();
+
+        ImGui::EndPopup();
+    }
+
     ImGui::End();
+    doc = nullptr;
 }
 
 std::span<const AssetBrowser::ScriptEditorColorInfo> AssetBrowser::ScriptEditorColors() {
@@ -1512,7 +1707,7 @@ void AssetBrowser::DrawColorsMenu() {
             ImGuiColorEditFlags_AlphaPreviewHalf;
 
     const TextEditor::Palette& defaults = TextEditor::GetDarkPalette();
-    TextEditor::Palette palette = scriptEditor.GetPalette();
+    TextEditor::Palette palette = scriptPalette;
     bool changed = false;
 
     if (ImGui::BeginTable("##ScriptEditorColors", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
@@ -1555,7 +1750,7 @@ void AssetBrowser::DrawColorsMenu() {
     }
 
     if (changed) {
-        scriptEditor.SetPalette(palette);
+        SetScriptEditorPalette(palette); // every open window
         scriptEditorColorsChanged = true;
     }
 
@@ -1563,24 +1758,24 @@ void AssetBrowser::DrawColorsMenu() {
 }
 
 const ScriptIntellisense::Analysis& AssetBrowser::CurrentScriptAnalysis() {
-    const unsigned version = scriptEditor.GetTextVersion();
-    if (scriptAnalysisValid && version == analyzedTextVersion) return scriptAnalysis;
+    const unsigned version = doc->scriptEditor.GetTextVersion();
+    if (doc->scriptAnalysisValid && version == doc->analyzedTextVersion) return doc->scriptAnalysis;
 
     LevelSystem::EnsureScriptingInitialized();
 
-    scriptAnalysis = ScriptIntellisense::Analyze(scriptEditor.GetText(), ScriptContext());
-    analyzedTextVersion = version;
-    scriptAnalysisValid = true;
+    doc->scriptAnalysis = ScriptIntellisense::Analyze(doc->scriptEditor.GetText(), ScriptContext());
+    doc->analyzedTextVersion = version;
+    doc->scriptAnalysisValid = true;
 
-    scriptLineStarts.assign(1, 0);
-    for (int i = 0; i < static_cast<int>(scriptAnalysis.text.size()); ++i)
-        if (scriptAnalysis.text[i] == '\n') scriptLineStarts.push_back(i + 1);
+    doc->scriptLineStarts.assign(1, 0);
+    for (int i = 0; i < static_cast<int>(doc->scriptAnalysis.text.size()); ++i)
+        if (doc->scriptAnalysis.text[i] == '\n') doc->scriptLineStarts.push_back(i + 1);
 
-    std::vector<TextEditor::PaletteIndex> colors(scriptAnalysis.colors.size());
-    std::ranges::transform(scriptAnalysis.colors, colors.begin(), PaletteIndexOf);
-    scriptEditor.SetColors(colors);
+    std::vector<TextEditor::PaletteIndex> colors(doc->scriptAnalysis.colors.size());
+    std::ranges::transform(doc->scriptAnalysis.colors, colors.begin(), PaletteIndexOf);
+    doc->scriptEditor.SetColors(colors);
 
-    return scriptAnalysis;
+    return doc->scriptAnalysis;
 }
 
 const ScriptIntellisense::Context& AssetBrowser::ScriptContext() {
@@ -1593,36 +1788,36 @@ const ScriptIntellisense::Context& AssetBrowser::ScriptContext() {
 }
 
 const std::string& AssetBrowser::CurrentCodeText() {
-    if (!openFileIsShader) return CurrentScriptAnalysis().text;
+    if (!doc->openFileIsShader) return CurrentScriptAnalysis().text;
 
     // A shader has no analysis to keep: only its text and line starts.
-    const unsigned version = scriptEditor.GetTextVersion();
-    if (shaderTextValid && version == shaderTextVersion) return shaderText;
+    const unsigned version = doc->scriptEditor.GetTextVersion();
+    if (doc->shaderTextValid && version == doc->shaderTextVersion) return doc->shaderText;
 
-    shaderText = scriptEditor.GetText();
-    shaderTextVersion = version;
-    shaderTextValid = true;
+    doc->shaderText = doc->scriptEditor.GetText();
+    doc->shaderTextVersion = version;
+    doc->shaderTextValid = true;
 
-    scriptLineStarts.assign(1, 0);
-    for (int i = 0; i < static_cast<int>(shaderText.size()); ++i)
-        if (shaderText[i] == '\n') scriptLineStarts.push_back(i + 1);
-    return shaderText;
+    doc->scriptLineStarts.assign(1, 0);
+    for (int i = 0; i < static_cast<int>(doc->shaderText.size()); ++i)
+        if (doc->shaderText[i] == '\n') doc->scriptLineStarts.push_back(i + 1);
+    return doc->shaderText;
 }
 
 int AssetBrowser::ScriptCursorOffset() {
     const std::string& text = CurrentCodeText();
-    const TextEditor::Coordinates cursor = scriptEditor.GetCursorPosition();
-    if (cursor.mLine < 0 || cursor.mLine >= static_cast<int>(scriptLineStarts.size())) return static_cast<int>(text.size());
+    const TextEditor::Coordinates cursor = doc->scriptEditor.GetCursorPosition();
+    if (cursor.mLine < 0 || cursor.mLine >= static_cast<int>(doc->scriptLineStarts.size())) return static_cast<int>(text.size());
 
-    const int index = std::max(0, scriptEditor.GetCharacterIndexOf(cursor));
-    return std::min(scriptLineStarts[cursor.mLine] + index, static_cast<int>(text.size()));
+    const int index = std::max(0, doc->scriptEditor.GetCharacterIndexOf(cursor));
+    return std::min(doc->scriptLineStarts[cursor.mLine] + index, static_cast<int>(text.size()));
 }
 
 TextEditor::Coordinates AssetBrowser::ScriptCoordinatesOf(const int offset) {
     CurrentCodeText();
-    const auto it = std::ranges::upper_bound(scriptLineStarts, offset);
-    const int line = std::max(0, static_cast<int>(it - scriptLineStarts.begin()) - 1);
-    return scriptEditor.CoordinatesOfCharacter(line, offset - scriptLineStarts[line]);
+    const auto it = std::ranges::upper_bound(doc->scriptLineStarts, offset);
+    const int line = std::max(0, static_cast<int>(it - doc->scriptLineStarts.begin()) - 1);
+    return doc->scriptEditor.CoordinatesOfCharacter(line, offset - doc->scriptLineStarts[line]);
 }
 
 void AssetBrowser::RescanProjectFiles() {
@@ -1674,8 +1869,9 @@ const ScriptIntellisense::Analysis* AssetBrowser::FindOtherScript(const std::str
     if (pathIt == projectScriptPaths.end()) return nullptr;
     const fs::path& path = pathIt->second;
 
-    // The open script itself: its live text, not what was last saved.
-    if (path == openScriptPath && scriptAnalysisValid) return &scriptAnalysis;
+    // An open script: its live text, not what was last saved.
+    for (const std::unique_ptr<ScriptDocument>& open : scriptDocuments)
+        if (path == open->openScriptPath && open->scriptAnalysisValid) return &open->scriptAnalysis;
 
     std::error_code ec;
     const fs::file_time_type writeTime = fs::last_write_time(path, ec);
@@ -1696,48 +1892,48 @@ const ScriptIntellisense::Analysis* AssetBrowser::FindOtherScript(const std::str
 }
 
 void AssetBrowser::UpdateAutocomplete(const bool manual) {
-    if (!scriptEditorOpen || scriptEditor.IsReadOnly() ||
+    if (!doc->scriptEditorOpen || doc->scriptEditor.IsReadOnly() ||
         !ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
-        autocompleteActive = false;
+        doc->autocompleteActive = false;
         return;
     }
 
-    ScriptIntellisense::Completion completion = openFileIsShader
+    ScriptIntellisense::Completion completion = doc->openFileIsShader
         ? GlslIntellisense::Complete(CurrentCodeText(), ScriptCursorOffset(), manual)
         : ScriptIntellisense::Complete(CurrentScriptAnalysis(), ScriptCursorOffset(), manual, ScriptContext());
 
     constexpr std::size_t kMaxItems = 200;
     if (completion.items.size() > kMaxItems) completion.items.resize(kMaxItems);
 
-    autocompleteItems = std::move(completion.items);
-    autocompleteReplaceBegin = completion.replaceBegin;
-    autocompleteSelectedIndex = 0;
-    autocompleteFirstVisible = 0;
-    autocompleteActive = !autocompleteItems.empty();
+    doc->autocompleteItems = std::move(completion.items);
+    doc->autocompleteReplaceBegin = completion.replaceBegin;
+    doc->autocompleteSelectedIndex = 0;
+    doc->autocompleteFirstVisible = 0;
+    doc->autocompleteActive = !doc->autocompleteItems.empty();
 }
 
 void AssetBrowser::DrawAutocompletePopup() {
-    const int count = static_cast<int>(autocompleteItems.size());
+    const int count = static_cast<int>(doc->autocompleteItems.size());
     const int rows = std::min(count, kAutocompleteRows);
 
     // Keep the selection in view after the arrow keys moved it (not after
     // the mouse wheel scrolled the list away from it).
-    autocompleteSelectedIndex = std::clamp(autocompleteSelectedIndex, 0, count - 1);
-    if (autocompleteScrollToSelection) {
-        if (autocompleteSelectedIndex < autocompleteFirstVisible) autocompleteFirstVisible = autocompleteSelectedIndex;
-        if (autocompleteSelectedIndex >= autocompleteFirstVisible + rows) autocompleteFirstVisible = autocompleteSelectedIndex - rows + 1;
-        autocompleteScrollToSelection = false;
+    doc->autocompleteSelectedIndex = std::clamp(doc->autocompleteSelectedIndex, 0, count - 1);
+    if (doc->autocompleteScrollToSelection) {
+        if (doc->autocompleteSelectedIndex < doc->autocompleteFirstVisible) doc->autocompleteFirstVisible = doc->autocompleteSelectedIndex;
+        if (doc->autocompleteSelectedIndex >= doc->autocompleteFirstVisible + rows) doc->autocompleteFirstVisible = doc->autocompleteSelectedIndex - rows + 1;
+        doc->autocompleteScrollToSelection = false;
     }
-    autocompleteFirstVisible = std::clamp(autocompleteFirstVisible, 0, std::max(0, count - rows));
+    doc->autocompleteFirstVisible = std::clamp(doc->autocompleteFirstVisible, 0, std::max(0, count - rows));
 
     const ImGuiStyle& style = ImGui::GetStyle();
     const float itemHeight = ImGui::GetTextLineHeightWithSpacing();
     const ImVec2 padding = style.WindowPadding;
 
     float widest = 0.0f;
-    for (int i = autocompleteFirstVisible; i < autocompleteFirstVisible + rows; ++i) {
-        const ScriptIntellisense::CompletionItem& item = autocompleteItems[i];
-        widest = std::max(widest, ImGui::CalcTextSize(item.text.c_str()).x + ImGui::CalcTextSize(ItemKindLabel(item.kind, openFileIsShader)).x);
+    for (int i = doc->autocompleteFirstVisible; i < doc->autocompleteFirstVisible + rows; ++i) {
+        const ScriptIntellisense::CompletionItem& item = doc->autocompleteItems[i];
+        widest = std::max(widest, ImGui::CalcTextSize(item.text.c_str()).x + ImGui::CalcTextSize(ItemKindLabel(item.kind, doc->openFileIsShader)).x);
     }
     const float popupWidth = std::clamp(widest + padding.x * 2.0f + 24.0f, 240.0f, 480.0f);
     const float popupHeight = itemHeight * static_cast<float>(rows) + padding.y * 2.0f;
@@ -1761,7 +1957,7 @@ void AssetBrowser::DrawAutocompletePopup() {
     // line; flip to just above it instead when there isn't enough room
     // below, mirroring how a normal IDE's suggestion list behaves near the
     // bottom of the window.
-    ImVec2 anchor = scriptEditor.GetCursorScreenPos();
+    ImVec2 anchor = doc->scriptEditor.GetCursorScreenPos();
 
     if (anchor.y + popupHeight > clampMax.y && anchor.y - itemHeight - popupHeight >= clampMin.y)
         anchor.y -= itemHeight + popupHeight;
@@ -1771,8 +1967,8 @@ void AssetBrowser::DrawAutocompletePopup() {
         std::clamp(anchor.y, clampMin.y, std::max(clampMin.y, clampMax.y - popupHeight))
     );
 
-    autocompletePopupMin = pos;
-    autocompletePopupMax = ImVec2(pos.x + popupWidth, pos.y + popupHeight);
+    doc->autocompletePopupMin = pos;
+    doc->autocompletePopupMax = ImVec2(pos.x + popupWidth, pos.y + popupHeight);
 
     // Drawn on the foreground draw list rather than as a separate ImGui
     // window - deliberately. A real window here competes with the editor
@@ -1785,8 +1981,8 @@ void AssetBrowser::DrawAutocompletePopup() {
     // editor's own click-to-move-cursor handling from also firing.
     ImDrawList* drawList = ImGui::GetForegroundDrawList(viewport);
 
-    drawList->AddRectFilled(autocompletePopupMin, autocompletePopupMax, ImGui::GetColorU32(ImGuiCol_PopupBg), style.PopupRounding);
-    drawList->AddRect(autocompletePopupMin, autocompletePopupMax, ImGui::GetColorU32(ImGuiCol_Border), style.PopupRounding);
+    drawList->AddRectFilled(doc->autocompletePopupMin, doc->autocompletePopupMax, ImGui::GetColorU32(ImGuiCol_PopupBg), style.PopupRounding);
+    drawList->AddRect(doc->autocompletePopupMin, doc->autocompletePopupMax, ImGui::GetColorU32(ImGuiCol_Border), style.PopupRounding);
 
     const ImU32 textColor = ImGui::GetColorU32(ImGuiCol_Text);
     const ImU32 kindColor = ImGui::GetColorU32(ImGuiCol_TextDisabled);
@@ -1794,30 +1990,30 @@ void AssetBrowser::DrawAutocompletePopup() {
     const ImVec2 mousePos = ImGui::GetIO().MousePos;
     const bool mouseClickedThisFrame = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
 
-    drawList->PushClipRect(autocompletePopupMin, autocompletePopupMax, true);
+    drawList->PushClipRect(doc->autocompletePopupMin, doc->autocompletePopupMax, true);
 
     int clickedIndex = -1;
 
     for (int row = 0; row < rows; ++row) {
-        const int i = autocompleteFirstVisible + row;
-        const ImVec2 itemMin(autocompletePopupMin.x, autocompletePopupMin.y + padding.y + itemHeight * static_cast<float>(row));
-        const ImVec2 itemMax(autocompletePopupMax.x, itemMin.y + itemHeight);
+        const int i = doc->autocompleteFirstVisible + row;
+        const ImVec2 itemMin(doc->autocompletePopupMin.x, doc->autocompletePopupMin.y + padding.y + itemHeight * static_cast<float>(row));
+        const ImVec2 itemMax(doc->autocompletePopupMax.x, itemMin.y + itemHeight);
 
         const bool hovered = mousePos.x >= itemMin.x && mousePos.x < itemMax.x &&
                               mousePos.y >= itemMin.y && mousePos.y < itemMax.y;
 
         // Hovering also moves the selection (as any dropdown does).
         if (hovered) {
-            autocompleteSelectedIndex = i;
+            doc->autocompleteSelectedIndex = i;
             if (mouseClickedThisFrame) clickedIndex = i;
         }
 
-        if (i == autocompleteSelectedIndex) drawList->AddRectFilled(itemMin, itemMax, highlightColor);
+        if (i == doc->autocompleteSelectedIndex) drawList->AddRectFilled(itemMin, itemMax, highlightColor);
 
         const float textY = itemMin.y + (itemHeight - ImGui::GetTextLineHeight()) * 0.5f;
-        drawList->AddText(ImVec2(itemMin.x + padding.x, textY), textColor, autocompleteItems[i].text.c_str());
+        drawList->AddText(ImVec2(itemMin.x + padding.x, textY), textColor, doc->autocompleteItems[i].text.c_str());
 
-        const char* kind = ItemKindLabel(autocompleteItems[i].kind, openFileIsShader);
+        const char* kind = ItemKindLabel(doc->autocompleteItems[i].kind, doc->openFileIsShader);
         drawList->AddText(ImVec2(itemMax.x - padding.x - ImGui::CalcTextSize(kind).x, textY), kindColor, kind);
     }
 
@@ -1827,14 +2023,14 @@ void AssetBrowser::DrawAutocompletePopup() {
     if (count > rows) {
         const float trackHeight = popupHeight - padding.y * 2.0f;
         const float thumbHeight = std::max(8.0f, trackHeight * static_cast<float>(rows) / static_cast<float>(count));
-        const float thumbY = autocompletePopupMin.y + padding.y +
-                             (trackHeight - thumbHeight) * static_cast<float>(autocompleteFirstVisible) / static_cast<float>(count - rows);
-        drawList->AddRectFilled(ImVec2(autocompletePopupMax.x - 4.0f, thumbY), ImVec2(autocompletePopupMax.x - 1.0f, thumbY + thumbHeight),
+        const float thumbY = doc->autocompletePopupMin.y + padding.y +
+                             (trackHeight - thumbHeight) * static_cast<float>(doc->autocompleteFirstVisible) / static_cast<float>(count - rows);
+        drawList->AddRectFilled(ImVec2(doc->autocompletePopupMax.x - 4.0f, thumbY), ImVec2(doc->autocompletePopupMax.x - 1.0f, thumbY + thumbHeight),
                                 ImGui::GetColorU32(ImGuiCol_ScrollbarGrab), 2.0f);
     }
 
     // The selected suggestion's signature and docs, beside the list.
-    const ScriptIntellisense::CompletionItem& selected = autocompleteItems[autocompleteSelectedIndex];
+    const ScriptIntellisense::CompletionItem& selected = doc->autocompleteItems[doc->autocompleteSelectedIndex];
     if (!selected.detail.empty() || !selected.doc.empty()) {
         constexpr float docsWidth = 360.0f;
         const float wrap = docsWidth - padding.x * 2.0f;
@@ -1843,10 +2039,10 @@ void AssetBrowser::DrawAutocompletePopup() {
         const float gap = !selected.detail.empty() && !selected.doc.empty() ? style.ItemSpacing.y : 0.0f;
         const float docsHeight = detailSize.y + gap + docSize.y + padding.y * 2.0f;
 
-        float x = autocompletePopupMax.x + 4.0f;
-        if (x + docsWidth > clampMax.x) x = autocompletePopupMin.x - 4.0f - docsWidth;
+        float x = doc->autocompletePopupMax.x + 4.0f;
+        if (x + docsWidth > clampMax.x) x = doc->autocompletePopupMin.x - 4.0f - docsWidth;
         x = std::max(x, clampMin.x);
-        const float y = std::clamp(autocompletePopupMin.y, clampMin.y, std::max(clampMin.y, clampMax.y - docsHeight));
+        const float y = std::clamp(doc->autocompletePopupMin.y, clampMin.y, std::max(clampMin.y, clampMax.y - docsHeight));
 
         const ImVec2 docsMin(x, y);
         const ImVec2 docsMax(x + docsWidth, y + docsHeight);
@@ -1868,44 +2064,44 @@ void AssetBrowser::DrawAutocompletePopup() {
 }
 
 void AssetBrowser::AcceptAutocomplete(const int index) {
-    if (index < 0 || index >= static_cast<int>(autocompleteItems.size())) return;
+    if (index < 0 || index >= static_cast<int>(doc->autocompleteItems.size())) return;
 
-    const std::string text = autocompleteItems[index].text;
+    const std::string text = doc->autocompleteItems[index].text;
 
     // Replace what was typed of the word (matching is case-insensitive, so
     // the typed part may not share the suggestion's casing). Guarded on a
     // non-empty range: TextEditor::Delete() with an empty selection would
     // eat the character after the cursor instead.
-    const TextEditor::Coordinates cursor = scriptEditor.GetCursorPosition();
-    const TextEditor::Coordinates start = ScriptCoordinatesOf(autocompleteReplaceBegin);
+    const TextEditor::Coordinates cursor = doc->scriptEditor.GetCursorPosition();
+    const TextEditor::Coordinates start = ScriptCoordinatesOf(doc->autocompleteReplaceBegin);
     if (start < cursor) {
-        scriptEditor.SetSelection(start, cursor);
-        scriptEditor.Delete();
+        doc->scriptEditor.SetSelection(start, cursor);
+        doc->scriptEditor.Delete();
     }
 
-    scriptEditor.InsertText(text);
+    doc->scriptEditor.InsertText(text);
 
-    scriptEditorDirty = true;
-    autocompleteActive = false;
-    autocompleteManual = false;
+    doc->scriptEditorDirty = true;
+    doc->autocompleteActive = false;
+    doc->autocompleteManual = false;
     // Stay closed until the next keystroke or cursor move: rebuilding the
     // list for the word just accepted would reopen it straight away.
-    autocompleteSuppressed = true;
+    doc->autocompleteSuppressed = true;
 }
 
 void AssetBrowser::UpdateSignatureHelp() {
-    if (!scriptEditorOpen || !ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
-        signatureHelp.reset();
+    if (!doc->scriptEditorOpen || !ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+        doc->signatureHelp.reset();
         return;
     }
-    signatureHelp = openFileIsShader
+    doc->signatureHelp = doc->openFileIsShader
         ? GlslIntellisense::GetSignatureHelp(CurrentCodeText(), ScriptCursorOffset())
         : ScriptIntellisense::GetSignatureHelp(CurrentScriptAnalysis(), ScriptCursorOffset(), ScriptContext());
 }
 
 void AssetBrowser::DrawSignatureHelp() {
-    if (!signatureHelp) return;
-    const ScriptIntellisense::SignatureHelp& help = *signatureHelp;
+    if (!doc->signatureHelp) return;
+    const ScriptIntellisense::SignatureHelp& help = *doc->signatureHelp;
 
     const ImGuiStyle& style = ImGui::GetStyle();
     const ImVec2 padding = style.WindowPadding;
@@ -1927,9 +2123,9 @@ void AssetBrowser::DrawSignatureHelp() {
 
     // Above the caret's line, so it never covers the suggestion list below
     // it; below everything when there's no room above.
-    const ImVec2 caret = scriptEditor.GetCursorScreenPos(); // just below the caret's line
+    const ImVec2 caret = doc->scriptEditor.GetCursorScreenPos(); // just below the caret's line
     float y = caret.y - lineHeight - height - 2.0f;
-    if (y < clampMin.y) y = (autocompleteActive ? std::max(caret.y, autocompletePopupMax.y) : caret.y) + 2.0f;
+    if (y < clampMin.y) y = (doc->autocompleteActive ? std::max(caret.y, doc->autocompletePopupMax.y) : caret.y) + 2.0f;
 
     const ImVec2 boxMin(std::clamp(caret.x - padding.x, clampMin.x, std::max(clampMin.x, clampMax.x - width)), y);
     const ImVec2 boxMax(boxMin.x + width, boxMin.y + height);
@@ -1941,7 +2137,7 @@ void AssetBrowser::DrawSignatureHelp() {
 
     const ImU32 textColor = ImGui::GetColorU32(ImGuiCol_Text);
     const ImU32 dimColor = ImGui::GetColorU32(ImGuiCol_TextDisabled);
-    const ImU32 activeColor = scriptEditor.GetPalette()[static_cast<std::size_t>(TextEditor::PaletteIndex::Parameter)] | IM_COL32_A_MASK;
+    const ImU32 activeColor = doc->scriptEditor.GetPalette()[static_cast<std::size_t>(TextEditor::PaletteIndex::Parameter)] | IM_COL32_A_MASK;
 
     // The label in pieces: the active parameter in its own color, underlined.
     int activeBegin = -1, activeEnd = -1;
@@ -1976,28 +2172,28 @@ void AssetBrowser::DrawSignatureHelp() {
 }
 
 void AssetBrowser::CheckScriptSyntax() {
-    if (openFileIsShader) {
+    if (doc->openFileIsShader) {
         // The engine's own header goes in front, as when it runs.
-        syntaxErrors.clear();
-        for (const PostShaders::Diagnostic& diagnostic : PostShaders::Validate(scriptEditor.GetText()))
-            syntaxErrors.push_back({std::max(1, diagnostic.line), diagnostic.message, diagnostic.column});
+        doc->syntaxErrors.clear();
+        for (const PostShaders::Diagnostic& diagnostic : PostShaders::Validate(doc->scriptEditor.GetText()))
+            doc->syntaxErrors.push_back({std::max(1, diagnostic.line), diagnostic.message, diagnostic.column});
     }
     else {
-        syntaxErrors = ScriptIntellisense::CheckSyntax(CurrentScriptAnalysis());
-        for (ScriptIntellisense::SyntaxError& error : syntaxErrors)
+        doc->syntaxErrors = ScriptIntellisense::CheckSyntax(CurrentScriptAnalysis());
+        for (ScriptIntellisense::SyntaxError& error : doc->syntaxErrors)
             if (error.exportedBuild) error.message = LocFmt("editor.script_editor.exported_build_error", {error.message});
     }
 
     // Keep every marker on a line the editor has.
-    for (ScriptIntellisense::SyntaxError& error : syntaxErrors) error.line = std::clamp(error.line, 1, std::max(1, scriptEditor.GetTotalLines()));
+    for (ScriptIntellisense::SyntaxError& error : doc->syntaxErrors) error.line = std::clamp(error.line, 1, std::max(1, doc->scriptEditor.GetTotalLines()));
 
     // Several errors on one line share its marker.
     TextEditor::ErrorMarkers markers;
-    for (const ScriptIntellisense::SyntaxError& error : syntaxErrors) {
+    for (const ScriptIntellisense::SyntaxError& error : doc->syntaxErrors) {
         auto [it, inserted] = markers.emplace(error.line, error.message);
         if (!inserted) it->second += "\n" + error.message;
     }
-    scriptEditor.SetErrorMarkers(markers);
+    doc->scriptEditor.SetErrorMarkers(markers);
 }
 
 namespace {
@@ -2017,12 +2213,12 @@ float AssetBrowser::ProblemsPanelHeight() const {
 
     // The widest location, then each message wrapped in what's left.
     float locationWidth = 0.0f;
-    for (const ScriptIntellisense::SyntaxError& error : syntaxErrors)
+    for (const ScriptIntellisense::SyntaxError& error : doc->syntaxErrors)
         locationWidth = std::max(locationWidth, ImGui::CalcTextSize((std::string(ICON_FA_CIRCLE_XMARK " ") + ProblemLocation(error)).c_str()).x);
     const float messageWidth = std::max(80.0f, width - locationWidth - kProblemLocationPad - style.CellPadding.x * 4.0f - style.WindowPadding.x * 2.0f - style.ScrollbarSize);
 
     float content = style.WindowPadding.y * 2.0f;
-    for (const ScriptIntellisense::SyntaxError& error : syntaxErrors)
+    for (const ScriptIntellisense::SyntaxError& error : doc->syntaxErrors)
         content += ImGui::CalcTextSize(error.message.c_str(), nullptr, false, messageWidth).y + style.CellPadding.y * 2.0f;
 
     // At most about a third of the window; the rest scrolls.
@@ -2039,7 +2235,7 @@ void AssetBrowser::DrawProblemsPanel(const float height) {
 
     if (visible && ImGui::BeginTable("##ScriptProblemsTable", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
         float locationWidth = 0.0f;
-        for (const ScriptIntellisense::SyntaxError& error : syntaxErrors)
+        for (const ScriptIntellisense::SyntaxError& error : doc->syntaxErrors)
             locationWidth = std::max(locationWidth, ImGui::CalcTextSize((std::string(ICON_FA_CIRCLE_XMARK " ") + ProblemLocation(error)).c_str()).x);
 
         ImGui::TableSetupColumn("##Where", ImGuiTableColumnFlags_WidthFixed, locationWidth + kProblemLocationPad);
@@ -2048,8 +2244,8 @@ void AssetBrowser::DrawProblemsPanel(const float height) {
         const ImVec4 errorColor(1.0f, 0.42f, 0.42f, 1.0f);
         const ScriptIntellisense::SyntaxError* clicked = nullptr;
 
-        for (int i = 0; i < static_cast<int>(syntaxErrors.size()); ++i) {
-            const ScriptIntellisense::SyntaxError& error = syntaxErrors[i];
+        for (int i = 0; i < static_cast<int>(doc->syntaxErrors.size()); ++i) {
+            const ScriptIntellisense::SyntaxError& error = doc->syntaxErrors[i];
             ImGui::PushID(i);
             ImGui::TableNextRow();
 
@@ -2081,24 +2277,24 @@ void AssetBrowser::DrawProblemsPanel(const float height) {
 }
 
 void AssetBrowser::GoToProblem(const ScriptIntellisense::SyntaxError& error) {
-    const int line = std::clamp(error.line - 1, 0, std::max(0, scriptEditor.GetTotalLines() - 1));
+    const int line = std::clamp(error.line - 1, 0, std::max(0, doc->scriptEditor.GetTotalLines() - 1));
     // glslang counts characters; the editor's columns count tabs as their width.
-    const TextEditor::Coordinates where = error.column > 0 ? scriptEditor.CoordinatesOfCharacter(line, error.column - 1)
+    const TextEditor::Coordinates where = error.column > 0 ? doc->scriptEditor.CoordinatesOfCharacter(line, error.column - 1)
                                                            : TextEditor::Coordinates(line, 0);
-    scriptEditor.SetSelection(where, where);
-    scriptEditor.SetCursorPosition(where);
-    focusCodeNextFrame = true;
+    doc->scriptEditor.SetSelection(where, where);
+    doc->scriptEditor.SetCursorPosition(where);
+    doc->focusCodeNextFrame = true;
 }
 
 void AssetBrowser::ToggleLineComment() {
-    if (scriptEditor.IsReadOnly()) return;
+    if (doc->scriptEditor.IsReadOnly()) return;
 
     // Lua's "--" or GLSL's "//".
-    const std::string_view marker = openFileIsShader ? "//" : "--";
+    const std::string_view marker = doc->openFileIsShader ? "//" : "--";
 
-    const bool hadSelection = scriptEditor.HasSelection();
-    const TextEditor::Coordinates rangeStart = hadSelection ? scriptEditor.GetSelectionStart() : scriptEditor.GetCursorPosition();
-    const TextEditor::Coordinates rangeEnd = hadSelection ? scriptEditor.GetSelectionEnd() : scriptEditor.GetCursorPosition();
+    const bool hadSelection = doc->scriptEditor.HasSelection();
+    const TextEditor::Coordinates rangeStart = hadSelection ? doc->scriptEditor.GetSelectionStart() : doc->scriptEditor.GetCursorPosition();
+    const TextEditor::Coordinates rangeEnd = hadSelection ? doc->scriptEditor.GetSelectionEnd() : doc->scriptEditor.GetCursorPosition();
 
     const int firstLine = rangeStart.mLine;
     int lastLine = rangeEnd.mLine;
@@ -2114,8 +2310,8 @@ void AssetBrowser::ToggleLineComment() {
     bool allCommented = true;
 
     for (int lineIndex = firstLine; lineIndex <= lastLine; ++lineIndex) {
-        scriptEditor.SetCursorPosition({lineIndex, 0});
-        const std::string text = scriptEditor.GetCurrentLineText();
+        doc->scriptEditor.SetCursorPosition({lineIndex, 0});
+        const std::string text = doc->scriptEditor.GetCurrentLineText();
         const std::size_t firstNonSpace = text.find_first_not_of(" \t");
 
         if (firstNonSpace != std::string::npos && text.compare(firstNonSpace, 2, marker) != 0) {
@@ -2125,9 +2321,9 @@ void AssetBrowser::ToggleLineComment() {
     }
 
     for (int lineIndex = firstLine; lineIndex <= lastLine; ++lineIndex) {
-        scriptEditor.SetCursorPosition({lineIndex, 0});
+        doc->scriptEditor.SetCursorPosition({lineIndex, 0});
 
-        const std::string line = scriptEditor.GetCurrentLineText();
+        const std::string line = doc->scriptEditor.GetCurrentLineText();
         if (line.empty()) continue;
 
         if (allCommented) {
@@ -2137,33 +2333,336 @@ void AssetBrowser::ToggleLineComment() {
             std::size_t removeLen = 2;
             if (dashPos + 2 < line.size() && line[dashPos + 2] == ' ') removeLen = 3;
 
-            scriptEditor.SetSelection({lineIndex, static_cast<int>(dashPos)}, {lineIndex, static_cast<int>(dashPos + removeLen)});
-            scriptEditor.Delete();
+            doc->scriptEditor.SetSelection({lineIndex, static_cast<int>(dashPos)}, {lineIndex, static_cast<int>(dashPos + removeLen)});
+            doc->scriptEditor.Delete();
         } else {
             std::size_t firstNonSpace = line.find_first_not_of(" \t");
             if (firstNonSpace == std::string::npos) firstNonSpace = 0;
 
-            scriptEditor.SetCursorPosition({lineIndex, static_cast<int>(firstNonSpace)});
-            scriptEditor.InsertText(std::string(marker) + " ");
+            doc->scriptEditor.SetCursorPosition({lineIndex, static_cast<int>(firstNonSpace)});
+            doc->scriptEditor.InsertText(std::string(marker) + " ");
         }
     }
 
-    scriptEditor.SetCursorPosition({firstLine, 0});
-    scriptEditorDirty = true;
+    doc->scriptEditor.SetCursorPosition({firstLine, 0});
+    doc->scriptEditorDirty = true;
 }
 
 void AssetBrowser::DuplicateCurrentLine() {
-    if (scriptEditor.IsReadOnly()) return;
+    if (doc->scriptEditor.IsReadOnly()) return;
 
-    const TextEditor::Coordinates original = scriptEditor.GetCursorPosition();
-    const std::string line = scriptEditor.GetCurrentLineText();
+    const TextEditor::Coordinates original = doc->scriptEditor.GetCursorPosition();
+    const std::string line = doc->scriptEditor.GetCurrentLineText();
 
-    scriptEditor.SetCursorPosition({original.mLine, 0});
-    scriptEditor.MoveEnd(false);
-    scriptEditor.InsertText("\n" + line);
-    scriptEditor.SetCursorPosition({original.mLine + 1, original.mColumn});
+    doc->scriptEditor.SetCursorPosition({original.mLine, 0});
+    doc->scriptEditor.MoveEnd(false);
+    doc->scriptEditor.InsertText("\n" + line);
+    doc->scriptEditor.SetCursorPosition({original.mLine + 1, original.mColumn});
 
-    scriptEditorDirty = true;
+    doc->scriptEditorDirty = true;
+}
+
+// ============================================================================
+// Find / Replace
+// ============================================================================
+
+namespace {
+    bool IsFindWordChar(const char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+    }
+
+    std::string FoldCase(std::string text) {
+        std::ranges::transform(text, text.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return text;
+    }
+}
+
+void AssetBrowser::OpenFind(const bool showReplace) {
+    doc->findOpen = true;
+    doc->findShowReplace = showReplace && !doc->scriptEditor.IsReadOnly();
+    doc->findFocusQuery = true;
+    doc->autocompleteActive = false;
+    doc->autocompleteManual = false;
+    doc->signatureHelpOpen = false;
+
+    // A selection on one line becomes what to find.
+    TextEditor& editor = doc->scriptEditor;
+    if (editor.HasSelection() && editor.GetSelectionStart().mLine == editor.GetSelectionEnd().mLine) {
+        std::string selected = editor.GetSelectedText();
+        if (!selected.empty() && selected != findQuery) {
+            findQuery = std::move(selected);
+            ++findSearchVersion;
+        }
+    }
+}
+
+void AssetBrowser::CloseFind() {
+    doc->findOpen = false;
+    doc->findFieldActive = false;
+    doc->scriptEditor.SetHighlights({});
+    doc->focusCodeNextFrame = true;
+}
+
+void AssetBrowser::UpdateFindMatches() {
+    const unsigned version = doc->scriptEditor.GetTextVersion();
+    if (doc->findMatchesValid && doc->findTextVersion == version && doc->findSearchVersion == findSearchVersion) return;
+
+    doc->findMatchesValid = true;
+    doc->findTextVersion = version;
+    doc->findSearchVersion = findSearchVersion;
+    doc->findText = doc->scriptEditor.GetText();
+    doc->findMatches.clear();
+
+    doc->findLineStarts.assign(1, 0);
+    for (int i = 0; i < static_cast<int>(doc->findText.size()); ++i)
+        if (doc->findText[i] == '\n') doc->findLineStarts.push_back(i + 1);
+
+    if (findQuery.empty()) return;
+
+    const std::string haystack = findMatchCase ? doc->findText : FoldCase(doc->findText);
+    const std::string needle = findMatchCase ? findQuery : FoldCase(findQuery);
+    const std::size_t length = needle.size();
+
+    // Matches don't overlap: "aa" in "aaa" is found once.
+    for (std::size_t at = haystack.find(needle); at != std::string::npos;) {
+        const bool wordStart = at == 0 || !IsFindWordChar(haystack[at - 1]);
+        const bool wordEnd = at + length >= haystack.size() || !IsFindWordChar(haystack[at + length]);
+        if (!findWholeWord || (wordStart && wordEnd)) {
+            doc->findMatches.push_back({static_cast<int>(at), static_cast<int>(at + length)});
+            at = haystack.find(needle, at + length);
+        } else {
+            at = haystack.find(needle, at + 1);
+        }
+    }
+}
+
+TextEditor::Coordinates AssetBrowser::FindCoordinatesOf(const int offset) const {
+    const std::vector<int>& starts = doc->findLineStarts;
+    const auto it = std::ranges::upper_bound(starts, offset);
+    const int line = std::max(0, static_cast<int>(it - starts.begin()) - 1);
+    return doc->scriptEditor.CoordinatesOfCharacter(line, offset - starts[line]);
+}
+
+int AssetBrowser::CurrentFindMatch() const {
+    const TextEditor& editor = doc->scriptEditor;
+    if (!editor.HasSelection() || doc->findMatches.empty()) return -1;
+
+    const auto offsetOf = [&](const TextEditor::Coordinates& where) {
+        const int line = std::clamp(where.mLine, 0, static_cast<int>(doc->findLineStarts.size()) - 1);
+        return doc->findLineStarts[line] + editor.GetCharacterIndexOf(where);
+    };
+    const int begin = offsetOf(editor.GetSelectionStart());
+    const int end = offsetOf(editor.GetSelectionEnd());
+
+    const auto it = std::ranges::lower_bound(doc->findMatches, begin, {}, &ScriptDocument::FindMatch::begin);
+    if (it != doc->findMatches.end() && it->begin == begin && it->end == end)
+        return static_cast<int>(it - doc->findMatches.begin());
+    return -1;
+}
+
+void AssetBrowser::SelectFindMatch(const int index) {
+    if (index < 0 || index >= static_cast<int>(doc->findMatches.size())) return;
+    const ScriptDocument::FindMatch& match = doc->findMatches[index];
+    const TextEditor::Coordinates start = FindCoordinatesOf(match.begin);
+    const TextEditor::Coordinates end = FindCoordinatesOf(match.end);
+    doc->scriptEditor.SetSelection(start, end);
+    doc->scriptEditor.SetCursorPosition(end); // scrolls it into view
+}
+
+void AssetBrowser::FindNext(const bool backwards, const bool includeCurrent) {
+    UpdateFindMatches();
+    const std::vector<ScriptDocument::FindMatch>& matches = doc->findMatches;
+    if (matches.empty()) return;
+
+    const TextEditor& editor = doc->scriptEditor;
+    const auto offsetOf = [&](const TextEditor::Coordinates& where) {
+        const int line = std::clamp(where.mLine, 0, static_cast<int>(doc->findLineStarts.size()) - 1);
+        return doc->findLineStarts[line] + editor.GetCharacterIndexOf(where);
+    };
+    const bool hasSelection = editor.HasSelection();
+    const int selectionStart = offsetOf(hasSelection ? editor.GetSelectionStart() : editor.GetCursorPosition());
+    const int selectionEnd = offsetOf(hasSelection ? editor.GetSelectionEnd() : editor.GetCursorPosition());
+
+    const int count = static_cast<int>(matches.size());
+    int index;
+    if (backwards) {
+        // The last match starting before the selection.
+        const auto it = std::ranges::lower_bound(matches, selectionStart, {}, &ScriptDocument::FindMatch::begin);
+        index = it == matches.begin() ? count - 1 : static_cast<int>(it - matches.begin()) - 1;
+    } else {
+        // The first match from the selection's end (or start), wrapping to the top.
+        const int from = includeCurrent ? selectionStart : selectionEnd;
+        const auto it = std::ranges::lower_bound(matches, from, {}, &ScriptDocument::FindMatch::begin);
+        index = it == matches.end() ? 0 : static_cast<int>(it - matches.begin());
+    }
+    SelectFindMatch(index);
+}
+
+void AssetBrowser::ReplaceCurrentMatch() {
+    if (doc->scriptEditor.IsReadOnly()) return;
+    UpdateFindMatches();
+
+    // Nothing selected yet: the first press only goes to the next match.
+    const int current = CurrentFindMatch();
+    if (current < 0) {
+        FindNext(false);
+        return;
+    }
+
+    const ScriptDocument::FindMatch match = doc->findMatches[current];
+    doc->scriptEditor.ReplaceRange(FindCoordinatesOf(match.begin), FindCoordinatesOf(match.end), findReplacement);
+    doc->scriptEditorDirty = true;
+
+    // The cursor sits after the new text: on to the next match from there.
+    FindNext(false);
+}
+
+void AssetBrowser::ReplaceAllMatches() {
+    if (doc->scriptEditor.IsReadOnly()) return;
+    UpdateFindMatches();
+    if (doc->findMatches.empty()) return;
+
+    // One replacement from the first match to the last, so a single Undo takes it all back.
+    const int first = doc->findMatches.front().begin;
+    const int last = doc->findMatches.back().end;
+    std::string replaced;
+    int at = first;
+    for (const ScriptDocument::FindMatch& match : doc->findMatches) {
+        replaced.append(doc->findText, at, match.begin - at);
+        replaced += findReplacement;
+        at = match.end;
+    }
+
+    doc->scriptEditor.ReplaceRange(FindCoordinatesOf(first), FindCoordinatesOf(last), replaced);
+    doc->scriptEditorDirty = true;
+}
+
+void AssetBrowser::DrawFindBar() {
+    if (!doc->findOpen) return;
+
+    // Escape in a field closes the bar. Taken before the field sees it,
+    // which would otherwise put back the text it had when clicked.
+    if (doc->findFieldActive && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        ImGui::ClearActiveID();
+        CloseFind();
+        return;
+    }
+
+    UpdateFindMatches();
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool readOnly = doc->scriptEditor.IsReadOnly();
+    bool fieldActive = false;
+
+    ImGui::PushID("##FindBar");
+
+    // Shows or hides the Replace row.
+    ImGui::BeginDisabled(readOnly);
+    if (ImGui::ArrowButton("##ToggleReplace", doc->findShowReplace ? ImGuiDir_Down : ImGuiDir_Right))
+        doc->findShowReplace = !doc->findShowReplace;
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", Loc("editor.script_editor.find.toggle_replace").c_str());
+    ImGui::SameLine();
+
+    const float fieldX = ImGui::GetCursorPosX();
+    const float fieldWidth = std::clamp(ImGui::GetContentRegionAvail().x * 0.4f, 140.0f, 360.0f);
+
+    // What to find. Typing selects the first match from where the selection is.
+    char queryBuffer[512];
+    std::snprintf(queryBuffer, sizeof(queryBuffer), "%s", findQuery.c_str());
+    if (doc->findFocusQuery) {
+        ImGui::SetKeyboardFocusHere();
+        doc->findFocusQuery = false;
+    }
+    ImGui::SetNextItemWidth(fieldWidth);
+    const bool queryEnter = ImGui::InputTextWithHint("##Find", Loc("editor.script_editor.find.hint").c_str(), queryBuffer, sizeof(queryBuffer),
+                                                     ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+    fieldActive |= ImGui::IsItemActive();
+    if (findQuery != queryBuffer) {
+        findQuery = queryBuffer;
+        ++findSearchVersion;
+        FindNext(false, true);
+    }
+    if (queryEnter) {
+        FindNext(io.KeyShift); // Enter: next, Shift+Enter: previous
+        ImGui::SetKeyboardFocusHere(-1); // Enter let go of the field: keep typing in it
+        fieldActive = true;
+    }
+
+    // Match Case and Whole Word.
+    const auto toggle = [this](const char* label, const char* tooltipKey, bool& value) {
+        ImGui::SameLine();
+        if (value) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        const bool pressed = ImGui::Button(label);
+        if (value) ImGui::PopStyleColor();
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Loc(tooltipKey).c_str());
+        if (pressed) {
+            value = !value;
+            ++findSearchVersion;
+        }
+    };
+    toggle("Aa", "editor.script_editor.find.match_case", findMatchCase);
+    toggle("W##WholeWord", "editor.script_editor.find.whole_word", findWholeWord);
+    UpdateFindMatches();
+
+    // Where we are: "3 of 12", or that there's nothing.
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
+    const int matchCount = static_cast<int>(doc->findMatches.size());
+    const int current = CurrentFindMatch();
+    if (findQuery.empty()) {
+        ImGui::TextDisabled(" ");
+    } else if (matchCount == 0) {
+        ImGui::TextColored(ImVec4(1.0f, 0.42f, 0.42f, 1.0f), "%s", Loc("editor.script_editor.find.no_results").c_str());
+    } else if (current >= 0) {
+        ImGui::TextDisabled("%s", LocFmt("editor.script_editor.find.count", {std::to_string(current + 1), std::to_string(matchCount)}).c_str());
+    } else {
+        ImGui::TextDisabled("%s", LocFmt("editor.script_editor.find.matches", {std::to_string(matchCount)}).c_str());
+    }
+
+    ImGui::SameLine();
+    ImGui::BeginDisabled(matchCount == 0);
+    if (ImGui::ArrowButton("##Previous", ImGuiDir_Up)) FindNext(true);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", Loc("editor.script_editor.find.previous").c_str());
+    ImGui::SameLine();
+    if (ImGui::ArrowButton("##Next", ImGuiDir_Down)) FindNext(false);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", Loc("editor.script_editor.find.next").c_str());
+    ImGui::EndDisabled();
+
+    ImGui::SameLine();
+    bool closeRequested = ImGui::Button(ICON_FA_XMARK "##CloseFind");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Loc("editor.script_editor.find.close").c_str());
+
+    // What to put in its place.
+    if (doc->findShowReplace && !readOnly) {
+        ImGui::SetCursorPosX(fieldX);
+        char replaceBuffer[512];
+        std::snprintf(replaceBuffer, sizeof(replaceBuffer), "%s", findReplacement.c_str());
+        ImGui::SetNextItemWidth(fieldWidth);
+        const bool replaceEnter = ImGui::InputTextWithHint("##Replace", Loc("editor.script_editor.find.replace_hint").c_str(), replaceBuffer,
+                                                           sizeof(replaceBuffer), ImGuiInputTextFlags_EnterReturnsTrue);
+        fieldActive |= ImGui::IsItemActive();
+        findReplacement = replaceBuffer;
+        if (replaceEnter) {
+            ReplaceCurrentMatch();
+            ImGui::SetKeyboardFocusHere(-1);
+            fieldActive = true;
+        }
+
+        ImGui::SameLine();
+        ImGui::BeginDisabled(matchCount == 0);
+        if (ImGui::Button(Loc("editor.script_editor.find.replace").c_str())) ReplaceCurrentMatch();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", Loc("editor.script_editor.find.replace_tooltip").c_str());
+        ImGui::SameLine();
+        if (ImGui::Button(Loc("editor.script_editor.find.replace_all").c_str())) ReplaceAllMatches();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", Loc("editor.script_editor.find.replace_all_tooltip").c_str());
+        ImGui::EndDisabled();
+    }
+
+    ImGui::PopID();
+    doc->findFieldActive = fieldActive;
+
+    if (closeRequested) CloseFind();
 }
 
 // ============================================================================
@@ -2614,6 +3113,9 @@ void AssetBrowser::SetRootDirectory(const std::filesystem::path& root) {
     activeModal = AssetBrowserModalState{};
 
     ScanCurrentDirectory();
+
+    // The scripts that were open when this project was last closed.
+    RestoreOpenScripts();
 }
 
 void AssetBrowser::Refresh() {

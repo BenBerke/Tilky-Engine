@@ -218,6 +218,21 @@ public:
 	Coordinates CoordinatesOfCharacter(int aLine, int aIndex) const { return Coordinates(aLine, GetCharacterColumn(aLine, aIndex)); }
 	void SetBreakpoints(const Breakpoints& aMarkers) { mBreakpoints = aMarkers; }
 
+	// Tilky: extra filled boxes drawn behind the text (under the selection),
+	// e.g. find matches. Each range must lie on one line; sorted by line.
+	struct Highlight
+	{
+		Coordinates mStart;
+		Coordinates mEnd;
+		ImU32 mColor;
+	};
+	void SetHighlights(std::vector<Highlight> aHighlights) { mHighlights = std::move(aHighlights); }
+	// Tilky: replaces aStart..aEnd with aText as ONE undo step, leaving the
+	// cursor after the new text (Find's Replace / Replace All).
+	void ReplaceRange(const Coordinates& aStart, const Coordinates& aEnd, const std::string& aText);
+	// Tilky: the text between two coordinates.
+	std::string GetTextRange(const Coordinates& aStart, const Coordinates& aEnd) const { return GetText(aStart, aEnd); }
+
 	void Render(const char* aTitle, const ImVec2& aSize = ImVec2(), bool aBorder = false);
 	void SetText(const std::string& aText);
 	std::string GetText() const;
@@ -415,6 +430,7 @@ private:
 	unsigned mTextVersion = 0;
 	Breakpoints mBreakpoints;
 	ErrorMarkers mErrorMarkers;
+	std::vector<Highlight> mHighlights;
 	ImVec2 mCharAdvance;
 	Coordinates mInteractiveStart, mInteractiveEnd;
 	std::string mLineBuffer;

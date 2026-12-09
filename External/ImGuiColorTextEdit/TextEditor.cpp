@@ -902,6 +902,21 @@ void TextEditor::Render()
 			Coordinates lineStartCoord(lineNo, 0);
 			Coordinates lineEndCoord(lineNo, GetLineMaxColumn(lineNo));
 
+			// Tilky: host highlights (find matches) on this line, under the selection.
+			{
+				auto it = std::lower_bound(mHighlights.begin(), mHighlights.end(), lineNo,
+					[](const Highlight& h, int line) { return h.mStart.mLine < line; });
+				for (; it != mHighlights.end() && it->mStart.mLine == lineNo; ++it)
+				{
+					const float hstart = TextDistanceToLineStart(it->mStart);
+					const float hend = TextDistanceToLineStart(it->mEnd);
+					if (hend <= hstart)
+						continue;
+					drawList->AddRectFilled(ImVec2(textScreenPos.x + hstart, lineStartScreenPos.y),
+						ImVec2(textScreenPos.x + hend, lineStartScreenPos.y + mCharAdvance.y), it->mColor);
+				}
+			}
+
 			// Draw selection for the current line
 			float sstart = -1.0f;
 			float ssend = -1.0f;
@@ -1517,6 +1532,47 @@ void TextEditor::InsertText(const char * aValue)
 	SetSelection(pos, pos);
 	SetCursorPosition(pos);
 	Colorize(start.mLine - 1, totalLines + 2);
+}
+
+void TextEditor::ReplaceRange(const Coordinates& aStart, const Coordinates& aEnd, const std::string& aText)
+{
+	assert(!mReadOnly);
+
+	auto start = SanitizeCoordinates(aStart);
+	auto end = SanitizeCoordinates(aEnd);
+	if (end < start)
+		std::swap(start, end);
+	if (start == end && aText.empty())
+		return;
+
+	UndoRecord u;
+	u.mBefore = mState;
+
+	if (start != end)
+	{
+		u.mRemoved = GetText(start, end);
+		u.mRemovedStart = start;
+		u.mRemovedEnd = end;
+		DeleteRange(start, end);
+	}
+
+	auto pos = start;
+	int addedLines = 0;
+	if (!aText.empty())
+	{
+		u.mAdded = aText;
+		u.mAddedStart = start;
+		addedLines = InsertTextAt(pos, aText.c_str());
+		u.mAddedEnd = pos;
+	}
+
+	mTextChanged = true;
+	SetSelection(pos, pos);
+	SetCursorPosition(pos);
+	Colorize(start.mLine - 1, std::max(end.mLine - start.mLine, addedLines) + 2);
+
+	u.mAfter = mState;
+	AddUndo(u);
 }
 
 void TextEditor::DeleteSelection()
