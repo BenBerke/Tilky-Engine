@@ -179,15 +179,17 @@ namespace CommandPalette {
         if (!open) return;
 
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
-        constexpr float WIDTH = 560.0f;
 
+        std::vector<Command> commands = BuildCommands();
+
+        // Sizes itself to the list below, which is as wide as its columns.
         ImGui::SetNextWindowPos({viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + 48.0f}, ImGuiCond_Always, {0.5f, 0.0f});
-        ImGui::SetNextWindowSize({WIDTH, 0.0f}, ImGuiCond_Always);
 
         if (focusInput) ImGui::SetNextWindowFocus();
 
         constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                                           ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse;
+                                           ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse |
+                                           ImGuiWindowFlags_AlwaysAutoResize;
 
         if (!ImGui::Begin("##CommandPalette", nullptr, flags)) {
             ImGui::End();
@@ -199,12 +201,25 @@ namespace CommandPalette {
             focusInput = false;
         }
 
-        ImGui::SetNextItemWidth(-1.0f);
+        // Columns: label, group, editor, keys. Measured inside the window (its
+        // font) over every command, so the width doesn't jump while typing.
+        constexpr float GAP = 12.0f;
+        float columns[4] = {};
+        for (const Command& command : commands) {
+            columns[0] = std::max(columns[0], ImGui::CalcTextSize(command.label.c_str()).x);
+            columns[1] = std::max(columns[1], ImGui::CalcTextSize(command.group.c_str()).x);
+            columns[2] = std::max(columns[2], ImGui::CalcTextSize(Localisation::Get(ScopeKey(command.scope)).c_str()).x);
+            columns[3] = std::max(columns[3], ImGui::CalcTextSize(command.keys.c_str()).x);
+        }
+
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const float listWidth = std::min(columns[0] + columns[1] + columns[2] + columns[3] + GAP * 3.0f + style.ScrollbarSize + style.ItemSpacing.x,
+                                         viewport->WorkSize.x - 32.0f - style.WindowPadding.x * 2.0f);
+
+        ImGui::SetNextItemWidth(listWidth);
         const bool submitted = ImGui::InputTextWithHint("##CommandPaletteQuery", Localisation::Get("command_palette.hint").c_str(),
                                                         query, sizeof(query), ImGuiInputTextFlags_EnterReturnsTrue);
         if (ImGui::IsItemEdited()) highlighted = 0;
-
-        std::vector<Command> commands = BuildCommands();
 
         std::vector<Command> shown;
         for (Command& command : commands) {
@@ -229,7 +244,7 @@ namespace CommandPalette {
         constexpr int VISIBLE_ROWS = 14;
         const float listHeight = ImGui::GetTextLineHeightWithSpacing() * static_cast<float>(std::min(std::max(count, 1), VISIBLE_ROWS)) + 4.0f;
 
-        if (ImGui::BeginChild("##CommandPaletteList", {0.0f, listHeight})) {
+        if (ImGui::BeginChild("##CommandPaletteList", {listWidth, listHeight})) {
             if (count == 0) ImGui::TextDisabled("%s", Localisation::Get("command_palette.no_match").c_str());
 
             for (int i = 0; i < count; ++i) {
@@ -243,13 +258,18 @@ namespace CommandPalette {
                 if (ImGui::Selectable(command.label.c_str(), i == highlighted)) toRun = i;
                 if (i == highlighted && (ImGui::IsKeyPressed(ImGuiKey_DownArrow) || ImGui::IsKeyPressed(ImGuiKey_UpArrow))) ImGui::SetScrollHereY();
 
-                // Group, editor and keys, right-aligned on the same row.
-                const std::string detail = command.group + "  |  " + Localisation::Get(ScopeKey(command.scope)) +
-                                           (command.keys.empty() ? std::string() : "  |  " + command.keys);
-                const float detailWidth = ImGui::CalcTextSize(detail.c_str()).x;
-
-                ImGui::SameLine(std::max(ImGui::GetContentRegionMax().x - detailWidth, ImGui::CalcTextSize(command.label.c_str()).x + 16.0f));
-                ImGui::TextDisabled("%s", detail.c_str());
+                // Group, editor and keys in tight columns after the label.
+                float x = columns[0] + GAP;
+                ImGui::SameLine(x);
+                ImGui::TextDisabled("%s", command.group.c_str());
+                x += columns[1] + GAP;
+                ImGui::SameLine(x);
+                ImGui::TextDisabled("%s", Localisation::Get(ScopeKey(command.scope)).c_str());
+                x += columns[2] + GAP;
+                if (!command.keys.empty()) {
+                    ImGui::SameLine(x);
+                    ImGui::TextUnformatted(command.keys.c_str());
+                }
 
                 if (!here) ImGui::PopStyleColor();
 
