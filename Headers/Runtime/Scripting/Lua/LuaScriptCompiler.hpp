@@ -69,6 +69,45 @@
 // are no macros and no conditions. A `@` line inside a long string or long
 // comment is text, not a directive. Lines a block removes become empty lines.
 //
+// Classes. Any script can declare classes at its top level, next to its
+// public fields and callbacks. When the game starts, every script with a class
+// runs once on its own (no entity) to make them, and they can be used by name
+// from every script. Attached copies of it run as usual; their class blocks
+// make nothing (see LuaSystem's class runtime).
+//
+//     class Shotgun inherits Weapon     -- `inherits` is optional
+//         int pellets = 7               -- typed field: every object gets its own copy
+//         table hits = {}               -- the default is the rest of the line, run per object
+//
+//         function Shotgun(name)        -- the constructor has the class's name
+//             super(name, 5)            -- Weapon's constructor; without it, super() is called first
+//         end
+//
+//         function Fire(target)         -- a method: `self` is there
+//             super.Fire(target)        -- Weapon's Fire on this object
+//             self.pellets = self.pellets - 1
+//         end
+//     end
+//
+//     local gun = new Shotgun("Super Shotgun")
+//     gun:Fire(enemy)
+//
+// `abstract class Name` can't be made with `new`, only inherited. It may hold
+// `abstract function Name(params)` (no body, no `end`), which every
+// non-abstract subclass must write. `override function` is optional; when
+// written, a parent class must have that method. Both are checked when the
+// classes load (LoadClassScripts), since a parent is usually in another file;
+// `new` on an abstract class of the same script is a compile error too.
+//
+// The class becomes `do local __class, __base, __super, __field, __abstract,
+// __override = __classbegin("Shotgun", "Weapon") ... __classend(__class) end`, its methods
+// `function __class:Fire(...)`, its fields `__field("pellets", 7)` (or with a
+// function that makes the value, for anything but a plain literal), and
+// `new Shotgun(a)` becomes `__new("Shotgun", a)`. The runtime half is in
+// LuaSystem.cpp (RegisterClassRuntime). `class`, `new`, `inherits` and `super`
+// only mean this in exactly these shapes, so scripts that use them as names
+// keep working.
+//
 // The output always has the same line count as the input, so Lua error
 // messages point at the lines the user wrote.
 namespace LuaScriptCompiler {
@@ -80,6 +119,11 @@ namespace LuaScriptCompiler {
     inline constexpr const char* kVectorRefFunction = "__vref";
     // Name of the hidden first parameter of every public function.
     inline constexpr const char* kSelfParameter = "__self";
+
+    // Lua globals the compiled classes call - see RegisterClassRuntime.
+    inline constexpr const char* kClassBeginFunction = "__classbegin";
+    inline constexpr const char* kClassEndFunction = "__classend";
+    inline constexpr const char* kNewFunction = "__new";
 
     struct Diagnostic {
         int line = 0; // 1-based
@@ -96,11 +140,37 @@ namespace LuaScriptCompiler {
         bool hidden = false;  // `hidden public`: reachable from scripts, not shown in the Inspector
     };
 
+    struct ClassFieldInfo {
+        std::string typeName; // as written: "number", "table", "Weapon", ...
+        std::string name;
+        int line = 0;
+    };
+
+    struct ClassMethodInfo {
+        std::string name;
+        std::vector<std::string> parameters; // as written, without self
+        int line = 0;
+        bool isAbstract = false; // `abstract function`: no body
+        bool isOverride = false; // written `override function`
+    };
+
+    // One `class` of a script.
+    struct ClassInfo {
+        std::string name;
+        std::string base; // empty: inherits nothing
+        int line = 0;
+        int endLine = 0;
+        bool isAbstract = false; // `abstract class`: no objects of it, only of subclasses
+        std::vector<ClassFieldInfo> fields;
+        std::vector<ClassMethodInfo> methods; // the constructor too, under the class's name
+    };
+
     struct Result {
         std::string luaSource;
         std::vector<ScriptPublicField> publicFields;
         std::vector<DeclarationInfo> declarations;
         std::vector<std::string> publicFunctions;
+        std::vector<ClassInfo> classes;
         std::vector<Diagnostic> errors;
 
         [[nodiscard]] bool Succeeded() const { return errors.empty(); }
@@ -112,6 +182,8 @@ namespace LuaScriptCompiler {
     [[nodiscard]] std::vector<std::string> DeclarationKeywordNames();
     [[nodiscard]] std::vector<std::string> FieldTypeNames();
     [[nodiscard]] std::vector<std::string> FieldAttributeNames();
+    // class, inherits, new, super, abstract, override.
+    [[nodiscard]] std::vector<std::string> ClassKeywordNames();
 
     // "moveSpeed" -> "Move Speed", "jump_key" -> "Jump Key", "UIScale" -> "UI Scale".
     [[nodiscard]] std::string DisplayNameFromIdentifier(std::string_view identifier);

@@ -433,11 +433,14 @@ namespace {
             Result result;
             CompileContext context(result);
 
+            CompileClasses(context);
+
             // Function declarations first, so calls above a definition are
             // rewritten too.
             for (const bool functions : {true, false}) {
                 for (std::size_t i = 0; i < tokens.size(); ++i) {
                     if (tokens[i].kind != TokenKind::Name) continue;
+                    if (inClass[i]) continue; // CompileClasses reported these
                     if (Text(i) == kHiddenKeyword) {
                         if (!functions) CheckHidden(i, context);
                         continue;
@@ -456,6 +459,7 @@ namespace {
 
             CompilePublicFunctionUses(context);
             CompileInvokedMethods();
+            CompileNew(context);
             CompileVectorAssignments();
 
             result.luaSource = ApplyEdits();
@@ -479,6 +483,8 @@ namespace {
         std::vector<bool> topLevel;          // token sits outside every block and bracket
         std::vector<Edit> edits;
         std::vector<std::size_t> declaredFunctions; // name token of each compiled function declaration
+        std::vector<std::size_t> classHeaders;      // the `class` token of each class
+        std::vector<bool> inClass;                  // token sits in a class, header and `end` included
 
         // -- token helpers -------------------------------------------------
 
@@ -536,7 +542,8 @@ namespace {
         }
 
         // Block openers are `function`, `do` (also ending `while`/`for`
-        // headers), `if` and `repeat`; `end` and `until` close them.
+        // headers), `if` and `repeat`, plus a class header at the top level;
+        // `end` and `until` close them.
         void ComputeTopLevel() {
             topLevel.assign(tokens.size(), false);
             int blocks = 0;
@@ -554,9 +561,59 @@ namespace {
 
                 topLevel[i] = blocks == 0 && brackets == 0;
 
-                if (tokens[i].kind == TokenKind::Name && (t == "function" || t == "do" || t == "if" || t == "repeat"))
+                if (topLevel[i] && IsClassHeader(i)) {
+                    classHeaders.push_back(i);
+                    ++blocks;
+                    continue;
+                }
+
+                if (tokens[i].kind == TokenKind::Name && (t == "function" || t == "do" || t == "if" || t == "repeat")
+                    && !IsAbstractFunction(i))
                     ++blocks;
             }
+        }
+
+        // `abstract function` on one line: a method without a body (or `end`).
+        [[nodiscard]] bool IsAbstractFunction(const std::size_t functionIndex) const {
+            return IsWord(functionIndex, "function") && functionIndex > 0 && IsWord(functionIndex - 1, "abstract")
+                && LineOf(functionIndex - 1) == LineOf(functionIndex);
+        }
+
+        // `class Name` starting a statement, both words on one line. Any other
+        // `class` is an ordinary name, as it always was.
+        [[nodiscard]] bool IsClassHeader(const std::size_t i) const {
+            if (!IsWord(i, "class") || !IsPlainName(i + 1) || LineOf(i + 1) != LineOf(i)) return false;
+            if (i == 0) return true;
+
+            // What the statement before it can end with.
+            const std::size_t previous = i - 1;
+            switch (tokens[previous].kind) {
+                case TokenKind::String:
+                case TokenKind::Number:
+                    return true;
+                case TokenKind::Symbol:
+                    return IsSymbol(previous, ")") || IsSymbol(previous, "]") || IsSymbol(previous, "}")
+                        || IsSymbol(previous, ";") || IsSymbol(previous, "...");
+                case TokenKind::Name: {
+                    const std::string_view word = Text(previous);
+                    return word == "end" || word == "true" || word == "false" || word == "nil" || !IsLuaKeyword(word);
+                }
+            }
+            return false;
+        }
+
+        // The `end`/`until` closing the block `opener` opens, or npos.
+        [[nodiscard]] std::size_t BlockEnd(const std::size_t opener) const {
+            int depth = 0;
+            for (std::size_t i = opener; i < tokens.size(); ++i) {
+                if (tokens[i].kind != TokenKind::Name) continue;
+                const std::string_view t = Text(i);
+                if (t == "function" || t == "do" || t == "if" || t == "repeat") {
+                    if (i == opener || !IsAbstractFunction(i)) ++depth;
+                }
+                else if ((t == "end" || t == "until") && --depth == 0) return i;
+            }
+            return npos;
         }
 
         // Replaces source[begin, end) with `text`, keeping the replaced
@@ -595,6 +652,441 @@ namespace {
                 first = i + 1;
             }
             return arguments;
+        }
+
+        // -- classes -----------------------------------------------------------
+
+        [[nodiscard]] int LineOfOffset(const std::size_t offset) const {
+            return static_cast<int>(std::ranges::upper_bound(lineStarts, offset) - lineStarts.begin());
+        }
+
+        // The first token on a later line than `i`'s, or `limit`.
+        [[nodiscard]] std::size_t NextLine(const std::size_t i, const std::size_t limit) const {
+            std::size_t j = i + 1;
+            while (j < limit && LineOf(j) == LineOf(i)) ++j;
+            return j;
+        }
+
+        // Last token of a field's default starting at `first`: the rest of the
+        // line, where a bracket or an inline function may run on to later lines.
+        [[nodiscard]] std::size_t DefaultEnd(const std::size_t first) const {
+            std::size_t last = first;
+            std::size_t j = first;
+            while (j < tokens.size()) {
+                if (j > first && LineOf(j) != LineOfOffset(tokens[last].end - 1)) break;
+                if (j > first && (IsWord(j, "end") || (IsWord(j, "function") && IsPlainName(j + 1)))) break;
+
+                if (IsOpenBracket(j) && match[j] != npos) last = match[j];
+                else if (IsWord(j, "function")) {
+                    const std::size_t end = BlockEnd(j);
+                    last = end == npos ? j : end;
+                } else last = j;
+                j = last + 1;
+            }
+            return last;
+        }
+
+        static bool IsClassMetamethod(const std::string_view name) {
+            static constexpr std::array<std::string_view, 14> kNames = {
+                "__tostring", "__eq", "__lt", "__le", "__add", "__sub", "__mul", "__div",
+                "__mod", "__pow", "__unm", "__idiv", "__concat", "__len"
+            };
+            return std::ranges::find(kNames, name) != kNames.end();
+        }
+
+        static bool IsReservedClassName(const std::string& name) {
+            static const std::unordered_set<std::string_view> kNames = {
+                "class", "inherits", "new", "super", "self", "entity", "sector", "Global", "_G", "_ENV", "_VERSION",
+                "print", "type", "pairs", "ipairs", "next", "select", "tostring", "tonumber", "error", "assert",
+                "pcall", "xpcall", "rawget", "rawset", "rawequal", "rawlen", "setmetatable", "getmetatable",
+                "load", "collectgarbage", "warn", "math", "string", "table", "utf8", "coroutine"
+            };
+            return kNames.contains(name) || name.starts_with("__") || IsReservedFieldName(name);
+        }
+
+        void CompileClasses(CompileContext& context) {
+            inClass.assign(tokens.size(), false);
+            for (const std::size_t header : classHeaders) CompileClass(header, context);
+        }
+
+        void CompileClass(const std::size_t header, CompileContext& context) {
+            LuaScriptCompiler::ClassInfo info;
+            info.name = std::string(Text(header + 1));
+            info.line = LineOf(header);
+
+            // `abstract class Name`, both on one line.
+            std::size_t start = header;
+            if (header > 0 && IsWord(header - 1, "abstract") && LineOf(header - 1) == info.line) {
+                info.isAbstract = true;
+                start = header - 1;
+            }
+
+            std::size_t bodyStart = header + 2;
+            if (IsWord(bodyStart, "inherits")) {
+                if (!IsPlainName(bodyStart + 1)) {
+                    context.Error(LineOf(bodyStart), "expected a class name after 'inherits'");
+                } else {
+                    info.base = std::string(Text(bodyStart + 1));
+                    bodyStart += 2;
+                }
+            }
+
+            if (IsReservedClassName(info.name))
+                context.Error(info.line, fmt::format("'{}' is a reserved name and can't be a class name", info.name));
+            if (info.base == info.name)
+                context.Error(info.line, fmt::format("class {} can't inherit itself", info.name));
+            if (std::ranges::any_of(context.result.classes, [&](const auto& other) { return other.name == info.name; }))
+                context.Error(info.line, fmt::format("class {} is declared twice", info.name));
+
+            // Members, up to the `end` closing the class.
+            std::size_t classEnd = npos;
+            std::size_t i = bodyStart;
+            while (i < tokens.size()) {
+                if (IsWord(i, "end")) {
+                    classEnd = i;
+                    break;
+                }
+                if (IsSymbol(i, ";")) {
+                    ++i;
+                    continue;
+                }
+                if (IsWord(i, "function")) {
+                    const std::size_t end = CompileMethod(i, info, context);
+                    if (end == npos) break;
+                    i = end + 1;
+                    continue;
+                }
+                if (IsWord(i, "abstract") || IsWord(i, "override")) {
+                    if (!IsWord(i + 1, "function") || LineOf(i + 1) != LineOf(i)) {
+                        context.Error(LineOf(i), fmt::format("'{}' goes before a method: {} function Name(...)", Text(i), Text(i)));
+                        i = NextLine(i, tokens.size());
+                        continue;
+                    }
+                    const std::size_t end = IsWord(i, "abstract") ? CompileAbstractMethod(i, info, context)
+                                                                  : CompileMethod(i + 1, info, context, i);
+                    if (end == npos) break;
+                    i = end + 1;
+                    continue;
+                }
+                if (IsWord(i, "public") || IsWord(i, "expose") || IsWord(i, "hidden")) {
+                    context.Error(LineOf(i), fmt::format("'{}' isn't used in a class - every class field and method is public already", Text(i)));
+                    i = NextLine(i, tokens.size());
+                    continue;
+                }
+                if (IsPlainName(i) && IsPlainName(i + 1) && LineOf(i + 1) == LineOf(i)) {
+                    i = CompileField(i, info, context) + 1;
+                    continue;
+                }
+
+                context.Error(LineOf(i), fmt::format(
+                    "only fields (Type name = value) and methods (function Name(...) ... end) can be inside class {}", info.name));
+                i = NextLine(i, tokens.size());
+            }
+
+            const std::size_t last = classEnd == npos ? tokens.size() - 1 : classEnd;
+            for (std::size_t t = start; t <= last && t < tokens.size(); ++t) inClass[t] = true;
+
+            if (classEnd == npos) {
+                context.Error(info.line, fmt::format("class {} has no matching 'end'", info.name));
+                return;
+            }
+            info.endLine = LineOf(classEnd);
+
+            // _ENV: in an attached copy, the class's name points at a throwaway
+            // table while the file runs (see LuaSystem's class runtime).
+            std::string arguments = fmt::format("\"{}\", {}, {}, _ENV", info.name,
+                                                info.base.empty() ? std::string("nil") : fmt::format("\"{}\"", info.base),
+                                                info.isAbstract ? "true" : "nil");
+            Replace(tokens[start].begin, tokens[bodyStart - 1].end, fmt::format(
+                "do local __class, __base, __super, __field, __abstract, __override = {}({})",
+                LuaScriptCompiler::kClassBeginFunction, arguments));
+            Replace(tokens[classEnd].begin, tokens[classEnd].end, fmt::format("{}(__class) end", LuaScriptCompiler::kClassEndFunction));
+
+            context.result.classes.push_back(std::move(info));
+        }
+
+        [[nodiscard]] bool IsMemberNameTaken(const LuaScriptCompiler::ClassInfo& info, const std::string& name) const {
+            return std::ranges::any_of(info.fields, [&](const auto& f) { return f.name == name; })
+                || std::ranges::any_of(info.methods, [&](const auto& m) { return m.name == name; });
+        }
+
+        // `Type name [= default]` at `typeIndex`. Returns its last token.
+        std::size_t CompileField(const std::size_t typeIndex, LuaScriptCompiler::ClassInfo& info, CompileContext& context) {
+            const std::size_t nameIndex = typeIndex + 1;
+            const int line = LineOf(typeIndex);
+            const std::string typeName(Text(typeIndex));
+            const std::string name(Text(nameIndex));
+
+            std::size_t last = nameIndex;
+            std::size_t first = npos; // first token of the default
+            if (IsSymbol(nameIndex + 1, "=")) {
+                if (nameIndex + 2 >= tokens.size() || LineOf(nameIndex + 2) != LineOf(nameIndex + 1)) {
+                    context.Error(line, fmt::format("expected a value after '{} ='", name));
+                    return nameIndex + 1;
+                }
+                first = nameIndex + 2;
+                last = DefaultEnd(first);
+            }
+
+            if (typeName == "enum") {
+                context.Error(line, "enum fields aren't supported in classes - use int");
+                return last;
+            }
+            if (name.starts_with("__")) {
+                context.Error(line, fmt::format("'{}' is a reserved name - class members can't start with __", name));
+                return last;
+            }
+            if (IsMemberNameTaken(info, name)) {
+                context.Error(line, fmt::format("class {} already has a member called '{}'", info.name, name));
+                return last;
+            }
+            info.fields.push_back({typeName, name, line});
+
+            const FieldTypeDef* type = FindFieldType(typeName);
+            const ScriptValueType valueType = type != nullptr ? type->type : ScriptValueType::Entity; // Entity: "anything nil by default"
+
+            if (first == npos) {
+                std::string value;
+                switch (valueType) {
+                    case ScriptValueType::Int:
+                    case ScriptValueType::Enum:    value = "0"; break;
+                    case ScriptValueType::Float:   value = "0"; break;
+                    case ScriptValueType::Bool:    value = "false"; break;
+                    case ScriptValueType::String:  value = "\"\""; break;
+                    case ScriptValueType::Vector2: value = "nil, function() return Vector2(0, 0) end"; break;
+                    case ScriptValueType::Vector3: value = "nil, function() return Vector3(0, 0, 0) end"; break;
+                    case ScriptValueType::Vector4: value = "nil, function() return Vector4(0, 0, 0, 0) end"; break;
+                    default: break; // nil
+                }
+                Replace(tokens[typeIndex].begin, tokens[nameIndex].end,
+                        value.empty() ? std::string() : fmt::format("__field(\"{}\", {})", name, value));
+                return last;
+            }
+
+            // A plain literal is stored as it is; anything else is run for each object.
+            const bool negative = IsSymbol(first, "-") && last == first + 1 && tokens[last].kind == TokenKind::Number;
+            const std::size_t valueIndex = negative ? last : first;
+            const bool single = last == valueIndex;
+            const TokenKind kind = tokens[valueIndex].kind;
+            const std::string_view word = Text(valueIndex);
+            const bool isNumber = single && kind == TokenKind::Number;
+            const bool isString = single && !negative && kind == TokenKind::String;
+            const bool isBool = single && !negative && (word == "true" || word == "false");
+            const bool isNil = single && !negative && word == "nil";
+            const bool literal = isNumber || isString || isBool || isNil;
+
+            if (literal && !isNil) {
+                std::string expected;
+                switch (valueType) {
+                    case ScriptValueType::Int:
+                    case ScriptValueType::Float:  if (!isNumber) expected = "a number"; break;
+                    case ScriptValueType::Bool:   if (!isBool) expected = "true or false"; break;
+                    case ScriptValueType::String: if (!isString) expected = "a string"; break;
+                    case ScriptValueType::Enum:   if (!isNumber) expected = "a key such as Key.E"; break;
+                    default:
+                        if (typeName != "any") expected = fmt::format("a {} (or nil)", typeName);
+                        break;
+                }
+                if (!expected.empty()) {
+                    context.Error(line, fmt::format("the default value of '{}' must be {}", name, expected));
+                    return last;
+                }
+            }
+
+            if (literal) {
+                Replace(tokens[typeIndex].begin, tokens[first].begin, fmt::format("__field(\"{}\", ", name));
+                edits.push_back({tokens[last].end, tokens[last].end, ")"});
+            } else {
+                Replace(tokens[typeIndex].begin, tokens[first].begin, fmt::format("__field(\"{}\", nil, function(self) return ", name));
+                edits.push_back({tokens[last].end, tokens[last].end, " end)"});
+            }
+            return last;
+        }
+
+        // `function Name(params) ... end` at `functionIndex`. Returns its
+        // `end`, or npos when it has none (the class can't go on).
+        std::size_t CompileMethod(const std::size_t functionIndex, LuaScriptCompiler::ClassInfo& info, CompileContext& context,
+                                  const std::size_t overrideIndex = npos) {
+            const int line = LineOf(functionIndex);
+            const std::size_t end = BlockEnd(functionIndex);
+            if (end == npos) {
+                context.Error(line, "this function has no matching 'end'");
+                return npos;
+            }
+
+            const std::size_t nameIndex = functionIndex + 1;
+            if (!IsPlainName(nameIndex)) {
+                context.Error(line, "expected a method name after 'function'");
+                return end;
+            }
+            if (IsSymbol(nameIndex + 1, ".") || IsSymbol(nameIndex + 1, ":")) {
+                context.Error(line, "inside a class, methods are written function Name(...) - no '.' or ':', self is there already");
+                return end;
+            }
+            const std::size_t open = nameIndex + 1;
+            if (!IsSymbol(open, "(") || match[open] == npos) {
+                context.Error(line, fmt::format("expected '(' after '{}'", Text(nameIndex)));
+                return end;
+            }
+
+            const std::string name(Text(nameIndex));
+            const bool constructor = name == info.name;
+            LuaScriptCompiler::ClassMethodInfo method{name, Arguments(open), line};
+            method.isOverride = overrideIndex != npos;
+
+            if (method.isOverride) {
+                if (constructor) {
+                    context.Error(line, "a constructor can't be 'override' - it calls its parent's with super(...)");
+                    return end;
+                }
+                if (info.base.empty()) {
+                    context.Error(line, fmt::format("class {} doesn't inherit another class, so {} has nothing to override", info.name, name));
+                    return end;
+                }
+            }
+
+            if (name.starts_with("__") && !IsClassMetamethod(name)) {
+                context.Error(line, fmt::format("'{}' is a reserved name - class members can't start with __ (apart from metamethods like __tostring)", name));
+                return end;
+            }
+            if (std::ranges::find(method.parameters, "self") != method.parameters.end()) {
+                context.Error(line, "'self' is already there in a method - leave it out of the parameters");
+                return end;
+            }
+            if (IsMemberNameTaken(info, name)) {
+                context.Error(line, constructor
+                    ? fmt::format("class {} has two constructors - a class can only have one", info.name)
+                    : fmt::format("class {} already has a member called '{}'", info.name, name));
+                return end;
+            }
+
+            const std::size_t bodyFirst = match[open] + 1;
+            bool callsSuper = false;
+
+            for (std::size_t t = bodyFirst; t < end; ++t) {
+                if (!IsWord(t, "super")) continue;
+                if (IsSymbol(t - 1, ".") || IsSymbol(t - 1, ":") || IsSymbol(t - 1, "::") || IsWord(t - 1, "goto")) continue;
+
+                if (IsSymbol(t + 1, "(") && match[t + 1] != npos) {
+                    if (!constructor) {
+                        context.Error(LineOf(t), fmt::format("super(...) calls the parent constructor, so it can only be used in the constructor (function {})", info.name));
+                        continue;
+                    }
+                    if (info.base.empty()) {
+                        context.Error(LineOf(t), fmt::format("class {} doesn't inherit another class, so there's no super(...) to call", info.name));
+                        continue;
+                    }
+                    callsSuper = true;
+                    edits.push_back({tokens[t].begin, tokens[t].end, "__super"});
+                    edits.push_back({tokens[t + 1].end, tokens[t + 1].end, match[t + 1] == t + 2 ? "self" : "self, "});
+                    continue;
+                }
+
+                if (IsSymbol(t + 1, ".") || IsSymbol(t + 1, ":")) {
+                    const bool call = IsPlainName(t + 2) && IsSymbol(t + 3, "(") && match[t + 3] != npos;
+                    if (!call) {
+                        context.Error(LineOf(t), "super.Name can only be called: super.Name(...)");
+                        continue;
+                    }
+                    if (info.base.empty()) {
+                        context.Error(LineOf(t), fmt::format("class {} doesn't inherit another class, so there's no super.{}", info.name, Text(t + 2)));
+                        continue;
+                    }
+                    edits.push_back({tokens[t].begin, tokens[t + 1].end, "__base."});
+                    edits.push_back({tokens[t + 3].end, tokens[t + 3].end, match[t + 3] == t + 4 ? "self" : "self, "});
+                }
+                // Any other `super` is an ordinary name (a local, say).
+            }
+
+            // Checked when the classes load: a parent must have it.
+            if (method.isOverride)
+                Replace(tokens[overrideIndex].begin, tokens[overrideIndex].end, fmt::format("__override(\"{}\")", name));
+
+            if (constructor) {
+                Replace(tokens[nameIndex].begin, tokens[nameIndex].end, "__class:__ctor");
+                // Like Java: no super(...) of its own means super() first.
+                if (!callsSuper && !info.base.empty())
+                    edits.push_back({tokens[match[open]].end, tokens[match[open]].end, " __super(self)"});
+            } else {
+                edits.push_back({tokens[nameIndex].begin, tokens[nameIndex].begin, "__class:"});
+            }
+
+            info.methods.push_back(std::move(method));
+            return end;
+        }
+
+        // `abstract function Name(params)` at `abstractIndex`: no body, no
+        // `end`. Becomes `__abstract("Name")`. Returns its last token, or
+        // npos when the class can't go on.
+        std::size_t CompileAbstractMethod(const std::size_t abstractIndex, LuaScriptCompiler::ClassInfo& info, CompileContext& context) {
+            const std::size_t functionIndex = abstractIndex + 1;
+            const std::size_t nameIndex = functionIndex + 1;
+            const int line = LineOf(abstractIndex);
+
+            if (!IsPlainName(nameIndex) || !IsSymbol(nameIndex + 1, "(") || match[nameIndex + 1] == npos) {
+                context.Error(line, "expected abstract function Name(...)");
+                return NextLine(abstractIndex, tokens.size()) - 1;
+            }
+            const std::size_t close = match[nameIndex + 1];
+            const std::string name(Text(nameIndex));
+
+            // Code after it: the user wrote a body. Skip it with its `end`.
+            const std::size_t next = close + 1;
+            const bool memberFollows = next >= tokens.size() || IsWord(next, "end") || IsWord(next, "function")
+                || IsWord(next, "abstract") || IsWord(next, "override") || IsSymbol(next, ";")
+                || IsWord(next, "public") || IsWord(next, "expose") || IsWord(next, "hidden")
+                || (IsPlainName(next) && IsPlainName(next + 1) && LineOf(next + 1) == LineOf(next));
+            if (!memberFollows) {
+                context.Error(line, fmt::format("abstract function {} can't have a body - subclasses write it. Remove its code and its 'end'", name));
+                return BlockEnd(functionIndex);
+            }
+
+            LuaScriptCompiler::ClassMethodInfo method{name, Arguments(nameIndex + 1), line};
+            method.isAbstract = true;
+
+            if (!info.isAbstract) {
+                context.Error(line, fmt::format("class {} has an abstract function, so it must be abstract too: abstract class {}", info.name, info.name));
+                return close;
+            }
+            if (name == info.name) {
+                context.Error(line, "a constructor can't be abstract");
+                return close;
+            }
+            if (name.starts_with("__")) {
+                context.Error(line, fmt::format("'{}' is a reserved name - class members can't start with __", name));
+                return close;
+            }
+            if (std::ranges::find(method.parameters, "self") != method.parameters.end()) {
+                context.Error(line, "'self' is already there in a method - leave it out of the parameters");
+                return close;
+            }
+            if (IsMemberNameTaken(info, name)) {
+                context.Error(line, fmt::format("class {} already has a member called '{}'", info.name, name));
+                return close;
+            }
+
+            Replace(tokens[abstractIndex].begin, tokens[close].end, fmt::format("__abstract(\"{}\")", name));
+            info.methods.push_back(std::move(method));
+            return close;
+        }
+
+        // `new Name(args)` -> `__new("Name", args)`. Both words on one line;
+        // `new` stays an ordinary name everywhere else.
+        void CompileNew(CompileContext& context) {
+            for (std::size_t i = 0; i + 2 < tokens.size(); ++i) {
+                if (!IsWord(i, "new") || !IsPlainName(i + 1) || LineOf(i + 1) != LineOf(i)) continue;
+                if (!IsSymbol(i + 2, "(") || match[i + 2] == npos) continue;
+                if (i > 0 && (IsSymbol(i - 1, ".") || IsSymbol(i - 1, ":") || IsSymbol(i - 1, "::")
+                              || IsWord(i - 1, "function") || IsWord(i - 1, "local") || IsWord(i - 1, "goto"))) continue;
+
+                // Abstract classes from other scripts are refused when `new` runs.
+                const auto declared = std::ranges::find(context.result.classes, Text(i + 1), &LuaScriptCompiler::ClassInfo::name);
+                if (declared != context.result.classes.end() && declared->isAbstract)
+                    context.Error(LineOf(i), fmt::format("{} is abstract - make an object of a class that inherits it", declared->name));
+
+                Replace(tokens[i].begin, tokens[i + 1].end, fmt::format("{}(\"{}\"", LuaScriptCompiler::kNewFunction, Text(i + 1)));
+                edits.push_back({tokens[i + 2].begin, tokens[i + 2].end, match[i + 2] == i + 3 ? "" : ", "});
+            }
         }
 
         // -- declarations ------------------------------------------------------
@@ -1465,6 +1957,10 @@ namespace LuaScriptCompiler {
         std::vector<std::string> names;
         for (const FieldAttribute& attribute : FieldAttributes()) names.emplace_back(attribute.name);
         return names;
+    }
+
+    std::vector<std::string> ClassKeywordNames() {
+        return {"class", "inherits", "new", "super", "abstract", "override"};
     }
 
     std::string DisplayNameFromIdentifier(const std::string_view identifier) {

@@ -364,8 +364,9 @@ add one yourself:
 
 The built-in script editor's autocomplete comes from the same data.
 
-LuaLS doesn't know Tilky's [directives](Directives.md) (`@editor`, `@export`, `@end`, `@define`),
-so it marks those lines as errors. The engine reads them fine.
+LuaLS doesn't know Tilky's [directives](Directives.md) (`@editor`, `@export`, `@end`, `@define`)
+or [classes](Classes.md) (`class`, `new`, `super`), so it marks those lines as errors. The engine
+reads them fine.
 
 ---
 

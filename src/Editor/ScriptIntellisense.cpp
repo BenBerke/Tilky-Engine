@@ -54,6 +54,7 @@ namespace {
         static const std::unordered_set<std::string> keywords = [] {
             std::unordered_set<std::string> set(LuaBindingMetadata::LuaKeywordNames().begin(), LuaBindingMetadata::LuaKeywordNames().end());
             for (std::string& name : LuaScriptCompiler::DeclarationKeywordNames()) set.insert(std::move(name));
+            for (std::string& name : LuaScriptCompiler::ClassKeywordNames()) set.insert(std::move(name));
             return set;
         }();
         return keywords;
@@ -792,6 +793,7 @@ namespace {
 
             for (const std::string& keyword : LuaBindingMetadata::LuaKeywordNames()) add(keyword, ItemKind::Keyword, "Lua keyword", {});
             for (const std::string& keyword : LuaScriptCompiler::DeclarationKeywordNames()) add(keyword, ItemKind::Keyword, "Script declaration keyword", {});
+            for (const std::string& keyword : LuaScriptCompiler::ClassKeywordNames()) add(keyword, ItemKind::Keyword, "Class keyword", {});
 
             for (const auto& callback : LuaBindingMetadata::AllCallbacks())
                 add(callback.name, ItemKind::Callback, LuaBindingMetadata::CallbackSignature(callback),

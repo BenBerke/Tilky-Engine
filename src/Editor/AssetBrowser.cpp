@@ -2982,6 +2982,23 @@ std::optional<std::string> PrefabEntry::GetThumbnailReference() const {
     return sprite->textureFileNames[0];
 }
 
+SectorPresetEntry::SectorPresetEntry(std::filesystem::path absolutePath, std::filesystem::path relativePath, std::string displayName)
+    : GenericFileEntry(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::SectorPreset)
+    , presetReference(AssetBrowser::ToAssetReference(absolutePath, AssetKind::SectorPreset)) {}
+
+std::optional<std::string> SectorPresetEntry::GetThumbnailReference() const {
+    const SectorPreset::Data* preset = SectorPreset::Get(presetReference);
+    if (preset == nullptr || preset->sector.floors.empty()) return std::nullopt;
+
+    // The floor's first frame wins over the ceiling's.
+    const SectorFloor& look = preset->sector.floors.front();
+    if (preset->parts & SECTOR_PRESET_FLOOR)
+        if (const std::string& texture = look.floor.texture.FirstFrame().texture; !texture.empty()) return texture;
+    if (preset->parts & SECTOR_PRESET_CEILING)
+        if (const std::string& texture = look.ceiling.texture.FirstFrame().texture; !texture.empty()) return texture;
+    return std::nullopt;
+}
+
 void LevelEntry::OnDoubleClick(AssetBrowser& browser) {
     browser.RequestOpenLevel(GetPath());
 }
@@ -3031,7 +3048,7 @@ std::unique_ptr<AssetEntry> CreateAssetEntry(
         case RegisteredExtensionKind::UILayout:
             return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::UILayout);
         case RegisteredExtensionKind::SectorPreset:
-            return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::SectorPreset);
+            return std::make_unique<SectorPresetEntry>(absolutePath, std::move(relativePath), std::move(displayName));
         case RegisteredExtensionKind::Level:
             return std::make_unique<LevelEntry>(absolutePath, std::move(relativePath), std::move(displayName));
         case RegisteredExtensionKind::SoundBank:
@@ -3998,11 +4015,15 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
             );
     };
 
-    if (texture != ImTextureID{} && entry.GetAssetKind() == AssetKind::Prefab) {
-        // A prefab's sprite: a card in the prefab colour, the sprite inset
-        // on a checkerboard, a coloured frame and a cube badge in the corner,
-        // so it can't be mistaken for the .png it uses.
-        const ImU32 accent = IM_COL32(90, 190, 210, 255);
+    if (texture != ImTextureID{} && (entry.GetAssetKind() == AssetKind::Prefab || entry.GetAssetKind() == AssetKind::SectorPreset)) {
+        // A prefab's sprite (or a sector preset's floor/ceiling): a card in
+        // the asset's colour, the picture inset on a checkerboard, a coloured
+        // frame and a badge in the corner, so it can't be mistaken for the
+        // .png it uses.
+        const bool isPreset = entry.GetAssetKind() == AssetKind::SectorPreset;
+        const ImU32 accent = isPreset ? IM_COL32(220, 175, 85, 255) : IM_COL32(90, 190, 210, 255);
+        const ImU32 checkerDark = isPreset ? IM_COL32(58, 48, 28, 255) : IM_COL32(30, 52, 58, 255);
+        const ImU32 checkerLight = isPreset ? IM_COL32(74, 62, 38, 255) : IM_COL32(40, 66, 74, 255);
         const float inset = std::max(4.0f, tileSize * 0.1f);
         const ImVec2 imageMin = {topLeft.x + inset, topLeft.y + inset};
         const ImVec2 imageMax = {boxMax.x - inset, boxMax.y - inset};
@@ -4014,19 +4035,19 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
         for (float y = imageMin.y; y < imageMax.y; y += cell)
             for (float x = imageMin.x; x < imageMax.x; x += cell) {
                 const bool dark = (static_cast<int>((x - imageMin.x) / cell) + static_cast<int>((y - imageMin.y) / cell)) % 2 == 0;
-                drawList->AddRectFilled({x, y}, {x + cell, y + cell}, dark ? IM_COL32(30, 52, 58, 255) : IM_COL32(40, 66, 74, 255));
+                drawList->AddRectFilled({x, y}, {x + cell, y + cell}, dark ? checkerDark : checkerLight);
             }
         drawList->PopClipRect();
 
         drawList->AddImage(texture, imageMin, imageMax);
         drawList->AddRect(topLeft, boxMax, accent, 6.0f, 0, 2.0f);
 
-        // Badge: a filled corner tab with the prefab glyph (or "P" without the icon font).
+        // Badge: a filled corner tab with the asset's glyph (or a letter without the icon font).
         const float badgeSize = std::max(14.0f, tileSize * 0.3f);
         const ImVec2 badgeMin = {boxMax.x - badgeSize, boxMax.y - badgeSize};
         drawList->AddRectFilled(badgeMin, boxMax, accent, 6.0f, ImDrawFlags_RoundCornersTopLeft | ImDrawFlags_RoundCornersBottomRight);
 
-        const char* badgeGlyph = iconFont != nullptr ? ICON_FA_CUBES : "P";
+        const char* badgeGlyph = iconFont != nullptr ? (isPreset ? ICON_FA_VECTOR_SQUARE : ICON_FA_CUBES) : (isPreset ? "S" : "P");
         ImFont* badgeFont = iconFont != nullptr ? iconFont : ImGui::GetFont();
         const float badgeFontSize = badgeSize * 0.6f;
         ImGui::PushFont(badgeFont, badgeFontSize);

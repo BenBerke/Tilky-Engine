@@ -438,6 +438,16 @@ static bool PrecompileScripts(const fs::path& assetsDest, std::vector<std::strin
         if (!WriteFileChecked(bytecodePath, bytecode.as_string_view())) return false;
         if (!WriteFileChecked(fieldsPath, LevelSerialization::ScriptPublicFieldsToJsonText(compiled.publicFields))) return false;
 
+        // A class script also lists its classes, so the game can run it first.
+        if (!compiled.classes.empty()) {
+            nlohmann::json classes = nlohmann::json::array();
+            for (const LuaScriptCompiler::ClassInfo& info : compiled.classes)
+                classes.push_back({{"name", info.name}, {"base", info.base}});
+            fs::path classesPath = script;
+            classesPath.replace_extension(".classes.json");
+            if (!WriteFileChecked(classesPath, classes.dump())) return false;
+        }
+
         if (!fs::remove(script, ec) || ec) {
             problems.push_back("Failed to remove the source of " + chunkName + " from the export: " + ec.message());
             continue;

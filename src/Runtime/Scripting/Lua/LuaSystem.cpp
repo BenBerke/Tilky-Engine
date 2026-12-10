@@ -98,6 +98,10 @@ namespace {
         // `public function` names; the editor only (compiled from source).
         std::vector<std::string> publicFunctions;
 
+        // Its classes as {name, base} (base empty: none). LoadClassScripts runs
+        // every script that has one, once, to make them.
+        std::vector<std::pair<std::string, std::string>> classes;
+
         fs::file_time_type lastWriteTime {};
         std::uint64_t schemaHash = 0;
 
@@ -746,7 +750,12 @@ namespace {
         asset.compileError = fmt::format("{}", fmt::join(errors, "\n"));
         asset.publicFields = std::move(compiled.publicFields);
         asset.publicFunctions = std::move(compiled.publicFunctions);
+        for (const LuaScriptCompiler::ClassInfo& info : compiled.classes) asset.classes.emplace_back(info.name, info.base);
         asset.chunk = std::move(compiled.luaSource);
+    }
+
+    fs::path GetScriptClassesPathFromId(const std::string& assetId) {
+        return ProjectManager::GetAssetsPath() / (assetId + ".classes.json");
     }
 
     // The game loads the exporter's bytecode and field manifest.
@@ -760,6 +769,20 @@ namespace {
             asset.compileError = fmt::format("{}: missing field manifest", ScriptChunkName(asset.assetId));
         } else if (!LevelSerialization::ScriptPublicFieldsFromJsonText(fieldsText, asset.publicFields, &error)) {
             asset.compileError = fmt::format("{}: bad field manifest: {}", ScriptChunkName(asset.assetId), error);
+        }
+
+        // Only class scripts have one: [{"name": "Shotgun", "base": "Weapon"}, ...]
+        std::string classesText;
+        const fs::path classesPath = GetScriptClassesPathFromId(asset.assetId);
+        if (AssetFS::Exists(classesPath) && ReadWholeFile(classesPath, classesText)) {
+            const nlohmann::json classes = nlohmann::json::parse(classesText, nullptr, false);
+            if (classes.is_array()) {
+                for (const nlohmann::json& entry : classes)
+                    if (entry.is_object() && entry.contains("name"))
+                        asset.classes.emplace_back(entry.value("name", std::string()), entry.value("base", std::string()));
+            } else {
+                asset.compileError = fmt::format("{}: bad class manifest", ScriptChunkName(asset.assetId));
+            }
         }
     }
 
@@ -910,6 +933,8 @@ namespace {
     // ------------------------------------------------------------------
     // Instance load / lifecycle
     // ------------------------------------------------------------------
+
+    sol::table classRuntime;   // {begin, finish, new, validate, classes, ...} - see RegisterClassRuntime
 
     struct LoadedChunk {
         std::optional<sol::protected_function> function;
@@ -1205,6 +1230,13 @@ namespace {
         // serialized override necessarily has to come second.
         const sol::protected_function_result result = scriptFunction();
 
+        // Its class blocks made throwaway tables under the class names; from
+        // now on those names are the real classes again.
+        if (!asset.classes.empty()) {
+            const sol::protected_function endAttachedRun = classRuntime["endAttachedRun"];
+            endAttachedRun(instance.environment);
+        }
+
         if (!result.valid()) {
             const sol::error error = result;
             ReportScriptError(fmt::format("Failed to run Lua script '{}': {}", ScriptChunkName(assetId), error.what()));
@@ -1282,6 +1314,7 @@ namespace {
         }
 
         ScriptAsset& asset = LoadOrRefreshScriptAsset(assetId, path);
+
         ReconcilePublicValues(script, asset, ownerLabel);
 
         ScriptInstance instance;
@@ -1289,6 +1322,328 @@ namespace {
         if (!LoadScriptIntoInstance(level, ownerKind, ownerID, script, asset, instance)) return std::nullopt;
 
         return instance;
+    }
+
+    // ------------------------------------------------------------------
+    // Classes
+    //
+    // A script that declares a class (see LuaScriptCompiler.hpp) is a class
+    // script. Every class script of the project runs once, in its own
+    // environment, before the first level's scripts, base classes' scripts
+    // first; its classes become globals every script can see. In the editor
+    // they run again when one of them changed on disk; a class keeps its
+    // table, so objects made before see the new methods.
+    // ------------------------------------------------------------------
+
+    bool classScriptsLoaded = false;
+    std::vector<std::pair<std::string, fs::file_time_type>> classScriptsSignature;
+    std::vector<std::string> loadedClassNames;
+    std::vector<sol::environment> classScriptEnvironments;
+
+    void RegisterClassRuntime() {
+        const sol::protected_function make = lua.safe_script(R"lua(
+            return function(globals)
+                local setmetatable, getmetatable, rawget, rawset, next, type, error, select, tostring, ipairs =
+                      setmetatable, getmetatable, rawget, rawset, next, type, error, select, tostring, ipairs
+
+                local classes = {}
+                -- class -> {abstract = bool, abstractMethods = {names}, overrides = {names}}
+                local details = setmetatable({}, {__mode = "k"})
+                local metamethods = {"__tostring", "__eq", "__lt", "__le", "__add", "__sub", "__mul", "__div",
+                                     "__mod", "__pow", "__unm", "__idiv", "__concat", "__len"}
+
+                -- Runs class's constructor on obj; a class without one runs its
+                -- parent's with no arguments, like Java's default constructor.
+                local function construct(class, obj, ...)
+                    local ctor = rawget(class, "__ctor")
+                    if ctor ~= nil then return ctor(obj, ...) end
+                    if select("#", ...) > 0 then
+                        error("class " .. class.__name .. " has no constructor, so it can't take arguments - " ..
+                              "give it a constructor, or call new " .. class.__name .. "() / super() without any", 3)
+                    end
+                    local base = rawget(class, "__base")
+                    if base ~= nil then return construct(base, obj) end
+                end
+
+                -- Base class fields first, so a subclass's default wins.
+                local function initFields(class, obj)
+                    local base = rawget(class, "__base")
+                    if base ~= nil then initFields(base, obj) end
+                    local fields = rawget(class, "__fields")
+                    for i = 1, #fields do
+                        local field = fields[i]
+                        local make = field[3]
+                        if make ~= nil then obj[field[1]] = make(obj) else obj[field[1]] = field[2] end
+                    end
+                end
+
+                -- Classes are only made while LoadClassScripts runs the scripts
+                -- that declare them. The same script attached to an entity runs
+                -- its class blocks again; those go into a throwaway table.
+                local defining = false
+                local function nothing() end
+                local throwaway = setmetatable({}, {__mode = "k"})
+                local function begin(name, baseName, isAbstract, env)
+                    if not defining then
+                        -- So `function Name.Count()` outside the class doesn't
+                        -- replace the real one with this copy's version. Removed
+                        -- again once the file ran (EndAttachedRun).
+                        local dummy = {__fields = {}}
+                        throwaway[dummy] = true
+                        if env ~= nil then rawset(env, name, dummy) end
+                        return dummy, nil, nothing, nothing, nothing, nothing
+                    end
+                    local base = nil
+                    if baseName ~= nil then
+                        base = classes[baseName]
+                        if base == nil then
+                            error("class " .. name .. " inherits " .. baseName .. ", but there is no class " .. baseName, 2)
+                        end
+                    end
+
+                    -- Same table on a reload, so objects already made keep working.
+                    local class = classes[name]
+                    if class == nil then
+                        class = {}
+                        classes[name] = class
+                    else
+                        setmetatable(class, nil)
+                        for key in next, class do class[key] = nil end
+                    end
+
+                    class.__index = class
+                    class.__name = name
+                    class.__base = base
+                    class.__fields = {}
+                    if base ~= nil then setmetatable(class, {__index = base}) end
+                    rawset(globals, name, class)
+
+                    local detail = {abstract = isAbstract == true, abstractMethods = {}, overrides = {}}
+                    details[class] = detail
+
+                    local function super(obj, ...) return construct(base, obj, ...) end
+                    local function field(fieldName, value, make)
+                        local fields = class.__fields
+                        fields[#fields + 1] = {fieldName, value, make}
+                    end
+                    -- Never runs on a valid object: the class checks make sure
+                    -- every non-abstract subclass writes its own.
+                    local function abstract(methodName)
+                        detail.abstractMethods[#detail.abstractMethods + 1] = methodName
+                        class[methodName] = function(obj)
+                            error(tostring(rawget(getmetatable(obj) or {}, "__name")) .. " doesn't write abstract function " ..
+                                  methodName .. " of " .. name, 2)
+                        end
+                    end
+                    local function override(methodName)
+                        detail.overrides[#detail.overrides + 1] = methodName
+                    end
+                    return class, base, super, field, abstract, override
+                end
+
+                -- Metamethods aren't found through __index, so a subclass gets
+                -- its parent's copied.
+                local function finish(class)
+                    local base = rawget(class, "__base")
+                    if base == nil then return end
+                    for _, key in ipairs(metamethods) do
+                        if rawget(class, key) == nil and base[key] ~= nil then rawset(class, key, base[key]) end
+                    end
+                end
+
+                local function new(name, ...)
+                    local class = classes[name]
+                    if class == nil then error("new " .. tostring(name) .. "(): there is no class " .. tostring(name), 2) end
+                    if details[class].abstract then
+                        error("new " .. name .. "(): " .. name .. " is abstract - make an object of a class that inherits it", 2)
+                    end
+                    local obj = setmetatable({}, class)
+                    initFields(class, obj)
+                    construct(class, obj, ...)
+                    return obj
+                end
+
+                -- After every class script ran: {className, message} for each
+                -- override with nothing to override and each abstract function
+                -- a non-abstract class doesn't write.
+                local function validate()
+                    local problems = {}
+                    for name, class in next, classes do
+                        local detail = details[class]
+
+                        for _, methodName in ipairs(detail.overrides) do
+                            local parent = rawget(class, "__base")
+                            while parent ~= nil and rawget(parent, methodName) == nil do parent = rawget(parent, "__base") end
+                            if parent == nil then
+                                problems[#problems + 1] = {name, methodName .. " is marked override, but no class " .. name ..
+                                                                 " inherits has a " .. methodName}
+                            end
+                        end
+
+                        if not detail.abstract then
+                            local ancestor = rawget(class, "__base")
+                            while ancestor ~= nil do
+                                for _, methodName in ipairs(details[ancestor].abstractMethods) do
+                                    -- Written somewhere between this class and the one declaring it?
+                                    local c = class
+                                    while c ~= ancestor and rawget(c, methodName) == nil do c = rawget(c, "__base") end
+                                    if c == ancestor then
+                                        problems[#problems + 1] = {name, "it must write abstract function " .. methodName ..
+                                            " of " .. rawget(ancestor, "__name") .. ", or be declared abstract class " .. name}
+                                    end
+                                end
+                                ancestor = rawget(ancestor, "__base")
+                            end
+                        end
+                    end
+                    return problems
+                end
+
+                local function setDefining(on) defining = on end
+
+                -- After an attached copy's file ran: its class names see the real
+                -- classes again.
+                local function endAttachedRun(env)
+                    for key, value in next, env do
+                        if throwaway[value] then rawset(env, key, nil) end
+                    end
+                end
+
+                return {begin = begin, finish = finish, new = new, validate = validate, classes = classes,
+                        setDefining = setDefining, endAttachedRun = endAttachedRun}
+            end
+        )lua", "=(classes)");
+
+        classRuntime = make(lua.globals()).get<sol::table>();
+        lua[LuaScriptCompiler::kClassBeginFunction] = classRuntime["begin"];
+        lua[LuaScriptCompiler::kClassEndFunction] = classRuntime["finish"];
+        lua[LuaScriptCompiler::kNewFunction] = classRuntime["new"];
+    }
+
+    // Every script id under Assets ("Scripts/Weapon"), sorted.
+    std::vector<std::string> AllScriptIds() {
+        const fs::path extension = BuildVariant::IsStandalone() ? ".luac" : ".lua";
+        const fs::path assets = ProjectManager::GetAssetsPath();
+        std::vector<std::string> ids;
+
+        const auto add = [&](const fs::path& file) {
+            if (file.extension() == extension) ids.push_back(NormalizeScriptId(file.lexically_relative(assets).generic_string()));
+        };
+        if (AssetFS::IsPacked()) for (const fs::path& file : AssetFS::ListPackedFiles(assets, true)) add(file);
+        else for (const fs::path& file : *AssetFileIndex::Files(assets)) add(file);
+
+        std::ranges::sort(ids);
+        return ids;
+    }
+
+    // Runs every class script, parents' scripts first. Cheap when nothing
+    // changed: the exported game does it once, the editor when a class
+    // script was added, removed or edited.
+    void LoadClassScripts() {
+        if (classScriptsLoaded && BuildVariant::IsStandalone()) return;
+        if (!ProjectManager::HasProject()) return;
+        ZoneScopedN("Scripting::LoadClassScripts");
+
+        std::vector<ScriptAsset*> scripts;
+        std::vector<std::pair<std::string, fs::file_time_type>> signature;
+        for (const std::string& id : AllScriptIds()) {
+            ScriptAsset* asset = nullptr;
+            try { asset = &LoadOrRefreshScriptAsset(id, GetScriptPathFromId(id)); }
+            catch (const std::exception&) { continue; }
+            if (asset->classes.empty()) continue;
+
+            scripts.push_back(asset);
+            signature.emplace_back(id, asset->lastWriteTime);
+        }
+
+        if (classScriptsLoaded && signature == classScriptsSignature) return;
+        classScriptsLoaded = true;
+        classScriptsSignature = signature;
+
+        // Which script each class comes from; the first one wins a clash.
+        std::unordered_map<std::string, ScriptAsset*> owner;
+        for (ScriptAsset* script : scripts) {
+            for (const auto& [name, base] : script->classes) {
+                const auto [it, added] = owner.try_emplace(name, script);
+                if (!added && it->second != script)
+                    ReportScriptError(fmt::format("class {} is declared in both {} and {} - the one in {} is used",
+                                                  name, ScriptChunkName(it->second->assetId), ScriptChunkName(script->assetId),
+                                                  ScriptChunkName(it->second->assetId)));
+            }
+        }
+
+        // Classes gone from every script go from the globals too.
+        for (const std::string& name : loadedClassNames) {
+            if (owner.contains(name)) continue;
+            classRuntime["classes"][name] = sol::lua_nil;
+            if (lua[name].get_type() == sol::type::table) lua[name] = sol::lua_nil;
+        }
+        loadedClassNames.clear();
+        for (const auto& [name, script] : owner) loadedClassNames.push_back(name);
+
+        // Parents' scripts first (depth first); a cycle is reported once.
+        std::vector<ScriptAsset*> order;
+        std::unordered_map<const ScriptAsset*, int> state; // 1 visiting, 2 done
+        std::function<void(ScriptAsset*)> visit = [&](ScriptAsset* script) {
+            int& mark = state[script];
+            if (mark == 2) return;
+            if (mark == 1) {
+                ReportScriptError(fmt::format("{}: its classes inherit in a circle", ScriptChunkName(script->assetId)));
+                return;
+            }
+            mark = 1;
+            for (const auto& [name, base] : script->classes) {
+                if (base.empty()) continue;
+                const auto it = owner.find(base);
+                if (it != owner.end() && it->second != script) visit(it->second);
+            }
+            state[script] = 2;
+            order.push_back(script);
+        };
+        for (ScriptAsset* script : scripts) visit(script);
+
+        classScriptEnvironments.clear();
+        const sol::protected_function setDefining = classRuntime["setDefining"];
+        setDefining(true);
+        for (ScriptAsset* script : order) {
+            LoadedChunk chunk = LoadScriptChunk(*script);
+            if (!chunk.function) {
+                ReportScriptError(fmt::format("Failed to load class script '{}': {}", ScriptChunkName(script->assetId), chunk.error));
+                continue;
+            }
+
+            sol::environment environment(lua, sol::create, lua.globals());
+            sol::set_environment(environment, *chunk.function);
+            const sol::protected_function_result result = (*chunk.function)();
+            if (!result.valid()) {
+                const sol::error error = result;
+                // The whole file runs here once, with no entity or sector, to make
+                // its classes - attached copies of it run again on their own.
+                ReportScriptError(fmt::format("Making the classes of '{}' failed: {} (its code outside functions runs once more "
+                                              "when the classes are made, with no entity or sector)",
+                                              ScriptChunkName(script->assetId), error.what()));
+            }
+            classScriptEnvironments.push_back(std::move(environment));
+        }
+        setDefining(false);
+
+        // Overrides and abstract functions span files, so they're checked now.
+        const sol::protected_function validate = classRuntime["validate"];
+        const sol::protected_function_result checked = validate();
+        if (!checked.valid()) {
+            const sol::error error = checked;
+            ReportScriptError(fmt::format("Checking the classes failed: {}", error.what()));
+            return;
+        }
+        const sol::table problems = checked;
+        for (std::size_t i = 1; i <= problems.size(); ++i) {
+            const sol::table problem = problems[i];
+            const std::string name = problem[1];
+            const std::string message = problem[2];
+            const auto it = owner.find(name);
+            const std::string where = it != owner.end() ? ScriptChunkName(it->second->assetId) : std::string("?");
+            ReportScriptError(fmt::format("{}: class {}: {}", where, name, message));
+        }
     }
 
     void RegisterInstance(ScriptInstance&& instance) {
@@ -1847,6 +2202,7 @@ bool LuaScriptSystem::Initialize() {
         RegisterBindings(*this);
         // After every usertype exists.
         CacheUsertypeMethods(lua.lua_state());
+        RegisterClassRuntime();
 
         // Shared by every script. Made here and not in Start() so it lives as
         // long as this Lua state - the whole game session, across level
@@ -1893,6 +2249,8 @@ void LuaScriptSystem::Start(Level& level) {
         // Handles from the last session point at a level that is gone.
         LuaWrapperCache::Reset();
     }
+    // Before any script that may use a class.
+    LoadClassScripts();
     {
         ZoneScopedN("Scripting::Init");
         for (ComponentScript& script : level.scripts.components)
@@ -2433,6 +2791,7 @@ void LuaScriptSystem::StopExcept(Level&, const std::unordered_set<ID>& keepEntit
 void LuaScriptSystem::ContinueIntoLevel(Level& level, const std::vector<ScriptInstanceID>& restart) {
     ZoneScopedN("Scripting::ContinueIntoLevel");
 
+    LoadClassScripts();
     RegisterAddedInstances();
 
     // They start over with the values their level copy had.
@@ -2505,6 +2864,11 @@ void LuaScriptSystem::Shutdown() {
     // Before the state goes: the cache holds a reference into it.
     LuaWrapperCache::Reset();
     pendingLoadGameCalls.clear();
+    classScriptEnvironments.clear();
+    classRuntime = sol::table {};
+    classScriptsLoaded = false;
+    classScriptsSignature.clear();
+    loadedClassNames.clear();
     lua = sol::state {};
 
     spdlog::info("Lua scripting shutdown");
@@ -2896,12 +3260,16 @@ namespace {
                 lua_pop(L, 1);
             }
 
+            // A class object's metatable is its class, a global: saved by name.
+            json meta;
             if (lua_getmetatable(L, at)) {
+                if (const json* path = named.PathOf(-1)) meta = *path;
+                else Warn("a table's metatable");
                 lua_pop(L, 1);
-                Warn("a table's metatable");
             }
 
             tables[id] = {{"pairs", std::move(pairs)}};
+            if (!meta.is_null()) tables[id]["meta"] = std::move(meta);
             return json{{"t", id}};
         }
 
@@ -2992,6 +3360,12 @@ namespace {
 
                 tables[i].push(L);
                 const int table = lua_gettop(L);
+
+                if (const auto meta = entry.find("meta"); meta != entry.end()) {
+                    if (PushObject(json{{"n", *meta}}) && lua_istable(L, -1)) lua_setmetatable(L, table);
+                    else lua_settop(L, table);
+                }
+
                 for (const json& pair : entry["pairs"]) {
                     if (!pair.is_array() || pair.size() != 2) continue;
                     if (!Push(pair[0])) continue;
@@ -3289,6 +3663,9 @@ void LuaScriptSystem::StartFromSave(Level& level, const json& state) {
     // fill it again first, so its functions are there to be named.
     sol::table global = lua["Global"];
     global.clear();
+
+    // The saved objects name their classes.
+    LoadClassScripts();
 
     for (ComponentScript& script : level.scripts.components)
         InstantiateScript(level, ScriptOwnerKind::Entity, script.ownerID, script);

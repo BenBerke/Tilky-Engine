@@ -240,6 +240,21 @@ private:
     std::string prefabReference; // AssetBrowser::ToAssetReference(absolutePath, AssetKind::Prefab)
 };
 
+// .sectorpreset files. When the preset holds a floor or ceiling look, its
+// tile shows that surface's first frame (the floor wins), drawn as a framed
+// card with a preset badge like a prefab's.
+class SectorPresetEntry final : public GenericFileEntry {
+public:
+    SectorPresetEntry(std::filesystem::path absolutePath, std::filesystem::path relativePath, std::string displayName);
+
+    // Looked up every frame through SectorPreset::Get's cache, so a saved
+    // preset edit shows straight away.
+    [[nodiscard]] std::optional<std::string> GetThumbnailReference() const override;
+
+private:
+    std::string presetReference; // AssetBrowser::ToAssetReference(absolutePath, AssetKind::SectorPreset)
+};
+
 // Level files - AssetBrowser::kLevelFileExtension (".bson"). Double-
 // clicking one opens it through Editor::OpenLevel rather than treating it as a
 // field-reference asset; see LevelEntry::OnDoubleClick in AssetBrowser.cpp.

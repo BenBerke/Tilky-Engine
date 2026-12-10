@@ -12,6 +12,8 @@ Reference pages for everything you can place in a level and everything a Lua scr
   scripts, when it calls it and in what order.
 - [Directives](Directives.md): `@editor` / `@export` blocks for code only the editor or only the
   exported game gets, and `@define` for named values.
+- [Classes](Classes.md): `class`, `inherits`, `new` and `super`, for objects with fields and
+  methods, Java-style.
 
 ## World
 

@@ -73,6 +73,12 @@ Lines between `@editor` and `@end` only exist in the editor; the exported game d
 `@export` ... `@end` is the opposite, and `@define NAME VALUE` gives a value a name. See
 [Directives](Directives.md).
 
+### Classes
+
+A script can declare classes (`class Weapon ... end`) at its top level, next to its public fields
+and callbacks, and make objects of them with `new`. Every script can use every class by name. See
+[Classes](Classes.md).
+
 ## Public fields
 
 A public field is a top-level variable the inspector can edit. Declare it with `public`, its
