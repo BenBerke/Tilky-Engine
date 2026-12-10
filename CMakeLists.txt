@@ -564,6 +564,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/EventSystem.cpp
         src/Runtime/SaveSystem.cpp
         src/Runtime/ObjectStateSaves.cpp
+        src/Runtime/GameSaves.cpp
 
         src/Runtime/Sound/SoundManager.cpp
         src/Runtime/Sound/AudioSystem.cpp
@@ -884,6 +885,7 @@ set(TILKY_EDITOR_SOURCES
 
         src/Editor/Editor.cpp
         src/Editor/EditorTextureCache.cpp
+        src/Editor/ModelPreview.cpp
         src/Editor/AssetBrowser.cpp
         src/Editor/FlipbookEditor.cpp
         src/Editor/PrefabEditor.cpp
@@ -927,6 +929,7 @@ set(TILKY_EDITOR_SOURCES
         Headers/Editor/FlipbookEditor.hpp
         Headers/Editor/PrefabEditor.hpp
         Headers/Editor/EditorTextureCache.hpp
+        Headers/Editor/ModelPreview.hpp
         Headers/Editor/ImGuiDrawFunctions.hpp
 
         Headers/Runtime/RuntimeEditor/EditorFunctions.hpp

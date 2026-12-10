@@ -660,6 +660,13 @@ namespace {
             if (payload.nextLevel) j["nextLevel"] = true;
         }
 
+        if constexpr (std::is_same_v<Payload, PayloadDispatchSaveGame>) {
+            j["slot"] = payload.slot;
+            if (!payload.title.empty()) j["title"] = payload.title;
+        }
+
+        if constexpr (std::is_same_v<Payload, PayloadDispatchLoadGame>) j["slot"] = payload.slot;
+
         if constexpr (std::is_same_v<Payload, PayloadDispatchSetUIText>) {
             j["text"] = payload.text;
             if (payload.part != PayloadDispatchSetUIText::TEXT) j["part"] = EnumName(kUITextPartNames, payload.part);
@@ -978,6 +985,13 @@ namespace {
             ReadOptional(j, "levelName", payload.levelName);
             ReadOptional(j, "nextLevel", payload.nextLevel);
         }
+
+        if constexpr (std::is_same_v<Payload, PayloadDispatchSaveGame>) {
+            ReadOptional(j, "slot", payload.slot);
+            ReadOptional(j, "title", payload.title);
+        }
+
+        if constexpr (std::is_same_v<Payload, PayloadDispatchLoadGame>) ReadOptional(j, "slot", payload.slot);
 
         if constexpr (std::is_same_v<Payload, PayloadDispatchSetUIText>) {
             ReadOptional(j, "text", payload.text);

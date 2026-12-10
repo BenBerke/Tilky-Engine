@@ -405,6 +405,10 @@ struct ComponentModel {
 
     std::string fileName;
 
+    // RGB, each 0..1, multiplied with every material's colour (and the
+    // sector light), as a sprite's colour is. No alpha: models are opaque.
+    Vector3 color = {1.0f, 1.0f, 1.0f};
+
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
 };
 

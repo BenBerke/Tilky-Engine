@@ -2336,13 +2336,16 @@ namespace LevelSerialization {
     json ComponentOwnFieldsToJson(const ComponentModel& c) {
         return {
             {"offset", Vec3Json(c.offset)},
-            {"fileName", c.fileName}
+            {"fileName", c.fileName},
+            {"color", Vec3Json(c.color)}
         };
     }
 
     bool ComponentOwnFieldsFromJson(const json& j, ComponentModel& c) {
         c.fileName = j.value("fileName", std::string{});
         if (j.contains("offset")) c.offset = Vec3FromJson(j["offset"]);
+        // Older levels have none: white, as before.
+        if (j.contains("color")) c.color = Vec3FromJson(j["color"]);
         return true;
     }
 
@@ -3051,62 +3054,68 @@ namespace LevelSerialization {
         return FindLevelPath(cleanName, errorMessage); // reports the duplicates
     }
 
+    namespace {
+        // The shared body of LoadLevelFromFile and LevelFromJson. `source`
+        // names the data in error messages.
+        bool ReadLevelData(const json& levelData, const std::string& name, const std::string& source, Level& outLevel,
+                           LevelExtraData* outExtraData, std::string* errorMessage, const bool syncLinks) {
+            Level loadedLevel;
+            loadedLevel.id = levelData.value("id", 0);
+            loadedLevel.name = name;
+            loadedLevel.nextEntityID = levelData.value("nextEntityID", 1);
+
+            try {
+                LoadExtraData(levelData, outExtraData);
+
+                LoadEntities(levelData, loadedLevel);
+                LoadWalls(levelData, loadedLevel);
+                LoadLinedefs(levelData, loadedLevel);
+                LoadSectors(levelData, loadedLevel);
+                LoadComponents(levelData, loadedLevel);
+                LoadTextures(levelData, loadedLevel);
+                LoadSounds(levelData, loadedLevel);
+                LoadLevelStats(levelData, loadedLevel);
+
+                if (!BuildVariant::IsStandalone()) LoadMetadata(levelData, loadedLevel);
+            }
+            catch (const nlohmann::json::exception& e) {
+                SetError(errorMessage, "Level BSON schema error while loading " + source + ": " + e.what());
+                return false;
+            }
+            catch (const std::exception& e) {
+                SetError(errorMessage, "Unexpected error while loading level " + source + ": " + e.what());
+                return false;
+            }
+
+            RebuildNextEntityID(loadedLevel);
+            MapQueries::RebuildSectorRuntimeLinks(loadedLevel);
+
+            // Prefab instances take whatever changed in their .prefab since the
+            // level was saved, and preset sectors whatever changed in their
+            // .sectorpreset.
+            if (syncLinks) {
+                Prefab::SyncAllInstances(loadedLevel);
+                SectorPreset::SyncAll(loadedLevel);
+            }
+
+            outLevel = std::move(loadedLevel);
+            return true;
+        }
+    }
+
     bool LoadLevelFromFile(const fs::path& levelFile, Level& outLevel, LevelExtraData* outExtraData,std::string* errorMessage) {
         json levelData;
         if (!ReadBsonFile(levelFile, "level", levelData, errorMessage)) return false;
 
-        const std::string cleanName = CleanLevelName(levelFile.stem().string());
-
-        Level loadedLevel;
-        loadedLevel.id = levelData.value("id", 0);
         // Always the file's name: that's what identifies a level, and the saved
         // one is out of date once the file is copied or renamed.
-        loadedLevel.name = cleanName;
-        loadedLevel.nextEntityID = levelData.value("nextEntityID", 1);
+        return ReadLevelData(levelData, CleanLevelName(levelFile.stem().string()), levelFile.string(), outLevel,
+                             outExtraData, errorMessage, true);
+    }
 
-        try {
-            LoadExtraData(levelData, outExtraData);
-
-            LoadEntities(levelData, loadedLevel);
-            LoadWalls(levelData, loadedLevel);
-            LoadLinedefs(levelData, loadedLevel);
-            LoadSectors(levelData, loadedLevel);
-            LoadComponents(levelData, loadedLevel);
-            LoadTextures(levelData, loadedLevel);
-            LoadSounds(levelData, loadedLevel);
-            LoadLevelStats(levelData, loadedLevel);
-
-            if (!BuildVariant::IsStandalone()) LoadMetadata(levelData, loadedLevel);
-        }
-        catch (const nlohmann::json::exception& e) {
-            SetError(
-                errorMessage,
-                "Level BSON schema error while loading " +
-                levelFile.string() + ": " + e.what()
-            );
-            return false;
-        }
-        catch (const std::exception& e) {
-            SetError(
-                errorMessage,
-                "Unexpected error while loading level " +
-                levelFile.string() + ": " + e.what()
-            );
-            return false;
-        }
-
-        RebuildNextEntityID(loadedLevel);
-        MapQueries::RebuildSectorRuntimeLinks(loadedLevel);
-
-        // Prefab instances take whatever changed in their .prefab since the
-        // level was saved, and preset sectors whatever changed in their
-        // .sectorpreset.
-        Prefab::SyncAllInstances(loadedLevel);
-        SectorPreset::SyncAll(loadedLevel);
-
-        outLevel = std::move(loadedLevel);
-
-        return true;
+    bool LevelFromJson(const json& levelData, Level& outLevel, std::string* errorMessage) {
+        return ReadLevelData(levelData, levelData.value("name", std::string()), "a saved game", outLevel, nullptr,
+                             errorMessage, false);
     }
 
     bool StripEditorData(const fs::path& levelFile, bool* removed, std::string* errorMessage) {
@@ -3125,26 +3134,36 @@ namespace LevelSerialization {
         return true;
     }
 
+    namespace {
+        json BuildLevelData(const Level& level, const LevelExtraData* extraData) {
+            json levelData;
+
+            levelData["id"] = level.id;
+            levelData["name"] = level.name;
+            levelData["nextEntityID"] = level.nextEntityID;
+
+            SaveExtraData(levelData, extraData);
+            SaveLevelStats(levelData, level);
+            const std::vector<const Entity*> entities = AllEntities(level);
+            SaveEntities(levelData, entities);
+            SaveComponents(levelData, level, entities);
+            SaveWalls(levelData, level);
+            SaveLinedefs(levelData, level);
+            SaveSectors(levelData, level);
+            SaveTextures(levelData, level);
+            SaveSounds(levelData, level);
+
+            if (!BuildVariant::IsStandalone()) SaveMetadata(levelData, level);
+            return levelData;
+        }
+    }
+
+    json LevelToJson(const Level& level) {
+        return BuildLevelData(level, nullptr);
+    }
+
     bool SaveLevelToFile(const fs::path& levelFile, const Level& level, const LevelExtraData* extraData, std::string* errorMessage) {
-        json levelData;
-
-        levelData["id"] = level.id;
-        levelData["name"] = level.name;
-        levelData["nextEntityID"] = level.nextEntityID;
-
-        SaveExtraData(levelData, extraData);
-        SaveLevelStats(levelData, level);
-        const std::vector<const Entity*> entities = AllEntities(level);
-        SaveEntities(levelData, entities);
-        SaveComponents(levelData, level, entities);
-        SaveWalls(levelData, level);
-        SaveLinedefs(levelData, level);
-        SaveSectors(levelData, level);
-        SaveTextures(levelData, level);
-        SaveSounds(levelData, level);
-
-        if (!BuildVariant::IsStandalone()) SaveMetadata(levelData, level);
-        return WriteBsonFile(levelFile, "level", levelData, errorMessage);
+        return WriteBsonFile(levelFile, "level", BuildLevelData(level, extraData), errorMessage);
     }
 
     json EntitiesToJson(const Level& level, const std::vector<ID>& entityIDs) {

@@ -203,6 +203,10 @@ namespace {
         sol::protected_function onTeleportFunction;
         sol::protected_function onHoverExitFunction;
 
+        // Saved games (GameSaves).
+        sol::protected_function onSaveGameFunction;
+        sol::protected_function onLoadGameFunction;
+
         bool started = false;   // Start() has run at least once
         bool enabled = false;   // last computed effective-enabled state (script.enabled && owner.enabled)
         bool destroyed = false; // OnDestroy has already fired - guards against double teardown
@@ -255,6 +259,9 @@ namespace {
     // instance has ticked. See LuaScriptRuntime::QueueEntityDestroy and
     // ProcessPendingDestroys.
     std::vector<ID> pendingDestroys;
+
+    // StartFromSave's OnLoadGame calls, by instance serial, with their data.
+    std::vector<std::pair<std::uint64_t, sol::table>> pendingLoadGameCalls;
 
     // FixedUpdate runs on its own fixed-step accumulator, independent from
     // the variable-dt Update() loop. NOTE: engine physics (see
@@ -524,6 +531,14 @@ namespace {
             {&ScriptInstance::onTeleportFunction, {"OnTeleport", CallbackOwner::Entity, {Param("from", "Vector3")},
                 "Called right after a Teleport, Teleport Entities Inside or Teleport Entity dispatch moved this entity. "
                 "from is where it stood before. Not called for scripts that set the position themselves."}},
+
+            {&ScriptInstance::onSaveGameFunction, {"OnSaveGame", CallbackOwner::Any, {Param("data", "table")},
+                "Called when Game.SaveGame saves, at the end of the frame. Public fields, top-level locals, Global and "
+                "Invokes of named functions are saved without it: put anything else the script needs into data "
+                "(numbers, strings, booleans, vectors, entities, tables of them). OnLoadGame gets it back."}},
+            {&ScriptInstance::onLoadGameFunction, {"OnLoadGame", CallbackOwner::Any, {Param("data", "table")},
+                "Called when a saved game loads, after every script's state is back. Start doesn't run again for a "
+                "loaded script. data is what OnSaveGame put in it (an empty table without OnSaveGame)."}},
         };
 
         return callbacks;
@@ -2489,6 +2504,7 @@ void LuaScriptSystem::Shutdown() {
 
     // Before the state goes: the cache holds a reference into it.
     LuaWrapperCache::Reset();
+    pendingLoadGameCalls.clear();
     lua = sol::state {};
 
     spdlog::info("Lua scripting shutdown");
@@ -2561,4 +2577,874 @@ const std::string* LuaScriptSystem::GetScriptLoadError(const std::string& fileNa
     }
 
     return asset.loadError.empty() ? nullptr : &asset.loadError;
+}
+
+// ---------------------------------------------------------------------------
+// Saved games
+//
+// A script's state is its environment's values (public fields and other
+// globals it set), its top-level locals (the upvalues its functions share)
+// and its Invokes; plus the Global table every script shares. They are
+// written as one graph, so a table two scripts (or Global) hold stays one
+// table after loading.
+//
+// A saved value is plain JSON for nil, booleans, numbers and strings, and an
+// object for the rest:
+//   {"t": n}           the n-th table of the graph
+//   {"n": path}        something that is there again when the save loads,
+//                      found by where it lives: an engine table or function
+//                      (["g", "math", "floor"]), a function in Global
+//                      (["G", "Fx", "Blood"]), a script's function or local
+//                      function (["e"/"u", kind, owner, instance, name])
+//   {"u": kind, ...}   a vector, or a handle to an entity, component,
+//                      script, sector, floor or wall, by ID
+// Anything else (an anonymous function, a coroutine) can't be saved: it is
+// left out with a warning, and the loaded script keeps what its own code set.
+// ---------------------------------------------------------------------------
+
+namespace {
+    using json = nlohmann::json;
+
+    // Env values the engine puts there, never saved.
+    bool IsInjectedEnvName(const std::string_view name) {
+        static const std::unordered_set<std::string_view> names = {
+            "entity", "sector", "Global", "Invoke", "InvokeReal", "InvokeFrame", "InvokeRepeating",
+            "CancelInvoke", "IsInvoking"
+        };
+        return names.contains(name);
+    }
+
+    json OwnerPath(const char* kind, const ScriptInstance& instance, const std::string& name) {
+        return json::array({kind, static_cast<int>(instance.ownerKind), instance.ownerID, instance.instanceID, name});
+    }
+
+    // One of a script's top-level locals: the `index`-th upvalue of `function`.
+    struct UpvalueSlot {
+        std::string key;
+        sol::reference function;
+        int index = 0;
+    };
+
+    // The script's top-level locals, reached through its functions: the
+    // environment's functions in name order, then the local functions they
+    // hold, depth first. Each local is listed once (the first function that
+    // holds it), by name; a second local with the same name gets "#2", so
+    // the same code always gives the same keys.
+    std::vector<UpvalueSlot> CollectUpvalues(lua_State* L, const ScriptInstance& instance) {
+        std::vector<std::pair<std::string, sol::reference>> roots;
+
+        instance.environment.push(L);
+        const int env = lua_gettop(L);
+        lua_pushnil(L);
+        while (lua_next(L, env) != 0) {
+            if (lua_type(L, -2) == LUA_TSTRING && lua_type(L, -1) == LUA_TFUNCTION && !lua_iscfunction(L, -1)) {
+                size_t length = 0;
+                const char* key = lua_tolstring(L, -2, &length);
+                roots.emplace_back(std::string(key, length), sol::reference(L, -1));
+            }
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+
+        std::ranges::sort(roots, [](const auto& a, const auto& b) { return a.first < b.first; });
+
+        std::vector<UpvalueSlot> slots;
+        std::unordered_set<const void*> seenFunctions;
+        std::unordered_set<void*> seenUpvalues;
+        std::unordered_map<std::string, int> nameCounts;
+
+        std::function<void(const sol::reference&)> visit = [&](const sol::reference& function) {
+            function.push(L);
+            const int fn = lua_gettop(L);
+            if (!seenFunctions.insert(lua_topointer(L, fn)).second) {
+                lua_pop(L, 1);
+                return;
+            }
+
+            for (int i = 1;; ++i) {
+                const char* name = lua_getupvalue(L, fn, i);
+                if (name == nullptr) break;
+
+                const std::string upvalueName = name;
+                void* id = lua_upvalueid(L, fn, i);
+                const bool localFunction = lua_type(L, -1) == LUA_TFUNCTION && !lua_iscfunction(L, -1);
+                sol::reference value(L, -1);
+                lua_pop(L, 1);
+
+                if (upvalueName == "_ENV" || !seenUpvalues.insert(id).second) continue;
+
+                const int count = ++nameCounts[upvalueName];
+                const std::string key = (upvalueName.empty() ? std::string("?") : upvalueName) +
+                                        (count > 1 ? "#" + std::to_string(count) : std::string());
+                slots.push_back({key, sol::reference(L, fn), i});
+
+                if (localFunction) visit(value);
+            }
+
+            lua_pop(L, 1);
+        };
+
+        for (const auto& [name, function] : roots) visit(function);
+        return slots;
+    }
+
+    // Everything a save can name instead of writing it out.
+    class NamedValues {
+    public:
+        // Global is saved by value, though engine tables hold it too.
+        NamedValues(lua_State* L, const sol::table& global) : L(L) {
+            global.push(L);
+            neverNamed = lua_topointer(L, -1);
+            lua_pop(L, 1);
+        }
+
+        // Engine tables and functions, two levels into the globals.
+        void AddEngineGlobals() {
+            lua_pushglobaltable(L);
+            const int globals = lua_gettop(L);
+            lua_pushnil(L);
+            while (lua_next(L, globals) != 0) {
+                if (lua_type(L, -2) == LUA_TSTRING) {
+                    const std::string key = lua_tostring(L, -2);
+                    if (key != "Global" && key != "_G" && IsNamedKind(lua_type(L, -1))) {
+                        Add(json::array({"g", key}), -1);
+
+                        if (lua_type(L, -1) == LUA_TTABLE) {
+                            const int table = lua_gettop(L);
+                            lua_pushnil(L);
+                            while (lua_next(L, table) != 0) {
+                                if (lua_type(L, -2) == LUA_TSTRING && IsNamedKind(lua_type(L, -1)))
+                                    Add(json::array({"g", key, std::string(lua_tostring(L, -2))}), -1);
+                                lua_pop(L, 1);
+                            }
+                        }
+                    }
+                }
+                lua_pop(L, 1);
+            }
+            lua_pop(L, 1);
+        }
+
+        // Functions anywhere in Global, by their path of string keys.
+        void AddGlobalFunctions(const sol::table& global) {
+            std::unordered_set<const void*> visited;
+            json path = json::array({"G"});
+            global.push(L);
+            WalkFunctions(lua_gettop(L), path, visited, 0);
+            lua_pop(L, 1);
+        }
+
+        // A script's functions and the local functions it holds, and the
+        // functions in its tables (a table of actions made when the script
+        // loads has them again after loading, at the same keys).
+        void AddScript(const ScriptInstance& instance, const std::vector<UpvalueSlot>& upvalues) {
+            std::unordered_set<const void*> visited;
+
+            instance.environment.push(L);
+            const int env = lua_gettop(L);
+            lua_pushnil(L);
+            while (lua_next(L, env) != 0) {
+                if (lua_type(L, -2) == LUA_TSTRING) {
+                    const std::string key = lua_tostring(L, -2);
+                    json path = OwnerPath("e", instance, key);
+                    if (lua_type(L, -1) == LUA_TFUNCTION) Add(path, -1);
+                    else if (lua_type(L, -1) == LUA_TTABLE && !IsInjectedEnvName(key)) WalkFunctions(lua_gettop(L), path, visited, 0);
+                }
+                lua_pop(L, 1);
+            }
+            lua_pop(L, 1);
+
+            for (const UpvalueSlot& slot : upvalues) {
+                slot.function.push(L);
+                lua_getupvalue(L, -1, slot.index);
+                json path = OwnerPath("u", instance, slot.key);
+                if (lua_type(L, -1) == LUA_TFUNCTION) Add(path, -1);
+                else if (lua_type(L, -1) == LUA_TTABLE) WalkFunctions(lua_gettop(L), path, visited, 0);
+                lua_pop(L, 2);
+            }
+        }
+
+        // The path of the value at `index`, or nullptr.
+        [[nodiscard]] const json* PathOf(const int index) const {
+            const auto it = pathByPointer.find(lua_topointer(L, index));
+            return it == pathByPointer.end() ? nullptr : &it->second;
+        }
+
+        // Pushes the value saved as `path`; false (nothing pushed) if this
+        // state has nothing there.
+        bool Push(const json& path) const {
+            if (path.is_null()) return false;
+            const auto it = valueByPath.find(path.dump());
+            if (it == valueByPath.end()) return false;
+            it->second.push(L);
+            return true;
+        }
+
+    private:
+        lua_State* L;
+        std::unordered_map<const void*, json> pathByPointer;
+        std::unordered_map<std::string, sol::reference> valueByPath;
+        const void* neverNamed = nullptr;
+
+        static bool IsNamedKind(const int type) {
+            return type == LUA_TTABLE || type == LUA_TFUNCTION || type == LUA_TUSERDATA;
+        }
+
+        // The first name a value is found under is the one saves use.
+        void Add(const json& path, const int index) {
+            const int absolute = lua_absindex(L, index);
+            if (lua_topointer(L, absolute) == neverNamed) return;
+            pathByPointer.try_emplace(lua_topointer(L, absolute), path);
+            valueByPath.try_emplace(path.dump(), sol::reference(L, absolute));
+        }
+
+        // The functions in a table and the tables in it, by their path of
+        // string keys. Each table is walked once, under the first path.
+        void WalkFunctions(const int table, json& path, std::unordered_set<const void*>& visited, const int depth) {
+            if (depth > 6 || !visited.insert(lua_topointer(L, table)).second) return;
+            luaL_checkstack(L, 4, "naming a table's functions");
+
+            lua_pushnil(L);
+            while (lua_next(L, table) != 0) {
+                const int keyType = lua_type(L, -2);
+                if (keyType == LUA_TSTRING || (keyType == LUA_TNUMBER && lua_isinteger(L, -2))) {
+                    // Not lua_tostring on a number key: that would change it under lua_next.
+                    if (keyType == LUA_TSTRING) path.push_back(std::string(lua_tostring(L, -2)));
+                    else path.push_back(static_cast<std::int64_t>(lua_tointeger(L, -2)));
+                    if (lua_type(L, -1) == LUA_TFUNCTION) Add(path, -1);
+                    else if (lua_type(L, -1) == LUA_TTABLE) WalkFunctions(lua_gettop(L), path, visited, depth + 1);
+                    path.erase(path.size() - 1);
+                }
+                lua_pop(L, 1);
+            }
+        }
+    };
+
+    // Handles to one component of an entity, saved as owner + instance.
+    template <typename Handle>
+    bool EncodeInstanceHandle(lua_State* L, const int index, const char* kind, json& out) {
+        if (!sol::stack::check<Handle>(L, index, sol::no_panic)) return false;
+        const Handle& handle = sol::stack::get<Handle>(L, index);
+        out = {{"u", kind}, {"id", handle.ownerID}, {"inst", handle.instanceID}};
+        return true;
+    }
+
+    class LuaSaveWriter {
+    public:
+        LuaSaveWriter(lua_State* L, const NamedValues& named) : L(L), named(named) {}
+
+        json tables = json::array();
+        std::string where; // for warnings: the script and value being saved
+
+        // The value at `index`, or nullopt if it can't be saved.
+        std::optional<json> Encode(const int index) {
+            const int at = lua_absindex(L, index);
+
+            switch (lua_type(L, at)) {
+                case LUA_TNIL: return json(nullptr);
+                case LUA_TBOOLEAN: return json(lua_toboolean(L, at) != 0);
+                case LUA_TNUMBER:
+                    if (lua_isinteger(L, at)) return json(static_cast<std::int64_t>(lua_tointeger(L, at)));
+                    return json(static_cast<double>(lua_tonumber(L, at)));
+                case LUA_TSTRING: {
+                    size_t length = 0;
+                    const char* text = lua_tolstring(L, at, &length);
+                    return json(std::string(text, length));
+                }
+                case LUA_TTABLE: return EncodeTable(at);
+                case LUA_TFUNCTION:
+                case LUA_TLIGHTUSERDATA:
+                    if (const json* path = named.PathOf(at)) return json{{"n", *path}};
+                    Warn(lua_type(L, at) == LUA_TFUNCTION ? "a function that isn't a named function of a script, Global or the engine" : "a light userdata");
+                    return std::nullopt;
+                case LUA_TUSERDATA: return EncodeUserdata(at);
+                default:
+                    Warn(luaL_typename(L, at));
+                    return std::nullopt;
+            }
+        }
+
+    private:
+        lua_State* L;
+        const NamedValues& named;
+        std::unordered_map<const void*, std::size_t> tableIds;
+        std::unordered_set<std::string> warned;
+
+        void Warn(const std::string& what) {
+            const std::string message = where + ": " + what;
+            if (warned.insert(message).second) spdlog::warn("Game.SaveGame: {} can't be saved; it was left out", message);
+        }
+
+        std::optional<json> EncodeTable(const int at) {
+            if (const json* path = named.PathOf(at)) return json{{"n", *path}};
+
+            const void* pointer = lua_topointer(L, at);
+            if (const auto it = tableIds.find(pointer); it != tableIds.end()) return json{{"t", it->second}};
+
+            luaL_checkstack(L, 6, "saving a table");
+
+            const std::size_t id = tables.size();
+            tableIds[pointer] = id;
+            tables.push_back(nullptr);
+
+            json pairs = json::array();
+            lua_pushnil(L);
+            while (lua_next(L, at) != 0) {
+                std::optional<json> key = Encode(-2);
+                std::optional<json> value = key ? Encode(-1) : std::nullopt;
+                if (key && value) pairs.push_back(json::array({std::move(*key), std::move(*value)}));
+                lua_pop(L, 1);
+            }
+
+            if (lua_getmetatable(L, at)) {
+                lua_pop(L, 1);
+                Warn("a table's metatable");
+            }
+
+            tables[id] = {{"pairs", std::move(pairs)}};
+            return json{{"t", id}};
+        }
+
+        std::optional<json> EncodeUserdata(const int at) {
+            if (const json* path = named.PathOf(at)) return json{{"n", *path}};
+
+            if (sol::stack::check<Vector2>(L, at, sol::no_panic)) {
+                const Vector2 v = sol::stack::get<Vector2>(L, at);
+                return json{{"u", "Vector2"}, {"v", {v.x, v.y}}};
+            }
+            if (sol::stack::check<Vector3>(L, at, sol::no_panic)) {
+                const Vector3 v = sol::stack::get<Vector3>(L, at);
+                return json{{"u", "Vector3"}, {"v", {v.x, v.y, v.z}}};
+            }
+            if (sol::stack::check<Vector4>(L, at, sol::no_panic)) {
+                const Vector4 v = sol::stack::get<Vector4>(L, at);
+                return json{{"u", "Vector4"}, {"v", {v.x, v.y, v.z, v.w}}};
+            }
+            if (sol::stack::check<ScriptEntity>(L, at, sol::no_panic))
+                return json{{"u", "Entity"}, {"id", sol::stack::get<ScriptEntity>(L, at).ownerID}};
+            if (sol::stack::check<ScriptBehaviourRef>(L, at, sol::no_panic)) {
+                const ScriptBehaviourRef& ref = sol::stack::get<ScriptBehaviourRef>(L, at);
+                return json{{"u", "Script"}, {"id", ref.ownerID}, {"inst", ref.instanceID}};
+            }
+            if (sol::stack::check<ScriptSector>(L, at, sol::no_panic))
+                return json{{"u", "Sector"}, {"id", sol::stack::get<ScriptSector>(L, at).sectorID}};
+            if (sol::stack::check<ScriptSectorFloor>(L, at, sol::no_panic)) {
+                const ScriptSectorFloor& floor = sol::stack::get<ScriptSectorFloor>(L, at);
+                return json{{"u", "SectorFloor"}, {"id", floor.sectorID}, {"floor", floor.floorIndex}};
+            }
+            if (sol::stack::check<ScriptWall>(L, at, sol::no_panic))
+                return json{{"u", "Wall"}, {"id", sol::stack::get<ScriptWall>(L, at).wallID}};
+            if (sol::stack::check<ScriptTransform>(L, at, sol::no_panic))
+                return json{{"u", "Transform"}, {"id", sol::stack::get<ScriptTransform>(L, at).ownerID}};
+            if (sol::stack::check<ScriptUITransform>(L, at, sol::no_panic))
+                return json{{"u", "UITransform"}, {"id", sol::stack::get<ScriptUITransform>(L, at).ownerID}};
+
+            json out;
+            if (EncodeInstanceHandle<ScriptAudioSource>(L, at, "AudioSource", out) ||
+                EncodeInstanceHandle<ScriptSprite>(L, at, "Sprite", out) ||
+                EncodeInstanceHandle<ScriptRigidbody>(L, at, "Rigidbody", out) ||
+                EncodeInstanceHandle<ScriptModel>(L, at, "Model", out) ||
+                EncodeInstanceHandle<ScriptFlipbook>(L, at, "Flipbook", out) ||
+                EncodeInstanceHandle<ScriptPathfinder>(L, at, "Pathfinder", out) ||
+                EncodeInstanceHandle<ScriptParticleEmitter>(L, at, "ParticleEmitter", out) ||
+                EncodeInstanceHandle<ScriptMonsterAI>(L, at, "MonsterAI", out) ||
+                EncodeInstanceHandle<ScriptCollider>(L, at, "Collider", out) ||
+                EncodeInstanceHandle<ScriptPlayerController>(L, at, "PlayerController", out) ||
+                EncodeInstanceHandle<ScriptCamera>(L, at, "Camera", out) ||
+                EncodeInstanceHandle<ScriptUISprite>(L, at, "UISprite", out) ||
+                EncodeInstanceHandle<ScriptUIText>(L, at, "UIText", out) ||
+                EncodeInstanceHandle<ScriptUIButton>(L, at, "UIButton", out))
+                return out;
+
+            Warn("a value of an engine type saves don't know");
+            return std::nullopt;
+        }
+    };
+
+    template <typename Handle>
+    void PushInstanceHandle(lua_State* L, Level& level, const json& value) {
+        Handle handle;
+        handle.level = &level;
+        handle.ownerID = value.value("id", INVALID_ID);
+        handle.instanceID = value.value("inst", INVALID_COMPONENT_INSTANCE_ID);
+        sol::stack::push(L, handle);
+    }
+
+    class LuaSaveReader {
+    public:
+        LuaSaveReader(lua_State* L, Level& level, const NamedValues& named, const sol::table& global)
+            : L(L), level(level), named(named), global(global) {}
+
+        // Makes every table of the graph, then fills them. The one marked as
+        // Global is the live Global table: saved keys are written over it.
+        void ReadTables(const json& saved) {
+            if (!saved.is_array()) return;
+
+            tables.reserve(saved.size());
+            for (const json& entry : saved) {
+                if (entry.is_object() && entry.value("global", false)) tables.emplace_back(global);
+                else tables.emplace_back(sol::table(L, sol::create));
+            }
+
+            for (std::size_t i = 0; i < saved.size(); ++i) {
+                const json& entry = saved[i];
+                if (!entry.is_object() || !entry.contains("pairs")) continue;
+
+                tables[i].push(L);
+                const int table = lua_gettop(L);
+                for (const json& pair : entry["pairs"]) {
+                    if (!pair.is_array() || pair.size() != 2) continue;
+                    if (!Push(pair[0])) continue;
+                    if (lua_isnil(L, -1)) {
+                        lua_pop(L, 1);
+                        continue;
+                    }
+                    if (!Push(pair[1])) {
+                        lua_pop(L, 1);
+                        continue;
+                    }
+                    lua_rawset(L, table);
+                }
+                lua_pop(L, 1);
+            }
+        }
+
+        // Pushes the saved value; false (nothing pushed) when it can't be
+        // made again (a name this state doesn't have).
+        bool Push(const json& value) {
+            luaL_checkstack(L, 4, "loading a saved value");
+
+            switch (value.type()) {
+                case json::value_t::null: lua_pushnil(L); return true;
+                case json::value_t::boolean: lua_pushboolean(L, value.get<bool>()); return true;
+                case json::value_t::number_integer: lua_pushinteger(L, value.get<std::int64_t>()); return true;
+                case json::value_t::number_unsigned: lua_pushinteger(L, static_cast<lua_Integer>(value.get<std::uint64_t>())); return true;
+                case json::value_t::number_float: lua_pushnumber(L, value.get<double>()); return true;
+                case json::value_t::string: {
+                    const std::string& text = value.get_ref<const std::string&>();
+                    lua_pushlstring(L, text.data(), text.size());
+                    return true;
+                }
+                case json::value_t::object: return PushObject(value);
+                default: return false;
+            }
+        }
+
+    private:
+        lua_State* L;
+        Level& level;
+        const NamedValues& named;
+        sol::table global;
+        std::vector<sol::table> tables;
+        std::unordered_set<std::string> warned;
+
+        bool PushObject(const json& value) {
+            if (const auto it = value.find("t"); it != value.end()) {
+                const std::size_t id = it->get<std::size_t>();
+                if (id >= tables.size()) return false;
+                tables[id].push(L);
+                return true;
+            }
+
+            if (const auto it = value.find("n"); it != value.end()) {
+                if (named.Push(*it)) return true;
+                const std::string path = it->dump();
+                if (warned.insert(path).second)
+                    spdlog::warn("Game.LoadGame: the save names {}, which isn't there any more; it is left out", path);
+                return false;
+            }
+
+            const std::string kind = value.value("u", std::string());
+            const auto vector = [&](const std::size_t size) {
+                const auto v = value.find("v");
+                return v != value.end() && v->is_array() && v->size() == size;
+            };
+
+            if (kind == "Vector2" && vector(2)) {
+                sol::stack::push(L, Vector2{value["v"][0].get<float>(), value["v"][1].get<float>()});
+                return true;
+            }
+            if (kind == "Vector3" && vector(3)) {
+                sol::stack::push(L, Vector3{value["v"][0].get<float>(), value["v"][1].get<float>(), value["v"][2].get<float>()});
+                return true;
+            }
+            if (kind == "Vector4" && vector(4)) {
+                sol::stack::push(L, Vector4{value["v"][0].get<float>(), value["v"][1].get<float>(),
+                                            value["v"][2].get<float>(), value["v"][3].get<float>()});
+                return true;
+            }
+
+            const ID id = value.value("id", INVALID_ID);
+            if (kind == "Entity") { sol::stack::push(L, ScriptEntity{&level, id}); return true; }
+            if (kind == "Script") {
+                ScriptBehaviourRef ref;
+                ref.level = &level;
+                ref.ownerID = id;
+                ref.instanceID = value.value("inst", INVALID_SCRIPT_INSTANCE_ID);
+                sol::stack::push(L, ref);
+                return true;
+            }
+            if (kind == "Sector") { sol::stack::push(L, ScriptSector{&level, id}); return true; }
+            if (kind == "SectorFloor") {
+                ScriptSectorFloor floor;
+                floor.level = &level;
+                floor.sectorID = id;
+                floor.floorIndex = value.value("floor", -1);
+                sol::stack::push(L, floor);
+                return true;
+            }
+            if (kind == "Wall") { sol::stack::push(L, ScriptWall{&level, id}); return true; }
+            if (kind == "Transform") { sol::stack::push(L, ScriptTransform{&level, id}); return true; }
+            if (kind == "UITransform") { sol::stack::push(L, ScriptUITransform{&level, id}); return true; }
+            if (kind == "AudioSource") { PushInstanceHandle<ScriptAudioSource>(L, level, value); return true; }
+            if (kind == "Sprite") { PushInstanceHandle<ScriptSprite>(L, level, value); return true; }
+            if (kind == "Rigidbody") { PushInstanceHandle<ScriptRigidbody>(L, level, value); return true; }
+            if (kind == "Model") { PushInstanceHandle<ScriptModel>(L, level, value); return true; }
+            if (kind == "Flipbook") { PushInstanceHandle<ScriptFlipbook>(L, level, value); return true; }
+            if (kind == "Pathfinder") { PushInstanceHandle<ScriptPathfinder>(L, level, value); return true; }
+            if (kind == "ParticleEmitter") { PushInstanceHandle<ScriptParticleEmitter>(L, level, value); return true; }
+            if (kind == "MonsterAI") { PushInstanceHandle<ScriptMonsterAI>(L, level, value); return true; }
+            if (kind == "Collider") { PushInstanceHandle<ScriptCollider>(L, level, value); return true; }
+            if (kind == "PlayerController") { PushInstanceHandle<ScriptPlayerController>(L, level, value); return true; }
+            if (kind == "Camera") { PushInstanceHandle<ScriptCamera>(L, level, value); return true; }
+            if (kind == "UISprite") { PushInstanceHandle<ScriptUISprite>(L, level, value); return true; }
+            if (kind == "UIText") { PushInstanceHandle<ScriptUIText>(L, level, value); return true; }
+            if (kind == "UIButton") { PushInstanceHandle<ScriptUIButton>(L, level, value); return true; }
+
+            return false;
+        }
+    };
+
+    json ContactsJson(const std::vector<PhysicsSystem::CollisionPair>& pairs) {
+        json out = json::array();
+        for (const PhysicsSystem::CollisionPair& pair : pairs) out.push_back({pair.a, pair.b});
+        return out;
+    }
+
+    std::vector<PhysicsSystem::CollisionPair> ContactsFrom(const json& data) {
+        std::vector<PhysicsSystem::CollisionPair> pairs;
+        if (!data.is_array()) return pairs;
+        for (const json& pair : data)
+            if (pair.is_array() && pair.size() == 2) pairs.push_back({pair[0].get<ID>(), pair[1].get<ID>()});
+        return pairs;
+    }
+
+    std::string InstanceKey(const ScriptOwnerKind kind, const ID ownerID, const ScriptInstanceID instanceID) {
+        return std::to_string(static_cast<int>(kind)) + ":" + std::to_string(ownerID) + ":" + std::to_string(instanceID);
+    }
+}
+
+json LuaScriptSystem::CaptureSavedState(Level& level) {
+    ZoneScopedN("Scripting::CaptureSavedState");
+    lua_State* L = lua.lua_state();
+
+    RegisterAddedInstances();
+
+    // What each script adds itself, before anything is written down.
+    std::vector<std::optional<sol::table>> saveData(scriptInstances.size());
+    for (std::size_t i = 0; i < scriptInstances.size(); ++i) {
+        if (scriptInstances[i].destroyed || !scriptInstances[i].onSaveGameFunction.valid()) continue;
+        sol::table data(L, sol::create);
+        const ScriptInstance instance = scriptInstances[i];
+        CallLifecycle(instance, instance.onSaveGameFunction, "OnSaveGame", data);
+        saveData[i] = data;
+    }
+
+    const sol::table global = lua["Global"];
+
+    std::vector<std::vector<UpvalueSlot>> upvalues(scriptInstances.size());
+    NamedValues named(L, global);
+    for (std::size_t i = 0; i < scriptInstances.size(); ++i) {
+        if (scriptInstances[i].destroyed) continue;
+        upvalues[i] = CollectUpvalues(L, scriptInstances[i]);
+        named.AddScript(scriptInstances[i], upvalues[i]);
+    }
+    named.AddGlobalFunctions(global);
+    named.AddEngineGlobals();
+
+    LuaSaveWriter writer(L, named);
+
+    writer.where = "Global";
+    global.push(L);
+    const std::optional<json> globalValue = writer.Encode(-1);
+    lua_pop(L, 1);
+
+    json instances = json::array();
+    for (std::size_t i = 0; i < scriptInstances.size(); ++i) {
+        const ScriptInstance& instance = scriptInstances[i];
+        if (instance.destroyed) continue;
+
+        const std::string label = "script '" + instance.scriptId + "' on " + DescribeOwner(instance.ownerKind, instance.ownerID);
+
+        json saved;
+        saved["kind"] = static_cast<int>(instance.ownerKind);
+        saved["owner"] = instance.ownerID;
+        saved["inst"] = instance.instanceID;
+        saved["script"] = instance.scriptId;
+        saved["started"] = instance.started;
+        saved["enabled"] = instance.enabled;
+
+        // Public fields and other globals the script set.
+        json env = json::array();
+        instance.environment.push(L);
+        const int envIndex = lua_gettop(L);
+        lua_pushnil(L);
+        while (lua_next(L, envIndex) != 0) {
+            if (lua_type(L, -2) == LUA_TSTRING && lua_type(L, -1) != LUA_TFUNCTION) {
+                const std::string key = lua_tostring(L, -2);
+                if (!IsInjectedEnvName(key)) {
+                    writer.where = label + ", " + key;
+                    if (std::optional<json> value = writer.Encode(-1)) env.push_back(json::array({key, std::move(*value)}));
+                }
+            }
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+        saved["env"] = std::move(env);
+
+        json locals = json::array();
+        for (const UpvalueSlot& slot : upvalues[i]) {
+            slot.function.push(L);
+            lua_getupvalue(L, -1, slot.index);
+            if (lua_type(L, -1) != LUA_TFUNCTION) {
+                writer.where = label + ", local " + slot.key;
+                if (std::optional<json> value = writer.Encode(-1)) locals.push_back(json::array({slot.key, std::move(*value)}));
+            }
+            lua_pop(L, 2);
+        }
+        saved["locals"] = std::move(locals);
+
+        json invokes = json::array();
+        for (const PendingInvoke& invoke : instance.invokes) {
+            writer.where = label + ", an Invoke";
+            invoke.function.push(L);
+            const json* path = named.PathOf(-1);
+            const json functionPath = path ? *path : json();
+            lua_pop(L, 1);
+
+            if (functionPath.is_null()) {
+                spdlog::warn("Game.SaveGame: {}: an Invoke of a function that isn't one of the script's named functions can't be saved; it was left out", label);
+                continue;
+            }
+
+            json arguments = json::array();
+            bool argumentsSaved = true;
+            for (const sol::object& argument : invoke.arguments) {
+                argument.push(L);
+                std::optional<json> value = writer.Encode(-1);
+                lua_pop(L, 1);
+                if (!value) {
+                    argumentsSaved = false;
+                    break;
+                }
+                arguments.push_back(std::move(*value));
+            }
+            if (!argumentsSaved) continue;
+
+            invokes.push_back({{"handle", invoke.handle}, {"clock", static_cast<int>(invoke.clock)},
+                               {"remaining", invoke.remaining}, {"interval", invoke.interval},
+                               {"function", functionPath}, {"arguments", std::move(arguments)}});
+        }
+        saved["invokes"] = std::move(invokes);
+
+        if (saveData[i]) {
+            writer.where = label + ", OnSaveGame's data";
+            saveData[i]->push(L);
+            if (std::optional<json> value = writer.Encode(-1)) saved["saveData"] = std::move(*value);
+            lua_pop(L, 1);
+        }
+
+        instances.push_back(std::move(saved));
+    }
+
+    // The Global table is marked, so loading writes into the live one.
+    if (globalValue && globalValue->is_object() && globalValue->contains("t"))
+        writer.tables[(*globalValue)["t"].get<std::size_t>()]["global"] = true;
+
+    json state;
+    state["tables"] = std::move(writer.tables);
+    state["instances"] = std::move(instances);
+    state["lastCollisions"] = ContactsJson(lastCollisions);
+    state["lastTriggers"] = ContactsJson(lastTriggers);
+    state["fixedUpdateAccumulator"] = fixedUpdateAccumulator;
+    state["nextInvokeHandle"] = nextInvokeHandle;
+    return state;
+}
+
+void LuaScriptSystem::StartFromSave(Level& level, const json& state) {
+    ZoneScopedN("Scripting::StartFromSave");
+    lua_State* L = lua.lua_state();
+
+    scriptInstances.clear();
+    instanceIndexById.clear();
+    pendingDestroys.clear();
+    pendingScriptStarts.clear();
+    addedInstances.clear();
+    Prefab::ClearScriptCopies();
+    fixedUpdateAccumulator = state.value("fixedUpdateAccumulator", 0.0f);
+    invokeTick = 0;
+    LuaWrapperCache::Reset();
+
+    // The saved Global replaces this session's: the scripts' own top levels
+    // fill it again first, so its functions are there to be named.
+    sol::table global = lua["Global"];
+    global.clear();
+
+    for (ComponentScript& script : level.scripts.components)
+        InstantiateScript(level, ScriptOwnerKind::Entity, script.ownerID, script);
+    for (Sector& sector : level.sectors)
+        for (SectorScript& script : sector.scripts)
+            InstantiateScript(level, ScriptOwnerKind::Sector, sector.id, script);
+
+    std::unordered_map<std::string, const json*> savedByKey;
+    if (const auto it = state.find("instances"); it != state.end() && it->is_array())
+        for (const json& saved : *it)
+            savedByKey[InstanceKey(static_cast<ScriptOwnerKind>(saved.value("kind", 0)), saved.value("owner", INVALID_ID),
+                                   saved.value("inst", INVALID_SCRIPT_INSTANCE_ID))] = &saved;
+
+    std::vector<std::vector<UpvalueSlot>> upvalues(scriptInstances.size());
+    NamedValues named(L, global);
+    for (std::size_t i = 0; i < scriptInstances.size(); ++i) {
+        upvalues[i] = CollectUpvalues(L, scriptInstances[i]);
+        named.AddScript(scriptInstances[i], upvalues[i]);
+    }
+    named.AddGlobalFunctions(global);
+    named.AddEngineGlobals();
+
+    LuaSaveReader reader(L, level, named, global);
+    reader.ReadTables(state.value("tables", json::array()));
+
+    std::int64_t highestHandle = state.value("nextInvokeHandle", std::int64_t{1}) - 1;
+
+    // Which instances came back with their state (the rest start as new).
+    std::vector<const json*> restored(scriptInstances.size(), nullptr);
+
+    for (std::size_t i = 0; i < scriptInstances.size(); ++i) {
+        ScriptInstance& instance = scriptInstances[i];
+        const auto found = savedByKey.find(InstanceKey(instance.ownerKind, instance.ownerID, instance.instanceID));
+        if (found == savedByKey.end()) continue;
+        const json& saved = *found->second;
+
+        if (saved.value("script", std::string()) != instance.scriptId) {
+            spdlog::warn("Game.LoadGame: {} runs '{}' now but ran '{}' when it was saved; it starts fresh",
+                         DescribeOwner(instance.ownerKind, instance.ownerID), instance.scriptId, saved.value("script", std::string()));
+            continue;
+        }
+        restored[i] = &saved;
+
+        instance.environment.push(L);
+        const int env = lua_gettop(L);
+        for (const json& pair : saved.value("env", json::array())) {
+            if (!pair.is_array() || pair.size() != 2 || !pair[0].is_string()) continue;
+            const std::string& key = pair[0].get_ref<const std::string&>();
+            lua_pushlstring(L, key.data(), key.size());
+            if (!reader.Push(pair[1])) {
+                lua_pop(L, 1);
+                continue;
+            }
+            lua_rawset(L, env);
+        }
+        lua_pop(L, 1);
+
+        std::unordered_map<std::string, const UpvalueSlot*> slotByKey;
+        for (const UpvalueSlot& slot : upvalues[i]) slotByKey[slot.key] = &slot;
+
+        for (const json& pair : saved.value("locals", json::array())) {
+            if (!pair.is_array() || pair.size() != 2 || !pair[0].is_string()) continue;
+            const auto slot = slotByKey.find(pair[0].get<std::string>());
+            if (slot == slotByKey.end()) continue; // the script's code changed since
+            slot->second->function.push(L);
+            if (reader.Push(pair[1])) lua_setupvalue(L, -2, slot->second->index);
+            lua_pop(L, 1);
+        }
+
+        for (const json& savedInvoke : saved.value("invokes", json::array())) {
+            if (!named.Push(savedInvoke.value("function", json()))) continue;
+            PendingInvoke invoke;
+            invoke.function = sol::protected_function(L, -1);
+            lua_pop(L, 1);
+
+            invoke.handle = savedInvoke.value("handle", std::int64_t{0});
+            invoke.clock = static_cast<InvokeClock>(savedInvoke.value("clock", 0));
+            invoke.remaining = savedInvoke.value("remaining", 0.0);
+            invoke.interval = savedInvoke.value("interval", -1.0);
+            invoke.createdTick = 0;
+
+            bool argumentsLoaded = true;
+            for (const json& argument : savedInvoke.value("arguments", json::array())) {
+                if (!reader.Push(argument)) {
+                    argumentsLoaded = false;
+                    break;
+                }
+                invoke.arguments.push_back(sol::object(L, -1));
+                lua_pop(L, 1);
+            }
+            if (!argumentsLoaded) continue;
+
+            highestHandle = std::max(highestHandle, invoke.handle);
+            instance.invokes.push_back(std::move(invoke));
+        }
+
+        instance.started = saved.value("started", true);
+    }
+
+    nextInvokeHandle = std::max(nextInvokeHandle, highestHandle + 1);
+
+    lastSectorOccupants.clear();
+    for (const Sector& sector : level.sectors) lastSectorOccupants[sector.id] = sector.entitiesInside;
+
+    lastEntitySectors.clear();
+    for (const ScriptInstance& instance : scriptInstances)
+        if (instance.ownerKind == ScriptOwnerKind::Entity)
+            lastEntitySectors[instance.ownerID] = GetEntitySectorID(level, instance.ownerID);
+
+    lastCollisions = ContactsFrom(state.value("lastCollisions", json()));
+    lastTriggers = ContactsFrom(state.value("lastTriggers", json()));
+
+    // Restored scripts carry on as they were; new ones start like any.
+    for (std::size_t i = 0; i < scriptInstances.size(); ++i) {
+        ScriptInstance& instance = scriptInstances[i];
+        const ScriptAttachmentData* script = ResolveAttachment(level, instance);
+        const bool active = EffectiveEnabled(level, instance, script);
+
+        if (restored[i] != nullptr && instance.started) {
+            // As saved: if that differs, the next Update calls OnEnable or
+            // OnDisable, as it would have.
+            instance.enabled = restored[i]->value("enabled", active);
+            continue;
+        }
+        if (!active) continue;
+
+        instance.enabled = true;
+        CallLifecycle(instance, instance.onEnableFunction, "OnEnable");
+        CallLifecycle(instance, instance.startFunction, "Start");
+        instance.started = true;
+    }
+
+    // OnLoadGame runs from FinishLoadGame, once the events run too.
+    pendingLoadGameCalls.clear();
+    for (std::size_t i = 0; i < scriptInstances.size(); ++i) {
+        if (restored[i] == nullptr || !scriptInstances[i].onLoadGameFunction.valid()) continue;
+
+        sol::table data(L, sol::create);
+        if (const auto it = restored[i]->find("saveData"); it != restored[i]->end() && reader.Push(*it)) {
+            if (lua_type(L, -1) == LUA_TTABLE) data = sol::table(L, -1);
+            lua_pop(L, 1);
+        }
+
+        pendingLoadGameCalls.emplace_back(scriptInstances[i].serial, data);
+    }
+}
+
+void LuaScriptSystem::FinishLoadGame() {
+    for (auto& [serial, data] : std::exchange(pendingLoadGameCalls, {})) {
+        for (std::size_t i = 0; i < scriptInstances.size(); ++i) {
+            if (scriptInstances[i].serial != serial || scriptInstances[i].destroyed) continue;
+
+            // Copied: the instance can move while the handler runs.
+            const ScriptInstance instance = scriptInstances[i];
+            CallLifecycle(instance, instance.onLoadGameFunction, "OnLoadGame", data);
+            break;
+        }
+    }
 }

@@ -46,7 +46,7 @@ from wad import Wad  # noqa: E402
 WORD_LUMPS = {
     "New Game": "M_NGAME", "Quit Game": "M_QUITG", "Options": "M_OPTION", "Off": "M_MSGOFF",
     "Choose Skill Level": "M_SKILL", "Skill 1": "M_JKILL", "Skill 2": "M_ROUGH", "Skill 3": "M_HURT",
-    "Skill 4": "M_ULTRA", "Skill 5": "M_NMARE",
+    "Skill 4": "M_ULTRA", "Skill 5": "M_NMARE", "Save Game": "M_SAVEG", "Load Game": "M_LOADG",
     "Finished": "WIF", "Kills": "WIOSTK", "Items": "WIOSTI", "Secret": "WISCRT2", "Time": "WITIME",
 }
 

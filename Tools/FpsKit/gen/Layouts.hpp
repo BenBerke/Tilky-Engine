@@ -104,11 +104,14 @@ struct LayoutB {
     }
 
     // The blinking skull. It moves itself next to the selected button of `tag`.
-    ID Cursor(const Str& tag, const bool enabled = true, const int startItem = 1) {
+    // ignoreOpeningEnter: the menu is opened with Enter from a menu above it, so
+    // that Enter mustn't pick its first row too.
+    ID Cursor(const Str& tag, const bool enabled = true, const int startItem = 1, const bool ignoreOpeningEnter = false) {
         const ID entityID = Image(tag + " Cursor", D(0, 0), D(20, 19), "UI/Pictures/M_SKULL1.png", {1, 1, 1, 1}, {tag}, enabled);
         ComponentScript& script = AddLua(At(entityID), "Scripts/UI/MenuCursor");
         script.publicValues["menuTag"] = tag;
         if (startItem != 1) script.publicValues["startItem"] = startItem;
+        if (ignoreOpeningEnter) script.publicValues["ignoreOpeningEnter"] = true;
         return entityID;
     }
 
@@ -355,6 +358,97 @@ inline std::vector<ID> AddOptions(LayoutB& m, const float x, const float top, co
     return shown;
 }
 
+// How wide `text` is in Fonts/Classic HUD.ttf at font size 43.2 (one font pixel per
+// Doom pixel of height), in Doom's 320 x 200 pixels. Glyph widths are
+// Tools/FpsKit/letters.py's; ttf.py puts 2 pixels after each glyph and makes a space 5.
+// Doom's pixels are 1.2 times taller than wide, so a square font pixel is 1.2 of them across.
+inline float HudTextWidth(const Str& text) {
+    float width = 0.0f;
+    for (const char c : text) {
+        const char u = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        int w = 6;
+        if (u == ' ') { width += 5.0f; continue; }
+        if (u == 'I' || u == '1' || u == '-') w = 4;
+        else if (u == 'M' || u == 'N' || u == 'W' || u == '%') w = 7;
+        else if (u == '.' || u == ',' || u == '!' || u == '\'' || u == ':') w = 2;
+        else if (u == '(' || u == ')') w = 3;
+        width += static_cast<float>(w + 2);
+    }
+    return (width - 2.0f) * 1.2f;
+}
+
+// Doom's Save Game / Load Game list: six slots (Load also lists the autosave first),
+// each a dark row showing the level and when it was saved. Scripts/UI/SaveSlot.lua
+// writes the rows and saves or loads; SaveGames.lua does the rest. `back` is what
+// the Back row (and Escape, in the pause menu) shows again.
+inline constexpr int kSaveSlots = 6;
+
+inline void AddSaveMenu(LayoutB& m, const bool saving, const std::vector<DirectCall>& back) {
+    const Str tag = saving ? "Save Menu" : "Load Menu";
+    const Str kind = saving ? "Save" : "Load";
+    const std::vector<Str> tags = {tag};
+    // Seven rows on the load list (with the autosave) and Back, ending at the
+    // status bar (168).
+    constexpr float left = 48.0f, right = 272.0f, top = 29.0f, step = 17.0f, height = 15.0f;
+    std::vector<ID> shown;
+
+    shown.push_back(m.Image(tag + " Dim", {0, 0}, {1, 1}, "", {0, 0, 0, 0.6f}, tags, false));
+    shown.push_back(m.WordCentred(tag + " Title", 8, saving ? "Save Game" : "Load Game", tags, false));
+
+    std::vector<Str> slots;
+    if (!saving) slots.push_back("autosave");
+    for (int i = 1; i <= kSaveSlots; ++i) slots.push_back("slot" + std::to_string(i));
+
+    for (size_t i = 0; i < slots.size(); ++i) {
+        const float y = top + static_cast<float>(i) * step;
+        const bool autosave = slots[i] == "autosave";
+        const Str row = kind + " Slot " + (autosave ? Str("Auto") : slots[i].substr(4));
+
+        const ID box = m.Image(row, D(left, y), D(right, y + height), "", {0.14f, 0.1f, 0.1f, 0.9f}, tags, false);
+        m.MakeButton(box, row, {Dp("Go", PayloadDispatchEntityCallFunction{"Pick"})});
+        {
+            ComponentScript& script = AddLua(m.At(box), "Scripts/UI/SaveSlot");
+            script.publicValues["slot"] = slots[i];
+            script.publicValues["mode"] = Str(saving ? "save" : "load");
+            script.publicValues["menuTag"] = tag;
+            script.publicValues["nameLabel"] = row + " Name";
+            script.publicValues["dateLabel"] = row + " Date";
+            if (autosave) script.publicValues["prefix"] = Str("Auto: ");
+        }
+        shown.push_back(box);
+        // SaveSlot.lua writes and places these.
+        shown.push_back(m.Label(row + " Name", D(left + 4, y + 3), "", 43.2f, {0.86f, 0.1f, 0.1f, 1}, kHudFont, tags, false));
+        shown.push_back(m.Label(row + " Date", D(right - 60, y + 3), "", 43.2f, {0.7f, 0.7f, 0.7f, 1}, kHudFont, tags, false));
+    }
+
+    shown.push_back(m.Button(kind + " Back", left, top + static_cast<float>(slots.size()) * step + 1.0f, "Back", {},
+                             back, tags, false));
+    shown.push_back(m.Cursor(tag, false, 1, true));
+
+    for (const ID entityID : shown) m.Showable(entityID);
+}
+
+// Saving over a filled slot asks first, as Doom's quick save does. SaveGames.lua
+// reads Y and N while it shows.
+inline void AddOverwriteQuestion(LayoutB& m) {
+    const std::vector<Str> question = {"Overwrite Question"};
+    m.Showable(m.Image("Overwrite Dim", {0, 0}, {1, 1}, "", {0, 0, 0, 0.6f}, question, false));
+    const std::vector<Str> lines = {"Overwrite this saved game?", "", "Press Y or N."};
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (lines[i].empty()) continue;
+        const float y = 100.0f - static_cast<float>(lines.size()) * 5.0f + static_cast<float>(i) * 10.0f;
+        m.Showable(m.Label("Overwrite Line " + std::to_string(i + 1), D((320.0f - HudTextWidth(lines[i])) * 0.5f, y), lines[i], 43.2f,
+                           {0.9f, 0.1f, 0.1f, 1}, kHudFont, question, false));
+    }
+}
+
+// The always-enabled entity running SaveGames.lua.
+inline void AddSaveControl(LayoutB& m, const bool mainMenu) {
+    const ID control = m.Add("Save Control", {0, 0}, {0, 0});
+    ComponentScript& script = AddLua(m.At(control), "Scripts/UI/SaveGames");
+    if (mainMenu) script.publicValues["mainMenu"] = true;
+}
+
 inline void BuildPause(LayoutB& p) {
     const std::vector<Str> tags = {"Pause Menu"};
     std::vector<ID> shown;
@@ -368,7 +462,23 @@ inline void BuildPause(LayoutB& p) {
         esc.input = KeyEventInput::KEY;
         esc.key = SDL_SCANCODE_ESCAPE;
         e.events.push_back(Ev(esc, {Self("Open"), Tagged("Pause Menu", "Show")}, If("MenuState", EQ, 0)));
-        e.events.push_back(Ev(esc, {Self("Close"), Tagged("Pause Menu", "Hide"), Tagged("Options Menu", "Hide")}, If("MenuState", EQ, 1)));
+        e.events.push_back(Ev(esc, {Self("Close"), Tagged("Pause Menu", "Hide"), Tagged("Options Menu", "Hide"), Tagged("Save Menu", "Hide"),
+                                    Tagged("Load Menu", "Hide"), Tagged("Overwrite Question", "Hide")}, If("MenuState", EQ, 1)));
+
+        // SaveGames.lua and SaveSlot.lua: the save and load lists and the question.
+        const auto on = [&](const Str& signal, std::vector<DirectCall> calls, const bool onlyWhilePlaying) {
+            PayloadLuaSignal payload;
+            payload.name = signal;
+            if (onlyWhilePlaying) e.events.push_back(Ev(payload, std::move(calls), If("MenuState", EQ, 0)));
+            else e.events.push_back(Ev(payload, std::move(calls)));
+        };
+        on("Open Save Menu", {Self("Open"), Tagged("Save Menu", "Show")}, true);
+        on("Open Load Menu", {Self("Open"), Tagged("Load Menu", "Show")}, true);
+        on("Quick Save Ask", {Self("Open"), Tagged("Overwrite Question", "Show")}, true);
+        on("Save Menu Done", {Self("Close"), Tagged("Save Menu", "Hide")}, false);
+        on("Overwrite Ask", {Tagged("Save Menu", "Hide"), Tagged("Overwrite Question", "Show")}, false);
+        on("Overwrite Back", {Tagged("Overwrite Question", "Hide"), Tagged("Save Menu", "Show")}, false);
+        on("Overwrite Done", {Self("Close"), Tagged("Overwrite Question", "Hide")}, false);
         e.dispatches.push_back(Dp("Open", PayloadDispatchPause{}, 0.0f, {Then(Self("Mark Open"))}));
         e.dispatches.push_back(Dp("Open", Play("World/fast door open")));
         e.dispatches.push_back(Dp("Mark Open", SetVar("MenuState", 1)));
@@ -381,30 +491,44 @@ inline void BuildPause(LayoutB& p) {
     {
         const json& logo = Art("pictures", "M_DOOM");
         const float w = logo.is_array() ? logo[0].get<float>() : 159.0f, h = logo.is_array() ? logo[1].get<float>() : 37.0f;
-        shown.push_back(p.Image("Logo", D((320 - w) * 0.5f, 10), D((320 + w) * 0.5f, 10 + h), "UI/Pictures/M_DOOM.png", {1, 1, 1, 1}, tags, false));
+        shown.push_back(p.Image("Logo", D((320 - w) * 0.5f, 8), D((320 + w) * 0.5f, 8 + h), "UI/Pictures/M_DOOM.png", {1, 1, 1, 1}, tags, false));
     }
 
-    shown.push_back(p.Button("Resume", kMenuX, MenuY(64, 0), "Resume",
+    // Seven rows, so closer than the other menus', between the logo (8 to 45)
+    // and the status bar (168): Quit Game's 19 px word ends at 168.
+    const auto row = [](const int index) { return 47.0f + static_cast<float>(index) * 17.0f; };
+
+    shown.push_back(p.Button("Resume", kMenuX, row(0), "Resume",
         {Dp("Go", PayloadDispatchResume{}), Dp("Go", SetVar("MenuState", 0))}, {Tagged("Pause Menu", "Hide")}, tags, false));
 
-    shown.push_back(p.Button("Restart Level", kMenuX, MenuY(64, 1), "Restart Level",
+    shown.push_back(p.Button("Save Game", kMenuX, row(1), "Save Game", {},
+        {Tagged("Pause Menu", "Hide"), Tagged("Save Menu", "Show")}, tags, false));
+    shown.push_back(p.Button("Load Game", kMenuX, row(2), "Load Game", {},
+        {Tagged("Pause Menu", "Hide"), Tagged("Load Menu", "Show")}, tags, false));
+
+    shown.push_back(p.Button("Restart Level", kMenuX, row(3), "Restart Level",
         {Dp("Go", PayloadDispatchResume{}), Dp("Go", SetVar("PistolStart", 1)), Dp("Go", PayloadDispatchEntityCallFunction{"RestartThisLevel"})}, {Tagged("Pause Menu", "Hide")}, tags, false));
     AddLua(p.At(shown.back()), "Scripts/UI/RestartLevel");
 
-    shown.push_back(p.Button("Options", kMenuX, MenuY(64, 2), "Options", {},
+    shown.push_back(p.Button("Options", kMenuX, row(4), "Options", {},
         {Tagged("Pause Menu", "Hide"), Tagged("Options Menu", "Show")}, tags, false));
 
     {
         PayloadDispatchLoadLevel menu;
         menu.levelName = "Main Menu";
-        shown.push_back(p.Button("Main Menu", kMenuX, MenuY(64, 3), "Main Menu",
+        shown.push_back(p.Button("Main Menu", kMenuX, row(5), "Main Menu",
             {Dp("Go", PayloadDispatchResume{}), Dp("Go", menu)}, {Tagged("Pause Menu", "Hide")}, tags, false));
     }
-    shown.push_back(p.Button("Quit", kMenuX, MenuY(64, 4), "Quit Game", {Dp("Go", PayloadDispatchQuit{})}, {}, tags, false));
+    shown.push_back(p.Button("Quit", kMenuX, row(6), "Quit Game", {Dp("Go", PayloadDispatchQuit{})}, {}, tags, false));
     shown.push_back(p.Cursor("Pause Menu", false));
     AddOptions(p, kMenuX, 84.0f, "Pause Menu", {p.Image("Options Dim", {0, 0}, {1, 0.84f}, "", {0, 0, 0, 0.45f}, {"Options Menu"}, false)});
 
     for (const ID entityID : shown) p.Showable(entityID);
+
+    AddSaveMenu(p, true, {Tagged("Save Menu", "Hide"), Tagged("Pause Menu", "Show")});
+    AddSaveMenu(p, false, {Tagged("Load Menu", "Hide"), Tagged("Pause Menu", "Show")});
+    AddOverwriteQuestion(p);
+    AddSaveControl(p, false);
 }
 
 inline void BuildDeath(LayoutB& d) {
@@ -547,25 +671,6 @@ inline void BuildVictory(LayoutB& v) {
     for (const ID entityID : shown) v.Showable(entityID);
 }
 
-// How wide `text` is in Fonts/Classic HUD.ttf at font size 43.2 (one font pixel per
-// Doom pixel of height), in Doom's 320 x 200 pixels. Glyph widths are
-// Tools/FpsKit/letters.py's; ttf.py puts 2 pixels after each glyph and makes a space 5.
-// Doom's pixels are 1.2 times taller than wide, so a square font pixel is 1.2 of them across.
-inline float HudTextWidth(const Str& text) {
-    float width = 0.0f;
-    for (const char c : text) {
-        const char u = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        int w = 6;
-        if (u == ' ') { width += 5.0f; continue; }
-        if (u == 'I' || u == '1' || u == '-') w = 4;
-        else if (u == 'M' || u == 'N' || u == 'W' || u == '%') w = 7;
-        else if (u == '.' || u == ',' || u == '!' || u == '\'' || u == ':') w = 2;
-        else if (u == '(' || u == ')') w = 3;
-        width += static_cast<float>(w + 2);
-    }
-    return (width - 2.0f) * 1.2f;
-}
-
 // New Game -> Choose Skill Level, as Doom's: Freedoom's five skill names, the skull
 // starting on the third, and Nightmare asking first. Scripts/UI/NewGame.lua starts the
 // game; Select Level leads here too, remembering which level was picked. Laid out like
@@ -646,9 +751,11 @@ inline void BuildMainMenu(LayoutB& m) {
     }
     m.Showable(m.Button("Select Level", x, MenuY(top, 1), "Select Level", {},
                         {Tagged("Main Items", "Hide"), Tagged("Level List", "Show"), Tagged("Level Arrows", "Show")}, items));
-    m.Showable(m.Button("Options", x, MenuY(top, 2), "Options", {},
+    m.Showable(m.Button("Load Game", x, MenuY(top, 2), "Load Game", {},
+                        {Tagged("Main Items", "Hide"), Tagged("Load Menu", "Show")}, items));
+    m.Showable(m.Button("Options", x, MenuY(top, 3), "Options", {},
                         {Tagged("Main Items", "Hide"), Tagged("Options Menu", "Show")}, items));
-    m.Showable(m.Button("Quit", x, MenuY(top, 3), "Quit Game", {Dp("Go", PayloadDispatchQuit{})}, {}, items));
+    m.Showable(m.Button("Quit", x, MenuY(top, 4), "Quit Game", {Dp("Go", PayloadDispatchQuit{})}, {}, items));
     AddOptions(m, x, top, "Main Items");
     m.Showable(m.Cursor("Main Items"));
 
@@ -684,6 +791,9 @@ inline void BuildMainMenu(LayoutB& m) {
     m.Showable(m.Cursor("Level List", false));
 
     BuildSkillMenu(m, {"Main Items"}, {"Level List", "Level Arrows"});
+
+    AddSaveMenu(m, false, {Tagged("Load Menu", "Hide"), Tagged("Main Items", "Show")});
+    AddSaveControl(m, true);
 }
 
 inline LayoutIDs MakeLayouts() {

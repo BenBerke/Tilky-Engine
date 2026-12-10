@@ -37,6 +37,8 @@
 #include "Headers/Runtime/Gameplay/ParticleSystem.hpp"
 #include "Headers/Runtime/Gameplay/UIButtonSystem.hpp"
 #include "Headers/Runtime/ObjectStateSaves.hpp"
+#include "Headers/Runtime/GameSaves.hpp"
+#include <nlohmann/json.hpp>
 #include "Headers/Runtime/Renderer/IRenderer.hpp"
 #include "Headers/Runtime/Renderer/PostShaders.hpp"
 #include "Headers/Runtime/Scripting/CSharp/CSharpScripting.hpp"
@@ -375,12 +377,148 @@ namespace LevelSystem {
         }
     }
 
+    namespace {
+        // What dispatches need from the scripting side.
+        EventSystem::Hooks MakeEventHooks() {
+            return {
+                .callFunction = [](Level& lvl, const ID entityID, const std::string& functionName, const ID instigatorID) {
+                    scriptingSystem.DispatchEntityEvent(lvl, entityID, functionName, instigatorID);
+                },
+                .callLuaFunction = [](Level& lvl, const EventOwnerKind ownerKind, const ID ownerID, const std::string& script,
+                                      const std::string& functionName) {
+                    scriptingSystem.CallPublicFunction(lvl, ownerKind == EventOwnerKind::SECTOR, ownerID, script, functionName);
+                },
+                .onTeleported = [](Level& lvl, const ID entityID, const Vector3& from) {
+                    scriptingSystem.DispatchTeleport(lvl, entityID, from);
+                },
+                .destroyEntity = [](const ID entityID) { LuaScriptRuntime::QueueEntityDestroy(entityID); },
+                .spawnPrefab = [](Level& lvl, const std::string& prefab) {
+                    const ID id = Prefab::Instantiate(lvl, prefab);
+                    if (id != INVALID_ID) LuaScriptRuntime::QueueEntityScriptsStart(id);
+                    return id;
+                },
+                .loadLevel = [](const std::string& levelName) {
+                    // Checked like Game.LoadLevel, so a wrong name says so here.
+                    std::string errorMessage;
+                    if (LevelSerialization::FindLevelPath(levelName, &errorMessage).empty()) {
+                        spdlog::warn("Load Level dispatch: {}", errorMessage);
+                        return;
+                    }
+
+                    RequestLevelLoad(levelName);
+                },
+                .pause = [] { PauseGame(); },
+                .resume = [](const Level& lvl) { ResumeGame(lvl); },
+                .quit = [] { RequestQuit(); },
+                .getScriptField = [](Level& lvl, const ID entityID, const int scriptIndex, const std::string& field) {
+                    return scriptingSystem.GetScriptField(lvl, entityID, scriptIndex, field);
+                },
+                .setScriptField = [](Level& lvl, const ID entityID, const int scriptIndex, const std::string& field,
+                                     const FieldValueKind kind, const FieldValue& value) {
+                    scriptingSystem.SetScriptField(lvl, entityID, scriptIndex, field, kind, value);
+                },
+            };
+        }
+
+        void StartMonsterAI(Level& level) {
+            MonsterAISystem::Start(level, [&level](const ID entityID, const MonsterAISystem::NoticeKind kind, const ID otherID) {
+                scriptingSystem.DispatchMonsterNotice(level, entityID, kind, otherID);
+
+                switch (kind) {
+                    case MonsterAISystem::NoticeKind::TARGET_SPOTTED: EventSystem::FireMonsterTargetSpotted(level, entityID, otherID); break;
+                    case MonsterAISystem::NoticeKind::TARGET_LOST: EventSystem::FireMonsterTargetLost(level, entityID); break;
+                    case MonsterAISystem::NoticeKind::MELEE_READY: EventSystem::FireMonsterMeleeReady(level, entityID, otherID); break;
+                    case MonsterAISystem::NoticeKind::MISSILE_READY: EventSystem::FireMonsterMissileReady(level, entityID, otherID); break;
+                    case MonsterAISystem::NoticeKind::PAIN: EventSystem::FireMonsterPain(level, entityID, otherID); break;
+                    case MonsterAISystem::NoticeKind::ACTIVE: EventSystem::FireMonsterActive(level, entityID, otherID); break;
+                    case MonsterAISystem::NoticeKind::DIED: EventSystem::FireMonsterDied(level, entityID, otherID); break;
+                }
+            });
+        }
+    }
+
     void Start(Level &level) {
         StartLevel(level, nullptr);
     }
 
     void ContinueLevel(Level &level, const LevelTransfer::Result& transfer) {
         StartLevel(level, &transfer);
+    }
+
+    nlohmann::json CaptureSavedState(Level& level) {
+        nlohmann::json state;
+        state["scripts"] = scriptingSystem.CaptureSavedState(level);
+        state["events"] = EventSystem::CaptureState(level);
+        state["cursor"] = {{"lock", static_cast<int>(InputManager::GetCursorLockMode())},
+                           {"visible", InputManager::IsCursorVisible()}};
+        state["postShaders"] = PostShaders::CaptureState();
+        state["controller"] = {{"reported", reportedControllerID}, {"previous", previousControllerID}};
+        return state;
+    }
+
+    void StartFromSave(Level& level, const nlohmann::json& levelRuntime, const nlohmann::json& systems) {
+        ZoneScopedN("LevelSystemStartFromSave");
+        if (!EnsureScriptingInitialized()) return;
+
+        CaptureStartingSettings(level);
+
+        // The project's defaults compile; then the stack goes back as saved.
+        StartPostShaders(level);
+        if (const auto it = systems.find("postShaders"); it != systems.end()) PostShaders::RestoreState(*it);
+
+        ObjectStateSaves::Restore(level);
+
+        SoundManager::SetListenerGain(level.listenerSettings.masterGain);
+        SoundManager::SetListenerDopplerFactor(level.listenerSettings.dopplerFactor);
+        SoundManager::SetListenerSpeedOfSound(level.listenerSettings.speedOfSound);
+        SoundManager::SetListenerDistanceModel(level.listenerSettings.distanceModel);
+
+        // The saved level has the cameras and controllers that were active.
+        if (const ComponentCamera *camera = GetActiveCamera(level)) level.ActivateCamera(*camera);
+        if (const ComponentPlayerController *controller = GetActivePlayerController(level))
+            level.ActivatePlayerController(*controller);
+        reportedControllerID = INVALID_ENTITY_ID;
+        previousControllerID = INVALID_ENTITY_ID;
+        if (const auto it = systems.find("controller"); it != systems.end() && it->is_object()) {
+            reportedControllerID = it->value("reported", INVALID_ENTITY_ID);
+            previousControllerID = it->value("previous", INVALID_ENTITY_ID);
+        }
+
+        for (ComponentTransform &transform: level.transforms.components)
+            transform.UpdateObjectSectorAndFloor(level.sectors);
+
+        if (GetActiveCamera(level) == nullptr) {
+            spdlog::error("Game.LoadGame: the saved level has no active camera");
+            return;
+        }
+
+        // These reset what they run on; the save's values go back after.
+        ParticleSystem::Start();
+        PathfinderSystem::Start(level);
+        StartMonsterAI(level);
+        FlipbookSystem::Start(level);
+        GameSaves::RestoreLevelRuntime(level, levelRuntime);
+
+        // The cameras' rotations were applied when the game was saved;
+        // RestoreLevelRuntime gave them back their applied flag.
+
+        {
+            ZoneScopedN("Scripting System StartFromSave");
+            const auto it = systems.find("scripts");
+            scriptingSystem.StartFromSave(level, it != systems.end() ? *it : nlohmann::json::object());
+        }
+
+        EventSystem::Start(level, MakeEventHooks());
+        if (const auto it = systems.find("events"); it != systems.end()) EventSystem::RestoreState(level, *it);
+
+        UIButtonSystem::Start(level);
+
+        if (const auto it = systems.find("cursor"); it != systems.end() && it->is_object()) {
+            InputManager::SetCursorLockMode(static_cast<InputManager::CursorLockMode>(it->value("lock", 0)));
+            InputManager::SetCursorVisible(it->value("visible", true));
+        }
+
+        scriptingSystem.FinishLoadGame();
     }
 
     namespace {
@@ -456,19 +594,7 @@ namespace LevelSystem {
         // Before the scripts' Start, so what they tell these there counts.
         ParticleSystem::Start();
         PathfinderSystem::Start(level);
-        MonsterAISystem::Start(level, [&level](const ID entityID, const MonsterAISystem::NoticeKind kind, const ID otherID) {
-            scriptingSystem.DispatchMonsterNotice(level, entityID, kind, otherID);
-
-            switch (kind) {
-                case MonsterAISystem::NoticeKind::TARGET_SPOTTED: EventSystem::FireMonsterTargetSpotted(level, entityID, otherID); break;
-                case MonsterAISystem::NoticeKind::TARGET_LOST: EventSystem::FireMonsterTargetLost(level, entityID); break;
-                case MonsterAISystem::NoticeKind::MELEE_READY: EventSystem::FireMonsterMeleeReady(level, entityID, otherID); break;
-                case MonsterAISystem::NoticeKind::MISSILE_READY: EventSystem::FireMonsterMissileReady(level, entityID, otherID); break;
-                case MonsterAISystem::NoticeKind::PAIN: EventSystem::FireMonsterPain(level, entityID, otherID); break;
-                case MonsterAISystem::NoticeKind::ACTIVE: EventSystem::FireMonsterActive(level, entityID, otherID); break;
-                case MonsterAISystem::NoticeKind::DIED: EventSystem::FireMonsterDied(level, entityID, otherID); break;
-            }
-        });
+        StartMonsterAI(level);
 
         {
             ZoneScopedN("Scripting System Start");
@@ -496,44 +622,7 @@ namespace LevelSystem {
         FlipbookSystem::Start(level);
 
         // After the transforms' sectors are set, so they are the baseline.
-        EventSystem::Start(level, {
-            .callFunction = [](Level& lvl, const ID entityID, const std::string& functionName, const ID instigatorID) {
-                scriptingSystem.DispatchEntityEvent(lvl, entityID, functionName, instigatorID);
-            },
-            .callLuaFunction = [](Level& lvl, const EventOwnerKind ownerKind, const ID ownerID, const std::string& script,
-                                  const std::string& functionName) {
-                scriptingSystem.CallPublicFunction(lvl, ownerKind == EventOwnerKind::SECTOR, ownerID, script, functionName);
-            },
-            .onTeleported = [](Level& lvl, const ID entityID, const Vector3& from) {
-                scriptingSystem.DispatchTeleport(lvl, entityID, from);
-            },
-            .destroyEntity = [](const ID entityID) { LuaScriptRuntime::QueueEntityDestroy(entityID); },
-            .spawnPrefab = [](Level& lvl, const std::string& prefab) {
-                const ID id = Prefab::Instantiate(lvl, prefab);
-                if (id != INVALID_ID) LuaScriptRuntime::QueueEntityScriptsStart(id);
-                return id;
-            },
-            .loadLevel = [](const std::string& levelName) {
-                // Checked like Game.LoadLevel, so a wrong name says so here.
-                std::string errorMessage;
-                if (LevelSerialization::FindLevelPath(levelName, &errorMessage).empty()) {
-                    spdlog::warn("Load Level dispatch: {}", errorMessage);
-                    return;
-                }
-
-                RequestLevelLoad(levelName);
-            },
-            .pause = [] { PauseGame(); },
-            .resume = [](const Level& lvl) { ResumeGame(lvl); },
-            .quit = [] { RequestQuit(); },
-            .getScriptField = [](Level& lvl, const ID entityID, const int scriptIndex, const std::string& field) {
-                return scriptingSystem.GetScriptField(lvl, entityID, scriptIndex, field);
-            },
-            .setScriptField = [](Level& lvl, const ID entityID, const int scriptIndex, const std::string& field,
-                                 const FieldValueKind kind, const FieldValue& value) {
-                scriptingSystem.SetScriptField(lvl, entityID, scriptIndex, field, kind, value);
-            },
-        });
+        EventSystem::Start(level, MakeEventHooks());
 
         for (const auto& [id, counts] : carriedTriggerCounts) {
             Entity* entity = level.GetEntity(id);

@@ -856,6 +856,18 @@ struct ScriptModel {
         SetFileName("");
     }
 
+    [[nodiscard]] Vector3 GetColor() const {
+        const ComponentModel* model = GetComponent();
+        if (model == nullptr) return {1.0f, 1.0f, 1.0f};
+        return model->color;
+    }
+
+    void SetColor(const Vector3& color) const {
+        ComponentModel* model = GetComponent();
+        if (model == nullptr) return;
+        model->color = color;
+    }
+
 public:
     // The LevelEpoch this handle was made at: one kept from an earlier
     // level doesn't reach what has the same ID in this one (see Level::GetEntityForHandle).

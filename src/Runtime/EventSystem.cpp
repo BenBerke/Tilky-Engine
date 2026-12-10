@@ -8,6 +8,8 @@
 #include "Headers/Objects/Level.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/MapQueries.hpp"
+#include "src/Map/LevelSerializationEvents.hpp"
+#include "Headers/Runtime/GameSaves.hpp"
 #include "Headers/Math/MathFunctions.hpp"
 #include "Headers/Engine/GameTime.hpp"
 #include "Headers/Engine/InputManager.hpp"
@@ -20,6 +22,7 @@
 #include "Headers/Objects/Prefab.hpp"
 #include "Headers/TagRegistry.hpp"
 
+#include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
@@ -2796,6 +2799,7 @@ namespace {
                 ComponentModel* c = NthComponent(level.models, owner, index);
                 if (!c) return false;
                 if (field == "offset") { Access(c->offset, read, write); return true; }
+                if (field == "color") { Access(c->color, read, write); return true; }
                 return false;
             }
             case FieldComponent::FLIPBOOK: {
@@ -3778,6 +3782,20 @@ namespace EventSystem {
                 const std::string levelName = load.nextLevel ? LevelManager::NextLevelName() : load.levelName;
                 if (!levelName.empty()) hooks.loadLevel(levelName);
             },
+            [&](const PayloadDispatchSaveGame& save) {
+                if (const std::string problem = GameSaves::SlotProblem(save.slot); !problem.empty()) {
+                    spdlog::warn("Save Game dispatch: {}", problem);
+                    return;
+                }
+                GameSaves::RequestSave(save.slot, save.title);
+            },
+            [&](const PayloadDispatchLoadGame& load) {
+                if (const std::string problem = GameSaves::SlotProblem(load.slot); !problem.empty()) {
+                    spdlog::warn("Load Game dispatch: {}", problem);
+                    return;
+                }
+                GameSaves::RequestLoad(load.slot);
+            },
             [&](const PayloadDispatchPause&) {
                 if (hooks.pause) hooks.pause();
             },
@@ -4177,5 +4195,386 @@ namespace EventSystem {
         messages.reserve(shownMessages.size());
         for (const ShownMessage& shown : shownMessages) messages.push_back(shown.message);
         return messages;
+    }
+}
+
+// ── Saved games ─────────────────────────────────────────────────────────────
+
+namespace {
+    using json = nlohmann::json;
+
+    json V3Json(const Vector3& v) { return {v.x, v.y, v.z}; }
+    Vector3 V3From(const json& j) {
+        return j.is_array() && j.size() == 3 ? Vector3{j[0].get<float>(), j[1].get<float>(), j[2].get<float>()} : Vector3{};
+    }
+    json QuatJson(const Quaternion& q) { return {q.x, q.y, q.z, q.w}; }
+    Quaternion QuatFrom(const json& j) {
+        return j.is_array() && j.size() == 4
+            ? Quaternion{j[0].get<float>(), j[1].get<float>(), j[2].get<float>(), j[3].get<float>()} : Quaternion{};
+    }
+
+    json HandleJson(const EventOwnerKind kind, const ID ownerID, const size_t index) {
+        return {static_cast<int>(kind), ownerID, index};
+    }
+
+    template <typename Handle>
+    bool HandleFrom(const json& j, Handle& out) {
+        if (!j.is_array() || j.size() != 3) return false;
+        out.ownerKind = static_cast<EventOwnerKind>(j[0].get<int>());
+        out.ownerID = j[1].get<ID>();
+        out.index = j[2].get<size_t>();
+        return true;
+    }
+
+    // A payload as the level file writes it, inside a dispatch.
+    template <typename Payload>
+    json PayloadJson(const Payload& payload) {
+        Dispatch dispatch;
+        dispatch.payload = payload;
+        return LevelSerializationEvents::DispatchToJson(dispatch);
+    }
+
+    template <typename Payload>
+    bool PayloadFrom(const json& j, Payload& out) {
+        if (!j.is_object()) return false;
+        const Dispatch dispatch = LevelSerializationEvents::DispatchFromJson(j);
+        const Payload* payload = std::get_if<Payload>(&dispatch.payload);
+        if (!payload) return false;
+        out = *payload;
+        return true;
+    }
+
+    json FieldKeyJson(const FieldKey& key) {
+        return {{"entity", key.entityID}, {"component", static_cast<int>(key.component)},
+                {"index", key.componentIndex}, {"field", key.field}};
+    }
+
+    FieldKey FieldKeyFrom(const json& j) {
+        return {j.value("entity", INVALID_ID), static_cast<FieldComponent>(j.value("component", 0)),
+                j.value("index", 0), j.value("field", std::string())};
+    }
+
+    json FieldValueJson(const FieldValue& value) {
+        return {{"number", {value.number.x, value.number.y, value.number.z, value.number.w}},
+                {"flag", value.flag}, {"text", value.text}};
+    }
+
+    FieldValue FieldValueFrom(const json& j) {
+        FieldValue value;
+        if (const auto it = j.find("number"); it != j.end() && it->is_array() && it->size() == 4)
+            value.number = {(*it)[0].get<float>(), (*it)[1].get<float>(), (*it)[2].get<float>(), (*it)[3].get<float>()};
+        value.flag = j.value("flag", false);
+        value.text = j.value("text", std::string());
+        return value;
+    }
+}
+
+namespace EventSystem {
+    json CaptureState(const Level& level) {
+        json state;
+
+        // Trigger counts, only where something fired.
+        json counts = json::array();
+        ForEachEventOwner(level, [&](const EventOwnerKind kind, const ID ownerID, const std::vector<Event>& events) {
+            for (size_t i = 0; i < events.size(); ++i)
+                if (events[i].triggerCount != 0) counts.push_back({HandleJson(kind, ownerID, i), events[i].triggerCount});
+        });
+        state["triggerCounts"] = std::move(counts);
+
+        json timerStates = json::array();
+        for (const TimerState& timer : timers)
+            timerStates.push_back({HandleJson(timer.event.ownerKind, timer.event.ownerID, timer.event.index),
+                                   timer.elapsed, timer.firedOnce});
+        state["timers"] = std::move(timerStates);
+
+        json watches = json::array();
+        for (const ConditionWatch& watch : conditionWatches)
+            watches.push_back({HandleJson(watch.event.ownerKind, watch.event.ownerID, watch.event.index), watch.wasMet});
+        state["conditionWatches"] = std::move(watches);
+
+        json pending = json::array();
+        for (const PendingDispatch& p : pendingDispatches)
+            pending.push_back({HandleJson(p.handle.ownerKind, p.handle.ownerID, p.handle.index), p.instigatorID,
+                               p.remaining, p.realTime});
+        state["pendingDispatches"] = std::move(pending);
+
+        json flows = json::array();
+        for (const PendingFlow& f : pendingFlows)
+            flows.push_back({{"flow", LevelSerializationEvents::FlowToJson(f.flow)}, {"callerKind", static_cast<int>(f.callerKind)},
+                             {"callerID", f.callerID}, {"instigatorID", f.instigatorID}, {"remaining", f.remaining},
+                             {"realTime", f.realTime}, {"updatesAhead", f.firstUpdate > updateCount ? f.firstUpdate - updateCount : 0}});
+        state["pendingFlows"] = std::move(flows);
+
+        json cooldownStates = json::array();
+        for (const auto& [key, cooldown] : cooldowns)
+            cooldownStates.push_back({{std::get<0>(key), std::get<1>(key), std::get<2>(key)}, cooldown.calls,
+                                      cooldown.remaining, cooldown.realTime});
+        state["cooldowns"] = std::move(cooldownStates);
+
+        json fades = json::array();
+        for (const ColorFade& fade : colorFades) fades.push_back({fade.wallID, V3Json(fade.target), fade.speed});
+        state["colorFades"] = std::move(fades);
+
+        json doorStates = json::array();
+        for (const DoorState& door : doors)
+            doorStates.push_back({{"sector", door.sectorID}, {"floor", door.floorIndex}, {"settings", PayloadJson(door.settings)},
+                                  {"closedCeiling", door.closedCeiling}, {"openCeiling", door.openCeiling},
+                                  {"closedFloor", door.closedFloor}, {"openFloor", door.openFloor},
+                                  {"phase", static_cast<int>(door.phase)}, {"open", door.open}, {"waitLeft", door.waitLeft}});
+        state["doors"] = std::move(doorStates);
+
+        json liftStates = json::array();
+        for (const LiftState& lift : lifts)
+            liftStates.push_back({{"sector", lift.sectorID}, {"floor", lift.floorIndex}, {"settings", PayloadJson(lift.settings)},
+                                  {"home", lift.home}, {"low", lift.low}, {"high", lift.high},
+                                  {"phase", static_cast<int>(lift.phase)}, {"away", lift.away}, {"waitLeft", lift.waitLeft}});
+        state["lifts"] = std::move(liftStates);
+
+        const auto clockJson = [](const LightEffectClock& clock) {
+            return json{clock.elapsed, clock.stateLeft, clock.dim, clock.level};
+        };
+
+        json effects = json::array();
+        for (const LightEffectState& effect : lightEffects)
+            effects.push_back({{"sector", effect.sectorID}, {"settings", PayloadJson(effect.settings)},
+                               {"bright", V3Json(effect.bright)}, {"dim", V3Json(effect.dim)}, {"clock", clockJson(effect.clock)}});
+        state["lightEffects"] = std::move(effects);
+
+        json syncClocks = json::array();
+        for (const auto& [key, clock] : lightSyncClocks)
+            syncClocks.push_back({{std::get<0>(key), std::get<1>(key), std::get<2>(key), std::get<3>(key), std::get<4>(key)},
+                                  clockJson(clock)});
+        state["lightSyncClocks"] = std::move(syncClocks);
+
+        json tweens = json::array();
+        for (const FieldTween& tween : fieldTweens)
+            tweens.push_back({{"key", FieldKeyJson(tween.key)}, {"kind", static_cast<int>(tween.kind)},
+                              {"current", FieldValueJson(tween.current)}, {"target", FieldValueJson(tween.target)},
+                              {"speed", tween.speed}, {"realTime", tween.realTime}});
+        state["fieldTweens"] = std::move(tweens);
+
+        json reverts = json::array();
+        for (const FieldRevert& revert : fieldReverts)
+            reverts.push_back({{"key", FieldKeyJson(revert.key)}, {"kind", static_cast<int>(revert.kind)},
+                               {"original", FieldValueJson(revert.original)}, {"revertAfter", revert.revertAfter},
+                               {"speed", revert.speed}, {"realTime", revert.realTime},
+                               {"phase", static_cast<int>(revert.phase)}, {"waitLeft", revert.waitLeft}});
+        state["fieldReverts"] = std::move(reverts);
+
+        json moves = json::array();
+        for (const EntityMove& move : entityMoves)
+            moves.push_back({{"entity", move.entityID}, {"from", V3Json(move.from)}, {"to", V3Json(move.to)},
+                             {"rotate", move.rotate}, {"rotationFrom", QuatJson(move.rotationFrom)},
+                             {"rotationTo", QuatJson(move.rotationTo)}, {"elapsed", move.elapsed}, {"duration", move.duration}});
+        state["entityMoves"] = std::move(moves);
+
+        json stays = json::array();
+        for (const auto& [entityID, clock] : stayFloorClocks) stays.push_back({entityID, clock.sectorID, clock.elapsed});
+        state["stayClocks"] = std::move(stays);
+
+        json locks = json::array();
+        for (const auto& [entityID, sectorID] : teleportLocks) locks.push_back({entityID, sectorID});
+        state["teleportLocks"] = std::move(locks);
+
+        json entityContacts = json::array();
+        for (const PhysicsSystem::CollisionPair& pair : lastEntityContacts) entityContacts.push_back({pair.a, pair.b});
+        state["entityContacts"] = std::move(entityContacts);
+
+        json wallContacts = json::array();
+        for (const PhysicsSystem::WallContact& contact : lastWallContacts) wallContacts.push_back({contact.entity, contact.wall});
+        state["wallContacts"] = std::move(wallContacts);
+
+        json linedefContacts = json::array();
+        for (const LinedefContact& contact : lastLinedefContacts) linedefContacts.push_back({contact.entity, contact.linedef});
+        state["linedefContacts"] = std::move(linedefContacts);
+
+        return state;
+    }
+
+    void RestoreState(Level& level, const json& state) {
+        if (!state.is_object()) return;
+
+        const auto each = [&](const char* key, auto&& f) {
+            const auto it = state.find(key);
+            if (it == state.end() || !it->is_array()) return;
+            for (const json& item : *it) {
+                try {
+                    f(item);
+                }
+                catch (const std::exception& e) {
+                    spdlog::warn("Loading a saved game: skipped one of the event system's {}: {}", key, e.what());
+                }
+            }
+        };
+
+        each("triggerCounts", [&](const json& item) {
+            EventHandle handle{};
+            if (!HandleFrom(item[0], handle)) return;
+            if (Event* event = ResolveEvent(level, handle)) event->triggerCount = item[1].get<uint32_t>();
+        });
+
+        each("timers", [&](const json& item) {
+            EventHandle handle{};
+            if (!HandleFrom(item[0], handle)) return;
+            const auto it = std::ranges::find(timers, handle, &TimerState::event);
+            if (it == timers.end()) return;
+            it->elapsed = item[1].get<float>();
+            it->firedOnce = item[2].get<bool>();
+        });
+
+        each("conditionWatches", [&](const json& item) {
+            EventHandle handle{};
+            if (!HandleFrom(item[0], handle)) return;
+            const auto it = std::ranges::find(conditionWatches, handle, &ConditionWatch::event);
+            if (it != conditionWatches.end()) it->wasMet = item[1].get<bool>();
+        });
+
+        each("pendingDispatches", [&](const json& item) {
+            PendingDispatch pending{};
+            if (!HandleFrom(item[0], pending.handle)) return;
+            pending.instigatorID = item[1].get<ID>();
+            pending.remaining = item[2].get<float>();
+            pending.realTime = item[3].get<bool>();
+            pendingDispatches.push_back(pending);
+        });
+
+        each("pendingFlows", [&](const json& item) {
+            PendingFlow flow{};
+            flow.flow = LevelSerializationEvents::FlowFromJson(item.at("flow"));
+            flow.callerKind = static_cast<EventOwnerKind>(item.value("callerKind", 0));
+            flow.callerID = item.value("callerID", INVALID_ID);
+            flow.instigatorID = item.value("instigatorID", INVALID_ID);
+            flow.remaining = item.value("remaining", 0.0f);
+            flow.realTime = item.value("realTime", false);
+            flow.firstUpdate = updateCount + item.value("updatesAhead", uint64_t{0});
+            pendingFlows.push_back(std::move(flow));
+        });
+
+        each("cooldowns", [&](const json& item) {
+            const json& key = item[0];
+            CooldownState cooldown;
+            cooldown.calls = item[1].get<int>();
+            cooldown.remaining = item[2].get<float>();
+            cooldown.realTime = item[3].get<bool>();
+            cooldowns[DispatchKey{key[0].get<uint8_t>(), key[1].get<ID>(), key[2].get<size_t>()}] = cooldown;
+        });
+
+        each("colorFades", [&](const json& item) {
+            colorFades.push_back({item[0].get<ID>(), V3From(item[1]), item[2].get<float>()});
+        });
+
+        each("doors", [&](const json& item) {
+            DoorState door{};
+            door.sectorID = item.value("sector", INVALID_ID);
+            door.floorIndex = item.value("floor", 0);
+            if (!PayloadFrom(item.at("settings"), door.settings)) return;
+            door.closedCeiling = item.value("closedCeiling", 0.0f);
+            door.openCeiling = item.value("openCeiling", 0.0f);
+            door.closedFloor = item.value("closedFloor", 0.0f);
+            door.openFloor = item.value("openFloor", 0.0f);
+            door.phase = static_cast<DoorState::Phase>(item.value("phase", 0));
+            door.open = item.value("open", false);
+            door.waitLeft = item.value("waitLeft", 0.0f);
+            doors.push_back(std::move(door));
+        });
+
+        each("lifts", [&](const json& item) {
+            LiftState lift{};
+            lift.sectorID = item.value("sector", INVALID_ID);
+            lift.floorIndex = item.value("floor", 0);
+            if (!PayloadFrom(item.at("settings"), lift.settings)) return;
+            lift.home = item.value("home", 0.0f);
+            lift.low = item.value("low", 0.0f);
+            lift.high = item.value("high", 0.0f);
+            lift.phase = static_cast<LiftState::Phase>(item.value("phase", 0));
+            lift.away = item.value("away", true);
+            lift.waitLeft = item.value("waitLeft", 0.0f);
+            lifts.push_back(std::move(lift));
+        });
+
+        const auto clockFrom = [](const json& j) {
+            LightEffectClock clock;
+            if (j.is_array() && j.size() == 4) {
+                clock.elapsed = j[0].get<float>();
+                clock.stateLeft = j[1].get<float>();
+                clock.dim = j[2].get<bool>();
+                clock.level = j[3].get<float>();
+            }
+            return clock;
+        };
+
+        each("lightEffects", [&](const json& item) {
+            LightEffectState effect{};
+            effect.sectorID = item.value("sector", INVALID_ID);
+            if (!PayloadFrom(item.at("settings"), effect.settings)) return;
+            effect.bright = V3From(item.value("bright", json()));
+            effect.dim = V3From(item.value("dim", json()));
+            effect.clock = clockFrom(item.value("clock", json()));
+            lightEffects.push_back(std::move(effect));
+        });
+
+        each("lightSyncClocks", [&](const json& item) {
+            const json& key = item[0];
+            lightSyncClocks[LightSyncKey{key[0].get<uint8_t>(), key[1].get<float>(), key[2].get<float>(),
+                                         key[3].get<float>(), key[4].get<float>()}] = clockFrom(item[1]);
+        });
+
+        each("fieldTweens", [&](const json& item) {
+            FieldTween tween{};
+            tween.key = FieldKeyFrom(item.at("key"));
+            tween.kind = static_cast<FieldValueKind>(item.value("kind", 0));
+            tween.current = FieldValueFrom(item.at("current"));
+            tween.target = FieldValueFrom(item.at("target"));
+            tween.speed = item.value("speed", 0.0f);
+            tween.realTime = item.value("realTime", false);
+            fieldTweens.push_back(std::move(tween));
+        });
+
+        each("fieldReverts", [&](const json& item) {
+            FieldRevert revert{};
+            revert.key = FieldKeyFrom(item.at("key"));
+            revert.kind = static_cast<FieldValueKind>(item.value("kind", 0));
+            revert.original = FieldValueFrom(item.at("original"));
+            revert.revertAfter = item.value("revertAfter", 0.0f);
+            revert.speed = item.value("speed", 0.0f);
+            revert.realTime = item.value("realTime", false);
+            revert.phase = static_cast<FieldRevert::Phase>(item.value("phase", 0));
+            revert.waitLeft = item.value("waitLeft", 0.0f);
+            fieldReverts.push_back(std::move(revert));
+        });
+
+        each("entityMoves", [&](const json& item) {
+            EntityMove move{};
+            move.entityID = item.value("entity", INVALID_ID);
+            move.from = V3From(item.value("from", json()));
+            move.to = V3From(item.value("to", json()));
+            move.rotate = item.value("rotate", false);
+            move.rotationFrom = QuatFrom(item.value("rotationFrom", json()));
+            move.rotationTo = QuatFrom(item.value("rotationTo", json()));
+            move.elapsed = item.value("elapsed", 0.0f);
+            move.duration = item.value("duration", 0.0f);
+            entityMoves.push_back(move);
+        });
+
+        each("stayClocks", [&](const json& item) {
+            stayFloorClocks[item[0].get<ID>()] = StayClock{item[1].get<ID>(), item[2].get<float>()};
+        });
+
+        each("teleportLocks", [&](const json& item) { teleportLocks[item[0].get<ID>()] = item[1].get<ID>(); });
+
+        lastEntityContacts.clear();
+        each("entityContacts", [&](const json& item) {
+            lastEntityContacts.push_back({item[0].get<ID>(), item[1].get<ID>()});
+        });
+
+        lastWallContacts.clear();
+        each("wallContacts", [&](const json& item) {
+            lastWallContacts.push_back({item[0].get<ID>(), item[1].get<ID>()});
+        });
+
+        lastLinedefContacts.clear();
+        each("linedefContacts", [&](const json& item) {
+            lastLinedefContacts.push_back({item[0].get<ID>(), item[1].get<ID>()});
+        });
     }
 }

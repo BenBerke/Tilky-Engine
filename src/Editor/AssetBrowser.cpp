@@ -2955,12 +2955,28 @@ PrefabEntry::PrefabEntry(std::filesystem::path absolutePath, std::filesystem::pa
     : GenericFileEntry(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::Prefab)
     , prefabReference(AssetBrowser::ToAssetReference(absolutePath, AssetKind::Prefab)) {}
 
+ModelEntry::ModelEntry(std::filesystem::path absolutePath, std::filesystem::path relativePath, std::string displayName)
+    : GenericFileEntry(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::Model)
+    , modelReference(AssetBrowser::ToAssetReference(absolutePath, AssetKind::Model)) {}
+
+std::optional<std::string> ModelEntry::GetThumbnailReference() const {
+    if (modelReference.empty()) return std::nullopt;
+    return EditorTextureCache::ModelPreviewName(modelReference);
+}
+
 std::optional<std::string> PrefabEntry::GetThumbnailReference() const {
     const Level* prefab = Prefab::Get(prefabReference);
     if (prefab == nullptr || prefab->entities.empty()) return std::nullopt;
 
-    // The prefab entity's first Sprite, north slot (slot 0).
-    const ComponentSprite* sprite = prefab->sprites.Get(Prefab::RootOf(*prefab).id);
+    const ID root = Prefab::RootOf(*prefab).id;
+
+    // A Model wins over a Sprite: the first one with a file.
+    for (const ComponentInstanceID instanceID : prefab->models.InstancesOf(root))
+        if (const ComponentModel* model = prefab->models.GetInstance(instanceID); model != nullptr && !model->fileName.empty())
+            return EditorTextureCache::ModelPreviewName(model->fileName);
+
+    // Else the prefab entity's first Sprite, north slot (slot 0).
+    const ComponentSprite* sprite = prefab->sprites.Get(root);
     if (sprite == nullptr || sprite->textureFileNames[0].empty()) return std::nullopt;
 
     return sprite->textureFileNames[0];
@@ -3005,7 +3021,7 @@ std::unique_ptr<AssetEntry> CreateAssetEntry(
         case RegisteredExtensionKind::Script:
             return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::Script);
         case RegisteredExtensionKind::Model:
-            return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::Model);
+            return std::make_unique<ModelEntry>(absolutePath, std::move(relativePath), std::move(displayName));
         case RegisteredExtensionKind::Flipbook:
             return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::Flipbook);
         case RegisteredExtensionKind::Font:
@@ -4023,6 +4039,11 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
             IM_COL32(20, 30, 34, 255),
             badgeGlyph
         );
+    }
+    else if (texture != ImTextureID{} && entry.GetAssetKind() == AssetKind::Model) {
+        // The model's picture has a transparent background: on the model tile colour.
+        drawList->AddRectFilled(topLeft, boxMax, EntryTileTint(entry), 4.0f);
+        drawList->AddImage(texture, topLeft, boxMax);
     }
     else if (texture != ImTextureID{}) drawList->AddImage(texture, topLeft, boxMax);
     else if (isDirectory) {

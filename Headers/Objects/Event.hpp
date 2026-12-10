@@ -1200,13 +1200,15 @@ enum class FieldValueKind : uint8_t {
     COLOR,   // RGBA, each 0..1
     TEXTURE, // asset path
     SOUND,   // asset path
-    ENUM     // a script enum, stored as its int value
+    ENUM,    // a script enum, stored as its int value
+    COLOR_RGB // RGB, each 0..1 (a Model's colour)
 };
 
 [[nodiscard]] constexpr bool IsNumericFieldKind(const FieldValueKind kind) noexcept {
     switch (kind) {
         case FieldValueKind::FLOAT: case FieldValueKind::INT: case FieldValueKind::VECTOR2:
         case FieldValueKind::VECTOR3: case FieldValueKind::VECTOR4: case FieldValueKind::COLOR:
+        case FieldValueKind::COLOR_RGB:
             return true;
         default:
             return false;
@@ -1218,7 +1220,7 @@ enum class FieldValueKind : uint8_t {
     switch (kind) {
         case FieldValueKind::FLOAT: case FieldValueKind::INT: case FieldValueKind::ENUM: return 1;
         case FieldValueKind::VECTOR2: return 2;
-        case FieldValueKind::VECTOR3: return 3;
+        case FieldValueKind::VECTOR3: case FieldValueKind::COLOR_RGB: return 3;
         case FieldValueKind::VECTOR4: case FieldValueKind::COLOR: return 4;
         default: return 0;
     }
@@ -1447,6 +1449,28 @@ struct PayloadDispatchLoadLevel {
     bool nextLevel = false;
 };
 
+// Saves the game into a slot at the end of the frame, like Game.SaveGame.
+struct PayloadDispatchSaveGame {
+    static constexpr EventOwnerMask owners = ALL_EVENT_OWNERS;
+    transKey translationKey = "event.dispatch.save_game";
+    transKey saveName = "dispatch.save_game"; // level file name, never change
+    bool operator==(const PayloadDispatchSaveGame&) const = default;
+
+    std::string slot = "autosave";
+    std::string title; // empty = the level's name
+};
+
+// Loads the game saved in a slot at the end of the frame, like
+// Game.LoadGame. Does nothing when the slot is empty.
+struct PayloadDispatchLoadGame {
+    static constexpr EventOwnerMask owners = ALL_EVENT_OWNERS;
+    transKey translationKey = "event.dispatch.load_game";
+    transKey saveName = "dispatch.load_game"; // level file name, never change
+    bool operator==(const PayloadDispatchLoadGame&) const = default;
+
+    std::string slot = "autosave";
+};
+
 // Like Game.Pause: game time stops (timeScale 0) and the cursor is unlocked
 // and shown.
 struct PayloadDispatchPause {
@@ -1566,7 +1590,7 @@ using DispatchPayload = std::variant<
     PayloadDispatchEntitySetField, PayloadDispatchEntitySetSprite, PayloadDispatchEntityPathfinder,
     PayloadDispatchEntityMonsterAI, PayloadDispatchNoiseAlert,
     PayloadDispatchChangeTag, PayloadDispatchSpawnPrefab, PayloadDispatchPlaySound, PayloadDispatchShowMessage,
-    PayloadDispatchRelay, PayloadDispatchResetEvent, PayloadDispatchLoadLevel, PayloadDispatchChangeVariable, PayloadDispatchClearSavedStates,
+    PayloadDispatchRelay, PayloadDispatchResetEvent, PayloadDispatchLoadLevel, PayloadDispatchSaveGame, PayloadDispatchLoadGame, PayloadDispatchChangeVariable, PayloadDispatchClearSavedStates,
     PayloadDispatchPause, PayloadDispatchResume, PayloadDispatchQuit, PayloadDispatchSetUIText, PayloadDispatchMusic,
     PayloadDispatchEmitParticles>;
 

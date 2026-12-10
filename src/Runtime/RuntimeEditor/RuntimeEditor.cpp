@@ -125,6 +125,13 @@ namespace {
     // pixel hits it. So the mouse picks what's actually drawn. Game rays
     // (GameFunctions::Raycast) keep the box.
 
+    // The map geometry under an editor ray, as the editor's view draws it:
+    // with Backface Culling on, walls, floors and ceilings met from behind
+    // are passed through.
+    std::optional<RayHit> EditorRaycast(Level& level, const Vector3& origin, const Vector3& dir) {
+        return GameFunctions::EditorRaycastGeometry(level, origin, dir, RAY_LENGTH, MapEditorInternal::runtimeBackfaceCulling);
+    }
+
     // ENTITY_MARKER_HALF_SIZE in Rendering.vs.glsl: entities with nothing else
     // to click are picked by this much around their position, markers shown or not.
     constexpr float ENTITY_PICK_PIXELS = 8.0f;
@@ -209,7 +216,7 @@ namespace {
     // as they're drawn. Disabled entities are skipped, as all rays skip them.
     std::optional<RayHit> PickUnderMouse(Level& level, const ComponentCamera& camera, const Vector3& origin, const Vector3& dir,
                                          const Vector2 mousePosition, const Vector2 viewportSize) {
-        const std::optional<RayHit> geometry = GameFunctions::RaycastGeometry(level, origin, dir, RAY_LENGTH);
+        const std::optional<RayHit> geometry = EditorRaycast(level, origin, dir);
         const float geometryDistance = geometry.has_value() ? geometry->distance : RAY_LENGTH;
 
         Entity* picked = nullptr;
@@ -2315,6 +2322,20 @@ namespace {
         });
     }
 
+    // A model file dropped on the 3D view: a new entity showing it.
+    void PlaceModelAtHover(Level& level, const std::string& reference) {
+        PlaceAtHover(level, [&level, &reference](const Vector3& position) {
+            const ID id = MapEditorInternal::CreateModelEntity(level, reference);
+
+            if (ComponentTransform* placed = level.transforms.Get(id)) {
+                placed->SetPosition(position);
+                placed->isDirty = true;
+            }
+
+            return id;
+        });
+    }
+
     // How many surfaces a texture dropped now would change: the whole
     // selection when the surface under the cursor is part of it, else 1 (or 0
     // with nothing under the cursor).
@@ -2858,9 +2879,24 @@ namespace RuntimeEditorUi {
                           moreMenuOpen))
             moreMenuOpen = !moreMenuOpen;
 
+        // Its own button toggles it, so a click on that isn't "elsewhere".
+        const bool moreButtonHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup);
+
         const bool moreMenuShown = moreMenuOpen && showMenus;
         if (moreMenuShown && BeginToolbarMenu("##RuntimeEditorMore")) {
             using namespace MapEditorInternal;
+
+            // Closes on a click anywhere else. A dropdown open from the menu
+            // (its list is a window of its own) closes first on such a click.
+            const bool anyClick = ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right) ||
+                                  ImGui::IsMouseClicked(ImGuiMouseButton_Middle);
+            if (anyClick && !moreButtonHovered && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) &&
+                !ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByPopup))
+                moreMenuOpen = false;
+
+            ImGui::Checkbox(Localisation::Get("runtime_editor.backface_culling").c_str(), &runtimeBackfaceCulling);
+            HoverTooltip(Localisation::Get("runtime_editor.tooltip.backface_culling"));
+            ImGui::Spacing();
 
             // Edits the user setting itself, so the value is the same one the
             // User Settings window shows and saves.
@@ -3162,6 +3198,16 @@ namespace RuntimeEditorUi {
             PlacePrefabAtHover(level, AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::Prefab));
         }
 
+        // ── Drop model files into the level ──────────────────────────────────
+        // A new entity with a Model component showing the file, placed like a prefab.
+        if (const ImGuiPayload* payload = ImGui::GetDragDropPayload();
+            payload != nullptr &&
+            payload->IsDataType(AssetBrowser::DragDropPayloadTypeFor(AssetKind::Model)) &&
+            ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+            sceneHovered) {
+            PlaceModelAtHover(level, AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::Model));
+        }
+
         // ── Drop sector presets on a floor or ceiling ────────────────────────
         // Same as on the 2D map: that sector, or the selection when it's in it.
         if (const ImGuiPayload* payload = ImGui::GetDragDropPayload();
@@ -3260,6 +3306,7 @@ namespace RuntimeEditor {
 #endif
         camera->forward = GetCameraForward(*camera);
         camera->fov = MapEditorInternal::runtimeCameraFov;
+        renderer.SetEditorBackfaceCulling(MapEditorInternal::runtimeBackfaceCulling);
 
         editorWindow = renderer.GetWindow();
 
@@ -3312,6 +3359,7 @@ namespace RuntimeEditor {
         if (camera == nullptr || transform == nullptr) return;
 
         camera->fov = MapEditorInternal::runtimeCameraFov;
+        renderer.SetEditorBackfaceCulling(MapEditorInternal::runtimeBackfaceCulling);
 
         //region look
 
@@ -3944,6 +3992,12 @@ namespace RuntimeEditor {
                 if (turned > 0) ShowToastf("editor.toast.entities_pointed", turned);
             }
 
+            if (!selectedEntityIds.empty() && MapEditorInternal::GetComboDown(MapEditorInternal::COMBO_RT_TOGGLE_SNAP_TO_FLOOR)) {
+                bool turnedOn = false;
+                const int toggled = MapEditorInternal::ToggleEntitySnapToFloor(level, selectedEntityIds, MapEditorInternal::selectedEntity.id, &turnedOn);
+                if (toggled > 0) ShowToastf(turnedOn ? "editor.toast.snap_to_floor_on" : "editor.toast.snap_to_floor_off", toggled);
+            }
+
             // A comment on the hovered wall, floor or ceiling (its sector) or
             // entity, or a pin where the cursor points at nothing else.
             if (!mouseBlockedByImGui && hit.has_value() && MapEditorInternal::GetComboDown(MapEditorInternal::COMBO_RT_ADD_COMMENT)) {
@@ -4040,7 +4094,7 @@ namespace RuntimeEditor {
 
                 const std::optional<RayHit> geometryHit = pick->kind == ObjectPickKind::ENTITY
                     ? std::nullopt
-                    : GameFunctions::RaycastGeometry(level, rayOrigin, rayDirection, RAY_LENGTH);
+                    : EditorRaycast(level, rayOrigin, rayDirection);
 
                 ID picked = INVALID_ID;
 
@@ -4073,7 +4127,7 @@ namespace RuntimeEditor {
         if (!rightClickTaken && WallSnap::IsPicking() && InputManager::GetMouseButtonDown(InputManager::MouseButton::RIGHT) && !mouseBlockedByImGui) {
             rightClickTaken = true;
 
-            const std::optional<RayHit> wallHit = GameFunctions::RaycastGeometry(level, rayOrigin, rayDirection, RAY_LENGTH);
+            const std::optional<RayHit> wallHit = EditorRaycast(level, rayOrigin, rayDirection);
 
             if (!wallHit.has_value() || !wallHit->HitWall()) WallSnap::CancelPicking();
             else {

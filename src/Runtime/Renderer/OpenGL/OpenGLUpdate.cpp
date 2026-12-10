@@ -106,6 +106,7 @@ void OpenGL::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, textureRegionSSBO);
 
     glUniform1i(fullbrightUniform, fullbright ? 1 : 0);
+    glUniform1i(glGetUniformLocation(projectionShader->ID, "uNoBackfaceCulling"), CullsBackfaces() ? 0 : 1);
 
     // The fade needs End above Start, whatever the sliders say mid-drag.
     const RendererSettings& renderer = level.rendererSettings;

@@ -91,6 +91,27 @@ the player's death opens the Death Screen.
 
 `MenuState` is why Esc won't open the pause menu on the death screen. It's set to 2 there, so neither event runs.
 
+## The Save Game and Load Game menus
+
+**Save Game** and **Load Game** on the Pause Menu work like Options: they hide the list and show everything tagged
+`Save Menu` or `Load Menu`. Each row is a dark box with the **SaveSlot** script, which writes the level's name and
+the date into the two texts on it (named after the row, such as **Save Slot 1 Name**). Its **Slot** field is the save
+file it shows, and **Mode** is `save` or `load`.
+
+The rest is the **SaveGames** script on **Save Control**, which is always enabled. It sends Lua Signals, and Pause
+Control has a **Lua Signal** event for each:
+
+```
+   "Open Save Menu", "Open Load Menu"   F6 or F9 before anything was saved: open the pause menu on that list
+   "Quick Save Ask"                     F6: open the pause menu on the question
+   "Overwrite Ask"                      a filled slot was picked: the list goes, the question shows
+   "Overwrite Back"                     N: the question goes, the list comes back
+   "Overwrite Done", "Save Menu Done"   Y, or an empty slot: everything goes and the game runs again
+```
+
+The save itself happens once the game is running again, so a loaded game isn't paused. The Main Menu layout has
+the Load Game list only, with **Main Menu** ticked on its Save Control.
+
 ## The Options menu
 
 The Pause Menu and the Main Menu each have an **Options** button, which hides their list and shows everything tagged

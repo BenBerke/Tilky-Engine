@@ -210,6 +210,7 @@ void Vulkan::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     BindStorage(BINDING_TEXTURE_REGIONS, textureRegionBuffer.address);
 
     SetInt("uFullbright", fullbright ? 1 : 0);
+    SetInt("uNoBackfaceCulling", CullsBackfaces() ? 0 : 1);
 
     // The fade needs End above Start, whatever the sliders say mid-drag.
     const RendererSettings& renderer = level.rendererSettings;

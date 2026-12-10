@@ -1005,6 +1005,33 @@ namespace {
         hasUnsavedChanges = true;
     }
 
+    // A model file dropped on the canvas: a new entity named after the file
+    // with a Model component showing it, at `worldPoint` on the floor of the
+    // sector there (or at 0 outside any sector).
+    void PlaceModel(const std::string& reference, const Vector2 worldPoint) {
+        if (reference.empty()) return;
+
+        Level& level = LevelManager::CurrentLevel();
+        EntitiesSnapshot before = CaptureEntitiesSnapshot();
+
+        const ID id = CreateModelEntity(level, reference);
+        if (id == INVALID_ID) return;
+
+        PushEntitiesUndo(std::move(before), "editor.history.place_entity");
+
+        const int sectorIndex = MapQueries::FindSectorContainingPoint(level.sectors, worldPoint);
+        const float floorHeight = sectorIndex >= 0 && !level.sectors[sectorIndex].floors.empty()
+            ? level.sectors[sectorIndex].floors.front().floor.height
+            : 0.0f;
+
+        if (ComponentTransform* transform = level.transforms.Get(id))
+            transform->SetPosition({worldPoint.x, floorHeight, worldPoint.y});
+
+        currentMode = MODE_ENTITY;
+        SelectEntity(id);
+        hasUnsavedChanges = true;
+    }
+
     // =========================================================================
     //  DrawDockSpaceHost
     // =========================================================================
@@ -1201,13 +1228,18 @@ namespace {
 
         mapMouseFree = ImGui::IsItemHovered() || ImGui::IsItemActive();
 
-        // Asset drops: a prefab is placed under the cursor, a texture is
+        // Asset drops: a prefab or model is placed under the cursor, a texture is
         // applied to the wall, sector or sprite under it, a script is added
         // to the sector under it.
         if (ImGui::BeginDragDropTarget()) {
             if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::Prefab)))
                 PlacePrefab(AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::Prefab),
                             ScreenToWorld(MapMousePosition(), cameraPos));
+
+            // A model file becomes a new entity with a Model component showing it.
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::Model)))
+                PlaceModel(AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::Model),
+                           ScreenToWorld(MapMousePosition(), cameraPos));
 
             if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::Texture)))
                 DropTextureOnCanvas(AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::Texture),
@@ -6286,31 +6318,7 @@ namespace {
         if (entityInspectorState.snapToFloorRequested) {
             entityInspectorState.snapToFloorRequested = false;
 
-            const bool turnOn = !MapQueries::FloorSnapOn(level, entity.id);
-
-            UndoStep step;
-            step.kind = UNDO_ENTITY_POSITIONS;
-            step.labelKey = turnOn ? "editor.history.snap_to_floor" : "editor.history.snap_to_floor_off";
-            step.floorSnapOff = level.floorSnapOff;
-
-            for (const ID entityID : multiEdit ? selectedEntities : std::vector<ID>{entity.id}) {
-                if (MapQueries::FloorSnapOn(level, entityID) == turnOn) continue;
-
-                if (turnOn) level.floorSnapOff.erase(entityID);
-                else level.floorSnapOff.insert(entityID);
-                ++step.count;
-
-                ComponentTransform* transform = level.transforms.Get(entityID);
-                if (transform == nullptr) continue;
-
-                step.positions.positions.emplace_back(entityID, transform->position);
-                if (MapQueries::FloorSnapApplies(level, *transform)) MapQueries::SnapToFloor(level, *transform);
-            }
-
-            if (step.count > 0) {
-                PushUndoStep(std::move(step));
-                hasUnsavedChanges = true;
-            }
+            ToggleEntitySnapToFloor(level, multiEdit ? selectedEntities : std::vector<ID>{entity.id}, entity.id);
         }
 
         if (entityInspectorState.centreInSectorRequested) {
@@ -6571,7 +6579,9 @@ namespace MapEditorInternal {
     ImTextureID GetPreviewTextureID(const std::string &textureFileName) {
         if (textureFileName.empty()) return ImTextureID{};
 
-        if (previewTextureProvider != nullptr) return previewTextureProvider(textureFileName);
+        // Model pictures are only made by the editor's texture cache.
+        if (previewTextureProvider != nullptr && !EditorTextureCache::IsModelPreviewName(textureFileName))
+            return previewTextureProvider(textureFileName);
 
         const EditorTextureCache::Texture *texture = GetEditorTexture(textureFileName);
 

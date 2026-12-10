@@ -118,8 +118,10 @@ namespace {
     // Doom sector type change is an Add/Remove Tag.
     constexpr TagId kHurtsTagId = 49;
     // The Text Screen layout's picture and text (TextScreen.lua finds them by these).
-    // The next new kit tag reserves 52.
     constexpr TagId kTextScreenBackgroundTagId = 50, kTextScreenTextTagId = 51;
+    // The pause and main menus' Save Game and Load Game lists and the overwrite
+    // question (SaveSlot.lua, SaveGames.lua). The next new kit tag reserves 55.
+    constexpr TagId kSaveMenuTagId = 52, kLoadMenuTagId = 53, kOverwriteQuestionTagId = 54;
     std::vector<TagId> gReservedTags;
 
     void ReserveTag(const Str& name, const TagId id) {
@@ -186,6 +188,9 @@ int main(int argc, char** argv) {
     ReserveTag("Hurts", kHurtsTagId);
     ReserveTag("Text Screen Background", kTextScreenBackgroundTagId);
     ReserveTag("Text Screen Text", kTextScreenTextTagId);
+    ReserveTag("Save Menu", kSaveMenuTagId);
+    ReserveTag("Load Menu", kLoadMenuTagId);
+    ReserveTag("Overwrite Question", kOverwriteQuestionTagId);
 
     MakeEffects();
     MakeParticleEffects();

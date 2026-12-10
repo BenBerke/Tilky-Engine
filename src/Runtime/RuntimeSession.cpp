@@ -42,6 +42,9 @@
 #include "Headers/Runtime/LevelTransfer.hpp"
 #include "Headers/Runtime/SaveSystem.hpp"
 #include "Headers/Runtime/ObjectStateSaves.hpp"
+#include "Headers/Runtime/GameSaves.hpp"
+#include "Headers/Objects/UILayouts.hpp"
+#include <nlohmann/json.hpp>
 #include "Headers/Runtime/Sound/AudioSystem.hpp"
 #include "Headers/Runtime/Sound/MusicPlayer.hpp"
 
@@ -313,6 +316,7 @@ namespace {
         // Saves are read from disk again, so ones changed between sessions
         // (Clear Saves, a text editor) count.
         SaveSystem::Reset();
+        GameSaves::ClearRequests();
 
         AudioSystem::Start(level);
         LevelSystem::Start(level);
@@ -398,6 +402,92 @@ namespace {
         spdlog::info("Switched to level {}", levelName);
     }
 
+    // Game.SaveGame, after the frame that asked for it: the frame is done,
+    // so what is written is one whole frame of the game.
+    void SaveRequestedGame(Level& level) {
+        const std::optional<GameSaves::PendingSave> request = GameSaves::TakeRequestedSave();
+        if (!request) return;
+
+        ZoneScopedN("SaveGame");
+        const nlohmann::json save = GameSaves::Capture(level, request->slot, request->title);
+        if (GameSaves::Write(request->slot, save)) spdlog::info("Saved the game to \"{}\"", request->slot);
+    }
+
+    // Game.LoadGame, after the frame that asked for it. The save is read
+    // first, so one that fails to load leaves the game running. The Lua state
+    // stays, but Global and every script get the save's values.
+    void LoadRequestedGame(Level& level, const std::string& slot) {
+        ZoneScopedN("LoadGame");
+
+        nlohmann::json save;
+        std::string errorMessage;
+        Level loadedLevel;
+        if (!GameSaves::Read(slot, save, &errorMessage) ||
+            !LevelSerialization::LevelFromJson(save["level"], loadedLevel, &errorMessage)) {
+            spdlog::error("Game.LoadGame(\"{}\") failed: {}", slot, errorMessage);
+            return;
+        }
+        // Reading a level numbers new entities from its highest ID, but IDs of
+        // entities destroyed before the save must stay unused: a script may still
+        // hold a handle to one, and it has to stay gone rather than come back
+        // as whatever is spawned next.
+        if (const auto saved = save["level"].find("nextEntityID"); saved != save["level"].end() && saved->is_number_integer())
+            loadedLevel.nextEntityID = std::max(loadedLevel.nextEntityID, saved->get<ID>());
+
+        // The asset set is the saved level's file's; a level since deleted
+        // still loads, with the project's assets.
+        std::string levelKey;
+        if (const std::filesystem::path levelPath = LevelSerialization::FindLevelPath(loadedLevel.name, nullptr); !levelPath.empty())
+            levelKey = AssetSets::LevelKey(levelPath);
+
+#ifdef TILKY_STANDALONE
+        if (!levelKey.empty()) PreloadLevelAssets(levelKey);
+#endif
+
+        // Nothing carries over: the save has every entity it needs.
+        LevelSystem::StopLevel(level, {});
+        for (ComponentAudioSource& audio : level.audioSources.components) AudioSystem::DestroySource(audio);
+
+        // Whatever the old level's OnDestroy asked for, the load wins.
+        LevelSystem::TakeRequestedLevel();
+        GameSaves::ClearRequests();
+
+        ++LevelEpoch::current;
+
+        level = std::move(loadedLevel);
+        level.geometryEpoch = LevelEpoch::current;
+
+        PrepareRuntimeLevel(level);
+        UILayouts::SortUIDrawOrder(level);
+
+        // The clock and the project's variables as they were.
+        GlobalEventVariables::ResetValues();
+        if (const auto it = save.find("globalVariables"); it != save.end() && it->is_object())
+            for (const auto& [id, value] : it->items())
+                if (value.is_number()) GlobalEventVariables::Values()[static_cast<EventVariableID>(std::stoull(id))] = value.get<float>();
+
+        if (const auto it = save.find("time"); it != save.end() && it->is_object()) {
+            GameTime::time = it->value("time", GameTime::time);
+            GameTime::unscaledTime = it->value("unscaledTime", GameTime::unscaledTime);
+            GameTime::frameCount = it->value("frameCount", GameTime::frameCount);
+            GameTime::timeScale = it->value("timeScale", 1.0f);
+        }
+
+        AssetSets::BeginLevel(levelKey, !BuildVariant::IsStandalone());
+        renderer->ReloadMap();
+        SoundManager::PrepareForLevel(level);
+
+        AudioSystem::Start(level);
+        LevelSystem::StartFromSave(level, save.value("levelRuntime", nlohmann::json::object()),
+                                   save.value("systems", nlohmann::json::object()));
+        AudioSystem::ApplyListenerSettings(level);
+        MusicPlayer::OnLevelStart(level);
+
+        GameTime::Update();
+
+        spdlog::info("Loaded the saved game \"{}\" (level {})", slot, level.name);
+    }
+
     void ShutdownGameSystems(Level& level) {
         if (renderer) AutomapSystem::Stop(*renderer);
         LevelSystem::Shutdown(level);
@@ -405,6 +495,7 @@ namespace {
         ObjectStateSaves::Stop();
         SaveSystem::Flush();
         SaveSystem::Reset();
+        GameSaves::ClearRequests();
         // Stopping always leaves time running normally again.
         GameTime::ResetGameClock();
         InputManager::ResetCursor();
@@ -1076,8 +1167,15 @@ namespace RuntimeSession {
         // Saved Object States changed this frame, before the level goes.
         ObjectStateSaves::Sync(level);
 
-        if (const std::optional<std::string> requestedLevel = LevelSystem::TakeRequestedLevel())
+        // A save asked for this frame is of this frame, before any load.
+        SaveRequestedGame(level);
+
+        if (const std::optional<std::string> requestedSave = GameSaves::TakeRequestedLoad()) {
+            LevelSystem::TakeRequestedLevel(); // the saved game wins
+            LoadRequestedGame(level, *requestedSave);
+        } else if (const std::optional<std::string> requestedLevel = LevelSystem::TakeRequestedLevel()) {
             SwitchRuntimeLevel(level, *requestedLevel);
+        }
 
         // Last, so every save made this frame - callbacks, Invoke, dispatches,
         // a level switch's OnDestroy - is written once.

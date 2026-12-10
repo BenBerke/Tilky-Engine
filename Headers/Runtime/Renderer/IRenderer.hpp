@@ -297,6 +297,13 @@ public:
 
     void SetEntityMarkers(const EntityMarkers markers) { entityMarkers = markers; }
 
+    // Backface culling of walls, floors and ceilings in the editor's view
+    // (the runtime editor's "..." menu). The game's views always cull.
+    void SetEditorBackfaceCulling(const bool enabled) { editorBackfaceCulling = enabled; }
+
+    // Whether this frame's view culls back faces.
+    [[nodiscard]] bool CullsBackfaces() const { return !useEditorCamera || editorBackfaceCulling; }
+
     // The automap (AutomapSystem): a 2D canvas frame Update() draws over the
     // game, between the UI Sprites with a negative Draw Order (the weapon)
     // and the rest of the UI, without clearing. nullptr: none. The frame
@@ -358,6 +365,7 @@ protected:
     }
 
     bool useEditorCamera = false;
+    bool editorBackfaceCulling = true;
 
     static constexpr ID EDITOR_CAMERA_ENTITY_ID = 0;
 

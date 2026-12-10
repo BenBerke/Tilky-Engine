@@ -94,7 +94,7 @@ Tags are labels on entities. You'll find them in **Project Settings > Tags**.
 | `Liquid`, with `Water`, `Nukage` or `Lava` | Sectors, or one floor of a sector | Makes it splash, and keeps blood and burn marks off it |
 | `Pickup` | Every pickup | Marks it as something you can collect |
 | `RedKey`, `BlueKey`, `YellowKey` | The player, after finding a key | Locked doors check for these |
-| `HUD`, `Pause Menu`, `Options Menu`, `Death Screen`, `Intermission`, `Victory` | Everything on that screen | Lets one call reach a whole screen at once |
+| `HUD`, `Pause Menu`, `Options Menu`, `Save Menu`, `Load Menu`, `Overwrite Question`, `Death Screen`, `Intermission`, `Victory` | Everything on that screen | Lets one call reach a whole screen at once |
 
 **Event Tags** are different, and they're listed separately in **Project Settings > Event Tags**. They connect
 a thing that happens to a thing that reacts, as you saw on [page 9](09-Events-And-Dispatches.md). The

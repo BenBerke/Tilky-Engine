@@ -206,6 +206,10 @@ void Vulkan::BuildGpuModels() {
         }
 
         GpuModelInstance instance = Models::BuildModelInstance(*transform, modelComponent.offset, level, fullbright);
+        // The component's colour tints the sector light, as a sprite's does.
+        instance.color.x *= std::max(modelComponent.color.x, 0.0f);
+        instance.color.y *= std::max(modelComponent.color.y, 0.0f);
+        instance.color.z *= std::max(modelComponent.color.z, 0.0f);
         instance.color.w = static_cast<float>(EntityMetaData(modelComponent.ownerID));
         // For the project's vertex shader (Vertex() in Rendering.vs.glsl).
         const Entity* owner = level.GetEntity(modelComponent.ownerID);

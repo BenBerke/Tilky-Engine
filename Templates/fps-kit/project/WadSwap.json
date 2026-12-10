@@ -14035,6 +14035,12 @@
     "UI/Extra Pictures/WIA20502.png": {
      "lump": "WIA20502",
      "phase": 1
+    },
+    "UI/Words/Save Game.png": {
+     "lump": "M_SAVEG"
+    },
+    "UI/Words/Load Game.png": {
+     "lump": "M_LOADG"
     }
    }
   },
@@ -18940,6 +18946,8 @@
   "Music/Phase 2/MAP32.mid": "d07500f3bcddaf4929a647d4963ddf52",
   "Music/Phase 2/Title.mid": "57e873dc040406fc73a6548004159bb1",
   "Music/Phase 2/Intermission.mid": "247e64f5ce6273662a43a68c8e965a55",
-  "Music/Phase 2/Story Text.mid": "83c0fc1c040ca26c66b2296e966342ae"
+  "Music/Phase 2/Story Text.mid": "83c0fc1c040ca26c66b2296e966342ae",
+  "UI/Words/Save Game.png": "b9667e9788c27b75f77c07439346e045",
+  "UI/Words/Load Game.png": "a98b3cc49c05b15fbe609585264cd90f"
  }
 }

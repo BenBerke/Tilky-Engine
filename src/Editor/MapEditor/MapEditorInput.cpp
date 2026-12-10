@@ -3148,6 +3148,18 @@ namespace MapEditorInternal {
                 }
             }
 
+            if (GetComboDown(COMBO_TOGGLE_SNAP_TO_FLOOR) && !selectedEntities.empty()) {
+                bool turnedOn = false;
+                const int toggled = ToggleEntitySnapToFloor(level, selectedEntities, selectedEntity.id, &turnedOn);
+                if (toggled > 0) {
+                    char message[128];
+                    std::snprintf(message, sizeof(message), Localisation::Get(turnedOn
+                        ? "editor.toast.snap_to_floor_on"
+                        : "editor.toast.snap_to_floor_off").c_str(), toggled);
+                    ImGuiDrawFunctions::ShowNotification(message, false, 1.5f);
+                }
+            }
+
             // A comment on what's under the cursor in this mode, or a pin on
             // its own where nothing is.
             if (GetComboDown(COMBO_ADD_COMMENT) && !mouseBlockedByImGui) {

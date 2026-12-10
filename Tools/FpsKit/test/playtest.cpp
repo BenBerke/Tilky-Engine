@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <functional>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -99,6 +100,12 @@ static SDL_Scancode KeyFor(const std::string& name) {
     if (name == "Esc") return SDL_SCANCODE_ESCAPE;
     if (name == "Left") return SDL_SCANCODE_LEFT;
     if (name == "Right") return SDL_SCANCODE_RIGHT;
+    if (name == "Up") return SDL_SCANCODE_UP;
+    if (name == "Down") return SDL_SCANCODE_DOWN;
+    if (name == "Enter") return SDL_SCANCODE_RETURN;
+    if (name == "Delete") return SDL_SCANCODE_DELETE;
+    if (name == "F6") return SDL_SCANCODE_F6;
+    if (name == "F9") return SDL_SCANCODE_F9;
     if (name.size() == 1 && name[0] >= 'A' && name[0] <= 'Z') return static_cast<SDL_Scancode>(SDL_SCANCODE_A + (name[0] - 'A'));
     if (name.size() == 1 && name[0] >= '1' && name[0] <= '9') return static_cast<SDL_Scancode>(SDL_SCANCODE_1 + (name[0] - '1'));
     if (name == "0") return SDL_SCANCODE_0;
@@ -696,6 +703,82 @@ int main(int argc, char** argv) {
         const auto frameStart = std::chrono::steady_clock::now();
         RuntimeSession::Update();
         const float frameMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - frameStart).count();
+
+        // PT_SAVECHECK: the game as a saved game loaded it, written straight
+        // after the load to Saves/afterload.tsave, to diff against the save.
+        if (std::getenv("PT_SAVECHECK") != nullptr) {
+            static std::uint64_t seenEpoch = LevelEpoch::current;
+            if (LevelEpoch::current != seenEpoch) {
+                seenEpoch = LevelEpoch::current;
+                GameSaves::Write("afterload", GameSaves::Capture(LevelManager::CurrentLevel(), "afterload", ""));
+            }
+        }
+
+        // PT_SAVESTRESS=<frames>: every so often the game is saved and loaded at
+        // once; what loaded must equal what was saved (flipbooks re-apply their frame).
+        if (const char* every = std::getenv("PT_SAVESTRESS")) {
+            // Equal, with floats allowed to differ in their last digits (quaternions
+            // are renormalised on load).
+            const std::function<bool(const nlohmann::json&, const nlohmann::json&)> near = [&](const nlohmann::json& a, const nlohmann::json& b) {
+                if (a.is_number() && b.is_number()) return std::abs(a.get<double>() - b.get<double>()) <= 1e-5 * std::max(1.0, std::abs(a.get<double>()));
+                if (a.type() != b.type() || a.size() != b.size()) return false;
+                if (a.is_array()) {
+                    for (std::size_t i = 0; i < a.size(); ++i) if (!near(a[i], b[i])) return false;
+                    return true;
+                }
+                if (a.is_object()) {
+                    for (auto it = a.begin(); it != a.end(); ++it) if (!b.contains(it.key()) || !near(*it, b[it.key()])) return false;
+                    return true;
+                }
+                return a == b;
+            };
+            static int stressPhase = 0;
+            static nlohmann::json stressSaved;
+            const int period = std::max(60, std::atoi(every));
+            if (stressPhase == 0 && frame % period == period - 1 && LevelManager::CurrentLevel().name != "Main Menu") {
+                GameSaves::RequestSave("stress", "");
+                stressPhase = 1;
+            } else if (stressPhase == 1) {
+                std::string error;
+                if (GameSaves::Read("stress", stressSaved, &error)) {
+                    GameSaves::RequestLoad("stress");
+                    stressPhase = 2;
+                } else {
+                    std::printf("[stress] read failed: %s\n", error.c_str());
+                    stressPhase = 0;
+                }
+            } else if (stressPhase == 2) {
+                Level& now = LevelManager::CurrentLevel();
+                nlohmann::json level = LevelSerialization::LevelToJson(now);
+                nlohmann::json runtime = GameSaves::CaptureLevelRuntime(now);
+                if (runtime.contains("components") && runtime["components"].contains("flipbooks"))
+                    for (auto& [id, f] : runtime["components"]["flipbooks"].items()) f["applyPending"] = false;
+                nlohmann::json savedRuntime = stressSaved["levelRuntime"];
+                if (savedRuntime.contains("components") && savedRuntime["components"].contains("flipbooks"))
+                    for (auto& [id, f] : savedRuntime["components"]["flipbooks"].items()) f["applyPending"] = false;
+                const bool sameLevel = near(level, stressSaved["level"]);
+                const bool sameRuntime = near(runtime, savedRuntime);
+                static int loads = 0, bad = 0;
+                ++loads;
+                if (!sameLevel || !sameRuntime) ++bad;
+                std::printf("[stress] load %d in %s: level %s, runtime %s (%d bad so far)\n", loads, now.name.c_str(),
+                            sameLevel ? "same" : "DIFFERENT", sameRuntime ? "same" : "DIFFERENT", bad);
+                if (!sameLevel && bad == 1) {
+                    std::ofstream(std::string(std::getenv("TEMP")) + "/stress_saved.json") << stressSaved.dump(1);
+                    std::ofstream(std::string(std::getenv("TEMP")) + "/stress_after.json") << level.dump(1);
+                }
+                if (!sameLevel) {
+                    const nlohmann::json patch = nlohmann::json::diff(stressSaved["level"], level);
+                    std::printf("[stress]   level diff: %.600s\n", patch.dump().c_str());
+                }
+                if (!sameRuntime) {
+                    const nlohmann::json patch = nlohmann::json::diff(savedRuntime, runtime);
+                    std::printf("[stress]   runtime diff: %.600s\n", patch.dump().c_str());
+                }
+                std::fflush(stdout);
+                stressPhase = 0;
+            }
+        }
 
         // How many particles and stains, and the slowest frame, twice a second.
         static float slowestMs = 0.0f;

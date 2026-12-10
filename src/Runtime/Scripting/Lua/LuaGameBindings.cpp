@@ -19,6 +19,7 @@
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/LevelSerialization.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
+#include "Headers/Runtime/GameSaves.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "../../../../Headers/Runtime/Scripting/Lua/LuaScripting.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
@@ -359,6 +360,18 @@ namespace {
             Method("Levels", {}, "LevelInfo[]",
                    "The levels in Project Settings > Levels, in that order: a new list each call. "
                    "#Game.Levels() is how many there are. Levels left out of the list aren't in it."),
+            Method("SaveGame", {Param("slot", "string"), Param("title", "string?")}, {},
+                   "Saves the whole game at the end of this frame into `slot` (a plain name like \"slot1\" or \"autosave\"), "
+                   "replacing what was there: every entity, the level's doors and lifts, variables, and every script's fields, "
+                   "top-level locals, Global and Invokes. `title` is shown by GetSaveGames; left out it is the level's name. "
+                   "Raises an error for a slot name that can't be a file name."),
+            Method("LoadGame", {Param("slot", "string")}, "boolean",
+                   "Loads the game saved in `slot` at the end of this frame and carries on from there. Scripts don't Start "
+                   "again; their OnLoadGame runs instead. False (and nothing happens) when there is no save in the slot."),
+            Method("HasSaveGame", {Param("slot", "string")}, "boolean", "True when there is a saved game in `slot`."),
+            Method("DeleteSaveGame", {Param("slot", "string")}, "boolean", "Deletes the saved game in `slot`. False if there was none."),
+            Method("GetSaveGames", {}, "SaveGameInfo[]", "Every saved game, newest first: a new list each call."),
+            Method("GetSaveGame", {Param("slot", "string")}, "SaveGameInfo?", "What the save in `slot` says about itself, or nil when there is none."),
             Method("RestartLevel", {}, {},
                    "Loads the current level again from its saved file at the end of this frame, the same as Game.LoadLevel(Game.levelName)."),
             Method("Pause", {}, {},
@@ -429,6 +442,14 @@ namespace {
         }, {
             Method("Load", {}, {}, "Switches to this level at the end of this frame, the same as Game.LoadLevel(level.name)."),
         }));
+
+        RegisterType(Type("SaveGameInfo", "A saved game, from Game.GetSaveGames() or Game.GetSaveGame().", {
+            Prop("slot", "string", true, "The slot it is in, as Game.LoadGame takes it."),
+            Prop("title", "string", true, "The title Game.SaveGame was given, or the level's name."),
+            Prop("level", "string", true, "The name of the level it was saved in."),
+            Prop("time", "integer", true, "When it was saved, in seconds since 1970 (UTC)."),
+            Prop("date", "string", true, "That time on this computer's clock, like \"2026-12-10 14:05\"."),
+        }, {}));
 
         std::vector<EnumValueDoc> rayTypes;
         for (const RayTypeInfo& rayType : RAY_TYPES) rayTypes.push_back({rayType.name, static_cast<int>(rayType.type), {}});
@@ -553,6 +574,56 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
         }
 
         return list;
+    });
+
+    // Saved games: queued like LoadLevel, done by RuntimeSession after the frame.
+    const auto slotArgument = [](const sol::object& value, const char* function) {
+        if (value.get_type() != sol::type::string) throw sol::error(std::string(function) + " expects a slot name (string)");
+        std::string slot = value.as<std::string>();
+        if (const std::string problem = GameSaves::SlotProblem(slot); !problem.empty())
+            throw sol::error(std::string(function) + ": " + problem);
+        return slot;
+    };
+
+    const auto infoTable = [](sol::state_view lua, const GameSaves::Info& info) {
+        sol::table entry = lua.create_table();
+        entry["slot"] = info.slot;
+        entry["title"] = info.title;
+        entry["level"] = info.level;
+        entry["time"] = info.time;
+        entry["date"] = info.date;
+        return entry;
+    };
+
+    game.set_function("SaveGame", [slotArgument](const sol::object& slot, const sol::optional<std::string>& title) {
+        GameSaves::RequestSave(slotArgument(slot, "Game.SaveGame"), title.value_or(std::string()));
+    });
+
+    game.set_function("LoadGame", [slotArgument](const sol::object& slot) {
+        return GameSaves::RequestLoad(slotArgument(slot, "Game.LoadGame"));
+    });
+
+    game.set_function("HasSaveGame", [slotArgument](const sol::object& slot) {
+        return GameSaves::Exists(slotArgument(slot, "Game.HasSaveGame"));
+    });
+
+    game.set_function("DeleteSaveGame", [slotArgument](const sol::object& slot) {
+        return GameSaves::Delete(slotArgument(slot, "Game.DeleteSaveGame"));
+    });
+
+    game.set_function("GetSaveGames", [infoTable](const sol::this_state state) {
+        sol::state_view lua(state);
+        sol::table list = lua.create_table();
+        int index = 0;
+        for (const GameSaves::Info& info : GameSaves::List()) list[++index] = infoTable(lua, info);
+        return list;
+    });
+
+    game.set_function("GetSaveGame", [slotArgument, infoTable](const sol::object& slot, const sol::this_state state) -> sol::object {
+        sol::state_view lua(state);
+        const std::optional<GameSaves::Info> info = GameSaves::GetInfo(slotArgument(slot, "Game.GetSaveGame"));
+        if (!info) return sol::lua_nil;
+        return infoTable(lua, *info);
     });
 
     // Game.LoadLevel(Game.levelName), from its saved file.

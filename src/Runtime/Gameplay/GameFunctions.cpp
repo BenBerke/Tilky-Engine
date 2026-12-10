@@ -316,7 +316,10 @@ namespace {
         const bool hitLinedefs,
         // Gateways the ray goes through: their openings are no wall to it
         // (CastRayThroughGateways carries it on from the exit).
-        const std::vector<Gateways::Opening>* gateways = nullptr
+        const std::vector<Gateways::Opening>* gateways = nullptr,
+        // Walls, floors and ceilings met from behind are passed through, as
+        // the renderer's backface culling doesn't draw them (editor rays).
+        const bool cullBackfaces = false
     ) {
         if (dir.IsZero()) return std::nullopt;
 
@@ -405,6 +408,16 @@ namespace {
                 const Vector2 pieceStart = piece.Start(wall);
                 const Vector2 pieceEnd = piece.End(wall);
 
+                // As Rendering.vs.glsl's renderWall culls: a piece facing the
+                // front sector shows only from the front, one facing the back
+                // only from the back. The back is where (-dir.y, dir.x) points,
+                // so a ray going that way comes from the front.
+                if (cullBackfaces && piece.slot != WallSurfaceSlot::Middle && piece.facingSector != nullptr) {
+                    const Vector2 span = pieceEnd - pieceStart;
+                    const bool fromFront = normalizedDir.x * -span.y + normalizedDir.z * span.x > 0.0f;
+                    if (fromFront != piece.frontFacing) continue;
+                }
+
                 const Vector3 bottomStart = {pieceStart.x, piece.bottomStart, pieceStart.y};
                 const Vector3 bottomEnd = {pieceEnd.x, piece.bottomEnd, pieceEnd.y};
                 const Vector3 topEnd = {pieceEnd.x, piece.topEnd, pieceEnd.y};
@@ -451,6 +464,22 @@ namespace {
 
             if (!beats(*distance, order)) return;
 
+            // Up off a floor and down off a ceiling, leaning against a slope.
+            const float gradient = surface.SlopeGradient();
+            Vector3 normal = {0.0f, 1.0f, 0.0f};
+            switch (surface.slopeDirection) {
+                case PLUS_X: normal.x = -gradient; break;
+                case MINUS_X: normal.x = gradient; break;
+                case PLUS_Z: normal.z = -gradient; break;
+                case MINUS_Z: normal.z = gradient; break;
+            }
+            normal = Vector3Math::Normalized(normal);
+            if (type == RayHitType::SectorCeiling) normal = normal * -1.0f;
+
+            // A floor shows only from above, a ceiling only from below: met
+            // from behind, the ray goes along its normal.
+            if (cullBackfaces && Vector3Math::Dot(normalizedDir, normal) >= 0.0f) return;
+
             const Vector2 point = {pos.x + normalizedDir.x * *distance, pos.z + normalizedDir.z * *distance};
 
             for (const Triangle& triangle : sector.triangles) {
@@ -460,18 +489,7 @@ namespace {
                 hit.type = type;
                 hit.sector = &sector;
                 hit.sectorFloorIndex = floorIndex;
-
-                // Up off a floor and down off a ceiling, leaning against a slope.
-                const float gradient = surface.SlopeGradient();
-                Vector3 normal = {0.0f, 1.0f, 0.0f};
-                switch (surface.slopeDirection) {
-                    case PLUS_X: normal.x = -gradient; break;
-                    case MINUS_X: normal.x = gradient; break;
-                    case PLUS_Z: normal.z = -gradient; break;
-                    case MINUS_Z: normal.z = gradient; break;
-                }
-                normal = Vector3Math::Normalized(normal);
-                hit.normal = type == RayHitType::SectorCeiling ? normal * -1.0f : normal;
+                hit.normal = normal;
 
                 submit(*distance, order, hit);
                 return;
@@ -707,15 +725,17 @@ namespace {
         const ID ignoredEntity,
         const bool requireCollider,
         const bool hitEntities,
-        const bool hitLinedefs
+        const bool hitLinedefs,
+        const bool cullBackfaces = false
     ) {
         if (dir.IsZero() || !Gateways::AnyLinked(level))
-            return CastRay(level, pos, dir, length, ignoredEntity, requireCollider, hitEntities, hitLinedefs);
+            return CastRay(level, pos, dir, length, ignoredEntity, requireCollider, hitEntities, hitLinedefs, nullptr, cullBackfaces);
 
         thread_local std::vector<Gateways::Opening> openings;
         Gateways::Collect(level, openings);
 
-        if (openings.empty()) return CastRay(level, pos, dir, length, ignoredEntity, requireCollider, hitEntities, hitLinedefs);
+        if (openings.empty())
+            return CastRay(level, pos, dir, length, ignoredEntity, requireCollider, hitEntities, hitLinedefs, nullptr, cullBackfaces);
 
         Vector3 origin = pos;
         Vector3 direction = Vector3Math::Normalized(dir);
@@ -723,7 +743,8 @@ namespace {
         float remaining = length;
 
         for (int hop = 0; hop <= MAX_GATEWAY_HOPS && remaining > 0.0f; ++hop) {
-            std::optional<RayHit> hit = CastRay(level, origin, direction, remaining, ignoredEntity, requireCollider, hitEntities, hitLinedefs, &openings);
+            std::optional<RayHit> hit = CastRay(level, origin, direction, remaining, ignoredEntity, requireCollider, hitEntities, hitLinedefs, &openings,
+                                               cullBackfaces);
 
             // The nearest opening it goes into, before what it hit.
             const Gateways::Opening* crossed = nullptr;
@@ -788,6 +809,11 @@ namespace GameFunctions {
 
     std::optional<RayHit> RaycastGeometry(Level& level, const Vector3 pos, const Vector3& dir, const float length) {
         return CastRayThroughGateways(level, pos, dir, length, INVALID_ENTITY_ID, false, false, false);
+    }
+
+    std::optional<RayHit> EditorRaycastGeometry(Level& level, const Vector3 pos, const Vector3& dir, const float length,
+                                                const bool cullBackfaces) {
+        return CastRayThroughGateways(level, pos, dir, length, INVALID_ENTITY_ID, false, false, false, cullBackfaces);
     }
 
     bool LineOfSight(Level& level, const Vector3& from, const Vector3& to) {

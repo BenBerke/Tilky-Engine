@@ -72,6 +72,7 @@ inline constexpr EventFieldInfo EVENT_FIELDS[] = {
     {FieldComponent::RIGIDBODY, "friction", "events.field.friction", FieldValueKind::FLOAT},
 
     {FieldComponent::MODEL, "offset", "events.field.offset", FieldValueKind::VECTOR3},
+    {FieldComponent::MODEL, "color", "events.field.color", FieldValueKind::COLOR_RGB},
 
     {FieldComponent::FLIPBOOK, "speed", "events.field.playback_speed", FieldValueKind::FLOAT},
 

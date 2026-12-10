@@ -10,6 +10,8 @@
 #include <string>
 #include <unordered_set>
 
+#include <nlohmann/json_fwd.hpp>
+
 #include "Headers/Objects/Event.hpp"
 #include "Headers/Objects/RayHit.hpp"
 #include "Headers/Runtime/PhysicsSystem.hpp"
@@ -80,6 +82,13 @@ namespace EventSystem {
     void Update(Level& level, const PhysicsSystem::Contacts& contacts);
 
     void Stop();
+
+    // A saved game's share (GameSaves): trigger counts, timers, waiting
+    // dispatches and flows, cooldowns, doors, lifts, light effects, Set Field
+    // changes, Move To glides and the last frame's contacts. Restore runs
+    // right after Start, on the level the save made.
+    [[nodiscard]] nlohmann::json CaptureState(const Level& level);
+    void RestoreState(Level& level, const nlohmann::json& state);
 
     // Acts on the wall/sector/entity/linedef/level the dispatch is attached
     // to (`ownerKind`, `ownerID`), now, whatever its delay. `instigatorID` is

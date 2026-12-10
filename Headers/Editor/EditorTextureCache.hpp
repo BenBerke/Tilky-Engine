@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 #include <imgui.h>
 
@@ -36,6 +37,14 @@ namespace EditorTextureCache {
     // remembered too, so a broken reference isn't retried every frame. The
     // pointer stays valid until Invalidate() or Destroy().
     const Texture* Get(const std::string& relativeFileName);
+
+    // The name Get() takes for a picture of a 3D model (ModelPreview), given
+    // the model's reference ("Models/crate.glb"). Drawn on the workers like
+    // an image is decoded. The name holds the file's write time, read again
+    // at most once a second, so an edited model gets a fresh picture. Empty
+    // for an empty reference.
+    std::string ModelPreviewName(const std::string& modelReference);
+    bool IsModelPreviewName(std::string_view name);
 
     // Makes textures for images the workers have finished decoding, until
     // about 4 ms have passed (always at least one). Call once per frame on

@@ -3919,6 +3919,24 @@ namespace MapEditorInternal {
         return id;
     }
 
+    ID CreateModelEntity(Level& level, const std::string& modelReference) {
+        if (modelReference.empty()) return INVALID_ID;
+
+        const ID id = level.CreateEntity(false);
+        Entity* entity = level.GetEntity(id);
+        if (entity == nullptr) return INVALID_ID;
+
+        // "Models/Props/crate.glb" -> "crate"
+        std::string name = modelReference.substr(modelReference.find_last_of("/\\") + 1);
+        if (const size_t dot = name.find_last_of('.'); dot != std::string::npos && dot > 0) name.resize(dot);
+        if (!name.empty()) entity->name = name;
+
+        level.models.Add(id).fileName = modelReference;
+        entity->componentsMask.set(CMP_MODEL);
+
+        return id;
+    }
+
     ID PlacePaletteEntityAt(const Vector2& point) {
         Level& level = LevelManager::CurrentLevel();
 
@@ -3989,6 +4007,41 @@ namespace MapEditorInternal {
             const Vector2 snapped = SnapToGrid({position.x, position.z});
             return Vector3{snapped.x, position.y, snapped.y};
         });
+    }
+
+    int ToggleEntitySnapToFloor(Level& level, const std::vector<ID>& entityIDs, const ID primaryID, bool* turnedOn) {
+        if (entityIDs.empty()) return 0;
+
+        const bool primaryListed = std::ranges::find(entityIDs, primaryID) != entityIDs.end();
+        const bool turnOn = !MapQueries::FloorSnapOn(level, primaryListed ? primaryID : entityIDs.front());
+        if (turnedOn != nullptr) *turnedOn = turnOn;
+
+        UndoStep step;
+        step.kind = UNDO_ENTITY_POSITIONS;
+        step.labelKey = turnOn ? "editor.history.snap_to_floor" : "editor.history.snap_to_floor_off";
+        step.floorSnapOff = level.floorSnapOff;
+
+        for (const ID entityID : entityIDs) {
+            if (MapQueries::FloorSnapOn(level, entityID) == turnOn) continue;
+
+            if (turnOn) level.floorSnapOff.erase(entityID);
+            else level.floorSnapOff.insert(entityID);
+            ++step.count;
+
+            ComponentTransform* transform = level.transforms.Get(entityID);
+            if (transform == nullptr) continue;
+
+            step.positions.positions.emplace_back(entityID, transform->position);
+            if (MapQueries::FloorSnapApplies(level, *transform)) MapQueries::SnapToFloor(level, *transform);
+        }
+
+        const int toggled = step.count;
+        if (toggled > 0) {
+            PushUndoStep(std::move(step));
+            MarkUnsavedChanges();
+        }
+
+        return toggled;
     }
 
     int PointEntitiesAt(Level& level, const std::vector<ID>& entityIDs, const Vector2& target, const bool away) {

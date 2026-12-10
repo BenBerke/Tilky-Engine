@@ -20,6 +20,8 @@ them for public fields.
 | [`OnTriggerExit(other)`](#ontriggerenter--ontrigger--ontriggerexit) | ✓ | | They stop overlapping |
 | [`OnSectorChange(sector)`](#onsectorchange) | ✓ | | This entity moved into a different sector |
 | [`OnLevelLoaded()`](#onlevelloaded) | ✓ | | This entity was carried into a new level |
+| [`OnSaveGame(data)`](#onsavegame--onloadgame) | ✓ | ✓ | The game is being saved with `Game.SaveGame` |
+| [`OnLoadGame(data)`](#onsavegame--onloadgame) | ✓ | ✓ | A saved game was loaded, instead of `Start` |
 | [`OnClick()`](#onclick--onrelease--onhoverenter--onhoverexit) | ✓ | | The left mouse button went down on this entity's [UI Button](UIButton.md) |
 | [`OnRelease()`](#onclick--onrelease--onhoverenter--onhoverexit) | ✓ | | The left mouse button was let go after a click on it |
 | [`OnHoverEnter()`](#onclick--onrelease--onhoverenter--onhoverexit) | ✓ | | The cursor came onto the button |
@@ -342,6 +344,40 @@ the new level shows too.
 -- Scripts/Player.lua: say which level we arrived in.
 function OnLevelLoaded()
     Debug.Print("Arrived in " .. Game.levelName)
+end
+```
+
+---
+
+## OnSaveGame / OnLoadGame
+
+```lua
+function OnSaveGame(data) end
+function OnLoadGame(data) end
+```
+
+A [saved game](SavingAndLoading.md#saved-games) already keeps a script's fields, its top-level
+`local` variables and `Global` on its own. These are for anything else:
+
+- `OnSaveGame(data)` runs when the game is saved, before anything is written down. Put what you
+  want into `data`, a new empty table.
+- `OnLoadGame(data)` runs when that save is loaded, once every script, entity and event has its
+  state back. `data` holds what `OnSaveGame` put in it.
+
+A loaded script doesn't run `Start` again, so `OnLoadGame` is also the place for anything `Start`
+did that isn't saved, like a sound that should play again.
+
+```lua
+-- Scripts/Alarm.lua: sounds aren't saved, so a looping alarm starts again on load.
+local ringing = false
+
+function StartAlarm()
+    ringing = true
+    entity.audioSource:Play()
+end
+
+function OnLoadGame(data)
+    if ringing then entity.audioSource:Play() end   -- `ringing` came back on its own
 end
 ```
 

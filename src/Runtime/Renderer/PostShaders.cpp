@@ -869,6 +869,32 @@ void ResetForLevel() {
     params.clear();
 }
 
+nlohmann::json CaptureState() {
+    nlohmann::json values = nlohmann::json::object();
+    for (const auto& [shader, uniforms] : params)
+        for (const auto& [name, value] : uniforms)
+            values[shader][name] = {value.v[0], value.v[1], value.v[2], value.v[3]};
+    return {{"stack", stack}, {"vertexShader", vertexShader}, {"params", std::move(values)}};
+}
+
+void RestoreState(const nlohmann::json& state) {
+    if (!state.is_object()) return;
+    if (const auto it = state.find("stack"); it != state.end() && it->is_array()) stack = it->get<std::vector<std::string>>();
+    if (const auto it = state.find("vertexShader"); it != state.end() && it->is_string()) vertexShader = it->get<std::string>();
+    if (const auto it = state.find("params"); it != state.end() && it->is_object()) {
+        params.clear();
+        for (const auto& [shader, uniforms] : it->items()) {
+            if (!uniforms.is_object()) continue;
+            for (const auto& [name, value] : uniforms.items()) {
+                if (!value.is_array() || value.size() != 4) continue;
+                UniformValue uniform;
+                for (int i = 0; i < 4; ++i) uniform.v[i] = value[static_cast<size_t>(i)].get<float>();
+                params[shader][name] = uniform;
+            }
+        }
+    }
+}
+
 void Clear() {
     stack.clear();
     vertexShader.clear();

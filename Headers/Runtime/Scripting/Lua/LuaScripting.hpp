@@ -12,6 +12,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include <nlohmann/json_fwd.hpp>
+
 namespace sol {
     class state;
 }
@@ -38,6 +40,20 @@ public:
     // over), every other script gets an instance and OnEnable/Start, then
     // the carried ones get OnLevelLoaded.
     void ContinueIntoLevel(Level& level, const std::vector<ScriptInstanceID>& restart);
+
+    // A saved game's scripts (GameSaves): every instance's public fields,
+    // other environment values, top-level locals and Invokes, the Global
+    // table, and what OnSaveGame added. Calls OnSaveGame.
+    nlohmann::json CaptureSavedState(Level& level);
+
+    // Start, for a level a saved game made: every script is loaded and gets
+    // its saved state back instead of running Start (a script the save
+    // didn't have starts as usual), then OnLoadGame.
+    void StartFromSave(Level& level, const nlohmann::json& state);
+
+    // OnLoadGame for the scripts StartFromSave restored. After the event
+    // system has started, so what they do there counts.
+    void FinishLoadGame();
 
     static void RegisterVectorBindings(sol::state& lua);
     static void RegisterComponentBindings(sol::state& lua);

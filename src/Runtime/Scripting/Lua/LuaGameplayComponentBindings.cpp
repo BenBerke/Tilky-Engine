@@ -68,6 +68,8 @@ void LuaScriptSystem::RegisterGameplayComponentBindings(sol::state& lua) {
             &ScriptModel::SetFileName
         ),
 
+        "color", sol::property(&ScriptModel::GetColor, &ScriptModel::SetColor),
+
         "ClearFileName", &ScriptModel::ClearFileName
     );
 

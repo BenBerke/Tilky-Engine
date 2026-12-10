@@ -12,6 +12,9 @@ There's nothing else to call: whatever you save is written to disk at the end of
 
 For values that only need to last until the game closes, use [`Global`](Global.md) instead.
 
+To save **the whole game** at once, the way Doom's Save Game does, use
+[saved games](#saved-games) instead: one call keeps everything, and loading carries on from there.
+
 ---
 
 ## Saving
@@ -138,6 +141,96 @@ the file 60 times a second.
 If a save file can't be read (it was damaged, or edited into broken JSON while testing), it is
 renamed to `<name>.json.unreadable` and that save starts empty, with an error in the log. It isn't
 overwritten, so you can look at what went wrong.
+
+---
+
+## Saved games
+
+`Saving` keeps the values you pick. A **saved game** keeps everything: the whole level as it is
+right now, so loading it carries on from that moment, like Save Game and Load Game in Doom.
+
+```lua
+Game.SaveGame("slot1")       -- at the end of this frame
+Game.LoadGame("slot1")       -- at the end of this frame; false if slot1 is empty
+```
+
+| Function | Returns | |
+|---|---|---|
+| `Game.SaveGame(slot, [title])` | | Saves the game into `slot` at the end of this frame, replacing what was there. `title` is shown in save lists; left out, it is the level's name. |
+| `Game.LoadGame(slot)` | boolean | Loads the game saved in `slot` at the end of this frame. `false`, and nothing happens, when the slot is empty. |
+| `Game.HasSaveGame(slot)` | boolean | Whether anything is saved in `slot`. |
+| `Game.DeleteSaveGame(slot)` | boolean | Deletes the saved game in `slot`. `false` if there was none. |
+| `Game.GetSaveGame(slot)` | table or `nil` | What the save says about itself (below), without loading it. |
+| `Game.GetSaveGames()` | list of tables | Every saved game, newest first. |
+
+A slot is a plain name, like `"slot1"` or `"autosave"`, with the same rules as
+[save file names](#file-names). The tables `GetSaveGame` and `GetSaveGames` return have:
+
+| Field | Type | |
+|---|---|---|
+| `slot` | string | The slot it is in. |
+| `title` | string | The title it was saved with, or the level's name. |
+| `level` | string | The level it was saved in. |
+| `time` | integer | When it was saved, in seconds since 1970. Bigger is newer. |
+| `date` | string | That time on the computer's clock, like `"2026-12-10 14:05"`. |
+
+Without code, the **Save Game** and **Load Game** dispatches do the same, with the slot (and the
+title) typed in.
+
+### What a saved game keeps
+
+- **Every entity and component**, including ones spawned while playing and without the ones
+  destroyed: where they are, how fast they move, their health, sprites, flipbook frames, Monster
+  AI and Pathfinder state.
+- **The map**: floor and ceiling heights, lights, textures, walls, Object States, and doors and
+  lifts halfway through moving.
+- **Event variables**, the level's and the project's, and the event system's own state: trigger
+  counts, timers, waiting dispatches and cooldowns.
+- **Every script's state**: public fields, everything else the script set, its top-level `local`
+  variables, [`Global`](Global.md), and pending [`Invoke`](Invoke.md)s. Tables keep being
+  shared: a table two scripts both hold is still one table after loading.
+- The game clock (`GameTime.time`, `timeScale`), the cursor, and the post shaders that were on.
+
+Left out, as Doom leaves them out: sounds that were playing, particles, stains, messages on screen,
+and where the music was in its track.
+
+### What loading does
+
+Loading replaces the running level with the saved one, even from another level or the main
+menu. Scripts **don't run `Start` again** and **On Start** events don't fire: everything carries on
+as it was. Instead each script's [`OnLoadGame`](CallbackFunctions.md#onsavegame--onloadgame) runs,
+once all of it is back.
+
+`Saving`'s files aren't part of a saved game, so options and unlocks stay as they are when the
+player loads an older save.
+
+### What a script can't save
+
+A function can be saved only when it can be found again by name after loading: a function the
+script defines (`function Fire()`, `local function Aim()`), one in a table the script makes when it
+loads (`local Actions = { chase = function() ... end }`), one in `Global`, or one of the engine's.
+A function made later, like a `function() ... end` written inside `Update` and kept in a variable,
+can't be: it is left out of the save with a warning in the log, and after loading that variable
+holds what the script's own code gave it.
+
+The same goes for `Invoke`: invoking a named function is saved, invoking an anonymous one isn't.
+
+For anything a script wants to save its own way, use the callbacks:
+
+```lua
+function OnSaveGame(data)
+    data.combo = combo          -- anything a saved game can hold
+end
+
+function OnLoadGame(data)
+    combo = data.combo or 0
+end
+```
+
+### Where saved games are
+
+In the same `Saves` folder as `Saving`'s files, one `<slot>.tsave` file per slot: JSON while playing
+in the editor, BSON in the exported game. **Clear Saves** deletes them too.
 
 ---
 

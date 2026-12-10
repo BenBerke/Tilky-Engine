@@ -789,6 +789,11 @@ namespace MapEditorInternal {
     // Field of view of the runtime editor's fly camera, in degrees.
     extern float runtimeCameraFov;
 
+    // Backface culling in the runtime editor's view (its "..." menu): walls,
+    // floors and ceilings seen from behind are neither drawn nor picked.
+    // The game always culls them.
+    extern bool runtimeBackfaceCulling;
+
     // How long after the middle button (camera look) is let go the runtime
     // editor still ignores the scroll wheel, in milliseconds. 0: only while held.
     extern int middleScrollGraceMs;
@@ -1944,6 +1949,7 @@ namespace MapEditorInternal {
         COMBO_PASTE_SECTOR_EVENTS,
         COMBO_DELETE_LEAVE_VOID,   // Delete, but selected sectors leave a hole
         COMBO_ADD_COMMENT,
+        COMBO_TOGGLE_SNAP_TO_FLOOR, // selected entities
 
         // Runtime editor
         COMBO_RT_UNDO,
@@ -1963,6 +1969,7 @@ namespace MapEditorInternal {
         COMBO_RT_FLIP_TEXTURE_X,
         COMBO_RT_FLIP_TEXTURE_Y,
         COMBO_RT_ADD_COMMENT,
+        COMBO_RT_TOGGLE_SNAP_TO_FLOOR,
 
         // Part pastes from the shared part clipboard (PartClipboard), both
         // the 2D and the runtime editor.
@@ -2063,6 +2070,12 @@ namespace MapEditorInternal {
     // editor records those. INVALID_ID if it couldn't be made.
     ID CreatePaletteEntity(Level& level, const Vector3& position);
 
+    // A new entity named after the model file, with one Model component
+    // showing `modelReference` (relative to Assets, extension included), at
+    // the origin. No undo step and no selection - the caller's editor records
+    // those. INVALID_ID if it couldn't be made.
+    ID CreateModelEntity(Level& level, const std::string& modelReference);
+
     // ---- Entity Mode selection actions (MapEditorGeometry.cpp) ----------
     // Each pushes one UNDO_ENTITY_POSITIONS step when it moved anything.
     enum EntityAlignment {
@@ -2088,6 +2101,12 @@ namespace MapEditorInternal {
     // or away from it. Entities snapped to a wall keep facing away from it.
     // One undo step; returns how many turned. Used by both editors.
     int PointEntitiesAt(Level& level, const std::vector<ID>& entityIDs, const Vector2& target, bool away);
+
+    // Snap to Floor (Level::floorSnapOff) for each entity: all take the
+    // primary's new state (the first entity's when the primary isn't listed). Turning it on
+    // snaps them now. One undo step; returns how many changed, and
+    // *turnedOn the new state. Used by the inspector and both editors.
+    int ToggleEntitySnapToFloor(Level& level, const std::vector<ID>& entityIDs, ID primaryID, bool* turnedOn = nullptr);
 
     // ---- Sector height and light tools (MapEditorGeometry.cpp) ------------
     // A floor or ceiling of one of a sector's floor intervals.

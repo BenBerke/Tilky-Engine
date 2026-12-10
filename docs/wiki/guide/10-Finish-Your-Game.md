@@ -57,11 +57,11 @@ and shown in many levels, so changing the HUD once changes it everywhere.
 | Layout | What it is |
 |---|---|
 | **HUD** | The status bar at the bottom of the screen |
-| **Pause Menu** | What Esc opens |
+| **Pause Menu** | What Esc opens, with Save Game and Load Game |
 | **Death Screen** | YOU DIED, Try Again and Main Menu |
 | **Intermission** | The screen between levels, with kills, items, secrets and time |
 | **Victory** | What the End Game Switch shows |
-| **Main Menu** | The title screen |
+| **Main Menu** | The title screen, with Load Game |
 
 **To change one,** double-click it in the Asset Browser. It opens in the UI Editor. Click the text or picture
 you want to change and edit it in the inspector.
@@ -83,6 +83,27 @@ Screen, Intermission and Victory.
 
 **To change the title screen,** edit the **Main Menu** layout. Its background is `UI/Pictures/TITLEPIC`:
 replace that picture with your own.
+
+## Saving and loading
+
+Your game can already be saved and loaded, as Doom's can:
+
+- **Save Game** on the pause menu lists six slots. Each shows the level and when it was saved, or EMPTY SLOT.
+  Picking a filled one asks "Overwrite this saved game?" first: press Y or N.
+- **Load Game**, on the pause menu and the main menu, lists the same six plus the **Autosave**.
+- Every level start is saved into the Autosave by itself, so a player who dies can always go back to the
+  start of the level.
+- **F6** saves into the slot used last (asking first), and **F9** loads it. Before anything was saved, F6 and
+  F9 open the lists instead.
+- **Delete** in either list deletes the save the skull points at.
+
+A saved game keeps everything: the player's health, armor, ammo and weapons, where everyone is, which monsters
+are dead, which doors are open and what your own scripts were doing. Loading carries on from that moment.
+
+This is the `SaveSlot` script on each row of the lists and the `SaveGames` script on **Save Control** in the
+Pause Menu layout. Untick **Autosave** on Save Control to turn the autosave off. While testing, the saves are in
+the project's `Saves` folder; **Project Settings > Saves > Clear Saves** deletes them. See
+[Saving and Loading](../SavingAndLoading.md#saved-games) for how it works.
 
 ## Using your own art and sound
 

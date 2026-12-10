@@ -26,6 +26,12 @@ namespace GameFunctions {
     // Raycast that only hits walls, floors and ceilings - entities and
     // linedefs are passed through. Goes through gateways like Raycast.
     std::optional<RayHit> RaycastGeometry(Level &level, Vector3 pos, const Vector3 &dir, float length);
+
+    // RaycastGeometry for the editor's view. With `cullBackfaces`, walls,
+    // floors and ceilings the ray meets from behind (the ones backface
+    // culling doesn't draw) are passed through; middle textures and walls
+    // outside every sector are hit from both sides, as they're drawn.
+    std::optional<RayHit> EditorRaycastGeometry(Level &level, Vector3 pos, const Vector3 &dir, float length, bool cullBackfaces);
 }
 
 #endif //TILKY_ENGINE_GAMEFUNCTIONS_HPP

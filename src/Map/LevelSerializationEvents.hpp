@@ -14,6 +14,8 @@ namespace LevelSerializationEvents {
     Event EventFromJson(const nlohmann::json& j);
     nlohmann::json DispatchToJson(const Dispatch& dispatch);
     Dispatch DispatchFromJson(const nlohmann::json& j);
+    nlohmann::json FlowToJson(const DispatchFlow& flow);
+    DispatchFlow FlowFromJson(const nlohmann::json& j);
 
     // Writes "events" and "dispatches" into objectJson (left out when empty).
     void SaveEventsAndDispatches(nlohmann::json& objectJson, const std::vector<Event>& events,

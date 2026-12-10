@@ -9,6 +9,7 @@
 -- HOW TO USE IT: put this on a picture, and give that picture and the menu's buttons
 -- the same tag, named in Menu Tag. Enter fires the Lua Signal "Menu Pick <button name>",
 -- so a button needs a Lua Signal event with that name as well as its click event.
+-- The selected button's entity ID is kept in Global.MenuSelected[Menu Tag].
 
 public string menuTag = "Pause Menu"
 public string moveSound = "Sounds/World/lift stop.wav"
@@ -18,11 +19,13 @@ public number gap = 0.008         -- space between the skull and the button, as 
 
 public number blinkSeconds = 0.229 -- the skull swaps pictures every 8 tics, as Doom's does
 public int startItem = 1           -- the button it starts on, counted from the top (Doom's skill list starts on the 3rd)
+public bool ignoreOpeningEnter = false -- Enter does nothing in the frame the menu appears, so the Enter that opened it doesn't also pick
 
 local items = nil
 local selected = 1
 local blink = 0
 local showingFirst = true
+local justShown = false
 
 -- The menu's enabled buttons, top to bottom.
 local function FindItems()
@@ -35,6 +38,10 @@ end
 
 function Start()
     selected = math.max(1, startItem)
+end
+
+function OnEnable()
+    justShown = true
 end
 
 local function Select(index)
@@ -52,7 +59,12 @@ function Update()
     end
     if Input.GetKeyDown(Key.Down) then Select(selected % #items + 1) end
     if Input.GetKeyDown(Key.Up) then Select((selected - 2) % #items + 1) end
-    if Input.GetKeyDown(Key.Enter) then Game.Signal("Menu Pick " .. items[selected].name) end
+    if Input.GetKeyDown(Key.Enter) and not (ignoreOpeningEnter and justShown) then Game.Signal("Menu Pick " .. items[selected].name) end
+    justShown = false
+
+    -- Which button is selected, for scripts that act on it (SaveSlot.lua's Delete key).
+    Global.MenuSelected = Global.MenuSelected or {}
+    Global.MenuSelected[menuTag] = items[selected].id
 
     -- Beside the selected button, keeping the skull's own size.
     local own = entity.uiTransform

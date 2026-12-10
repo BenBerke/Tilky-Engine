@@ -277,6 +277,7 @@ namespace MapEditorInternal {
                 MIN_RUNTIME_CAMERA_FOV,
                 MAX_RUNTIME_CAMERA_FOV
             );
+            runtimeBackfaceCulling = settings.value("runtimeBackfaceCulling", true);
             middleScrollGraceMs = std::clamp(
                 settings.value("middleScrollGraceMs", DEFAULT_MIDDLE_SCROLL_GRACE_MS),
                 MIN_MIDDLE_SCROLL_GRACE_MS,
@@ -592,6 +593,7 @@ namespace MapEditorInternal {
                    {"cameraSpeed", cameraSpeed},
                 {"cameraStepSize", cameraStepSize},
                 {"runtimeCameraFov", runtimeCameraFov},
+                {"runtimeBackfaceCulling", runtimeBackfaceCulling},
                 {"middleScrollGraceMs", middleScrollGraceMs},
                 {"rememberCameraPosition", rememberCameraPosition},
                 {"hoverSectorsInEveryMode", hoverSectorsInEveryMode},

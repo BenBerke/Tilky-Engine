@@ -34,6 +34,12 @@ end
 | [`LoadNextLevel()`](#loadnextlevel) | | Switches to the next level in the project's order at the end of this frame. |
 | [`Levels()`](#levels) | table | Every level in Project Settings > Levels, in order. |
 | [`RestartLevel()`](#restartlevel) | | Loads the current level again at the end of this frame. |
+| [`SaveGame(slot, [title])`](SavingAndLoading.md#saved-games) | | Saves the whole game into a slot at the end of this frame. |
+| [`LoadGame(slot)`](SavingAndLoading.md#saved-games) | boolean | Loads a saved game at the end of this frame and carries on from there. |
+| [`HasSaveGame(slot)`](SavingAndLoading.md#saved-games) | boolean | Whether a slot has a saved game. |
+| [`DeleteSaveGame(slot)`](SavingAndLoading.md#saved-games) | boolean | Deletes a saved game. |
+| [`GetSaveGame(slot)`](SavingAndLoading.md#saved-games) | table or `nil` | A saved game's title, level and date, without loading it. |
+| [`GetSaveGames()`](SavingAndLoading.md#saved-games) | list of tables | Every saved game, newest first. |
 | [`Pause()`](#pause) | | Stops game time and frees the cursor, for a pause menu. |
 | [`Quit()`](#quit) | | Ends the game at the end of this frame. |
 

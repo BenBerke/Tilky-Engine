@@ -235,6 +235,7 @@ namespace MapEditorInternal {
     float cameraStepSize = 128.0f;
 
     float runtimeCameraFov = DEFAULT_RUNTIME_CAMERA_FOV;
+    bool runtimeBackfaceCulling = true;
     int middleScrollGraceMs = DEFAULT_MIDDLE_SCROLL_GRACE_MS;
 
     bool rememberCameraPosition = true;
@@ -399,6 +400,7 @@ namespace MapEditorInternal {
         // Was a single-key binding saved under keyBindings; as a combo the
         // old plain C in a settings file isn't read.
         {"add_comment",         "editor.key.add_comment",           "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_RSHIFT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN}},
+        {"toggle_snap_to_floor", "editor.combo.toggle_snap_to_floor", "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_T, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_T}},
 
         {"rt_undo",          "editor.combo.rt_undo",          "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Z, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Z}},
         // Redo is Ctrl+Shift+Z in every editor (Ctrl+Y flips textures in
@@ -420,6 +422,7 @@ namespace MapEditorInternal {
         {"rt_flip_texture_x", "editor.combo.rt_flip_texture_x", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_X, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_X}},
         {"rt_flip_texture_y", "editor.combo.rt_flip_texture_y", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Y, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Y}},
         {"rt_add_comment",   "editor.key.rt_add_comment",     "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_RSHIFT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN}},
+        {"rt_toggle_snap_to_floor", "editor.combo.rt_toggle_snap_to_floor", "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_T, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_T}},
 
         // Part pastes: both editors (see ComboUsedInScope). No Shift in any
         // of them; the _alt / _tab save names drop the earlier Shift defaults.

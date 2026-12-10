@@ -168,6 +168,11 @@ namespace PostShaders {
     // Back to Project Settings' default stack, every value back to its start.
     // Called when a level starts.
     void ResetForLevel();
+
+    // The running stack, vertex shader and parameters, for a saved game
+    // (GameSaves); Restore puts them back after ResetForLevel.
+    [[nodiscard]] nlohmann::json CaptureState();
+    void RestoreState(const nlohmann::json& state);
     // Empty stack and values (a play session ending).
     void Clear();
 

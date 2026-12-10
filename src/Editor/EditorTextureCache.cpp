@@ -1,5 +1,6 @@
 #include "Headers/Editor/EditorTextureCache.hpp"
 #include "Headers/Engine/CpuThreads.hpp"
+#include "Headers/Editor/ModelPreview.hpp"
 
 #include <SDL3_image/SDL_image.h>
 
@@ -11,6 +12,8 @@
 #include <filesystem>
 #include <mutex>
 #include <optional>
+#include <cstring>
+#include <string_view>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 #include <spdlog/spdlog.h>
@@ -24,16 +27,60 @@
 namespace {
     constexpr std::chrono::milliseconds UPLOAD_BUDGET{4};
 
+    // Model previews are filed under "<model preview>" + model reference +
+    // "|" + the file's write time. '<', '>' and '|' can't be in a Windows file
+    // name, so these never clash with a real texture, and a changed model
+    // gets a new name - so a new picture.
+    constexpr std::string_view MODEL_PREVIEW_PREFIX = "<model preview>";
+    constexpr int MODEL_PREVIEW_SIZE = 128;
+    constexpr std::chrono::seconds MODEL_WRITE_TIME_RECHECK{1};
+
+    // Main thread only. ModelPreviewName()'s answer per model reference, and
+    // when it last read the write time.
+    struct ModelPreviewNameEntry {
+        std::string name;
+        std::chrono::steady_clock::time_point checkedAt;
+    };
+    std::unordered_map<std::string, ModelPreviewNameEntry> modelPreviewNames;
+
+    // The model reference inside a preview name.
+    std::string ModelOfPreviewName(const std::string_view name) {
+        std::string_view rest = name.substr(MODEL_PREVIEW_PREFIX.size());
+        if (const size_t bar = rest.rfind('|'); bar != std::string_view::npos) rest = rest.substr(0, bar);
+        return std::string(rest);
+    }
+
+    // A model preview drawn on the CPU, as an RGBA32 surface (nullptr and
+    // `error` set when the model can't be drawn).
+    SDL_Surface* RenderModelPreview(const std::string& modelReference, std::string& error) {
+        std::vector<unsigned char> pixels;
+        if (!ModelPreview::Render(modelReference, MODEL_PREVIEW_SIZE, pixels, error)) return nullptr;
+
+        SDL_Surface* surface = SDL_CreateSurface(MODEL_PREVIEW_SIZE, MODEL_PREVIEW_SIZE, SDL_PIXELFORMAT_RGBA32);
+        if (surface == nullptr) {
+            error = SDL_GetError();
+            return nullptr;
+        }
+
+        for (int y = 0; y < MODEL_PREVIEW_SIZE; ++y)
+            std::memcpy(static_cast<unsigned char*>(surface->pixels) + static_cast<size_t>(y) * surface->pitch,
+                        pixels.data() + static_cast<size_t>(y) * MODEL_PREVIEW_SIZE * 4,
+                        static_cast<size_t>(MODEL_PREVIEW_SIZE) * 4);
+        return surface;
+    }
+
     struct DecodeJob {
         std::string name;
         std::filesystem::path fullPath;
         std::uint64_t generation;
+        bool modelPreview = false; // fullPath is a model to draw, not an image
     };
 
     struct DecodedImage {
         std::string name;
         std::filesystem::path fullPath;
         std::uint64_t generation;
+        bool modelPreview;
         SDL_Surface* surface; // RGBA32; nullptr when decoding failed
         std::string error;    // SDL_GetError() is per thread, so it is copied here on the worker
     };
@@ -81,8 +128,14 @@ namespace {
                 jobs.pop_front();
             }
 
-            SDL_Surface* surface = IMG_Load(job.fullPath.string().c_str());
-            std::string error = surface == nullptr ? SDL_GetError() : std::string();
+            std::string error;
+            SDL_Surface* surface = nullptr;
+
+            if (job.modelPreview) surface = RenderModelPreview(ModelOfPreviewName(job.name), error);
+            else {
+                surface = IMG_Load(job.fullPath.string().c_str());
+                if (surface == nullptr) error = SDL_GetError();
+            }
 
             // The renderer takes RGBA8 rows.
             if (surface != nullptr && surface->format != SDL_PIXELFORMAT_RGBA32) {
@@ -93,7 +146,7 @@ namespace {
             }
 
             std::lock_guard lock(resultMutex);
-            results.push_back({std::move(job.name), std::move(job.fullPath), job.generation, surface, std::move(error)});
+            results.push_back({std::move(job.name), std::move(job.fullPath), job.generation, job.modelPreview, surface, std::move(error)});
         }
     }
 
@@ -144,11 +197,15 @@ namespace EditorTextureCache {
         pending.emplace(relativeFileName, generation);
 
         {
+            const bool modelPreview = IsModelPreviewName(relativeFileName);
+            const std::string file = modelPreview ? ModelOfPreviewName(relativeFileName) : relativeFileName;
+
             std::lock_guard lock(jobMutex);
             jobs.push_back({
                 relativeFileName,
-                ProjectManager::GetAssetsPath() / std::filesystem::path(relativeFileName).lexically_normal(),
-                generation
+                ProjectManager::GetAssetsPath() / std::filesystem::path(file).lexically_normal(),
+                generation,
+                modelPreview
             });
         }
 
@@ -189,7 +246,7 @@ namespace EditorTextureCache {
             if (image.surface != nullptr) {
                 // The game may have loaded it meanwhile; then its texture is used.
                 if (!textureRenderer->FindLoadedTexture(image.name, &loaded) &&
-                    !textureRenderer->AddDecodedTexture(image.name, image.fullPath, image.surface->pixels, image.surface->w, image.surface->h))
+                    !textureRenderer->AddDecodedTexture(image.name, image.modelPreview ? std::filesystem::path() : image.fullPath, image.surface->pixels, image.surface->w, image.surface->h))
                     image.error = "the renderer could not make a texture";
 
                 SDL_DestroySurface(image.surface);
@@ -215,6 +272,28 @@ namespace EditorTextureCache {
             loadedSinceReport = 0;
             failedSinceReport.clear();
         }
+    }
+
+    bool IsModelPreviewName(const std::string_view name) {
+        return name.starts_with(MODEL_PREVIEW_PREFIX);
+    }
+
+    std::string ModelPreviewName(const std::string& modelReference) {
+        if (modelReference.empty()) return {};
+
+        const auto now = std::chrono::steady_clock::now();
+        const auto found = modelPreviewNames.find(modelReference);
+        if (found != modelPreviewNames.end() && now - found->second.checkedAt < MODEL_WRITE_TIME_RECHECK) return found->second.name;
+
+        std::error_code error;
+        const auto writeTime = std::filesystem::last_write_time(
+            ProjectManager::GetAssetsPath() / std::filesystem::path(modelReference).lexically_normal(), error);
+
+        std::string name = fmt::format("{}{}|{}", MODEL_PREVIEW_PREFIX, modelReference,
+                                       error ? 0 : static_cast<long long>(writeTime.time_since_epoch().count()));
+
+        modelPreviewNames.insert_or_assign(modelReference, ModelPreviewNameEntry{name, now});
+        return name;
     }
 
     void Invalidate(const std::string& relativeFileName) {
@@ -246,6 +325,7 @@ namespace EditorTextureCache {
 
         pending.clear();
         cache.clear();
+        modelPreviewNames.clear();
         textureRenderer = nullptr;
     }
 }

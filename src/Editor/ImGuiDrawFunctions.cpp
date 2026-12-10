@@ -3161,6 +3161,9 @@ namespace ImGuiDrawFunctions {
             case FieldValueKind::COLOR:
                 ImGui::ColorEdit4("##Value", &value.number.x, CompactColorFlags(ImGui::GetContentRegionAvail().x, 4));
                 break;
+            case FieldValueKind::COLOR_RGB:
+                ImGui::ColorEdit3("##Value", &value.number.x, CompactColorFlags(ImGui::GetContentRegionAvail().x, 3));
+                break;
             case FieldValueKind::TEXTURE:
             case FieldValueKind::SOUND:
                 ImGui::PushID("ValueAsset");
@@ -4380,6 +4383,18 @@ namespace ImGuiDrawFunctions {
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadDispatchLoadLevel>) {
                                 DrawLevelNameRow(payload.levelName, payload.nextLevel);
+                            }
+                            else if constexpr (std::is_same_v<Payload, PayloadDispatchSaveGame> ||
+                                               std::is_same_v<Payload, PayloadDispatchLoadGame>) {
+                                Property(Get("events.save_slot").c_str());
+                                ImGui::InputText("##Slot", &payload.slot);
+                                Tooltip(Get("editor.tooltip.dispatches.save_slot").c_str());
+
+                                if constexpr (std::is_same_v<Payload, PayloadDispatchSaveGame>) {
+                                    Property(Get("events.save_title").c_str());
+                                    ImGui::InputText("##Title", &payload.title);
+                                    Tooltip(Get("editor.tooltip.dispatches.save_title").c_str());
+                                }
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadDispatchMusic>) {
                                 Property(Get("events.music.action").c_str());
@@ -7537,6 +7552,17 @@ namespace ImGuiDrawFunctions {
 
                 if (c->fileName.empty()) ImGui::TextDisabled("%s", Get("editor.none").c_str());
                 else ImGui::TextWrapped("%s", c->fileName.c_str());
+
+                ImGui::Spacing();
+
+                {
+                    PrefabField prefabField("color");
+                    ImGui::Text("%s", Get("component.model.color").c_str());
+                    ImGui::SameLine();
+                    ImGui::SetNextItemWidth(160.0f);
+                    ImGui::ColorEdit3("##ModelColor", &c->color.x, ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float);
+                    Tooltip(Get("editor.tooltip.component.model.color").c_str());
+                }
 
                 EndSection();
 

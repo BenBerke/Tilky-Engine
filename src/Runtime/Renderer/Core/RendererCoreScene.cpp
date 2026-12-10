@@ -119,9 +119,13 @@ namespace {
 
         GpuWall gpuWall{};
 
+        // The side that shows the piece (the shader's backface culling):
+        // middle textures and walls outside every sector show from both.
+        const bool twoSided = piece.slot == WallSurfaceSlot::Middle || piece.facingSector == nullptr;
+
         gpuWall.data = {
             textureRegionIndex,
-            piece.frontFacing ? 0.0f : 1.0f,
+            twoSided ? 2.0f : piece.frontFacing ? 0.0f : 1.0f,
             piece.anchorHeight,
             static_cast<float>(metaData)
         };

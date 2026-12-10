@@ -266,7 +266,8 @@ WORDS = ["New Game", "Select Level", "Quit Game", "Resume", "Restart Level", "Ma
 # The skill names are Freedoom's own, from its M_JKILL ... M_NMARE pictures.
 WORD_PICTURES = {"Choose Skill Level": "Choose Skill Level", "Skill 1": "Please don't kill me!",
                  "Skill 2": "Will this hurt?", "Skill 3": "Bring on the pain.", "Skill 4": "Extreme Carnage",
-                 "Skill 5": "Mayhem!", "Arrow Left": "<", "Arrow Right": ">"}
+                 "Skill 5": "Mayhem!", "Arrow Left": "<", "Arrow Right": ">", "Save Game": "Save Game",
+                 "Load Game": "Load Game"}
 
 # Sound lumps grouped into plain, readable names.
 SOUNDS = {

@@ -13,7 +13,7 @@ local ROUTES = {
     ["Main Menu"] = {
         { wait = 0.5 }, { shot = "menu" },
         -- Options: open, change Gore, back.
-        { click = { 0.275, 0.705 } }, { wait = 0.2 }, { shot = "menu_options" },
+        { click = { 0.275, 0.805 } }, { wait = 0.2 }, { shot = "menu_options" },
         { click = { 0.275, 0.505 } }, { wait = 0.2 }, { shot = "menu_options_gore" },
         { call = function() log("menu gore now", V("GoreLevel")); Game.SetVariable("GoreLevel", 1) end },
         { click = { 0.275, 0.605 } }, { wait = 0.2 },
@@ -26,7 +26,7 @@ local ROUTES = {
         { wait = 0.3 }, { shot = "l1_start" }, { report = "start" },
         -- The pause menu: open, screenshot, close with the button.
         { key = "Esc" }, { wait = 0.2 }, { shot = "l1_pause" }, { report = "paused" },
-        { click = { 0.446, 0.365 } }, { wait = 0.2 }, { shot = "l1_resumed" }, { report = "resumed" },
+        { click = { 0.446, 0.3 } }, { wait = 0.2 }, { shot = "l1_resumed" }, { report = "resumed" },
         { go = { -24, 72 } }, { go = { 24, 72 } }, { report = "pickups" }, { shot = "l1_pickups" },
         { go = { 0, 88 } }, { face = { 0, 100 } }, { use = true }, { wait = 1.2 }, { shot = "l1_door" },
         { go = { 0, 130 } }, { go = { 0, 190 } }, { shot = "l1_hall" }, { wait = 0.1 }, { shot = "thumb" },
@@ -180,7 +180,7 @@ local ROUTES = {
 
         -- Options, from the pause menu.
         { wait = 1 }, { key = "Esc" }, { wait = 0.2 }, { shot = "fx_pause" },
-        { click = { 0.446, 0.565 } }, { wait = 0.2 }, { shot = "fx_options" },
+        { click = { 0.446, 0.635 } }, { wait = 0.2 }, { shot = "fx_options" },
         { click = { 0.446, 0.465 } }, { wait = 0.2 }, { shot = "fx_options_gore" }, { call = function() log("gore after click", V("GoreLevel"), "saved", Saving.HasKey("options", "gore")) end },
         { click = { 0.446, 0.565 } }, { wait = 0.2 }, { shot = "fx_options_back" }, { key = "Esc" }, { wait = 0.2 }, { shot = "fx_unpaused" },
         { call = function() Game.SetVariable("GoreLevel", 1); log("menu state", V("MenuState"), "time", GameTime.timeScale) end },

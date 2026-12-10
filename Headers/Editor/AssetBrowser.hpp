@@ -127,9 +127,8 @@ public:
     [[nodiscard]] virtual AssetKind GetAssetKind() const { return AssetKind::Other; }
 
     // Non-nullopt only for entries the tile grid can show a live
-    // thumbnail for (currently just TextureEntry). Precomputed once per
-    // entry - see TextureEntry's constructor - rather than recomputed
-    // every frame.
+    // thumbnail for (TextureEntry, ModelEntry, PrefabEntry): a texture
+    // name, or an EditorTextureCache::ModelPreviewName() for a model.
     [[nodiscard]] virtual std::optional<std::string> GetThumbnailReference() const { return std::nullopt; }
 
 protected:
@@ -213,9 +212,22 @@ private:
     std::string textureReference;
 };
 
-// .prefab files. When the prefab's entity has a Sprite, its tile shows that
-// sprite's north texture - drawn as a framed card with a prefab badge (see
-// AssetBrowser::DrawEntryTile) so it never looks like a plain image file.
+// 3D model files (ModelLoader::SupportedExtensions()). The tile shows a
+// picture of the model, drawn by EditorTextureCache (see ModelPreview).
+class ModelEntry final : public GenericFileEntry {
+public:
+    ModelEntry(std::filesystem::path absolutePath, std::filesystem::path relativePath, std::string displayName);
+
+    [[nodiscard]] std::optional<std::string> GetThumbnailReference() const override;
+
+private:
+    std::string modelReference; // AssetBrowser::ToAssetReference(absolutePath, AssetKind::Model)
+};
+
+// .prefab files. When the prefab's entity has a Model, its tile shows a
+// picture of that model; else, with a Sprite, that sprite's north texture.
+// Either is drawn as a framed card with a prefab badge (see
+// AssetBrowser::DrawEntryTile) so it never looks like a plain file.
 class PrefabEntry final : public GenericFileEntry {
 public:
     PrefabEntry(std::filesystem::path absolutePath, std::filesystem::path relativePath, std::string displayName);

@@ -8,6 +8,8 @@
 #include "Headers/Objects/Level.hpp"
 
 #include <optional>
+
+#include <nlohmann/json_fwd.hpp>
 #include <string>
 #include <unordered_set>
 
@@ -37,6 +39,16 @@ namespace LevelSystem {
     // entities' scripts carry on and get OnLevelLoaded, their events keep
     // their trigger counts and don't fire On Start again.
     void ContinueLevel(Level& level, const LevelTransfer::Result& transfer);
+
+    // A saved game's state of the running systems (GameSaves::Capture):
+    // scripts, events, cursor, post shaders. Calls the scripts' OnSaveGame.
+    nlohmann::json CaptureSavedState(Level& level);
+
+    // Start, for a level a saved game made: the systems get their saved
+    // state back (`levelRuntime` from GameSaves::CaptureLevelRuntime,
+    // `systems` from CaptureSavedState); no Start callbacks, no On Start
+    // events. Then OnLoadGame.
+    void StartFromSave(Level& level, const nlohmann::json& levelRuntime, const nlohmann::json& systems);
 
     // Game.LoadLevel queues the level here; RuntimeSession switches to it
     // once the current frame has finished. A later request in the same

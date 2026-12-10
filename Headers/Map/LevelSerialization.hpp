@@ -62,6 +62,15 @@ namespace LevelSerialization {
         std::string* errorMessage = nullptr
     );
 
+    // The whole level, as SaveLevelToFile writes it, kept in memory: a saved
+    // game holds the running level this way (GameSaves).
+    nlohmann::json LevelToJson(const Level& level);
+
+    // Reads what LevelToJson wrote. Unlike LoadLevelFromFile it keeps every
+    // value as saved: prefab instances and preset sectors are not synced
+    // with their files. The name is the saved one.
+    bool LevelFromJson(const nlohmann::json& data, Level& outLevel, std::string* errorMessage = nullptr);
+
     // The given entities and their components in level.bson's own layout,
     // {"entities": [...], "components": {...}} - what a .prefab file holds.
     nlohmann::json EntitiesToJson(const Level& level, const std::vector<ID>& entityIDs);

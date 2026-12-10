@@ -463,7 +463,10 @@ void PushPiece(vec4 bottom, vec4 top, int side, bool hasNeighbour, int facing, f
     piece.startEnd = vec4(PointAlong(wall.startEnd.xy, wall.startEnd.zw, startT), PointAlong(wall.startEnd.xy, wall.startEnd.zw, endT));
     piece.color = LitWallColor(slot, facing);
     piece.heights = vec4(bottomStart, topStart, bottomEnd, topEnd);
-    piece.data = vec4(float(SurfaceTexture(slot)), frontFacing ? 0.0 : 1.0, anchorHeight, float((wall.info.z >> (slot * 8)) & 255));
+    // Which side shows the piece (backface culling): middle textures and
+    // walls outside every sector show from both.
+    float seenFrom = side == SIDE_OPENING || facing < 0 ? 2.0 : frontFacing ? 0.0 : 1.0;
+    piece.data = vec4(float(SurfaceTexture(slot)), seenFrom, anchorHeight, float((wall.info.z >> (slot * 8)) & 255));
     piece.data2 = offsetScale;
     precise float startAlong = startT * wallLength;
     piece.data3 = vec4(float((flips >> (slot * 2)) & 1), float((flips >> (slot * 2 + 1)) & 1), startAlong, wallLength);

@@ -39,7 +39,7 @@ An event belongs to an entity, a sector, a wall, a linedef or the level.
 | **Fields** | Set Field, Set Sprite, Set UI Text |
 | **Enemies** | Pathfinder, Monster AI, Noise Alert |
 | **Sound** | Play Sound, Music |
-| **Game** | Load Level, Pause Game, Resume Game, Quit Game, Show Message |
+| **Game** | Load Level, Save Game, Load Game, Pause Game, Resume Game, Quit Game, Show Message |
 | **Logic** | Change Variable, Relay, Reset Events, Call Function |
 
 Hover over a setting in the editor to see its tooltip.
@@ -237,7 +237,9 @@ A script's `public` values appear in the inspector, which is how the kit's scrip
 A script can also talk to dispatches: it can read and set variables, and **Lua Signal** events catch what it sends with
 `Game.Signal`.
 
-Things you can only do from a script include saving the game. See [Saving and Loading](../SavingAndLoading.md).
+Saving the whole game works both ways: the **Save Game** and **Load Game** dispatches, or `Game.SaveGame` and
+`Game.LoadGame` in a script. Keeping single values, like options or unlocked levels, needs a script. See
+[Saving and Loading](../SavingAndLoading.md).
 
 The reference pages are [Entity](../Entity.md), [Game](../Game.md), [Input](../Input.md),
 [Callback Functions](../CallbackFunctions.md) and [Invoke](../Invoke.md).

@@ -56,7 +56,8 @@ struct Wall {
     vec4 heights;
     vec4 data;
 //data.x = texture region/index;
-//data.y = 0.0 seen from the front sector, 1.0 from the back;
+//data.y = 0.0 seen from the front sector, 1.0 from the back, 2.0 from both
+//         (middle textures in openings, walls outside every sector);
 //data.z = texture anchor height (world height of V = 0);
 //data.w = SurfaceMetaData flags of this piece;
     vec4 data2;
@@ -235,6 +236,9 @@ uniform float uTime;
 // 0: the normal draw, which leaves out Draw Only To Mask objects. 1: the draw
 // of only those, after everything else (OpenGL/Vulkan DrawSceneGeometry).
 uniform int uMaskPass;
+// 1: walls, floors and ceilings are drawn from both sides (the editor's
+// view with Backface Culling off). 0, the default: back faces are culled.
+uniform int uNoBackfaceCulling;
 uniform float uDeltaTime;
 
 // Model draw: first instance of the current batch, and the node transform
@@ -685,6 +689,12 @@ float slopeStrength
     return 0.0;
 }
 
+// The camera's world position, from the view matrix (in a view through a
+// gateway, the camera on the far side).
+vec3 ViewCameraPosition() {
+    return -transpose(mat3(uView)) * uView[3].xyz;
+}
+
 void renderFlat() {
     FlatTriangle triangle = flatTriangles[uFlatInstanceOffset + gl_InstanceID];
 
@@ -730,6 +740,17 @@ void renderFlat() {
         vColor = sectorFloor.floorColor;
         vFlatTextureIndex = int(sectorFloor.textureData.x);
         vSurfaceMetaData = int(sectorFloor.textureData.z);
+    }
+
+    // Backface culling: a floor is seen only from above, a ceiling only
+    // from below. The plane's height under the camera decides (slopes are
+    // planes, so this holds past the sector's edges too), so it doesn't
+    // depend on the triangles' winding and is the same on both renderers.
+    vec3 cameraPosition = ViewCameraPosition();
+    float planeUnderCamera = baseHeight + GetSlopeOffset(cameraPosition.xz, sector.bounds, slopeDirection, slopeStrength);
+    if (uNoBackfaceCulling == 0 && (isCeiling ? cameraPosition.y >= planeUnderCamera : cameraPosition.y <= planeUnderCamera)) {
+        gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
+        return;
     }
 
     point.z = baseHeight + GetSlopeOffset(
@@ -850,10 +871,19 @@ void renderWall() {
     // start, from the front its end. The camera decides the side, so a
     // middle texture seen from both reads right from both.
     // WallPieces::SeenFromFront / WallUAlong mirror this on the CPU.
-    vec3 cameraPosition = -transpose(mat3(uView)) * uView[3].xyz;
+    vec3 cameraPosition = ViewCameraPosition();
     vec2 wallDirection = wallEnd2D - wallStart2D;
     vec2 wallNormal = vec2(-wallDirection.y, wallDirection.x);
     bool seenFromFront = dot(cameraPosition.xz - wallStart2D, wallNormal) < 0.0;
+
+    // Backface culling: a piece facing the front sector is seen only from
+    // the front, one facing the back only from the back. Done here, not by
+    // the rasteriser, as every piece has the same winding and two-sided
+    // pieces (data.y 2) are drawn in the same call.
+    if (uNoBackfaceCulling == 0 && wall.data.y < 1.5 && seenFromFront != (wall.data.y < 0.5)) {
+        gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
+        return;
+    }
 
     float wholeLength = wall.data3.w;
     float startAlong = seenFromFront ? wholeLength - wall.data3.z : wall.data3.z;
