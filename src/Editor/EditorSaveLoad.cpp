@@ -881,6 +881,9 @@ namespace Editor {
 
         spdlog::info("Level loaded successfully {}", path.string());
 
+        // Remembered so the next launch reopens this level.
+        if (ProjectManager::GetLastOpenLevelName() != cleanName) ProjectManager::SetLastOpenLevelName(cleanName);
+
         return true;
     }
 
@@ -975,6 +978,8 @@ namespace Editor {
         spdlog::info("New level created and saved successfully {}", path.string());
 
         UpdateLevels();
+
+        if (ProjectManager::GetLastOpenLevelName() != cleanName) ProjectManager::SetLastOpenLevelName(cleanName);
 
         return true;
     }

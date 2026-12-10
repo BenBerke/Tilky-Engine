@@ -964,6 +964,10 @@ namespace {
 
         StartRuntimeView();
 
+        // Remembered so the next launch reopens this level (startup falls
+        // back to another level if this one is never saved).
+        if (ProjectManager::GetLastOpenLevelName() != levelName) ProjectManager::SetLastOpenLevelName(levelName);
+
         spdlog::info("Created new level: {}", levelName);
     }
 
