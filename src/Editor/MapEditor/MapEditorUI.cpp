@@ -838,6 +838,7 @@ namespace {
 
     // Confirmation guards
     bool shutdownConfirmOpen = false;
+    bool closeRequestOpen = false; // the window's close button was pressed
 
     // Project > Switch Renderer: asks to restart once the choice is saved.
     bool rendererRestartPopupRequested = false;
@@ -4131,6 +4132,8 @@ namespace {
         DrawCreateLevelModal();
     }
 
+    void ShutdownFromEditor();
+
     // Asks before closing the editor. Opened from Project > Shutdown.
     void DrawShutdownConfirmModal() {
         if (shutdownConfirmOpen) {
@@ -4153,8 +4156,7 @@ namespace {
             PushDangerStyle();
 
             if (ImGui::Button(Get("common.exit").c_str(), ImVec2(80.0f, 0.0f))) {
-                shutdown = true;
-                quit = true;
+                ShutdownFromEditor();
                 ImGui::CloseCurrentPopup();
             }
 
@@ -4247,9 +4249,14 @@ namespace {
             hasUnsavedChanges = false;
             SDL_Log("%s", Editor::currentMap.c_str());
             CancelActiveDrawing();
-            shutdown = true;
-            quit = true;
+            ShutdownFromEditor();
         }
+    }
+
+    // Closes the editor without saving.
+    void ShutdownFromEditor() {
+        shutdown = true;
+        quit = true;
     }
 
     // =========================================================================
@@ -5159,6 +5166,52 @@ namespace MapEditorInternal {
         SaveLevelFromEditor();
     }
 
+    // Asks what to do when the window's close button is pressed: Save & Quit
+    // and Shutdown do what the Project menu's items do. Drawn in both the
+    // 2D and the UI editor.
+    void DrawCloseRequestModal() {
+        if (InputManager::WindowCloseRequested()) closeRequestOpen = true;
+
+        if (closeRequestOpen) {
+            ImGui::OpenPopup("##CloseRequest");
+            closeRequestOpen = false;
+        }
+
+        if (ImGui::BeginPopupModal("##CloseRequest", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::Text("%s", Get("editor.close_request").c_str());
+
+            if (hasUnsavedChanges) {
+                ImGui::Spacing();
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.00f, 0.65f, 0.30f, 1.00f));
+                ImGui::Text("%s", Get("editor.unsaved_changes_warning").c_str());
+                ImGui::PopStyleColor();
+            }
+
+            ImGui::Spacing();
+
+            if (ImGui::Button(Get("editor.save_and_quit").c_str())) {
+                SaveAndQuitFromEditor();
+                ImGui::CloseCurrentPopup();
+            }
+
+            ImGui::SameLine();
+            PushDangerStyle();
+
+            if (ImGui::Button(Get("editor.shutdown").c_str())) {
+                ShutdownFromEditor();
+                ImGui::CloseCurrentPopup();
+            }
+
+            PopDangerStyle();
+            ImGui::SameLine();
+
+            if (ImGui::Button(Get("common.cancel").c_str()) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+                ImGui::CloseCurrentPopup();
+
+            ImGui::EndPopup();
+        }
+    }
+
     void SaveAndPlay() {
         SaveAndPlayFromEditor();
     }
@@ -5168,7 +5221,6 @@ namespace MapEditorInternal {
 
         if (GetComboDown(COMBO_COMMAND_PALETTE)) CommandPalette::Open();
 
-        if (GetComboDown(COMBO_SAVE)) SaveLevelFromEditor();
         if (GetKeyBindDown(KEYBIND_TOGGLE_TEXTURE_VIEW))
             textureViewMode = static_cast<TextureViewMode>(
                 (static_cast<int>(textureViewMode) + 1) % static_cast<int>(TextureViewMode::Count));

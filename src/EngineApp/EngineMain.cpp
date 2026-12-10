@@ -265,7 +265,7 @@ namespace {
         UpdateBackgroundLoads();
         Editor::Update();
 
-        if (InputManager::QuitRequested() || Editor::ShutdownRequested()) {
+        if (Editor::ShutdownRequested()) {
             if (Editor::HoldShutdownForExport()) return true;
 
             StopCurrentMode(false);

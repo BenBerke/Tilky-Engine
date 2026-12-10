@@ -30,7 +30,10 @@ namespace InputManager {
     void BeginFrame(); // Must be called at the start of every frame
     unsigned long long FrameNumber(); // How many times BeginFrame has run
 
-    bool QuitRequested(); // Close button pressed
+    bool QuitRequested(); // Close button pressed (or the app asked to quit)
+    // Only the main window's close button, this frame. The editor asks
+    // before closing instead of quitting (QuitRequested is also true).
+    bool WindowCloseRequested();
 
     bool GetKeyDown(SDL_Scancode key);
     bool GetKey(SDL_Scancode key);

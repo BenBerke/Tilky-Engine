@@ -1169,6 +1169,9 @@ namespace MapEditorInternal {
     // Save / Save & Play as the toolbar does them, with the saved notification.
     void SaveLevel();
     void SaveAndPlay();
+    // Save & Quit / Shutdown / Cancel when the window's close button is
+    // pressed. Called every editor frame, in both editors.
+    void DrawCloseRequestModal();
 
     // Clears the UI Editor's unsaved-changes mark, after a save from either editor.
     void ClearUIUnsavedChanges();

@@ -520,6 +520,8 @@ namespace Editor {
             HandleEditorInput(mouseBlockedByImGui || teleporterPickTookMouse || objectPickTookMouse,
                               mapKeyboardBlocked);
             HandleEditorShortcuts(mapKeyboardBlocked);
+            // Ctrl+S from the Scene panel too, not just the Map panel.
+            if (!keyboardBlockedByImgui && GetComboDown(COMBO_SAVE)) SaveLevel();
 
             // Whichever panel has the keys (Map, Scene, or a clicked
             // inspector); it changes neither.
@@ -570,6 +572,8 @@ namespace Editor {
             UIEditorDraw();
         }
 
+        DrawCloseRequestModal();
+
         {
             ZoneScopedN("ImGui Render");
             ImGui::Render();
@@ -603,8 +607,14 @@ namespace Editor {
         UpdateAutoSave();
     }
 
+    // The window's close button asks first (DrawCloseRequestModal), so only
+    // a quit from elsewhere (the OS) ends the editor at once.
+    bool AppQuitRequested() {
+        return InputManager::QuitRequested() && !InputManager::WindowCloseRequested();
+    }
+
     bool QuitRequested() {
-        return MapEditorInternal::quit || InputManager::QuitRequested();
+        return MapEditorInternal::quit || AppQuitRequested();
     }
 
     bool PlayRequested() {
@@ -612,7 +622,7 @@ namespace Editor {
     }
 
     bool ShutdownRequested() {
-        return MapEditorInternal::shutdown || InputManager::QuitRequested();
+        return MapEditorInternal::shutdown || AppQuitRequested();
     }
 
     bool HoldShutdownForExport() {

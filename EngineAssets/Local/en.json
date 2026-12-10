@@ -1388,6 +1388,7 @@
   "editor.project_settings_active": "[Project Settings]",
   "editor.user_settings_active": "[User Settings]",
   "editor.shutdown_confirm": "Exit the editor?",
+  "editor.close_request": "Save before closing the editor?",
   "editor.unsaved_changes_warning": "You have unsaved changes!",
   "editor.tooltip.level_name": "Name used when saving this level to disk.",
   "editor.tooltip.create_level": "Create a new blank level (saves the current one first).",

@@ -24,6 +24,7 @@ namespace {
     bool relativeMouseMode = false;
 
     bool quitRequested = false;
+    bool windowCloseRequested = false;
     // The window InputManager was initialized with (0: none).
     SDL_WindowID mainWindowID = 0;
 
@@ -349,6 +350,7 @@ namespace InputManager {
         ++frameNumber;
         mouseWheelScrollAmount = 0.0f;
         quitRequested = false;
+        windowCloseRequested = false;
 
         if (!droppedFiles.empty()) [[unlikely]] droppedFiles.clear();
 
@@ -373,7 +375,10 @@ namespace InputManager {
                 // the main window: a panel pulled out of the editor into a
                 // window of its own closes just that panel (ImGui's backend).
                 case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-                    if (mainWindowID == 0 || event.window.windowID == mainWindowID) quitRequested = true;
+                    if (mainWindowID == 0 || event.window.windowID == mainWindowID) {
+                        quitRequested = true;
+                        windowCloseRequested = true;
+                    }
                     break;
                 case SDL_EVENT_DROP_BEGIN: externalDragActive = true; break;
 
@@ -423,6 +428,10 @@ namespace InputManager {
 
     bool QuitRequested() {
         return quitRequested;
+    }
+
+    bool WindowCloseRequested() {
+        return windowCloseRequested;
     }
 
     bool GetKeyDown(const SDL_Scancode key) {

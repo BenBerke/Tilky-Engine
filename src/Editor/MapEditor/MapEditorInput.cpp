@@ -3224,7 +3224,8 @@ namespace MapEditorInternal {
             if (GetComboDown(COMBO_DUPLICATE) && currentMode == MODE_ENTITY) DuplicateSelectedEntities();
         }
 
-        if (InputManager::QuitRequested()) {
+        // The close button asks first (DrawCloseRequestModal).
+        if (InputManager::QuitRequested() && !InputManager::WindowCloseRequested()) {
             shutdown = true;
             quit = true;
         }
