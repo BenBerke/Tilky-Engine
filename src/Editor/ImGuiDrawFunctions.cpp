@@ -1011,11 +1011,6 @@ namespace ImGuiDrawFunctions {
         ImGui::Checkbox("Y##FlipY", &flipY);
     }
 
-    // The ⋮ button the component cards use; defined further down.
-    namespace {
-        bool MenuDotsButton(const char *id, float size);
-    }
-
     // What a frame's ⋮ menu asked for this frame; applied after the frames
     // are drawn so the list never changes under the loop.
     struct FrameAction {
@@ -6243,24 +6238,22 @@ namespace ImGuiDrawFunctions {
         RunPendingPrefabAction();
     }
 
-    namespace {
-        // The ⋮ menu button: three dots drawn by hand, so no icon font is needed.
-        bool MenuDotsButton(const char *id, const float size) {
-            const ImVec2 min = ImGui::GetCursorScreenPos();
-            const bool pressed = ImGui::InvisibleButton(id, ImVec2(size, size));
+    // The ⋮ menu button: three dots drawn by hand, so no icon font is needed.
+    bool MenuDotsButton(const char *id, const float size) {
+        const ImVec2 min = ImGui::GetCursorScreenPos();
+        const bool pressed = ImGui::InvisibleButton(id, ImVec2(size, size));
 
-            ImDrawList *drawList = ImGui::GetWindowDrawList();
-            if (ImGui::IsItemHovered())
-                drawList->AddRectFilled(min, ImVec2(min.x + size, min.y + size), ImGui::GetColorU32(ImGuiCol_ButtonHovered), 3.0f);
+        ImDrawList *drawList = ImGui::GetWindowDrawList();
+        if (ImGui::IsItemHovered())
+            drawList->AddRectFilled(min, ImVec2(min.x + size, min.y + size), ImGui::GetColorU32(ImGuiCol_ButtonHovered), 3.0f);
 
-            const float radius = std::max(1.5f, size * 0.07f);
-            const ImU32 color = ImGui::GetColorU32(ImGuiCol_Text);
-            for (int i = -1; i <= 1; ++i)
-                drawList->AddCircleFilled(ImVec2(min.x + size * 0.5f, min.y + size * 0.5f + static_cast<float>(i) * size * 0.22f),
-                                          radius, color);
+        const float radius = std::max(1.5f, size * 0.07f);
+        const ImU32 color = ImGui::GetColorU32(ImGuiCol_Text);
+        for (int i = -1; i <= 1; ++i)
+            drawList->AddCircleFilled(ImVec2(min.x + size * 0.5f, min.y + size * 0.5f + static_cast<float>(i) * size * 0.22f),
+                                      radius, color);
 
-            return pressed;
-        }
+        return pressed;
     }
 
     // The component's Persist Between Levels "take from level copy" flag, in

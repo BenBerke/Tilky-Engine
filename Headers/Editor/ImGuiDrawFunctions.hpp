@@ -141,6 +141,10 @@ namespace ImGuiDrawFunctions {
     // The editor follows its file when the Asset Browser moves it.
     void SectorPresetFileMoved(const std::string& oldReference, const std::string& newReference);
 
+    // The ⋮ menu button the component cards use, `size` pixels square, at the
+    // cursor. True when clicked.
+    bool MenuDotsButton(const char *id, float size);
+
     // The level's own Events and Dispatches sections (World Settings).
     void DrawLevelEventSections(Level &level, bool draggable);
     // An entity's Events and Dispatches sections, each list one prefab

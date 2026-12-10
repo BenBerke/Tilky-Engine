@@ -26,6 +26,7 @@ public number kickRecovery = 7        -- how fast a recoil kick settles back
 public number maxKick = 8             -- kicks never add up past this many degrees
 
 local wasGrounded = true
+local jumpSoundReady = true
 local lastFallSpeed = 0
 local shakeStrength = 0
 local kickUp = 0
@@ -69,9 +70,14 @@ function Update()
 
     if grounded and not wasGrounded then
         if lastFallSpeed >= hardLandingSpeed then Audio.Play2D(landSound) end
-    elseif wasGrounded and not grounded and velocity.y > jumpSoundSpeed then
+    elseif wasGrounded and not grounded and velocity.y > jumpSoundSpeed and jumpSoundReady then
         Audio.Play2D(jumpSound)
+        jumpSoundReady = false
     end
+    -- A jump that catches a higher ledge while still rising touches the ground and
+    -- leaves it again on the way up: that's the same jump, so no second sound until
+    -- the player has really stood on the ground.
+    if grounded and velocity.y <= jumpSoundSpeed then jumpSoundReady = true end
     wasGrounded = grounded
     lastFallSpeed = math.max(0, -velocity.y)
 end

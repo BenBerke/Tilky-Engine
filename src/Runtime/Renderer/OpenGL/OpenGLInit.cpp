@@ -69,7 +69,16 @@ namespace OpenGLRendererInternal {
     void ApplyTextureSampling(const TextureSampling& sampling, const GLenum target, const bool wraps) {
         using Mip = CustomRendererSettings::MipmapMode;
 
-        if (sampling.mipmaps) glGenerateMipmap(target);
+        // Mips are made from the base level, so from the full image (level
+        // 0) whatever base level the setting picks. Left at a base level
+        // above 0 from the last time, a texture redone in place (the atlas
+        // gaining a texture on demand) made its mips from that stale
+        // level: textures added since showed transparent.
+        if (sampling.mipmaps) {
+            glTexParameteri(target, GL_TEXTURE_BASE_LEVEL, 0);
+            glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, 1000);
+            glGenerateMipmap(target);
+        }
 
         GLint minFilter = sampling.minLinear ? GL_LINEAR : GL_NEAREST;
         if (sampling.mipmapMode == Mip::NEAREST)

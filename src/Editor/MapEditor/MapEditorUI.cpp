@@ -2420,6 +2420,130 @@ namespace {
         EndSettingsTable();
     }
 
+    // ── Rendering / Sky copy and paste ─────────────────────────────────────
+    // Each section's ⋮ menu copies and pastes it, and a level file dropped on
+    // it from the Asset Browser gives it that level's saved values.
+
+    enum class RenderSettingsPart { Rendering, Sky };
+
+    // What Copy took, kept for the editor session so it carries to another level.
+    std::optional<RendererSettings> copiedRendererSettings;
+    std::optional<SkySettings> copiedSky;
+
+    void ApplyRenderSettings(Level &level, const RenderSettingsPart part, const RendererSettings &rendererSettings,
+                             const SkySettings &sky) {
+        if (part == RenderSettingsPart::Rendering) level.rendererSettings = rendererSettings;
+        else {
+            // Where the sky has turned to is the running level's, not a setting.
+            const float spin = level.sky.spin;
+            level.sky = sky;
+            level.sky.spin = spin;
+        }
+        hasUnsavedChanges = true;
+    }
+
+    void NotifyRenderSettings(const char *messageKey, const char *titleKey, const std::string &levelName = {}) {
+        char message[512];
+        std::snprintf(message, sizeof(message), Get(messageKey).c_str(), Get(titleKey).c_str(), levelName.c_str());
+        ShowNotification(message);
+    }
+
+    // A level file from the Asset Browser dropped anywhere on the section
+    // (header and fields): it gives the section its saved values.
+    void RenderSettingsDropTarget(Level &level, const RenderSettingsPart part, const char *titleKey, const ImRect &area,
+                                  const char *id) {
+        // Only a level: the browser uses this payload for folders and other files too.
+        const ImGuiPayload *dragged = ImGui::GetDragDropPayload();
+        if (dragged == nullptr || !dragged->IsDataType(AssetBrowser::MoveEntryPayloadType()) ||
+            fs::path(static_cast<const char *>(dragged->Data)).extension() != ".bson")
+            return;
+
+        if (!ImGui::BeginDragDropTargetCustom(area, ImGui::GetID(id))) return;
+
+        if (const ImGuiPayload *dropped = ImGui::AcceptDragDropPayload(AssetBrowser::MoveEntryPayloadType())) {
+            const fs::path levelFile = static_cast<const char *>(dropped->Data);
+            RendererSettings rendererSettings;
+            SkySettings sky;
+            std::string error;
+
+            if (LevelSerialization::LoadRenderSettingsFromFile(levelFile, rendererSettings, sky, &error)) {
+                ApplyRenderSettings(level, part, rendererSettings, sky);
+                NotifyRenderSettings("settings.render_copy.notification.taken", titleKey, levelFile.stem().string());
+            }
+            else {
+                spdlog::error("Could not take settings from {}: {}", levelFile.string(), error);
+                char message[512];
+                std::snprintf(message, sizeof(message), Get("settings.render_copy.notification.read_failed").c_str(),
+                              levelFile.stem().string().c_str());
+                ShowNotification(message, /*isError=*/true);
+            }
+        }
+
+        ImGui::EndDragDropTarget();
+    }
+
+    // The Rendering or Sky section: a header with a ⋮ menu (also on right
+    // click) holding Copy and Paste, a short hint, then the fields.
+    void RenderSettingsSection(Level &level, const RenderSettingsPart part) {
+        const bool rendering = part == RenderSettingsPart::Rendering;
+        const char *titleKey = rendering ? "settings.rendering.title" : "settings.rendering.sky.title";
+        const char *id = rendering ? "Rendering" : "Sky";
+
+        ImGui::Spacing();
+        ImGui::PushID(id);
+
+        const std::string label = Get(titleKey) + "###" + id;
+        const bool open = ImGui::CollapsingHeader(label.c_str(),
+                                                  ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
+        const ImVec2 headerMin = ImGui::GetItemRectMin();
+        const ImVec2 headerMax = ImGui::GetItemRectMax();
+        const ImVec2 afterHeader = ImGui::GetCursorScreenPos();
+        bool openMenu = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+
+        const float height = headerMax.y - headerMin.y;
+        ImGui::SetCursorScreenPos(ImVec2(headerMax.x - height, headerMin.y));
+        if (ImGuiDrawFunctions::MenuDotsButton("##menu_button", height)) openMenu = true;
+        HoverTooltip(Get("settings.render_copy.tooltip.menu").c_str());
+
+        if (openMenu) ImGui::OpenPopup("render_settings_menu");
+
+        if (ImGui::BeginPopup("render_settings_menu")) {
+            ImGui::TextDisabled("%s", Get(titleKey).c_str());
+            ImGui::Separator();
+
+            if (ImGui::MenuItem(Get("settings.render_copy.copy").c_str())) {
+                if (rendering) copiedRendererSettings = level.rendererSettings;
+                else copiedSky = level.sky;
+                NotifyRenderSettings("settings.render_copy.notification.copied", titleKey);
+            }
+
+            const bool canPaste = rendering ? copiedRendererSettings.has_value() : copiedSky.has_value();
+            if (ImGui::MenuItem(Get("settings.render_copy.paste").c_str(), nullptr, false, canPaste)) {
+                ApplyRenderSettings(level, part, rendering ? *copiedRendererSettings : level.rendererSettings,
+                                    rendering ? level.sky : *copiedSky);
+                NotifyRenderSettings("settings.render_copy.notification.pasted", titleKey);
+            }
+
+            ImGui::EndPopup();
+        }
+
+        ImGui::SetCursorScreenPos(afterHeader);
+        ImGui::Dummy(ImVec2(0.0f, 0.0f));
+
+        if (open) {
+            ImGui::Spacing();
+            HintText(Get("settings.render_copy.hint").c_str());
+            ImGui::Spacing();
+            if (rendering) DrawRenderingSettings(level);
+            else DrawSkySettings(level);
+        }
+
+        const ImRect area(headerMin, ImVec2(headerMax.x, std::max(ImGui::GetCursorScreenPos().y, headerMax.y)));
+        RenderSettingsDropTarget(level, part, titleKey, area, "##level_drop");
+
+        ImGui::PopID();
+    }
+
     void DrawWorldSettings() {
         Level &level = LevelManager::CurrentLevel();
 
@@ -2430,8 +2554,8 @@ namespace {
         if (SettingsSection("settings.audio.title", "Audio")) DrawAudioSettings(level);
         if (SettingsSection("settings.music.title", "Music", true, "settings.music.tooltip")) DrawMusicSettings(level);
         if (SettingsSection("settings.ui_layouts.title", "UILayouts", true, "settings.ui_layouts.tooltip")) DrawUILayoutSettings(level);
-        if (SettingsSection("settings.rendering.title", "Rendering")) DrawRenderingSettings(level);
-        if (SettingsSection("settings.rendering.sky.title", "Sky")) DrawSkySettings(level);
+        RenderSettingsSection(level, RenderSettingsPart::Rendering);
+        RenderSettingsSection(level, RenderSettingsPart::Sky);
 
         if (SettingsSection("settings.message.title", "MessageBox", false, "settings.message.tooltip"))
             DrawMessageStyleSettings(level.worldSettings.messageStyle);

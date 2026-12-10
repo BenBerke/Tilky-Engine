@@ -49,6 +49,16 @@ namespace LevelSerialization {
         std::string* errorMessage = nullptr
     );
 
+    // Only a level file's Rendering and Sky settings, read as LoadLevelFromFile
+    // reads them, without building the rest of the level. For World Settings'
+    // "drop a level here to take its settings".
+    bool LoadRenderSettingsFromFile(
+        const std::filesystem::path& levelFile,
+        RendererSettings& outRendererSettings,
+        SkySettings& outSky,
+        std::string* errorMessage = nullptr
+    );
+
     // Removes the editor-only data - camera positions, wall snaps, selection
     // groups, comments, grid and background image - from a saved level file,
     // leaving everything the game reads untouched. Used on exported copies.

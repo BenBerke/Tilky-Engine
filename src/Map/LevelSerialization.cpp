@@ -3113,6 +3113,25 @@ namespace LevelSerialization {
                              outExtraData, errorMessage, true);
     }
 
+    bool LoadRenderSettingsFromFile(const fs::path& levelFile, RendererSettings& outRendererSettings, SkySettings& outSky,
+                                    std::string* errorMessage) {
+        json levelData;
+        if (!ReadBsonFile(levelFile, "level", levelData, errorMessage)) return false;
+
+        Level settingsOnly;
+        try {
+            LoadLevelStats(levelData, settingsOnly);
+        }
+        catch (const std::exception& e) {
+            SetError(errorMessage, "Could not read the settings in " + levelFile.string() + ": " + e.what());
+            return false;
+        }
+
+        outRendererSettings = std::move(settingsOnly.rendererSettings);
+        outSky = std::move(settingsOnly.sky);
+        return true;
+    }
+
     bool LevelFromJson(const json& levelData, Level& outLevel, std::string* errorMessage) {
         return ReadLevelData(levelData, levelData.value("name", std::string()), "a saved game", outLevel, nullptr,
                              errorMessage, false);
