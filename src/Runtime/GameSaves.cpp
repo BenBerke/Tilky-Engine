@@ -283,7 +283,8 @@ namespace GameSaves {
             if (BuildVariant::IsStandalone()) {
                 const std::vector<std::uint8_t> bytes = json::to_bson(save);
                 out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-            } else {
+            }
+            else {
                 // Floats that went through Lua or physics can be NaN or
                 // infinite, which JSON has no words for: dump writes null.
                 out << save.dump(1, ' ', false, json::error_handler_t::replace);

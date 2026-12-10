@@ -1603,7 +1603,7 @@ namespace PhysicsSystem {
                     if (otherID == selfCollider.ownerID) continue;
 
                     ComponentTransform* otherTransform = level.transforms.Get(otherID);
-                    const ComponentRigidbody* otherRigidbody = level.rigidbodies.Get(otherID);
+                    ComponentRigidbody* otherRigidbody = level.rigidbodies.Get(otherID);
                     const bool otherIsStatic = otherRigidbody == nullptr || otherRigidbody->isStatic;
 
                     if (!otherIsStatic && selfCollider.ownerID > otherID) continue;
@@ -1624,14 +1624,67 @@ namespace PhysicsSystem {
                         });
 
                         const Vector3 correction = pushDirection * std::max(0.0f, penetration - PENETRATION_SLOP);
-                        const float selfShare = otherIsStatic ? 1.0f : 0.5f;
-
-                        selfTransform->AddPosition(correction * selfShare);
-                        notePush(selfCollider.ownerID, Vector3Math::Length(correction) * selfShare);
+                        // Two moving bodies split the push by mass: the
+                        // lighter one is moved out further. A mass of 0 or
+                        // less is immovable - only a static body or another
+                        // immovable one splits with it.
+                        float selfShare = 1.0f;
+                        float otherShare = 0.0f;
 
                         if (!otherIsStatic) {
-                            otherTransform->AddPosition(correction * -0.5f);
-                            notePush(otherID, Vector3Math::Length(correction) * 0.5f);
+                            const bool selfImmovable = selfRigidbody->mass <= 0.0f;
+                            const bool otherImmovable = otherRigidbody->mass <= 0.0f;
+
+                            if (selfImmovable != otherImmovable) {
+                                selfShare = selfImmovable ? 0.0f : 1.0f;
+                            } else if (selfImmovable) {
+                                selfShare = 0.5f;
+                            } else {
+                                selfShare = otherRigidbody->mass / (selfRigidbody->mass + otherRigidbody->mass);
+                            }
+
+                            otherShare = 1.0f - selfShare;
+                        }
+
+                        // One resting on top of the other: the upper body
+                        // stands on the lower one like on a floor. It takes
+                        // the whole push (half went into the lower body,
+                        // which the floor then undid, so the upper one sank)
+                        // and stops falling, so its fall speed can't build
+                        // up until it drops through.
+                        const bool selfOnTop = pushDirection.y > 0.0f;
+                        ComponentRigidbody* upperRigidbody = selfOnTop ? selfRigidbody : (otherIsStatic ? nullptr : otherRigidbody);
+                        const ComponentCollider& upperCollider = selfOnTop ? selfCollider : *otherCollider;
+
+                        if (upperRigidbody != nullptr &&
+                            std::abs(pushDirection.y) >= std::cos(std::min(upperCollider.maxSlope, MAX_SNAP_SLOPE) * Constants::DegToRad)) {
+                            const ComponentRigidbody* lowerRigidbody = selfOnTop ? (otherIsStatic ? nullptr : otherRigidbody) : selfRigidbody;
+                            const float lowerSpeedY = lowerRigidbody != nullptr ? lowerRigidbody->velocity.y : 0.0f;
+                            const float separatingSpeed = upperRigidbody->velocity.y - lowerSpeedY;
+
+                            selfShare = selfOnTop ? 1.0f : 0.0f;
+                            otherShare = selfOnTop ? 0.0f : 1.0f;
+
+                            if (separatingSpeed <= MAX_GROUND_SEPARATING_SPEED) {
+                                upperRigidbody->isGrounded = true;
+                                upperRigidbody->groundNormal = selfOnTop ? pushDirection : -pushDirection;
+
+                                if (separatingSpeed < 0.0f) {
+                                    upperRigidbody->landedSpeedThisFrame =
+                                        std::max(upperRigidbody->landedSpeedThisFrame, -separatingSpeed);
+                                    upperRigidbody->velocity.y = lowerSpeedY;
+                                }
+                            }
+                        }
+
+                        if (selfShare > 0.0f) {
+                            selfTransform->AddPosition(correction * selfShare);
+                            notePush(selfCollider.ownerID, Vector3Math::Length(correction) * selfShare);
+                        }
+
+                        if (otherShare > 0.0f) {
+                            otherTransform->AddPosition(correction * -otherShare);
+                            notePush(otherID, Vector3Math::Length(correction) * otherShare);
                         }
 
                         selfBody = MakeBody(*selfTransform, selfCollider);
@@ -2104,7 +2157,10 @@ namespace PhysicsSystem {
                 // flat floor. Going faster than that, or off a ledge, it
                 // still falls. A floor lowering under it (a lift going down)
                 // carries it down by however far the floor dropped this frame.
+                // Standing on another entity (grounded by the entity pass
+                // above) isn't snapped down to the floor beneath it.
                 if (wasGrounded &&
+                    !selfRigidbody->isGrounded &&
                     floorIsWalkable &&
                     groundDistance > GROUND_CONTACT_SLOP &&
                     groundSeparatingSpeed <= MAX_GROUND_SEPARATING_SPEED) {

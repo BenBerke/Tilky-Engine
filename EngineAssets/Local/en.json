@@ -1923,7 +1923,7 @@
   "editor.tooltip.component.collider.capsule_radius": "Capsule radius: half its width. Multiplied by the Transform's Scale X.",
   "editor.tooltip.component.collider.capsule_height": "Capsule height from bottom to top, rounded ends included. Multiplied by the Transform's Scale Y, and at least twice the radius.",
   "editor.tooltip.component.collider.is_trigger": "Triggers detect overlap but do not physically block movement.",
-  "editor.tooltip.component.rigidbody.mass": "Mass in arbitrary units. Must be > 0 for dynamic bodies.",
+  "editor.tooltip.component.rigidbody.mass": "Mass in arbitrary units. When two moving bodies overlap, the lighter one is pushed out further (equal masses split evenly). 0 or less = immovable: other bodies can't push it, but its own velocity and gravity still move it.",
   "editor.tooltip.component.rigidbody.gravity_scale": "Gravity multiplier (0 = floats, negative = repelled upward).",
   "editor.tooltip.component.rigidbody.is_static": "Static bodies are unmovable by physics but still collide.",
   "editor.tooltip.component.model.color": "Multiplied with the model's own colours and textures, like a sprite's colour. White leaves the model as it is.",
