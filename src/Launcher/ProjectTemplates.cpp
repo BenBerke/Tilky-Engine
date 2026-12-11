@@ -101,7 +101,8 @@ namespace ProjectTemplates {
 
     bool CreateProjectFromTemplate(const TemplateInfo& info, const std::string& projectName,
                                    const std::string& engineVersion, fs::path& outProjectFolder,
-                                   std::string& error) {
+                                   std::string& error,
+                                   const std::function<void(float fraction)>& progress) {
         const fs::path destination = ProjectManager::GetDefaultProjectsFolder() / projectName;
         const fs::path workDir = WorkFolder() / (projectName + "-creating");
 
@@ -129,7 +130,7 @@ namespace ProjectTemplates {
             return false;
         }
 
-        if (!ArchiveInstaller::ExtractZip(info.zipFile, workDir, nullptr, error)) {
+        if (!ArchiveInstaller::ExtractZip(info.zipFile, workDir, progress, error)) {
             cleanUp();
             return false;
         }

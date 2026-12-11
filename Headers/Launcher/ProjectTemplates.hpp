@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -55,11 +56,14 @@ namespace ProjectTemplates {
     // the ZIP into a work folder, checks it holds a project.tilky, sets "name"
     // and "engineVersion", drops "lastOpenLevel" and keeps every other field,
     // then moves the project into place. An existing folder is never touched.
-    // Blocking; templates are local files, so this is quick enough for the UI
-    // thread. An online template must be downloaded first (needsDownload). On failure returns false and sets `error`.
+    // Blocking and UI-free: the launcher runs it on a worker thread, since a big
+    // template takes a while to extract. `progress` (may be empty) gets 0..1 as
+    // the zip extracts. An online template must be downloaded first
+    // (needsDownload). On failure returns false and sets `error`.
     bool CreateProjectFromTemplate(const TemplateInfo& info, const std::string& projectName,
                                    const std::string& engineVersion, fs::path& outProjectFolder,
-                                   std::string& error);
+                                   std::string& error,
+                                   const std::function<void(float fraction)>& progress = {});
 }
 
 #endif //TILKY_ENGINE_PROJECTTEMPLATES_HPP

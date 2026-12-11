@@ -3647,15 +3647,12 @@ namespace {
         return showsSomething = sprite || text;
     }
 
-    // Project Settings > Asset Loading: Strip, and the loading screen.
+    // Project Settings > Asset Loading: the loading screen. (Strip unused
+    // assets lives in the export window.)
     void DrawAssetLoadingSettings() {
         AssetSets::Settings& settings = AssetSets::Current();
         bool changed = false;
 
-        changed |= ImGui::Checkbox(Get("editor.project.strip_unused").c_str(), &settings.stripUnusedOnExport);
-        HoverTooltip(Get("editor.tooltip.project.strip_unused").c_str());
-
-        ImGui::Spacing();
         ImGui::TextUnformatted(Get("editor.project.loading_screen").c_str());
         HoverTooltip(Get("editor.tooltip.project.loading_screen").c_str());
 
@@ -4728,6 +4725,14 @@ namespace {
                 ImGui::Checkbox(Get("editor.export.freedoom_substitute").c_str(), &gameExportFreedoom);
                 HoverTooltip(Get("editor.tooltip.export.freedoom_substitute").c_str());
             }
+
+            // Still saved in the project's settings, so it's remembered
+            // between exports.
+            ImGui::Spacing();
+            if (ImGui::Checkbox(Get("editor.project.strip_unused").c_str(), &AssetSets::Current().stripUnusedOnExport)
+                && !SaveProjectSettings())
+                ShowNotification(Get("editor.project.asset_loading_failed").c_str(), /*isError=*/true);
+            HoverTooltip(Get("editor.tooltip.project.strip_unused").c_str());
 
             const bool anyPlatform = !TickedGameExportPlatforms().empty();
 

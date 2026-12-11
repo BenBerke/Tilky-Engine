@@ -1432,7 +1432,7 @@ static void WriteExportReport(const fs::path& projectDir, const fs::path& destin
     }
 
     report << "\n== Strip unused assets ==\n";
-    if (!AssetSets::Current().stripUnusedOnExport) report << "Off (Project Settings).\n";
+    if (!AssetSets::Current().stripUnusedOnExport) report << "Off (export window).\n";
     else if (result.stripped.empty()) report << "Nothing was unused.\n";
     for (const std::string& file : result.stripped) report << "    " << file << "\n";
 

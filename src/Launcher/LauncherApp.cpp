@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cctype>
 #include <cstdint>
@@ -13,7 +14,9 @@
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <mutex>
+#include <thread>
 #include <optional>
 #include <string>
 #include <vector>
@@ -193,6 +196,18 @@ namespace {
         std::string engineVersion;
     };
     PendingTemplateCreate pendingTemplateCreate;
+    // A project being extracted from a template on a worker thread, so a big
+    // template doesn't freeze the launcher. The worker writes success,
+    // projectPath and error, then sets done; the UI reads them only after.
+    struct TemplateCreateJob {
+        std::string projectName;
+        std::atomic<float> fraction{0.0f};
+        std::atomic<bool> done{false};
+        bool success = false;
+        fs::path projectPath;
+        std::string error;
+    };
+    std::shared_ptr<TemplateCreateJob> templateCreateJob; // null = none running
     std::string newProjectSelectedTemplateId; // empty = Blank
     std::map<fs::path, SDL_Texture*> templateThumbnails; // nullptr = failed to load
     bool closeNewProjectPopupRequested = false;
@@ -1282,29 +1297,60 @@ namespace {
         }
     }
 
-    // The success path of creating a project from a template that's on disk.
-    void CreateFromTemplateAndClose(const ProjectTemplates::TemplateInfo& info, const std::string& projectName,
-                                    const std::string& engineVersion) {
-        fs::path projectPath;
-        std::string error;
+    // Starts extracting a template that's on disk into a new project on a
+    // worker thread; FinishTemplateCreateJob opens it once that's done.
+    void StartCreateFromTemplate(const ProjectTemplates::TemplateInfo& info, const std::string& projectName,
+                                 const std::string& engineVersion) {
+        if (templateCreateJob) return;
 
-        if (!ProjectTemplates::CreateProjectFromTemplate(info, projectName, engineVersion, projectPath, error)) {
-            spdlog::error("Creating project '{}' from template {} failed: {}", projectName, info.id, error);
-            newProjectValidationError = Localisation::Get("launcher.template_create_failed") + " " + error;
+        newProjectValidationError.clear();
+
+        auto job = std::make_shared<TemplateCreateJob>();
+        job->projectName = projectName;
+        templateCreateJob = job;
+
+        // Detached: the job lives in the shared_ptr, so the launcher may drop
+        // its reference (e.g. on exit) without waiting for the extraction.
+        std::thread([job, info, projectName, engineVersion] {
+            fs::path projectPath;
+            std::string error;
+            const bool success = ProjectTemplates::CreateProjectFromTemplate(
+                info, projectName, engineVersion, projectPath, error,
+                [&job](const float fraction) { job->fraction.store(fraction); });
+
+            if (!success) spdlog::error("Creating project '{}' from template {} failed: {}", projectName, info.id, error);
+
+            job->success = success;
+            job->projectPath = std::move(projectPath);
+            job->error = std::move(error);
+            job->done.store(true);
+        }).detach();
+    }
+
+    // Called every frame: once the template job is done, opens the new project
+    // and closes the Create Project window, or shows why it failed.
+    void FinishTemplateCreateJob() {
+        if (!templateCreateJob || !templateCreateJob->done.load()) return;
+
+        const std::shared_ptr<TemplateCreateJob> job = std::move(templateCreateJob);
+        templateCreateJob.reset();
+
+        if (!job->success) {
+            newProjectValidationError = Localisation::Get("launcher.template_create_failed") + " " + job->error;
             return;
         }
 
-        WriteLuaAutocompleteConfig(projectPath);
-        ProjectManager::OpenProject(projectPath);
+        WriteLuaAutocompleteConfig(job->projectPath);
+        ProjectManager::OpenProject(job->projectPath);
 
         PushToast(Localisation::Get("launcher.toast_project_created"), ToastLevel::Success);
 
         std::ranges::fill(newProjectNameBuffer, '\0');
 
         newProjectValidationError.clear();
-        selectedProjectPath = projectPath;
+        selectedProjectPath = job->projectPath;
         projectListDirty = true;
-        ImGui::CloseCurrentPopup();
+        closeNewProjectPopupRequested = true;
     }
 
     // Next to the Create button while an online template downloads; creates the
@@ -1327,7 +1373,16 @@ namespace {
                 newProjectValidationError = Localisation::Get("launcher.template_download_failed") + " " + pending.templateId;
                 continue;
             }
-            CreateFromTemplateAndClose(*info, pending.projectName, pending.engineVersion);
+            StartCreateFromTemplate(*info, pending.projectName, pending.engineVersion);
+        }
+
+        if (templateCreateJob) {
+            EngineVersionManager::InstallProgress progress;
+            progress.phase = EngineVersionManager::InstallPhase::Extracting;
+            progress.fraction = templateCreateJob->fraction.load();
+            ImGui::SameLine();
+            DrawVersionProgressInline(progress);
+            return;
         }
 
         if (pendingTemplateCreate.templateId.empty()) return;
@@ -1352,6 +1407,8 @@ namespace {
         OnlineTemplateManager().RefreshManifestAsync();
     }
 
+    FinishTemplateCreateJob();
+
     if (!ImGui::IsPopupOpen(popupId) && !templateThumbnails.empty()) ReleaseTemplateThumbnails();
 
     ImGui::SetNextWindowSize(ImVec2(640.0f, 0.0f), ImGuiCond_Appearing);
@@ -1370,9 +1427,11 @@ namespace {
             ImGui::CloseCurrentPopup();
         }
 
-        // Nothing can change while an online template downloads for Create.
+        // Nothing can change while an online template downloads for Create, or
+        // while a template is being extracted into the new project.
         const bool waitingForDownload = !pendingTemplateCreate.templateId.empty();
-        ImGui::BeginDisabled(waitingForDownload);
+        const bool creatingFromTemplate = templateCreateJob != nullptr;
+        ImGui::BeginDisabled(waitingForDownload || creatingFromTemplate);
 
         DrawTemplateTiles();
 
@@ -1438,7 +1497,8 @@ namespace {
 
         ImGui::Spacing();
 
-        const bool triggerCreate = (enterPressed || ImGui::Button(Localisation::Get("launcher.create").c_str())) && !waitingForDownload;
+        const bool triggerCreate = (enterPressed || ImGui::Button(Localisation::Get("launcher.create").c_str()))
+                                   && !waitingForDownload && !creatingFromTemplate;
         ImGui::EndDisabled();
 
         if (triggerCreate) {
@@ -1459,7 +1519,7 @@ namespace {
                 }
             }
             else if (chosenTemplate != newProjectTemplates.end()) {
-                CreateFromTemplateAndClose(*chosenTemplate, typedName, newProjectSelectedVersion);
+                StartCreateFromTemplate(*chosenTemplate, typedName, newProjectSelectedVersion);
             }
             else {
                 // Pinned to whichever installed version the user chose in the picker
@@ -1488,7 +1548,12 @@ namespace {
 
         ImGui::SameLine();
 
-        if (ImGui::Button(Localisation::Get("common.cancel").c_str())) {
+        // The extraction can't be stopped halfway, so Cancel waits for it.
+        ImGui::BeginDisabled(creatingFromTemplate);
+        const bool cancelPressed = ImGui::Button(Localisation::Get("common.cancel").c_str());
+        ImGui::EndDisabled();
+
+        if (cancelPressed) {
             std::ranges::fill(newProjectNameBuffer, '\0');
 
             if (waitingForDownload) OnlineTemplateManager().CancelDownload(pendingTemplateCreate.templateId);
