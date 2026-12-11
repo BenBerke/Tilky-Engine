@@ -42,7 +42,9 @@ namespace AssetFS {
     };
 
     // `root` is the folder the pack stands for (the executable's data folder).
-    MountResult MountExportedPack(const fs::path& root, std::string* error = nullptr);
+    // `packFile` opens that pack in place of <root>/Data.pak (a .pak dropped
+    // on the executable); it still stands for `root`.
+    MountResult MountExportedPack(const fs::path& root, std::string* error = nullptr, const fs::path& packFile = {});
     bool IsPacked();
     // Whether the mounted pack is a switchable one.
     bool IsSwitchablePack();

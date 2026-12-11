@@ -40,6 +40,9 @@ Audio**). **One-Shot Reference Distance** and **One-Shot Max Distance** set its 
 that of Play Sound dispatches, doors and lifts. By default they match a new Audio Source: reference
 distance `1`, max distance `10000`. Roll-off factor is `1`.
 
+Like an Audio Source's sound, it is heard through [gateways](AudioSource.md#where-the-sound-is-and-who-hears-it)
+too, and moves with the listener while it plays.
+
 At those defaults a sound a room away is almost silent, so raise the reference distance to suit the
 size of your level. For Doom's falloff, use the **Linear Clamped** distance model, which is full
 volume up to the reference distance and silent at the max distance.

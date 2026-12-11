@@ -261,6 +261,7 @@ struct RendererSettings {
 
     // How many gateways deep a view goes: 1 shows through a gateway but not
     // through a gateway seen in it. Openings past it are drawn black.
+    // Sounds are heard through chains of gateways up to the same depth.
     int gatewayDepth = 2;
 };
 

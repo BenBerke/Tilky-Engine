@@ -2,6 +2,8 @@
 #define TILKY_ENGINE_GATEWAYS_HPP
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <vector>
 
 #include "Headers/Objects/Wall.hpp"
@@ -71,6 +73,11 @@ namespace Gateways {
         // A camera yaw in degrees (forward = (sin yaw, cos yaw) in X/Z).
         [[nodiscard]] float MapYaw(float yawDegrees) const;
 
+        // The other way: a point or direction on the exit's side -> the same
+        // place relative to the gateway. UnmapPoint(MapPoint(p)) == p.
+        [[nodiscard]] Vector3 UnmapPoint(const Vector3& point) const;
+        [[nodiscard]] Vector3 UnmapDirection(const Vector3& direction) const;
+
         // Signed distance of a map point from the gateway's line, positive
         // on the side it is entered from.
         [[nodiscard]] float SideDistance(const Vector2& point) const;
@@ -103,6 +110,39 @@ namespace Gateways {
     // little below its bottom counts, for a body resting on the floor).
     bool FindCrossing(const std::vector<Opening>& openings, const Vector3& from, const Vector3& to,
                       const Opening*& crossed, float& moveT);
+
+    // A way a sound can reach the listener through one or more gateways in a
+    // row. A sound on the far side plays where it would be if the gateways
+    // weren't there: its perceived position, Apply(its real position). The
+    // first opening is the one nearest the listener.
+    struct SoundPath {
+        // Which openings, in order (their indices in the list it was made
+        // from), so a choice can be kept from frame to frame.
+        uint64_t key = 0;
+        int depth = 0;
+
+        // Point -> perceived point: turned in X/Z, then moved.
+        float cosTurn = 1.0f;
+        float sinTurn = 0.0f;
+        Vector3 offset;
+
+        // The last exit (the room the sound is in comes after it): a sound
+        // behind it doesn't come through.
+        Vector2 exitCentre;
+        Vector2 exitInward;
+
+        [[nodiscard]] Vector3 Apply(const Vector3& point) const;
+        [[nodiscard]] Vector3 ApplyDirection(const Vector3& direction) const;
+        [[nodiscard]] bool Reaches(const Vector3& point) const;
+    };
+
+    // Every path from a listener at `listener` through up to `maxDepth`
+    // openings in a row, shortest chains first, at most `maxPaths`. An
+    // opening counts when the listener (or, past the first, the listener
+    // seen through the openings before it) is on its entry side and it is in
+    // front of the exit before it. Not limited by distance or line of sight.
+    void CollectSoundPaths(const std::vector<Opening>& openings, const Vector3& listener, int maxDepth,
+                           size_t maxPaths, std::vector<SoundPath>& out);
 }
 
 #endif // TILKY_ENGINE_GATEWAYS_HPP

@@ -1106,7 +1106,7 @@
   "settings.rendering.max_stains": "Max Stains",
   "settings.rendering.tooltip.max_stains": "How many stains can exist at once. Over this, the oldest are removed.",
   "settings.rendering.gateway_depth": "Gateway Depth",
-  "settings.rendering.tooltip.gateway_depth": "How many gateways deep a view goes. 1 shows through a gateway but not through another gateway seen in it. Openings past this are drawn black. 0 draws every gateway black.",
+  "settings.rendering.tooltip.gateway_depth": "How many gateways deep a view goes. 1 shows through a gateway but not through another gateway seen in it. Openings past this are drawn black. 0 draws every gateway black. Sounds are heard through gateways up to the same depth.",
   "component.monster_ai": "Monster AI",
   "component.monster_ai.not_first": "Only this entity's first Monster AI thinks. This one does nothing.",
   "component.monster_ai.senses": "Senses",

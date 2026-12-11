@@ -129,6 +129,26 @@ namespace Gateways {
         return yaw;
     }
 
+    // MapPoint backwards: turned by -turn about the exit, onto the gateway.
+    Vector3 Opening::UnmapPoint(const Vector3& point) const {
+        const float x = point.x - exitCentre.x;
+        const float z = point.z - exitCentre.y;
+
+        return {
+            centre.x + x * cosTurn + z * sinTurn,
+            point.y - heightOffset,
+            centre.y - x * sinTurn + z * cosTurn
+        };
+    }
+
+    Vector3 Opening::UnmapDirection(const Vector3& direction) const {
+        return {
+            direction.x * cosTurn + direction.z * sinTurn,
+            direction.y,
+            -direction.x * sinTurn + direction.z * cosTurn
+        };
+    }
+
     float Opening::SideDistance(const Vector2& point) const {
         return (point.x - centre.x) * inward.x + (point.y - centre.y) * inward.y;
     }
@@ -262,5 +282,94 @@ namespace Gateways {
         }
 
         return crossed != nullptr;
+    }
+
+    Vector3 SoundPath::Apply(const Vector3& point) const {
+        return {
+            point.x * cosTurn - point.z * sinTurn + offset.x,
+            point.y + offset.y,
+            point.x * sinTurn + point.z * cosTurn + offset.z
+        };
+    }
+
+    Vector3 SoundPath::ApplyDirection(const Vector3& direction) const {
+        return {
+            direction.x * cosTurn - direction.z * sinTurn,
+            direction.y,
+            direction.x * sinTurn + direction.z * cosTurn
+        };
+    }
+
+    bool SoundPath::Reaches(const Vector3& point) const {
+        return (point.x - exitCentre.x) * exitInward.x + (point.z - exitCentre.y) * exitInward.y > 0.0f;
+    }
+
+    void CollectSoundPaths(const std::vector<Opening>& openings, const Vector3& listener, const int maxDepth,
+                           const size_t maxPaths, std::vector<SoundPath>& out) {
+        out.clear();
+        if (openings.empty() || maxDepth <= 0 || maxPaths == 0) return;
+
+        // How far in front of the exit before it an opening must reach: the
+        // exit itself (and the other side of a two-sided one) lies on it.
+        constexpr float FRONT_EPSILON = 0.001f;
+
+        // A chain so far: the path, the listener as seen past it, and the
+        // opening it went through last.
+        struct Step {
+            SoundPath path;
+            Vector3 eye;
+            int last = -1;
+        };
+
+        std::vector<Step> current{Step{SoundPath{}, listener, -1}};
+        std::vector<Step> next;
+
+        for (int depth = 1; depth <= maxDepth && !current.empty(); ++depth) {
+            next.clear();
+
+            for (const Step& step : current) {
+                for (size_t index = 0; index < openings.size(); ++index) {
+                    const Opening& opening = openings[index];
+                    if (opening.SideDistance({step.eye.x, step.eye.z}) <= 0.0f) continue;
+
+                    if (step.last >= 0) {
+                        const Opening& before = openings[static_cast<size_t>(step.last)];
+                        const auto front = [&before](const Vector2 point) {
+                            return (point.x - before.exitCentre.x) * before.exitInward.x +
+                                   (point.y - before.exitCentre.y) * before.exitInward.y;
+                        };
+                        if (std::max(front(opening.StartPoint()), front(opening.EndPoint())) <= FRONT_EPSILON) continue;
+                    }
+
+                    // The opening's UnmapPoint as a turn and a move, after
+                    // the path so far: perceived = path(unmap(point)).
+                    const float unmapCos = opening.cosTurn;
+                    const float unmapSin = -opening.sinTurn;
+                    const Vector3 unmapOffset = {
+                        opening.centre.x - (opening.exitCentre.x * unmapCos - opening.exitCentre.y * unmapSin),
+                        -opening.heightOffset,
+                        opening.centre.y - (opening.exitCentre.x * unmapSin + opening.exitCentre.y * unmapCos)
+                    };
+
+                    const SoundPath& before = step.path;
+                    Step child;
+                    child.path.key = (step.path.key ^ (index + 1)) * 0x100000001b3ull + 0x9e3779b97f4a7c15ull;
+                    child.path.depth = depth;
+                    child.path.cosTurn = before.cosTurn * unmapCos - before.sinTurn * unmapSin;
+                    child.path.sinTurn = before.sinTurn * unmapCos + before.cosTurn * unmapSin;
+                    child.path.offset = before.ApplyDirection(unmapOffset) + before.offset;
+                    child.path.exitCentre = opening.exitCentre;
+                    child.path.exitInward = opening.exitInward;
+                    child.eye = opening.MapPoint(step.eye);
+                    child.last = static_cast<int>(index);
+
+                    out.push_back(child.path);
+                    if (out.size() >= maxPaths) return;
+                    if (depth < maxDepth) next.push_back(child);
+                }
+            }
+
+            std::swap(current, next);
+        }
     }
 }

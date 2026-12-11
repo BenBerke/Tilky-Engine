@@ -16,6 +16,8 @@
 #include "Headers/TagRegistry.hpp"
 #include "Headers/GlobalEventVariables.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <iostream>
 #include <string>
@@ -29,8 +31,20 @@ namespace fs = std::filesystem;
 int main(int argc, char* argv[]) {
     // An exported game reads everything from its encrypted Data.pak; a
     // runtime that was never exported (no key patched in) reads from disk.
+    // A .pak dropped on the executable (its first argument) is played
+    // instead of the one beside it. SDL hands argv over as UTF-8.
+    fs::path droppedPack;
+    if (argc >= 2 && argv[1] != nullptr) {
+        const fs::path argument(reinterpret_cast<const char8_t*>(argv[1]));
+        std::string extension = argument.extension().string();
+        std::ranges::transform(extension, extension.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        std::error_code ec;
+        if (extension == ".pak") droppedPack = fs::absolute(argument, ec);
+        if (ec) droppedPack = argument;
+    }
+
     std::string packError;
-    if (AssetFS::MountExportedPack(ProjectManager::GetEngineBasePath(), &packError) == AssetFS::MountResult::Failed) {
+    if (AssetFS::MountExportedPack(ProjectManager::GetEngineBasePath(), &packError, droppedPack) == AssetFS::MountResult::Failed) {
         std::cerr << packError << "\n";
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Can't start the game", packError.c_str(), nullptr);
         return 1;

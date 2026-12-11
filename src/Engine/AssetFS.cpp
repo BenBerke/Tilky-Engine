@@ -335,18 +335,18 @@ namespace {
 // The running game
 // ============================================================================
 
-MountResult MountExportedPack(const fs::path& root, std::string* error) {
+MountResult MountExportedPack(const fs::path& root, std::string* error, const fs::path& packFile) {
     Key ownKey{};
     const bool hasOwnKey = KeyFromSlot(ownKey);
 
     Pack mounted;
     mounted.root = NormalRoot(root);
-    mounted.file = mounted.root / PACK_FILE_NAME;
+    mounted.file = packFile.empty() ? mounted.root / PACK_FILE_NAME : packFile;
 
     std::ifstream file(mounted.file, std::ios::binary);
     if (!file) {
         // A runtime that was never exported, with no pack beside it, reads from disk.
-        if (!hasOwnKey) return MountResult::NotExported;
+        if (!hasOwnKey && packFile.empty()) return MountResult::NotExported;
         SetError(error, "The game's data file is missing: " + mounted.file.string());
         return MountResult::Failed;
     }

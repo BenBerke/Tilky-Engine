@@ -21,7 +21,7 @@ Every change shows in the editor's 3D view straight away, and in Play.
 | **Wall Edge Shading** | 0.28 | How much walls darken toward their edges, like a soft shadow in the corners. 0 turns it off, so walls (and secret doors) join without a seam; 1 makes the very edge black. |
 | **Max Particles** | 2048 | How many [Particle Emitter](ParticleEmitter.md) particles can exist at once. Past this, the oldest are removed. |
 | **Max Stains** | 256 | How many stains (blood, bullet holes, scorch marks) can exist at once. Past this, the oldest are removed. |
-| **Gateway Depth** | 2 | How many [gateways](Wall.md) deep a view goes. 1 shows through a gateway, but not through another gateway seen in it. Openings past the limit are drawn black. 0 draws every gateway black. Up to 8. |
+| **Gateway Depth** | 2 | How many [gateways](Wall.md) deep a view goes. 1 shows through a gateway, but not through another gateway seen in it. Openings past the limit are drawn black. 0 draws every gateway black. Up to 8. Sounds carry through chains of gateways up to the same depth (0: not at all). |
 
 ### The distance fade
 

@@ -1,4 +1,4 @@
-ha# Classes
+haw# Classes
 
 A class describes a kind of object: the fields each object has and the methods it can run. You
 make as many objects of it as you like with `new`, and one class can **inherit** another and change

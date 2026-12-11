@@ -13,6 +13,7 @@
 #include "Headers/Math/MathFunctions.hpp"
 #include "Headers/Engine/GameTime.hpp"
 #include "Headers/Engine/InputManager.hpp"
+#include "Headers/Runtime/Sound/AudioSystem.hpp"
 #include "Headers/Runtime/Sound/SoundManager.hpp"
 #include "Headers/Runtime/Sound/MusicPlayer.hpp"
 #include "Headers/Runtime/ObjectStateSaves.hpp"
@@ -2053,7 +2054,7 @@ namespace {
 
         if (position) {
             const ListenerSettings& listener = LevelManager::CurrentLevel().listenerSettings;
-            SoundManager::SetSourcePosition(name, *position);
+            AudioSystem::PlaceOneShot(name, *position);
             SoundManager::SetSourceReferenceDistance(name, listener.oneShotReferenceDistance);
             SoundManager::SetSourceMaxDistance(name, listener.oneShotMaxDistance);
         }
@@ -2080,6 +2081,7 @@ namespace {
     void UpdateSounds() {
         std::erase_if(soundSources, [](const std::string& name) {
             if (SoundManager::IsSourcePlaying(name)) return false;
+            AudioSystem::ForgetOneShot(name);
             SoundManager::DestroySource(name);
             return true;
         });
@@ -3327,7 +3329,10 @@ namespace EventSystem {
     }
 
     void Stop() {
-        for (const std::string& name : soundSources) SoundManager::DestroySource(name);
+        for (const std::string& name : soundSources) {
+            AudioSystem::ForgetOneShot(name);
+            SoundManager::DestroySource(name);
+        }
 
         hooks = {};
         running = false;
