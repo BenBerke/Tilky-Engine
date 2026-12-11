@@ -339,6 +339,23 @@ namespace ProjectManager {
     // editor starts.
     bool SetRenderer(const std::string& renderer);
 
+    // The exported game's window (project.tilky "windowTitle", "windowIcon").
+    // Empty title: the project name, as before the setting existed. Empty
+    // icon: the engine's fox. The icon is an .svg path in Assets.
+    struct GameWindowSettings {
+        std::string title;
+        std::string icon;
+    };
+
+    GameWindowSettings GetGameWindowSettings();
+
+    // Patches both keys into the loaded project's project.tilky, the same
+    // one-field patch as SetTexelsPerUnit(). Used by the next export.
+    bool SetGameWindowSettings(const GameWindowSettings& settings);
+
+    // The title the game's window gets: windowTitle, or the project name.
+    std::string GetGameWindowTitle();
+
     std::string GetCurrentLanguageInLauncher();
 
     // Returns the name of the currently loaded project.

@@ -30,6 +30,7 @@
 
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Project/ProjectManager.hpp"
+#include "Headers/Runtime/Renderer/WindowIcon.hpp"
 #include "tracy/Tracy.hpp"
 
 using namespace VulkanInternal;
@@ -192,12 +193,8 @@ bool Vulkan::InitWindow(const std::string& windowName, const bool startHidden) {
         return false;
     }
 
-    const std::filesystem::path iconPath = ProjectManager::FindAssetPath(std::filesystem::path("LauncherAssets") / "Fox.png");
-    if (SDL_Surface* icon = IMG_Load(iconPath.string().c_str()); icon != nullptr) {
-        SDL_SetWindowIcon(window, icon);
-        SDL_DestroySurface(icon);
-    }
-    else spdlog::warn("Renderer window icon failed to load. This does not break the renderer. Path: {}", iconPath.string());
+    // The project's .svg (Project Settings > Game Window) or the fox.
+    WindowIcon::Apply(window);
 
     return true;
 }

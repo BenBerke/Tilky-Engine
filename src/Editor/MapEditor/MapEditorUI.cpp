@@ -3937,6 +3937,38 @@ namespace {
         if (changed && !SaveProjectSettings()) ShowNotification(Get("editor.project.default_assets_failed").c_str(), /*isError=*/true);
     }
 
+    // The exported game's window title and icon, kept in project.tilky.
+    void DrawGameWindowSettings() {
+        ProjectManager::GameWindowSettings settings = ProjectManager::GetGameWindowSettings();
+        bool changed = false;
+
+        // ---- Title: saved when the edit is finished, not every keystroke ----
+        static char titleEdit[256] = {};
+        static bool editingTitle = false;
+        if (!editingTitle) snprintf(titleEdit, sizeof(titleEdit), "%s", settings.title.c_str());
+
+        ImGui::TextUnformatted(Get("editor.project.game_window.title").c_str());
+        HoverTooltip(Get("editor.tooltip.project.game_window.title").c_str());
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+        ImGui::InputTextWithHint("##GameWindowTitle", ProjectManager::GetProjectName().c_str(), titleEdit, sizeof(titleEdit));
+        editingTitle = ImGui::IsItemActive();
+        HoverTooltip(Get("editor.tooltip.project.game_window.title").c_str());
+        if (ImGui::IsItemDeactivatedAfterEdit() && settings.title != titleEdit) {
+            settings.title = titleEdit;
+            changed = true;
+        }
+        ImGui::Spacing();
+
+        // ---- Icon: an .svg from the Asset Browser ----
+        ImGui::TextUnformatted(Get("editor.project.game_window.icon").c_str());
+        HoverTooltip(Get("editor.tooltip.project.game_window.icon").c_str());
+        changed |= DrawAssetField("", settings.icon, AssetKind::Icon);
+        HoverTooltip(Get("editor.tooltip.project.game_window.icon").c_str());
+
+        if (changed && !ProjectManager::SetGameWindowSettings(settings))
+            ShowNotification(Get("editor.project.game_window_failed").c_str(), /*isError=*/true);
+    }
+
     void DrawAutomapSettings() {
         AutomapSettings::Settings& settings = AutomapSettings::Current();
         bool changed = false;
@@ -4202,6 +4234,17 @@ namespace {
             ImGui::Separator();
             ImGui::Spacing();
             DrawDefaultAssetsSettings();
+
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+
+            // ---- Game window (exported games) -------------------------------------
+            SectionHeader(Get("editor.project.game_window").c_str());
+            HoverTooltip(Get("editor.tooltip.project.game_window").c_str());
+            ImGui::Separator();
+            ImGui::Spacing();
+            DrawGameWindowSettings();
 
             ImGui::Spacing();
             ImGui::Separator();
@@ -7316,7 +7359,7 @@ namespace MapEditorInternal {
         if (ImGui::Button(Get("editor.geometry.merge").c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
             NotifyActionResult(MergeSelectedWalls(), "editor.geometry.merge_done", "editor.geometry.merge_nothing");
         ImGui::EndDisabled();
-        HoverTooltip(Get("editor.tooltip.geometry.merge").c_str());
+        HoverTooltip(FormatKeyBinds(Get("editor.tooltip.geometry.merge")).c_str());
 
         ImGui::EndDisabled();
 

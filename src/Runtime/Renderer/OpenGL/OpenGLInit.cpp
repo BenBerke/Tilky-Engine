@@ -12,6 +12,7 @@
 #endif
 #include "Headers/Engine/FolderWatcher.hpp"
 #include "Headers/Project/ProjectManager.hpp"
+#include "Headers/Runtime/Renderer/WindowIcon.hpp"
 #include "Headers/Math/Matrix/Matrix4.hpp"
 #include "Headers/Objects/Wall.hpp"
 #include "Headers/Objects/Sector.hpp"
@@ -247,28 +248,8 @@ bool OpenGL::InitSDL(const std::string& windowName, const bool startHidden) {
         return false;
     }
 
-    const fs::path iconPath =
-        ProjectManager::FindAssetPath(fs::path("LauncherAssets") / "Fox.png");
-
-    SDL_Surface* windowIcon = IMG_Load(iconPath.string().c_str());
-
-    if (windowIcon == nullptr) {
-        spdlog::warn(
-            "Renderer window icon failed to load. This does not break the renderer. Path: {} Error: {}",
-            iconPath.string(),
-            SDL_GetError()
-        );
-    }
-    else {
-        if (!SDL_SetWindowIcon(window, windowIcon)) {
-            spdlog::warn(
-                "Failed to set renderer window icon. This does not break the renderer. Error: {}",
-                SDL_GetError()
-            );
-        }
-
-        SDL_DestroySurface(windowIcon);
-    }
+    // The project's .svg (Project Settings > Game Window) or the fox.
+    WindowIcon::Apply(window);
 
     if (!InitializeOpenGL()) {
         spdlog::critical("OpenGL initialization failed");

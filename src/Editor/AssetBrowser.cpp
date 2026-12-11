@@ -789,7 +789,7 @@ end
 
     // --- Extension registry, backing CreateAssetEntry ------------------------
 
-    enum class RegisteredExtensionKind { Texture, Sound, Script, Model, Flipbook, Font, Prefab, UILayout, SectorPreset, Level, SoundBank, Shader };
+    enum class RegisteredExtensionKind { Texture, Sound, Script, Model, Flipbook, Font, Prefab, UILayout, SectorPreset, Level, SoundBank, Shader, Icon };
 
     // Extension -> first-class kind. Matching is case-insensitive (see
     // LowerCopy). Add an entry here (and, if it needs behavior beyond just
@@ -819,6 +819,7 @@ end
             { std::string(PostShaders::kExtension), RegisteredExtensionKind::Shader },
             { ".ttf",  RegisteredExtensionKind::Font    },
             { ".otf",  RegisteredExtensionKind::Font    },
+            { ".svg",  RegisteredExtensionKind::Icon    },
             { std::string(FlipbookIO::kExtension), RegisteredExtensionKind::Flipbook },
             { std::string(Prefab::kExtension), RegisteredExtensionKind::Prefab },
             { std::string(UILayouts::kExtension), RegisteredExtensionKind::UILayout },
@@ -885,6 +886,7 @@ end
             case AssetKind::Font: return LowerCopy(entry.GetPath().extension().string());
             case AssetKind::SoundBank: return LowerCopy(entry.GetPath().extension().string()).substr(1);
             case AssetKind::Shader: return IsVertexShaderTile(entry) ? "vertex" : "fragment";
+            case AssetKind::Icon: return "svg";
             default: return "file";
         }
     }
@@ -905,6 +907,7 @@ end
             case AssetKind::SoundBank: return ICON_FA_GUITAR;
             // Corners for a vertex shader, colours for a post (fragment) one.
             case AssetKind::Shader: return IsVertexShaderTile(entry) ? ICON_FA_DRAW_POLYGON : ICON_FA_PALETTE;
+            case AssetKind::Icon: return ICON_FA_IMAGE;
             default: return ICON_FA_FILE;
         }
     }
@@ -923,6 +926,7 @@ end
             case AssetKind::Font: return IM_COL32(85, 85, 45, 255);
             case AssetKind::SoundBank: return IM_COL32(45, 60, 100, 255);
             case AssetKind::Shader: return IsVertexShaderTile(entry) ? IM_COL32(40, 80, 95, 255) : IM_COL32(90, 50, 95, 255);
+            case AssetKind::Icon: return IM_COL32(95, 60, 45, 255);
             default: return IM_COL32(60, 60, 65, 255);
         }
     }
@@ -3055,6 +3059,8 @@ std::unique_ptr<AssetEntry> CreateAssetEntry(
             return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::SoundBank);
         case RegisteredExtensionKind::Shader:
             return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::Shader);
+        case RegisteredExtensionKind::Icon:
+            return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::Icon);
     }
 
     return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::Other);
@@ -3076,6 +3082,7 @@ const char* AssetBrowser::DragDropPayloadTypeFor(const AssetKind kind) {
         case AssetKind::SectorPreset: return "TILKY_ASSET_SECTOR_PRESET";
         case AssetKind::SoundBank: return "TILKY_ASSET_SOUND_BANK";
         case AssetKind::Shader:  return "TILKY_ASSET_SHADER";
+        case AssetKind::Icon:    return "TILKY_ASSET_ICON";
         default:                 return "TILKY_ASSET_OTHER";
     }
 }
@@ -3099,6 +3106,8 @@ std::string AssetBrowser::ToAssetReference(const std::filesystem::path& absolute
         case AssetKind::SectorPreset: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
 
         case AssetKind::SoundBank: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
+
+        case AssetKind::Icon: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
 
         // With its extension, as Lua and Shader fields name it.
         case AssetKind::Shader: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
@@ -3659,9 +3668,9 @@ bool AssetBrowser::DrawMoveDropTarget(const std::filesystem::path& destinationDi
     // offers more than one payload type at once - so probing all of them
     // here is how a drop target stays agnostic to which one a given
     // dragged entry happened to be offering.
-    static constexpr std::array<AssetKind, 8> kFieldReferenceKinds = {
+    static constexpr std::array<AssetKind, 9> kFieldReferenceKinds = {
         AssetKind::Texture, AssetKind::Sound, AssetKind::Script, AssetKind::Model, AssetKind::Flipbook, AssetKind::Font,
-        AssetKind::SoundBank, AssetKind::Shader
+        AssetKind::SoundBank, AssetKind::Shader, AssetKind::Icon
     };
 
     for (const AssetKind kind : kFieldReferenceKinds) {
@@ -3872,6 +3881,15 @@ void AssetBrowser::NotifyAssetReferenceRenamed(
             if (PostShaders::RenameReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
                 spdlog::error("Couldn't save the renamed default post shader to the project settings");
             break;
+        case AssetKind::Icon: {
+            ProjectManager::GameWindowSettings gameWindow = ProjectManager::GetGameWindowSettings();
+            if (gameWindow.icon == oldReference) {
+                gameWindow.icon = newReference;
+                if (!ProjectManager::SetGameWindowSettings(gameWindow))
+                    spdlog::error("Couldn't save the renamed game window icon to project.tilky");
+            }
+            break;
+        }
         case AssetKind::SectorPreset:
             if (LevelManager::HasCurrentLevel())
                 SectorPreset::RenameReference(LevelManager::CurrentLevel(), oldReference, newReference);

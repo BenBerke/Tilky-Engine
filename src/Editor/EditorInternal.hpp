@@ -1578,6 +1578,10 @@ namespace MapEditorInternal {
     // many joins were made.
     int MergeSelectedWalls();
 
+    // Toast for a panel action: `doneKey` (with the count) when it did
+    // something, `nothingKey` when it didn't.
+    void NotifyActionResult(int count, const char* doneKey, const char* nothingKey);
+
     struct WallBatchValues {
         bool applyTopTexture = false;
         bool applyBottomTexture = false;
@@ -1953,6 +1957,7 @@ namespace MapEditorInternal {
         COMBO_DELETE_LEAVE_VOID,   // Delete, but selected sectors leave a hole
         COMBO_ADD_COMMENT,
         COMBO_TOGGLE_SNAP_TO_FLOOR, // selected entities
+        COMBO_MERGE_WALLS,          // Geometry Mode: selected walls
 
         // Runtime editor
         COMBO_RT_UNDO,

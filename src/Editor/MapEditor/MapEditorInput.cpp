@@ -3203,6 +3203,9 @@ namespace MapEditorInternal {
             if (GetKeyBindDown(KEYBIND_FLIP_LINEDEF) && currentMode == MODE_GEOMETRY && linedefMode)
                 FlipSelectedLinedefs();
 
+            if (GetComboDown(COMBO_MERGE_WALLS) && currentMode == MODE_GEOMETRY && !linedefMode)
+                NotifyActionResult(MergeSelectedWalls(), "editor.geometry.merge_done", "editor.geometry.merge_nothing");
+
             if (GetComboDown(COMBO_SELECT_ALL)) SelectAllInMode();
 
             for (int group = 0; group < EDITOR_SELECTION_GROUP_COUNT; ++group) {

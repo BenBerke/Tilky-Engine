@@ -41,6 +41,7 @@ namespace {
     float currentTexelsPerUnit = ProjectManager::DEFAULT_TEXELS_PER_UNIT;
     float currentFixedUpdateRate = ProjectManager::DEFAULT_FIXED_UPDATE_RATE;
     std::string currentRenderer = "opengl";
+    ProjectManager::GameWindowSettings currentGameWindow;
     std::mutex midiSettingsMutex;
     ProjectManager::MidiSettings currentMidiSettings;
     std::vector<std::string> currentLevelOrder;
@@ -312,6 +313,9 @@ namespace ProjectManager {
 
         currentRenderer = projectData.value("renderer", std::string("opengl"));
         if (currentRenderer != "vulkan") currentRenderer = "opengl";
+
+        currentGameWindow.title = projectData.value("windowTitle", std::string());
+        currentGameWindow.icon = projectData.value("windowIcon", std::string());
 
         {
             MidiSettings midi;
@@ -791,6 +795,51 @@ namespace ProjectManager {
         std::lock_guard lock(midiSettingsMutex);
         currentMidiSettings = std::move(value);
         return true;
+    }
+
+    GameWindowSettings GetGameWindowSettings() {
+        return currentGameWindow;
+    }
+
+    bool SetGameWindowSettings(const GameWindowSettings& settings) {
+        if (currentProjectFile.empty()) {
+            spdlog::error("Cannot set the game window settings - no project is currently loaded.");
+            return false;
+        }
+
+        json projectData;
+        {
+            std::ifstream inFile(currentProjectFile);
+            if (!inFile.is_open()) {
+                spdlog::error("Cannot set the game window settings - failed to open project file: {}", currentProjectFile.string());
+                return false;
+            }
+
+            try { inFile >> projectData; }
+            catch (const std::exception& e) {
+                spdlog::error("Cannot set the game window settings - failed to parse project file '{}': {}", currentProjectFile.string(), e.what());
+                return false;
+            }
+        }
+
+        projectData["windowTitle"] = settings.title;
+        projectData["windowIcon"] = settings.icon;
+
+        std::ofstream outFile(currentProjectFile);
+        if (!outFile.is_open()) {
+            spdlog::error("Cannot set the game window settings - failed to open project file for writing: {}", currentProjectFile.string());
+            return false;
+        }
+
+        outFile << projectData.dump(4);
+        outFile.close();
+
+        currentGameWindow = settings;
+        return true;
+    }
+
+    std::string GetGameWindowTitle() {
+        return currentGameWindow.title.empty() ? currentProjectName : currentGameWindow.title;
     }
 
     std::string GetRenderer() {

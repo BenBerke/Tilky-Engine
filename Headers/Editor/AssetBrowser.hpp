@@ -57,6 +57,7 @@ enum class AssetKind {
     SectorPreset, // a .sectorpreset: dropped on a sector to apply it
     SoundBank, // .sf2 / .sf3 SoundFont or .op2 GENMIDI: instruments for the project's MIDI sounds
     Shader, // .glsl post shader (PostShaders.hpp): edited in the script editor
+    Icon, // .svg: the exported game's window icon (Project Settings > Game Window)
     Other // shown for transparency, but not draggable/thumbnailed
 };
 

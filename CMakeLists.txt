@@ -578,6 +578,8 @@ set(TILKY_RUNTIME_SOURCES
 
         src/Runtime/Renderer/RendererMath.cpp
         src/Runtime/Renderer/RendererFactory.cpp
+        src/Runtime/Renderer/WindowIcon.cpp
+        Headers/Runtime/Renderer/WindowIcon.hpp
         src/Runtime/Renderer/OpenGL/OpenGLInit.cpp
         src/Runtime/Renderer/OpenGL/OpenGLText.cpp
         src/Runtime/Renderer/OpenGL/OpenGLMapBuild.cpp

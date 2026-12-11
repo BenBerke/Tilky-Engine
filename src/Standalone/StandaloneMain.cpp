@@ -97,7 +97,8 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    if (!RuntimeSession::Start(ProjectManager::GetProjectName())) {
+    // Project Settings > Game Window: its title, or the project name.
+    if (!RuntimeSession::Start(ProjectManager::GetGameWindowTitle())) {
         std::cerr << "Failed to start standalone runtime session.\n";
         return 1;
     }
