@@ -237,6 +237,7 @@ namespace MapEditorInternal {
     float runtimeCameraFov = DEFAULT_RUNTIME_CAMERA_FOV;
     bool runtimeBackfaceCulling = true;
     int middleScrollGraceMs = DEFAULT_MIDDLE_SCROLL_GRACE_MS;
+    bool mapKeyPanning = false;
 
     bool rememberCameraPosition = true;
 
@@ -273,6 +274,7 @@ namespace MapEditorInternal {
         {"zoom_out",         "editor.key.zoom_out",         "editor.key_group.camera",     KEYSCOPE_MAP, {SDL_SCANCODE_MINUS, SDL_SCANCODE_KP_MINUS}},
         {"focus_selection",  "editor.key.focus_selection",  "editor.key_group.camera",     KEYSCOPE_MAP, {SDL_SCANCODE_F}},
         {"frame_map",        "editor.key.frame_map",        "editor.key_group.camera",     KEYSCOPE_MAP, {SDL_SCANCODE_J}},
+        {"pan_hold",         "editor.key.pan_hold",         "editor.key_group.camera",     KEYSCOPE_MAP, {SDL_SCANCODE_SPACE}},
 
         {"cycle_mode",       "editor.key.cycle_mode",       "editor.key_group.modes",      KEYSCOPE_MAP, {SDL_SCANCODE_Q}},
         {"geometry_mode",    "editor.key.geometry_mode",    "editor.key_group.modes",      KEYSCOPE_MAP, {SDL_SCANCODE_G}},
@@ -294,7 +296,7 @@ namespace MapEditorInternal {
         {"lower_ceiling_to_neighbour", "editor.key.lower_ceiling_to_neighbour", "editor.key_group.editing", KEYSCOPE_MAP, {SDL_SCANCODE_END}},
         {"match_brightness", "editor.key.match_brightness", "editor.key_group.editing",    KEYSCOPE_MAP, {SDL_SCANCODE_Y}},
 
-        {"finish_shape",     "editor.key.finish_shape",     "editor.key_group.drawing",    KEYSCOPE_MAP, {SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE}},
+        {"finish_shape",     "editor.key.finish_shape",     "editor.key_group.drawing",    KEYSCOPE_MAP, {SDL_SCANCODE_RETURN}},
         {"undo_point",       "editor.key.undo_point",       "editor.key_group.drawing",    KEYSCOPE_MAP, {SDL_SCANCODE_BACKSPACE}},
         {"fewer_sides",      "editor.key.fewer_sides",      "editor.key_group.drawing",    KEYSCOPE_MAP, {SDL_SCANCODE_LEFTBRACKET}},
         {"more_sides",       "editor.key.more_sides",       "editor.key_group.drawing",    KEYSCOPE_MAP, {SDL_SCANCODE_RIGHTBRACKET}},

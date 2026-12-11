@@ -2829,7 +2829,7 @@ namespace MapEditorInternal {
             SceneCameraDrag::UpdateSceneCameraDrag(level, mouseWorld, mouseScreen, mouseBlockedByImGui);
 
         if (!mouseBlockedByImGui && !sceneCameraHasMouse) {
-            if (InputManager::GetMouseButton(InputManager::MouseButton::MIDDLE)) {
+            if (InputManager::GetMouseButton(InputManager::MouseButton::MIDDLE) || mapKeyPanning) {
                 const Vector2 mouseDelta = InputManager::GetMouseDelta();
 
                 cameraPos.x -= mouseDelta.x / editorZoom;

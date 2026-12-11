@@ -798,6 +798,10 @@ namespace MapEditorInternal {
     // editor still ignores the scroll wheel, in milliseconds. 0: only while held.
     extern int middleScrollGraceMs;
 
+    // The Hold to Pan key (Space by default) is panning the 2D map this
+    // frame, like a middle-drag. Set by Editor.cpp before the map's input.
+    extern bool mapKeyPanning;
+
     // On: the runtime editor opens where its camera was last left. Off: it
     // opens at the 2D editor's mouse position instead.
     extern bool rememberCameraPosition;
@@ -1746,6 +1750,7 @@ namespace MapEditorInternal {
         KEYBIND_ZOOM_OUT,
         KEYBIND_FOCUS_SELECTION,
         KEYBIND_FRAME_MAP,
+        KEYBIND_PAN_HOLD,
 
         // Modes
         KEYBIND_CYCLE_MODE,

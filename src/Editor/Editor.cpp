@@ -500,9 +500,15 @@ namespace Editor {
         // The command palette has the keyboard while it's open, typing or not.
         const bool keyboardBlockedByImgui = io.WantTextInput || keyBindBeingListened != nullptr || CommandPalette::IsOpen();
 
-        // Held from the frame the middle button pans the map (the canvas has
-        // the mouse) until it goes up; off in the UI editor.
-        SetPanCursorLocked(currentState == STATE_MAP && InputManager::GetMouseButton(InputManager::MouseButton::MIDDLE) &&
+        // Hold to Pan pans like a middle-drag while the map has the keys and
+        // the mouse is on the canvas; once started it lasts until let go.
+        mapKeyPanning = currentState == STATE_MAP && !keyboardBlockedByImgui && keyboardPanel == EditorPanel::Map &&
+                        GetKeyBind(KEYBIND_PAN_HOLD) && (mapKeyPanning || !mouseBlockedByImGui);
+
+        // Held from the frame the middle button (or Hold to Pan) pans the map
+        // (the canvas has the mouse) until it goes up; off in the UI editor.
+        SetPanCursorLocked(currentState == STATE_MAP &&
+                           (InputManager::GetMouseButton(InputManager::MouseButton::MIDDLE) || mapKeyPanning) &&
                            (panCursorLocked || !mouseBlockedByImGui));
 
         if (currentState == STATE_MAP) {

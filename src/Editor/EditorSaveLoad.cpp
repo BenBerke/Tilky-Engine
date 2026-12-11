@@ -372,6 +372,12 @@ namespace MapEditorInternal {
                         if (code >= SDL_SCANCODE_UNKNOWN && code < SDL_SCANCODE_COUNT) keyBindings[bind][target] = static_cast<SDL_Scancode>(code);
                     }
                 }
+
+                // Space used to finish shapes too; it's Hold to Pan now. A
+                // file from before Hold to Pan existed gives it up there.
+                if (!keysIt->contains(KEY_BIND_INFO[KEYBIND_PAN_HOLD].saveName))
+                    for (SDL_Scancode& key : keyBindings[KEYBIND_FINISH_SHAPE])
+                        if (key == SDL_SCANCODE_SPACE) key = SDL_SCANCODE_UNKNOWN;
             }
 
             // Same for the combos, six slots each. Older files have four (two

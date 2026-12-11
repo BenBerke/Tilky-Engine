@@ -344,8 +344,8 @@ namespace MapEditorInternal {
         }
 
         void SnapIndicator() {
-            // Hidden while the middle button pans the map.
-            if (InputManager::GetMouseButton(InputManager::MouseButton::MIDDLE)) return;
+            // Hidden while the middle button (or Hold to Pan) pans the map.
+            if (InputManager::GetMouseButton(InputManager::MouseButton::MIDDLE) || mapKeyPanning) return;
 
             const Vector2 mouseWorld = ScreenToWorld(MapMousePosition(), cameraPos);
             const bool freehandDrawing = currentMode == MODE_SECTOR && currentDrawTool == DRAWTOOL_FREEHAND && !manualSectorMode;

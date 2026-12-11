@@ -43,7 +43,7 @@ namespace CommandPalette {
         // panning and click modifiers. Pressing one once does nothing.
         bool IsHeldBinding(const int bind) {
             switch (bind) {
-                case KEYBIND_PAN_UP: case KEYBIND_PAN_DOWN: case KEYBIND_PAN_LEFT: case KEYBIND_PAN_RIGHT:
+                case KEYBIND_PAN_UP: case KEYBIND_PAN_DOWN: case KEYBIND_PAN_LEFT: case KEYBIND_PAN_RIGHT: case KEYBIND_PAN_HOLD:
                 case KEYBIND_DISABLE_SNAP: case KEYBIND_MULTI_SELECT: case KEYBIND_RANGE_SELECT:
                 case KEYBIND_CONSTRAIN_ANGLE: case KEYBIND_SPLIT_WALL: case KEYBIND_PAINT_SELECT: case KEYBIND_PICK_MENU:
                 case KEYBIND_ASSIGN_GROUP_MODIFIER:
