@@ -136,7 +136,8 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake" \
             -DVCPKG_TARGET_TRIPLET=x64-windows \
             -DCMAKE_BUILD_TYPE=Release \
-            -DTILKY_ENABLE_TRACY=OFF
+            -DTILKY_ENABLE_TRACY=OFF \
+            -DTILKY_ENGINE_VERSION="${{ needs.prepare.outputs.version }}"
 
       - name: Build engine
         shell: bash
@@ -301,7 +302,8 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake" \
             -DVCPKG_TARGET_TRIPLET=x64-linux \
             -DCMAKE_BUILD_TYPE=Release \
-            -DTILKY_ENABLE_TRACY=OFF
+            -DTILKY_ENABLE_TRACY=OFF \
+            -DTILKY_ENGINE_VERSION="${{ needs.prepare.outputs.version }}"
 
       - name: Build engine
         shell: bash
@@ -420,7 +422,8 @@ jobs:
             -DVCPKG_TARGET_TRIPLET=arm64-osx \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_BUILD_TYPE=Release \
-            -DTILKY_ENABLE_TRACY=OFF
+            -DTILKY_ENABLE_TRACY=OFF \
+            -DTILKY_ENGINE_VERSION="${{ needs.prepare.outputs.version }}"
 
       - name: Build engine
         shell: bash

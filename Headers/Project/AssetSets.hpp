@@ -48,6 +48,9 @@ namespace AssetSets {
         std::uint64_t loadingScreenLayout = 0;
         // A global event variable set to 0..100 while it loads (0 = none).
         std::uint32_t loadingProgressVariable = 0;
+        // Export Data.pak so any exported executable of the same engine
+        // version plays it (see AssetFS.hpp). Off: locked to its own executable.
+        bool switchablePack = false;
     };
 
     Settings& Current();

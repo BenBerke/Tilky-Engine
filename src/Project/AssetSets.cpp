@@ -181,6 +181,7 @@ bool LoadFromProjectSettings(const fs::path& settingsPath) {
         settings.stripUnusedOnExport = data.value("stripUnusedOnExport", false);
         settings.loadingScreenLayout = data.value("loadingScreenLayout", std::uint64_t{0});
         settings.loadingProgressVariable = data.value("loadingProgressVariable", std::uint32_t{0});
+        settings.switchablePack = data.value("switchablePack", false);
         return true;
     }
     catch (const std::exception& error) {
@@ -195,6 +196,7 @@ void WriteToProjectSettings(json& out) {
         {"stripUnusedOnExport", settings.stripUnusedOnExport},
         {"loadingScreenLayout", settings.loadingScreenLayout},
         {"loadingProgressVariable", settings.loadingProgressVariable},
+        {"switchablePack", settings.switchablePack},
     };
 }
 

@@ -4777,6 +4777,11 @@ namespace {
                 ShowNotification(Get("editor.project.asset_loading_failed").c_str(), /*isError=*/true);
             HoverTooltip(Get("editor.tooltip.project.strip_unused").c_str());
 
+            if (ImGui::Checkbox(Get("editor.export.switchable_pack").c_str(), &AssetSets::Current().switchablePack)
+                && !SaveProjectSettings())
+                ShowNotification(Get("editor.project.asset_loading_failed").c_str(), /*isError=*/true);
+            HoverTooltip(Get("editor.tooltip.export.switchable_pack").c_str());
+
             const bool anyPlatform = !TickedGameExportPlatforms().empty();
 
             ImGui::Spacing();

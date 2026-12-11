@@ -2021,6 +2021,11 @@ set(TILKY_ENGINE_VERSION
         "Version folder name used by Tilky_EngineVersionPackage"
 )
 
+# Stamped into every Data.pak: a switchable pack only plays in a runtime of
+# the same engine version (release CI passes -DTILKY_ENGINE_VERSION=<tag>).
+set_source_files_properties(src/Engine/AssetFS.cpp PROPERTIES
+        COMPILE_DEFINITIONS "TILKY_ENGINE_VERSION_STRING=\"${TILKY_ENGINE_VERSION}\"")
+
 set(TILKY_ENGINE_VERSION_STAGE_DIR
         "${CMAKE_BINARY_DIR}/EngineVersions/${TILKY_ENGINE_VERSION}"
         CACHE PATH

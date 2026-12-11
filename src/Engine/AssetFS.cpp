@@ -18,7 +18,9 @@ namespace {
     // ---- Pack layout ----
     //
     // Header (plain, HEADER_SIZE bytes):
-    //   "TPAK", u32 version, u8 salt[16], u64 index offset, u64 index size
+    //   "TPAK", u32 version, u8 salt[16], u64 index offset, u64 index size,
+    //   then from version 2: u32 flags, u32 spare, char engine version[32]
+    //   (NUL padded; the engine that wrote it).
     // File data: each file encrypted with nonce(salt, its index + 1).
     // Index (encrypted with nonce(salt, 0)):
     //   "TIDX", u32 file count, per file: string path, u64 offset, u64 size,
@@ -28,8 +30,20 @@ namespace {
 
     constexpr char PACK_MAGIC[4] = {'T', 'P', 'A', 'K'};
     constexpr char INDEX_MAGIC[4] = {'T', 'I', 'D', 'X'};
-    constexpr std::uint32_t PACK_VERSION = 1;
-    constexpr std::size_t HEADER_SIZE = 48;
+    constexpr std::uint32_t PACK_VERSION = 2;
+    constexpr std::size_t HEADER_SIZE_V1 = 48;
+    constexpr std::size_t HEADER_SIZE = 80;
+    constexpr std::size_t HEADER_FLAGS = 40;
+    constexpr std::size_t HEADER_ENGINE_VERSION = 48;
+    constexpr std::size_t ENGINE_VERSION_SIZE = 32;
+
+    // Header flags.
+    constexpr std::uint32_t FLAG_SWITCHABLE = 1; // encrypted with the shared key
+
+#ifndef TILKY_ENGINE_VERSION_STRING
+#define TILKY_ENGINE_VERSION_STRING "dev"
+#endif
+    constexpr const char* ENGINE_VERSION = TILKY_ENGINE_VERSION_STRING;
 
     // Key slot layout (PackKeySlot.cpp): noise[16], masked key[32], check[4], spare[12].
     constexpr std::size_t SLOT_NOISE = 0;
@@ -150,6 +164,23 @@ namespace {
         return true;
     }
 
+    // The key every runtime has for switchable packs. It sits in every
+    // engine build, so it only keeps the files from being read casually.
+    Key SharedKey() {
+        static const Key key = [] {
+            Key seed{};
+            const char text[] = "Tilky Engine switchable data pak";
+            std::memcpy(seed.data(), text, 32);
+            const std::uint8_t nonce[12] = {'s', 'h', 'a', 'r', 'e', 'd', 'p', 'a', 'k', 0, 0, 1};
+            std::uint8_t block[64];
+            Block(seed.data(), nonce, 3, block);
+            Key derived{};
+            std::memcpy(derived.data(), block, 32);
+            return derived;
+        }();
+        return key;
+    }
+
     // ---- Paths ----
 
     std::string Lower(std::string text) {
@@ -172,6 +203,7 @@ namespace {
 
     struct Pack {
         bool mounted = false;
+        bool switchable = false;
         fs::path file;
         fs::path root; // lexically normal, no trailing separator
         Key key{};
@@ -304,22 +336,23 @@ namespace {
 // ============================================================================
 
 MountResult MountExportedPack(const fs::path& root, std::string* error) {
-    Key key{};
-    if (!KeyFromSlot(key)) return MountResult::NotExported;
+    Key ownKey{};
+    const bool hasOwnKey = KeyFromSlot(ownKey);
 
     Pack mounted;
     mounted.root = NormalRoot(root);
     mounted.file = mounted.root / PACK_FILE_NAME;
-    mounted.key = key;
 
     std::ifstream file(mounted.file, std::ios::binary);
     if (!file) {
+        // A runtime that was never exported, with no pack beside it, reads from disk.
+        if (!hasOwnKey) return MountResult::NotExported;
         SetError(error, "The game's data file is missing: " + mounted.file.string());
         return MountResult::Failed;
     }
 
     char header[HEADER_SIZE] = {};
-    if (!file.read(header, HEADER_SIZE) || std::memcmp(header, PACK_MAGIC, 4) != 0) {
+    if (!file.read(header, HEADER_SIZE_V1) || std::memcmp(header, PACK_MAGIC, 4) != 0) {
         SetError(error, "The game's data file is damaged: " + mounted.file.string());
         return MountResult::Failed;
     }
@@ -332,14 +365,45 @@ MountResult MountExportedPack(const fs::path& root, std::string* error) {
     std::memcpy(&indexOffset, header + 24, 8);
     std::memcpy(&indexSize, header + 32, 8);
 
-    if (version != PACK_VERSION) {
+    if (version != 1 && version != PACK_VERSION) {
         SetError(error, "The game's data file is from another engine version: " + mounted.file.string());
         return MountResult::Failed;
     }
 
+    const std::size_t headerSize = version == 1 ? HEADER_SIZE_V1 : HEADER_SIZE;
+    if (version >= 2 && !file.read(header + HEADER_SIZE_V1, static_cast<std::streamsize>(HEADER_SIZE - HEADER_SIZE_V1))) {
+        SetError(error, "The game's data file is damaged: " + mounted.file.string());
+        return MountResult::Failed;
+    }
+
+    std::uint32_t flags = 0;
+    if (version >= 2) std::memcpy(&flags, header + HEADER_FLAGS, 4);
+
+    Key key{};
+    if (flags & FLAG_SWITCHABLE) {
+        // Any runtime plays a switchable pack, but only one from the same engine version.
+        std::string packEngine(header + HEADER_ENGINE_VERSION, ENGINE_VERSION_SIZE);
+        packEngine.resize(packEngine.find('\0') == std::string::npos ? packEngine.size() : packEngine.find('\0'));
+        if (packEngine != ENGINE_VERSION) {
+            SetError(error, "This game was made with Tilky Engine " + (packEngine.empty() ? std::string("(unknown)") : packEngine) +
+                                ", but this executable is from Tilky Engine " + ENGINE_VERSION +
+                                ". Use an executable from the same engine version.\n" + mounted.file.string());
+            return MountResult::Failed;
+        }
+        key = SharedKey();
+        mounted.switchable = true;
+    }
+    else if (hasOwnKey) key = ownKey;
+    else {
+        SetError(error, "The game's data file is locked to its own executable; this executable can't open it: " + mounted.file.string());
+        return MountResult::Failed;
+    }
+    mounted.key = key;
+
+    file.clear();
     file.seekg(0, std::ios::end);
     const std::uint64_t fileSize = static_cast<std::uint64_t>(file.tellg());
-    if (indexOffset < HEADER_SIZE || indexOffset > fileSize || indexSize > fileSize - indexOffset) {
+    if (indexOffset < headerSize || indexOffset > fileSize || indexSize > fileSize - indexOffset) {
         SetError(error, "The game's data file is damaged: " + mounted.file.string());
         return MountResult::Failed;
     }
@@ -376,7 +440,7 @@ MountResult MountExportedPack(const fs::path& root, std::string* error) {
         Entry entry;
         std::uint32_t flags = 0;
         valid = reader.ReadString(entry.path) && reader.Read(entry.offset) && reader.Read(entry.size) && reader.Read(flags) &&
-                !entry.path.empty() && entry.offset >= HEADER_SIZE && entry.offset <= indexOffset &&
+                !entry.path.empty() && entry.offset >= headerSize && entry.offset <= indexOffset &&
                 entry.size <= indexOffset - entry.offset && convertible(entry.path);
         if (valid) mounted.entries.push_back(std::move(entry));
     }
@@ -416,6 +480,12 @@ MountResult MountExportedPack(const fs::path& root, std::string* error) {
 }
 
 bool IsPacked() { return pack.mounted; }
+
+bool IsSwitchablePack() { return pack.mounted && pack.switchable; }
+
+const char* EngineVersion() { return ENGINE_VERSION; }
+
+Key SwitchableKey() { return SharedKey(); }
 
 bool CoversPath(const fs::path& path) {
     std::string relative;
@@ -529,7 +599,8 @@ Key NewKey() {
     return key;
 }
 
-bool WritePack(const fs::path& sourceRoot, const fs::path& pakPath, const Key& key, const std::vector<FileSet>& sets, std::string& error) {
+bool WritePack(const fs::path& sourceRoot, const fs::path& pakPath, const Key& key, const std::vector<FileSet>& sets, std::string& error,
+               const bool switchable) {
     std::vector<std::string> paths;
     std::error_code ec;
     for (fs::recursive_directory_iterator it(sourceRoot, ec), end; !ec && it != end; it.increment(ec))
@@ -603,6 +674,9 @@ bool WritePack(const fs::path& sourceRoot, const fs::path& pakPath, const Key& k
     const std::uint64_t indexSize = index.size();
     std::memcpy(header + 24, &offset, 8);
     std::memcpy(header + 32, &indexSize, 8);
+    const std::uint32_t flags = switchable ? FLAG_SWITCHABLE : 0;
+    std::memcpy(header + HEADER_FLAGS, &flags, 4);
+    std::memcpy(header + HEADER_ENGINE_VERSION, ENGINE_VERSION, (std::min)(std::strlen(ENGINE_VERSION), ENGINE_VERSION_SIZE - 1));
     out.seekp(0);
     out.write(header, HEADER_SIZE);
 

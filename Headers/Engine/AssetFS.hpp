@@ -13,6 +13,12 @@
 //
 // Data.pak: a plain header, then every file encrypted with ChaCha20 (its own
 // nonce each, so any range decrypts on its own), then the encrypted index.
+//
+// A locked pack (the default) uses a random key per export, which only that
+// export's executables hold. A switchable pack (export window option) uses
+// one key every runtime has, so any exported executable from the same engine
+// version plays it: swap Data.pak to play another game. That key is in every
+// engine build, so a switchable pack only keeps its files from casual eyes.
 
 #include <array>
 #include <cstdint>
@@ -32,12 +38,16 @@ namespace AssetFS {
     enum class MountResult {
         NotExported, // no key in this executable: read from disk
         Mounted,
-        Failed,      // a key, but Data.pak is missing or doesn't open with it
+        Failed,      // Data.pak is missing, damaged, locked to another executable or from another engine version
     };
 
     // `root` is the folder the pack stands for (the executable's data folder).
     MountResult MountExportedPack(const fs::path& root, std::string* error = nullptr);
     bool IsPacked();
+    // Whether the mounted pack is a switchable one.
+    bool IsSwitchablePack();
+    // The engine version this build stamps into packs ("dev" in a local build).
+    const char* EngineVersion();
 
     // Files and folders, from the pack for a path it covers, else from disk.
     bool Exists(const fs::path& path);
@@ -86,10 +96,13 @@ namespace AssetFS {
     // ---- Writing a pack (the exporter) ----
 
     Key NewKey();
+    // The key of switchable packs (the same in every runtime).
+    Key SwitchableKey();
 
-    // Packs every file under `sourceRoot` into `pakPath`.
+    // Packs every file under `sourceRoot` into `pakPath`. A switchable pack
+    // must be written with SwitchableKey().
     bool WritePack(const fs::path& sourceRoot, const fs::path& pakPath, const Key& key, const std::vector<FileSet>& sets,
-                   std::string& error);
+                   std::string& error, bool switchable = false);
 
     // Writes `key` into the key slot of a copied runtime executable. The
     // slot's file offset and size go to `slotOffset`/`slotSize` (a signed

@@ -1431,6 +1431,12 @@ static void WriteExportReport(const fs::path& projectDir, const fs::path& destin
         for (const std::string& asset : assets) report << "        " << asset << "\n";
     }
 
+    report << "\n== Data.pak ==\n";
+    if (AssetSets::Current().switchablePack)
+        report << "Switchable: any exported executable from Tilky Engine " << AssetFS::EngineVersion()
+               << " plays it. Its files are only lightly protected.\n";
+    else report << "Locked: only this export's executables open it.\n";
+
     report << "\n== Strip unused assets ==\n";
     if (!AssetSets::Current().stripUnusedOnExport) report << "Off (export window).\n";
     else if (result.stripped.empty()) report << "Nothing was unused.\n";
@@ -1667,20 +1673,24 @@ int main(int argc, char** argv) {
     wadArt.freedoomSubstitute = freedoomSubstitute;
     if (!PrepareWadArt(projectDir, stagingDir, wadArt)) return 1;
 
-    // One key per export, patched into each runtime below.
-    const AssetFS::Key packKey = AssetFS::NewKey();
+    // Locked: one key per export, patched into each runtime below.
+    // Switchable: the key every runtime has, so nothing is patched.
+    const bool switchablePack = AssetSets::Current().switchablePack;
+    const AssetFS::Key packKey = switchablePack ? AssetFS::SwitchableKey() : AssetFS::NewKey();
     {
         std::error_code ec;
         fs::create_directories(targets.front().dataDir, ec);
 
         const fs::path pakPath = targets.front().dataDir / AssetFS::PACK_FILE_NAME;
         std::string packError;
-        if (!AssetFS::WritePack(stagingDir, pakPath, packKey, assetSets.sets, packError)) {
+        if (!AssetFS::WritePack(stagingDir, pakPath, packKey, assetSets.sets, packError, switchablePack)) {
             std::cerr << "Export failed: " << packError << "\n";
             return 1;
         }
         AddProgress(packWork);
-        std::cout << "Packed the game data into " << pakPath << "\n";
+        std::cout << "Packed the game data into " << pakPath;
+        if (switchablePack) std::cout << " (switchable, Tilky Engine " << AssetFS::EngineVersion() << ")";
+        std::cout << "\n";
 
         for (size_t i = 1; i < targets.size(); ++i) {
             fs::create_directories(targets[i].dataDir, ec);
@@ -1708,8 +1718,8 @@ int main(int argc, char** argv) {
         std::cout << "Copied standalone executable from " << target.runtime.executable
                   << " to " << executable << "\n";
 
-        // The key Data.pak opens with.
-        {
+        // The key Data.pak opens with (a switchable pack needs none).
+        if (!switchablePack) {
             std::string keyError;
             size_t slotOffset = 0;
             size_t slotSize = 0;
