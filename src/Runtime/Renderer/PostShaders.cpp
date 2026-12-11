@@ -10,12 +10,14 @@
 #include <set>
 #include <unordered_map>
 
+#include <SDL3_image/SDL_image.h>
 #include <glslang/Include/glslang_c_interface.h>
 #include <glslang/Public/resource_limits_c.h>
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
 #include "Headers/Engine/AssetFS.hpp"
+#include "Headers/Engine/AssetFSImage.hpp"
 #include "Headers/Engine/AssetFileIndex.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Renderer/EmbeddedShaders.hpp"
@@ -93,6 +95,7 @@ namespace {
         {"vec4", UniformType::Vec4, 4},
         {"int", UniformType::Int, 1},
         {"bool", UniformType::Bool, 1},
+        {"sampler2D", UniformType::Texture, 0},
     };
 
     const TypeInfo* FindType(const std::string_view name) {
@@ -298,6 +301,7 @@ namespace {
 
     std::vector<std::string> stack;
     std::map<std::string, std::map<std::string, UniformValue>> params;
+    std::map<std::string, std::map<std::string, std::string>> textureParams;
 
     PreviewMode previewMode = PreviewMode::None;
     std::string previewShader;
@@ -429,7 +433,14 @@ ParsedSource Parse(const std::string_view userSource) {
 
         const TypeInfo* type = FindType(typeName);
         if (type == nullptr) {
-            result.errors.push_back({line, "'" + typeName + "': your own values can be float, int, bool, vec2, vec3 or vec4."});
+            result.errors.push_back({line, "'" + typeName + "': your own values can be float, int, bool, vec2, vec3"
+                                           + std::string(result.kind == ShaderKind::Post ? ", vec4 or sampler2D (a texture)." : " or vec4.")});
+            i = semicolon + 1;
+            continue;
+        }
+        const bool texture = type->type == UniformType::Texture;
+        if (texture && result.kind == ShaderKind::Vertex) {
+            result.errors.push_back({line, "sampler2D: textures are for post shaders only, not vertex shaders."});
             i = semicolon + 1;
             continue;
         }
@@ -450,6 +461,7 @@ ParsedSource Parse(const std::string_view userSource) {
             }
 
             UniformValue startValue;
+            std::string startTexture;
             bool valid = true;
 
             if (cursor < semicolon && code[cursor] == '=') {
@@ -464,8 +476,19 @@ ParsedSource Parse(const std::string_view userSource) {
                     ++valueEnd;
                 }
 
-                const std::optional<UniformValue> parsed = ParseStartValue(*type, code.substr(valueStart, valueEnd - valueStart));
-                if (!parsed) {
+                const std::string valueText = Trimmed(code.substr(valueStart, valueEnd - valueStart));
+                const std::optional<UniformValue> parsed = texture ? std::optional<UniformValue>(UniformValue{}) : ParseStartValue(*type, valueText);
+                if (texture) {
+                    // A path in quotes; GLSL has no strings, so the engine takes it out.
+                    if (valueText.size() >= 2 && valueText.front() == '"' && valueText.back() == '"' &&
+                        valueText.find('"', 1) == valueText.size() - 1)
+                        startTexture = valueText.substr(1, valueText.size() - 2);
+                    else {
+                        result.errors.push_back({nameLine, "'" + name + "': a texture starts as an image's path in quotes, e.g. "
+                                                           "= \"Textures/Noise.png\";"});
+                        valid = false;
+                    }
+                } else if (!parsed) {
                     std::string example = type->type == UniformType::Bool ? "true"
                         : type->components == 1 ? (type->type == UniformType::Int ? "3" : "1.0")
                         : std::string(type->name) + "(" + (type->components == 2 ? "1.0, 0.5" : type->components == 3 ? "1.0, 0.5, 0.0" : "1.0, 0.5, 0.0, 1.0") + ")";
@@ -487,7 +510,13 @@ ParsedSource Parse(const std::string_view userSource) {
                 valid = false;
             }
 
-            if (valid) result.uniforms.push_back({name, type->type, startValue, nameLine});
+            if (valid && texture &&
+                std::ranges::count_if(result.uniforms, [](const UserUniform& u) { return u.type == UniformType::Texture; }) >= kMaxTextures) {
+                result.errors.push_back({nameLine, "'" + name + "': a post shader can have at most " + std::to_string(kMaxTextures) + " textures."});
+                valid = false;
+            }
+
+            if (valid) result.uniforms.push_back({name, type->type, startValue, startTexture, nameLine});
 
             skipSpaces();
             if (cursor < semicolon && code[cursor] == ',') ++cursor;
@@ -742,6 +771,12 @@ R"glsl(// A post shader: runs over the whole picture after the world is drawn an
 // Your own values: float, int, bool, vec2, vec3 or vec4, at the top of the file.
 // They start at what's after "=" (0 / false without one). Change them from Lua:
 //     Renderer.SetShaderParam(effect, "strength", 0.5)
+//
+// Textures: `uniform sampler2D noise = "Textures/Noise.png";` reads an image
+// (any image in Assets), pixel-exact: no smoothing, no mipmaps, (0, 0) at its
+// bottom left like vUV. Project Settings > Default Assets > Post Shaders can
+// give it another image, and Lua too: Renderer.SetShaderParam(effect, "noise", "Textures/Other.png").
+// texture(noise, uv) reads it at 0..1; texelFetch(noise, ivec2(x, y), 0) reads one pixel.
 
 uniform float strength = 1.0;
 
@@ -867,6 +902,7 @@ void ResetForLevel() {
     std::erase_if(stack, [](const std::string& shader) { return shader.empty(); });
     vertexShader = settings.defaultVertexShader;
     params.clear();
+    textureParams.clear();
 }
 
 nlohmann::json CaptureState() {
@@ -874,7 +910,7 @@ nlohmann::json CaptureState() {
     for (const auto& [shader, uniforms] : params)
         for (const auto& [name, value] : uniforms)
             values[shader][name] = {value.v[0], value.v[1], value.v[2], value.v[3]};
-    return {{"stack", stack}, {"vertexShader", vertexShader}, {"params", std::move(values)}};
+    return {{"stack", stack}, {"vertexShader", vertexShader}, {"params", std::move(values)}, {"textures", textureParams}};
 }
 
 void RestoreState(const nlohmann::json& state) {
@@ -893,12 +929,21 @@ void RestoreState(const nlohmann::json& state) {
             }
         }
     }
+    if (const auto it = state.find("textures"); it != state.end() && it->is_object()) {
+        textureParams.clear();
+        for (const auto& [shader, uniforms] : it->items()) {
+            if (!uniforms.is_object()) continue;
+            for (const auto& [name, value] : uniforms.items())
+                if (value.is_string()) textureParams[shader][name] = value.get<std::string>();
+        }
+    }
 }
 
 void Clear() {
     stack.clear();
     vertexShader.clear();
     params.clear();
+    textureParams.clear();
 }
 
 void Add(const std::string& shader) {
@@ -933,6 +978,115 @@ const UniformValue* FindParam(const std::string& shader, const std::string& name
     if (shaderIt == params.end()) return nullptr;
     const auto it = shaderIt->second.find(name);
     return it == shaderIt->second.end() ? nullptr : &it->second;
+}
+
+// ----------------------------------------------------------------------
+// Texture uniforms
+// ----------------------------------------------------------------------
+
+void SetTextureParam(const std::string& shader, const std::string& name, const std::string& texture) {
+    if (shader.empty() || name.empty()) return;
+    textureParams[shader][name] = texture;
+}
+
+std::string TextureFor(const std::string& shader, const UserUniform& uniform) {
+    if (const auto it = textureParams.find(shader); it != textureParams.end())
+        if (const auto found = it->second.find(uniform.name); found != it->second.end()) return found->second;
+    if (const auto it = settings.textures.find(shader); it != settings.textures.end())
+        if (const auto found = it->second.find(uniform.name); found != it->second.end() && !found->second.empty()) return found->second;
+    return uniform.startTexture;
+}
+
+std::set<std::string> TextureAssets() {
+    std::set<std::string> textures;
+    for (const std::string& shader : ListShaderAssets()) {
+        std::string source;
+        if (!ReadSource(shader, source)) continue;
+        // Cheap first: only files that declare a texture are parsed.
+        if (source.find("sampler2D") == std::string::npos) continue;
+        for (const UserUniform& uniform : Parse(source).uniforms)
+            if (uniform.type == UniformType::Texture && !uniform.startTexture.empty()) textures.insert(uniform.startTexture);
+    }
+    for (const auto* map : {&settings.textures, &textureParams})
+        for (const auto& [shader, uniforms] : *map)
+            for (const auto& [name, texture] : uniforms)
+                if (!texture.empty()) textures.insert(texture);
+    return textures;
+}
+
+bool LoadTextureImage(const std::string& texture, const bool bottomRowFirst, TextureImage& out, std::string& error) {
+    out = {};
+    const fs::path path = ProjectManager::GetAssetsPath() / fs::path(texture).lexically_normal();
+    if (texture.empty() || !AssetFS::IsFile(path)) {
+        error = "there's no such image in Assets";
+        return false;
+    }
+
+    SDL_Surface* loaded = AssetFS::IsPacked() ? AssetFS::LoadImage(path) : IMG_Load(path.string().c_str());
+    if (loaded == nullptr) {
+        error = std::string("couldn't read the image: ") + SDL_GetError();
+        return false;
+    }
+    SDL_Surface* surface = SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(loaded);
+    if (surface == nullptr) {
+        error = std::string("couldn't convert the image: ") + SDL_GetError();
+        return false;
+    }
+
+    const int width = surface->w;
+    const int height = surface->h;
+    const auto row = [&](const int y) {
+        return static_cast<const unsigned char*>(surface->pixels) + static_cast<size_t>(y) * static_cast<size_t>(surface->pitch);
+    };
+
+    // Opaque grey everywhere: one channel is a quarter of the memory.
+    bool grey = true;
+    for (int y = 0; y < height && grey; ++y) {
+        const unsigned char* p = row(y);
+        for (int x = 0; x < width; ++x, p += 4)
+            if (p[0] != p[1] || p[0] != p[2] || p[3] != 255) {
+                grey = false;
+                break;
+            }
+    }
+
+    out.width = width;
+    out.height = height;
+    out.channels = grey ? 1 : 4;
+    out.pixels.resize(static_cast<size_t>(width) * static_cast<size_t>(height) * static_cast<size_t>(out.channels));
+    for (int y = 0; y < height; ++y) {
+        const unsigned char* source = row(bottomRowFirst ? height - 1 - y : y);
+        unsigned char* target = out.pixels.data() + static_cast<size_t>(y) * static_cast<size_t>(width) * static_cast<size_t>(out.channels);
+        if (grey)
+            for (int x = 0; x < width; ++x) target[x] = source[x * 4];
+        else std::memcpy(target, source, static_cast<size_t>(width) * 4);
+    }
+
+    SDL_DestroySurface(surface);
+    return true;
+}
+
+bool PollTexture(TextureWatch& watch, const std::string& texture) {
+    constexpr std::uint64_t FILE_CHECK_MS = 500;
+
+    if (!watch.tried) {
+        watch.tried = true;
+        watch.lastCheckMs = SDL_GetTicks();
+        watch.writeStamp = WriteStamp(texture);
+        return true;
+    }
+    // An exported game's files don't change.
+    if (AssetFS::IsPacked()) return false;
+
+    const std::uint64_t now = SDL_GetTicks();
+    if (now - watch.lastCheckMs < FILE_CHECK_MS) return false;
+    watch.lastCheckMs = now;
+
+    const std::int64_t stamp = WriteStamp(texture);
+    if (stamp == watch.writeStamp) return false;
+    watch.writeStamp = stamp;
+    return true;
 }
 
 // ----------------------------------------------------------------------
@@ -1018,6 +1172,13 @@ bool LoadFromProjectSettings(const std::filesystem::path& settingsPath) {
         if (const auto list = it->find("defaultStack"); list != it->end() && list->is_array())
             for (const json& shader : *list)
                 if (shader.is_string()) settings.defaultStack.push_back(shader.get<std::string>());
+        if (const auto textures = it->find("textures"); textures != it->end() && textures->is_object())
+            for (const auto& [shader, uniforms] : textures->items()) {
+                if (!uniforms.is_object()) continue;
+                for (const auto& [name, texture] : uniforms.items())
+                    if (texture.is_string() && !texture.get_ref<const std::string&>().empty())
+                        settings.textures[shader][name] = texture.get<std::string>();
+            }
         return true;
     }
     catch (const std::exception& error) {
@@ -1027,7 +1188,14 @@ bool LoadFromProjectSettings(const std::filesystem::path& settingsPath) {
 }
 
 void WriteToProjectSettings(json& out) {
-    out[SETTINGS_KEY] = json{{"defaultStack", settings.defaultStack}};
+    json postShaders{{"defaultStack", settings.defaultStack}};
+    // Only when some are set, so projects without them save as before.
+    json textures = json::object();
+    for (const auto& [shader, uniforms] : settings.textures)
+        for (const auto& [name, texture] : uniforms)
+            if (!texture.empty()) textures[shader][name] = texture;
+    if (!textures.empty()) postShaders["textures"] = std::move(textures);
+    out[SETTINGS_KEY] = std::move(postShaders);
     out["vertexShader"] = json{{"default", settings.defaultVertexShader}};
 }
 
@@ -1048,6 +1216,26 @@ bool RenameReference(const std::string& oldReference, const std::string& newRefe
             shader = newReference;
             changed = true;
         }
+    // The shader's texture choices go with it.
+    for (auto* map : {&settings.textures, &textureParams})
+        if (const auto it = map->find(oldReference); it != map->end()) {
+            auto uniforms = std::move(it->second);
+            map->erase(it);
+            (*map)[newReference] = std::move(uniforms);
+            changed |= map == &settings.textures;
+        }
+    return changed;
+}
+
+bool RenameTextureReference(const std::string& oldReference, const std::string& newReference) {
+    bool changed = false;
+    for (auto* map : {&settings.textures, &textureParams})
+        for (auto& [shader, uniforms] : *map)
+            for (auto& [name, texture] : uniforms)
+                if (texture == oldReference) {
+                    texture = newReference;
+                    changed |= map == &settings.textures;
+                }
     return changed;
 }
 }

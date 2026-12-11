@@ -21,7 +21,7 @@ public bool waitForFrameEvent = false -- go off on the flipbook's Explode frame 
 
 local function Blast(attacker)
     -- The Transform's position is at the sprite's bottom, so go up to its middle.
-    local centre = entity.transform.position + Vector3(0, entity.transform.scale.z * 0.5, 0)
+    local centre = entity.transform.position + Vector3(0, entity.boxSize.y * 0.5, 0)
 
     for _, victim in ipairs(Game.OverlapSphere(centre, radius)) do
         local aim = victim.transform.position + Vector3(0, 24, 0)
@@ -52,7 +52,7 @@ function Explode()
     exploded = true
     Blast(attacker)
 
-    local centre = entity.transform.position + Vector3(0, entity.transform.scale.z * 0.5, 0)
+    local centre = entity.transform.position + Vector3(0, entity.boxSize.y * 0.5, 0)
     if Global.Fx ~= nil then Global.Fx.Blast(centre, radius) end
 
     -- Felt by whichever player is nearest.

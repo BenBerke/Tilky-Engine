@@ -156,7 +156,7 @@ Two details:
 - The eye is the **body's** eye. When [Smooth stepping](#smooth-stepping) is gliding the view up a
   step, the drawn view is briefly a little lower than `GetEyePosition()`.
 - `Raycast` skips the camera's own entity. That matters most with `requireCollider = false`, where
-  every entity counts as a box the size of its Transform scale, and the eye is inside your own box.
+  every entity counts as its box (`entity.boxSize`), and the eye is inside your own box.
 
 ## Examples
 
@@ -244,7 +244,7 @@ function Update()
     end
 
     -- Aim at the target's head, not its feet.
-    local point = target.transform.position + Vector3(0, target.transform.scale.y, 0)
+    local point = target.transform.position + Vector3(0, target.boxSize.y, 0)
     local screen = player.camera:WorldToScreen(point)
 
     entity.uiSprite.isActive = screen ~= nil

@@ -117,11 +117,48 @@ end
 
 -- ── The shot ────────────────────────────────────────────────────────────────
 
--- A direction from the view, turned by some degrees.
+-- Where a shot goes, in degrees: the view's own yaw and pitch, unless autoaim
+-- found a monster.
+local aimYaw = 0
+local aimPitch = 0
+
+-- A direction from the aim, turned by some degrees.
 local function ViewDirection(yawOffset, pitchOffset)
-    local yaw = mathT.DegToRad(owner.camera.yaw + yawOffset)
-    local pitch = mathT.DegToRad(owner.camera.pitch + pitchOffset)
+    local yaw = mathT.DegToRad(aimYaw + yawOffset)
+    local pitch = mathT.DegToRad(aimPitch + pitchOffset)
     return Vector3(math.sin(yaw) * math.cos(pitch), math.sin(pitch), math.cos(yaw) * math.cos(pitch))
+end
+
+-- The player's WeaponHolder, for its Auto Aim settings. Found once.
+local foundHolder = nil
+local function FindHolder()
+    if foundHolder == nil or not foundHolder.isValid then foundHolder = owner:GetScript("WeaponHolder") end
+    return foundHolder
+end
+
+-- Doom's autoaim (P_BulletSlope): look along the view on the map, then a little
+-- to each side, for a monster that can be seen at any height. A shot then goes up
+-- or down at it. Bullets keep the view's yaw, as in Doom; projectiles also turn
+-- toward a monster found to the side. Nothing found: the view's own pitch.
+local AUTOAIM_SIDE_ANGLE = 5.625 -- Doom's 1 << 26
+local function AutoAim(eye, maxRange, turn)
+    aimYaw = owner.camera.yaw
+    aimPitch = owner.camera.pitch
+
+    local holderScript = FindHolder()
+    if not holderScript.isValid or not holderScript.autoAim then return end
+
+    local reach = math.min(maxRange, holderScript.autoAimRange)
+    for _, offset in ipairs({ 0, AUTOAIM_SIDE_ANGLE, -AUTOAIM_SIDE_ANGLE }) do
+        local yaw = mathT.DegToRad(owner.camera.yaw + offset)
+        local hit = Game.Raycast2D(eye, Vector3(math.sin(yaw), 0, math.cos(yaw)), reach, owner.id, true)
+        -- Only monsters pull the aim: a barrel or a prop in the way doesn't.
+        if hit ~= nil and hit.entity ~= nil and hit.entity.monsterAI ~= nil then
+            aimPitch = math.deg(math.atan(hit.position.y - eye.y, hit.distance))
+            if turn then aimYaw = owner.camera.yaw + offset end
+            return
+        end
+    end
 end
 
 local function FireRay()
@@ -165,7 +202,7 @@ local function FireProjectile()
 
     local start = eye + direction * ahead
     local shot = Game.CreateEntity(projectilePrefab)
-    shot.transform.position = start - Vector3(0, shot.transform.scale.z * 0.5, 0)
+    shot.transform.position = start - Vector3(0, shot.boxSize.y * 0.5, 0)
     Global.LaunchOrders = Global.LaunchOrders or {}
     Global.LaunchOrders[shot.id] = { owner = owner, direction = direction }
 end
@@ -192,6 +229,9 @@ local function Shoot()
         Game.EmitParticles(casingPrefab, eye + forward * casingOffset.z + right * casingOffset.x + Vector3(0, casingOffset.y, 0),
                            right + Vector3(0, 0.6, 0))
     end
+
+    -- Every pellet shares one aim, as in Doom.
+    AutoAim(eye, attackType == 2 and math.huge or range, attackType == 2)
 
     if attackType == 2 then
         FireProjectile()

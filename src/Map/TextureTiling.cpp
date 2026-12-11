@@ -22,6 +22,11 @@ namespace TextureTiling {
 
         std::unordered_map<std::string, ImageSize> imageSizeCache;
 
+        // GetTileSizeCached's answers by texture name, for the texels per unit
+        // they were worked out with.
+        std::unordered_map<std::string, Vector2> tileSizeCache;
+        float tileSizeCacheTexelsPerUnit = 0.0f;
+
         // Pixel size of the image at `path`, 0x0 when it can't be read.
         ImageSize ReadImageSize(const fs::path& path) {
             fs::file_time_type writeTime;
@@ -46,12 +51,27 @@ namespace TextureTiling {
     }
 
     Vector2 GetTileSize(const std::string& texture) {
-        if (texture.empty()) return {FALLBACK_TILE_SIZE, FALLBACK_TILE_SIZE};
-
-        const ImageSize size = ReadImageSize(ProjectManager::GetAssetsPath() / fs::path(texture).lexically_normal());
-        if (size.width <= 0 || size.height <= 0) return {FALLBACK_TILE_SIZE, FALLBACK_TILE_SIZE};
-
         const float texelsPerUnit = (std::max)(ProjectManager::MIN_TEXELS_PER_UNIT, ProjectManager::GetTexelsPerUnit());
-        return {static_cast<float>(size.width) / texelsPerUnit, static_cast<float>(size.height) / texelsPerUnit};
+        if (texelsPerUnit != tileSizeCacheTexelsPerUnit) {
+            tileSizeCache.clear();
+            tileSizeCacheTexelsPerUnit = texelsPerUnit;
+        }
+
+        Vector2 tile = {FALLBACK_TILE_SIZE, FALLBACK_TILE_SIZE};
+
+        if (!texture.empty()) {
+            const ImageSize size = ReadImageSize(ProjectManager::GetAssetsPath() / fs::path(texture).lexically_normal());
+            if (size.width > 0 && size.height > 0)
+                tile = {static_cast<float>(size.width) / texelsPerUnit, static_cast<float>(size.height) / texelsPerUnit};
+        }
+
+        tileSizeCache[texture] = tile;
+        return tile;
+    }
+
+    Vector2 GetTileSizeCached(const std::string& texture) {
+        if ((std::max)(ProjectManager::MIN_TEXELS_PER_UNIT, ProjectManager::GetTexelsPerUnit()) == tileSizeCacheTexelsPerUnit)
+            if (const auto it = tileSizeCache.find(texture); it != tileSizeCache.end()) return it->second;
+        return GetTileSize(texture);
     }
 }

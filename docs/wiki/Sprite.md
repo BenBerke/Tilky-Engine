@@ -14,10 +14,12 @@ monster looks different from the front, the side and the back.
 The image stands upright with its **bottom centre** on the entity's [Transform](Transform.md)
 position, which is the feet:
 
-- **width** = the Transform's `scale.x`
-- **height** = the Transform's `scale.z`
+- **width** = the picture's width in pixels ÷ the project's **Texels Per Unit**, × the Transform's `scale.x`
+- **height** = the picture's height in pixels ÷ **Texels Per Unit**, × the Transform's `scale.y`
 
-The Transform's `scale.y` isn't used by sprites. New entities start at scale 32, a 32 × 32 sprite.
+With the default Texels Per Unit of 1 and scale `1, 1, 1`, a sprite is as many units as its picture
+has pixels, as in Doom. Each direction and each flipbook frame is drawn at its own picture's size.
+The Transform's `scale.z` isn't used by sprites. `sprite.size` gives the size as drawn.
 
 ### Several on one entity
 
@@ -92,6 +94,7 @@ appear on the opposite sides from what you expected, swap E with W (and NE with 
 | `isValid` | boolean | read-only | `false` if the entity or its Sprite is gone. |
 | `isActive` | boolean | read/write | `false` hides the sprite. |
 | `offset` | Vector3 | read/write | Position relative to the Transform, turned with its rotation. See [Several on one entity](#several-on-one-entity). |
+| `size` | Vector2 | read-only | World width (`x`) and height (`y`) as drawn, from the first picture set. See [Size and position](#size-and-position). |
 | `color` | Vector4 | read/write | Tint, `0..1`. |
 | `sideCount` | integer | read/write | `0` single, `1` 8-sided, `2` 4-sided. Other values are ignored. |
 | `northTextureFileName` | string | read/write | Slot 0. |

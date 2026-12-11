@@ -667,7 +667,8 @@ namespace {
                 const ComponentTransform* transform = level.transforms.Get(entity.id);
                 if (transform == nullptr) [[unlikely]] continue;
 
-                const Vector3 halfSize = transform->scale * 0.5f;
+                const Vector3 boxSize = MapQueries::EntityBoxSize(level, *transform);
+                const Vector3 halfSize = boxSize * 0.5f;
 
                 const Vector3 boxMin = {
                     transform->position.x - halfSize.x,
@@ -677,7 +678,7 @@ namespace {
 
                 const Vector3 boxMax = {
                     transform->position.x + halfSize.x,
-                    transform->position.y + transform->scale.y,
+                    transform->position.y + boxSize.y,
                     transform->position.z + halfSize.z
                 };
 
@@ -790,6 +791,483 @@ namespace {
     }
 }
 
+namespace {
+    // ---- Raycast2D: Doom's autoaim trace (P_AimLineAttack) ----
+    //
+    // The ray runs over the top-down map from the origin. What it can still
+    // see is a set of slopes (rise over top-down distance from the origin's
+    // height): every wall, floor and ceiling it passes takes away the slopes
+    // that would have hit it, and the first entity whose height range still
+    // shows through is the hit.
+
+    constexpr float SLOPE_INFINITY = 1e30f;
+
+    // Openings lower than this (world height) are closed: a shut door keeps
+    // a hairline gap (floor and ceiling can't meet), which isn't a way through.
+    constexpr float CLOSED_GAP = 0.05f;
+
+    // Distances are kept at least this far out, so a slope is never 0 / 0.
+    constexpr float MIN_SLOPE_DISTANCE = 1e-4f;
+
+    struct SlopeSpan {
+        float low;
+        float high;
+    };
+
+    // Sorted, disjoint slope ranges still open.
+    struct SlopeWindow {
+        std::vector<SlopeSpan> spans;
+
+        // Gaps narrower than this (in slope) are closed: CLOSED_GAP at the
+        // distance of the current check.
+        float sliver = 1e-6f;
+
+        void SetDistance(const float distance) { sliver = std::max(1e-6f, CLOSED_GAP / distance); }
+
+        [[nodiscard]] bool Empty() const { return spans.empty(); }
+
+        void Subtract(const float low, const float high) {
+            if (!(low < high)) return;
+
+            std::vector<SlopeSpan> kept;
+            kept.reserve(spans.size() + 1);
+
+            for (const SlopeSpan& span : spans) {
+                if (high <= span.low || low >= span.high) {
+                    kept.push_back(span);
+                    continue;
+                }
+                if (low - span.low > sliver) kept.push_back({span.low, low});
+                if (span.high - high > sliver) kept.push_back({high, span.high});
+            }
+
+            spans = std::move(kept);
+        }
+
+        void Intersect(const float low, const float high) {
+            Subtract(-SLOPE_INFINITY, low);
+            Subtract(high, SLOPE_INFINITY);
+        }
+
+        // The widest part of [low, high] still open, if any.
+        [[nodiscard]] std::optional<SlopeSpan> WidestOverlap(const float low, const float high) const {
+            std::optional<SlopeSpan> best;
+            for (const SlopeSpan& span : spans) {
+                const float from = std::max(low, span.low);
+                const float to = std::min(high, span.high);
+                if (to < from) continue;
+                if (!best.has_value() || to - from > best->high - best->low) best = SlopeSpan{from, to};
+            }
+            return best;
+        }
+    };
+
+    struct Trace2DEvent {
+        enum Kind { WALL = 0, ENTITY = 1, LINEDEF = 2 };
+
+        float distance = 0.0f; // along this leg
+        Kind kind = WALL;
+        std::size_t index = 0; // into level.walls / level.linedefs
+        ID entityID = INVALID_ENTITY_ID;
+        float bottom = 0.0f;   // entity: world height range
+        float top = 0.0f;
+
+        bool operator<(const Trace2DEvent& other) const {
+            if (distance != other.distance) return distance < other.distance;
+            if (kind != other.kind) return kind < other.kind;
+            return index < other.index;
+        }
+    };
+
+    // Distance along a top-down unit ray into a circle, 0 when it starts inside.
+    std::optional<float> RayCircleEntry2D(const Vector2& origin, const Vector2& dir, const Vector2& centre, const float radius,
+                                          const float maxDistance) {
+        const float ox = origin.x - centre.x;
+        const float oz = origin.y - centre.y;
+        const float b = ox * dir.x + oz * dir.y;
+        const float c = ox * ox + oz * oz - radius * radius;
+        const float discriminant = b * b - c;
+        if (discriminant < 0.0f) return std::nullopt;
+
+        const float root = std::sqrt(discriminant);
+        const float exit = -b + root;
+        if (exit < 0.0f) return std::nullopt;
+
+        const float entry = std::max(-b - root, 0.0f);
+        if (entry > maxDistance) return std::nullopt;
+        return entry;
+    }
+
+    // Distance along a top-down unit ray into a rectangle, 0 when it starts inside.
+    std::optional<float> RayRectEntry2D(const Vector2& origin, const Vector2& dir, const Vector2& min, const Vector2& max,
+                                        const float maxDistance) {
+        float tMin = 0.0f;
+        float tMax = maxDistance;
+
+        const auto axis = [&](const float o, const float d, const float lo, const float hi) {
+            if (std::abs(d) < Constants::Epsilon) return o >= lo && o <= hi;
+            float t1 = (lo - o) / d;
+            float t2 = (hi - o) / d;
+            if (t1 > t2) std::swap(t1, t2);
+            tMin = std::max(tMin, t1);
+            tMax = std::min(tMax, t2);
+            return tMin <= tMax;
+        };
+
+        if (!axis(origin.x, dir.x, min.x, max.x)) return std::nullopt;
+        if (!axis(origin.y, dir.y, min.y, max.y)) return std::nullopt;
+        return tMin;
+    }
+
+    std::optional<RayHit> Trace2D(Level& level, const Vector3& pos, const Vector3& dir, const float length, const ID ignoredEntity,
+                                  const bool requireCollider) {
+        Vector2 direction = {dir.x, dir.z};
+        const float directionLength = std::sqrt(direction.x * direction.x + direction.y * direction.y);
+        if (directionLength < Constants::Epsilon || !(length > 0.0f)) return std::nullopt;
+        direction = {direction.x / directionLength, direction.y / directionLength};
+
+        thread_local std::vector<Gateways::Opening> openings;
+        openings.clear();
+        if (Gateways::AnyLinked(level)) Gateways::Collect(level, openings);
+
+        thread_local std::vector<Trace2DEvent> events;
+        WallPieces::SectorBoundsCache boundsCache;
+
+        SlopeWindow window;
+        window.spans.push_back({-SLOPE_INFINITY, SLOPE_INFINITY});
+
+        // This leg of the trace: where it starts, how far the whole trace had
+        // come by then, and the origin's height as seen from this side of the
+        // gateways passed so far (a gateway can lead to a higher floor).
+        Vector2 legOrigin = {pos.x, pos.z};
+        float travelled = 0.0f;
+        float eyeY = pos.y;
+
+        const auto slopeAt = [&](const float height, const float totalDistance) {
+            return (height - eyeY) / std::max(totalDistance, MIN_SLOPE_DISTANCE);
+        };
+
+        const auto pointAt = [&](const float legDistance) {
+            return Vector2{legOrigin.x + direction.x * legDistance, legOrigin.y + direction.y * legDistance};
+        };
+
+        const auto makeHit = [&](const RayHitType type, const float legDistance, const float height) {
+            RayHit hit;
+            hit.type = type;
+            const Vector2 at = pointAt(legDistance);
+            hit.position = {at.x, height, at.y};
+            hit.distance = travelled + legDistance;
+            return hit;
+        };
+
+        const auto wallNormal = [&](const Vector2& normal) {
+            Vector3 n = {normal.x, 0.0f, normal.y};
+            if (n.x * direction.x + n.z * direction.y > 0.0f) n = n * -1.0f;
+            return n;
+        };
+
+        // The floors and ceilings of `sectorIndex` between legFrom and legTo:
+        // the solid below each floor and above each ceiling takes away the
+        // slopes that meet it there. Heights vary linearly along the ray
+        // (slopes too), so each bound's slope is extreme at one end.
+        int lastSector = -1;
+        std::optional<RayHit> flatHit;
+
+        const auto passSector = [&](const float legFrom, const float legTo) {
+            if (legTo - legFrom < MIN_SLOPE_DISTANCE) return;
+
+            const Vector2 middle = pointAt((legFrom + legTo) * 0.5f);
+            const int sectorIndex = MapQueries::FindSectorContainingPoint(level.sectors, middle, lastSector);
+
+            // Off the map: nothing to see through.
+            if (sectorIndex < 0) {
+                window.spans.clear();
+                return;
+            }
+            lastSector = sectorIndex;
+
+            Sector& sector = level.sectors[sectorIndex];
+            if (sector.floors.empty()) return;
+
+            const WallPieces::SectorBounds& bounds = boundsCache.Get(&sector);
+            const Vector2 from = pointAt(legFrom);
+            const Vector2 to = pointAt(legTo);
+            const float dFrom = travelled + legFrom;
+            const float dTo = travelled + legTo;
+
+            // Layers bottom to top, by their floors at the middle.
+            thread_local std::vector<int> order;
+            order.clear();
+            for (int i = 0; i < static_cast<int>(sector.floors.size()); ++i) order.push_back(i);
+            std::ranges::sort(order, [&](const int a, const int b) {
+                return WallPieces::GetSurfaceHeight(sector.floors[a].floor, bounds, middle) <
+                       WallPieces::GetSurfaceHeight(sector.floors[b].floor, bounds, middle);
+            });
+
+            const auto slopes = [&](const SectorSurface& surface) {
+                return std::pair{
+                    slopeAt(WallPieces::GetSurfaceHeight(surface, bounds, from), dFrom),
+                    slopeAt(WallPieces::GetSurfaceHeight(surface, bounds, to), dTo)
+                };
+            };
+
+            const auto block = [&](const float low, const float high, const RayHitType type, const int floorIndex,
+                                   const SectorSurface& surface) {
+                if (window.Empty()) return;
+                window.SetDistance(std::max(dTo, MIN_SLOPE_DISTANCE));
+                window.Subtract(low, high);
+                if (!window.Empty()) return;
+
+                RayHit hit = makeHit(type, legTo, WallPieces::GetSurfaceHeight(surface, bounds, to));
+                hit.sector = &sector;
+                hit.sectorFloorIndex = floorIndex;
+                hit.normal = type == RayHitType::SectorFloor ? Vector3{0.0f, 1.0f, 0.0f} : Vector3{0.0f, -1.0f, 0.0f};
+                flatHit = hit;
+            };
+
+            // Below the lowest floor.
+            {
+                const int i = order.front();
+                const auto [a, b] = slopes(sector.floors[i].floor);
+                block(-SLOPE_INFINITY, std::max(a, b), RayHitType::SectorFloor, i, sector.floors[i].floor);
+            }
+
+            // Between one layer's ceiling and the next one's floor.
+            for (std::size_t k = 0; k + 1 < order.size(); ++k) {
+                const int below = order[k];
+                const int above = order[k + 1];
+                const auto [ca, cb] = slopes(sector.floors[below].ceiling);
+                const auto [fa, fb] = slopes(sector.floors[above].floor);
+                // Which side it is met from decides what it counts as.
+                const bool overhead = WallPieces::GetSurfaceHeight(sector.floors[below].ceiling, bounds, middle) > eyeY;
+                block(std::min(ca, cb), std::max(fa, fb),
+                      overhead ? RayHitType::SectorCeiling : RayHitType::SectorFloor,
+                      overhead ? below : above,
+                      overhead ? sector.floors[below].ceiling : sector.floors[above].floor);
+            }
+
+            // Above the highest ceiling.
+            {
+                const int i = order.back();
+                const auto [a, b] = slopes(sector.floors[i].ceiling);
+                block(std::min(a, b), SLOPE_INFINITY, RayHitType::SectorCeiling, i, sector.floors[i].ceiling);
+            }
+        };
+
+        float remaining = length;
+
+        for (int hop = 0; hop <= MAX_GATEWAY_HOPS && remaining > 0.0f; ++hop) {
+            const Vector3 legOrigin3 = {legOrigin.x, eyeY, legOrigin.y};
+            const Vector3 legDir3 = {direction.x, 0.0f, direction.y};
+            // After a gateway, the exit wall itself is right behind the start.
+            const float minDistance = hop == 0 ? 0.0f : MIN_SLOPE_DISTANCE;
+
+            events.clear();
+
+            for (std::size_t i = 0; i < level.walls.size(); ++i) {
+                const Wall& wall = level.walls[i];
+                const std::optional<float> crossing = RaySegmentCrossing2D(legOrigin3, legDir3, wall.start, wall.end, remaining);
+                if (!crossing.has_value() || *crossing < minDistance) continue;
+                events.push_back({std::max(*crossing, 0.0f), Trace2DEvent::WALL, i});
+            }
+
+            for (std::size_t i = 0; i < level.linedefs.size(); ++i) {
+                const Linedef& linedef = level.linedefs[i];
+                if (!linedef.enabled || !linedef.blocksRays) continue;
+                const std::optional<float> crossing =
+                    RaySegmentCrossing2D(legOrigin3, legDir3, linedef.start, linedef.end, remaining);
+                if (!crossing.has_value() || *crossing <= LINEDEF_RAY_START_SLACK) continue;
+                events.push_back({*crossing, Trace2DEvent::LINEDEF, i});
+            }
+
+            const auto addEntity = [&](const ID entityID, const std::optional<float> entry, const float bottom, const float top) {
+                if (!entry.has_value()) return;
+                Entity* entity = level.GetEntity(entityID);
+                if (entity == nullptr) [[unlikely]] return;
+                Trace2DEvent event{*entry, Trace2DEvent::ENTITY, static_cast<std::size_t>(entity - level.entities.data())};
+                event.entityID = entityID;
+                event.bottom = bottom;
+                event.top = top;
+                events.push_back(event);
+            };
+
+            if (requireCollider) {
+                const auto addCollider = [&](const ComponentCollider& collider) {
+                    if (collider.isTrigger || collider.ownerID == ignoredEntity) return;
+                    const ComponentTransform* transform = level.transforms.Get(collider.ownerID);
+                    if (transform == nullptr) [[unlikely]] return;
+                    const Vector3 base = collider.Base(*transform);
+
+                    if (collider.type == COLLIDERTYPE_SPHERE || collider.type == COLLIDERTYPE_CAPSULE) {
+                        const float radius = collider.Radius(*transform);
+                        addEntity(collider.ownerID, RayCircleEntry2D(legOrigin, direction, {base.x, base.z}, radius, remaining),
+                                  base.y, base.y + collider.Height(*transform));
+                    }
+                    else if (collider.type == COLLIDERTYPE_BOX) {
+                        const Vector3 size = collider.WorldSize(*transform);
+                        addEntity(collider.ownerID,
+                                  RayRectEntry2D(legOrigin, direction, {base.x - size.x * 0.5f, base.z - size.z * 0.5f},
+                                                 {base.x + size.x * 0.5f, base.z + size.z * 0.5f}, remaining),
+                                  base.y, base.y + size.y);
+                    }
+                };
+
+                for (const ComponentCollider& collider : level.colliders.ActiveRound()) addCollider(collider);
+                for (const ComponentCollider& collider : level.colliders.ActiveBoxes()) addCollider(collider);
+            }
+            else {
+                for (const Entity& entity : level.entities) {
+                    if (entity.id == ignoredEntity || !entity.HasFlag(Entity::EntityFlag::ENABLED)) continue;
+                    const ComponentTransform* transform = level.transforms.Get(entity.id);
+                    if (transform == nullptr) [[unlikely]] continue;
+                    const Vector3 boxSize = MapQueries::EntityBoxSize(level, *transform);
+                    const Vector3 half = boxSize * 0.5f;
+                    addEntity(entity.id,
+                              RayRectEntry2D(legOrigin, direction, {transform->position.x - half.x, transform->position.z - half.z},
+                                             {transform->position.x + half.x, transform->position.z + half.z}, remaining),
+                              transform->position.y, transform->position.y + boxSize.y);
+                }
+            }
+
+            std::sort(events.begin(), events.end());
+
+            float passedTo = 0.0f;
+            const Gateways::Opening* crossedGateway = nullptr;
+            float crossedAt = 0.0f;
+
+            for (const Trace2DEvent& event : events) {
+                passSector(passedTo, event.distance);
+                passedTo = std::max(passedTo, event.distance);
+                if (flatHit.has_value()) return flatHit;
+                if (window.Empty()) return std::nullopt;
+
+                const float total = travelled + event.distance;
+
+                if (event.kind == Trace2DEvent::ENTITY) {
+                    const std::optional<SlopeSpan> seen = window.WidestOverlap(slopeAt(event.bottom, total), slopeAt(event.top, total));
+                    if (!seen.has_value()) continue;
+
+                    // Aimed at the middle of the part that shows, as Doom does.
+                    const float aim = (seen->low + seen->high) * 0.5f;
+                    RayHit hit = makeHit(RayHitType::Entity, event.distance, eyeY + aim * std::max(total, MIN_SLOPE_DISTANCE));
+                    hit.entity = level.GetEntity(event.entityID);
+                    hit.normal = {-direction.x, 0.0f, -direction.y};
+                    return hit;
+                }
+
+                if (event.kind == Trace2DEvent::LINEDEF) {
+                    Linedef& linedef = level.linedefs[event.index];
+                    RayHit hit = makeHit(RayHitType::Linedef, event.distance, eyeY);
+                    hit.linedef = &linedef;
+                    hit.normal = wallNormal(linedef.normal);
+                    return hit;
+                }
+
+                // A wall: a gateway opening it is entered through narrows the
+                // view to the opening and the trace carries on past its exit;
+                // otherwise its solid pieces here are taken away.
+                Wall& wall = level.walls[event.index];
+                const Vector2 at = pointAt(event.distance);
+
+                const Gateways::Opening* gateway = nullptr;
+                for (const Gateways::Opening& opening : openings) {
+                    if (opening.wall != &wall) continue;
+                    if (direction.x * opening.inward.x + direction.y * opening.inward.y >= -Constants::Epsilon) continue;
+
+                    const Vector2 start = opening.StartPoint();
+                    const Vector2 span = opening.EndPoint() - start;
+                    const float spanLengthSq = span.x * span.x + span.y * span.y;
+                    if (spanLengthSq <= Constants::Epsilon) continue;
+                    const float along = ((at.x - start.x) * span.x + (at.y - start.y) * span.y) / spanLengthSq;
+                    if (along < 0.0f || along > 1.0f) continue;
+
+                    gateway = &opening;
+                    break;
+                }
+
+                const std::vector<WallPieces::WallPiece>& pieces = WallPieces::CachedPieces(level, wall);
+                const Vector2 wallSpan = wall.end - wall.start;
+                const float wallLengthSq = wallSpan.x * wallSpan.x + wallSpan.y * wallSpan.y;
+                const float wallT = wallLengthSq > 0.0f
+                    ? std::clamp(((at.x - wall.start.x) * wallSpan.x + (at.y - wall.start.y) * wallSpan.y) / wallLengthSq, 0.0f, 1.0f)
+                    : 0.0f;
+
+                // The wall's pieces at the crossing: slot, bottom, top.
+                struct PieceHere { WallSurfaceSlot slot; float bottom; float top; };
+                thread_local std::vector<PieceHere> here;
+                here.clear();
+
+                for (const WallPieces::WallPiece& piece : pieces) {
+                    if (piece.slot == WallSurfaceSlot::Middle && wall.HasFlag(Wall::WallFlag::MIDDLE_IGNORED_BY_RAYCAST)) continue;
+                    if (piece.slot != WallSurfaceSlot::Middle && wall.HasFlag(Wall::WallFlag::UPPER_LOWER_IGNORED_BY_RAYCAST)) continue;
+
+                    constexpr float T_SLACK = 1e-5f;
+                    if (wallT < piece.startT - T_SLACK || wallT > piece.endT + T_SLACK) continue;
+
+                    const float pieceSpan = piece.endT - piece.startT;
+                    const float t = pieceSpan > 0.0f ? std::clamp((wallT - piece.startT) / pieceSpan, 0.0f, 1.0f) : 0.0f;
+                    here.push_back({
+                        piece.slot,
+                        piece.bottomStart + (piece.bottomEnd - piece.bottomStart) * t,
+                        piece.topStart + (piece.topEnd - piece.topStart) * t
+                    });
+                }
+
+                window.SetDistance(std::max(total, MIN_SLOPE_DISTANCE));
+                if (gateway != nullptr) window.Intersect(slopeAt(gateway->bottom, total), slopeAt(gateway->top, total));
+                else for (const PieceHere& piece : here) window.Subtract(slopeAt(piece.bottom, total), slopeAt(piece.top, total));
+
+                if (window.Empty()) {
+                    // Reported at the origin's height, on the piece nearest it.
+                    RayHit hit = makeHit(RayHitType::Wall, event.distance, eyeY);
+                    hit.wall = &wall;
+                    hit.normal = wallNormal(wall.normal);
+
+                    float nearest = std::numeric_limits<float>::max();
+                    for (const PieceHere& piece : here) {
+                        const float away = eyeY < piece.bottom ? piece.bottom - eyeY : eyeY > piece.top ? eyeY - piece.top : 0.0f;
+                        if (away >= nearest) continue;
+                        nearest = away;
+                        hit.pieceSlot = piece.slot;
+                        hit.pieceBottom = piece.bottom;
+                        hit.pieceTop = piece.top;
+                    }
+                    return hit;
+                }
+
+                if (gateway != nullptr) {
+                    crossedGateway = gateway;
+                    crossedAt = event.distance;
+                    break;
+                }
+            }
+
+            if (crossedGateway == nullptr) {
+                passSector(passedTo, remaining);
+                return flatHit;
+            }
+
+            // On through the exit, same slopes, the distance carried on.
+            const Vector2 at = pointAt(crossedAt);
+            const Vector3 exitPoint = crossedGateway->MapPoint({at.x, eyeY, at.y});
+            const Vector3 exitDirection = crossedGateway->MapDirection({direction.x, 0.0f, direction.y});
+
+            eyeY = exitPoint.y;
+            direction = Vector2{exitDirection.x, exitDirection.z};
+            const float turnedLength = std::sqrt(direction.x * direction.x + direction.y * direction.y);
+            if (turnedLength < Constants::Epsilon) return std::nullopt;
+            direction = {direction.x / turnedLength, direction.y / turnedLength};
+
+            legOrigin = {exitPoint.x + direction.x * GATEWAY_EXIT_NUDGE, exitPoint.z + direction.y * GATEWAY_EXIT_NUDGE};
+            travelled += crossedAt + GATEWAY_EXIT_NUDGE;
+            remaining -= crossedAt + GATEWAY_EXIT_NUDGE;
+            lastSector = -1;
+        }
+
+        return std::nullopt;
+    }
+}
+
 namespace GameFunctions {
     std::optional<RayHit> Raycast(
         Level& level,
@@ -804,6 +1282,22 @@ namespace GameFunctions {
 
         // The ignored entity is the one casting it.
         EventSystem::ReportRay(level, type, ignoredEntity, pos, dir, length, hit);
+        return hit;
+    }
+
+    std::optional<RayHit> Raycast2D(
+        Level& level,
+        const Vector3 pos,
+        const Vector3& dir,
+        const float length,
+        const ID ignoredEntity,
+        const bool requireCollider,
+        const RayType type
+    ) {
+        std::optional<RayHit> hit = Trace2D(level, pos, dir, length, ignoredEntity, requireCollider);
+
+        const Vector3 flat = {dir.x, 0.0f, dir.z};
+        EventSystem::ReportRay(level, type, ignoredEntity, pos, flat, length, hit);
         return hit;
     }
 

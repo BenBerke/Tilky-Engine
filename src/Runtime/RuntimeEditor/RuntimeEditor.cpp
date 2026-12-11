@@ -121,7 +121,7 @@ namespace {
 
     // ---- Entity picking ----
     // The transform's scale box says nothing about what's on screen: it can be
-    // invisible, sprites are scale.x by scale.z, and from inside one every
+    // invisible, sprites are only as big as their picture, and from inside one every
     // pixel hits it. So the mouse picks what's actually drawn. Game rays
     // (GameFunctions::Raycast) keep the box.
 
@@ -258,7 +258,8 @@ namespace {
                 up = {0.0f, 1.0f, 0.0f};
             }
 
-            consider(sprite.ownerID, RayQuadDistance(origin, dir, position, right, up, transform->scale.x, transform->scale.z), false);
+            const Vector2 size = MapQueries::SpriteWorldSize(sprite, *transform);
+            consider(sprite.ownerID, RayQuadDistance(origin, dir, position, right, up, size.x, size.y), false);
         }
 
         // A model's mesh isn't known here, so its scale box stands in for it.
@@ -267,12 +268,14 @@ namespace {
 
             const ComponentTransform* transform = level.transforms.Get(model.ownerID);
             const Vector3 position = transform->LocalToWorld(model.offset);
-            const Vector3 halfSize = transform->scale * 0.5f;
+            const Vector3 boxSize = {std::abs(transform->scale.x) * MODEL_BASE_SIZE, std::abs(transform->scale.y) * MODEL_BASE_SIZE,
+                                     std::abs(transform->scale.z) * MODEL_BASE_SIZE};
+            const Vector3 halfSize = boxSize * 0.5f;
 
             consider(model.ownerID, RayBoxEntryDistance(
                 origin, dir,
                 {position.x - halfSize.x, position.y, position.z - halfSize.z},
-                {position.x + halfSize.x, position.y + transform->scale.y, position.z + halfSize.z}
+                {position.x + halfSize.x, position.y + boxSize.y, position.z + halfSize.z}
             ), false);
         }
 

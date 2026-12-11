@@ -658,6 +658,16 @@ private:
     };
     std::unordered_map<std::string, PostShaderProgram> postPrograms;
     std::unique_ptr<Program> postCopyProgram; // Post/Copy.fs.glsl
+
+    // Images the post shaders' texture uniforms read, by asset path; loaded
+    // the first time one is used and again when the file changes. No image
+    // (the file couldn't be read): the uniform reads black.
+    struct PostTexture {
+        Image image;
+        PostShaders::TextureWatch watch;
+    };
+    std::unordered_map<std::string, PostTexture> postTextures;
+    Image* AcquirePostTexture(const std::string& texture);
     bool postCopyTried = false;
 
     // The world draws into postScene (as if it were a panel target, so the

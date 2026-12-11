@@ -39,9 +39,9 @@ Then it is drawn from its [Transform](Transform.md):
 - The bottom centre sits at the Transform **position**, the feet, so models stand on the floor
   without any adjustment.
 - The Transform's **rotation** turns it.
-- The Transform's **scale** is the model's size in units, on each axis. New entities start at
-  scale **32**, so any model shows up with its longest side 32 units long. A crate at `16, 16, 16`
-  is 16 units across. A tall statue whose longest side is its height becomes that many units tall.
+- The Transform's **scale** multiplies it on each axis. At the default scale of `1, 1, 1` any
+  model shows up with its longest side **64 units** long. A crate at `0.25, 0.25, 0.25` is 16
+  units across. A tall statue whose longest side is its height becomes 64 units tall.
 
 The units a model was authored in don't matter. Only the Transform scale decides how big it is.
 

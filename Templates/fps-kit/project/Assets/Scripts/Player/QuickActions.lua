@@ -152,7 +152,7 @@ local function ThrowGrenade()
     local direction = ViewDirection(0, 0)
     local grenade = Game.CreateEntity(grenadePrefab)
     local start = entity.camera:GetEyePosition() + direction * 20
-    grenade.transform.position = start - Vector3(0, grenade.transform.scale.z * 0.5, 0)
+    grenade.transform.position = start - Vector3(0, grenade.boxSize.y * 0.5, 0)
 
     Global.LaunchOrders = Global.LaunchOrders or {}
     Global.LaunchOrders[grenade.id] = {

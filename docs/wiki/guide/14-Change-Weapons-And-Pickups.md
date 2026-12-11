@@ -78,7 +78,8 @@ Fist, Chainsaw, Pistol, Shotgun, Super Shotgun, Minigun, Rocket Launcher, Plasma
 The order matters. When you run out of ammo, the game switches to the last weapon in the list that has ammo and
 **Use As Fallback** on. So stronger weapons go lower down.
 
-Its **Alternate Fire Key** is a second fire button, Left Ctrl by default.
+Its **Alternate Fire Key** is a second fire button, Left Ctrl by default. **Auto Aim** and **Auto Aim Range**
+(off by default) aim shots up and down at monsters, as in Doom. See [Common changes](19-Common-Changes.md#turn-on-autoaim).
 
 ## Recipe: a new weapon
 

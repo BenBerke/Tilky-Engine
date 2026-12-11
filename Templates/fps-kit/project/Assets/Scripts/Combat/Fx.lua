@@ -106,10 +106,10 @@ function Global.Fx.Gib(target)
     if scale <= 0 then return false end
 
     local position = target.transform.position
-    local centre = position + Vector3(0, target.transform.scale.z * 0.5, 0)
+    local centre = position + Vector3(0, target.boxSize.y * 0.5, 0)
     if bloodBurstPrefab ~= nil then Game.EmitParticles(bloodBurstPrefab, centre, nil, scale) end
     if gibPrefab ~= nil then Game.EmitParticles(gibPrefab, centre, nil, scale) end
-    Game.StainSurface(centre, Vector3(0, -1, 0), 800, Pick(STAIN_PICTURES), target.transform.scale.x * gibStainSize, WHITE, 0, NO_STAINS_ON)
+    Game.StainSurface(centre, Vector3(0, -1, 0), 800, Pick(STAIN_PICTURES), target.boxSize.x * gibStainSize, WHITE, 0, NO_STAINS_ON)
     Audio.PlayAt(gibSound, position)
 
     if target.sprite ~= nil then target.sprite.isActive = false end
@@ -124,7 +124,7 @@ end
 function Global.Fx.Pool(target)
     if GoreScale() <= 0 or not target:HasTag("Bleeds") then return end
     local above = target.transform.position + Vector3(0, 16, 0)
-    Game.StainSurface(above, Vector3(0, -1, 0), 1600, Pick(STAIN_PICTURES), target.transform.scale.x * poolStainSize, WHITE, 0, NO_STAINS_ON)
+    Game.StainSurface(above, Vector3(0, -1, 0), 1600, Pick(STAIN_PICTURES), target.boxSize.x * poolStainSize, WHITE, 0, NO_STAINS_ON)
 end
 
 -- What an explosion leaves: burnt surfaces on every side in reach, and flying debris.

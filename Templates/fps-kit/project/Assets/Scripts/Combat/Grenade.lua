@@ -34,18 +34,18 @@ end
 
 -- The Transform's position is at the sprite's bottom.
 local function Centre()
-    return entity.transform.position + Vector3(0, entity.transform.scale.z * 0.5, 0)
+    return entity.transform.position + Vector3(0, entity.boxSize.y * 0.5, 0)
 end
 
 local function PutCentreAt(point)
-    entity.transform.position = point - Vector3(0, entity.transform.scale.z * 0.5, 0)
+    entity.transform.position = point - Vector3(0, entity.boxSize.y * 0.5, 0)
 end
 
 local function Explode()
     if explosionPrefab ~= nil then
         local blast = Game.CreateEntity(explosionPrefab)
         PutCentreAt(Centre())
-        blast.transform.position = Centre() - Vector3(0, blast.transform.scale.z * 0.5, 0)
+        blast.transform.position = Centre() - Vector3(0, blast.boxSize.y * 0.5, 0)
 
         -- An explosion wants to know who to blame for what it hits.
         Global.BlastAttackers = Global.BlastAttackers or {}

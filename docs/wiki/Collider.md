@@ -36,9 +36,10 @@ square trigger volumes.
 
 ### Size and scale
 
-Sizes are multiplied by the [Transform](Transform.md)'s `scale`: a sphere's or capsule's radius by
-`scale.x`, a capsule's height by `scale.y`, and a box by all three axes. The `offset` is scaled
-per axis the same way. **Step Height** is always in world units.
+Sizes are in world units, then multiplied by the [Transform](Transform.md)'s `scale`: a sphere's
+or capsule's radius by `scale.x`, a capsule's height by `scale.y`, and a box by all three axes.
+At the default scale of `1, 1, 1` the numbers you type are the size. The `offset` is scaled per
+axis the same way. **Step Height** is always in world units.
 
 ### Where the collider sits
 
@@ -170,7 +171,7 @@ colliders are all inactive falls through the floor.
 | **Is Active** | `isActive` | on | |
 | **Collider Type** | `type` | Capsule | Sphere, AABB or Capsule. |
 | **Is Trigger** | `isTrigger` | off | See [Triggers](#triggers). |
-| **Radius** (sphere, capsule) / **Height** (capsule) / **Scale** (AABB) | `scale` | `0.25, 0.875, 0.25` | Radius is `scale.x`, a capsule's height `scale.y`, a box's size all three. Multiplied by the Transform's scale: `16, 56, 16` at the default scale of 64, Doom's player. See [Size and scale](#size-and-scale). |
+| **Radius** (sphere, capsule) / **Height** (capsule) / **Scale** (AABB) | `scale` | `16, 56, 16` | World units: radius is `scale.x`, a capsule's height `scale.y`, a box's size all three. The default is Doom's player. Multiplied by the Transform's scale. See [Size and scale](#size-and-scale). |
 | **Step Height** | `stepSize` | `24` | See [Step Height](#step-height). |
 | **Max Slope** | `maxSlope` | `45` | Degrees, `0` to `90`. See [Max Slope](#max-slope). |
 | **Offset** | `offset` | `0, 0, 0` | Where the collider's bottom sits. See [Where the collider sits](#where-the-collider-sits). |
@@ -186,7 +187,7 @@ Eye Height of 41, so the camera stays inside the body.
 | `type` | ColliderType | read/write | `ColliderType.Capsule`, `ColliderType.Sphere` or `ColliderType.Box`. |
 | `isActive` | boolean | read/write | |
 | `isTrigger` | boolean | read/write | |
-| `scale` | Vector3 | read/write | Radius is `scale.x`; a capsule's height is `scale.y`; a box's size is all three. Multiplied by the Transform's scale. |
+| `scale` | Vector3 | read/write | World units: radius is `scale.x`; a capsule's height is `scale.y`; a box's size is all three. Multiplied by the Transform's scale. |
 | `stepSize` | number | read/write | |
 | `maxSlope` | number | read/write | Degrees, clamped to `0`..`90`. |
 | `offset` | Vector3 | read/write | Position of the collider's bottom relative to the Transform, turned with its rotation. See [Where the collider sits](#where-the-collider-sits). |
@@ -233,15 +234,12 @@ end
 
 ```lua
 -- Scripts/Grow.lua (entity with a Sprite and a sphere Collider)
-public number growPerSecond = 4
+public number growPerSecond = 0.25
 
 function Update()
+    -- The scale multiplies the sprite and the collider alike, so they grow together.
     local s = entity.transform.scale
-    local grown = s + Vector3(1, 1, 1) * (growPerSecond * GameTime.deltaTime)
-    entity.transform.scale = grown
-
-    -- Keep the collider radius at a quarter of the sprite's width.
-    entity.collider.scale = Vector3(grown.x * 0.25, 1, 1)
+    entity.transform.scale = s + Vector3(1, 1, 1) * (growPerSecond * GameTime.deltaTime)
 end
 ```
 

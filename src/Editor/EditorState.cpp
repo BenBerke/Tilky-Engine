@@ -208,6 +208,7 @@ namespace MapEditorInternal {
     Vector3 triggerOutlineColor = {0, 255, 140};
     Vector4 sceneCameraIconColor = {1.0f, 0.784f, 0.235f, 0.6f};
     float colliderOutlineThickness = DEFAULT_COLLIDER_OUTLINE_THICKNESS;
+    float entitySquareSize = DEFAULT_ENTITY_SQUARE_SIZE;
 
     Vector3 kValidLineColor = {255, 220, 80};
     Vector3 kInvalidLineColor = {230, 70, 70};

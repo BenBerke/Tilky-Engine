@@ -30,7 +30,7 @@ local function Arrive()
     local at = orders.to
     if fogPrefab ~= nil then
         local fog = Game.CreateEntity(fogPrefab)
-        if fog ~= nil then fog.transform.position = at - Vector3(0, fog.transform.scale.z * 0.5, 0) end
+        if fog ~= nil then fog.transform.position = at - Vector3(0, fog.boxSize.y * 0.5, 0) end
     end
     if arriveSound ~= "" then Audio.PlayAt(arriveSound, at) end
 

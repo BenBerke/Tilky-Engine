@@ -7,6 +7,7 @@
 
 #include "Headers/Objects/LuaWrappers.hpp"
 #include "Headers/Objects/Components.hpp"
+#include "Headers/Map/MapQueries.hpp"
 #include "Headers/Runtime/Gameplay/GameFunctions.hpp"
 #include "Headers/Runtime/Gameplay/UIButtonSystem.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
@@ -222,7 +223,7 @@ namespace {
             Prop("type", "ColliderType"),
             Prop("isActive", "boolean"),
             Prop("isTrigger", "boolean"),
-            Prop("scale", "Vector3", false, "Local size, multiplied by the Transform's scale. Box: full extents. Sphere: scale.x is the radius (times Transform scale.x). Capsule: scale.x is the radius (times Transform scale.x), scale.y the total height (times Transform scale.y)."),
+            Prop("scale", "Vector3", false, "Size in world units, multiplied by the Transform's scale. Box: full extents. Sphere: scale.x is the radius (times Transform scale.x). Capsule: scale.x is the radius (times Transform scale.x), scale.y the total height (times Transform scale.y)."),
             Prop("stepSize", "number", false, "Max step-up height in world units, not scaled by the Transform."),
             Prop("maxSlope", "number", false, "Steepest floor in degrees the collider can stand on. Steeper floors aren't ground: the body slides down."),
         }));
@@ -336,7 +337,7 @@ namespace {
             Prop("isValid", "boolean", true),
             Prop("position", "Vector3"),
             Prop("rotation", "Vector4", false, "Quaternion, stored as (x, y, z, w)."),
-            Prop("scale", "Vector3"),
+            Prop("scale", "Vector3", false, "A multiplier, 1 = as authored: a Sprite's picture at its pixel size, a Model at 64 units, a Collider at its own size."),
             Prop("relativeHeight", "number", false, "Height of the lowest collider's bottom above the current sector floor."),
             Prop("sectorIndex", "integer", true),
             Prop("heightMode", "HeightMode", false, "What holds the height without a Rigidbody: Free (the position), Floor (feet on the floor under it) or Ceiling (its top against the ceiling). Applied every frame, after scripts, so a position.y write is put back. Ignored while it has a Rigidbody."),
@@ -361,6 +362,7 @@ namespace {
         RegisterType(Type("Sprite", "Billboard/multi-directional sprite component.", {
             Prop("isValid", "boolean", true),
             Prop("offset", "Vector3", false, "Local position relative to the Entity's Transform, turned with its rotation. Lets several sit at different spots on one Entity."),
+            Prop("size", "Vector2", true, "World width (x) and height (y) as drawn: the first picture's pixel size over the project's texels per unit, times the Transform's scale x and y."),
             Prop("isActive", "boolean", false, "false = not drawn."),
             Prop("sideCount", "integer", false, "0 = single, 1 = 8-sided (45 deg steps), 2 = 4-sided (90 deg steps). Other values are ignored."),
             Prop("color", "Vector4"),
@@ -572,6 +574,15 @@ void LuaScriptSystem::RegisterComponentBindings(sol::state& lua) {
         "Sprite",
 
         "offset", sol::property(&ScriptSprite::GetOffset, &ScriptSprite::SetOffset),
+
+        // World width and height as drawn: the picture's size times the
+        // Transform's scale (MapQueries::SpriteWorldSize).
+        "size", sol::property([](const ScriptSprite& sprite) -> Vector2 {
+            const ComponentSprite* component = sprite.GetComponent();
+            const ComponentTransform* transform = component != nullptr ? sprite.level->transforms.Get(component->ownerID) : nullptr;
+            if (transform == nullptr) return {0.0f, 0.0f};
+            return MapQueries::SpriteWorldSize(*component, *transform);
+        }),
 
         "isValid", sol::property(&ScriptSprite::IsValid),
 

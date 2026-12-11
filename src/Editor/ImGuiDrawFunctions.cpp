@@ -6976,9 +6976,17 @@ namespace ImGuiDrawFunctions {
                     ImGui::TextDisabled("X                Y               Z");
                     FieldWidth(220.0f);
 
-                    if (InputOrDrag3("##scale", &c->scale.x, draggable)) c->isDirty = true;
+                    // A multiplier (1 = as authored), so small steps.
+                    constexpr float TRANSFORM_SCALE_SPEED = 0.01f;
+                    if (InputOrDrag3("##scale", &c->scale.x, draggable, TRANSFORM_SCALE_SPEED)) c->isDirty = true;
 
-                    ResetFloat3Button("rst_scale", &c->scale.x);
+                    ImGui::PushID("rst_scale");
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Reset")) {
+                        c->scale = {1.0f, 1.0f, 1.0f};
+                        c->isDirty = true;
+                    }
+                    ImGui::PopID();
                     EndSection();
                 }
             }
@@ -7427,8 +7435,8 @@ namespace ImGuiDrawFunctions {
 
                 {
                     PrefabField prefabField("scale");
-                    // Relative to the Transform's scale, so small steps.
-                    constexpr float COLLIDER_SIZE_SPEED = 0.01f;
+                    // World units (times the Transform's scale).
+                    constexpr float COLLIDER_SIZE_SPEED = 0.5f;
 
                     if (c->type == COLLIDERTYPE_SPHERE) {
                         FieldWidth(120.0f);

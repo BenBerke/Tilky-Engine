@@ -10,9 +10,10 @@
 // - Files the user changed since the template (or since the last swap) are
 //   never overwritten; files the WAD has nothing for stay as they are.
 // - A monster, item, decoration or effect whose pictures come out a different
-//   size gets its prefabs resized (Transform scale) with the colliders keeping
-//   their world size; a UI picture that changes size gets its UI layout rects
-//   resized the same way.
+//   size is drawn at the new size by itself (sprites are their picture's
+//   size times the Transform scale); centred effects get their sprite offset
+//   moved to match. A UI picture that changes size gets its UI layout rects
+//   resized.
 // - Every written file goes into the WadAssets registry like any other WAD
 //   asset, so Export leaves copyrighted ones out and the game rebuilds them
 //   from the player's WAD (WadRebuild, kind "compose" for put-together pictures).

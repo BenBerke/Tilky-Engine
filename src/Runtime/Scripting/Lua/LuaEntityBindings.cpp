@@ -13,6 +13,7 @@
 #include "Headers/Runtime/Sound/AudioSystem.hpp"
 #include "Headers/Runtime/Gameplay/UIButtonSystem.hpp"
 #include "Headers/Map/LevelManager.hpp"
+#include "Headers/Map/MapQueries.hpp"
 
 #include <string>
 #include <unordered_map>
@@ -237,6 +238,8 @@ namespace {
                 {.name = "uiButton", .luaType = "UIButton?", .readOnly = true, .doc = "nil if this Entity has no UIButton."},
                 {.name = "hasScript", .luaType = "boolean", .readOnly = true, .doc = "True if any script is attached."},
                 {.name = "tagCount", .luaType = "integer", .readOnly = true, .doc = "How many tags this Entity has."},
+                {.name = "boxSize", .luaType = "Vector3", .readOnly = true,
+                 .doc = "The box this Entity takes up in rays without requireCollider: width (x), height above its feet (y) and depth (z). Its widest Sprite as drawn (as deep as wide, up to the highest sprite's top), else its Model (64 times the Transform's scale), else 64 times the scale. Zero without a Transform."},
             },
             .methods = {
                 {.name = "Destroy", .params = {}, .returnType = "", .doc = "Queues this Entity for destruction at the end of the current frame."},
@@ -538,6 +541,14 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         // Only tags from Project Settings - see ScriptEntity::AddTag.
         "tagCount",
         sol::property(&ScriptEntity::GetTagCount),
+
+        "boxSize",
+        sol::property([](const ScriptEntity& entity) -> Vector3 {
+            const ComponentTransform* transform =
+                entity.level != nullptr ? entity.level->transforms.Get(entity.ownerID) : nullptr;
+            if (transform == nullptr) return {0.0f, 0.0f, 0.0f};
+            return MapQueries::EntityBoxSize(*entity.level, *transform);
+        }),
 
         "HasTag",
         &ScriptEntity::HasTag,

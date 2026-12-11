@@ -29,7 +29,7 @@ local done = false
 
 -- The middle of the sprite: the Transform's position is at the sprite's bottom.
 local function Centre()
-    return entity.transform.position + Vector3(0, entity.transform.scale.z * 0.5, 0)
+    return entity.transform.position + Vector3(0, entity.boxSize.y * 0.5, 0)
 end
 
 -- Radius and height of a body, from its collider and Transform scale.

@@ -252,7 +252,7 @@ local lastPos, blocked = nil, 0
 
 local function Eye() return entity.camera:GetEyePosition() end
 
-local function Center(e) return e.transform.position + Vector3(0, e.transform.scale.z * 0.5, 0) end
+local function Center(e) return e.transform.position + Vector3(0, e.boxSize.y * 0.5, 0) end
 
 local function Alive(e)
     return e.isValid and e.monsterAI ~= nil and e.monsterAI.state ~= MonsterAIState.Dead

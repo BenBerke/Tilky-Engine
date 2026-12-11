@@ -29,8 +29,9 @@ uniform mat4 uInverseProjection;
 #ifdef TILKY_VULKAN
 // Vulkan stores a rendered picture top row first, OpenGL bottom row first.
 // Every lookup is flipped here, so vUV, gl_FragCoord and texture() mean the
-// same on both renderers and the user's file needn't care. (A post shader's
-// samplers are all rendered pictures: users can't declare their own.)
+// same on both renderers and the user's file needn't care. The user's own
+// sampler2D textures are uploaded top row first on Vulkan and bottom row
+// first on OpenGL, so the flip gives them (0, 0) at the bottom left on both.
 vec2 TilkyFlipUV(vec2 uv) { return vec2(uv.x, 1.0 - uv.y); }
 #define texture(s, uv) texture(s, TilkyFlipUV(uv))
 #define textureLod(s, uv, lod) textureLod(s, TilkyFlipUV(uv), lod)

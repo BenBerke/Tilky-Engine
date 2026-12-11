@@ -16,6 +16,10 @@ namespace TextureTiling {
     // World size of one repeat of `texture` (a path under Assets) at scale 1.
     // The image size is read once and cached until the file changes.
     Vector2 GetTileSize(const std::string& texture);
+
+    // GetTileSize without checking the file: the last answer for `texture`,
+    // read once. For per-frame callers (sprite sizes in rays, the automap).
+    Vector2 GetTileSizeCached(const std::string& texture);
 }
 
 #endif //TILKY_ENGINE_TEXTURETILING_HPP

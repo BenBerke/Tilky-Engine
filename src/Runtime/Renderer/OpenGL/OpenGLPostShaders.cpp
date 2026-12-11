@@ -19,6 +19,8 @@ namespace {
     constexpr GLuint POST_SCENE_UNIT = 4;
     constexpr GLuint POST_DEPTH_UNIT = 5;
     constexpr GLuint POST_MASK_UNIT = 6;
+    // The shaders' own textures: this one and the next (kMaxTextures - 1).
+    constexpr GLuint POST_TEXTURE_UNIT = 7;
 
     GLuint CompileStage(const GLenum stage, const std::string& source, std::string& log) {
         const GLuint shader = glCreateShader(stage);
@@ -91,6 +93,7 @@ namespace {
             case PostShaders::UniformType::Vec4: glUniform4f(location, v[0], v[1], v[2], v[3]); break;
             case PostShaders::UniformType::Int: glUniform1i(location, static_cast<GLint>(v[0])); break;
             case PostShaders::UniformType::Bool: glUniform1i(location, v[0] != 0.0f ? 1 : 0); break;
+            case PostShaders::UniformType::Texture: break; // post shaders only (RunPostShaders)
         }
     }
 
@@ -186,6 +189,51 @@ OpenGL::PostShaderProgram* OpenGL::AcquirePostProgram(const std::string& shader)
     return entry.program != 0 ? &entry : nullptr;
 }
 
+GLuint OpenGL::AcquirePostTexture(const std::string& texture) {
+    if (texture.empty()) return 0;
+    PostTexture& entry = postTextures[texture];
+    if (!PostShaders::PollTexture(entry.watch, texture)) return entry.texture;
+
+    ZoneScopedN("Load Post Shader Texture");
+
+    PostShaders::TextureImage image;
+    std::string error;
+    if (!PostShaders::LoadTextureImage(texture, true, image, error)) {
+        PostShaders::ReportError("texture " + texture, error);
+        return entry.texture; // the last version that loaded, if any
+    }
+
+    // On a unit of its own, so no other pass's binding changes.
+    GLint previousUnit = GL_TEXTURE0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &previousUnit);
+    glActiveTexture(GL_TEXTURE0 + POST_TEXTURE_UNIT + PostShaders::kMaxTextures);
+
+    if (entry.texture == 0) glGenTextures(1, &entry.texture);
+    glBindTexture(GL_TEXTURE_2D, entry.texture);
+    GLint previousAlignment = 4;
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousAlignment);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    const bool grey = image.channels == 1;
+    glTexImage2D(GL_TEXTURE_2D, 0, grey ? GL_R8 : GL_RGBA8, image.width, image.height, 0, grey ? GL_RED : GL_RGBA,
+                 GL_UNSIGNED_BYTE, image.pixels.data());
+    glPixelStorei(GL_UNPACK_ALIGNMENT, previousAlignment);
+    // Pixel-exact: nearest, clamped, one level.
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    // A grey image reads as grey, as the RGBA file would.
+    const GLint swizzle[4] = {GL_RED, grey ? GL_RED : GL_GREEN, grey ? GL_RED : GL_BLUE, grey ? GL_ONE : GL_ALPHA};
+    glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, swizzle);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(static_cast<GLenum>(previousUnit));
+
+    spdlog::info("Loaded post shader texture {} ({}x{}, {})", texture, image.width, image.height, grey ? "grey" : "RGBA");
+    return entry.texture;
+}
+
 void OpenGL::PreparePostShaders(const std::vector<std::string>& shaders) {
     // Only with this renderer's context current; otherwise the first frame
     // that runs them compiles them.
@@ -194,7 +242,10 @@ void OpenGL::PreparePostShaders(const std::vector<std::string>& shaders) {
     for (const std::string& shader : shaders) {
         if (shader.empty()) continue;
         if (PostShaders::KindOfAsset(shader) == PostShaders::ShaderKind::Vertex) AcquireVertexProgram(shader);
-        else AcquirePostProgram(shader);
+        else if (const PostShaderProgram* program = AcquirePostProgram(shader))
+            // Their images now too, so the first frame doesn't wait for them.
+            for (const PostShaders::UserUniform& uniform : program->uniforms)
+                if (uniform.type == PostShaders::UniformType::Texture) AcquirePostTexture(PostShaders::TextureFor(shader, uniform));
     }
 }
 
@@ -416,6 +467,10 @@ void OpenGL::DestroyPostShaders() {
     for (auto& [shader, entry] : postPrograms)
         if (entry.program != 0) glDeleteProgram(entry.program);
     postPrograms.clear();
+
+    for (auto& [texture, entry] : postTextures)
+        if (entry.texture != 0) glDeleteTextures(1, &entry.texture);
+    postTextures.clear();
     postFramePrograms.clear();
     postFrameShaders.clear();
 
@@ -535,11 +590,19 @@ void OpenGL::RunPostShaders(const ComponentCamera& camera, const Vector3& eye) {
         SetMatrix(program.inverseView, inverseView);
         SetMatrix(program.inverseProjection, inverseProjection);
 
+        GLuint textureUnit = POST_TEXTURE_UNIT;
         for (size_t u = 0; u < program.uniforms.size(); ++u) {
             const GLint location = program.uniformLocations[u];
             if (location < 0) continue; // declared but unused: compiled away
 
             const PostShaders::UserUniform& uniform = program.uniforms[u];
+            if (uniform.type == PostShaders::UniformType::Texture) {
+                glActiveTexture(GL_TEXTURE0 + textureUnit);
+                glBindTexture(GL_TEXTURE_2D, AcquirePostTexture(PostShaders::TextureFor(shader, uniform)));
+                glUniform1i(location, static_cast<GLint>(textureUnit));
+                ++textureUnit;
+                continue;
+            }
             const PostShaders::UniformValue* set = PostShaders::FindParam(shader, uniform.name);
             const float* v = (set != nullptr ? *set : uniform.startValue).v;
 
@@ -550,10 +613,17 @@ void OpenGL::RunPostShaders(const ComponentCamera& camera, const Vector3& eye) {
                 case PostShaders::UniformType::Vec4: glUniform4f(location, v[0], v[1], v[2], v[3]); break;
                 case PostShaders::UniformType::Int: glUniform1i(location, static_cast<GLint>(v[0])); break;
                 case PostShaders::UniformType::Bool: glUniform1i(location, v[0] != 0.0f ? 1 : 0); break;
+                case PostShaders::UniformType::Texture: break;
             }
         }
 
         glDrawArrays(GL_TRIANGLES, 0, 3);
+
+        // Their units go back to nothing, for whatever draws next.
+        for (GLuint unit = POST_TEXTURE_UNIT; unit < textureUnit; ++unit) {
+            glActiveTexture(GL_TEXTURE0 + unit);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
 
         input = postPingColor[target];
         target ^= 1;

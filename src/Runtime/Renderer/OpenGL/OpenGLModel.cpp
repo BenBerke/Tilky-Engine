@@ -209,7 +209,8 @@ namespace {
             {2.0f * (q.x * q.z + q.y * q.w), 2.0f * (q.y * q.z - q.x * q.w), 1.0f - 2.0f * (q.x * q.x + q.y * q.y)}
         };
 
-        const float scale[3] = {transform.scale.x, transform.scale.y, transform.scale.z};
+        // The mesh is fitted into a 1-unit box, MODEL_BASE_SIZE units at scale 1.
+        const float scale[3] = {transform.scale.x * MODEL_BASE_SIZE, transform.scale.y * MODEL_BASE_SIZE, transform.scale.z * MODEL_BASE_SIZE};
 
         GpuModelInstance instance;
 

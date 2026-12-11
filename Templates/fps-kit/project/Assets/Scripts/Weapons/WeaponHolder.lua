@@ -25,6 +25,11 @@ public Entity weapon10 = nil
 public Entity weapon11 = nil
 public Entity weapon12 = nil
 
+-- Doom's autoaim: tick it and a shot goes up or down at a monster ahead, so you never
+-- need to look up or down to hit one. Off: shots go where the crosshair points.
+public bool autoAim = false
+public number autoAimRange = 1024   -- Doom's: 16 * 64
+
 public Key alternateFireKey = Key.LCtrl
 public string healthVariable = "Health"
 public string shownAmmoVariable = "CurrentAmmo"   -- what the HUD's big ammo number shows

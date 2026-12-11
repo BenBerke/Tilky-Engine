@@ -465,7 +465,7 @@ namespace TransformGizmo {
             if (activeHandle == Handle::ScaleUniform) {
                 // Right or up grows, left or down shrinks: a drag one axis
                 // line long doubles it. Snapping puts the largest axis on
-                // the grid and keeps the proportions.
+                // a SCALE_SNAP_STEP and keeps the proportions.
                 const Vector2 moved = mouse - startMouse;
                 float factor = std::max(1.0f + (moved.x - moved.y) / uniformPixels, MIN_SCALE);
 
@@ -474,7 +474,7 @@ namespace TransformGizmo {
                 const float largestStart = Component(startScale, largest);
 
                 if (largestStart > 0.0f) {
-                    factor = FinishScale(largestStart * factor, snapToGrid, static_cast<float>(gridSize)) / largestStart;
+                    factor = FinishScale(largestStart * factor, snapToGrid) / largestStart;
                     scale = startScale * factor;
                 }
 
@@ -486,8 +486,7 @@ namespace TransformGizmo {
                 float t;
                 if (!AxisParameter(startPosition, dragAxis, view.eye, ray, t)) return false;
 
-                const float value = FinishScale(Component(startScale, axis) * (t / startAxisParameter), snapToGrid,
-                                                static_cast<float>(gridSize));
+                const float value = FinishScale(Component(startScale, axis) * (t / startAxisParameter), snapToGrid);
                 SetComponent(scale, axis, value);
 
                 dragFactor = {1.0f, 1.0f, 1.0f};

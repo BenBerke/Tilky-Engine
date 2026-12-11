@@ -24,6 +24,8 @@ Assets:
   - The player (any Player Controller): Doom's numbers, the engine defaults:
     eye 41, walk 291.67, run 583.33, strafe 280/466.67, friction 3.445, view bob 8, jump 280,
     use reach 64, and its collider is made Doom's 16 radius x 56 tall.
+  - Last, entity_scale.py: Transform scale becomes a multiplier (1 = the
+    picture's own size) and collider sizes world units, formatVersion 2.
   - project.tilky gets "texelsPerUnit": 1. A project with a level whose
     gravity is over 100 is refused (the old kit's is 9.8), so nothing is
     converted twice.
@@ -37,6 +39,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bsonio  # noqa: E402
+import entity_scale  # noqa: E402
 
 K = 4.0
 OLD_LEVEL_GRAVITY = 9.8
@@ -314,6 +317,12 @@ def main():
 
     for path, doc in documents:
         convert_document(doc, os.path.relpath(path, project))
+        # Then the Transform scale's new meaning (entity_scale.py). The
+        # generator saves through the engine, which stamps the current
+        # formatVersion on numbers still in the old meaning: drop it first.
+        if os.path.splitext(path)[1] != '.sectorpreset':
+            doc.pop('formatVersion', None)
+            entity_scale.convert_document(doc, assets, 1.0)
         if not dry_run:
             bsonio.save(path, doc)
     count = len(documents)

@@ -31,7 +31,7 @@ local function Fire(target)
         local direction = mathT.QuaternionRotate(mathT.QuaternionAngleAxis(Vector3(0, 1, 0), angle), toTarget)
 
         local shot = Game.CreateEntity(projectilePrefab)
-        shot.transform.position = start + direction * 16 - Vector3(0, shot.transform.scale.z * 0.5, 0)
+        shot.transform.position = start + direction * 16 - Vector3(0, shot.boxSize.y * 0.5, 0)
         Global.LaunchOrders = Global.LaunchOrders or {}
         Global.LaunchOrders[shot.id] = { owner = entity, direction = direction, target = target }
     end

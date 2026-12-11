@@ -17,6 +17,18 @@ namespace GameFunctions {
     std::optional<RayHit> Raycast(Level &level, Vector3 pos, const Vector3 &dir, float length, ID ignoredEntity, bool requireCollider,
                                   RayType type = RayType::GENERAL);
 
+    // Doom's autoaim trace (P_AimLineAttack): Raycast over the top-down map,
+    // the y of `pos` the eye height and the y of `dir` ignored. It keeps the
+    // range of up/down slopes still visible through every opening, floor and
+    // ceiling it passes, and hits the first entity whose height shows within
+    // it, wherever it is up or down. `length` and the hit's distance are
+    // top-down. An entity hit's position is the middle of the part that
+    // shows; a wall or linedef hit is at the origin's height; a floor or
+    // ceiling hit is where it closed the last of the view. Same gateways,
+    // linedefs and ray events as Raycast.
+    std::optional<RayHit> Raycast2D(Level &level, Vector3 pos, const Vector3 &dir, float length, ID ignoredEntity, bool requireCollider,
+                                    RayType type = RayType::GENERAL);
+
     // True when nothing solid is between `from` and `to`: walls, floors and
     // ceilings (and linedefs with Blocks Rays on) block it, entities don't. One ray, however many entities are
     // in the way. A gateway's opening blocks it like the wall it is in:

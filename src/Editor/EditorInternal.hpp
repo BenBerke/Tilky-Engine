@@ -132,7 +132,12 @@ namespace MapEditorInternal {
     double ZoomGridSize();
     double SnapGridSize(); // what the 2D map draws and snaps to right now
 
-    constexpr float ENTITY_SIZE = 10.0f;
+    // An entity's square on the 2D map is entitySquareSize units across at
+    // Transform scale 1 (User Settings), never under MIN_ENTITY_SQUARE_WORLD.
+    constexpr float DEFAULT_ENTITY_SQUARE_SIZE = 16.0f;
+    constexpr float MIN_ENTITY_SQUARE_SIZE = 1.0f;
+    constexpr float MAX_ENTITY_SQUARE_SIZE = 256.0f;
+    constexpr float MIN_ENTITY_SQUARE_WORLD = 1.0f;
 
     // Below this world-space size, a drawing tool's shape is considered
     // degenerate (zero-width rectangle, zero-radius circle, a curve
@@ -755,6 +760,7 @@ namespace MapEditorInternal {
     extern Vector3 triggerOutlineColor;
     extern Vector4 sceneCameraIconColor; // 0..1 RGBA, the Scene fly-camera icon on the map
     extern float colliderOutlineThickness;
+    extern float entitySquareSize;
 
     extern Vector3 kValidLineColor;
     extern Vector3 kInvalidLineColor;
@@ -862,8 +868,9 @@ namespace MapEditorInternal {
     [[nodiscard]] bool SamePoint(const Vector2& a, const Vector2& b);
     [[nodiscard]] bool WithinRadius(const Vector2& a, const Vector2& b, float radius);
     // Half the width (x) and depth (y) of an entity's square on the 2D map:
-    // its Transform's scale.x by scale.z, never smaller than ENTITY_SIZE.
-    // Drawing and every kind of picking use this.
+    // entitySquareSize times its Transform's scale.x by scale.z (never under
+    // MIN_ENTITY_SQUARE_WORLD). Sprites and colliders don't change it: the
+    // collider outlines show those. Drawing and every kind of picking use this.
     [[nodiscard]] Vector2 EntityHalfSize(const Level& level, ID entityID);
 
     [[nodiscard]] Entity* EntityAt(const Vector2& mouseClick);

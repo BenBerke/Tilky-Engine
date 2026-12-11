@@ -1895,18 +1895,17 @@ namespace MapEditorInternal {
         // How far from the entity the cursor is now, against where it
         // grabbed: twice as far out is twice the scale. Snapping (Ctrl
         // ignores it, as for moves) puts the dragged axis - for the square,
-        // the largest one - on the grid.
+        // the largest one - on a TransformGizmo::SCALE_SNAP_STEP.
         const Vector2 now = {mouseWorld.x - primary->position.x, mouseWorld.y - primary->position.z};
         const bool snapToGrid = gridSnapEnabled && GetKeyBind(KEYBIND_DISABLE_SNAP);
-        const float gridSize = static_cast<float>(SnapGridSize());
 
         Vector3 factor = {1.0f, 1.0f, 1.0f};
 
         if (activeGizmoPart == GIZMO_SCALE_X && gizmoGrabOffset.x > 0.0f && startScale.x != 0.0f) {
-            factor.x = TransformGizmo::FinishScale(startScale.x * now.x / gizmoGrabOffset.x, snapToGrid, gridSize) / startScale.x;
+            factor.x = TransformGizmo::FinishScale(startScale.x * now.x / gizmoGrabOffset.x, snapToGrid) / startScale.x;
         }
         else if (activeGizmoPart == GIZMO_SCALE_Z && gizmoGrabOffset.y > 0.0f && startScale.z != 0.0f) {
-            factor.z = TransformGizmo::FinishScale(startScale.z * now.y / gizmoGrabOffset.y, snapToGrid, gridSize) / startScale.z;
+            factor.z = TransformGizmo::FinishScale(startScale.z * now.y / gizmoGrabOffset.y, snapToGrid) / startScale.z;
         }
         else if (activeGizmoPart == GIZMO_SCALE_UNIFORM) {
             // The square sits toward +X/+Z, so distance along that diagonal.
@@ -1915,7 +1914,7 @@ namespace MapEditorInternal {
 
             if (grabbed > 0.0f && largest > 0.0f) {
                 const float uniform = std::max((now.x + now.y) / grabbed, TransformGizmo::MIN_SCALE);
-                const float f = TransformGizmo::FinishScale(largest * uniform, snapToGrid, gridSize) / largest;
+                const float f = TransformGizmo::FinishScale(largest * uniform, snapToGrid) / largest;
                 factor = {f, f, f};
             }
         }

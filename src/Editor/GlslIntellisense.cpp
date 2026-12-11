@@ -543,7 +543,7 @@ namespace {
             std::string doc;
             const std::string_view k = keyword;
             if (k == "discard") doc = "Throws this pixel away: nothing is written for it.";
-            else if (k == "uniform") doc = "A value set from outside: float, int, bool, vec2, vec3 or vec4, at the top of the file. Start it with \"= value\"; change it from Lua with Renderer.SetShaderParam.";
+            else if (k == "uniform") doc = "A value set from outside: float, int, bool, vec2, vec3 or vec4, at the top of the file. Start it with \"= value\"; change it from Lua with Renderer.SetShaderParam. A post shader can also read images: uniform sampler2D noise = \"Textures/Noise.png\"; (pixel-exact, (0, 0) at the bottom left).";
             else if (k == "const") doc = "A value that never changes.";
             else if (k == "inout") doc = "A function parameter that is read and written back.";
             else if (k == "out") doc = "A function parameter that is written back to the caller.";

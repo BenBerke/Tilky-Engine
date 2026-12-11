@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "Headers/Map/TextureTiling.hpp"
 #include "Headers/Map/WallPieces.hpp"
 #include "Headers/Math/Geometry/Geometry.hpp"
 #include "Headers/Math/Matrix/Matrix4.hpp"
@@ -182,10 +183,10 @@ namespace MapQueries {
             found = true;
         };
 
-        // Sprites stand on their offset point, Transform scale z tall.
+        // Sprites stand on their offset point.
         for (const ComponentSprite* sprite : level.sprites.GetAll(transform.ownerID)) {
             if (!sprite->isActive) continue;
-            Consider(transform.LocalToWorld(sprite->offset).y - transform.position.y + transform.scale.z);
+            Consider(transform.LocalToWorld(sprite->offset).y - transform.position.y + SpriteWorldSize(*sprite, transform).y);
         }
 
         for (const ComponentCollider* collider : level.colliders.GetAll(transform.ownerID)) {
@@ -193,7 +194,41 @@ namespace MapQueries {
             Consider(collider->Base(transform).y - transform.position.y + collider->Height(transform));
         }
 
-        return found ? top : transform.scale.y;
+        return found ? top : EntityBoxSize(level, transform).y;
+    }
+
+    Vector2 SpriteWorldSize(const ComponentSprite& sprite, const ComponentTransform& transform) {
+        // The first slot set, as a one-sided sprite only has slot 0.
+        const std::string* texture = nullptr;
+        for (const std::string& name : sprite.textureFileNames)
+            if (!name.empty()) { texture = &name; break; }
+
+        static const std::string none;
+        const Vector2 tile = TextureTiling::GetTileSizeCached(texture != nullptr ? *texture : none);
+        return {tile.x * std::abs(transform.scale.x), tile.y * std::abs(transform.scale.y)};
+    }
+
+    Vector3 EntityBoxSize(const Level& level, const ComponentTransform& transform) {
+        bool foundSprite = false;
+        Vector2 sprite = {0.0f, 0.0f};
+
+        for (const ComponentSprite* component : level.sprites.GetAll(transform.ownerID)) {
+            if (!component->isActive) continue;
+            const Vector2 size = SpriteWorldSize(*component, transform);
+            // Up to the sprite's top: one raised by its offset reaches higher.
+            const float top = transform.LocalToWorld(component->offset).y - transform.position.y + size.y;
+            sprite = {std::max(sprite.x, size.x), std::max(sprite.y, top)};
+            foundSprite = true;
+        }
+
+        if (foundSprite) return {sprite.x, sprite.y, sprite.x};
+
+        const Vector3 scale = {std::abs(transform.scale.x), std::abs(transform.scale.y), std::abs(transform.scale.z)};
+
+        for (const ComponentModel* model : level.models.GetAll(transform.ownerID))
+            if (!model->fileName.empty()) return scale * MODEL_BASE_SIZE;
+
+        return scale * BARE_ENTITY_SIZE;
     }
 
     bool ApplyHeightMode(Level& level, ComponentTransform& transform) {

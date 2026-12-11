@@ -8,6 +8,7 @@
 struct Level;
 struct Matrix4;
 struct ComponentTransform;
+struct ComponentSprite;
 
 namespace MapQueries {
     int FindSectorContainingPoint(
@@ -40,9 +41,29 @@ namespace MapQueries {
     bool CentreInSector(Level& level, ComponentTransform& transform);
 
     // Height of the entity's visible top above its feet: the highest active
-    // sprite (Transform scale z tall) or solid collider. Transform scale y
-    // when it has neither (model sizes aren't known outside the renderer).
+    // sprite (SpriteWorldSize tall) or solid collider. EntityBoxSize's height
+    // when it has neither.
     [[nodiscard]] float EntityTopAboveFeet(const Level& level, const ComponentTransform& transform);
+
+    // An entity with no sprite or model is a box this many units on each
+    // side at Transform scale 1.
+    inline constexpr float BARE_ENTITY_SIZE = 64.0f;
+
+    // World width (x) and height (y) of a sprite's picture as the renderer
+    // draws it: its first texture's pixel size over the project's texels per
+    // unit (TextureTiling), times the Transform's |scale.x| and |scale.y|.
+    // The renderer sizes each view and frame by its own picture; this uses
+    // the first one set.
+    [[nodiscard]] Vector2 SpriteWorldSize(const ComponentSprite& sprite, const ComponentTransform& transform);
+
+    // The box an entity takes up when its colliders don't count (rays
+    // without requireCollider, the automap): its widest active sprite
+    // (SpriteWorldSize, as deep as it is wide, as tall as the highest
+    // sprite's top including its offset), else its model
+    // (MODEL_BASE_SIZE times the scale; the mesh's own shape isn't known
+    // outside the renderer), else BARE_ENTITY_SIZE times the scale. x and z
+    // are the full width and depth, y the height above the feet.
+    [[nodiscard]] Vector3 EntityBoxSize(const Level& level, const ComponentTransform& transform);
 
     // Puts the transform at the height its heightMode asks for: feet on the
     // floor, or visible top against the ceiling, of the floor span nearest

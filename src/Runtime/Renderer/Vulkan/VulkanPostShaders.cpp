@@ -207,13 +207,69 @@ Vulkan::PostShaderProgram* Vulkan::AcquirePostProgram(const std::string& shader)
     return entry.program != nullptr ? &entry : nullptr;
 }
 
+Vulkan::Image* Vulkan::AcquirePostTexture(const std::string& texture) {
+    if (texture.empty()) return nullptr;
+    PostTexture& entry = postTextures[texture];
+    if (!PostShaders::PollTexture(entry.watch, texture))
+        return entry.image.image != VK_NULL_HANDLE ? &entry.image : nullptr;
+
+    ZoneScopedN("Load Post Shader Texture");
+
+    const auto current = [&] { return entry.image.image != VK_NULL_HANDLE ? &entry.image : nullptr; };
+
+    // Top row first: the post header flips every lookup on Vulkan.
+    PostShaders::TextureImage pixels;
+    std::string error;
+    if (!PostShaders::LoadTextureImage(texture, false, pixels, error)) {
+        PostShaders::ReportError("texture " + texture, error);
+        return current(); // the last version that loaded, if any
+    }
+
+    const bool grey = pixels.channels == 1;
+    Image image;
+    if (!UploadImage(pixels.pixels.data(), pixels.width, pixels.height, grey ? VK_FORMAT_R8_UNORM : VK_FORMAT_R8G8B8A8_UNORM, 1, image)) {
+        PostShaders::ReportError("texture " + texture, "Vulkan couldn't make the image");
+        return current();
+    }
+
+    if (grey) {
+        // A grey image reads as grey, as the RGBA file would.
+        VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        viewInfo.image = image.image;
+        viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        viewInfo.format = VK_FORMAT_R8_UNORM;
+        viewInfo.components = {VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_ONE};
+        viewInfo.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        VkImageView view = VK_NULL_HANDLE;
+        if (vkCreateImageView(device, &viewInfo, nullptr, &view) != VK_SUCCESS) {
+            DestroyImage(image);
+            PostShaders::ReportError("texture " + texture, "Vulkan couldn't make the image's view");
+            return current();
+        }
+        vkDestroyImageView(device, image.view, nullptr);
+        image.view = view;
+    }
+
+    image.slot = AllocateTextureSlot(false);
+    WriteTextureSlot(image, false);
+
+    DeferDestroyImage(entry.image);
+    entry.image = image;
+
+    spdlog::info("Loaded post shader texture {} ({}x{}, {})", texture, pixels.width, pixels.height, grey ? "grey" : "RGBA");
+    return &entry.image;
+}
+
 void Vulkan::PreparePostShaders(const std::vector<std::string>& shaders) {
     if (device == VK_NULL_HANDLE) return;
 
     for (const std::string& shader : shaders) {
         if (shader.empty()) continue;
         if (PostShaders::KindOfAsset(shader) == PostShaders::ShaderKind::Vertex) AcquireVertexProgram(shader);
-        else AcquirePostProgram(shader);
+        else if (const PostShaderProgram* entry = AcquirePostProgram(shader))
+            // Their images now too, so the first frame doesn't wait for them.
+            for (const PostShaders::UserUniform& uniform : entry->uniforms)
+                if (uniform.type == PostShaders::UniformType::Texture) AcquirePostTexture(PostShaders::TextureFor(shader, uniform));
     }
 }
 
@@ -332,6 +388,7 @@ void Vulkan::SetVertexShaderUniforms() {
             case PostShaders::UniformType::Vec4: SetVec4(name, v[0], v[1], v[2], v[3]); break;
             case PostShaders::UniformType::Int: SetInt(name, static_cast<int>(v[0])); break;
             case PostShaders::UniformType::Bool: SetInt(name, v[0] != 0.0f ? 1 : 0); break;
+            case PostShaders::UniformType::Texture: break; // post shaders only
         }
     }
 }
@@ -450,6 +507,9 @@ void Vulkan::DestroyPostShaders() {
 
     for (auto& [shader, entry] : postPrograms) destroyModules(entry.program);
     destroyModules(postCopyProgram);
+
+    for (auto& [texture, entry] : postTextures) DestroyImage(entry.image);
+    postTextures.clear();
 
     // The pipelines' keys still hold these addresses; nothing looks them up again.
     postPrograms.clear();
@@ -606,6 +666,10 @@ void Vulkan::RunPostShaders(const ComponentCamera& camera, const Vector3& eye) {
                 case PostShaders::UniformType::Vec4: SetVec4(name, v[0], v[1], v[2], v[3]); break;
                 case PostShaders::UniformType::Int: SetInt(name, static_cast<int>(v[0])); break;
                 case PostShaders::UniformType::Bool: SetInt(name, v[0] != 0.0f ? 1 : 0); break;
+                case PostShaders::UniformType::Texture:
+                    // Pixel-exact; none (slot 0) reads black.
+                    SetTexture(name, AcquirePostTexture(PostShaders::TextureFor(shader, uniform)), SAMPLER_NEAREST_CLAMP);
+                    break;
             }
         }
 

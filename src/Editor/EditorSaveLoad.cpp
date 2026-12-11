@@ -330,6 +330,11 @@ namespace MapEditorInternal {
                 MIN_COLLIDER_OUTLINE_THICKNESS,
                 MAX_COLLIDER_OUTLINE_THICKNESS
             );
+            entitySquareSize = std::clamp(
+                settings.value("entitySquareSize", DEFAULT_ENTITY_SQUARE_SIZE),
+                MIN_ENTITY_SQUARE_SIZE,
+                MAX_ENTITY_SQUARE_SIZE
+            );
             eventLinkThickness = std::clamp(
                 settings.value("eventLinkThickness", DEFAULT_EVENT_LINK_THICKNESS),
                 MIN_EVENT_LINK_THICKNESS,
@@ -633,6 +638,7 @@ namespace MapEditorInternal {
                 {"showColliderOutlines", showColliderOutlines},
                 {"gridScalesWithZoom", gridScalesWithZoom},
                 {"colliderOutlineThickness", colliderOutlineThickness},
+                {"entitySquareSize", entitySquareSize},
                 {"linedefThickness", linedefThickness},
                 {"linedefEndpointSize", linedefEndpointSize}
             };

@@ -554,8 +554,9 @@ namespace WadSwap {
         const fs::path assets = ProjectManager::GetAssetsPath();
 
         // Prefabs drawing a resized monster, item...: the picture is drawn at
-        // the Transform's scale, so the scale follows it; colliders are local
-        // to the scale, so they shrink by as much to keep their world size.
+        // its own size times the Transform's scale, so it resizes by itself
+        // and colliders keep their world size. Only effects centred on their
+        // position (offset down by half the picture) need moving.
         if (!actorFiles.empty()) {
             std::error_code ec;
             for (fs::recursive_directory_iterator it(assets, ec), end; !ec && it != end; it.increment(ec)) {
@@ -572,32 +573,17 @@ namespace WadSwap {
                         if (const auto found = actorFiles.find(texture); found != actorFiles.end()) change = found->second;
                     if (change == nullptr) continue;
 
-                    ComponentTransform* transform = prefab.transforms.Get(sprite.ownerID);
-                    // Only a prefab still at the template's size: one resized by hand stays as it is.
-                    if (transform == nullptr || !Near(transform->scale.x, static_cast<float>(change->oldWidth)) ||
-                        !Near(transform->scale.z, static_cast<float>(change->oldHeight)))
-                        continue;
+                    const ComponentTransform* transform = prefab.transforms.Get(sprite.ownerID);
+                    if (transform == nullptr) continue;
 
-                    // Width follows x; height drives y and z (the kit's scale is {w, h, h}).
-                    const float sx = static_cast<float>(change->newWidth) / static_cast<float>(change->oldWidth);
-                    const float sy = static_cast<float>(change->newHeight) / static_cast<float>(change->oldHeight);
-                    const float sz = static_cast<float>(change->newHeight) / transform->scale.z;
-                    transform->scale.x = static_cast<float>(change->newWidth);
-                    transform->scale.y *= sy;
-                    transform->scale.z = static_cast<float>(change->newHeight);
-                    // ComponentCollider::WorldSize and Base: local size and offset times the scale.
-                    for (ComponentCollider* collider : prefab.colliders.GetAll(sprite.ownerID)) {
-                        collider->scale.x /= sx;
-                        collider->scale.y /= sy;
-                        collider->scale.z /= sz;
-                        collider->offset.x /= sx;
-                        collider->offset.y /= sy;
-                        collider->offset.z /= sz;
+                    // Centred effects are lowered by half their drawn height:
+                    // the picture's pixels over texels per unit, times the scale.
+                    const float unitsPerPixel = std::abs(transform->scale.y) /
+                        std::max(ProjectManager::MIN_TEXELS_PER_UNIT, ProjectManager::GetTexelsPerUnit());
+                    if (Near(sprite.offset.y, -0.5f * static_cast<float>(change->oldHeight) * unitsPerPixel)) {
+                        sprite.offset.y = -0.5f * static_cast<float>(change->newHeight) * unitsPerPixel;
+                        changed = true;
                     }
-                    // Centred effects are lowered by half their height.
-                    if (Near(sprite.offset.y, -0.5f * static_cast<float>(change->oldHeight)))
-                        sprite.offset.y = -0.5f * static_cast<float>(change->newHeight);
-                    changed = true;
                 }
 
                 if (!changed) continue;

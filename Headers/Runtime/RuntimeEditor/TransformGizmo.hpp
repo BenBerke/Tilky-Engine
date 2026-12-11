@@ -17,9 +17,9 @@ struct ImDrawList;
 // three together, each scaling by how far it is dragged (twice as far out =
 // twice the scale). Handles are
 // coloured by axis (a plane by the axis it is perpendicular to) with the Map
-// Editor's gizmo colours, and drawn over the 3D view with ImGui. Moves and
-// scales snap to the Map Editor grid and rotations to 15 degrees unless
-// `snap` is false.
+// Editor's gizmo colours, and drawn over the 3D view with ImGui. Moves snap
+// to the Map Editor grid, scales to SCALE_SNAP_STEP and rotations to 15
+// degrees unless `snap` is false.
 namespace TransformGizmo {
     enum class Tool {
         Move,
@@ -30,11 +30,15 @@ namespace TransformGizmo {
     // The smallest scale an unsnapped scale drag leaves.
     inline constexpr float MIN_SCALE = 0.01f;
 
-    // A Transform scale value a scale drag leaves: on the grid (at least one
-    // step) when snapping, otherwise just kept above zero. Shared with the 2D
-    // map's scale handles.
-    [[nodiscard]] inline float FinishScale(const float value, const bool snapToGrid, const float gridSize) {
-        if (snapToGrid) return std::max(std::round(value / gridSize) * gridSize, gridSize);
+    // What a snapped scale drag steps by. Scale is a multiplier (1 = as
+    // authored), so it snaps to quarters, not to the map grid.
+    inline constexpr float SCALE_SNAP_STEP = 0.25f;
+
+    // A Transform scale value a scale drag leaves: a multiple of
+    // SCALE_SNAP_STEP (at least one step) when snapping, otherwise just kept
+    // above zero. Shared with the 2D map's scale handles.
+    [[nodiscard]] inline float FinishScale(const float value, const bool snap) {
+        if (snap) return std::max(std::round(value / SCALE_SNAP_STEP) * SCALE_SNAP_STEP, SCALE_SNAP_STEP);
         return std::max(value, MIN_SCALE);
     }
 

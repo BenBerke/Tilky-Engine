@@ -629,6 +629,8 @@ set(TILKY_RUNTIME_SOURCES
         src/Map/WallPieces.cpp
         src/Map/Gateways.cpp
         src/Map/TextureTiling.cpp
+        # BACKWARD COMPATIBILITY (remove in 3.0.0): see Headers/Map/EntityScaleUpgrade.hpp.
+        src/Map/EntityScaleUpgrade.cpp
 
         src/UISytem.cpp
 

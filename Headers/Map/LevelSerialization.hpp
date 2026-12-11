@@ -11,6 +11,14 @@
 #include "Headers/Objects/Level.hpp"
 
 namespace LevelSerialization {
+    // Written as "formatVersion" in every level, prefab, UI layout and save
+    // game. Data without it is version 1.
+    //   1: Transform scale was a size in world units (default 64).
+    //   2: Transform scale is a multiplier, 1 = as authored; collider sizes
+    //      are in world units (EntityScaleUpgrade converts version 1).
+    inline constexpr int FORMAT_VERSION = 2;
+    inline constexpr const char* FORMAT_VERSION_KEY = "formatVersion";
+
     // A script's public fields as JSON text - the field manifest the exporter
     // writes next to each precompiled script (see TilkyExporter.cpp).
     std::string ScriptPublicFieldsToJsonText(const std::vector<ScriptPublicField>& fields);

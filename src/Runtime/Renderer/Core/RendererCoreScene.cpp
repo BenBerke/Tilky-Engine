@@ -611,6 +611,12 @@ void RendererCore::BuildGpuSectors() {
 // Sprites, stains and particles
 // ============================================================================
 
+namespace {
+    // GpuSprite::flags.x bits; SPRITE_* in Rendering.vs.glsl.
+    constexpr int SPRITE_STATIC = 1;            // turned with its rotation instead of facing the camera
+    constexpr int SPRITE_SIZE_FROM_TEXTURE = 2; // width/height are multipliers of the picture's size
+}
+
 void RendererCore::BuildGpuSprites() {
     gpuSprites.clear();
     ClearMaskOnly(MaskSource::Sprites);
@@ -637,7 +643,7 @@ void RendererCore::BuildGpuSprites() {
 
         const Quaternion rotation = flatRotation != nullptr ? *flatRotation : Quaternion::Identity();
         gpuSprite.rotation = {rotation.x, rotation.y, rotation.z, rotation.w};
-        gpuSprite.flags = {flatRotation != nullptr ? 1 : 0, 0, 0, 0};
+        gpuSprite.flags = {flatRotation != nullptr ? SPRITE_STATIC : 0, 0, 0, 0};
 
         gpuSprites.push_back(gpuSprite);
     };
@@ -670,11 +676,13 @@ void RendererCore::BuildGpuSprites() {
 
         const Vector3 position = transform->LocalToWorld(spriteComponent.offset);
 
+        // Scale multiplies the picture's own size, which the shader takes
+        // from each view's texture (flags.x bit SPRITE_SIZE_FROM_TEXTURE).
         gpuSprite.positionSize = {
             position.x,
             position.y,
             position.z,
-            transform->scale.z
+            std::abs(transform->scale.y)
         };
 
 
@@ -716,7 +724,7 @@ void RendererCore::BuildGpuSprites() {
         const Vector3 facing = QuaternionMath::Rotate(transform->rotation, QuaternionMath::LocalForward());
 
         gpuSprite.data = {
-            transform->scale.x,
+            std::abs(transform->scale.x),
             static_cast<float>(spriteComponent.sideCount),
             facing.x,
             facing.z
@@ -736,7 +744,7 @@ void RendererCore::BuildGpuSprites() {
         const Entity* owner = level.GetEntity(spriteComponent.ownerID);
 
         gpuSprite.flags = {
-            spriteComponent.isStatic ? 1 : 0,
+            (spriteComponent.isStatic ? SPRITE_STATIC : 0) | SPRITE_SIZE_FROM_TEXTURE,
             EntityMetaData(spriteComponent.ownerID),
             owner != nullptr ? owner->state : 0,
             owner != nullptr ? PackShaderMask(owner->shaderMask, owner->HasFlag(Entity::EntityFlag::MASK_ONLY), MaskSource::Sprites) : 0
@@ -1352,7 +1360,8 @@ namespace RendererGpu::Models {
             {2.0f * (q.x * q.z + q.y * q.w), 2.0f * (q.y * q.z - q.x * q.w), 1.0f - 2.0f * (q.x * q.x + q.y * q.y)}
         };
 
-        const float scale[3] = {transform.scale.x, transform.scale.y, transform.scale.z};
+        // The mesh is fitted into a 1-unit box, MODEL_BASE_SIZE units at scale 1.
+        const float scale[3] = {transform.scale.x * MODEL_BASE_SIZE, transform.scale.y * MODEL_BASE_SIZE, transform.scale.z * MODEL_BASE_SIZE};
 
         GpuModelInstance instance;
 

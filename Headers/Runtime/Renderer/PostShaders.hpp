@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -44,7 +45,13 @@ namespace PostShaders {
 
     // ---- The user's uniforms ----
 
-    enum class UniformType : std::uint8_t { Float, Vec2, Vec3, Vec4, Int, Bool };
+    // Texture: a post shader's `uniform sampler2D name;`. Its image is an
+    // image asset (TextureFor), read pixel-exact: nearest, clamped at the
+    // edges, no mipmaps, (0, 0) the bottom left like vUV.
+    enum class UniformType : std::uint8_t { Float, Vec2, Vec3, Vec4, Int, Bool, Texture };
+
+    // The most textures one post shader may declare.
+    inline constexpr int kMaxTextures = 8;
 
     // Up to four numbers; an int or bool is v[0] (bool: 0 or 1).
     struct UniformValue {
@@ -55,6 +62,7 @@ namespace PostShaders {
         std::string name;
         UniformType type = UniformType::Float;
         UniformValue startValue; // `= value` in the file, else zero
+        std::string startTexture; // a Texture's `= "path"` in the file, else empty
         int line = 0;            // 1-based, in the user's file
     };
 
@@ -188,6 +196,43 @@ namespace PostShaders {
     void SetParam(const std::string& shader, const std::string& name, const UniformValue& value);
     [[nodiscard]] const UniformValue* FindParam(const std::string& shader, const std::string& name);
 
+    // ---- Texture uniforms ----
+
+    // A Texture uniform's image from Lua (an image asset path; empty = none),
+    // until the level ends, like SetParam.
+    void SetTextureParam(const std::string& shader, const std::string& name, const std::string& texture);
+
+    // The image a Texture uniform reads: Lua's, else Project Settings', else
+    // the file's `= "path"`. Empty = none (it reads black).
+    [[nodiscard]] std::string TextureFor(const std::string& shader, const UserUniform& uniform);
+
+    // Every image a post shader may read (start values in every Shader file,
+    // Project Settings' and Lua's): the texture atlas leaves them out.
+    [[nodiscard]] std::set<std::string> TextureAssets();
+
+    // An image for a Texture uniform, as the GPU takes it: one channel when
+    // every pixel is an opaque grey (the renderer shows it as grey, r = g = b,
+    // a = 1), else RGBA. Rows bottom first when `bottomRowFirst` (OpenGL),
+    // else top first (Vulkan, whose post header flips every lookup).
+    struct TextureImage {
+        int width = 0;
+        int height = 0;
+        int channels = 4; // 1 or 4
+        std::vector<unsigned char> pixels;
+    };
+    bool LoadTextureImage(const std::string& texture, bool bottomRowFirst, TextureImage& out, std::string& error);
+
+    // What a renderer remembers about one loaded image, to load it again
+    // when the file changes (not in an exported game).
+    struct TextureWatch {
+        std::int64_t writeStamp = 0;
+        std::uint64_t lastCheckMs = 0;
+        bool tried = false;
+    };
+    // True when the image should be (re)loaded now: the first time, then
+    // every half second if its write time changed.
+    bool PollTexture(TextureWatch& watch, const std::string& texture);
+
     // ---- The editor's Scene view ----
 
     enum class PreviewMode : std::uint8_t { None, ProjectDefault, Shader };
@@ -222,6 +267,9 @@ namespace PostShaders {
     struct Settings {
         std::vector<std::string> defaultStack; // Shader asset paths, first runs first
         std::string defaultVertexShader;       // empty = none ("vertexShader": {"default": ...})
+        // Texture uniforms' images, per shader and uniform name; they win
+        // over the file's `= "path"` ("postShaders": {"textures": ...}).
+        std::map<std::string, std::map<std::string, std::string>> textures;
     };
 
     Settings& CurrentSettings();
@@ -231,6 +279,8 @@ namespace PostShaders {
     // A Shader asset was renamed or moved: the settings and the preview
     // follow. True if the settings named it (save them).
     bool RenameReference(const std::string& oldReference, const std::string& newReference);
+    // The same for an image: Project Settings' textures and Lua's follow.
+    bool RenameTextureReference(const std::string& oldReference, const std::string& newReference);
 }
 
 #endif // TILKY_ENGINE_POST_SHADERS_HPP

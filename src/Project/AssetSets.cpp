@@ -17,6 +17,7 @@
 #include "Headers/Project/DefaultAssets.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
+#include "Headers/Runtime/Renderer/PostShaders.hpp"
 
 namespace AssetSets {
 namespace {
@@ -338,6 +339,14 @@ struct Collector::State {
         if (extension == ".bson" || extension == ".prefab" || extension == ".sectorpreset" || extension == ".uilayout" || extension == ".fpk") {
             WalkBson(path);
         }
+        else if (extension == ".glsl") {
+            // A post shader's textures: `uniform sampler2D x = "Textures/X.png";`.
+            std::string source;
+            if (AssetFS::ReadFile(path, source) && source.find("sampler2D") != std::string::npos)
+                for (const PostShaders::UserUniform& uniform : PostShaders::Parse(source).uniforms)
+                    if (uniform.type == PostShaders::UniformType::Texture && !uniform.startTexture.empty())
+                        MatchExact(uniform.startTexture);
+        }
         else if (extension == ".lua") {
             std::string source;
             if (AssetFS::ReadFile(path, source))
@@ -408,6 +417,11 @@ std::set<std::string> Collector::Always(const fs::path& projectSettingsFile) {
                 if (result.insert(file).second) state->Walk(file);
             }
     }
+
+    // Shaders are found by name at runtime (Lua, Project Settings), so every
+    // one's textures are always there; the atlas leaves them out.
+    for (const std::string& file : state->files)
+        if (ExtensionOf(file) == ".glsl") state->Walk(file);
 
     std::string text;
     if (AssetFS::ReadFile(projectSettingsFile, text)) {

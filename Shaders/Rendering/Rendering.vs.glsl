@@ -28,6 +28,10 @@
 #define SLOPE_PLUS_Z 2
 #define SLOPE_MINUS_Z 3
 
+// Sprite.flags.x bits (RendererCoreScene.cpp).
+#define SPRITE_STATIC 1
+#define SPRITE_SIZE_FROM_TEXTURE 2
+
 struct Sprite {
     vec4 positionSize;
     vec4 color;
@@ -36,7 +40,7 @@ struct Sprite {
     ivec4 textureIndices1; // S, SW, W, NW
 
     vec4 data;
-// data.x = sprite width
+// data.x = sprite width (a multiplier of the picture's width with SPRITE_SIZE_FROM_TEXTURE)
 // data.y = sideCount
 // data.z = facing.x (rotation's local +Z on the map)
 // data.w = facing.z
@@ -45,7 +49,8 @@ struct Sprite {
 // Quaternion layout: x, y, z, w
 
     ivec4 flags;
-// flags.x = isStatic
+// flags.x = SPRITE_STATIC | SPRITE_SIZE_FROM_TEXTURE bits
+// positionSize.w = sprite height (a multiplier of the picture's height with SPRITE_SIZE_FROM_TEXTURE)
 // flags.y = SurfaceMetaData flags of the owning entity
 // flags.z = the owning entity's Object State (0 for particles and stains)
 };
@@ -586,9 +591,18 @@ void renderSprite() {
 
     float spriteHeight = sprite.positionSize.w;
     float spriteWidth = sprite.data.x;
-    float halfWidth = spriteWidth * 0.5;
 
     int textureIndex = SelectSpriteTextureIndex(sprite, spriteWorldPos);
+
+    // Entity sprites: the Transform's scale times this view's picture size,
+    // as MapQueries::SpriteWorldSize works it out on the CPU.
+    if ((sprite.flags.x & SPRITE_SIZE_FROM_TEXTURE) != 0) {
+        vec2 pictureSize = GetTextureTileSize(textureIndex);
+        spriteWidth *= pictureSize.x;
+        spriteHeight *= pictureSize.y;
+    }
+
+    float halfWidth = spriteWidth * 0.5;
 
     float side;
     float heightT;
@@ -620,7 +634,7 @@ void renderSprite() {
     vec3 spriteRight;
     vec3 spriteUp;
 
-    if (sprite.flags.x != 0) {
+    if ((sprite.flags.x & SPRITE_STATIC) != 0) {
         spriteRight = RotateByQuaternion(
         vec3(1.0, 0.0, 0.0),
         sprite.rotation

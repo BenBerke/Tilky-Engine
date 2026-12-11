@@ -22,6 +22,7 @@ Every number used below is described in full on [Tune the feel](18-Tune-The-Feel
 |---|---|
 | [Remove grenades](#remove-grenades) | Untick **QuickActions > Can Throw Grenades** on the Player prefab |
 | [Remove the kick](#remove-the-kick) | Untick **QuickActions > Can Kick** on the Player prefab |
+| [Turn on autoaim](#turn-on-autoaim) | Tick **WeaponHolder > Auto Aim** on the Player prefab |
 | Change the kick or grenade key | **QuickActions** script on the Player prefab: **Kick Key** (F), **Grenade Key** (G) |
 | [Remove screen shake](#remove-screen-shake-and-recoil) | **ViewFeel > Shake Degrees** to 0 |
 | [Remove recoil](#remove-screen-shake-and-recoil) | **ViewFeel > Max Kick** to 0 |
@@ -69,6 +70,24 @@ entity:GetScript("QuickActions").canThrowGrenades = true
 
 Untick **Can Kick**. F then does nothing. Explosive Barrels can still be shot, they just can't be kicked into a
 crowd any more. A script can switch it with `canKick`, the same way as grenades above.
+
+## Turn on autoaim
+
+**Where:** `Prefabs/Player/Player.prefab`, the **WeaponHolder** script.
+
+Shots go where the crosshair points. Tick **Auto Aim** to have the kit aim up and down for you, as Doom does:
+when a monster is ahead within **Auto Aim Range** (1024, Doom's), or a few degrees to either side, every shot
+goes up or down to hit it, wherever the crosshair is pointing. Only monsters you could see from where you
+stand pull the aim: one behind a ledge or a closed door doesn't. Bullets and melee keep your left-right aim,
+as in Doom. Rockets and plasma also turn toward a monster found to the side.
+
+A script can switch it with `autoAim`, for example from an options menu:
+
+```lua
+entity:GetScript("WeaponHolder").autoAim = true
+```
+
+The kit finds the monster with [`Game.Raycast2D`](../Game.md#raycast2d).
 
 ## Remove screen shake and recoil
 

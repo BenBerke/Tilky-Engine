@@ -763,7 +763,7 @@ local function SpawnMissile(turn, raise, extraTics)
     -- Doom starts it half a tic along (P_CheckMissileSpawn), the Revenant's a tic more.
     local ahead = 0.5 + (extraTics or 0)
     local start = Vector3(me.x, me.y + 32 + (raise or 0), me.z) + velocity * (ahead / TICRATE)
-    shot.transform.position = start - Vector3(0, shot.transform.scale.z * 0.5, 0)
+    shot.transform.position = start - Vector3(0, shot.boxSize.y * 0.5, 0)
     Global.LaunchOrders = Global.LaunchOrders or {}
     Global.LaunchOrders[shot.id] = { owner = entity, direction = velocity, velocity = velocity, target = target }
     PlaySound(def.missileSound)
@@ -1035,7 +1035,7 @@ local function FireTic()
     local p = fireVictim.transform.position
     local f = fireVictim.transform.forward
     local flat = mathT.Vector3Normalize(Vector3(f.x, 0, f.z))
-    fire.transform.position = Vector3(p.x + flat.x * 24, p.y - fire.transform.scale.z * 0.5, p.z + flat.z * 24)
+    fire.transform.position = Vector3(p.x + flat.x * 24, p.y - fire.boxSize.y * 0.5, p.z + flat.z * 24)
 end
 
 function Actions.VileStart() PlaySound(def.attackSound) end
@@ -1092,7 +1092,7 @@ function Actions.VileAttack()
     local p = target.transform.position
     local flat = Forward(angle)
     local spot = Vector3(p.x - flat.x * 24, p.y, p.z - flat.z * 24)
-    fire.transform.position = spot - Vector3(0, fire.transform.scale.z * 0.5, 0)
+    fire.transform.position = spot - Vector3(0, fire.boxSize.y * 0.5, 0)
     RadiusAttack(spot, 70)
     if Global.Fx ~= nil then Global.Fx.Blast(spot + Vector3(0, 16, 0), 70) end
 end

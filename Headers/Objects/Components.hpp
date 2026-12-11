@@ -392,6 +392,10 @@ struct ComponentMonsterAI {
 // relative to the project's Assets folder, extension included (same as
 // texture references), e.g. "Models/crate.glb". Entities using the same file
 // share its GPU data; see OpenGLModel.cpp.
+// ModelLoader fits every model into a 1-unit box; at Transform scale 1 it is
+// drawn MODEL_BASE_SIZE units on its largest side.
+inline constexpr float MODEL_BASE_SIZE = 64.0f;
+
 struct ComponentModel {
     ID ownerID = static_cast<ID>(-1);
     ComponentInstanceID instanceID = INVALID_COMPONENT_INSTANCE_ID;
@@ -485,12 +489,12 @@ struct ComponentCollider {
     // Write through ColliderStorage::SetOwnerEnabled, like isActive.
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
 
-    // Local size, multiplied per axis by the Transform's scale.
+    // Size in world units, multiplied per axis by the Transform's scale.
     // Box: the AABB's size. Sphere: x is the radius (scaled by scale.x only).
     // Capsule: x is the radius (scaled by scale.x), y the total height
     // (scaled by scale.y, caps included, at least 2 * radius).
-    // Defaults: Doom's player (radius 16, 56 tall) on the default Transform scale 64.
-    Vector3 scale = {0.25f, 0.875f, 0.25f};
+    // Defaults: Doom's player (radius 16, 56 tall) on the default Transform scale 1.
+    Vector3 scale = {16.0f, 56.0f, 16.0f};
 
     // World units, not scaled by the Transform.
     float stepSize = 24.0f; // Doom's step height
@@ -893,7 +897,9 @@ struct ComponentTransform {
 
     float relativeHeight = 0.0f;
 
-    Vector3 scale = {64.0f, 64.0f, 64.0f};
+    // A multiplier, 1 = as authored: a sprite's picture at its pixel size
+    // (TextureTiling), a model at MODEL_BASE_SIZE, a collider at its own size.
+    Vector3 scale = {1.0f, 1.0f, 1.0f};
 
     int sectorIndex = -1; // Stores the index of the sector in level.sectors vector. Allows for fast lookup
     ID sectorId = std::numeric_limits<ID>::max(); // Stores the absoulete ID of the sector, this should be for things like scripting

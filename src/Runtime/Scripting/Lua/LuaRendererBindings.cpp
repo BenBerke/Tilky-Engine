@@ -45,10 +45,11 @@ namespace {
                        "with the project's default (Project Settings > Default Assets) again." + shaderDoc),
                 Method("GetVertexShader", {}, "string|nil",
                        "The vertex shader running now, as a path in Assets, or nil."),
-                Method("SetShaderParam", {Param("shader", "string"), Param("name", "string"), Param("value", "number|boolean|Vector2|Vector3|Vector4")}, {},
+                Method("SetShaderParam", {Param("shader", "string"), Param("name", "string"), Param("value", "number|boolean|Vector2|Vector3|Vector4|string")}, {},
                        "Sets one of the shader's own uniforms (`uniform float strength = 1.0;` in its file) until the level "
                        "ends, whether or not the shader is on. Numbers go to float and int uniforms, true/false to bool, "
-                       "Vector2/3/4 to vec2/3/4." + shaderDoc),
+                       "Vector2/3/4 to vec2/3/4, and an image's path in Assets (\"Textures/Noise.png\") to a sampler2D "
+                       "(\"\" = none, reads black)." + shaderDoc),
             }));
     }
 
@@ -106,6 +107,12 @@ void LuaScriptSystem::RegisterRendererBindings(sol::state& lua) {
         const auto path = ShaderArgument(shader, "SetShaderParam");
         if (!path) return;
 
+        // An image for a sampler2D uniform.
+        if (value.is<std::string>()) {
+            PostShaders::SetTextureParam(*path, name, value.as<std::string>());
+            return;
+        }
+
         PostShaders::UniformValue set;
         if (value.is<bool>()) set.v[0] = value.as<bool>() ? 1.0f : 0.0f;
         else if (value.is<double>()) set.v[0] = static_cast<float>(value.as<double>());
@@ -128,7 +135,7 @@ void LuaScriptSystem::RegisterRendererBindings(sol::state& lua) {
             set.v[3] = v.w;
         }
         else {
-            spdlog::warn("Renderer.SetShaderParam(\"{}\", \"{}\"): the value must be a number, true/false or a Vector2/3/4", *path, name);
+            spdlog::warn("Renderer.SetShaderParam(\"{}\", \"{}\"): the value must be a number, true/false, a Vector2/3/4 or an image's path", *path, name);
             return;
         }
 

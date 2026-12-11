@@ -29,6 +29,7 @@
 #include "Headers/Objects/Wall.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Map/MapQueries.hpp"
+#include "Headers/Map/EntityScaleUpgrade.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaScripting.hpp"
 
 using json = nlohmann::json;
@@ -3077,6 +3078,10 @@ namespace LevelSerialization {
                 LoadLevelStats(levelData, loadedLevel);
 
                 if (!BuildVariant::IsStandalone()) LoadMetadata(levelData, loadedLevel);
+
+                // BACKWARD COMPATIBILITY (remove in 3.0.0): see EntityScaleUpgrade.hpp.
+                // Before the prefab sync below, which loads (and so upgrades) the prefabs.
+                if (levelData.value(FORMAT_VERSION_KEY, 1) < 2) EntityScaleUpgrade::Apply(loadedLevel);
             }
             catch (const nlohmann::json::exception& e) {
                 SetError(errorMessage, "Level BSON schema error while loading " + source + ": " + e.what());
@@ -3157,6 +3162,7 @@ namespace LevelSerialization {
         json BuildLevelData(const Level& level, const LevelExtraData* extraData) {
             json levelData;
 
+            levelData[FORMAT_VERSION_KEY] = FORMAT_VERSION;
             levelData["id"] = level.id;
             levelData["name"] = level.name;
             levelData["nextEntityID"] = level.nextEntityID;
@@ -3191,15 +3197,21 @@ namespace LevelSerialization {
             if (const Entity* entity = level.GetEntity(entityID)) entities.push_back(entity);
 
         json data;
+        data[FORMAT_VERSION_KEY] = FORMAT_VERSION;
         SaveEntities(data, entities);
         SaveComponents(data, level, entities);
         return data;
     }
 
     bool EntitiesFromJson(const json& data, Level& outLevel, std::string* errorMessage) {
+        const std::size_t firstNewEntity = outLevel.entities.size();
+
         try {
             LoadEntities(data, outLevel);
             LoadComponents(data, outLevel);
+
+            // BACKWARD COMPATIBILITY (remove in 3.0.0): see EntityScaleUpgrade.hpp.
+            if (data.value(FORMAT_VERSION_KEY, 1) < 2) EntityScaleUpgrade::Apply(outLevel, firstNewEntity);
         }
         catch (const std::exception& e) {
             SetError(errorMessage, std::string("Entity data schema error: ") + e.what());

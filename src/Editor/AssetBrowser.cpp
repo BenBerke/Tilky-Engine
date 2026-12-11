@@ -3844,6 +3844,8 @@ void AssetBrowser::NotifyAssetReferenceRenamed(
             flipbookEditor.RenameTextureReference(oldReference, newReference);
             if (DefaultAssets::RenameTextureReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
                 spdlog::error("Couldn't save the renamed default texture to the project settings");
+            if (PostShaders::RenameTextureReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
+                spdlog::error("Couldn't save the renamed post shader texture to the project settings");
             break;
         case AssetKind::Flipbook:
             LevelManager::RenameFlipbookReference(oldReference, newReference);

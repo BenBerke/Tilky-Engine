@@ -65,7 +65,7 @@ function FixedUpdate()
     if floor == nil then floor, ceiling = p.y, p.y + 1000000 end
     if not landed then
         p = Vector3(p.x, p.y + velocityY, p.z)
-        local height = entity.transform.scale.z
+        local height = entity.boxSize.y
         if p.y + height > ceiling then
             p = Vector3(p.x, ceiling - height, p.z)
             if velocityY > 0 then velocityY = 0 end

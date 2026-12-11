@@ -145,13 +145,23 @@ namespace {
             if (transform == nullptr) continue;
 
             const Vector2 centre = view.ToScreen({transform->position.x, transform->position.z});
-            const Vector2 half = {
-                std::max(std::max(std::abs(transform->scale.x), MIN_ENTITY_SIZE) * 0.5f * view.zoom, minHalfPixels),
-                std::max(std::max(std::abs(transform->scale.z), MIN_ENTITY_SIZE) * 0.5f * view.zoom, minHalfPixels)
-            };
 
             const ComponentSprite* sprite = level.sprites.Get(entity.id);
             const bool textured = sprite != nullptr && !sprite->textureFileNames.empty() && !sprite->textureFileNames[0].empty();
+
+            // A picture is drawn at its own size (width by height); anything
+            // else is its footprint.
+            Vector2 size;
+            if (textured) size = MapQueries::SpriteWorldSize(*sprite, *transform);
+            else {
+                const Vector3 box = MapQueries::EntityBoxSize(level, *transform);
+                size = {box.x, box.z};
+            }
+
+            const Vector2 half = {
+                std::max(std::max(size.x, MIN_ENTITY_SIZE) * 0.5f * view.zoom, minHalfPixels),
+                std::max(std::max(size.y, MIN_ENTITY_SIZE) * 0.5f * view.zoom, minHalfPixels)
+            };
 
             AddQuad(Layer::Top,
                     {centre.x - half.x, centre.y - half.y}, {centre.x + half.x, centre.y - half.y},

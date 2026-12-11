@@ -160,7 +160,7 @@ end
 
 local function HeightOf(e)
     local c = e.collider
-    if c == nil then return e.transform.scale.z end
+    if c == nil then return e.boxSize.y end
     local s = e.transform.scale
     if c.type == ColliderType.Box then return c.scale.y * math.abs(s.y) end
     local radius = c.scale.x * math.abs(s.x)

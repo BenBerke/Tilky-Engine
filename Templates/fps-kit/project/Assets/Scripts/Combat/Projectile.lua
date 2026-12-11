@@ -52,7 +52,7 @@ end
 
 -- The middle of the sprite: the Transform's position is at the sprite's bottom.
 local function Centre()
-    return entity.transform.position + Vector3(0, entity.transform.scale.z * 0.5, 0)
+    return entity.transform.position + Vector3(0, entity.boxSize.y * 0.5, 0)
 end
 
 -- A damage roll. With damageMultipleOf, only multiples of it (Doom's 1d8 x damage).
@@ -83,7 +83,7 @@ local function Explode(hit)
 
     if impactPrefab ~= nil then
         local impact = Game.CreateEntity(impactPrefab)
-        impact.transform.position = at - Vector3(0, impact.transform.scale.z * 0.5, 0)
+        impact.transform.position = at - Vector3(0, impact.boxSize.y * 0.5, 0)
 
         -- An explosion wants to know who to blame for what it hits, and the SKAG's
         -- spray which way the shot was flying.

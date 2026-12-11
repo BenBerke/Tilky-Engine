@@ -391,6 +391,18 @@ namespace {
                 "A rayType other than RayType.General (the default) fires the Receive Ray events of what it hits and of "
                 "every linedef it passes, with the ignored entity as the instigator."
             ),
+            Method(
+                "Raycast2D",
+                {
+                    Param("origin", "Vector3"), Param("direction", "Vector3"), Param("length", "number"),
+                    Param("ignoredEntityID", "integer"), Param("requireCollider", "boolean"), Param("rayType", "RayType?"),
+                },
+                "table",
+                "Doom-style autoaim: a ray over the top-down map that finds the first entity visible at any up/down angle "
+                "through the openings, floors and ceilings it passes (origin.y is the eye height, direction.y is ignored). "
+                "Same table as Game.Raycast; for an entity, position is the middle of the part that shows, so aim the real shot there. "
+                "length and distance are top-down."
+            ),
             Method("EmitParticles", {Param("prefab", "Entity|string"), Param("position", "Vector3"), Param("direction", "Vector3?"), Param("scale", "number?")}, "integer",
                    "Fires every Particle Emitter on a prefab at a point, without spawning anything. prefab is an Entity field holding a prefab "
                    "or a path like \"Prefabs/Effects/Blood.prefab\". direction left out uses each emitter's own. scale multiplies its burst numbers. Returns how many it made."),
@@ -1011,6 +1023,28 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
                               ignoredID,
                               requireCollider,
                               LuaRayHit::ToRayType(type, "Game.Raycast")
+                          ));
+                      }
+    );
+
+    game.set_function("Raycast2D",
+                      [](sol::this_state state,
+                         const Vector3 &pos,
+                         const Vector3 &dir,
+                         const float length,
+                         const ID ignoredID,
+                         const bool requireCollider,
+                         const sol::optional<int> type) -> sol::object {
+                          Level &level = LevelManager::CurrentLevel();
+
+                          return LuaRayHit::ToLua(state, level, GameFunctions::Raycast2D(
+                              level,
+                              pos,
+                              dir,
+                              length,
+                              ignoredID,
+                              requireCollider,
+                              LuaRayHit::ToRayType(type, "Game.Raycast2D")
                           ));
                       }
     );

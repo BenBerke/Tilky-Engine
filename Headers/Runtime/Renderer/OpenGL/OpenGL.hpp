@@ -368,6 +368,16 @@ private:
 
     std::unordered_map<std::string, PostShaderProgram> postPrograms;
 
+    // Images the post shaders' texture uniforms read, by asset path; loaded
+    // the first time one is used and again when the file changes. 0 = the
+    // file couldn't be read (the uniform reads black).
+    struct PostTexture {
+        GLuint texture = 0;
+        PostShaders::TextureWatch watch;
+    };
+    std::unordered_map<std::string, PostTexture> postTextures;
+    GLuint AcquirePostTexture(const std::string& texture);
+
     // The world is drawn into postScene (colour + depth/stencil textures),
     // the shaders go back and forth between postPing[0/1], and the result is
     // copied back into postScene for what's drawn after them, then onto the

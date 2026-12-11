@@ -67,6 +67,7 @@ nothing. Check `isValid` on any entity you keep around between frames.
 | `name` | string | read/write | The display name. |
 | `enabled` | boolean | read/write | Whether the entity is switched on: drawn, solid, heard and running its scripts. See [enabled](#enabled). |
 | `tagCount` | integer | read-only | Number of tags. |
+| `boxSize` | Vector3 | read-only | The box the entity takes up in rays without `requireCollider`: width (`x`), height above its feet (`y`) and depth (`z`). Its widest active [Sprite](Sprite.md) as drawn (as deep as it is wide, and up to the top of its highest sprite, offset included), else its [Model](Model.md) (64 × the Transform's scale), else 64 × the scale. |
 | `hasScript` | boolean | read-only | `true` if any script is attached. |
 
 ### Components

@@ -3450,6 +3450,10 @@ namespace {
                                MIN_COLLIDER_OUTLINE_THICKNESS, MAX_COLLIDER_OUTLINE_THICKNESS, "%.1f");
             HoverTooltip(Get("editor.tooltip.user_settings.collider_outline_thickness").c_str());
 
+            ImGui::SliderFloat(Get("editor.user_settings.entity_square_size").c_str(), &entitySquareSize,
+                               MIN_ENTITY_SQUARE_SIZE, MAX_ENTITY_SQUARE_SIZE, "%.0f");
+            HoverTooltip(Get("editor.tooltip.user_settings.entity_square_size").c_str());
+
             ImGui::SliderFloat(Get("editor.user_settings.event_link_thickness").c_str(), &eventLinkThickness,
                                MIN_EVENT_LINK_THICKNESS, MAX_EVENT_LINK_THICKNESS, "%.1f");
             HoverTooltip(Get("editor.tooltip.user_settings.event_link_thickness").c_str());
@@ -3783,6 +3787,68 @@ namespace {
         SoundManager::InvalidateMidiSounds();
     }
 
+    // A shader file's texture uniforms, read again when the file changes.
+    const std::vector<PostShaders::UserUniform>& PostShaderTextureUniforms(const std::string& shader) {
+        struct Cached {
+            std::int64_t stamp = -1;
+            std::uint64_t revision = 0;
+            std::vector<PostShaders::UserUniform> textures;
+        };
+        static std::unordered_map<std::string, Cached> cache;
+
+        Cached& cached = cache[shader];
+        const std::int64_t stamp = PostShaders::WriteStamp(shader);
+        const std::uint64_t revision = PostShaders::SourceRevision();
+        if (stamp != cached.stamp || revision != cached.revision) {
+            cached.stamp = stamp;
+            cached.revision = revision;
+            cached.textures.clear();
+            if (std::string source; PostShaders::ReadSource(shader, source))
+                for (const PostShaders::UserUniform& uniform : PostShaders::Parse(source).uniforms)
+                    if (uniform.type == PostShaders::UniformType::Texture) cached.textures.push_back(uniform);
+        }
+        return cached.textures;
+    }
+
+    // Under a post shader's row: an image field for each of its sampler2D
+    // uniforms. Empty = the file's own `= "path"`. True when one changed.
+    bool DrawPostShaderTextures(const std::string& shader) {
+        if (shader.empty()) return false;
+        const std::vector<PostShaders::UserUniform>& textures = PostShaderTextureUniforms(shader);
+        if (textures.empty()) return false;
+
+        bool changed = false;
+        ImGui::Indent();
+        for (const PostShaders::UserUniform& uniform : textures) {
+            ImGui::PushID(uniform.name.c_str());
+
+            auto& chosen = PostShaders::CurrentSettings().textures;
+            std::string value;
+            if (const auto it = chosen.find(shader); it != chosen.end())
+                if (const auto found = it->second.find(uniform.name); found != it->second.end()) value = found->second;
+
+            // No preview: a post shader's image can be a big lookup table.
+            if (DrawAssetField(uniform.name.c_str(), value, AssetKind::Texture)) {
+                if (!value.empty()) chosen[shader][uniform.name] = value;
+                else if (const auto it = chosen.find(shader); it != chosen.end()) {
+                    it->second.erase(uniform.name);
+                    if (it->second.empty()) chosen.erase(it);
+                }
+                changed = true;
+            }
+            HoverTooltip(Get("editor.tooltip.project.post_shaders.texture").c_str());
+
+            if (value.empty()) {
+                if (uniform.startTexture.empty()) ImGui::TextDisabled("%s", Get("editor.project.post_shaders.texture_none").c_str());
+                else ImGui::TextDisabled(Get("editor.project.post_shaders.texture_from_file").c_str(), uniform.startTexture.c_str());
+            }
+
+            ImGui::PopID();
+        }
+        ImGui::Unindent();
+        return changed;
+    }
+
     // Project Settings' default post shader stack: one Shader field per
     // row, in the order they run. True when it changed.
     bool DrawDefaultPostShaders() {
@@ -3823,6 +3889,8 @@ namespace {
             ImGui::SameLine();
             if (ImGui::SmallButton(Get("common.delete").c_str())) remove = index;
             HoverTooltip(Get("editor.tooltip.project.post_shaders.remove").c_str());
+
+            changed |= DrawPostShaderTextures(stack[static_cast<size_t>(index)]);
 
             ImGui::PopID();
         }

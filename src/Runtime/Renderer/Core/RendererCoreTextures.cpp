@@ -27,6 +27,7 @@
 #include "Headers/Map/TextureTiling.hpp"
 #include "Headers/Project/AssetSets.hpp"
 #include "Headers/Project/ProjectManager.hpp"
+#include "Headers/Runtime/Renderer/PostShaders.hpp"
 
 namespace fs = std::filesystem;
 
@@ -438,6 +439,12 @@ bool RendererCore::BuildTextureAtlasFromLevel() {
         lateTexturesGeneration = AssetSets::SessionGeneration();
     }
 #endif
+
+    // Images only post shaders read (sampler2D uniforms) get their own GPU
+    // texture: lookup tables can be big, and they'd fill the atlas for
+    // nothing. One a level draws too is added again below.
+    if (const std::set<std::string> postTextures = PostShaders::TextureAssets(); !postTextures.empty())
+        std::erase_if(referencedFileNames, [&](const std::string& fileName) { return postTextures.contains(fileName); });
 
     {
         std::set<std::string> alreadyListed(referencedFileNames.begin(), referencedFileNames.end());
