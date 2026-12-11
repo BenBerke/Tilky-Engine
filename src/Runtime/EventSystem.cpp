@@ -200,6 +200,9 @@ namespace {
     // and each entity's clock on the floor it is on.
     std::unordered_set<ID> stayFloors;
     std::unordered_map<ID, StayClock> stayFloorClocks;
+    // Seconds of (scaled) play since the level started: the one clock of Stay
+    // events with Level Clock on.
+    double stayLevelTime = 0.0;
     std::vector<RayReport> rayReports;
     std::vector<RayKey> lastRayKeys; // sorted, unique
     std::vector<DoorState> doors;
@@ -932,11 +935,13 @@ namespace {
 
     // Each entity in a sector with Stay in Sector events has a clock started
     // when it entered; an event of interval I fires each time it passes a
-    // multiple of I.
+    // multiple of I. An event with Level Clock on reads the level's clock
+    // (`levelBefore` -> `levelAfter`) instead, for every entity inside.
     // Stay events of sectors (`kind` SECTOR, `where` = lastSectors) or of
     // floors (FLOOR, lastFloors): `owners` have one, `clocks` count how long
     // each entity has been on its owner.
-    void FireStayEvents(Level& level, const float deltaTime, const EventOwnerKind kind, const std::unordered_map<ID, ID>& where,
+    void FireStayEvents(Level& level, const float deltaTime, const double levelBefore, const double levelAfter,
+                        const EventOwnerKind kind, const std::unordered_map<ID, ID>& where,
                         const std::unordered_set<ID>& owners, std::unordered_map<ID, StayClock>& clocks) {
         if (owners.empty()) {
             clocks.clear();
@@ -948,6 +953,7 @@ namespace {
             ID sectorID;
             float before;
             float after;
+            bool ownClock; // false the frame it came in: its own clock starts at 0
         };
         std::vector<Tick> ticks;
 
@@ -960,12 +966,16 @@ namespace {
             const auto [it, entered] = clocks.try_emplace(entityID, StayClock{sectorID, 0.0f});
             StayClock& clock = it->second;
 
-            if (!entered && clock.sectorID != sectorID) clock = {sectorID, 0.0f};
+            if (!entered && clock.sectorID != sectorID) {
+                clock = {sectorID, 0.0f};
+                ticks.push_back({entityID, sectorID, 0.0f, 0.0f, false});
+            }
             else if (!entered) {
                 const float before = clock.elapsed;
                 clock.elapsed += deltaTime;
-                ticks.push_back({entityID, sectorID, before, clock.elapsed});
+                ticks.push_back({entityID, sectorID, before, clock.elapsed, true});
             }
+            else ticks.push_back({entityID, sectorID, 0.0f, 0.0f, false});
         }
 
         for (const Tick& tick : ticks) {
@@ -973,13 +983,18 @@ namespace {
                 level, kind, tick.sectorID, tick.entityID, EntityTags(level, tick.entityID),
                 [&](const PayloadSectorEntityStay& stay) {
                     if (stay.interval <= 0.0f) return false;
+                    if (stay.levelClock)
+                        return std::floor(levelAfter / stay.interval) > std::floor(levelBefore / stay.interval);
+                    if (!tick.ownClock) return false;
                     return std::floor(tick.after / stay.interval) > std::floor(tick.before / stay.interval);
                 });
         }
     }
 
     void FireStayEvents(Level& level, const float deltaTime) {
-        FireStayEvents(level, deltaTime, EventOwnerKind::FLOOR, lastFloors, stayFloors, stayFloorClocks);
+        const double before = stayLevelTime;
+        stayLevelTime += deltaTime;
+        FireStayEvents(level, deltaTime, before, stayLevelTime, EventOwnerKind::FLOOR, lastFloors, stayFloors, stayFloorClocks);
     }
 
     // Every frame, for each enabled entity with a grounded Rigidbody that is in
@@ -3350,6 +3365,7 @@ namespace EventSystem {
         conditionWatches.clear();
         stayFloors.clear();
         stayFloorClocks.clear();
+        stayLevelTime = 0.0;
         rayReports.clear();
         lastRayKeys.clear();
         doors.clear();
@@ -4376,6 +4392,7 @@ namespace EventSystem {
         json stays = json::array();
         for (const auto& [entityID, clock] : stayFloorClocks) stays.push_back({entityID, clock.sectorID, clock.elapsed});
         state["stayClocks"] = std::move(stays);
+        state["stayLevelTime"] = stayLevelTime;
 
         json locks = json::array();
         for (const auto& [entityID, sectorID] : teleportLocks) locks.push_back({entityID, sectorID});
@@ -4564,6 +4581,7 @@ namespace EventSystem {
         each("stayClocks", [&](const json& item) {
             stayFloorClocks[item[0].get<ID>()] = StayClock{item[1].get<ID>(), item[2].get<float>()};
         });
+        if (const auto it = state.find("stayLevelTime"); it != state.end() && it->is_number()) stayLevelTime = it->get<double>();
 
         each("teleportLocks", [&](const json& item) { teleportLocks[item[0].get<ID>()] = item[1].get<ID>(); });
 

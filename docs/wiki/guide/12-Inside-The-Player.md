@@ -291,7 +291,9 @@ A preset holds ordinary events and dispatches, so you can build the same floor b
 
 1. Click the sector. On the floor that should hurt, open **Tags, Events and Dispatches** and add the
    event **Entity Stays In Sector**.
-2. Set **Filter Tags** to `Player` and **Interval** to 1, for once per second.
+2. Set **Filter Tags** to `Player` and **Interval** to 1, for once per second. Tick **Level Clock**, so the
+   floor hurts on the level's own beat, as in Doom. Without it each visit starts its own clock and a quick run
+   across the floor never hurts.
 3. Add a **Condition**: `RadSuit` equals 0. Now the suit protects you.
 4. Add a dispatch named **Hurt**: **Change Variable**, `IncomingDamage`, Set, 10.
 5. On it, click **+ Add Next Dispatch**, and choose the **Instigator** and its **Take Damage**.

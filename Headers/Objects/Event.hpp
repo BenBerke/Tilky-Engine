@@ -292,6 +292,11 @@ struct PayloadSectorEntityStay {
 
     TagFilter filter;
     float interval = 1.0f; // seconds
+    // Off: each entity on its own clock from when it came in (a quick visit
+    // shorter than the interval never fires). On: one clock for the whole
+    // level, firing for every entity inside each time it passes a multiple
+    // of the interval, the way Doom hurts on damaging floors.
+    bool levelClock = false;
 };
 
 // Fires every frame for each entity whose Rigidbody is grounded while it is

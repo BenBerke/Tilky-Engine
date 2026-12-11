@@ -34,6 +34,7 @@ inline void AddHurtFloor(SectorFloor& floor, const float damage, const float int
     PayloadSectorEntityStay stay;
     stay.filter = Only("Player");
     stay.interval = interval;
+    stay.levelClock = true; // Doom's beat: a quick run across still hurts if it lands on a tick
     floor.events.push_back(Ev(stay, {Self("Set Toxic Damage")}, If("RadSuit", EQ, 0)));
     if (suitLeak > 0.0f) floor.events.push_back(Ev(stay, {Self("Set Toxic Damage")}, If("RadSuit", GT, 0), 0, suitLeak));
     floor.dispatches.push_back(Dp("Set Toxic Damage", SetVar("IncomingDamage", damage), 0.0f,
