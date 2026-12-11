@@ -1737,12 +1737,9 @@ namespace MapEditorInternal {
         }
     }
 
-    // Copies the clipboard's entities that still exist. The primary lands
-    // under the cursor and the rest keep their offsets from it; heights are
-    // kept. The copies become the selection.
-    void PasteEntityClipboard(Level& level, const Vector2& mouseWorld, const char* labelKey) {
+    std::vector<ID> PasteEntityClipboard(Level& level, const Vector2& mouseWorld, const char* labelKey, const std::optional<float> targetHeight) {
         std::erase_if(entityClipboard, [&level](const ID id) { return level.GetEntity(id) == nullptr; });
-        if (entityClipboard.empty()) return;
+        if (entityClipboard.empty()) return {};
 
         EntitiesSnapshot before = CaptureEntitiesSnapshot();
         WallSnap::Snaps snapsBefore = WallSnap::All(); // copies of snapped entities are snapped too
@@ -1755,6 +1752,7 @@ namespace MapEditorInternal {
         const Vector2 offset = anchor != nullptr
             ? Vector2{mouseWorld.x - anchor->position.x, mouseWorld.y - anchor->position.z}
             : Vector2{0.0f, 0.0f};
+        const float heightOffset = anchor != nullptr && targetHeight.has_value() ? *targetHeight - anchor->position.y : 0.0f;
 
         std::vector<ID> pasted;
         pasted.reserve(entityClipboard.size());
@@ -1767,15 +1765,18 @@ namespace MapEditorInternal {
 
             const ID copyID = copies.front();
             if (ComponentTransform* transform = level.transforms.Get(copyID))
-                transform->SetPosition({transform->position.x + offset.x, transform->position.y, transform->position.z + offset.y});
+                transform->SetPosition({transform->position.x + offset.x, transform->position.y + heightOffset, transform->position.z + offset.y});
 
             pasted.push_back(copyID);
         }
+
+        if (pasted.empty()) return {};
 
         PushEntitiesUndo(std::move(before), labelKey, static_cast<int>(pasted.size()), std::move(snapsBefore));
 
         SelectEntity(pasted.front());
         selectedEntities = pasted;
+        return pasted;
     }
 
     void DuplicateSelectedEntities() {

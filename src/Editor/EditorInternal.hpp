@@ -2457,6 +2457,15 @@ namespace MapEditorInternal {
     // of the originals, selected in their place.
     void DuplicateSelectedEntities();
 
+    // Copies the clipboard's entities that still exist, each with its
+    // children. The primary (the first) lands at `target` (x, z) and the
+    // rest keep their offsets from it. Heights are kept, unless
+    // `targetHeight` is given: then the primary's feet go to it and the rest
+    // keep their height offsets too. One undo step; the copies become the
+    // selection and are returned, the primary first.
+    std::vector<ID> PasteEntityClipboard(Level& level, const Vector2& target, const char* labelKey,
+                                         std::optional<float> targetHeight = std::nullopt);
+
     // Texture preview / Texture View Mode access point. Textures are
     // identified by name (relative to the Assets folder), not by index.
     // Returns nullptr safely while it loads, or if the file is missing or

@@ -2455,6 +2455,70 @@ namespace {
         ImGuiDrawFunctions::ShowNotification(message, false, 1.5f);
     }
 
+    // Entity copy/paste shares the texture keys: Ctrl+C on a selected entity
+    // copies the entity selection (into the 2D map's entity clipboard), and
+    // then Ctrl+V pastes entities until a texture is copied again.
+    bool entityCopyIsLast = false;
+
+    // Ctrl+C with the cursor on a selected entity: the selection, primary
+    // first, into the entity clipboard. False when the cursor isn't on one.
+    bool CopyHoveredEntitySelection() {
+        if (hoveredSurface.entityID == INVALID_ID || !selectedEntityId.has_value() ||
+            std::ranges::find(selectedEntityIds, hoveredSurface.entityID) == selectedEntityIds.end()) return false;
+
+        auto& clipboard = MapEditorInternal::entityClipboard;
+        clipboard.assign(1, *selectedEntityId);
+
+        for (const ID id : selectedEntityIds)
+            if (id != *selectedEntityId) clipboard.push_back(id);
+
+        return true;
+    }
+
+    // Ctrl+V after an entity copy: the primary's feet where the mouse ray
+    // hits (pulled back a little, like a palette placement), the rest at
+    // their offsets from it. With nothing under the cursor, one grid step
+    // over from the originals. The copies become the selection.
+    void PasteEntitiesAtHover(Level& level, const bool hoverAllowed) {
+        auto& clipboard = MapEditorInternal::entityClipboard;
+        std::erase_if(clipboard, [&level](const ID id) { return level.GetEntity(id) == nullptr; });
+        if (clipboard.empty()) return;
+
+        Vector2 target;
+        std::optional<float> height;
+
+        if (hoverAllowed && hoveredSurface.type != RayHitType::None) {
+            constexpr float PULL_BACK = 0.01f;
+            const Vector3 at = hoveredHitPosition - hoveredRayDirection * PULL_BACK;
+            target = {at.x, at.z};
+            height = at.y;
+        }
+        else {
+            const ComponentTransform* anchor = nullptr;
+            for (const ID id : clipboard)
+                if ((anchor = level.transforms.Get(id)) != nullptr) break;
+            if (anchor == nullptr) return;
+
+            const auto step = static_cast<float>(MapEditorInternal::GRID_SIZE);
+            target = {anchor->position.x + step, anchor->position.z + step};
+        }
+
+        // The paste selects through the shared selection: this view's picks
+        // go there first, and the result comes back.
+        PushSharedSelection(level);
+        const std::vector<ID> pasted = MapEditorInternal::PasteEntityClipboard(level, target, "editor.history.paste_entities", height);
+        if (pasted.empty()) return;
+
+        for (const ID id : pasted)
+            if (ComponentTransform* transform = level.transforms.Get(id)) transform->UpdateObjectSectorAndFloor(level.sectors);
+
+        SelectOnlyEntity(pasted.front());
+        selectedEntityIds = pasted;
+
+        runtimeRenderer->RefreshTexturesIfLevelNeedsNew();
+        MapEditorInternal::MarkUnsavedChanges();
+    }
+
     // The hovered wall piece, floor or ceiling into the shared part
     // clipboard (MapEditorInternal::PartClipboard), which every copy fills.
     void CopyHoveredParts(const Level& level) {
@@ -3866,16 +3930,30 @@ namespace RuntimeEditor {
             // Texture copy / paste. Ctrl+C copies the texture with its
             // placement and the paste decides: Ctrl+V the texture only,
             // Alt+V with the placement. No Alt+C here (the 2D map keeps it).
+            // On a selected entity, Ctrl+C copies the entity selection
+            // instead, and Ctrl+V then pastes entities.
             if (GetComboDown(MapEditorInternal::COMBO_RT_COPY_TEXTURE) && !mouseBlockedByImGui) {
-                CopyHoveredParts(level);
+                if (CopyHoveredEntitySelection()) {
+                    entityCopyIsLast = true;
+                    ShowToastf("runtime_editor.toast.entities_copied", static_cast<int>(MapEditorInternal::entityClipboard.size()));
+                }
+                else {
+                    CopyHoveredParts(level);
 
-                if (CopyHoveredSurface(level, true))
-                    ImGuiDrawFunctions::ShowNotification(Localisation::Get("runtime_editor.toast.texture_copied").c_str(), false, 1.5f);
+                    if (CopyHoveredSurface(level, true)) {
+                        entityCopyIsLast = false;
+                        ImGuiDrawFunctions::ShowNotification(Localisation::Get("runtime_editor.toast.texture_copied").c_str(), false, 1.5f);
+                    }
+                }
             }
 
             const bool pasteWithPlacement = GetComboDown(MapEditorInternal::COMBO_RT_PASTE_TEXTURE_PLACEMENT);
+            const bool pasteEntities = entityCopyIsLast && !pasteWithPlacement && !TransformGizmo::IsDragging() &&
+                                       &level == &LevelManager::CurrentLevel() &&
+                                       GetComboDown(MapEditorInternal::COMBO_RT_PASTE_TEXTURE);
 
-            if (pasteWithPlacement || GetComboDown(MapEditorInternal::COMBO_RT_PASTE_TEXTURE)) {
+            if (pasteEntities) PasteEntitiesAtHover(level, !mouseBlockedByImGui);
+            else if (pasteWithPlacement || GetComboDown(MapEditorInternal::COMBO_RT_PASTE_TEXTURE)) {
                 UndoStep before = CaptureGeometry(level, pasteWithPlacement
                     ? "runtime_editor.history.paste_texture_placement"
                     : "runtime_editor.history.paste_texture");
