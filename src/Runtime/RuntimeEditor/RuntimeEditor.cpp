@@ -228,7 +228,7 @@ namespace {
             if (entityID == camera.ownerID) return;
 
             Entity* entity = level.GetEntity(entityID);
-            if (entity == nullptr || !entity->HasFlag(Entity::EntityFlag::ENABLED)) return;
+            if (entity == nullptr || !level.IsEntityActive(*entity)) return;
 
             picked = entity;
             pickedDistance = *distance;
@@ -3665,7 +3665,11 @@ namespace RuntimeEditor {
                     ratio(gizmoTarget->scale.z, scaleBefore.z)
                 };
 
-                for (const ID id : selectedEntityIds) {
+                // Not the children of something selected: they follow it
+                // (turned around it, not each on the spot).
+                const std::vector<ID> topmost = level.TopmostEntities(selectedEntityIds);
+
+                for (const ID id : topmost) {
                     if (id == *selectedEntityId) continue;
 
                     ComponentTransform* other = level.transforms.Get(id);
@@ -3682,6 +3686,10 @@ namespace RuntimeEditor {
                 }
             }
         }
+
+        // Children follow their parents, after the gizmo and before the
+        // snaps below.
+        level.UpdateEntityParenting(true);
 
         // After the gizmo, so a snapped entity dragged off its wall is back
         // on it before anything draws.

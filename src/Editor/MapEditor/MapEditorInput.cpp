@@ -1759,11 +1759,13 @@ namespace MapEditorInternal {
         std::vector<ID> pasted;
         pasted.reserve(entityClipboard.size());
 
-        for (const ID id : entityClipboard) {
-            // CreateEntity can grow the entity list, so copy before calling it.
-            Entity original = *level.GetEntity(id);
-            const ID copyID = level.CreateEntity(original);
+        // Each with its children, which follow it to the new place; a child
+        // that was copied along with its parent comes once, with the parent.
+        for (const ID id : level.TopmostEntities(entityClipboard)) {
+            const std::vector<ID> copies = level.CopyEntityWithChildren(id);
+            if (copies.empty()) continue;
 
+            const ID copyID = copies.front();
             if (ComponentTransform* transform = level.transforms.Get(copyID))
                 transform->SetPosition({transform->position.x + offset.x, transform->position.y, transform->position.z + offset.y});
 
@@ -3278,7 +3280,7 @@ namespace MapEditorInternal {
             selectedEntities.clear();
 
             EntitiesSnapshot before = CaptureEntitiesSnapshot();
-            for (const ID id : entitiesToDelete) level.DestroyEntity(id);
+            for (const ID id : entitiesToDelete) level.DestroyEntityAndChildren(id); // children go with their parent
             PushEntitiesUndo(std::move(before), "editor.history.delete_entities", static_cast<int>(entitiesToDelete.size()));
         }
         if (!selectedSectors.empty()) {

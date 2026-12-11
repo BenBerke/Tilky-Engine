@@ -8,9 +8,12 @@
 #include "Headers/Objects/ComponentRegistry.hpp"
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Math/Constants.hpp"
+#include "Headers/Math/Quaternion/QuaternionMath.hpp"
 
 #include <algorithm>
 #include <set>
+#include <unordered_map>
+#include <unordered_set>
 #include <string>
 #include <tuple>
 
@@ -226,6 +229,10 @@ ID Level::CreateEntity(Entity& copy) {
     entity.dispatches = copy.dispatches;
     entity.events = copy.events;
 
+    // Under the same parent. Measured against it at the next update, from
+    // wherever the copy is put by then.
+    entity.parentID = copy.parentID;
+
     // Runtime-only: the copy's events haven't fired yet.
     for (Event& event : entity.events) event.triggerCount = 0;
 
@@ -377,11 +384,17 @@ namespace {
 
 void Level::SetEntityEnabled(Entity& entity, const bool enabled) {
     entity.SetFlag(Entity::EntityFlag::ENABLED, enabled);
+    const ID entityID = entity.id;
     ApplyEntityEnabled(entity);
+
+    // Its children are in or out of the game with it.
+    for (const ID childID : GetEntityDescendants(entityID))
+        if (Entity* child = GetEntity(childID)) ApplyEntityEnabled(*child);
 }
 
 void Level::ApplyEntityEnabled(Entity& entity) {
-    const bool enabled = entity.HasFlag(Entity::EntityFlag::ENABLED);
+    // Its own flag and every parent's: a disabled parent takes it out too.
+    const bool enabled = IsEntityActive(entity);
 
     SetOwnerEnabled(sprites, entity.id, enabled);
     SetOwnerEnabled(audioSources, entity.id, enabled);
@@ -406,8 +419,11 @@ void Level::ApplyEntityEnabled(Entity& entity) {
 }
 
 void Level::SyncEntityEnabledStates() {
-    for (Entity& entity : entities)
-        if (!entity.HasFlag(Entity::EntityFlag::ENABLED) || entity.HasFlag(Entity::EntityFlag::ENABLED) != entity.HasFlag(Entity::EntityFlag::APPLIED_ENABLED)) ApplyEntityEnabled(entity);
+    for (Entity& entity : entities) {
+        // A parent's flag written directly changes its children's state too.
+        const bool active = IsEntityActive(entity);
+        if (!active || active != entity.HasFlag(Entity::EntityFlag::APPLIED_ENABLED)) ApplyEntityEnabled(entity);
+    }
 }
 
 void Level::ApplyAllEntityEnabled() {
@@ -416,6 +432,448 @@ void Level::ApplyAllEntityEnabled() {
 
 void Level::DestroyEntity(const Entity& entity) {
     DestroyEntity(entity.id);
+}
+
+// ---- Entity parenting ------------------------------------------------------
+
+namespace {
+    // A chain longer than this is a cycle (SetEntityParent refuses those,
+    // but a hand-edited file could hold one).
+    constexpr int MAX_PARENT_DEPTH = 256;
+
+    struct WorldTRS {
+        Vector3 position;
+        Quaternion rotation;
+        Vector3 scale;
+
+        [[nodiscard]] bool operator==(const WorldTRS& other) const {
+            return position == other.position && rotation == other.rotation && scale == other.scale;
+        }
+    };
+
+    WorldTRS ReadTRS(const ComponentTransform& transform) {
+        return {transform.position, transform.rotation, transform.scale};
+    }
+
+    Vector3 Multiply(const Vector3& a, const Vector3& b) {
+        return {a.x * b.x, a.y * b.y, a.z * b.z};
+    }
+
+    // a / b per axis; `fallback`'s axis where b's is 0 (a parent scaled to
+    // nothing can't tell where its child was).
+    Vector3 Divide(const Vector3& a, const Vector3& b, const Vector3& fallback) {
+        return {
+            b.x != 0.0f ? a.x / b.x : fallback.x,
+            b.y != 0.0f ? a.y / b.y : fallback.y,
+            b.z != 0.0f ? a.z / b.z : fallback.z
+        };
+    }
+
+    // Parent then local: the local offset is scaled and turned by the
+    // parent, rotations and scales combine.
+    WorldTRS Compose(const WorldTRS& parent, const Level::LocalTransform& local) {
+        return {
+            parent.position + QuaternionMath::Rotate(parent.rotation, Multiply(parent.scale, local.position)),
+            (parent.rotation * local.rotation).Normalized(),
+            Multiply(parent.scale, local.scale)
+        };
+    }
+
+    // The inverse of Compose.
+    Level::LocalTransform Decompose(const WorldTRS& parent, const WorldTRS& world, const Level::LocalTransform& fallback) {
+        const Quaternion inverse = parent.rotation.Inversed();
+        return {
+            Divide(QuaternionMath::Rotate(inverse, world.position - parent.position), parent.scale, fallback.position),
+            (inverse * world.rotation).Normalized(),
+            Divide(world.scale, parent.scale, fallback.scale)
+        };
+    }
+
+    Level::LocalTransform LocalOf(const Entity::ParentLink& link) {
+        return {link.localPosition, link.localRotation, link.localScale};
+    }
+
+    void StoreLocal(Entity::ParentLink& link, const Level::LocalTransform& local) {
+        link.localPosition = local.position;
+        link.localRotation = local.rotation;
+        link.localScale = local.scale;
+    }
+
+    void StoreParent(Entity::ParentLink& link, const WorldTRS& parent) {
+        link.parentPosition = parent.position;
+        link.parentRotation = parent.rotation;
+        link.parentScale = parent.scale;
+    }
+
+    void StoreWorld(Entity::ParentLink& link, const WorldTRS& world) {
+        link.worldPosition = world.position;
+        link.worldRotation = world.rotation;
+        link.worldScale = world.scale;
+    }
+
+    WorldTRS ParentOf(const Entity::ParentLink& link) {
+        return {link.parentPosition, link.parentRotation, link.parentScale};
+    }
+
+    WorldTRS LastWorldOf(const Entity::ParentLink& link) {
+        return {link.worldPosition, link.worldRotation, link.worldScale};
+    }
+
+    void WriteTRS(ComponentTransform& transform, const WorldTRS& world) {
+        transform.SetPosition(world.position); // marks it dirty: its sector may change
+        transform.rotation = world.rotation;
+        transform.scale = world.scale;
+    }
+
+    // Measures the link from the two transforms as they are now.
+    void MeasureLink(Entity& entity, const WorldTRS& parent, const WorldTRS& world) {
+        Entity::ParentLink& link = entity.parentLink;
+        StoreLocal(link, Decompose(parent, world, {}));
+        StoreParent(link, parent);
+        StoreWorld(link, world);
+        link.linkedParent = entity.parentID;
+    }
+
+    // Children lists for every entity that has one.
+    std::unordered_map<ID, std::vector<ID>> ChildrenMap(const std::vector<Entity>& entities) {
+        std::unordered_map<ID, std::vector<ID>> children;
+        for (const Entity& entity : entities)
+            if (entity.parentID != INVALID_ID) children[entity.parentID].push_back(entity.id);
+        return children;
+    }
+
+    void AppendDescendants(const std::unordered_map<ID, std::vector<ID>>& children, const ID entityID,
+                           std::vector<ID>& out, std::unordered_set<ID>& seen) {
+        const auto it = children.find(entityID);
+        if (it == children.end()) return;
+
+        for (const ID childID : it->second) {
+            if (!seen.insert(childID).second) continue; // a cycle in a hand-edited file
+            out.push_back(childID);
+            AppendDescendants(children, childID, out, seen);
+        }
+    }
+}
+
+bool Level::IsEntityActive(const Entity& entity) const {
+    const Entity* current = &entity;
+
+    for (int depth = 0; depth < MAX_PARENT_DEPTH; ++depth) {
+        if (!current->HasFlag(Entity::EntityFlag::ENABLED)) return false;
+        if (current->parentID == INVALID_ID) return true;
+
+        current = GetEntity(current->parentID);
+        if (current == nullptr) return true;
+    }
+
+    return true;
+}
+
+bool Level::IsEntityActive(const ID entityID) const {
+    const Entity* entity = GetEntity(entityID);
+    return entity != nullptr && IsEntityActive(*entity);
+}
+
+bool Level::IsEntityAncestor(const ID ancestor, const ID entityID) const {
+    if (ancestor == INVALID_ID) return false;
+
+    ID current = entityID;
+    for (int depth = 0; depth < MAX_PARENT_DEPTH && current != INVALID_ID; ++depth) {
+        if (current == ancestor) return true;
+
+        const Entity* entity = GetEntity(current);
+        if (entity == nullptr) return false;
+        current = entity->parentID;
+    }
+
+    return false;
+}
+
+bool Level::CanParentEntity(const ID childID, const ID parentID) const {
+    if (GetEntity(childID) == nullptr || !transforms.Has(childID)) return false;
+    if (parentID == INVALID_ID) return true;
+    if (GetEntity(parentID) == nullptr || !transforms.Has(parentID)) return false;
+
+    // Not itself, and not under itself.
+    return !IsEntityAncestor(childID, parentID);
+}
+
+bool Level::SetEntityParent(const ID childID, const ID parentID, const bool keepWorld) {
+    if (!CanParentEntity(childID, parentID)) return false;
+
+    Entity* entity = GetEntity(childID);
+    if (entity->parentID == parentID) return true;
+
+    ComponentTransform& transform = *transforms.Get(childID);
+    entity->parentID = parentID;
+
+    if (parentID == INVALID_ID) entity->parentLink.linkedParent = INVALID_ID;
+    else {
+        const WorldTRS parent = ReadTRS(*transforms.Get(parentID));
+
+        if (keepWorld) MeasureLink(*entity, parent, ReadTRS(transform));
+        else {
+            // Its values now count from the parent.
+            const LocalTransform local{transform.position, transform.rotation, transform.scale};
+            const WorldTRS world = Compose(parent, local);
+            WriteTRS(transform, world);
+
+            Entity::ParentLink& link = entity->parentLink;
+            StoreLocal(link, local);
+            StoreParent(link, parent);
+            StoreWorld(link, world);
+            link.linkedParent = parentID;
+        }
+
+        anyEntityParented = true;
+    }
+
+    // In or out of the game with its new parent.
+    ApplyEntityEnabled(*entity);
+    for (const ID descendantID : GetEntityDescendants(childID))
+        if (Entity* descendant = GetEntity(descendantID)) ApplyEntityEnabled(*descendant);
+
+    return true;
+}
+
+std::vector<ID> Level::GetEntityChildren(const ID entityID) const {
+    std::vector<ID> children;
+    if (entityID == INVALID_ID) return children;
+
+    for (const Entity& entity : entities)
+        if (entity.parentID == entityID) children.push_back(entity.id);
+    return children;
+}
+
+std::vector<ID> Level::GetEntityDescendants(const ID entityID) const {
+    std::vector<ID> descendants;
+    if (entityID == INVALID_ID || std::ranges::none_of(entities, [](const Entity& entity) { return entity.parentID != INVALID_ID; }))
+        return descendants;
+
+    std::unordered_set<ID> seen{entityID};
+    AppendDescendants(ChildrenMap(entities), entityID, descendants, seen);
+    return descendants;
+}
+
+std::vector<ID> Level::WithEntityDescendants(const std::vector<ID>& entityIDs) const {
+    std::vector<ID> result;
+    std::unordered_set<ID> seen;
+
+    for (const ID id : entityIDs)
+        if (seen.insert(id).second) result.push_back(id);
+
+    if (std::ranges::none_of(entities, [](const Entity& entity) { return entity.parentID != INVALID_ID; })) return result;
+
+    const auto children = ChildrenMap(entities);
+    for (const ID id : entityIDs) AppendDescendants(children, id, result, seen);
+    return result;
+}
+
+std::vector<ID> Level::TopmostEntities(const std::vector<ID>& entityIDs) const {
+    const std::unordered_set<ID> listed(entityIDs.begin(), entityIDs.end());
+    std::vector<ID> result;
+
+    for (const ID id : entityIDs) {
+        const Entity* entity = GetEntity(id);
+        bool under = false;
+
+        ID current = entity != nullptr ? entity->parentID : INVALID_ID;
+        for (int depth = 0; depth < MAX_PARENT_DEPTH && current != INVALID_ID && !under; ++depth) {
+            if (listed.contains(current)) under = true;
+
+            const Entity* parent = GetEntity(current);
+            current = parent != nullptr ? parent->parentID : INVALID_ID;
+        }
+
+        if (!under) result.push_back(id);
+    }
+
+    return result;
+}
+
+void Level::DestroyEntityAndChildren(const ID entityID) {
+    const std::vector<ID> descendants = GetEntityDescendants(entityID);
+
+    DestroyEntity(entityID);
+    for (const ID id : descendants) DestroyEntity(id);
+}
+
+std::vector<ID> Level::CopyEntityWithChildren(const ID originalID) {
+    std::vector<ID> copies;
+    if (GetEntity(originalID) == nullptr) return copies;
+
+    const std::vector<ID> descendants = GetEntityDescendants(originalID);
+
+    // CreateEntity can grow the entity list, so copy before calling it.
+    Entity root = *GetEntity(originalID);
+    copies.push_back(CreateEntity(root));
+
+    std::unordered_map<ID, ID> copied{{originalID, copies.front()}};
+
+    for (const ID id : descendants) {
+        const Entity* source = GetEntity(id);
+        if (source == nullptr) continue;
+
+        Entity original = *source;
+        const ID copyID = CreateEntity(original);
+        copied[id] = copyID;
+        copies.push_back(copyID);
+
+        Entity& copy = *GetEntity(copyID);
+        // A child keeps its name: only the copied top entity is "...Copy".
+        copy.name = original.name;
+
+        // Under the parent's copy, measured now while both sit where the
+        // originals do, so a move of the top copy takes the children along.
+        if (const auto parent = copied.find(original.parentID); parent != copied.end()) {
+            copy.parentID = parent->second;
+
+            const ComponentTransform* parentTransform = transforms.Get(parent->second);
+            const ComponentTransform* transform = transforms.Get(copyID);
+            if (parentTransform != nullptr && transform != nullptr) MeasureLink(copy, ReadTRS(*parentTransform), ReadTRS(*transform));
+        }
+    }
+
+    return copies;
+}
+
+namespace {
+    // One child, its parent already up to date this frame. Idempotent: a
+    // second call with nothing moved since changes nothing.
+    void StepParentLink(Level& level, Entity& entity, const bool keepMovedChildren) {
+        Entity::ParentLink& link = entity.parentLink;
+
+        ComponentTransform* transform = level.transforms.Get(entity.id);
+        const ComponentTransform* parentTransform = level.transforms.Get(entity.parentID);
+        if (transform == nullptr || parentTransform == nullptr) return;
+
+        const WorldTRS parentNow = ReadTRS(*parentTransform);
+        const WorldTRS world = ReadTRS(*transform);
+
+        if (link.linkedParent != entity.parentID) {
+            MeasureLink(entity, parentNow, world);
+            return;
+        }
+
+        // In the game, a body physics moves doesn't follow: it only keeps
+        // its place relative to the parent up to date.
+        if (!keepMovedChildren) {
+            if (const ComponentRigidbody* body = level.rigidbodies.Get(entity.id); body != nullptr && body->ownerEnabled && !body->isStatic) {
+                StoreLocal(link, Decompose(parentNow, world, LocalOf(link)));
+                StoreParent(link, parentNow);
+                StoreWorld(link, world);
+                return;
+            }
+        }
+
+        const WorldTRS parentBefore = ParentOf(link);
+        const bool moved = !(world == LastWorldOf(link));
+        const bool parentMoved = !(parentNow == parentBefore);
+
+        if (!moved && !parentMoved) return;
+
+        // Where it was put, relative to the parent: as the parent is now (the
+        // editor), or as it was when the child was last placed (the game, so
+        // the parent's move this frame is added on top).
+        if (moved) StoreLocal(link, Decompose(keepMovedChildren ? parentNow : parentBefore, world, LocalOf(link)));
+
+        WorldTRS result = world;
+        if (parentMoved && !(moved && keepMovedChildren)) {
+            result = Compose(parentNow, LocalOf(link));
+            WriteTRS(*transform, result);
+        }
+
+        StoreParent(link, parentNow);
+        StoreWorld(link, result);
+    }
+}
+
+void Level::UpdateEntityParenting(const bool keepMovedChildren) {
+    bool any = false;
+
+    // A parent is brought up to date before its children.
+    const auto update = [&](auto& self, Entity& entity, const int depth) -> void {
+        if (entity.parentID == INVALID_ID) {
+            entity.parentLink.linkedParent = INVALID_ID;
+            return;
+        }
+
+        any = true;
+
+        Entity* parent = GetEntity(entity.parentID);
+        if (parent == nullptr) {
+            // Its parent went without it (destroyed on its own): it stays
+            // where it is, without one.
+            entity.parentID = INVALID_ID;
+            entity.parentLink.linkedParent = INVALID_ID;
+            return;
+        }
+
+        if (depth < MAX_PARENT_DEPTH) self(self, *parent, depth + 1);
+        StepParentLink(*this, entity, keepMovedChildren);
+    };
+
+    // By index: nothing here adds or removes entities.
+    for (size_t i = 0; i < entities.size(); ++i) update(update, entities[i], 0);
+
+    anyEntityParented = any;
+}
+
+void Level::SyncEntityToParent(const ID entityID) {
+    if (!anyEntityParented) return;
+
+    std::vector<ID> chain;
+    for (ID current = entityID; current != INVALID_ID && chain.size() < MAX_PARENT_DEPTH;) {
+        const Entity* entity = GetEntity(current);
+        if (entity == nullptr) break;
+        chain.push_back(current);
+        current = entity->parentID;
+    }
+
+    // From the top down, so each parent is current before its child reads it.
+    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+        Entity* entity = GetEntity(*it);
+        if (entity != nullptr && entity->parentID != INVALID_ID && GetEntity(entity->parentID) != nullptr)
+            StepParentLink(*this, *entity, false);
+    }
+}
+
+Level::LocalTransform Level::GetEntityLocalTransform(const ID entityID) {
+    const Entity* entity = GetEntity(entityID);
+    const ComponentTransform* transform = transforms.Get(entityID);
+    if (entity == nullptr || transform == nullptr) return {};
+
+    const ComponentTransform* parentTransform = entity->parentID != INVALID_ID ? transforms.Get(entity->parentID) : nullptr;
+    if (parentTransform == nullptr) return {transform->position, transform->rotation, transform->scale};
+
+    // Measured now rather than read from the link: correct even before the
+    // link's first update.
+    const Entity::ParentLink& link = entity->parentLink;
+    const LocalTransform fallback = link.linkedParent == entity->parentID ? LocalOf(link) : LocalTransform{};
+    return Decompose(ReadTRS(*parentTransform), ReadTRS(*transform), fallback);
+}
+
+void Level::SetEntityLocalTransform(const ID entityID, const LocalTransform& local) {
+    Entity* entity = GetEntity(entityID);
+    ComponentTransform* transform = transforms.Get(entityID);
+    if (entity == nullptr || transform == nullptr) return;
+
+    const ComponentTransform* parentTransform = entity->parentID != INVALID_ID ? transforms.Get(entity->parentID) : nullptr;
+    if (parentTransform == nullptr) {
+        WriteTRS(*transform, {local.position, local.rotation.Normalized(), local.scale});
+        return;
+    }
+
+    const WorldTRS parent = ReadTRS(*parentTransform);
+    const LocalTransform normalized{local.position, local.rotation.Normalized(), local.scale};
+    const WorldTRS world = Compose(parent, normalized);
+    WriteTRS(*transform, world);
+
+    Entity::ParentLink& link = entity->parentLink;
+    StoreLocal(link, normalized);
+    StoreParent(link, parent);
+    StoreWorld(link, world);
+    link.linkedParent = entity->parentID;
 }
 Sector* Level::GetSector(const ID sectorID) {
     const auto it = sectorIDToIndex.find(sectorID);

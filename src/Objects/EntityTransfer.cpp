@@ -158,6 +158,7 @@ namespace EntityTransfer {
         for (Entity& entity : bundle.entities) {
             VisitEvents(entity.events, entity.dispatches, visitor);
             VisitPrefabLink(visitor, entity);
+            VisitEntity(visitor, entity.parentID);
         }
 
         for (ComponentScript& script : bundle.scripts) VisitScriptValues(script.publicValues, visitor);
@@ -181,6 +182,7 @@ namespace EntityTransfer {
 
             VisitEvents(entity->events, entity->dispatches, visitor);
             VisitPrefabLink(visitor, *entity);
+            VisitEntity(visitor, entity->parentID);
         }
 
         for (ComponentScript& script : level.scripts.components)

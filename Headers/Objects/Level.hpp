@@ -546,6 +546,71 @@ struct Level {
     // Applies every entity, for a level that was just loaded or copied.
     void ApplyAllEntityEnabled();
 
+    // ---- Entity parenting -------------------------------------------------
+    // Enabled and every parent up the chain enabled. A disabled parent
+    // takes its children out of the game too (their own flag is kept).
+    [[nodiscard]] bool IsEntityActive(const Entity& entity) const;
+    [[nodiscard]] bool IsEntityActive(ID entityID) const;
+
+    // True if `ancestor` is `entityID` itself or anywhere up its parent chain.
+    [[nodiscard]] bool IsEntityAncestor(ID ancestor, ID entityID) const;
+
+    // Whether `parentID` may be `childID`'s parent: both world entities (a
+    // Transform each), not itself or one of its own descendants.
+    // INVALID_ID (no parent) is always allowed for a world entity.
+    [[nodiscard]] bool CanParentEntity(ID childID, ID parentID) const;
+
+    // Makes `parentID` the parent of `childID` (INVALID_ID unparents). With
+    // keepWorld the child stays where it is; without it its current
+    // position, rotation and scale become its values relative to the
+    // parent. False (nothing changed) if CanParentEntity says no.
+    bool SetEntityParent(ID childID, ID parentID, bool keepWorld = true);
+
+    // Direct children, in entity order.
+    [[nodiscard]] std::vector<ID> GetEntityChildren(ID entityID) const;
+    // Children, their children and so on, parents before their children.
+    [[nodiscard]] std::vector<ID> GetEntityDescendants(ID entityID) const;
+    // `entityIDs` plus all their descendants, each once, in that order.
+    [[nodiscard]] std::vector<ID> WithEntityDescendants(const std::vector<ID>& entityIDs) const;
+    // `entityIDs` minus those with an ancestor in the list.
+    [[nodiscard]] std::vector<ID> TopmostEntities(const std::vector<ID>& entityIDs) const;
+
+    // DestroyEntity for it and all its descendants.
+    void DestroyEntityAndChildren(ID entityID);
+
+    // CreateEntity(copy) for `originalID` and its descendants: the copy has
+    // the original's parent, the children's copies are the copy's children
+    // and sit where the originals do. Returns the copies, the top one first.
+    std::vector<ID> CopyEntityWithChildren(ID originalID);
+
+    // Moves every child with its parent, once a frame and live in the
+    // editor. A child moved since the last update keeps the move:
+    // `keepMovedChildren` (the editor) keeps it where it was put even if the
+    // parent moved too (a multi-selection moved, an undo); without it (the
+    // game) the parent's move this frame is added on top, so a script's
+    // move and the parent's both count. A child with an active dynamic
+    // Rigidbody doesn't follow: physics moves it.
+    void UpdateEntityParenting(bool keepMovedChildren);
+
+    // Brings one entity (and its parents first) up to date, as
+    // UpdateEntityParenting(false) would: for scripts reading or writing a
+    // child's Transform mid-frame.
+    void SyncEntityToParent(ID entityID);
+
+    // True when some entity had a parent at the last UpdateEntityParenting
+    // or SetEntityParent, so SyncEntityToParent can be skipped cheaply.
+    bool anyEntityParented = false;
+
+    // The entity's position/rotation/scale relative to its parent (its
+    // world values without one). Setting writes the world transform at once.
+    struct LocalTransform {
+        Vector3 position = {0.0f, 0.0f, 0.0f};
+        Quaternion rotation = Quaternion::Identity();
+        Vector3 scale = {1.0f, 1.0f, 1.0f};
+    };
+    [[nodiscard]] LocalTransform GetEntityLocalTransform(ID entityID);
+    void SetEntityLocalTransform(ID entityID, const LocalTransform& local);
+
     Sector* GetSector(ID sectorID);
     const Sector* GetSector(ID sectorID) const;
 

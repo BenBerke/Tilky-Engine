@@ -429,7 +429,7 @@ namespace {
 
     bool IsEnabledEntity(const Level& level, const ID entityID) {
         const Entity* entity = level.GetEntity(entityID);
-        return entity && entity->HasFlag(Entity::EntityFlag::ENABLED);
+        return entity && level.IsEntityActive(*entity);
     }
 
     // Disabled entities and linedefs are inert: their events don't fire.
@@ -684,15 +684,15 @@ namespace {
         std::vector<ID> spawned;
 
         for (const Entity& entity : level.entities) {
-            const auto [it, inserted] = lastEnabled.try_emplace(entity.id, entity.HasFlag(Entity::EntityFlag::ENABLED));
+            const auto [it, inserted] = lastEnabled.try_emplace(entity.id, level.IsEntityActive(entity));
 
             // Spawned since last frame: how it starts is the baseline, and
             // it gets its On Start (scripts' Start has run by now).
-            if (inserted && entity.HasFlag(Entity::EntityFlag::ENABLED)) spawned.push_back(entity.id);
-            if (inserted || it->second == entity.HasFlag(Entity::EntityFlag::ENABLED)) continue;
+            if (inserted && level.IsEntityActive(entity)) spawned.push_back(entity.id);
+            if (inserted || it->second == level.IsEntityActive(entity)) continue;
 
-            it->second = entity.HasFlag(Entity::EntityFlag::ENABLED);
-            flipped.emplace_back(entity.id, entity.HasFlag(Entity::EntityFlag::ENABLED));
+            it->second = level.IsEntityActive(entity);
+            flipped.emplace_back(entity.id, level.IsEntityActive(entity));
         }
 
         PruneDestroyed(lastEnabled, level);
@@ -763,7 +763,7 @@ namespace {
                     owners.emplace_back(EventOwnerKind::FLOOR, FloorOwnerID(sector.id, static_cast<int>(i)));
         }
         for (const Entity& entity : level.entities)
-            if (entity.HasFlag(Entity::EntityFlag::ENABLED) && HasKeyEvent(entity.events)) owners.emplace_back(EventOwnerKind::ENTITY, entity.id);
+            if (level.IsEntityActive(entity) && HasKeyEvent(entity.events)) owners.emplace_back(EventOwnerKind::ENTITY, entity.id);
 
         for (const auto& [kind, ownerID] : owners) {
             // An earlier one's dispatch may have disabled it.
@@ -3258,7 +3258,7 @@ namespace EventSystem {
                 for (Event& event : *events) event.triggerCount = 0;
         });
 
-        for (const Entity& entity : level.entities) lastEnabled[entity.id] = entity.HasFlag(Entity::EntityFlag::ENABLED);
+        for (const Entity& entity : level.entities) lastEnabled[entity.id] = level.IsEntityActive(entity);
 
         for (const ComponentTransform& transform : level.transforms.components) {
             lastPositions[transform.ownerID] = {transform.position.x, transform.position.z};
@@ -3284,7 +3284,7 @@ namespace EventSystem {
                     owners.emplace_back(EventOwnerKind::FLOOR, FloorOwnerID(sector.id, static_cast<int>(i)));
         }
         for (const Entity& entity : level.entities)
-            if (entity.HasFlag(Entity::EntityFlag::ENABLED) && (skipEntities == nullptr || !skipEntities->contains(entity.id)))
+            if (level.IsEntityActive(entity) && (skipEntities == nullptr || !skipEntities->contains(entity.id)))
                 owners.emplace_back(EventOwnerKind::ENTITY, entity.id);
 
         for (const auto& [kind, ownerID] : owners) {
@@ -4058,7 +4058,7 @@ namespace EventSystem {
         ID playerID = INVALID_ID;
         if (const std::optional<TagId> playerTag = TagRegistry::Find(TagRegistry::PLAYER_TAG)) {
             for (const Entity& entity : level.entities) {
-                if (!entity.HasFlag(Entity::EntityFlag::ENABLED) || std::ranges::find(entity.tagIds, *playerTag) == entity.tagIds.end()) continue;
+                if (!level.IsEntityActive(entity) || std::ranges::find(entity.tagIds, *playerTag) == entity.tagIds.end()) continue;
                 playerID = entity.id;
                 break;
             }

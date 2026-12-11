@@ -298,11 +298,52 @@ struct ScriptTransform {
 
     [[nodiscard]] ComponentTransform* GetComponent() const {
         if (level == nullptr || !level->IsEntityHandleCurrent(ownerID, epoch)) return nullptr;
+        // A child is brought along with a parent moved earlier this frame,
+        // so what a script reads or writes is where it really is.
+        if (level->anyEntityParented) level->SyncEntityToParent(ownerID);
         return level->transforms.Get(ownerID);
     }
 
     [[nodiscard]] bool IsValid() const {
         return GetComponent() != nullptr;
+    }
+
+    // Relative to the parent (Entity:SetParent); the world values without one.
+    [[nodiscard]] Level::LocalTransform GetLocal() const {
+        if (GetComponent() == nullptr) return {};
+        return level->GetEntityLocalTransform(ownerID);
+    }
+
+    void SetLocal(const Level::LocalTransform& local) const {
+        if (GetComponent() == nullptr) return;
+        level->SetEntityLocalTransform(ownerID, local);
+    }
+
+    [[nodiscard]] Vector3 GetLocalPosition() const { return GetLocal().position; }
+    void SetLocalPosition(const Vector3& position) const {
+        if (GetComponent() == nullptr) return;
+        Level::LocalTransform local = GetLocal();
+        local.position = position;
+        SetLocal(local);
+    }
+
+    [[nodiscard]] Vector4 GetLocalRotation() const {
+        const Quaternion rotation = GetLocal().rotation;
+        return {rotation.x, rotation.y, rotation.z, rotation.w};
+    }
+    void SetLocalRotation(const Vector4& rotation) const {
+        if (GetComponent() == nullptr) return;
+        Level::LocalTransform local = GetLocal();
+        local.rotation = Quaternion{rotation.x, rotation.y, rotation.z, rotation.w}.Normalized();
+        SetLocal(local);
+    }
+
+    [[nodiscard]] Vector3 GetLocalScale() const { return GetLocal().scale; }
+    void SetLocalScale(const Vector3& scale) const {
+        if (GetComponent() == nullptr) return;
+        Level::LocalTransform local = GetLocal();
+        local.scale = scale;
+        SetLocal(local);
     }
 
     [[nodiscard]] Vector3 GetPosition() const {

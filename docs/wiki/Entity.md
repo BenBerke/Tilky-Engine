@@ -28,6 +28,7 @@ deselects. Right click opens an entity's settings.
 |---|---|
 | **Name** | Display name. `Game.FindEntity("Name")` looks entities up by it. Names don't have to be unique. |
 | **Tags** | Labels from the project's tag list (Project Settings > **Tags**). Every project has a **Player** tag, added automatically; give it to your player so things like [Make Door](Sector.md#make-door) react to it. Scripts can test tags with `HasTag`, and `Game.FindEntitiesWithTag` finds every entity with one. Scripts can also give an entity a tag or take one away while the game runs ([`AddTag` / `RemoveTag`](#tags)), but only tags from this list. **Event Tags** (their own list in Project Settings) aren't offered here: they only link events to dispatches. |
+| **Parent** | Under **Information**, below Tags (world entities only). Pick an entity from the list, or press **Pick** and click one on the map (right-click in the Scene view). See [Parenting](#parenting). |
 | **Components** | The components on this entity, each a section you can fold and unfold by clicking its header (the editor remembers this per component type). Components that can be switched off have a checkbox on the header. The **⋮** button (or right-click on the header) has **Move Up**, **Move Down**, the prefab **Revert** / **Apply to Prefab** and **Remove Component**. **Add component...** at the bottom adds one. |
 
 An entity can hold **one** of each component, except scripts: it can have any number of
@@ -113,6 +114,9 @@ Scripts can add and remove them with `AddComponent` and `RemoveComponent`. See
 | `AddTag(tag)` | boolean | Gives the entity `tag`. `false` if it already had it. See [Tags](#tags). |
 | `RemoveTag(tag)` | boolean | Takes `tag` away. `false` if it didn't have it. See [Tags](#tags). |
 | `GetSector()` | Sector or `nil` | The sector the entity stands in, or `nil` outside the map or without a Transform. See [Sector occupancy](Sector.md#occupancy). |
+| `SetParent(parent, keepWorld)` | boolean | Makes the entity follow `parent` (`nil` unparents). `keepWorld` (default `true`) keeps it where it is; `false` makes its current position, rotation and scale count from the parent. `false` for a UI entity, or when `parent` is the entity itself or one of its children. See [Parenting](#parenting). |
+| `GetParent()` | Entity or `nil` | The entity this one follows. |
+| `GetChildren()` | Entity[] | The entities whose parent is this one (not their children). |
 | `AddComponent(component)` | the component | Adds a new component, e.g. `Component.Sprite`, after any it already has, and returns it. With a script name (`"EnemyAI"`) it adds that script and returns its `Behaviour`. See [Adding and removing components](#adding-and-removing-components) and [Adding scripts](#adding-scripts). |
 | `GetComponents(component)` | table | Every component of that type, in order, e.g. `entity:GetComponents(Component.AudioSource)`. An empty table if there are none. |
 | `RemoveComponent(component)` | boolean | With a type (`Component.Collider`), removes **every** component of that type. With a component (`entity.collider`), removes just that one. `false` if there was nothing to remove. |
@@ -188,10 +192,35 @@ exit callback.
 
 It is saved with the level.
 
+A disabled entity's children are out of the game with it, as if disabled themselves (their own
+`enabled` stays as it was, and they come back with the parent). See [Parenting](#parenting).
+
+## Parenting
+
+A world entity can have a **parent**: another world entity it follows. Set it with the **Parent**
+field in the inspector, or `entity:SetParent(other)` from a script.
+
+- When the parent moves, the child moves by the same amount. When it turns, the child turns with
+  it and swings around it. When it is scaled, the child is scaled too and its distance from the
+  parent grows or shrinks with it.
+- The child can still be moved on its own: it then follows from wherever it was put. Its position
+  relative to the parent is `transform.localPosition` (and `localRotation`, `localScale`); see
+  [Transform](Transform.md#parenting).
+- A child with a **Height Mode** of Floor or Ceiling follows sideways only: it stays on its floor
+  or ceiling.
+- A child with a dynamic **Rigidbody** doesn't follow while the game runs: physics moves it. It
+  follows again from where it is once the body is static or removed. (In the editor it follows.)
+- **Disabling** the parent takes its children out of the game too; **deleting** it (in the editor,
+  or with `Destroy`) deletes them too, each getting `OnDestroy`. Undo brings them all back.
+- **Copy/Paste**, **Duplicate** and `Game.CreateEntity(entity)` copy the children with it.
+  **Persist Between Levels** carries an entity's children with it.
+- An entity can't be the parent of itself or of one of its own parents. UI entities can't have a
+  parent or be one.
+
 ## Destroying entities
 
-`entity:Destroy()` removes an entity and all of its components. It is safe to call from any
-callback, including on the script's own entity.
+`entity:Destroy()` removes an entity and all of its components, and its children (see
+[Parenting](#parenting)). It is safe to call from any callback, including on the script's own entity.
 
 The removal is **deferred** to the end of the frame. Until then the entity keeps working: it is
 drawn, it collides, its handle is valid. At the end of the frame every script on it gets
@@ -210,7 +239,7 @@ it more with [`AddComponent`](#adding-and-removing-components), scripts included
 [Adding scripts](#adding-scripts)). A world entity can be placed in the same call:
 `Game.CreateEntity(false, position, rotation)`.
 
-`Game.CreateEntity(otherEntity)` adds a copy of another entity, scripts included. Pass an `Entity`
+`Game.CreateEntity(otherEntity)` adds a copy of another entity, scripts and children included. Pass an `Entity`
 field holding a `.prefab` to spawn that prefab. See [Game.CreateEntity](Game.md#createentity).
 
 ## Adding and removing components

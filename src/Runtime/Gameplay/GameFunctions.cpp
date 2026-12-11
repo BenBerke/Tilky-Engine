@@ -662,7 +662,7 @@ namespace {
         else if (hitEntities) {
             for (const Entity& entity : level.entities) {
                 // Rays pass through disabled entities.
-                if (entity.id == ignoredEntity || !entity.HasFlag(Entity::EntityFlag::ENABLED)) continue;
+                if (entity.id == ignoredEntity || !level.IsEntityActive(entity)) continue;
 
                 const ComponentTransform* transform = level.transforms.Get(entity.id);
                 if (transform == nullptr) [[unlikely]] continue;
@@ -1117,7 +1117,7 @@ namespace {
             }
             else {
                 for (const Entity& entity : level.entities) {
-                    if (entity.id == ignoredEntity || !entity.HasFlag(Entity::EntityFlag::ENABLED)) continue;
+                    if (entity.id == ignoredEntity || !level.IsEntityActive(entity)) continue;
                     const ComponentTransform* transform = level.transforms.Get(entity.id);
                     if (transform == nullptr) [[unlikely]] continue;
                     const Vector3 boxSize = MapQueries::EntityBoxSize(level, *transform);

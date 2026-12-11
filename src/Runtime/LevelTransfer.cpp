@@ -187,6 +187,9 @@ namespace {
         };
 
         for (Entity& entity : carried.entities) {
+            // A parent left behind: it goes on without one, where it is.
+            if (entity.parentID != INVALID_ID && !kept.contains(entity.parentID)) entity.parentID = INVALID_ID;
+
             cleared = 0;
             EntityTransfer::VisitEvents(entity.events, entity.dispatches, visitor);
 
@@ -221,7 +224,8 @@ namespace LevelTransfer {
             if (entity.HasFlag(Entity::EntityFlag::PERSISTENT) || keptLayout) carried.push_back(entity.id);
         }
 
-        return carried;
+        // Children go with their parent.
+        return current.WithEntityDescendants(carried);
     }
 
     Result Merge(const Level& current, const std::vector<ID>& carriedIDs, Level& next) {

@@ -747,17 +747,22 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
             throwIfUI(source.level->transforms.Get(original->id) == nullptr);
 
             ID newID = INVALID_ID;
+            std::vector<ID> children; // copied with it, following it
             if (const std::string prefab = Prefab::ScriptCopyReference(source.level); !prefab.empty())
                 newID = Prefab::Instantiate(level, *source.level, prefab);
             else if (source.level == &level) {
-                Entity copy = *original; // CreateEntity can grow the entity list
-                newID = level.CreateEntity(copy);
+                std::vector<ID> copies = level.CopyEntityWithChildren(original->id);
+                if (!copies.empty()) {
+                    newID = copies.front();
+                    children.assign(copies.begin() + 1, copies.end());
+                }
             }
 
             if (newID == INVALID_ID) return sol::make_object(state, sol::lua_nil);
 
             place(newID);
             LuaScriptRuntime::QueueEntityScriptsStart(newID);
+            for (const ID childID : children) LuaScriptRuntime::QueueEntityScriptsStart(childID);
 
             // So its own dispatches can be reached, as with a Spawn Prefab dispatch.
             EventSystem::CreateRegistry(level);
@@ -836,7 +841,7 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
         float nearestSq = limit * limit;
 
         for (const Entity& candidate : level.entities) {
-            if (candidate.id == self || !candidate.HasFlag(Entity::EntityFlag::ENABLED)) continue;
+            if (candidate.id == self || !level.IsEntityActive(candidate)) continue;
             if (std::ranges::find(candidate.tagIds, *tagId) == candidate.tagIds.end()) continue;
 
             const ComponentTransform* transform = level.transforms.Get(candidate.id);

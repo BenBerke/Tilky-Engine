@@ -6411,6 +6411,60 @@ namespace ImGuiDrawFunctions {
         return result;
     }
 
+    // The Parent field, like a sector's Parent Sector: picked from the list
+    // or with Pick. Attaching keeps the entity where it is; from then on it
+    // follows the parent (Level::UpdateEntityParenting).
+    static void DrawEntityParentField(Entity &entity) {
+        ImGui::PushID("EntityParent");
+
+        Level &level = LevelManager::CurrentLevel();
+
+        // Keyed by entity ID so an error doesn't follow the user to the next
+        // entity they select.
+        static ID lastParentEditEntityId = INVALID_ID;
+        static bool parentRejected = false;
+
+        if (lastParentEditEntityId != entity.id) {
+            lastParentEditEntityId = entity.id;
+            parentRejected = false;
+        }
+
+        const Entity *currentParent = entity.parentID != INVALID_ID ? level.GetEntity(entity.parentID) : nullptr;
+        const std::string parentPreview = currentParent != nullptr ? DescribeEntity(*currentParent) : "(None)";
+
+        ID requestedParent = currentParent != nullptr ? entity.parentID : INVALID_ID;
+        const ID entityID = entity.id;
+
+        const bool parentPicked = DrawLevelObjectRefField(
+            Get("entity.parent_field").c_str(), requestedParent, parentPreview,
+            MapEditorInternal::ObjectPickKind::ENTITY, "editor.tooltip.entity.parent",
+            [&level, entityID](ID &id, bool &changed) {
+                for (const Entity &candidate : level.entities) {
+                    // UI entities, the entity itself and its descendants can't be one.
+                    if (!level.CanParentEntity(entityID, candidate.id)) continue;
+
+                    if (SearchCombo::Item(DescribeEntity(candidate).c_str(), candidate.id == id)) {
+                        id = candidate.id;
+                        changed = true;
+                    }
+                }
+            },
+            [entityID](const ID id) { return LevelManager::CurrentLevel().CanParentEntity(entityID, id); },
+            "entity.parent_cycle_error"
+        );
+
+        // The list never offers a bad parent and the pick refuses one, so
+        // this only fails if the level changed underneath.
+        if (parentPicked) parentRejected = !level.SetEntityParent(entityID, requestedParent, true);
+
+        if (parentRejected) WarningText(Get("entity.parent_cycle_error").c_str());
+
+        if (const size_t children = level.GetEntityChildren(entityID).size(); children > 0)
+            SmallMetaText("%s: %d", Get("entity.child_count").c_str(), static_cast<int>(children));
+
+        ImGui::PopID();
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     //  Entity Editor
     // ─────────────────────────────────────────────────────────────────────────
@@ -6854,6 +6908,10 @@ namespace ImGuiDrawFunctions {
                 PrefabField prefabField("tags");
                 DrawTagsEditor(entity.tagIds);
             }
+            // Parent: world entities only. Per instance, never a prefab
+            // field, and not inside a prefab (it has nothing to follow).
+            if (entity.componentsMask.test(static_cast<size_t>(CMP_TRANSFORM)) && !LevelManager::IsCurrentLevelScoped())
+                DrawEntityParentField(entity);
             {
                 PrefabField prefabField("state");
                 DrawObjectStateField(entity, Entity::EntityFlag::SAVE_STATE);

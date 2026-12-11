@@ -254,6 +254,12 @@ namespace {
                 {.name = "RemoveTag", .params = {{"tag", "string"}}, .returnType = "boolean",
                  .doc = "Takes a tag away from this Entity. False if it didn't have it. An unknown tag or an Event Tag raises an error."},
                 {.name = "GetSector", .params = {}, .returnType = "Sector?", .doc = "The sector this Entity is standing in, or nil (outside the map, or no Transform)."},
+                {.name = "SetParent", .params = {{"parent", "Entity?"}, {"keepWorld", "boolean?"}}, .returnType = "boolean",
+                 .doc = "Makes this Entity follow `parent`: it moves, turns and scales with it, and is disabled and destroyed with it. nil unparents. "
+                        "keepWorld (default true) keeps it where it is; false makes its current position, rotation and scale count from the parent. "
+                        "False (nothing changed) for a UI Entity, or when `parent` is this Entity or one of its children."},
+                {.name = "GetParent", .params = {}, .returnType = "Entity?", .doc = "The Entity this one follows, or nil."},
+                {.name = "GetChildren", .params = {}, .returnType = "Entity[]", .doc = "The Entities whose parent is this one (not their children), in level order."},
                 {.name = "AddComponent", .params = {{"component", "Component|string"}}, .returnType = std::string(COMPONENT_TYPE) + "|Behaviour",
                  .doc = "Adds a new component (e.g. Component.Sprite) after any it already has, and returns it. An Entity has only one Transform/UITransform: for those it returns the existing one. "
                         "A string adds that script (\"Imp\", \"Enemies/Imp\" or \"Scripts/Enemies/Imp\") and returns its Behaviour: OnEnable runs now, Start before its first Update."},
@@ -561,6 +567,46 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
 
         "RemoveTag",
         &ScriptEntity::RemoveTag,
+
+        "SetParent",
+        [](const ScriptEntity& entity, const sol::object parent, const sol::optional<bool> keepWorld) {
+            Entity* self = entity.GetEntity();
+            if (self == nullptr) return false;
+
+            ID parentID = INVALID_ID;
+            if (parent.is<ScriptEntity>()) {
+                const ScriptEntity other = parent.as<ScriptEntity>();
+                if (other.level != entity.level || other.GetEntity() == nullptr) return false;
+                parentID = other.ownerID;
+            }
+            else if (parent.get_type() != sol::type::lua_nil && parent.get_type() != sol::type::none)
+                throw sol::error("Entity:SetParent: parent must be an Entity or nil");
+
+            // Both where they really are this frame before it's measured.
+            entity.level->SyncEntityToParent(self->id);
+            if (parentID != INVALID_ID) entity.level->SyncEntityToParent(parentID);
+
+            return entity.level->SetEntityParent(self->id, parentID, keepWorld.value_or(true));
+        },
+
+        "GetParent",
+        [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
+            const Entity* self = entity.GetEntity();
+            if (self == nullptr || self->parentID == INVALID_ID || entity.level->GetEntity(self->parentID) == nullptr)
+                return sol::make_object(state, sol::lua_nil);
+            return sol::make_object(state, ScriptEntity{entity.level, self->parentID});
+        },
+
+        "GetChildren",
+        [](const ScriptEntity& entity, const sol::this_state state) {
+            sol::table children = sol::state_view(state).create_table();
+            if (entity.GetEntity() == nullptr) return children;
+
+            int index = 1;
+            for (const ID childID : entity.level->GetEntityChildren(entity.ownerID))
+                children[index++] = ScriptEntity{entity.level, childID};
+            return children;
+        },
 
         // The sector whose entitiesInside lists this Entity - the same
         // membership Sector:ContainsEntity and OnEntityEnter use.

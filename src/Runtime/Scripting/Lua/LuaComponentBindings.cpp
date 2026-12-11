@@ -338,6 +338,9 @@ namespace {
             Prop("position", "Vector3"),
             Prop("rotation", "Vector4", false, "Quaternion, stored as (x, y, z, w)."),
             Prop("scale", "Vector3", false, "A multiplier, 1 = as authored: a Sprite's picture at its pixel size, a Model at 64 units, a Collider at its own size."),
+            Prop("localPosition", "Vector3", false, "Position relative to the parent (Entity:SetParent): turned and scaled with it. The same as position without a parent."),
+            Prop("localRotation", "Vector4", false, "Rotation relative to the parent, a quaternion (x, y, z, w). The same as rotation without a parent."),
+            Prop("localScale", "Vector3", false, "Scale relative to the parent: multiplied by the parent's. The same as scale without a parent."),
             Prop("relativeHeight", "number", false, "Height of the lowest collider's bottom above the current sector floor."),
             Prop("sectorIndex", "integer", true),
             Prop("heightMode", "HeightMode", false, "What holds the height without a Rigidbody: Free (the position), Floor (feet on the floor under it) or Ceiling (its top against the ceiling). Applied every frame, after scripts, so a position.y write is put back. Ignored while it has a Rigidbody."),
@@ -518,6 +521,21 @@ void LuaScriptSystem::RegisterComponentBindings(sol::state& lua) {
         "scale", sol::property(
             &ScriptTransform::GetScale,
             &ScriptTransform::SetScale
+        ),
+
+        "localPosition", sol::property(
+            &ScriptTransform::GetLocalPosition,
+            &ScriptTransform::SetLocalPosition
+        ),
+
+        "localRotation", sol::property(
+            &ScriptTransform::GetLocalRotation,
+            &ScriptTransform::SetLocalRotation
+        ),
+
+        "localScale", sol::property(
+            &ScriptTransform::GetLocalScale,
+            &ScriptTransform::SetLocalScale
         ),
 
         "relativeHeight", sol::property(

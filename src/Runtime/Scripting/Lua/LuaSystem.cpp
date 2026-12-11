@@ -1281,7 +1281,7 @@ namespace {
         switch (instance.ownerKind) {
             case ScriptOwnerKind::Entity: {
                 const Entity* owner = level.GetEntity(instance.ownerID);
-                return owner != nullptr && owner->HasFlag(Entity::EntityFlag::ENABLED);
+                return owner != nullptr && level.IsEntityActive(*owner);
             }
 
             // A sector has no enabled flag of its own, and a resolved
@@ -1678,6 +1678,11 @@ namespace {
         for (size_t i = 0; i < pendingDestroys.size(); ++i) {
             const ID entityId = pendingDestroys[i];
 
+            // Its children go with it, each as if destroyed itself (their
+            // Entity Destroyed events, OnDestroy), after it.
+            for (const ID childID : level.GetEntityChildren(entityId))
+                if (std::ranges::find(pendingDestroys, childID) == pendingDestroys.end()) pendingDestroys.push_back(childID);
+
             // Before anything is torn down, so its own dispatches still run.
             EventSystem::FireEntityDestroyed(level, entityId);
 
@@ -1776,7 +1781,7 @@ namespace {
         std::erase_if(exited, [&](const PhysicsSystem::CollisionPair& pair) {
             const Entity* a = level.GetEntity(pair.a);
             const Entity* b = level.GetEntity(pair.b);
-            return (a != nullptr && !a->HasFlag(Entity::EntityFlag::ENABLED)) || (b != nullptr && !b->HasFlag(Entity::EntityFlag::ENABLED));
+            return (a != nullptr && !level.IsEntityActive(*a)) || (b != nullptr && !level.IsEntityActive(*b));
         });
 
         // Entity ID -> indices of its scripts that define any of these

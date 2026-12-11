@@ -1033,6 +1033,10 @@ namespace {
 
             if (entityJson.contains("prefab")) entity.prefabLink = PrefabLinkFromJson(entityJson["prefab"]);
 
+            // Measured against the parent at the first update.
+            if (const auto parent = entityJson.find("parent"); parent != entityJson.end() && parent->is_number_integer())
+                entity.parentID = parent->get<ID>();
+
             highestEntityID = std::max(highestEntityID, entity.id);
             level.entities.push_back(entity);
         }
@@ -1058,6 +1062,8 @@ namespace {
             // Only when ticked, so files saved without it stay the same.
             if (entity->HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS)) entityJson["affectedByPostShaders"] = true;
             if (entity->prefabLink.IsInstance()) entityJson["prefab"] = PrefabLinkToJson(entity->prefabLink);
+            // Only with one, so files without parenting stay the same.
+            if (entity->parentID != INVALID_ID) entityJson["parent"] = entity->parentID;
             SaveEventsAndDispatches(entityJson, entity->events, entity->dispatches);
 
             levelData["entities"].push_back(std::move(entityJson));
@@ -3241,8 +3247,9 @@ namespace LevelSerialization {
             return false;
         }
 
-        // A prefab is never itself an instance of another prefab.
+        // A prefab is never itself an instance of another prefab, nor anyone's child.
         loaded.entities.front().prefabLink = {};
+        loaded.entities.front().parentID = INVALID_ID;
 
         outPrefab = std::move(loaded);
         return true;

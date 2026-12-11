@@ -5840,7 +5840,7 @@ namespace {
                     }
                     if (selectedUIEntityID == entityPendingDelete) selectedUIEntityID = INVALID_ID;
                     EntitiesSnapshot before = CaptureEntitiesSnapshot();
-                    level.DestroyEntity(entityPendingDelete);
+                    level.DestroyEntityAndChildren(entityPendingDelete); // children go with their parent
                     PushEntitiesUndo(std::move(before), "editor.history.delete_entities");
                     hasUnsavedChanges = true;
                 }
@@ -6590,7 +6590,7 @@ namespace {
             ResetInspectorState();
 
             EntitiesSnapshot before = CaptureEntitiesSnapshot();
-            for (const ID entityID: entitiesToDelete) level.DestroyEntity(entityID);
+            for (const ID entityID: entitiesToDelete) level.DestroyEntityAndChildren(entityID); // children go with their parent
             PushEntitiesUndo(std::move(before), "editor.history.delete_entities", static_cast<int>(entitiesToDelete.size()));
 
             hasUnsavedChanges = true;

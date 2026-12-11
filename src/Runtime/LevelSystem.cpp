@@ -484,6 +484,9 @@ namespace LevelSystem {
             previousControllerID = it->value("previous", INVALID_ENTITY_ID);
         }
 
+        // Children measured against their parents before anything moves.
+        level.UpdateEntityParenting(false);
+
         for (ComponentTransform &transform: level.transforms.components)
             transform.UpdateObjectSectorAndFloor(level.sectors);
 
@@ -565,6 +568,9 @@ namespace LevelSystem {
         //     entity.Start(); // Currently does nothing, probably should do nothing
         //     let's leave it here in case we need it later
         // }
+
+        // Children measured against their parents before anything moves.
+        level.UpdateEntityParenting(false);
 
         for (ComponentTransform &transform: level.transforms.components)
             transform.UpdateObjectSectorAndFloor(level.sectors);
@@ -840,6 +846,13 @@ namespace LevelSystem {
 
         {
             ZoneScopedN("Transform setup");
+
+            // Children follow their parents: after scripts, the Pathfinder
+            // and physics have moved them this frame, and before Height
+            // Mode, which then puts a Floor/Ceiling child back on its floor
+            // or ceiling (it follows only sideways).
+            level.UpdateEntityParenting(false);
+
             for (ComponentTransform &transform: level.transforms.components) {
                 Entity *owner = level.GetEntity(transform.ownerID);
 
@@ -851,7 +864,7 @@ namespace LevelSystem {
                 // Height Mode: every frame, moved or not, so it rides lifts
                 // and doors. After scripts, the Pathfinder and physics, so
                 // nothing later this frame sees it off its floor/ceiling.
-                if (owner->HasFlag(Entity::EntityFlag::ENABLED)) MapQueries::ApplyHeightMode(level, transform);
+                if (level.IsEntityActive(*owner)) MapQueries::ApplyHeightMode(level, transform);
 
                 if (!transform.isDirty) continue;
 

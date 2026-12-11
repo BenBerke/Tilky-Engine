@@ -91,6 +91,21 @@ turns it left and right the same way as camera `yaw`, so Y `90` faces +X. The ro
 
 It does not move the camera. The camera has its own `yaw` and `pitch` (see [Camera](Camera.md)).
 
+### Parenting
+
+An entity with a parent ([Entity parenting](Entity.md#parenting)) still has its world
+`position`, `rotation` and `scale` here: everything reads those. The engine keeps them following
+the parent every frame. `localPosition`, `localRotation` and `localScale` are the same values
+measured from the parent; writing them places the entity relative to it at once.
+
+```lua
+-- A turret on a tank: 20 units above and 10 in front of it, whichever way the tank faces.
+function Start()
+    entity:SetParent(Game.FindEntity("Tank"))
+    entity.transform.localPosition = Vector3(0, 20, 10)
+end
+```
+
 ## In the editor
 
 | Field | Lua | Default | Notes |
@@ -108,6 +123,9 @@ It does not move the camera. The camera has its own `yaw` and `pitch` (see [Came
 | `position` | Vector3 | read/write | Pivot position. Setting it updates sector membership this frame. |
 | `rotation` | Vector4 | read/write | Quaternion `(x, y, z, w)`. Normalised when written. |
 | `scale` | Vector3 | read/write | A multiplier, `1` = as authored. See [Scale](#scale). |
+| `localPosition` | Vector3 | read/write | Position relative to the parent: turned and scaled with it. The same as `position` without a parent. See [Parenting](#parenting). |
+| `localRotation` | Vector4 | read/write | Rotation relative to the parent. The same as `rotation` without a parent. |
+| `localScale` | Vector3 | read/write | Scale relative to the parent (multiplied by the parent's). The same as `scale` without a parent. |
 | `relativeHeight` | number | read/write | Height of the base collider's bottom above the floor. Physics overwrites it every frame on physics bodies. |
 | `heightMode` | HeightMode | read/write | `HeightMode.Free`, `HeightMode.Floor` or `HeightMode.Ceiling`. See [Height Mode](#height-mode). |
 | `sectorIndex` | integer | read-only | Internal index of the current sector, `-1` outside the map. Use `entity:GetSector()` instead: it returns the sector itself and survives map edits. |

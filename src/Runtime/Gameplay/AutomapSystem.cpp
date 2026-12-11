@@ -139,7 +139,7 @@ namespace {
 
     void AddEntities(const Level& level, const View& view, const ID playerID, const float minHalfPixels) {
         for (const Entity& entity : level.entities) {
-            if (!entity.HasFlag(Entity::EntityFlag::ENABLED) || entity.id == playerID) continue;
+            if (!level.IsEntityActive(entity) || entity.id == playerID) continue;
 
             const ComponentTransform* transform = level.transforms.Get(entity.id);
             if (transform == nullptr) continue;

@@ -40,7 +40,8 @@ struct Entity {
         // Level::SetEntityEnabled so they see it at once (a direct write is
         // picked up by Level::SyncEntityEnabledStates the next frame).
         ENABLED = 1u << 0,
-        // Runtime only, not saved: the ENABLED last copied to the components.
+        // Runtime only, not saved: the active state (ENABLED and every
+        // parent enabled, Level::IsEntityActive) last copied to the components.
         APPLIED_ENABLED = 1u << 1,
         // Save Permanently: Object State changes made while playing are written
         // to disk and come back when the level starts again (ObjectStateSaves).
@@ -92,6 +93,32 @@ struct Entity {
     // Runtime only, not saved: the UI layout (UILayouts) this entity was
     // created from while playing, 0 for the level's own entities.
     std::uint64_t layoutID = 0;
+
+    // Parenting (world entities only): the entity this one follows, or
+    // INVALID_ID. Its Transform stays the world transform every system
+    // reads; Level::UpdateEntityParenting moves it with the parent.
+    // Change it with Level::SetEntityParent, which refuses cycles.
+    ID parentID = static_cast<ID>(-1);
+
+    // Not saved: where the entity sits relative to its parent, and the
+    // parent's world transform that was measured against. `linkedParent`
+    // differing from parentID means it hasn't been measured yet, and the
+    // next update measures it from the two world transforms as they are.
+    struct ParentLink {
+        ID linkedParent = static_cast<ID>(-1);
+        Vector3 localPosition = {0.0f, 0.0f, 0.0f};
+        Quaternion localRotation = Quaternion::Identity();
+        Vector3 localScale = {1.0f, 1.0f, 1.0f};
+        Vector3 parentPosition = {0.0f, 0.0f, 0.0f};
+        Quaternion parentRotation = Quaternion::Identity();
+        Vector3 parentScale = {1.0f, 1.0f, 1.0f};
+        // The entity's own world transform after the last update: a
+        // difference means something else moved it since.
+        Vector3 worldPosition = {0.0f, 0.0f, 0.0f};
+        Quaternion worldRotation = Quaternion::Identity();
+        Vector3 worldScale = {1.0f, 1.0f, 1.0f};
+    };
+    ParentLink parentLink;
 
     void Start();
     void Update();

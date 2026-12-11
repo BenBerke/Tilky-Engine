@@ -485,7 +485,7 @@ namespace PathfinderSystem {
                 // Destroyed (or never set): stop. Disabled: head for where it was.
                 if (targetTransform == nullptr) lost = true;
                 else {
-                    if (target->HasFlag(Entity::EntityFlag::ENABLED)) pathfinder.destination = targetTransform->position + pathfinder.offset;
+                    if (level.IsEntityActive(*target)) pathfinder.destination = targetTransform->position + pathfinder.offset;
                     targetRadius = TargetRadius(level, target->id);
                 }
             }

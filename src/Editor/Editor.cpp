@@ -534,6 +534,10 @@ namespace Editor {
             if (!keyboardBlockedByImgui && GetKeyBindDown(KEYBIND_SHOW_EDITOR_PANEL)) ShowEditorPanel();
             if (!keyboardBlockedByImgui && GetKeyBindDown(KEYBIND_SHOW_INSPECTOR)) ShowInspector();
 
+            // Children follow their parents, after everything that moves
+            // entities and before the snaps below, which have the last word.
+            LevelManager::CurrentLevel().UpdateEntityParenting(true);
+
             // After everything that moves entities, so a snapped one is
             // drawn back on its wall.
             if (WallSnap::Enforce(LevelManager::CurrentLevel())) MarkUnsavedChanges();
