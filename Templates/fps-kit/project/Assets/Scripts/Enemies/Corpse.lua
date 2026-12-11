@@ -35,7 +35,9 @@ function Update()
     local sector = Game.GetSectorAt(position)
     if sector == nil then return end
 
-    local floor = sector:GetFloorHeightAt(position)
+    -- The floor the body is on (or above): a room over a room has several, and
+    -- floor 1 is the lowest one, so a body upstairs would drop through to it.
+    local floor = sector:GetFloorHeightAt(position, sector:GetFloorIndexAt(position))
     if position.y > floor then
         local dt = GameTime.deltaTime
         fallSpeed = fallSpeed + fallAcceleration * GameTime.deltaTime

@@ -95,7 +95,8 @@ function Update()
         local position = entity.transform.position
         local sector = Game.GetSectorAt(position)
         if sector ~= nil then
-            local floor = sector:GetFloorHeightAt(position)
+            -- The floor it lies on: floor 1 is the lowest, and one upstairs would drop to it.
+            local floor = sector:GetFloorHeightAt(position, sector:GetFloorIndexAt(position))
             if position.y > floor + 2 then
                 resting = false
             else

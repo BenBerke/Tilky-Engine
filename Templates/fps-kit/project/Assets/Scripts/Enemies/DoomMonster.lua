@@ -956,8 +956,10 @@ local function SkullFlyTic()
     -- Floors and ceilings bounce it.
     local sector = Game.GetSectorAt(me)
     if sector ~= nil then
-        local floor = sector:GetFloorHeightAt(me)
-        local ceiling = sector:GetCeilingHeightAt(me)
+        -- The floor it flies in (floor 1 is the lowest; a room over a room has more).
+        local floorIndex = sector:GetFloorIndexAt(me)
+        local floor = sector:GetFloorHeightAt(me, floorIndex)
+        local ceiling = sector:GetCeilingHeightAt(me, floorIndex)
         if (me.y <= floor + 0.5 and skullVelocity.y < 0) or (me.y + HeightOf(entity) >= ceiling - 0.5 and skullVelocity.y > 0) then
             skullVelocity = Vector3(skullVelocity.x, -skullVelocity.y, skullVelocity.z)
         end
