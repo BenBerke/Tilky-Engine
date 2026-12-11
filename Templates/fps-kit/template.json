@@ -1,5 +1,5 @@
 {
     "name": "Classic FPS Kit",
     "description": "Make a Doom-style game by dragging prefabs onto a map: 20 enemies, 9 weapons, pickups, keys, switches, menus and a HUD, with four example levels explained in comments. Art, sounds and every song from Freedoom (BSD licence).",
-    "minEngineVersion": "2.2.0"
+    "minEngineVersion": "2.2.2"
 }
