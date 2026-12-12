@@ -888,7 +888,15 @@ namespace ProjectManager {
         return true;
     }
 
-    fs::path GetLauncherVariables() { return GetEngineFolder() / "Launcher.tilky";}
+    fs::path GetLauncherVariables() {
+#ifdef _WIN32
+        return GetUserHomeDirectory() / "Documents" / "Tilky Engine" / "Launcher.tilky";
+#else
+        const char* xdgDataHome = std::getenv("XDG_DATA_HOME");
+        if (xdgDataHome != nullptr) return fs::path(xdgDataHome) / "Tilky Engine" / "Launcher.tilky";
+        return GetUserHomeDirectory() / ".local" / "share" / "Tilky Engine" / "Launcher.tilky";
+#endif
+    }
 
     std::string GetCurrentLanguageInLauncher() {
         const fs::path configPath = GetLauncherVariables();
