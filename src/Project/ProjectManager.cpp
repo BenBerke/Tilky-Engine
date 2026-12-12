@@ -27,6 +27,7 @@ using json = nlohmann::json;
 namespace fs = std::filesystem;
 
 namespace {
+    fs::path engineFolderOverride;
     bool projectLoaded = false;
 
     fs::path currentProjectFile;
@@ -66,6 +67,7 @@ namespace ProjectManager {
     }
 
     fs::path GetDefaultProjectsFolder() {
+        if (!engineFolderOverride.empty()) return engineFolderOverride / "Projects";
 #ifdef _WIN32
         return GetUserHomeDirectory() / "Documents" / "Tilky Engine" / "Projects";
 #else
@@ -438,11 +440,13 @@ namespace ProjectManager {
         return fs::path(basePath);
     }
 
-    fs::path GetEngineFolder() {
-        const fs::path projectsPath = GetDefaultProjectsFolder();
-        const fs::path tilkyEngineFolder = projectsPath.parent_path();
+    void SetEngineFolderOverride(const fs::path& folder) {
+        engineFolderOverride = folder.empty() ? fs::path() : folder.lexically_normal();
+    }
 
-        return tilkyEngineFolder;
+    fs::path GetEngineFolder() {
+        if (!engineFolderOverride.empty()) return engineFolderOverride;
+        return GetDefaultProjectsFolder().parent_path();
     }
 
     fs::path GetEngineVersionsFolder() {
