@@ -603,10 +603,6 @@ Contributions are welcome. Bug reports, feature requests, documentation improvem
 
 **Author:** Berke Memioğlu
 
-## Sponsors
-
-RagnarRandom - 25$
-
 ### Assets
 
 * **Çağla Çıralı** — Logo
@@ -620,6 +616,9 @@ RagnarRandom - 25$
 
 * **Roger Peterson** — Community management, bug testing, and feature suggestions.
 
+## Sponsors 🤝
+
+RagnarRandom - 25$
 ## 📄 License
 
 Distributed under the Apache License 2.0. See `LICENSE` for details.
