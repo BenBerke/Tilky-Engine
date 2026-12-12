@@ -1128,8 +1128,8 @@ namespace {
 
     void RequestSettingsPopup() {
         if (launcherVariables == nullptr) return;
-        std::ranges::fill(storageFolderBuffer, '\\0');
-        std::ranges::fill(proxyUrlBuffer, '\\0');
+        std::ranges::fill(storageFolderBuffer, '\0');
+        std::ranges::fill(proxyUrlBuffer, '\0');
         const std::string storageFolder = launcherVariables->value("storageFolder", std::string());
         const std::string proxyUrl = launcherVariables->value("proxyUrl", std::string());
         std::snprintf(storageFolderBuffer, sizeof(storageFolderBuffer), "%s", storageFolder.c_str());
@@ -1152,7 +1152,7 @@ namespace {
         ImGui::SetNextItemWidth(520.0f);
         ImGui::InputTextWithHint("##storage_folder", "Absolute folder path; empty uses the default location",
                                  storageFolderBuffer, sizeof(storageFolderBuffer));
-        if (ImGui::Button("Use default storage folder")) storageFolderBuffer[0] = '\\0';
+        if (ImGui::Button("Use default storage folder")) storageFolderBuffer[0] = '\0';
 
         ImGui::Separator();
         ImGui::TextUnformatted("Network proxy");
@@ -1167,7 +1167,7 @@ namespace {
 
         ImGui::Separator();
         if (ImGui::Button("Save")) {
-            const fs::path selectedFolder = storageFolderBuffer[0] == '\\0'
+            const fs::path selectedFolder = storageFolderBuffer[0] == '\0'
                 ? fs::path()
                 : fs::path(storageFolderBuffer);
             if (!selectedFolder.empty() && !selectedFolder.is_absolute()) {
