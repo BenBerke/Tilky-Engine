@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
+#include "Headers/Launcher/NetworkSettings.hpp"
 #include "Headers/Launcher/ArchiveInstaller.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 
@@ -341,6 +342,7 @@ namespace EngineVersionManager {
         session.SetTimeout(cpr::Timeout{MANIFEST_TIMEOUT_MS});
         session.SetConnectTimeout(cpr::ConnectTimeout{CONNECT_TIMEOUT_MS});
         session.SetRedirect(cpr::Redirect{true});
+        LauncherNetwork::ApplyProxy(session);
 
         const cpr::Response response = session.Get();
 
