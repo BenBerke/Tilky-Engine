@@ -4,7 +4,7 @@
 
 Inspired by classic 90s engines such as *Doom* and *Build Engine*, Tilky Engine uses a specialized 3D rendering pipeline where maps are constructed from topological sectors, textured walls, floors, ceilings, slopes, sprites, and entities.
 
-Tilky Engine is designed as a complete development environment rather than only a rendering library. It includes a project launcher, visual level editor, asset browser, embedded Lua and shader editors, Doom WAD import, OpenGL and Vulkan renderers, custom physics, OpenAL audio, engine version management, automated releases, localization tooling, profiling, and standalone project exporting.
+Tilky Engine is designed as a complete development environment rather than only a rendering library. It includes a project launcher, visual level editor, asset browser, embedded Lua and shader editors, Doom WAD import, OpenGL and Vulk****an renderers, custom physics, OpenAL audio, engine version management, automated releases, localization tooling, profiling, and standalone project exporting.
 
 The engine runs on **Windows**, **Linux**, and **macOS** (Apple Silicon), and games can be exported for all three from any of them.
 
@@ -569,26 +569,15 @@ These are the defaults. Every key can be rebound in the editor.
 * [x] **GPU Walls and Blockmap:** Moved wall building to the GPU and added a blockmap for physics.
 * [x] **Doom-Accurate FPS Kit:** Rebuilt the kit's monsters, movement, and weapons to match Doom.
 * [x] **Editor Guide:** Added a built-in guide window.
+* [x] **Advanced Editor Workspace:** Add docking presets, multiple 3D views, additional scene inspection tools, and further workflow improvements.
 
 ## 🔨 Future Milestones
-
-### 🎨 Rendering Pipeline
-
-* [ ] **Deferred Rendering Pipeline:** Transition the core shading pass to a G-buffer architecture using framebuffer objects. Geometry and lighting will be separated into albedo, normal, material, and depth channels to support a larger number of dynamic lights.
-
-### ⚙️ Tooling and Asset Management
-
-* [ ] **Offline BSP Compiler and Map Processor:** Build a command-line utility that processes sector geometry into optimized Binary Space Partitioning trees.
 
 ### 🌐 Networking and Multiplayer
 
 * [ ] **Modular Networking Architecture:** Implement a customizable low-latency networking framework.
 * [ ] **LAN Multiplayer Support:** Add local network discovery, matchmaking, and direct-IP connections.
 * [ ] **Steam P2P Integration:** Add Steam peer-to-peer networking without requiring dedicated servers.
-
-### 🛠️ Editor and Platform Integration
-
-* [ ] **Advanced Editor Workspace:** Add docking presets, multiple 3D views, additional scene inspection tools, and further workflow improvements.
 
 ### 🚀 Production and Distribution
 
