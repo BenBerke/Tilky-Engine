@@ -281,6 +281,10 @@ several floors, those now only count what's on floor 1.
 - A floor's **Enter**, **Exit**, **Stay** and **Grounded** events count only what's on that floor:
   between it and its ceiling. A bridge above a lava pool is another floor, so walking on the bridge
   doesn't fire the pool's events.
+- A **Stay** event fires every **Interval** seconds for each entity inside. Each entity has its own
+  clock from when it came in, so a visit shorter than the Interval never fires it. Tick **Level Clock**
+  to use one clock for the whole level instead: each time it passes a multiple of the Interval, every
+  entity inside fires, however long it has been there (how Doom's damaging floors hurt).
 - A floor's **Receive Ray** events count only rays that hit that floor or its ceiling.
 - A floor's dispatches act on the sector: a Light Effect lights all of it, a Door with its Floor
   field opens that floor. A call to **Self** finds that floor's dispatches. A call to a **Sector**

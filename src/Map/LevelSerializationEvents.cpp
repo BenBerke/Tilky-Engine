@@ -438,8 +438,10 @@ namespace {
         if constexpr (std::is_same_v<Payload, PayloadLineEntityCollide>)
             j["side"] = EnumName(kLineSideNames, payload.side);
 
-        if constexpr (std::is_same_v<Payload, PayloadSectorEntityStay>)
+        if constexpr (std::is_same_v<Payload, PayloadSectorEntityStay>) {
             j["interval"] = payload.interval;
+            if (payload.levelClock) j["levelClock"] = true;
+        }
 
         if constexpr (std::is_same_v<Payload, PayloadSectorMoveFinished>) {
             j["surface"] = EnumName(kSurfacePickNames, payload.surface);
@@ -761,8 +763,10 @@ namespace {
         if constexpr (std::is_same_v<Payload, PayloadLineEntityCollide>)
             ReadOptionalEnum(j, "side", kLineSideNames, payload.side);
 
-        if constexpr (std::is_same_v<Payload, PayloadSectorEntityStay>)
+        if constexpr (std::is_same_v<Payload, PayloadSectorEntityStay>) {
             ReadOptional(j, "interval", payload.interval);
+            ReadOptional(j, "levelClock", payload.levelClock);
+        }
 
         if constexpr (std::is_same_v<Payload, PayloadSectorMoveFinished>) {
             ReadOptionalEnum(j, "surface", kSurfacePickNames, payload.surface);

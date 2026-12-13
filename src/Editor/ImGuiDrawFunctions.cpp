@@ -2938,6 +2938,10 @@ namespace ImGuiDrawFunctions {
                                 if (ImGui::DragFloat("##Interval", &payload.interval, 0.01f, 0.0f, 0.0f, "%.2f s"))
                                     payload.interval = std::max(0.01f, payload.interval);
                                 Tooltip(Get("editor.tooltip.events.stay_interval").c_str());
+
+                                Property(Get("events.level_clock").c_str());
+                                ImGui::Checkbox("##LevelClock", &payload.levelClock);
+                                Tooltip(Get("editor.tooltip.events.stay_level_clock").c_str());
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadSectorMoveFinished>) {
                                 Property(Get("events.surface").c_str());
