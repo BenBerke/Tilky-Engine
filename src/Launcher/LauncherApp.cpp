@@ -27,6 +27,7 @@
 #include "Headers/Launcher/ProjectTemplates.hpp"
 #include "Headers/Launcher/OnlineTemplates.hpp"
 #include "Headers/Launcher/SampleProjectManager.hpp"
+#include "Headers/Launcher/NetworkSettings.hpp"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_render.h>
@@ -100,6 +101,12 @@ namespace {
     // the whole Start()..Destroy() lifetime and both read from and write into it directly
     // (window geometry, sort mode, imported project paths, per-project pin/last-opened data).
     json* launcherVariables = nullptr;
+
+    bool wantOpenSettingsPopup = false;
+    char storageFolderBuffer[1024]{};
+    char proxyUrlBuffer[1024]{};
+    bool proxyEnabledSetting = false;
+    std::string settingsValidationError;
 
     constexpr size_t PROJECT_NAME_MAX_LENGTH = 128;
     constexpr float TOAST_DURATION_SECONDS = 3.5f;
@@ -277,6 +284,8 @@ namespace {
     void DrawBackgroundLogo();
 
     void DrawTopBar();
+    void DrawSettingsModal();
+    void RequestSettingsPopup();
     void DrawNewProjectModal();
     void DrawTemplateTiles();
     void DrawShowcaseSection();
@@ -1070,6 +1079,9 @@ namespace {
             wantOpenEngineVersionsPopup = true;
         }
 
+        ImGui::SameLine();
+        if (ImGui::Button("Settings")) RequestSettingsPopup();
+
         ImGui::Spacing();
         ImGui::TextUnformatted(Localisation::Get("launcher.projects").c_str());
         ImGui::Spacing();
@@ -1112,6 +1124,76 @@ namespace {
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();
+    }
+
+    void RequestSettingsPopup() {
+        if (launcherVariables == nullptr) return;
+        std::ranges::fill(storageFolderBuffer, '\0');
+        std::ranges::fill(proxyUrlBuffer, '\0');
+        const std::string storageFolder = launcherVariables->value("storageFolder", std::string());
+        const std::string proxyUrl = launcherVariables->value("proxyUrl", std::string());
+        std::snprintf(storageFolderBuffer, sizeof(storageFolderBuffer), "%s", storageFolder.c_str());
+        std::snprintf(proxyUrlBuffer, sizeof(proxyUrlBuffer), "%s", proxyUrl.c_str());
+        proxyEnabledSetting = launcherVariables->value("proxyEnabled", false);
+        settingsValidationError.clear();
+        wantOpenSettingsPopup = true;
+    }
+
+    void DrawSettingsModal() {
+        if (wantOpenSettingsPopup) {
+            ImGui::OpenPopup("Launcher Settings");
+            wantOpenSettingsPopup = false;
+        }
+
+        if (!ImGui::BeginPopupModal("Launcher Settings", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+
+        ImGui::TextUnformatted("Storage");
+        ImGui::TextWrapped("Choose the parent folder for Projects, EngineVersions, TemplateCache and Logs. Existing files are not moved.");
+        ImGui::SetNextItemWidth(520.0f);
+        ImGui::InputTextWithHint("##storage_folder", "Absolute folder path; empty uses the default location",
+                                 storageFolderBuffer, sizeof(storageFolderBuffer));
+        if (ImGui::Button("Use default storage folder")) storageFolderBuffer[0] = '\0';
+
+        ImGui::Separator();
+        ImGui::TextUnformatted("Network proxy");
+        ImGui::Checkbox("Enable proxy", &proxyEnabledSetting);
+        ImGui::SetNextItemWidth(520.0f);
+        ImGui::InputTextWithHint("##proxy_url", "http://127.0.0.1:7890", proxyUrlBuffer, sizeof(proxyUrlBuffer));
+
+        if (!settingsValidationError.empty()) {
+            ImGui::Spacing();
+            ImGui::TextWrapped("%s", settingsValidationError.c_str());
+        }
+
+        ImGui::Separator();
+        if (ImGui::Button("Save")) {
+            const fs::path selectedFolder = storageFolderBuffer[0] == '\0'
+                ? fs::path()
+                : fs::path(storageFolderBuffer);
+            if (!selectedFolder.empty() && !selectedFolder.is_absolute()) {
+                settingsValidationError = "Storage folder must be an absolute path.";
+            } else if (proxyEnabledSetting && std::string(proxyUrlBuffer).empty()) {
+                settingsValidationError = "Enter a proxy URL or disable the proxy.";
+            } else {
+                std::error_code ec;
+                if (!selectedFolder.empty()) fs::create_directories(selectedFolder, ec);
+                if (ec) {
+                    settingsValidationError = "Could not create the selected storage folder: " + ec.message();
+                } else {
+                    (*launcherVariables)["storageFolder"] = selectedFolder.string();
+                    (*launcherVariables)["proxyEnabled"] = proxyEnabledSetting;
+                    (*launcherVariables)["proxyUrl"] = std::string(proxyUrlBuffer);
+                    ProjectManager::SetEngineFolderOverride(selectedFolder);
+                    LauncherNetwork::SetProxyConfiguration(proxyEnabledSetting, std::string(proxyUrlBuffer));
+                    projectListDirty = true;
+                    visibleProjectListDirty = true;
+                    ImGui::CloseCurrentPopup();
+                }
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button(Localisation::Get("common.cancel").c_str())) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
     }
 
     // ============================================================================
@@ -2360,6 +2442,10 @@ namespace {
 namespace LauncherApp {
     void Start(json& sharedLauncherVariables) {
         launcherVariables = &sharedLauncherVariables;
+        LauncherNetwork::SetProxyConfiguration(
+            launcherVariables->value("proxyEnabled", false),
+            launcherVariables->value("proxyUrl", std::string())
+        );
 
         launcherStarted = false;
 
@@ -2532,6 +2618,7 @@ namespace LauncherApp {
         DrawDeleteConfirmModal();
         DrawEngineVersionsModal();
         DrawRemoveVersionConfirmModal();
+        DrawSettingsModal();
 
         ImGui::End();
 

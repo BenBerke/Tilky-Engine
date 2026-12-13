@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
+#include "Headers/Launcher/NetworkSettings.hpp"
 #include "Headers/Launcher/ArchiveInstaller.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 
@@ -145,6 +146,7 @@ namespace OnlineTemplates {
             session.SetTimeout(cpr::Timeout{std::chrono::milliseconds{timeoutMs}});
             session.SetConnectTimeout(cpr::ConnectTimeout{CONNECT_TIMEOUT_MS});
             session.SetRedirect(cpr::Redirect{true});
+            LauncherNetwork::ApplyProxy(session);
         }
 
         std::string ReadTextFile(const fs::path& file) {

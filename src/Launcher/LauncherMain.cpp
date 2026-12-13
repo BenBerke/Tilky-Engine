@@ -30,7 +30,10 @@ namespace {
             {"window", {{"width", 1080}, {"height", 960}}},
             {"sortMode", "recent"},
             {"importedProjects", json::array()},
-            {"projectMeta", json::object()}
+            {"projectMeta", json::object()},
+            {"storageFolder", ""},
+            {"proxyEnabled", false},
+            {"proxyUrl", ""}
         };
     }
 
@@ -68,6 +71,18 @@ namespace {
 
         repairField("projectMeta", [](const json& value) {
             return value.is_object();
+        });
+
+        repairField("storageFolder", [](const json& value) {
+            return value.is_string();
+        });
+
+        repairField("proxyEnabled", [](const json& value) {
+            return value.is_boolean();
+        });
+
+        repairField("proxyUrl", [](const json& value) {
+            return value.is_string();
         });
 
         if (!data.contains("window") || !data["window"].is_object()) {
@@ -118,6 +133,26 @@ bool WriteLauncherVariablesJson(const json &launcherVariablesData) {
 #include <SDL3/SDL_main.h>
 
 int main(int argc, char** argv) {
+    // Load the stable launcher configuration before resolving user data paths.
+    // The selected storage folder affects projects, engine versions, caches and logs.
+    json bootstrapVariables = DefaultLauncherVariables();
+    {
+        std::ifstream bootstrapFile(ProjectManager::GetLauncherVariables());
+        if (bootstrapFile.is_open()) {
+            try {
+                bootstrapFile >> bootstrapVariables;
+                if (!bootstrapVariables.is_object()) bootstrapVariables = DefaultLauncherVariables();
+            } catch (const std::exception&) {
+                bootstrapVariables = DefaultLauncherVariables();
+            }
+        }
+    }
+
+    if (bootstrapVariables.contains("storageFolder") && bootstrapVariables["storageFolder"].is_string()) {
+        const std::string storageFolder = bootstrapVariables["storageFolder"].get<std::string>();
+        if (!storageFolder.empty()) ProjectManager::SetEngineFolderOverride(fs::path(storageFolder));
+    }
+
     const fs::path projectsPath = ProjectManager::GetDefaultProjectsFolder();
 
     fs::path logPath = projectsPath.parent_path() / "Logs" / "launcher_log.txt";

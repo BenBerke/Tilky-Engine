@@ -198,6 +198,9 @@ namespace ProjectManager {
     // C:\Users\x\Documents\Tilky Engine
     fs::path GetEngineFolder();
 
+    // Sets an optional user-selected root for launcher-managed data folders.
+    void SetEngineFolderOverride(const fs::path& folder);
+
     // Returns Launcher.tilky inside Documents\TilkyEngine which stores metadata about the launcher, such as the language
     fs::path GetLauncherVariables();
 

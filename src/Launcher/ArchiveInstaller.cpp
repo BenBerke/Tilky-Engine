@@ -16,6 +16,7 @@
 #include <minizip-ng/mz_zip_rw.h>
 #include <spdlog/spdlog.h>
 
+#include "Headers/Launcher/NetworkSettings.hpp"
 #include "Headers/Launcher/Sha256.hpp"
 
 namespace ArchiveInstaller {
@@ -41,6 +42,7 @@ namespace ArchiveInstaller {
         session.SetTimeout(cpr::Timeout{std::chrono::milliseconds{timeoutMs}});
         session.SetConnectTimeout(cpr::ConnectTimeout{CONNECT_TIMEOUT_MS});
         session.SetRedirect(cpr::Redirect{true}); // GitHub Release assets redirect to blob storage
+        LauncherNetwork::ApplyProxy(session);
 
         session.SetProgressCallback(cpr::ProgressCallback{
             [&progress](const cpr::cpr_pf_arg_t downloadTotal, const cpr::cpr_pf_arg_t downloadNow,
