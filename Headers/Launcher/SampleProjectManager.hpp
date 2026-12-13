@@ -22,7 +22,7 @@ namespace fs = std::filesystem;
 //
 // Installing one downloads its release ZIP, checks the SHA-256, extracts it
 // into a temporary folder and only then moves the project folder into the
-// default projects folder (Documents/Tilky Engine/Projects). If a folder with
+// folder picked in Create Project (by default Documents/Tilky Engine/Projects). If a folder with
 // that name already exists the sample is installed next to it as
 // "<name> (2)", "<name> (3)", ... - an existing project is never replaced.
 //
@@ -46,7 +46,7 @@ namespace SampleProjectManager {
         std::string minEngineVersion; // empty if the manifest doesn't say
 
         // Filled in by GetSamples(): a folder called projectFolder already
-        // exists in the default projects folder.
+        // exists in the projects folder it was asked about.
         bool installed = false;
     };
 
@@ -78,9 +78,12 @@ namespace SampleProjectManager {
         bool IsManifestLoading() const;
         std::optional<std::string> GetManifestError() const;
 
-        std::vector<SampleInfo> GetSamples() const;
+        // projectsRoot is where `installed` is checked; empty = the default
+        // projects folder.
+        std::vector<SampleInfo> GetSamples(const fs::path& projectsRoot = {}) const;
 
-        void Install(const std::string& id);
+        // Installs into projectsRoot; empty = the default projects folder.
+        void Install(const std::string& id, const fs::path& projectsRoot = {});
         void CancelInstall(const std::string& id);
         bool IsInstalling(const std::string& id) const;
         InstallProgress GetInstallProgress(const std::string& id) const;
@@ -98,7 +101,7 @@ namespace SampleProjectManager {
             std::thread worker;
         };
 
-        void RunInstall(SampleInfo info);
+        void RunInstall(SampleInfo info, fs::path projectsRoot);
         void RunManifestFetch();
 
         mutable std::mutex mutex_;

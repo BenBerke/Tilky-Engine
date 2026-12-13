@@ -5,6 +5,7 @@
 #include "Headers/Runtime/Renderer/OpenGL/OpenGL.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 #include <spdlog/spdlog.h>
 
@@ -71,6 +72,9 @@ void OpenGL::SetSceneCamera(const ComponentCamera& camera, const Vector3& eye) c
 
     // Distance lighting and which way sprites face are measured from here.
     glUniform3f(cameraWorldPosUniform, eye.x, eye.y, eye.z);
+
+    // Sky surfaces' Cylinder rows follow the field of view, as the background's.
+    glUniform1f(tanHalfFovYUniform, std::tan(camera.fov * Constants::DegToRad * 0.5f));
 }
 
 void OpenGL::SetupSceneShader(const Level& level, const ComponentCamera& camera, const Vector3& eye) {

@@ -12,6 +12,7 @@ uniform int uTextureCount;
 struct TextureRegion {
     vec4 uvRect;
     vec4 data;
+    vec4 skyCap; // RendererGpu::GPUTextureRegion::skyCap
 };
 
 layout(std430, binding = 5) readonly buffer TextureRegionBuffer {

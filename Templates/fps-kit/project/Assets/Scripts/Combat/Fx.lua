@@ -57,6 +57,7 @@ local STAIN_PICTURES = { "Sprites/FX/Blood/Stain 1.png", "Sprites/FX/Blood/Stain
                          "Sprites/FX/Blood/Stain 4.png", "Sprites/FX/Blood/Stain 5.png" }
 local WHITE = Vector4(1, 1, 1, 1)
 local NO_STAINS_ON = "Liquid"
+local NO_BULLET_DECAL = "No Bullet Decal"   -- a wall with this tag keeps no bullet holes (sky, invisible walls)
 
 local LIQUIDS = {
     { tag = "Water", prefab = function() return splashWaterPrefab end, sound = function() return waterSound end,
@@ -94,7 +95,7 @@ end
 -- A shot that reached a wall, floor or ceiling, or something that doesn't bleed.
 function Global.Fx.BulletHit(from, direction, hit)
     if puffPrefab ~= nil then Game.EmitParticles(puffPrefab, hit.position + hit.normal * 2.4, hit.normal) end
-    if hit.entity == nil then
+    if hit.entity == nil and not (hit.wall ~= nil and hit.wall:HasTag(NO_BULLET_DECAL)) then
         Game.StainSurface(from, direction, hit.distance + 4, holePicture, holeSize, WHITE, 0, NO_STAINS_ON)
     end
 end

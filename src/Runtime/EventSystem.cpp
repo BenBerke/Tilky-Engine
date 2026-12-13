@@ -2704,6 +2704,13 @@ namespace {
         if (write) field = write->number;
     }
 
+    // A wall piece's color lives on each frame: reads the showing frame's,
+    // writes every frame's (like Lua's topColor).
+    void AccessSurfaceColor(SurfaceTexture& texture, FieldValue* read, const FieldValue* write) {
+        if (read) read->number = texture.ShownColor();
+        if (write) texture.SetColor(write->number);
+    }
+
     // Reads (`read`) and/or writes (`write`) one engine field. False if the
     // entity has no such component or the field isn't in EVENT_FIELDS.
     bool AccessEngineField(Level& level, const FieldKey& key, FieldValue* read, const FieldValue* write) {
@@ -2958,9 +2965,9 @@ namespace {
                 Wall* wall = index == 0 ? MapQueries::GetWallByID(level, owner) : nullptr;
                 if (!wall) return false;
                 if (field == "color") { Access(wall->color, read, write); return true; }
-                if (field == "topColor") { Access(wall->top.color, read, write); return true; }
-                if (field == "bottomColor") { Access(wall->bottom.color, read, write); return true; }
-                if (field == "middleColor") { Access(wall->middle.color, read, write); return true; }
+                if (field == "topColor") { AccessSurfaceColor(wall->top.texture, read, write); return true; }
+                if (field == "bottomColor") { AccessSurfaceColor(wall->bottom.texture, read, write); return true; }
+                if (field == "middleColor") { AccessSurfaceColor(wall->middle.texture, read, write); return true; }
                 return false;
             }
         }

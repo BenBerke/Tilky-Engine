@@ -861,15 +861,17 @@ namespace WadLevels {
                 floor.ceiling.height = std::max(d.ceiling, d.floor + 0.01f);
                 floor.floor.texture = SurfaceTexture{};
                 floor.ceiling.texture = SurfaceTexture{};
-                if (IsSkyFlat(d.floorFlat)) floor.floor.color.w = 0.0f;
+                // Hidden: white, alpha 0, on every frame (an empty one if untextured).
+                constexpr Vector4 HIDDEN = {1.0f, 1.0f, 1.0f, 0.0f};
+                if (IsSkyFlat(d.floorFlat)) floor.floor.texture.SetColor(HIDDEN);
                 else floor.floor.texture.Set(FlatTexture(d.floorFlat));
-                if (IsSkyFlat(d.ceilingFlat)) floor.ceiling.color.w = 0.0f; // the sky shows through
+                if (IsSkyFlat(d.ceilingFlat)) floor.ceiling.texture.SetColor(HIDDEN); // the sky shows through
                 else floor.ceiling.texture.Set(FlatTexture(d.ceilingFlat));
                 // A sky sector with no height that nothing opens is Doom's way of
                 // cutting the sky off at a map's edge: Doom draws sky from its
                 // floor up, so its floor goes too and the sky shows behind it.
                 if (IsSkyFlat(d.ceilingFlat) && d.ceiling <= d.floor && d.tag == 0 && !manualDoors.contains(doomIndex))
-                    floor.floor.color.w = 0.0f;
+                    floor.floor.texture.SetColor(HIDDEN);
 
                 // Liquids by their flat: splashes and no blood stains (LiquidSplashes.lua).
                 for (const auto& [prefix, tags] : Section("flatTags").items())
@@ -946,7 +948,7 @@ namespace WadLevels {
                         }
                         // Between two sky ceilings Doom draws sky, not the upper texture:
                         // the top piece goes, the step below it stays.
-                        if (bothSky) wall->top.color.w = 0.0f;
+                        if (bothSky) wall->top.texture.SetColor({1.0f, 1.0f, 1.0f, 0.0f});
                         if (side != nullptr && !bothSky)
                             setPiece(wall->top, side->upper, *side, upperUnpegged ? WallTextureAnchor::TopEdge : WallTextureAnchor::BottomEdge,
                                      extraU(side == &front));

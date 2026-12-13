@@ -172,6 +172,7 @@ void OpenGL::LookUpSceneUniforms() {
 
     // Not fatal when missing: the driver drops uniforms a shader never reads.
     cameraWorldPosUniform = glGetUniformLocation(projectionShader->ID, "uCameraWorldPos");
+    tanHalfFovYUniform = glGetUniformLocation(projectionShader->ID, "uTanHalfFovY");
     fullbrightUniform = glGetUniformLocation(projectionShader->ID, "uFullbright");
     distanceLightStartUniform = glGetUniformLocation(projectionShader->ID, "uDistanceLightStart");
     distanceLightEndUniform = glGetUniformLocation(projectionShader->ID, "uDistanceLightEnd");

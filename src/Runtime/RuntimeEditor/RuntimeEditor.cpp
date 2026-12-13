@@ -1664,6 +1664,22 @@ namespace {
         return changed;
     }
 
+    // The inspector opens on the hovered piece: a wall's Top/Bottom/Middle,
+    // or a floor's Floor/Ceiling. For the right-click selections whose
+    // primary is the surface clicked.
+    void FocusInspectorOnHoveredSurface(const Level& level) {
+        if (hoveredSurface.type == RayHitType::Wall) {
+            if (hoveredSurface.wallIndex >= 0 && hoveredSurface.wallIndex < static_cast<int>(level.walls.size()))
+                ImGuiDrawFunctions::FocusWallSurface(level.walls[hoveredSurface.wallIndex].id, hoveredSurface.wallSlot);
+            return;
+        }
+
+        if ((hoveredSurface.type == RayHitType::SectorFloor || hoveredSurface.type == RayHitType::SectorCeiling) &&
+            hoveredSurface.sectorIndex >= 0 && hoveredSurface.sectorIndex < static_cast<int>(level.sectors.size()))
+            ImGuiDrawFunctions::FocusSectorSurface(level.sectors[hoveredSurface.sectorIndex].id, hoveredSurface.floorIndex,
+                                                   hoveredSurface.type == RayHitType::SectorCeiling);
+    }
+
     // Alt+right click: selects every wall (or every floor/ceiling) using the
     // texture of the one clicked, which stays the primary. False if it isn't
     // a textured wall, floor or ceiling.
@@ -4251,16 +4267,20 @@ namespace RuntimeEditor {
 
             const bool byHeight = MapEditorInternal::GetKeyBind(MapEditorInternal::KEYBIND_RT_CONNECTED_BY_HEIGHT);
 
-            if (SelectConnected(level, byHeight))
+            if (SelectConnected(level, byHeight)) {
+                FocusInspectorOnHoveredSurface(level);
                 ShowToastf(byHeight ? "runtime_editor.toast.selected_connected_height" : "runtime_editor.toast.selected_connected_texture",
                            static_cast<int>(SelectionCount()));
+            }
         }
 
         // Select by texture: its key held while right clicking.
         const bool selectByTextureHeld = MapEditorInternal::GetKeyBind(MapEditorInternal::KEYBIND_RT_SELECT_BY_TEXTURE);
 
-        if (!rightClickTaken && InputManager::GetMouseButtonDown(InputManager::MouseButton::RIGHT) && !mouseBlockedByImGui && selectByTextureHeld && SelectAllWithHoveredTexture(level))
+        if (!rightClickTaken && InputManager::GetMouseButtonDown(InputManager::MouseButton::RIGHT) && !mouseBlockedByImGui && selectByTextureHeld && SelectAllWithHoveredTexture(level)) {
+            FocusInspectorOnHoveredSurface(level);
             ShowToastf("runtime_editor.toast.selected_by_texture", static_cast<int>(SelectionCount()));
+        }
 
         //endregion
 
@@ -4324,6 +4344,9 @@ namespace RuntimeEditor {
                     if (additive && currentKind == SelectionKind::Wall) ToggleWall(wallIndex);
                     else SelectOnlyWall(wallIndex);
 
+                    // The inspector opens on the clicked piece (top, bottom, middle).
+                    if (selectedWall == wallIndex) ImGuiDrawFunctions::FocusWallSurface(hit->wall->id, hit->pieceSlot);
+
                     spdlog::info("Selected wall {} ({} selected)", wallIndex, selectedWalls.size());
                     break;
                 }
@@ -4348,6 +4371,10 @@ namespace RuntimeEditor {
 
                     if (additive && currentKind == SelectionKind::Flat) ToggleFlat(flat);
                     else SelectOnlyFlat(flat);
+
+                    // The inspector opens on the clicked floor's Floor or Ceiling tab.
+                    if (selectedSector == sectorIndex && selectedSectorFloor == flat.floorIndex && selectedSectorSurface == flat.surface)
+                        ImGuiDrawFunctions::FocusSectorSurface(hit->sector->id, flat.floorIndex, flat.surface == RayHitType::SectorCeiling);
 
                     spdlog::info(
                         "Selected sector {} floor={} surface={} ({} selected)",

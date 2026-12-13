@@ -26,9 +26,9 @@ namespace LuaSurfaceTextureBindings {
                                   "The " + what + "'s Offset Per Second, in map units (scaled game time). Each frame has its own: reading gives the showing frame's, writing sets every frame's."));
 
         methods.push_back(Method("Get" + upper + "Frames", {}, "table",
-                                 "The " + what + "'s frames as a list of {texture, duration, offset, scale, flipX, flipY, scrollSpeed}."));
+                                 "The " + what + "'s frames as a list of {texture, duration, offset, scale, flipX, flipY, scrollSpeed, color}."));
         methods.push_back(Method("Set" + upper + "Frames", {Param("frames", "table")}, {},
-                                 "Replaces the " + what + "'s frames with a list of {texture = \"...\", duration, offset, scale, flipX, flipY, scrollSpeed} (only texture required; a key left out keeps the old frame's value) or texture paths. Loop and PingPong follow the level's shared animation clock; Once starts from frame 1."));
+                                 "Replaces the " + what + "'s frames with a list of {texture = \"...\", duration, offset, scale, flipX, flipY, scrollSpeed, color} (only texture required; a key left out keeps the old frame's value) or texture paths. Loop and PingPong follow the level's shared animation clock; Once starts from frame 1."));
         methods.push_back(Method("Add" + upper + "Frame", {Param("texture", "string"), Param("duration", "number?")}, {},
                                  "Adds a frame at the end of the " + what + "'s animation, placed like the last frame. Duration in seconds, default 0.5."));
         methods.push_back(Method("Clear" + upper + "Frames", {}, {},

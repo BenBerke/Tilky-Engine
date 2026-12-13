@@ -80,9 +80,9 @@ inline std::optional<WallTextureAnchor> WallTextureAnchorFromInt(const int value
 struct WallSurface {
     SurfaceTexture texture; // frames, each with its own offset/scale/flip
     WallTextureAnchor anchor = WallTextureAnchor::Auto;
-    // Multiplies the wall's own color for this piece only, 0..1 like it.
-    // Alpha 0 hides the piece (the sky or what's behind shows there).
-    Vector4 color = {1.0f, 1.0f, 1.0f, 1.0f};
+    // The piece's own color lives on each frame (TextureFrame::color).
+    // Drawn as a sky (see SurfaceSky).
+    SurfaceSky sky;
 };
 
 enum class WallSurfaceSlot {

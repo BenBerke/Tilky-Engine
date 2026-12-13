@@ -88,6 +88,11 @@ struct SkySettings {
     // Cubemap, indexed by SkyFace. Paths relative to Assets.
     std::array<std::string, SKY_FACE_COUNT> cubemapFaces;
 
+    // Cubemap: the Up and Down images turned clockwise, in quarter turns
+    // (0..3), for packs made with another orientation.
+    int upFaceTurns = 0;
+    int downFaceTurns = 0;
+
     float rotation = 0.0f;      // degrees, same direction as camera yaw
     float rotationSpeed = 0.0f; // degrees per second, only while the game runs
     float horizonOffset = 0.0f; // degrees; positive raises the horizon

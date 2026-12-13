@@ -281,8 +281,8 @@ void OpenGL::DrawEditor2DLabels(const Editor2D::Frame& frame, const int layer) {
         }
 
         if (label.style == Editor2D::LabelStyle::LengthPill) {
-            constexpr float PAD_X = 5.0f;
-            constexpr float PAD_Y = 1.0f;
+            constexpr float PAD_X = 7.0f;
+            constexpr float PAD_Y = 2.0f;
 
             const Vector2 mid = label.anchor;
             if (mid.x < 0.0f || mid.y < 0.0f || mid.x > width || mid.y > height) continue;
@@ -292,11 +292,25 @@ void OpenGL::DrawEditor2DLabels(const Editor2D::Frame& frame, const int layer) {
             const float x = std::floor(mid.x - pillW * 0.5f);
             const float y = std::floor(mid.y - pillH * 0.5f);
 
-            // Corners cut by one pixel.
-            const Vector4 pillColor = {18.0f / 255.0f, 18.0f / 255.0f, 22.0f / 255.0f, 200.0f / 255.0f};
-            addRect(x, y + 1.0f, pillW, pillH - 2.0f, pillColor);
-            addRect(x + 1.0f, y, pillW - 2.0f, 1.0f, pillColor);
-            addRect(x + 1.0f, y + pillH - 1.0f, pillW - 2.0f, 1.0f, pillColor);
+            // Rounded box, one row at a time: soft shadow, light border, dark fill.
+            const auto addRounded = [&addRect](const float rx, const float ry, const float rw, const float rh, float radius,
+                                               const Vector4& color) {
+                radius = std::min(radius, std::floor(std::min(rw, rh) * 0.5f));
+                const int rows = static_cast<int>(radius);
+                for (int i = 0; i < rows; ++i) {
+                    const float dy = radius - (static_cast<float>(i) + 0.5f);
+                    const float inset = std::round(radius - std::sqrt(std::max(0.0f, radius * radius - dy * dy)));
+                    addRect(rx + inset, ry + static_cast<float>(i), rw - inset * 2.0f, 1.0f, color);
+                    addRect(rx + inset, ry + rh - 1.0f - static_cast<float>(i), rw - inset * 2.0f, 1.0f, color);
+                }
+                addRect(rx, ry + radius, rw, rh - radius * 2.0f, color);
+            };
+
+            constexpr float RADIUS = 5.0f;
+            addRounded(x + 1.0f, y + 2.0f, pillW, pillH, RADIUS, {0.0f, 0.0f, 0.0f, 90.0f / 255.0f});
+            addRounded(x, y, pillW, pillH, RADIUS, {120.0f / 255.0f, 130.0f / 255.0f, 150.0f / 255.0f, 200.0f / 255.0f});
+            addRounded(x + 1.0f, y + 1.0f, pillW - 2.0f, pillH - 2.0f, RADIUS - 1.0f,
+                       {24.0f / 255.0f, 26.0f / 255.0f, 32.0f / 255.0f, 235.0f / 255.0f});
 
             placed.push_back({&label, face, x + PAD_X, y + PAD_Y + ascender});
             continue;

@@ -68,9 +68,9 @@ namespace {
     // Fake contrast nudges that light by the wall's direction: +contrast for
     // a wall along Z, -contrast along X, smoothly in between (dz^2 - dx^2 of
     // the unit direction), clamped so it never goes past full or zero light.
-    // The wall's color times the piece's own (WallSurface::color).
+    // The wall's color times the piece's own (its showing frame's color).
     Vector4 PieceColor(const Wall& wall, const WallPieces::WallPiece& piece) {
-        const Vector4& own = wall.Surface(piece.slot).color;
+        const Vector4 own = wall.Surface(piece.slot).texture.ShownColor();
         return {wall.color.x * own.x, wall.color.y * own.y, wall.color.z * own.z, wall.color.w * own.w};
     }
 
@@ -252,7 +252,7 @@ void RendererCore::BuildGpuWallInputs() {
         input.startEnd = {wall.start.x, wall.start.y, wall.end.x, wall.end.y};
         input.color = wall.color;
 
-        const int metaData = static_cast<int>(wallMarkMetaData[static_cast<size_t>(wallIndex)]);
+        int metaData = static_cast<int>(wallMarkMetaData[static_cast<size_t>(wallIndex)]);
         int anchorsAndFlips = 0;
 
         for (int slotIndex = 0; slotIndex < 3; ++slotIndex) {
@@ -261,7 +261,7 @@ void RendererCore::BuildGpuWallInputs() {
             const TextureFrame& frame = surface.texture.Shown();
             const Vector2 scroll = SurfaceScroll(surface.texture, textures[slotIndex]);
 
-            input.surfaceColor[slotIndex] = surface.color;
+            input.surfaceColor[slotIndex] = frame.color;
             input.surfaceOffsetScale[slotIndex] = {
                 frame.textureOffset.x + scroll.x,
                 frame.textureOffset.y + scroll.y,
@@ -269,6 +269,7 @@ void RendererCore::BuildGpuWallInputs() {
                 frame.textureScale.y
             };
 
+            metaData |= static_cast<int>(SurfaceSkyMetaData(surface.sky)) << (slotIndex * 8);
             anchorsAndFlips |= (static_cast<int>(surface.anchor) & 15) << (slotIndex * 4);
             anchorsAndFlips |= (frame.flipTextureX ? 1 : 0) << (12 + slotIndex * 2);
             anchorsAndFlips |= (frame.flipTextureY ? 1 : 0) << (13 + slotIndex * 2);
@@ -528,8 +529,8 @@ void RendererCore::BuildGpuSectors() {
             const SectorFloor& floor = sector.floors[floorIndex];
             GpuSectorFloor gpuFloor{};
 
-            const Vector4 floorColor = floor.floor.color;
-            const Vector4 ceilingColor = floor.ceiling.color;
+            const Vector4 floorColor = floor.floor.texture.ShownColor();
+            const Vector4 ceilingColor = floor.ceiling.texture.ShownColor();
 
             gpuFloor.heights = {
                 floor.floor.height,
@@ -572,8 +573,8 @@ void RendererCore::BuildGpuSectors() {
             gpuFloor.textureData = {
                 static_cast<float>(floorTextureIndex),
                 static_cast<float>(ceilingTextureIndex),
-                static_cast<float>(FlatMetaData(static_cast<int>(sectorIndex), floorIndex, MarkedSurfaceKind::Floor)),
-                static_cast<float>(FlatMetaData(static_cast<int>(sectorIndex), floorIndex, MarkedSurfaceKind::Ceiling))
+                static_cast<float>(FlatMetaData(static_cast<int>(sectorIndex), floorIndex, MarkedSurfaceKind::Floor) | SurfaceSkyMetaData(floor.floor.sky)),
+                static_cast<float>(FlatMetaData(static_cast<int>(sectorIndex), floorIndex, MarkedSurfaceKind::Ceiling) | SurfaceSkyMetaData(floor.ceiling.sky))
             };
 
             gpuFloor.textureOffsets = {
@@ -1505,8 +1506,8 @@ void RendererCore::LayoutEditor2DLabels(const Editor2D::Frame& frame, const int 
         }
 
         if (label.style == Editor2D::LabelStyle::LengthPill) {
-            constexpr float PAD_X = 5.0f;
-            constexpr float PAD_Y = 1.0f;
+            constexpr float PAD_X = 7.0f;
+            constexpr float PAD_Y = 2.0f;
 
             const Vector2 mid = label.anchor;
             if (mid.x < 0.0f || mid.y < 0.0f || mid.x > width || mid.y > height) continue;
@@ -1516,11 +1517,25 @@ void RendererCore::LayoutEditor2DLabels(const Editor2D::Frame& frame, const int 
             const float x = std::floor(mid.x - pillW * 0.5f);
             const float y = std::floor(mid.y - pillH * 0.5f);
 
-            // Corners cut by one pixel.
-            const Vector4 pillColor = {18.0f / 255.0f, 18.0f / 255.0f, 22.0f / 255.0f, 200.0f / 255.0f};
-            addRect(x, y + 1.0f, pillW, pillH - 2.0f, pillColor);
-            addRect(x + 1.0f, y, pillW - 2.0f, 1.0f, pillColor);
-            addRect(x + 1.0f, y + pillH - 1.0f, pillW - 2.0f, 1.0f, pillColor);
+            // Rounded box, one row at a time: soft shadow, light border, dark fill.
+            const auto addRounded = [&addRect](const float rx, const float ry, const float rw, const float rh, float radius,
+                                               const Vector4& color) {
+                radius = std::min(radius, std::floor(std::min(rw, rh) * 0.5f));
+                const int rows = static_cast<int>(radius);
+                for (int i = 0; i < rows; ++i) {
+                    const float dy = radius - (static_cast<float>(i) + 0.5f);
+                    const float inset = std::round(radius - std::sqrt(std::max(0.0f, radius * radius - dy * dy)));
+                    addRect(rx + inset, ry + static_cast<float>(i), rw - inset * 2.0f, 1.0f, color);
+                    addRect(rx + inset, ry + rh - 1.0f - static_cast<float>(i), rw - inset * 2.0f, 1.0f, color);
+                }
+                addRect(rx, ry + radius, rw, rh - radius * 2.0f, color);
+            };
+
+            constexpr float RADIUS = 5.0f;
+            addRounded(x + 1.0f, y + 2.0f, pillW, pillH, RADIUS, {0.0f, 0.0f, 0.0f, 90.0f / 255.0f});
+            addRounded(x, y, pillW, pillH, RADIUS, {120.0f / 255.0f, 130.0f / 255.0f, 150.0f / 255.0f, 200.0f / 255.0f});
+            addRounded(x + 1.0f, y + 1.0f, pillW - 2.0f, pillH - 2.0f, RADIUS - 1.0f,
+                       {24.0f / 255.0f, 26.0f / 255.0f, 32.0f / 255.0f, 235.0f / 255.0f});
 
             placed.push_back({&label, face, x + PAD_X, y + PAD_Y + ascender});
             continue;

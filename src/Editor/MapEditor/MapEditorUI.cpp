@@ -47,6 +47,7 @@
 #include "Headers/Objects/Prefab.hpp"
 #include "Headers/Objects/SectorPreset.hpp"
 #include "Headers/Project/AutomapSettings.hpp"
+#include "Headers/Project/FileDialogs.hpp"
 #include "Headers/Runtime/Renderer/PostShaders.hpp"
 #include "Headers/Editor/AssetBrowser.hpp"
 #include "External/tracy/profiler/src/profiler/IconsFontAwesome6.h"
@@ -2381,6 +2382,23 @@ namespace {
                 ImGui::PopID();
                 HoverTooltip(tooltip.c_str());
             }
+
+            // Up and Down turned in quarter turns, for packs made another way round.
+            const auto turnsRow = [](const char *labelKey, const char *id, int &turns) {
+                const std::string turnsTooltip = Get("settings.rendering.tooltip.sky.face_turns");
+                SettingRow(Get(labelKey), turnsTooltip.c_str());
+                const std::string preview = std::to_string((turns & 3) * 90) + "\xC2\xB0";
+                if (ImGui::BeginCombo(id, preview.c_str())) {
+                    for (int option = 0; option < 4; ++option) {
+                        const std::string label = std::to_string(option * 90) + "\xC2\xB0";
+                        if (ImGui::Selectable(label.c_str(), (turns & 3) == option)) turns = option;
+                    }
+                    ImGui::EndCombo();
+                }
+                HoverTooltip(turnsTooltip.c_str());
+            };
+            turnsRow("settings.rendering.sky.up_turns", "##SkyUpTurns", sky.upFaceTurns);
+            turnsRow("settings.rendering.sky.down_turns", "##SkyDownTurns", sky.downFaceTurns);
         }
         else {
             const std::string tooltip = Get("settings.rendering.tooltip.sky.texture");
@@ -4653,11 +4671,11 @@ namespace {
     std::mutex gameExportMutex;
     std::optional<fs::path> pendingGameExportFolder;
 
-    void SDLCALL GameExportFolderPicked(void*, const char* const* fileList, int) {
-        if (fileList == nullptr || fileList[0] == nullptr) return; // error or cancelled
+    void GameExportFolderPicked(std::optional<fs::path> picked) {
+        if (!picked.has_value()) return; // error or cancelled
 
         std::lock_guard lock(gameExportMutex);
-        pendingGameExportFolder = fs::path(fileList[0]);
+        pendingGameExportFolder = std::move(picked);
     }
 
     // Export Game: which renderer the game draws with, then the folder.
@@ -4688,8 +4706,7 @@ namespace {
             return;
         }
 
-        const std::string defaultPath = ProjectManager::GetProjectFolder().parent_path().string();
-        SDL_ShowOpenFolderDialog(&GameExportFolderPicked, nullptr, window, defaultPath.c_str(), false);
+        FileDialogs::PickFolderAsync(window, ProjectManager::GetProjectFolder().parent_path(), GameExportFolderPicked);
     }
 
     // A folder an earlier export made: the exporter clears it before writing,
@@ -4744,23 +4761,21 @@ namespace {
         RunExporter(destination, gameExportRenderer, TickedGameExportPlatforms(), gameExportHasWadArt && gameExportFreedoom);
     }
 
-    // ---- Export to OBJ: SDL's save dialog answers on its own thread, so
+    // ---- Export to OBJ: the save dialog answers on its own thread, so
     // the picked path waits here for the next frame.
     std::mutex objExportMutex;
     std::optional<fs::path> pendingObjExportPath;
 
-    void SDLCALL ObjExportPathPicked(void*, const char* const* fileList, int) {
-        if (fileList == nullptr || fileList[0] == nullptr) return; // error or cancelled
+    void ObjExportPathPicked(std::optional<fs::path> picked) {
+        if (!picked.has_value()) return; // error or cancelled
 
         std::lock_guard lock(objExportMutex);
-        pendingObjExportPath = fs::path(fileList[0]);
+        pendingObjExportPath = std::move(picked);
     }
 
     void ShowObjExportDialog() {
-        static constexpr SDL_DialogFileFilter FILTERS[] = {{"Wavefront OBJ", "obj"}};
-
-        const std::string defaultPath = (ProjectManager::GetProjectFolder() / (LevelManager::CurrentLevel().name + ".obj")).string();
-        SDL_ShowSaveFileDialog(&ObjExportPathPicked, nullptr, window, FILTERS, 1, defaultPath.c_str());
+        const fs::path defaultPath = ProjectManager::GetProjectFolder() / (LevelManager::CurrentLevel().name + ".obj");
+        FileDialogs::SaveFileAsync(window, defaultPath, Get("editor.obj_export.file_type"), "obj", ObjExportPathPicked);
     }
 
     // The selected sectors (with the walls around them) when there are any,
@@ -5978,6 +5993,23 @@ namespace {
         return a.x != b.x || a.y != b.y || a.z != b.z || a.w != b.w;
     }
 
+    // The Sky tick and its projection, each only when it was the one edited.
+    bool ApplySurfaceSkyChange(const SurfaceSky &before, const SurfaceSky &after, SurfaceSky &target) {
+        bool wrote = false;
+
+        if (after.enabled != before.enabled) {
+            target.enabled = after.enabled;
+            wrote = true;
+        }
+
+        if (after.projection != before.projection) {
+            target.projection = after.projection;
+            wrote = true;
+        }
+
+        return wrote;
+    }
+
     struct SectorEditSnapshot {
         decltype(Sector::floors) floors;
         Vector3 light{};
@@ -6052,10 +6084,7 @@ namespace {
             // Frame by frame, field by field.
             if (SurfaceTexture::ApplyChange(surfaceBefore.texture, surfaceAfter.texture, target.texture)) wrote = true;
 
-            if (ValueChanged(surfaceBefore.color, surfaceAfter.color)) {
-                target.color = surfaceAfter.color;
-                wrote = true;
-            }
+            if (ApplySurfaceSkyChange(surfaceBefore.sky, surfaceAfter.sky, target.sky)) wrote = true;
 
             return wrote;
         };
@@ -6141,10 +6170,7 @@ namespace {
             wrote = true;
         }
 
-        if (ValueChanged(before.color, after.color)) {
-            target.color = after.color;
-            wrote = true;
-        }
+        if (ApplySurfaceSkyChange(before.sky, after.sky, target.sky)) wrote = true;
 
         return wrote;
     }
@@ -6321,11 +6347,11 @@ namespace {
             const SectorFloor &bottomFloor = sector.floors.front();
 
             floorHeight = bottomFloor.floor.height;
-            floorColor = bottomFloor.floor.color;
+            floorColor = bottomFloor.floor.texture.FirstFrame().color;
             floorTexture = bottomFloor.floor.texture.First();
 
             ceilHeight = bottomFloor.ceiling.height;
-            ceilColor = bottomFloor.ceiling.color;
+            ceilColor = bottomFloor.ceiling.texture.FirstFrame().color;
             ceilTexture = bottomFloor.ceiling.texture.First();
         }
 
@@ -8379,13 +8405,13 @@ namespace MapEditorInternal {
             SectorSurface& ceiling = pendingFloor.ceiling;
 
             floor.height = floorHeight;
-            floor.color = floorColor;
             floor.texture.Set(floorTexture);
+            floor.texture.SetColor(floorColor);
 
             ceiling.height = std::max(ceilHeight, floorHeight + MIN_ROOM_HEIGHT);
 
-            ceiling.color = ceilColor;
             ceiling.texture.Set(ceilTexture);
+            ceiling.texture.SetColor(ceilColor);
         }
 
         // ---- Floor selector -----------------------------------------------

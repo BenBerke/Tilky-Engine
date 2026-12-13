@@ -52,7 +52,8 @@ namespace ProjectTemplates {
     // templates existed) gets the templates bundled next to the running launcher.
     std::vector<TemplateInfo> DiscoverTemplates(const std::string& engineVersion);
 
-    // Creates <default projects folder>/<projectName> from a template: extracts
+    // Creates <parentFolder>/<projectName> from a template (an empty
+    // parentFolder means the default projects folder): extracts
     // the ZIP into a work folder, checks it holds a project.tilky, sets "name"
     // and "engineVersion", drops "lastOpenLevel" and keeps every other field,
     // then moves the project into place. An existing folder is never touched.
@@ -60,8 +61,8 @@ namespace ProjectTemplates {
     // template takes a while to extract. `progress` (may be empty) gets 0..1 as
     // the zip extracts. An online template must be downloaded first
     // (needsDownload). On failure returns false and sets `error`.
-    bool CreateProjectFromTemplate(const TemplateInfo& info, const std::string& projectName,
-                                   const std::string& engineVersion, fs::path& outProjectFolder,
+    bool CreateProjectFromTemplate(const TemplateInfo& info, const fs::path& parentFolder,
+                                   const std::string& projectName, const std::string& engineVersion, fs::path& outProjectFolder,
                                    std::string& error,
                                    const std::function<void(float fraction)>& progress = {});
 }

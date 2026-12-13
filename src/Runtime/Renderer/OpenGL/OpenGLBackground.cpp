@@ -76,6 +76,10 @@ void OpenGL::DrawBackground(const ComponentCamera& camera, const SkySettings& sk
     glUniform3f(glGetUniformLocation(program, "fallbackColor"),
                 sky.fallbackColor.x / 255.0f, sky.fallbackColor.y / 255.0f, sky.fallbackColor.z / 255.0f);
     glUniform2f(glGetUniformLocation(program, "skyTextureSize"), textureSize.x, textureSize.y);
+    const Vector4 cap = sky.mode == SkyMode::Cylinder ? GetSkyCapColor(sky.texture) : Vector4{};
+    glUniform4f(glGetUniformLocation(program, "skyCapColor"), cap.x, cap.y, cap.z, cap.w);
+    glUniform1i(glGetUniformLocation(program, "upFaceTurns"), sky.upFaceTurns & 3);
+    glUniform1i(glGetUniformLocation(program, "downFaceTurns"), sky.downFaceTurns & 3);
 
     // Every sampler gets its own unit even when unused, so none alias.
     glUniform1i(glGetUniformLocation(program, "skyTexture"), 0);

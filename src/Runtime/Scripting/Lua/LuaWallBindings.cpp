@@ -33,9 +33,15 @@ namespace {
             Prop("length", "number", true),
             Prop("isPortal", "boolean", true),
             Prop("color", "Vector4"),
-            Prop("topColor", "Vector4", false, "The Top piece's own color, multiplied with the wall's color. Alpha 0 hides the piece."),
-            Prop("bottomColor", "Vector4", false, "The Bottom piece's own color, multiplied with the wall's color. Alpha 0 hides the piece."),
-            Prop("middleColor", "Vector4", false, "The Middle piece's own color, multiplied with the wall's color. Alpha 0 hides the piece."),
+            Prop("topColor", "Vector4", false, "The Top piece's own color, multiplied with the wall's color. Alpha 0 hides the piece. Reading gives the showing frame's color; writing sets every frame's."),
+            Prop("bottomColor", "Vector4", false, "The Bottom piece's own color, multiplied with the wall's color. Alpha 0 hides the piece. Reading gives the showing frame's color; writing sets every frame's."),
+            Prop("middleColor", "Vector4", false, "The Middle piece's own color, multiplied with the wall's color. Alpha 0 hides the piece. Reading gives the showing frame's color; writing sets every frame's."),
+            Prop("topSky", "boolean", false, "Draws the Top piece as a sky: its texture wrapped around the camera, unlit."),
+            Prop("bottomSky", "boolean", false, "Draws the Bottom piece as a sky: its texture wrapped around the camera, unlit."),
+            Prop("middleSky", "boolean", false, "Draws the Middle piece as a sky: its texture wrapped around the camera, unlit."),
+            Prop("topSkyProjection", "SkyProjection", false, "How the Top piece's sky wraps its texture."),
+            Prop("bottomSkyProjection", "SkyProjection", false, "How the Bottom piece's sky wraps its texture."),
+            Prop("middleSkyProjection", "SkyProjection", false, "How the Middle piece's sky wraps its texture."),
             Prop("topTexture", "string"),
             Prop("bottomTexture", "string"),
             Prop("topTextureOffset", "Vector2"),
@@ -83,6 +89,12 @@ namespace {
 
         std::vector<EnumValueDoc> anchors;
         for (const WallTextureAnchorInfo& anchor : WALL_TEXTURE_ANCHORS) anchors.push_back({anchor.name, static_cast<int>(anchor.anchor), {}});
+        std::vector<EnumValueDoc> skyProjections;
+        for (const SurfaceSkyProjectionInfo& info : SURFACE_SKY_PROJECTIONS) skyProjections.push_back({info.name, static_cast<int>(info.projection), {}});
+        RegisterType(Enum("SkyProjection",
+                          "How a sky wall piece, floor or ceiling wraps its texture around the camera. Cylinder: DOOM's sky strip. Equirectangular: one 2:1 panorama.",
+                          std::move(skyProjections)));
+
         RegisterType(Enum("WallAnchor",
                           "Where a wall texture is pinned. Auto: top edge, except the wall above a neighbour's ceiling uses its bottom edge.",
                           std::move(anchors)));
@@ -91,6 +103,10 @@ namespace {
 
 void LuaScriptSystem::RegisterWallBindings(sol::state& lua) {
     RegisterWallMetadata();
+
+    // Shared with SectorFloor's floor/ceiling skies.
+    sol::table skyProjection = lua.create_named_table("SkyProjection");
+    for (const SurfaceSkyProjectionInfo& info : SURFACE_SKY_PROJECTIONS) skyProjection[info.name] = static_cast<int>(info.projection);
 
     sol::table wallAnchor = lua.create_named_table("WallAnchor");
     for (const WallTextureAnchorInfo& anchor : WALL_TEXTURE_ANCHORS) wallAnchor[anchor.name] = static_cast<int>(anchor.anchor);
@@ -157,6 +173,13 @@ void LuaScriptSystem::RegisterWallBindings(sol::state& lua) {
             &ScriptWall::GetMiddleColor,
             &ScriptWall::SetMiddleColor
         ),
+
+        "topSky", sol::property(&ScriptWall::GetTopSky, &ScriptWall::SetTopSky),
+        "bottomSky", sol::property(&ScriptWall::GetBottomSky, &ScriptWall::SetBottomSky),
+        "middleSky", sol::property(&ScriptWall::GetMiddleSky, &ScriptWall::SetMiddleSky),
+        "topSkyProjection", sol::property(&ScriptWall::GetTopSkyProjection, &ScriptWall::SetTopSkyProjection),
+        "bottomSkyProjection", sol::property(&ScriptWall::GetBottomSkyProjection, &ScriptWall::SetBottomSkyProjection),
+        "middleSkyProjection", sol::property(&ScriptWall::GetMiddleSkyProjection, &ScriptWall::SetMiddleSkyProjection),
 
         "isPortal", sol::readonly_property(
             &ScriptWall::IsPortal

@@ -2589,14 +2589,14 @@ inline void ScriptBehaviourRef::LuaSet(const std::string& key, sol::object value
 // ---------------------------------------------------------
 namespace LuaSurfaceTextures {
     // {{texture = "...", duration = 0.5, offset = Vector2, scale = Vector2,
-    //   flipX = false, flipY = false, scrollSpeed = Vector2}, ...}
+    //   flipX = false, flipY = false, scrollSpeed = Vector2, color = Vector4}, ...}
     inline sol::table GetFrames(const SurfaceTexture& texture, const sol::this_state state) {
         sol::state_view lua(state);
         sol::table frames = lua.create_table(static_cast<int>(texture.frames.size()), 0);
 
         for (size_t i = 0; i < texture.frames.size(); ++i) {
             const TextureFrame& source = texture.frames[i];
-            sol::table frame = lua.create_table(0, 7);
+            sol::table frame = lua.create_table(0, 8);
             frame["texture"] = source.texture;
             frame["duration"] = source.duration;
             frame["offset"] = source.textureOffset;
@@ -2604,6 +2604,7 @@ namespace LuaSurfaceTextures {
             frame["flipX"] = source.flipTextureX;
             frame["flipY"] = source.flipTextureY;
             frame["scrollSpeed"] = source.offsetPerSecond;
+            frame["color"] = source.color;
             frames[i + 1] = frame;
         }
 
@@ -2644,6 +2645,7 @@ namespace LuaSurfaceTextures {
             if (const sol::optional<bool> flipX = fields["flipX"]) frame.flipTextureX = *flipX;
             if (const sol::optional<bool> flipY = fields["flipY"]) frame.flipTextureY = *flipY;
             if (const sol::optional<Vector2> speed = fields["scrollSpeed"]) frame.offsetPerSecond = *speed;
+            if (const sol::optional<Vector4> color = fields["color"]) frame.color = *color;
             frames.push_back(std::move(frame));
         }
 
@@ -2664,6 +2666,13 @@ namespace LuaSurfaceTextures {
 // ---------------------------------------------------------
 // Wall
 // ---------------------------------------------------------
+// A SkyProjection value from Lua (wall pieces, floors and ceilings).
+inline SurfaceSkyProjection ToSkyProjection(const int value) {
+    for (const SurfaceSkyProjectionInfo& info : SURFACE_SKY_PROJECTIONS)
+        if (static_cast<int>(info.projection) == value) return info.projection;
+    throw sol::error("Sky projection expects a SkyProjection value, e.g. SkyProjection.Cylinder");
+}
+
 struct ScriptWall {
     Level* level = nullptr;
     ID wallID = INVALID_ID;
@@ -2762,15 +2771,36 @@ struct ScriptWall {
     [[nodiscard]] Vector2 GetMiddleTextureScale() const { return GetSurface(WallSurfaceSlot::Middle).texture.Shown().textureScale; }
     void SetMiddleTextureScale(const Vector2& value) const { GetSurface(WallSurfaceSlot::Middle).texture.ForEachFrame([&](TextureFrame& frame) { frame.textureScale = value; }); }
 
-    // Each piece's own color, multiplied with the wall's color. 0..1; alpha 0 hides the piece.
-    [[nodiscard]] Vector4 GetTopColor() const { return GetSurface(WallSurfaceSlot::Top).color; }
-    void SetTopColor(const Vector4& value) const { GetSurface(WallSurfaceSlot::Top).color = value; }
+    // Each piece's own color, multiplied with the wall's color; alpha 0 hides the piece.
+    // Like offset and scale it lives on each frame: reading gives the
+    // showing frame's, writing sets every frame's.
+    [[nodiscard]] Vector4 GetTopColor() const { return GetSurface(WallSurfaceSlot::Top).texture.ShownColor(); }
+    void SetTopColor(const Vector4& value) const { GetSurface(WallSurfaceSlot::Top).texture.SetColor(value); }
 
-    [[nodiscard]] Vector4 GetBottomColor() const { return GetSurface(WallSurfaceSlot::Bottom).color; }
-    void SetBottomColor(const Vector4& value) const { GetSurface(WallSurfaceSlot::Bottom).color = value; }
+    [[nodiscard]] Vector4 GetBottomColor() const { return GetSurface(WallSurfaceSlot::Bottom).texture.ShownColor(); }
+    void SetBottomColor(const Vector4& value) const { GetSurface(WallSurfaceSlot::Bottom).texture.SetColor(value); }
 
-    [[nodiscard]] Vector4 GetMiddleColor() const { return GetSurface(WallSurfaceSlot::Middle).color; }
-    void SetMiddleColor(const Vector4& value) const { GetSurface(WallSurfaceSlot::Middle).color = value; }
+    [[nodiscard]] Vector4 GetMiddleColor() const { return GetSurface(WallSurfaceSlot::Middle).texture.ShownColor(); }
+    void SetMiddleColor(const Vector4& value) const { GetSurface(WallSurfaceSlot::Middle).texture.SetColor(value); }
+
+    // Each piece's Sky tick (SurfaceSky) and its SkyProjection.
+    [[nodiscard]] bool GetTopSky() const { return GetSurface(WallSurfaceSlot::Top).sky.enabled; }
+    void SetTopSky(const bool value) const { GetSurface(WallSurfaceSlot::Top).sky.enabled = value; }
+
+    [[nodiscard]] bool GetBottomSky() const { return GetSurface(WallSurfaceSlot::Bottom).sky.enabled; }
+    void SetBottomSky(const bool value) const { GetSurface(WallSurfaceSlot::Bottom).sky.enabled = value; }
+
+    [[nodiscard]] bool GetMiddleSky() const { return GetSurface(WallSurfaceSlot::Middle).sky.enabled; }
+    void SetMiddleSky(const bool value) const { GetSurface(WallSurfaceSlot::Middle).sky.enabled = value; }
+
+    [[nodiscard]] int GetTopSkyProjection() const { return static_cast<int>(GetSurface(WallSurfaceSlot::Top).sky.projection); }
+    void SetTopSkyProjection(const int value) const { GetSurface(WallSurfaceSlot::Top).sky.projection = ToSkyProjection(value); }
+
+    [[nodiscard]] int GetBottomSkyProjection() const { return static_cast<int>(GetSurface(WallSurfaceSlot::Bottom).sky.projection); }
+    void SetBottomSkyProjection(const int value) const { GetSurface(WallSurfaceSlot::Bottom).sky.projection = ToSkyProjection(value); }
+
+    [[nodiscard]] int GetMiddleSkyProjection() const { return static_cast<int>(GetSurface(WallSurfaceSlot::Middle).sky.projection); }
+    void SetMiddleSkyProjection(const int value) const { GetSurface(WallSurfaceSlot::Middle).sky.projection = ToSkyProjection(value); }
 
     [[nodiscard]] int GetTopAnchor() const { return static_cast<int>(GetSurface(WallSurfaceSlot::Top).anchor); }
     void SetTopAnchor(const int value) const { GetSurface(WallSurfaceSlot::Top).anchor = ToAnchor(value); }
@@ -2917,6 +2947,12 @@ struct ScriptSectorFloor {
         return &level->sectors[sectorIndex];
     }
 
+    [[nodiscard]] SectorFloor& CheckedSectorFloor() const {
+        SectorFloor* floor = GetSectorFloor();
+        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        return *floor;
+    }
+
     [[nodiscard]] SectorFloor* GetSectorFloor() const {
         Sector* sector = GetSector();
 
@@ -3059,25 +3095,52 @@ struct ScriptSectorFloor {
     [[nodiscard]] Vector4 GetFloorColor() const {
         const SectorFloor* floor = GetSectorFloor();
         if (floor == nullptr) throw sol::error("Invalid SectorFloor");
-        return floor->floor.color;
+        return floor->floor.texture.ShownColor();
     }
 
     void SetFloorColor(const Vector4& value) const {
         SectorFloor* floor = GetSectorFloor();
         if (floor == nullptr) throw sol::error("Invalid SectorFloor");
-        WriteAndPropagate([&] { floor->floor.color = value; });
+        WriteAndPropagate([&] { floor->floor.texture.SetColor(value); });
     }
 
     [[nodiscard]] Vector4 GetCeilingColor() const {
         const SectorFloor* floor = GetSectorFloor();
         if (floor == nullptr) throw sol::error("Invalid SectorFloor");
-        return floor->ceiling.color;
+        return floor->ceiling.texture.ShownColor();
     }
 
     void SetCeilingColor(const Vector4& value) const {
         SectorFloor* floor = GetSectorFloor();
         if (floor == nullptr) throw sol::error("Invalid SectorFloor");
-        WriteAndPropagate([&] { floor->ceiling.color = value; });
+        WriteAndPropagate([&] { floor->ceiling.texture.SetColor(value); });
+    }
+
+    // The floor's and ceiling's Sky tick (SurfaceSky) and SkyProjection.
+    [[nodiscard]] bool GetFloorSky() const { return CheckedSectorFloor().floor.sky.enabled; }
+    void SetFloorSky(const bool value) const {
+        SectorFloor& floor = CheckedSectorFloor();
+        WriteAndPropagate([&] { floor.floor.sky.enabled = value; });
+    }
+
+    [[nodiscard]] bool GetCeilingSky() const { return CheckedSectorFloor().ceiling.sky.enabled; }
+    void SetCeilingSky(const bool value) const {
+        SectorFloor& floor = CheckedSectorFloor();
+        WriteAndPropagate([&] { floor.ceiling.sky.enabled = value; });
+    }
+
+    [[nodiscard]] int GetFloorSkyProjection() const { return static_cast<int>(CheckedSectorFloor().floor.sky.projection); }
+    void SetFloorSkyProjection(const int value) const {
+        const SurfaceSkyProjection projection = ToSkyProjection(value);
+        SectorFloor& floor = CheckedSectorFloor();
+        WriteAndPropagate([&] { floor.floor.sky.projection = projection; });
+    }
+
+    [[nodiscard]] int GetCeilingSkyProjection() const { return static_cast<int>(CheckedSectorFloor().ceiling.sky.projection); }
+    void SetCeilingSkyProjection(const int value) const {
+        const SurfaceSkyProjection projection = ToSkyProjection(value);
+        SectorFloor& floor = CheckedSectorFloor();
+        WriteAndPropagate([&] { floor.ceiling.sky.projection = projection; });
     }
 
     // Get: the frame showing right now. Set: one still frame (the

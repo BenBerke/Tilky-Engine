@@ -635,6 +635,9 @@ namespace {
                 sky.Face(face.face) = facesJson.value(face.name, std::string());
         }
 
+        sky.upFaceTurns = skyJson.value("upFaceTurns", 0) & 3;
+        sky.downFaceTurns = skyJson.value("downFaceTurns", 0) & 3;
+
         sky.rotation = skyJson.value("rotation", 0.0f);
         sky.rotationSpeed = skyJson.value("rotationSpeed", 0.0f);
         sky.horizonOffset = skyJson.value("horizonOffset", 0.0f);
@@ -653,6 +656,8 @@ namespace {
             {"mode", mode != nullptr ? mode->name : SKY_MODES[0].name},
             {"texture", sky.texture},
             {"cubemapFaces", facesJson},
+            {"upFaceTurns", sky.upFaceTurns},
+            {"downFaceTurns", sky.downFaceTurns},
             {"rotation", sky.rotation},
             {"rotationSpeed", sky.rotationSpeed},
             {"horizonOffset", sky.horizonOffset},
@@ -1145,6 +1150,39 @@ namespace {
         return {value.at(0).get<float>(), value.at(1).get<float>()};
     }
 
+    // A sky surface (SurfaceSky): only written when it differs from the
+    // default, so levels without one stay as they were.
+    void SaveSurfaceSky(json &surfaceJson, const SurfaceSky &sky) {
+        if (sky.enabled) surfaceJson["sky"] = true;
+        if (sky.projection != SurfaceSkyProjection::Cylinder) {
+            const SurfaceSkyProjectionInfo *info = FindSurfaceSkyProjection(sky.projection);
+            if (info != nullptr) surfaceJson["skyProjection"] = info->name;
+        }
+    }
+
+    void LoadSurfaceSky(const json &surfaceJson, SurfaceSky &sky) {
+        sky = {};
+
+        if (const auto it = surfaceJson.find("sky"); it != surfaceJson.end() && it->is_boolean()) sky.enabled = it->get<bool>();
+
+        if (const auto it = surfaceJson.find("skyProjection"); it != surfaceJson.end() && it->is_string()) {
+            const std::string name = it->get<std::string>();
+            if (const std::optional<SurfaceSkyProjection> projection = FindSurfaceSkyProjectionByName(name)) sky.projection = *projection;
+            else spdlog::warn("Unknown sky projection '{}', using {}", name, SURFACE_SKY_PROJECTIONS[0].name);
+        }
+    }
+
+    // [r, g, b, a] or `defaultValue`.
+    Vector4 ReadColor4(const json &owner, const char *key, const Vector4 defaultValue) {
+        const auto it = owner.find(key);
+        if (it == owner.end() || !it->is_array() || it->size() != 4) return defaultValue;
+        for (const json &value: *it) if (!value.is_number()) return defaultValue;
+        return {it->at(0).get<float>(), it->at(1).get<float>(), it->at(2).get<float>(), it->at(3).get<float>()};
+    }
+
+    // Each frame's own color; a level from before per-frame colors keeps
+    // one "color" on the surface itself, which goes on every frame (an
+    // untextured surface gets an empty frame to hold it).
     void LoadSurfaceTexture(const json &surfaceJson, SurfaceTexture &texture) {
         texture = {};
 
@@ -1160,9 +1198,12 @@ namespace {
                 frame.flipTextureX = frameJson.value("flipX", false);
                 frame.flipTextureY = frameJson.value("flipY", false);
                 frame.offsetPerSecond = ReadVector2(frameJson, "offsetPerSecond", {0.0f, 0.0f});
+                frame.color = ReadColor4(frameJson, "color", {1.0f, 1.0f, 1.0f, 1.0f});
                 texture.frames.push_back(std::move(frame));
             }
         }
+
+        if (surfaceJson.contains("color")) texture.SetColor(ReadColor4(surfaceJson, "color", {1.0f, 1.0f, 1.0f, 1.0f}));
 
         const std::string modeName = surfaceJson.value("animation", std::string{TEXTURE_ANIMATION_MODES[0].name});
 
@@ -1175,7 +1216,7 @@ namespace {
     void SaveSurfaceTexture(json &surfaceJson, const SurfaceTexture &texture) {
         json frames = json::array();
         for (const TextureFrame &frame: texture.frames) {
-            frames.push_back({
+            json frameJson = {
                 {"texture", frame.texture},
                 {"duration", frame.duration},
                 {"offset", {frame.textureOffset.x, frame.textureOffset.y}},
@@ -1183,7 +1224,10 @@ namespace {
                 {"flipX", frame.flipTextureX},
                 {"flipY", frame.flipTextureY},
                 {"offsetPerSecond", {frame.offsetPerSecond.x, frame.offsetPerSecond.y}},
-            });
+            };
+            // Only when set, so white frames stay as they were.
+            if (!frame.HasDefaultColor()) frameJson["color"] = {frame.color.x, frame.color.y, frame.color.z, frame.color.w};
+            frames.push_back(std::move(frameJson));
         }
 
         const TextureAnimationModeInfo *mode = FindTextureAnimationMode(texture.animation);
@@ -1204,8 +1248,7 @@ namespace {
         if (const std::optional<WallTextureAnchor> anchor = FindWallTextureAnchorByName(anchorName)) surface.anchor = *anchor;
         else spdlog::warn("Unknown wall texture anchor '{}', using {}", anchorName, WALL_TEXTURE_ANCHORS[0].name);
 
-        if (const auto it = surfaceJson.find("color"); it != surfaceJson.end() && it->is_array() && it->size() == 4)
-            surface.color = {it->at(0).get<float>(), it->at(1).get<float>(), it->at(2).get<float>(), it->at(3).get<float>()};
+        LoadSurfaceSky(surfaceJson, surface.sky);
     }
 
     void LoadWalls(const json &levelData, Level &level) {
@@ -1316,9 +1359,7 @@ namespace {
         };
 
         SaveSurfaceTexture(surfaceJson, surface.texture);
-        // Only when set, so levels without one stay as they were.
-        const Vector4& c = surface.color;
-        if (c.x != 1.0f || c.y != 1.0f || c.z != 1.0f || c.w != 1.0f) surfaceJson["color"] = {c.x, c.y, c.z, c.w};
+        SaveSurfaceSky(surfaceJson, surface.sky);
         return surfaceJson;
     }
 
@@ -1547,13 +1588,8 @@ namespace {
             SectorSurface surface;
 
             surface.height = surfaceJson.value("height", defaultHeight);
-            surface.color = {
-                surfaceJson["color"][0].get<float>(),
-                surfaceJson["color"][1].get<float>(),
-                surfaceJson["color"][2].get<float>(),
-                surfaceJson["color"][3].get<float>(),
-            };
             LoadSurfaceTexture(surfaceJson, surface.texture);
+            LoadSurfaceSky(surfaceJson, surface.sky);
 
             const int slopeDirection = surfaceJson.value(
                 "slopeDirection",
@@ -1738,12 +1774,10 @@ namespace {
                 sector.floors.push_back({
                     {
                         0.0f,
-                        {1.0f, 1.0f, 1.0f, 1.0f},
                         {}
                     },
                     {
                         40.0f,
-                        {1.0f, 1.0f, 1.0f, 1.0f},
                         {}
                     }
                 });
@@ -1851,10 +1885,6 @@ namespace {
             json surfaceJson{
                 {"height", surface.height},
                 {
-                    "color",
-                    {surface.color.x, surface.color.y, surface.color.z, surface.color.w},
-                },
-                {
                     "slopeDirection",
                     static_cast<int>(surface.slopeDirection)
                 },
@@ -1862,6 +1892,7 @@ namespace {
             };
 
             SaveSurfaceTexture(surfaceJson, surface.texture);
+            SaveSurfaceSky(surfaceJson, surface.sky);
             return surfaceJson;
         };
 

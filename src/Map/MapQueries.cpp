@@ -622,7 +622,7 @@ namespace MapQueries {
         // `openHeight` is where the line sits when the surface is see-through:
         // -OPEN_HEIGHT for a floor, +OPEN_HEIGHT for a ceiling.
         HeightLine SurfaceLine(const SectorSurface& surface, const WallPieces::SectorBounds& bounds, const Wall& wall, const float openHeight) {
-            if (surface.color.w < 1.0f) return {openHeight, openHeight};
+            if (surface.texture.ShownColor().w < 1.0f) return {openHeight, openHeight};
 
             return {
                 WallPieces::GetSurfaceHeight(surface, bounds, wall.start),

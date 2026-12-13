@@ -217,6 +217,7 @@ private:
     GLint modelHasTextureUniform = -1;
     GLint modelTextureUniform = -1;
     GLint cameraWorldPosUniform = -1;
+    GLint tanHalfFovYUniform = -1;
     GLint fullbrightUniform = -1;
     GLint distanceLightStartUniform = -1;
     GLint distanceLightEndUniform = -1;

@@ -178,14 +178,15 @@ namespace {
         return true;
     }
 
-    // What a preset sets on a surface: its texture and color.
+    // What a preset sets on a surface: its texture (frames, with their
+    // colors) and sky.
     bool SameLook(const SectorSurface& a, const SectorSurface& b) {
-        return a.texture == b.texture && a.color == b.color;
+        return a.texture == b.texture && a.sky == b.sky;
     }
 
     void CopyLook(SectorSurface& to, const SectorSurface& from) {
         to.texture = from.texture;
-        to.color = from.color;
+        to.sky = from.sky;
     }
 
     // The preset's scripts on a sector, with instance IDs of its own. The

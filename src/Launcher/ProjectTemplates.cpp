@@ -99,11 +99,13 @@ namespace ProjectTemplates {
         return result;
     }
 
-    bool CreateProjectFromTemplate(const TemplateInfo& info, const std::string& projectName,
-                                   const std::string& engineVersion, fs::path& outProjectFolder,
+    bool CreateProjectFromTemplate(const TemplateInfo& info, const fs::path& parentFolder,
+                                   const std::string& projectName, const std::string& engineVersion,
+                                   fs::path& outProjectFolder,
                                    std::string& error,
                                    const std::function<void(float fraction)>& progress) {
-        const fs::path destination = ProjectManager::GetDefaultProjectsFolder() / projectName;
+        const fs::path destination =
+            (parentFolder.empty() ? ProjectManager::GetDefaultProjectsFolder() : parentFolder) / projectName;
         const fs::path workDir = WorkFolder() / (projectName + "-creating");
 
         std::error_code ec;

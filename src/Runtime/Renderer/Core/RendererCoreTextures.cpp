@@ -583,7 +583,8 @@ bool RendererCore::BuildTextureAtlasFromLevel() {
 
         textureRegions[i] = {
             {uMin, vMin, uMax, vMax},
-            {1.0f, static_cast<float>(page), static_cast<float>(textureWidth), static_cast<float>(textureHeight)}
+            {1.0f, static_cast<float>(page), static_cast<float>(textureWidth), static_cast<float>(textureHeight)},
+            SkyCapOf(*image)
         };
 
         // Only recorded once packing has actually succeeded, so a texture
@@ -767,7 +768,8 @@ void RendererCore::ServiceLateTextures() {
         textureRegions.push_back({
             {(x + halfTexel) / static_cast<float>(ATLAS_SIZE), (y + halfTexel) / static_cast<float>(ATLAS_SIZE),
              (x + image->width - halfTexel) / static_cast<float>(ATLAS_SIZE), (y + image->height - halfTexel) / static_cast<float>(ATLAS_SIZE)},
-            {1.0f, static_cast<float>(page), static_cast<float>(image->width), static_cast<float>(image->height)}
+            {1.0f, static_cast<float>(page), static_cast<float>(image->width), static_cast<float>(image->height)},
+            SkyCapOf(*image)
         });
         textureRegionIndexByName[fileName] = static_cast<int>(textureRegions.size()) - 1;
         added = true;
@@ -1095,6 +1097,54 @@ int RendererCore::GetOrCreateTextureIndex(const std::string& fileName) {
     textureIndexByName.emplace(fileName, index); // cache -1 too, on failure
 
     return index;
+}
+
+// Like UZDoom's sky cap: the top 30 rows (all of a shorter image) averaged,
+// colour weighted by alpha so see-through pixels don't darken it.
+Vector4 RendererCore::SkyCapOf(const RendererGpu::DecodedImage& image) {
+    if (image.width <= 0 || image.height <= 0) return {};
+
+    const int rows = std::min(30, image.height);
+    double red = 0.0, green = 0.0, blue = 0.0, alpha = 0.0;
+
+    for (int row = 0; row < rows; ++row) {
+        const unsigned char* pixel = image.pixels.data() + static_cast<size_t>(row) * image.width * 4;
+        for (int column = 0; column < image.width; ++column, pixel += 4) {
+            const double a = pixel[3];
+            red += pixel[0] * a;
+            green += pixel[1] * a;
+            blue += pixel[2] * a;
+            alpha += a;
+        }
+    }
+
+    if (alpha <= 0.0) return {};
+
+    const double scale = 1.0 / (alpha * 255.0);
+    const double count = static_cast<double>(rows) * image.width;
+    return {static_cast<float>(red * scale), static_cast<float>(green * scale), static_cast<float>(blue * scale),
+            static_cast<float>(alpha / (count * 255.0))};
+}
+
+// SkyCapOf for a standalone sky texture (World Settings' Cylinder sky).
+// Worked out once per file until the file changes.
+Vector4 RendererCore::GetSkyCapColor(const std::string& fileName) {
+    const int textureIndex = GetOrCreateTextureIndex(fileName);
+    if (textureIndex < 0 || textureIndex >= GetTextureCount()) return {};
+
+    const GPUTexture& texture = GetTexture(textureIndex);
+    if (texture.path.empty()) return {};
+
+    const std::string key = texture.path.string();
+    if (const auto found = skyCapColors.find(key); found != skyCapColors.end() && found->second.writeTime == texture.writeTime)
+        return found->second.color;
+
+    Vector4 color{};
+    std::string error;
+    if (const DecodedImage* image = GetDecodedImage(texture.path, &error); image != nullptr) color = SkyCapOf(*image);
+
+    skyCapColors[key] = {texture.writeTime, color};
+    return color;
 }
 
 void RendererCore::RefreshTexturesFromLevel() {

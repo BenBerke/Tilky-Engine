@@ -116,12 +116,14 @@ namespace ProjectManager {
     // Example projectName:
     // TestProject
     //
-    // This function turns that into:
+    // This function turns that into parentFolder / projectName, e.g.
     // C:\Users\x\Documents\Tilky Engine\Projects\TestProject
+    // (an empty parentFolder means GetDefaultProjectsFolder()).
     //
     // Then it calls CreateProject() using that project root folder, passing
     // engineVersion through.
-    void CreateProjectDirectory(const std::string &projectName, const std::string &engineVersion);
+    void CreateProjectDirectory(const fs::path &parentFolder, const std::string &projectName,
+                                const std::string &engineVersion);
 
     // Loads a project's metadata from its project.tilky file and stores the important
     // project paths inside ProjectManager.
@@ -197,9 +199,6 @@ namespace ProjectManager {
     // Example:
     // C:\Users\x\Documents\Tilky Engine
     fs::path GetEngineFolder();
-
-    // Sets an optional user-selected root for launcher-managed data folders.
-    void SetEngineFolderOverride(const fs::path& folder);
 
     // Returns Launcher.tilky inside Documents\TilkyEngine which stores metadata about the launcher, such as the language
     fs::path GetLauncherVariables();

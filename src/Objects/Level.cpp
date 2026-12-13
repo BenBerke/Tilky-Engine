@@ -960,7 +960,6 @@ namespace {
         // so there's no need to test which numeric fields actually moved.
         child.height += after.height - before.height;
         child.slopeStrength += after.slopeStrength - before.slopeStrength;
-        child.color += after.color - before.color;
 
         if (after.slopeDirection != before.slopeDirection) child.slopeDirection = after.slopeDirection;
 
@@ -987,6 +986,7 @@ namespace {
 
             c.textureOffset += a.textureOffset - b.textureOffset;
             c.textureScale += a.textureScale - b.textureScale;
+            c.color += a.color - b.color;
 
             if (a.texture != b.texture) c.texture = a.texture;
             if (a.duration != b.duration) c.duration = a.duration;
@@ -1000,7 +1000,6 @@ namespace {
     // since the snapshot, not whether two values are close.
     bool SameSurface(const SectorSurface& a, const SectorSurface& b) {
         return a.height == b.height &&
-               a.color.x == b.color.x && a.color.y == b.color.y && a.color.z == b.color.z && a.color.w == b.color.w &&
                a.texture == b.texture &&
                a.slopeDirection == b.slopeDirection &&
                a.slopeStrength == b.slopeStrength;

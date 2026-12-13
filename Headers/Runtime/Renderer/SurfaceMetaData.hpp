@@ -16,7 +16,17 @@ enum SurfaceMetaData : uint8_t {
     SURFACE_META_NONE    = 0,
     SURFACE_META_HOVERED  = 1 << 0, // red tint
     SURFACE_META_SELECTED = 1 << 1, // blue tint
+    // Not marks but the surface's own Sky setting (SurfaceSky), packed into
+    // the same byte by the renderer: drawn as a sky, and how.
+    SURFACE_META_SKY = 1 << 2,
+    SURFACE_META_SKY_EQUIRECTANGULAR = 1 << 3,
 };
+
+// The SURFACE_META_SKY bits for a surface's Sky setting.
+inline uint8_t SurfaceSkyMetaData(const SurfaceSky& sky) {
+    if (!sky.enabled) return SURFACE_META_NONE;
+    return sky.projection == SurfaceSkyProjection::Equirectangular ? SURFACE_META_SKY | SURFACE_META_SKY_EQUIRECTANGULAR : SURFACE_META_SKY;
+}
 
 enum class MarkedSurfaceKind : uint8_t {
     Wall,

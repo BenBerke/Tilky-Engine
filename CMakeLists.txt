@@ -459,6 +459,8 @@ set_target_properties(Tilky_AssetFS PROPERTIES CXX_SCAN_FOR_MODULES OFF)
 add_library(Tilky_Project STATIC
         src/Project/ProjectManager.cpp
         Headers/Project/ProjectManager.hpp
+        src/Project/FileDialogs.cpp
+        Headers/Project/FileDialogs.hpp
 )
 
 target_include_directories(Tilky_Project PUBLIC
@@ -478,6 +480,13 @@ target_compile_definitions(Tilky_Project PUBLIC
 )
 
 tilky_configure_unity_build(Tilky_Project)
+
+if (WIN32)
+    # The Explorer folder and save dialogs (FileDialogs). windows.h stays out
+    # of the unity batches so its macros can't leak into other sources.
+    target_link_libraries(Tilky_Project PUBLIC ole32 shell32 uuid)
+    set_source_files_properties(src/Project/FileDialogs.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+endif ()
 
 # ============================================================
 # Shared localisation system
@@ -1185,6 +1194,7 @@ set(TILKY_LAUNCHER_SOURCES
         Headers/Launcher/ProjectTemplates.hpp
         Headers/Launcher/OnlineTemplates.hpp
         Headers/Launcher/Sha256.hpp
+        Headers/Launcher/NetworkSettings.hpp
         Headers/Runtime/Scripting/IScripting.hpp
 )
 # ============================================================

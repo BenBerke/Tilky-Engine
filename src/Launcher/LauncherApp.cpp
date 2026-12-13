@@ -3,6 +3,7 @@
 //
 #include "Headers/Launcher/LauncherApp.hpp"
 #include "Headers/Editor/SearchCombo.hpp"
+#include "Headers/Editor/EditorStyle.hpp"
 
 #include <algorithm>
 #include <array>
@@ -28,10 +29,10 @@
 #include "Headers/Launcher/OnlineTemplates.hpp"
 #include "Headers/Launcher/SampleProjectManager.hpp"
 #include "Headers/Launcher/NetworkSettings.hpp"
+#include "Headers/Project/FileDialogs.hpp"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_render.h>
-#include <SDL3/SDL_dialog.h>
 #include <SDL3/SDL_timer.h>
 
 #include "imgui.h"
@@ -103,7 +104,6 @@ namespace {
     json* launcherVariables = nullptr;
 
     bool wantOpenSettingsPopup = false;
-    char storageFolderBuffer[1024]{};
     char proxyUrlBuffer[1024]{};
     bool proxyEnabledSetting = false;
     std::string settingsValidationError;
@@ -160,6 +160,8 @@ namespace {
 
     bool wantOpenNewProjectPopup = false;
     std::array<char, PROJECT_NAME_MAX_LENGTH> newProjectNameBuffer{};
+    // Folder the new project is created in; starts at the last one used.
+    std::array<char, 1024> newProjectLocationBuffer{};
     std::string newProjectValidationError;
     std::string newProjectSelectedVersion; // engine version to pin the new project to; empty = leave unset
 
@@ -201,6 +203,7 @@ namespace {
         std::string templateId;
         std::string projectName;
         std::string engineVersion;
+        fs::path parentFolder;
     };
     PendingTemplateCreate pendingTemplateCreate;
     // A project being extracted from a template on a worker thread, so a big
@@ -224,6 +227,7 @@ namespace {
     std::mutex dialogResultMutex;
     std::optional<fs::path> pendingImportResult;
     std::optional<fs::path> pendingLocateResult;
+    std::optional<fs::path> pendingLocationResult;
     fs::path projectBeingLocated;
 
     // ============================================================================
@@ -236,7 +240,8 @@ namespace {
     bool RefreshLanguages();
 
     bool IsFilesystemSafeName(const std::string& name);
-    std::string ValidateNewProjectName(const std::string& rawName);
+    std::string ValidateNewProjectName(const std::string& rawName, const fs::path& parentFolder);
+    std::string ValidateNewProjectLocation(const std::string& rawLocation, fs::path& outFolder);
     std::string ValidateDisplayName(const std::string& rawName);
 
     std::string ToLowerCopy(const std::string& s);
@@ -245,11 +250,13 @@ namespace {
     std::string NormalizedKey(const fs::path& p);
     void LoadProjectMeta(ProjectEntry& entry);
     void SaveProjectMetaField(const fs::path& folderPath, const std::string& field, const json& value);
-    bool IsPathInside(const fs::path& child, const fs::path& parent);
 
     std::vector<ProjectEntry> DiscoverLocalProjects();
-    std::vector<ProjectEntry> LoadImportedProjects();
-    void RemoveImportedProject(const fs::path& folderPath);
+    void MigrateProjectList();
+    bool IsProjectListed(const fs::path& folderPath);
+    void AddProjectToList(const fs::path& folderPath, bool createdByLauncher);
+    void RemoveProjectFromList(const fs::path& folderPath);
+    std::vector<ProjectEntry> LoadListedProjects();
     void RefreshProjectList();
     void RebuildVisibleProjectList();
 
@@ -272,15 +279,13 @@ namespace {
 
     void RevealInFileManager(const fs::path& path);
 
-    void SDLCALL ImportFolderPickedCallback(void* userdata, const char* const* filelist, int filter);
+    fs::path NearestExistingFolder(fs::path folder);
     void TriggerImportProjectDialog();
     void ProcessPendingImport();
 
-    void SDLCALL LocateFolderPickedCallback(void* userdata, const char* const* filelist, int filter);
     void TriggerLocateProjectDialog(const fs::path& missingFolder);
     void ProcessPendingLocate();
 
-    void ApplyLauncherStyle();
     void DrawBackgroundLogo();
 
     void DrawTopBar();
@@ -472,7 +477,7 @@ namespace {
         return true;
     }
 
-    std::string ValidateNewProjectName(const std::string& rawName) {
+    std::string ValidateNewProjectName(const std::string& rawName, const fs::path& parentFolder) {
         std::string name = rawName;
         while (!name.empty() && std::isspace(static_cast<unsigned char>(name.front()))) name.erase(name.begin());
         while (!name.empty() && std::isspace(static_cast<unsigned char>(name.back()))) name.pop_back();
@@ -486,11 +491,33 @@ namespace {
         }
 
         std::error_code ec;
-        const fs::path candidateFolder = ProjectManager::GetDefaultProjectsFolder() / name;
+        const fs::path candidateFolder = parentFolder / name;
         if (fs::exists(candidateFolder, ec)) {
             return Localisation::Get("launcher.invalid_name_duplicate");
         }
 
+        return {};
+    }
+
+    // The Location field of Create Project: a full folder path. Doesn't need
+    // to exist yet (creating the project makes it). Returns an error message,
+    // or empty with outFolder set.
+    std::string ValidateNewProjectLocation(const std::string& rawLocation, fs::path& outFolder) {
+        std::string location = rawLocation;
+        while (!location.empty() && std::isspace(static_cast<unsigned char>(location.front()))) location.erase(location.begin());
+        while (!location.empty() && std::isspace(static_cast<unsigned char>(location.back()))) location.pop_back();
+
+        if (location.empty()) return Localisation::Get("launcher.invalid_location_empty");
+
+        const fs::path folder = fs::path(location).lexically_normal();
+        if (!folder.is_absolute()) return Localisation::Get("launcher.invalid_location_relative");
+
+        std::error_code ec;
+        if (fs::exists(folder, ec) && !fs::is_directory(folder, ec)) {
+            return Localisation::Get("launcher.invalid_location_not_folder");
+        }
+
+        outFolder = folder;
         return {};
     }
 
@@ -560,20 +587,6 @@ namespace {
         (*launcherVariables)["projectMeta"][key][field] = value;
     }
 
-    bool IsPathInside(const fs::path& child, const fs::path& parent) {
-        std::error_code ec;
-        const fs::path canonicalChild = fs::weakly_canonical(child, ec);
-        if (ec) return false;
-        const fs::path canonicalParent = fs::weakly_canonical(parent, ec);
-        if (ec) return false;
-
-        auto childIt = canonicalChild.begin();
-        for (auto parentIt = canonicalParent.begin(); parentIt != canonicalParent.end(); ++parentIt, ++childIt) {
-            if (childIt == canonicalChild.end() || *childIt != *parentIt) return false;
-        }
-        return true;
-    }
-
     // ============================================================================
     // Project discovery
     // ============================================================================
@@ -624,20 +637,95 @@ namespace {
         return result;
     }
 
-    std::vector<ProjectEntry> LoadImportedProjects() {
+    // ============================================================================
+    // The project list: "projects" in the launcher variables, one folder path per
+    // project, like Unity Hub's list. It is the only place projects come from;
+    // nothing is scanned on start. projectMeta "created" marks the projects the
+    // launcher made itself: those can be renamed and deleted, the others
+    // (imported) only removed from the list.
+    // ============================================================================
+    constexpr const char* PROJECT_LIST_KEY = "projects";
+
+    json& ProjectList() {
+        json& list = (*launcherVariables)[PROJECT_LIST_KEY];
+        if (!list.is_array()) list = json::array();
+        return list;
+    }
+
+    bool IsCreatedByLauncher(const fs::path& folderPath) {
+        if (launcherVariables == nullptr) return false;
+        const auto metaRoot = launcherVariables->find("projectMeta");
+        if (metaRoot == launcherVariables->end() || !metaRoot->is_object()) return false;
+        const auto meta = metaRoot->find(NormalizedKey(folderPath));
+        if (meta == metaRoot->end() || !meta->is_object()) return false;
+        return meta->value("created", false);
+    }
+
+    bool IsProjectListed(const fs::path& folderPath) {
+        if (launcherVariables == nullptr) return false;
+        const std::string key = NormalizedKey(folderPath);
+        for (const json& item : ProjectList()) {
+            if (item.is_string() && NormalizedKey(fs::path(item.get<std::string>())) == key) return true;
+        }
+        return false;
+    }
+
+    void AddProjectToList(const fs::path& folderPath, const bool createdByLauncher) {
+        if (launcherVariables == nullptr) return;
+        if (createdByLauncher) SaveProjectMetaField(folderPath, "created", true);
+        if (IsProjectListed(folderPath)) return;
+        ProjectList().push_back(folderPath.lexically_normal().string());
+    }
+
+    void RemoveProjectFromList(const fs::path& folderPath) {
+        if (launcherVariables == nullptr) return;
+        const std::string key = NormalizedKey(folderPath);
+        json& list = ProjectList();
+        list.erase(
+            std::remove_if(list.begin(), list.end(), [&](const json& item) {
+                return item.is_string() && NormalizedKey(fs::path(item.get<std::string>())) == key;
+            }),
+            list.end()
+        );
+    }
+
+    // Launchers before the project list scanned Documents/Tilky Engine/Projects
+    // on every start and kept imported projects in "importedProjects". The first
+    // time this launcher runs, both go into the list once; after that the folder
+    // is never scanned again. "importedProjects" is left as it was.
+    void MigrateProjectList() {
+        if (launcherVariables == nullptr) return;
+        const auto existing = launcherVariables->find(PROJECT_LIST_KEY);
+        if (existing != launcherVariables->end() && existing->is_array()) return;
+
+        (*launcherVariables)[PROJECT_LIST_KEY] = json::array();
+
+        try {
+            for (const ProjectEntry& entry : DiscoverLocalProjects()) AddProjectToList(entry.folderPath, true);
+        } catch (const std::exception& e) {
+            spdlog::error("Failed to scan the default projects folder for the project list: {}", e.what());
+        }
+
+        const auto imported = launcherVariables->find("importedProjects");
+        if (imported != launcherVariables->end() && imported->is_array()) {
+            for (const json& item : *imported) {
+                if (item.is_string()) AddProjectToList(fs::path(item.get<std::string>()), false);
+            }
+        }
+
+        spdlog::info("Created the launcher's project list with {} projects", ProjectList().size());
+    }
+
+    std::vector<ProjectEntry> LoadListedProjects() {
         std::vector<ProjectEntry> result;
         if (launcherVariables == nullptr) return result;
-        if (!launcherVariables->contains("importedProjects")) return result;
 
-        const json& importedArray = (*launcherVariables)["importedProjects"];
-        if (!importedArray.is_array()) return result;
-
-        for (const auto& pathValue : importedArray) {
+        for (const auto& pathValue : ProjectList()) {
             if (!pathValue.is_string()) continue;
 
             ProjectEntry entry;
-            entry.isImported = true;
             entry.folderPath = fs::path(pathValue.get<std::string>());
+            entry.isImported = !IsCreatedByLauncher(entry.folderPath);
 
             std::error_code ec;
             if (fs::exists(entry.folderPath, ec) && fs::is_directory(entry.folderPath, ec)) {
@@ -661,9 +749,11 @@ namespace {
                         entry.requiredEngineVersion = data.value("engineVersion", std::string());
                     }
                     catch (const std::exception& e) {
-                        spdlog::error("Failed to parse imported project file '{}': {}", entry.tilkyFilePath.string(), e.what());
+                        spdlog::error("Failed to parse project file '{}': {}", entry.tilkyFilePath.string(), e.what());
                         entry.name = entry.folderPath.filename().string() + " (corrupted)";
                     }
+                } else {
+                    entry.name = entry.folderPath.filename().string() + " (unreadable)";
                 }
                 std::error_code timeEc;
                 entry.lastModified = fs::last_write_time(entry.tilkyFilePath, timeEc);
@@ -675,29 +765,11 @@ namespace {
         return result;
     }
 
-    void RemoveImportedProject(const fs::path& folderPath) {
-        if (launcherVariables == nullptr) return;
-        if (!launcherVariables->contains("importedProjects") || !(*launcherVariables)["importedProjects"].is_array()) return;
-
-        auto& arr = (*launcherVariables)["importedProjects"];
-        arr.erase(
-            std::remove_if(arr.begin(), arr.end(), [&](const json& item) {
-                return item.is_string() && fs::path(item.get<std::string>()) == folderPath;
-            }),
-            arr.end()
-        );
-    }
-
     void RefreshProjectList() {
         projectEntries.clear();
 
         try {
-            std::vector<ProjectEntry> local = DiscoverLocalProjects();
-            std::vector<ProjectEntry> imported = LoadImportedProjects();
-
-            projectEntries.reserve(local.size() + imported.size());
-            for (auto& e : local) projectEntries.push_back(std::move(e));
-            for (auto& e : imported) projectEntries.push_back(std::move(e));
+            projectEntries = LoadListedProjects();
 
             for (auto& entry : projectEntries) {
                 LoadProjectMeta(entry);
@@ -908,27 +980,27 @@ namespace {
     }
 
     // ============================================================================
-    // Import Existing Project / Locate Project — native SDL3 folder picker.
-    // Requires SDL3's dialog subsystem (SDL_ShowOpenFolderDialog). If your installed
-    // SDL3 predates this API, either update SDL3 or remove this block along with the
-    // "Import" button in DrawTopBar() and the "Locate..." button in DrawProjectCard().
+    // Import Existing Project / Locate Project - the system folder picker
+    // (FileDialogs). It answers on its own thread; the result waits for the
+    // next frame.
     // ============================================================================
-    void SDLCALL ImportFolderPickedCallback(void* userdata, const char* const* filelist, int filter) {
-        (void)userdata;
-        (void)filter;
 
-        if (filelist == nullptr) {
-            spdlog::error("Import folder dialog error: {}", SDL_GetError());
-            return;
+    // folder, or the closest parent of it that exists (a missing project's
+    // folder, or a Location that hasn't been made yet).
+    fs::path NearestExistingFolder(fs::path folder) {
+        std::error_code ec;
+        while (!folder.empty() && !fs::is_directory(folder, ec) && folder.has_parent_path() && folder.parent_path() != folder) {
+            folder = folder.parent_path();
         }
-        if (filelist[0] == nullptr) return; // user cancelled
-
-        std::lock_guard<std::mutex> lock(dialogResultMutex);
-        pendingImportResult = fs::path(filelist[0]);
+        return folder;
     }
 
     void TriggerImportProjectDialog() {
-        SDL_ShowOpenFolderDialog(ImportFolderPickedCallback, nullptr, window, nullptr, false);
+        FileDialogs::PickFolderAsync(window, ProjectManager::GetDefaultProjectsFolder(), [](std::optional<fs::path> picked) {
+            if (!picked.has_value()) return;
+            std::lock_guard<std::mutex> lock(dialogResultMutex);
+            pendingImportResult = std::move(picked);
+        });
     }
 
     void ProcessPendingImport() {
@@ -956,40 +1028,23 @@ namespace {
 
         if (launcherVariables == nullptr) return;
 
-        if (IsPathInside(*pickedFolder, ProjectManager::GetDefaultProjectsFolder())) {
-            PushToast(Localisation::Get("launcher.toast_import_is_local"), ToastLevel::Warning);
+        if (IsProjectListed(*pickedFolder)) {
+            PushToast(Localisation::Get("launcher.toast_already_imported"), ToastLevel::Warning);
             return;
         }
 
-        if (!launcherVariables->contains("importedProjects") || !(*launcherVariables)["importedProjects"].is_array()) {
-            (*launcherVariables)["importedProjects"] = json::array();
-        }
-
-        for (const auto& existing : (*launcherVariables)["importedProjects"]) {
-            if (existing.is_string() && fs::path(existing.get<std::string>()) == *pickedFolder) {
-                PushToast(Localisation::Get("launcher.toast_already_imported"), ToastLevel::Warning);
-                return;
-            }
-        }
-
-        (*launcherVariables)["importedProjects"].push_back(pickedFolder->string());
+        AddProjectToList(*pickedFolder, false);
         PushToast(Localisation::Get("launcher.toast_project_imported"), ToastLevel::Success);
         projectListDirty = true;
     }
 
-    void SDLCALL LocateFolderPickedCallback(void* userdata, const char* const* filelist, int filter) {
-        (void)userdata;
-        (void)filter;
-
-        if (filelist == nullptr || filelist[0] == nullptr) return;
-
-        std::lock_guard<std::mutex> lock(dialogResultMutex);
-        pendingLocateResult = fs::path(filelist[0]);
-    }
-
     void TriggerLocateProjectDialog(const fs::path& missingFolder) {
         projectBeingLocated = missingFolder;
-        SDL_ShowOpenFolderDialog(LocateFolderPickedCallback, nullptr, window, nullptr, false);
+        FileDialogs::PickFolderAsync(window, NearestExistingFolder(missingFolder), [](std::optional<fs::path> picked) {
+            if (!picked.has_value()) return;
+            std::lock_guard<std::mutex> lock(dialogResultMutex);
+            pendingLocateResult = std::move(picked);
+        });
     }
 
     void ProcessPendingLocate() {
@@ -1015,13 +1070,26 @@ namespace {
             return;
         }
 
-        if (launcherVariables != nullptr && launcherVariables->contains("importedProjects") &&
-            (*launcherVariables)["importedProjects"].is_array()) {
-            for (auto& item : (*launcherVariables)["importedProjects"]) {
-                if (item.is_string() && fs::path(item.get<std::string>()) == projectBeingLocated) {
-                    item = newFolder->string();
-                    break;
+        if (launcherVariables != nullptr) {
+            const std::string oldKey = NormalizedKey(projectBeingLocated);
+            const std::string newKey = NormalizedKey(*newFolder);
+
+            if (IsProjectListed(*newFolder)) RemoveProjectFromList(projectBeingLocated);
+            else {
+                for (auto& item : ProjectList()) {
+                    if (item.is_string() && NormalizedKey(fs::path(item.get<std::string>())) == oldKey) {
+                        item = newFolder->lexically_normal().string();
+                        break;
+                    }
                 }
+            }
+
+            // Pinned / last opened / created follow the project to its new folder.
+            const auto metaRoot = launcherVariables->find("projectMeta");
+            if (metaRoot != launcherVariables->end() && metaRoot->is_object() && oldKey != newKey &&
+                metaRoot->contains(oldKey) && !metaRoot->contains(newKey)) {
+                (*metaRoot)[newKey] = (*metaRoot)[oldKey];
+                metaRoot->erase(oldKey);
             }
         }
 
@@ -1033,16 +1101,6 @@ namespace {
     // ============================================================================
     // Style
     // ============================================================================
-    void ApplyLauncherStyle() {
-        ImGuiStyle& style = ImGui::GetStyle();
-        style.WindowRounding = 8.0f;
-        style.FrameRounding = 5.0f;
-        style.GrabRounding = 5.0f;
-        style.ScrollbarRounding = 8.0f;
-        style.WindowPadding = ImVec2(16.0f, 16.0f);
-        style.ItemSpacing = ImVec2(10.0f, 8.0f);
-    }
-
     void DrawBackgroundLogo() {
         if (logo == nullptr) return;
 
@@ -1080,7 +1138,7 @@ namespace {
         }
 
         ImGui::SameLine();
-        if (ImGui::Button("Settings")) RequestSettingsPopup();
+        if (ImGui::Button((Localisation::Get("launcher.settings") + "###launcher_settings_button").c_str())) RequestSettingsPopup();
 
         ImGui::Spacing();
         ImGui::TextUnformatted(Localisation::Get("launcher.projects").c_str());
@@ -1128,11 +1186,8 @@ namespace {
 
     void RequestSettingsPopup() {
         if (launcherVariables == nullptr) return;
-        std::ranges::fill(storageFolderBuffer, '\0');
         std::ranges::fill(proxyUrlBuffer, '\0');
-        const std::string storageFolder = launcherVariables->value("storageFolder", std::string());
         const std::string proxyUrl = launcherVariables->value("proxyUrl", std::string());
-        std::snprintf(storageFolderBuffer, sizeof(storageFolderBuffer), "%s", storageFolder.c_str());
         std::snprintf(proxyUrlBuffer, sizeof(proxyUrlBuffer), "%s", proxyUrl.c_str());
         proxyEnabledSetting = launcherVariables->value("proxyEnabled", false);
         settingsValidationError.clear();
@@ -1140,23 +1195,16 @@ namespace {
     }
 
     void DrawSettingsModal() {
+        const std::string popupId = Localisation::Get("launcher.settings_title") + "###launcher_settings_modal";
         if (wantOpenSettingsPopup) {
-            ImGui::OpenPopup("Launcher Settings");
+            ImGui::OpenPopup(popupId.c_str());
             wantOpenSettingsPopup = false;
         }
 
-        if (!ImGui::BeginPopupModal("Launcher Settings", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+        if (!ImGui::BeginPopupModal(popupId.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
 
-        ImGui::TextUnformatted("Storage");
-        ImGui::TextWrapped("Choose the parent folder for Projects, EngineVersions, TemplateCache and Logs. Existing files are not moved.");
-        ImGui::SetNextItemWidth(520.0f);
-        ImGui::InputTextWithHint("##storage_folder", "Absolute folder path; empty uses the default location",
-                                 storageFolderBuffer, sizeof(storageFolderBuffer));
-        if (ImGui::Button("Use default storage folder")) storageFolderBuffer[0] = '\0';
-
-        ImGui::Separator();
-        ImGui::TextUnformatted("Network proxy");
-        ImGui::Checkbox("Enable proxy", &proxyEnabledSetting);
+        ImGui::TextUnformatted(Localisation::Get("launcher.settings_proxy").c_str());
+        ImGui::Checkbox((Localisation::Get("launcher.settings_proxy_enable") + "###launcher_proxy_enabled").c_str(), &proxyEnabledSetting);
         ImGui::SetNextItemWidth(520.0f);
         ImGui::InputTextWithHint("##proxy_url", "http://127.0.0.1:7890", proxyUrlBuffer, sizeof(proxyUrlBuffer));
 
@@ -1166,29 +1214,14 @@ namespace {
         }
 
         ImGui::Separator();
-        if (ImGui::Button("Save")) {
-            const fs::path selectedFolder = storageFolderBuffer[0] == '\0'
-                ? fs::path()
-                : fs::path(storageFolderBuffer);
-            if (!selectedFolder.empty() && !selectedFolder.is_absolute()) {
-                settingsValidationError = "Storage folder must be an absolute path.";
-            } else if (proxyEnabledSetting && std::string(proxyUrlBuffer).empty()) {
-                settingsValidationError = "Enter a proxy URL or disable the proxy.";
+        if (ImGui::Button(Localisation::Get("common.save").c_str())) {
+            if (proxyEnabledSetting && std::string(proxyUrlBuffer).empty()) {
+                settingsValidationError = Localisation::Get("launcher.settings_error_proxy_empty");
             } else {
-                std::error_code ec;
-                if (!selectedFolder.empty()) fs::create_directories(selectedFolder, ec);
-                if (ec) {
-                    settingsValidationError = "Could not create the selected storage folder: " + ec.message();
-                } else {
-                    (*launcherVariables)["storageFolder"] = selectedFolder.string();
-                    (*launcherVariables)["proxyEnabled"] = proxyEnabledSetting;
-                    (*launcherVariables)["proxyUrl"] = std::string(proxyUrlBuffer);
-                    ProjectManager::SetEngineFolderOverride(selectedFolder);
-                    LauncherNetwork::SetProxyConfiguration(proxyEnabledSetting, std::string(proxyUrlBuffer));
-                    projectListDirty = true;
-                    visibleProjectListDirty = true;
-                    ImGui::CloseCurrentPopup();
-                }
+                (*launcherVariables)["proxyEnabled"] = proxyEnabledSetting;
+                (*launcherVariables)["proxyUrl"] = std::string(proxyUrlBuffer);
+                LauncherNetwork::SetProxyConfiguration(proxyEnabledSetting, std::string(proxyUrlBuffer));
+                ImGui::CloseCurrentPopup();
             }
         }
         ImGui::SameLine();
@@ -1200,10 +1233,62 @@ namespace {
     // New Project modal: pick Blank or a template, name the project and pin an
     // engine version - or install the showcase project from the bottom section.
     // ============================================================================
+    // Where Create Project starts: the folder the last project was created in,
+    // or Documents/Tilky Engine/Projects.
+    fs::path LastProjectLocation() {
+        if (launcherVariables != nullptr) {
+            const auto last = launcherVariables->find("lastProjectLocation");
+            if (last != launcherVariables->end() && last->is_string() && !last->get<std::string>().empty()) {
+                return fs::path(last->get<std::string>());
+            }
+        }
+        return ProjectManager::GetDefaultProjectsFolder();
+    }
+
+    // A project the launcher just made: listed, and its folder becomes the
+    // next Create Project's starting location.
+    void RememberCreatedProject(const fs::path& projectFolder) {
+        if (launcherVariables == nullptr) return;
+        AddProjectToList(projectFolder, true);
+        (*launcherVariables)["lastProjectLocation"] = projectFolder.parent_path().lexically_normal().string();
+    }
+
     void RequestNewProjectPopup() {
         std::ranges::fill(newProjectNameBuffer, '\0');
+        std::ranges::fill(newProjectLocationBuffer, '\0');
+        std::snprintf(newProjectLocationBuffer.data(), newProjectLocationBuffer.size(), "%s",
+                      LastProjectLocation().lexically_normal().string().c_str());
         newProjectValidationError.clear();
         wantOpenNewProjectPopup = true;
+    }
+
+    void TriggerProjectLocationDialog() {
+        FileDialogs::PickFolderAsync(window, NearestExistingFolder(fs::path(newProjectLocationBuffer.data())), [](std::optional<fs::path> picked) {
+            if (!picked.has_value()) return;
+            std::lock_guard<std::mutex> lock(dialogResultMutex);
+            pendingLocationResult = std::move(picked);
+        });
+    }
+
+    void ProcessPendingLocation() {
+        std::optional<fs::path> picked;
+        {
+            std::lock_guard<std::mutex> lock(dialogResultMutex);
+            if (!pendingLocationResult.has_value()) return;
+            picked = std::move(pendingLocationResult);
+            pendingLocationResult.reset();
+        }
+
+        std::ranges::fill(newProjectLocationBuffer, '\0');
+        std::snprintf(newProjectLocationBuffer.data(), newProjectLocationBuffer.size(), "%s", picked->string().c_str());
+        newProjectValidationError.clear();
+    }
+
+    // The Location field, as a folder, or empty while it isn't a usable path.
+    fs::path CurrentProjectLocation() {
+        fs::path folder;
+        if (!ValidateNewProjectLocation(newProjectLocationBuffer.data(), folder).empty()) return {};
+        return folder;
     }
 
     SDL_Texture* GetTemplateThumbnail(const fs::path& file) {
@@ -1325,7 +1410,7 @@ namespace {
         ImGui::Separator();
         ImGui::Spacing();
 
-        const std::vector<SampleProjectManager::SampleInfo> samples = Samples().GetSamples();
+        const std::vector<SampleProjectManager::SampleInfo> samples = Samples().GetSamples(CurrentProjectLocation());
         const auto showcase = std::ranges::find(samples, std::string(SHOWCASE_SAMPLE_ID), &SampleProjectManager::SampleInfo::id);
 
         if (showcase == samples.end()) {
@@ -1358,7 +1443,15 @@ namespace {
         } else {
             // Installing again never overwrites: the copy lands next to the
             // existing folder as "<name> (2)".
-            if (ImGui::Button(Localisation::Get("launcher.showcase_button").c_str())) Samples().Install(showcase->id);
+            if (ImGui::Button(Localisation::Get("launcher.showcase_button").c_str())) {
+                fs::path location;
+                const std::string locationError = ValidateNewProjectLocation(newProjectLocationBuffer.data(), location);
+                if (!locationError.empty()) newProjectValidationError = locationError;
+                else {
+                    newProjectValidationError.clear();
+                    Samples().Install(showcase->id, location);
+                }
+            }
 
             if (showcase->sizeBytes > 0) {
                 ImGui::SameLine();
@@ -1381,8 +1474,8 @@ namespace {
 
     // Starts extracting a template that's on disk into a new project on a
     // worker thread; FinishTemplateCreateJob opens it once that's done.
-    void StartCreateFromTemplate(const ProjectTemplates::TemplateInfo& info, const std::string& projectName,
-                                 const std::string& engineVersion) {
+    void StartCreateFromTemplate(const ProjectTemplates::TemplateInfo& info, const fs::path& parentFolder,
+                                 const std::string& projectName, const std::string& engineVersion) {
         if (templateCreateJob) return;
 
         newProjectValidationError.clear();
@@ -1393,11 +1486,11 @@ namespace {
 
         // Detached: the job lives in the shared_ptr, so the launcher may drop
         // its reference (e.g. on exit) without waiting for the extraction.
-        std::thread([job, info, projectName, engineVersion] {
+        std::thread([job, info, parentFolder, projectName, engineVersion] {
             fs::path projectPath;
             std::string error;
             const bool success = ProjectTemplates::CreateProjectFromTemplate(
-                info, projectName, engineVersion, projectPath, error,
+                info, parentFolder, projectName, engineVersion, projectPath, error,
                 [&job](const float fraction) { job->fraction.store(fraction); });
 
             if (!success) spdlog::error("Creating project '{}' from template {} failed: {}", projectName, info.id, error);
@@ -1423,6 +1516,7 @@ namespace {
         }
 
         WriteLuaAutocompleteConfig(job->projectPath);
+        RememberCreatedProject(job->projectPath);
         ProjectManager::OpenProject(job->projectPath);
 
         PushToast(Localisation::Get("launcher.toast_project_created"), ToastLevel::Success);
@@ -1455,7 +1549,7 @@ namespace {
                 newProjectValidationError = Localisation::Get("launcher.template_download_failed") + " " + pending.templateId;
                 continue;
             }
-            StartCreateFromTemplate(*info, pending.projectName, pending.engineVersion);
+            StartCreateFromTemplate(*info, pending.parentFolder, pending.projectName, pending.engineVersion);
         }
 
         if (templateCreateJob) {
@@ -1526,6 +1620,19 @@ namespace {
             ImGuiInputTextFlags_EnterReturnsTrue
         );
 
+        ImGui::Spacing();
+        ImGui::TextUnformatted(Localisation::Get("launcher.project_location").c_str());
+
+        ProcessPendingLocation();
+        const std::string browseLabel = Localisation::Get("launcher.browse") + "###new_project_location_browse";
+        const float browseWidth = ImGui::CalcTextSize(browseLabel.c_str(), nullptr, true).x +
+                                  ImGui::GetStyle().FramePadding.x * 2.0f;
+        ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - browseWidth -
+                                                 ImGui::GetStyle().ItemSpacing.x));
+        ImGui::InputText("##new_project_location", newProjectLocationBuffer.data(), newProjectLocationBuffer.size());
+        ImGui::SameLine();
+        if (ImGui::Button(browseLabel.c_str())) TriggerProjectLocationDialog();
+
         if (!newProjectValidationError.empty()) {
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.35f, 0.35f, 1.0f));
             ImGui::TextWrapped("%s", newProjectValidationError.c_str());
@@ -1585,8 +1692,14 @@ namespace {
 
         if (triggerCreate) {
             const std::string typedName = newProjectNameBuffer.data();
-            const std::string validationMessage =
-                ValidateNewProjectName(typedName);
+            fs::path location;
+            std::string validationMessage = ValidateNewProjectLocation(newProjectLocationBuffer.data(), location);
+            if (validationMessage.empty()) validationMessage = ValidateNewProjectName(typedName, location);
+            if (validationMessage.empty()) {
+                std::error_code createEc;
+                fs::create_directories(location, createEc);
+                if (createEc) validationMessage = Localisation::Get("launcher.invalid_location_create") + " " + createEc.message();
+            }
 
             const auto chosenTemplate = std::ranges::find(newProjectTemplates, newProjectSelectedTemplateId,
                                                           &ProjectTemplates::TemplateInfo::id);
@@ -1595,13 +1708,13 @@ namespace {
             else if (chosenTemplate != newProjectTemplates.end() && chosenTemplate->needsDownload) {
                 // Downloaded first; DrawPendingTemplateCreate finishes the job.
                 newProjectValidationError.clear();
-                pendingTemplateCreate = {chosenTemplate->id, typedName, newProjectSelectedVersion};
+                pendingTemplateCreate = {chosenTemplate->id, typedName, newProjectSelectedVersion, location};
                 for (const OnlineTemplates::Offer& offer : OnlineTemplateManager().GetOffers(newProjectSelectedVersion)) {
                     if (offer.id == chosenTemplate->id) OnlineTemplateManager().Download(offer);
                 }
             }
             else if (chosenTemplate != newProjectTemplates.end()) {
-                StartCreateFromTemplate(*chosenTemplate, typedName, newProjectSelectedVersion);
+                StartCreateFromTemplate(*chosenTemplate, location, typedName, newProjectSelectedVersion);
             }
             else {
                 // Pinned to whichever installed version the user chose in the picker
@@ -1610,9 +1723,11 @@ namespace {
                 // is installed yet, this leaves engineVersion unset - same as the
                 // pre-EngineVersionManager behaviour - until the user installs one
                 // and pins it via "Change Version".
-                ProjectManager::CreateProjectDirectory(typedName, newProjectSelectedVersion);
+                ProjectManager::CreateProjectDirectory(location, typedName, newProjectSelectedVersion);
 
-                const fs::path projectPath = ProjectManager::GetDefaultProjectsFolder() / typedName;
+                const fs::path projectPath = location / typedName;
+                std::error_code createdEc;
+                if (fs::is_directory(projectPath, createdEc)) RememberCreatedProject(projectPath);
 
                 WriteLuaAutocompleteConfig(projectPath);
 
@@ -1787,12 +1902,13 @@ namespace {
 
             if (ImGui::Button(confirmLabel.c_str())) {
                 if (projectPendingDeleteIsImported) {
-                    RemoveImportedProject(projectPendingDelete);
+                    RemoveProjectFromList(projectPendingDelete);
                     PushToast(Localisation::Get("launcher.toast_project_removed"), ToastLevel::Success);
                 } else {
                     try {
                         const std::uintmax_t removedCount = fs::remove_all(projectPendingDelete);
                         spdlog::info("Deleted project folder '{}' ({} items removed)", projectPendingDelete.string(), removedCount);
+                        RemoveProjectFromList(projectPendingDelete);
                         PushToast(Localisation::Get("launcher.toast_project_deleted"), ToastLevel::Success);
                     }
                     catch (const std::exception& e) {
@@ -1896,6 +2012,7 @@ namespace {
                 }
             }
 
+            RememberCreatedProject(event.installedFolder);
             selectedProjectPath = event.installedFolder;
             projectListDirty = true;
             closeNewProjectPopupRequested = true;
@@ -2262,6 +2379,16 @@ namespace {
             }
             ImGui::SameLine();
 
+            // Imported projects get the red Remove from List below instead.
+            if (!entry.isImported) {
+                if (ImGui::SmallButton(Localisation::Get("launcher.remove_from_list").c_str())) {
+                    projectPendingDelete = entry.folderPath;
+                    projectPendingDeleteIsImported = true;
+                    wantOpenDeleteConfirmPopup = true;
+                }
+                ImGui::SameLine();
+            }
+
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.20f, 0.20f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.68f, 0.24f, 0.24f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.45f, 0.16f, 0.16f, 1.0f));
@@ -2287,8 +2414,8 @@ namespace {
         drawList->ChannelsSetCurrent(0);
         ImU32 cardColor;
         if (entry.isMissing) cardColor = IM_COL32(55, 40, 40, 200);
-        else if (isSelected) cardColor = IM_COL32(55, 85, 120, 220);
-        else cardColor = IM_COL32(38, 38, 44, 200);
+        else if (isSelected) cardColor = ImGui::GetColorU32(ImGuiCol_HeaderActive);
+        else cardColor = ImGui::GetColorU32(ImGuiCol_FrameBg, 0.85f);
         drawList->AddRectFilled(cardTopLeft, cardBottomRight, cardColor, 6.0f);
         if (entry.isPinned && !entry.isMissing) {
             drawList->AddRect(cardTopLeft, cardBottomRight, IM_COL32(210, 175, 80, 220), 6.0f, 0, 1.5f);
@@ -2515,8 +2642,9 @@ namespace LauncherApp {
 
         io.Fonts->AddFontFromFileTTF(fontPath.string().c_str(), 18.0f);
 
-        ImGui::StyleColorsDark();
-        ApplyLauncherStyle();
+        // The editor's Dark design (see EditorStyle.hpp), so the launcher looks
+        // like the editor it opens.
+        EditorStyle::Apply("dark");
 
         ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
         ImGui_ImplSDLRenderer3_Init(renderer);
@@ -2546,6 +2674,7 @@ namespace LauncherApp {
             }
         }
 
+        MigrateProjectList();
         projectListDirty = true;
 
         EVM().Initialize();
@@ -2581,7 +2710,8 @@ namespace LauncherApp {
             (*launcherVariables)["window"]["height"] = windowHeight;
         }
 
-        SDL_SetRenderDrawColor(renderer, 25, 25, 25, 255);
+        const ImVec4 backgroundColor = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+        SDL_SetRenderDrawColorFloat(renderer, backgroundColor.x, backgroundColor.y, backgroundColor.z, 1.0f);
         SDL_RenderClear(renderer);
 
         // Draw the watermark logo BEFORE the ImGui draw data so it sits behind the UI

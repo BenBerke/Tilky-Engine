@@ -1014,7 +1014,7 @@ namespace ImGuiDrawFunctions {
     // What a frame's ⋮ menu asked for this frame; applied after the frames
     // are drawn so the list never changes under the loop.
     struct FrameAction {
-        enum class Kind { None, MoveUp, MoveDown, Duplicate, PlacementToAll, Remove } kind = Kind::None;
+        enum class Kind { None, MoveUp, MoveDown, Duplicate, PlacementToAll, ColorToAll, Remove } kind = Kind::None;
         size_t index = 0;
     };
 
@@ -1102,6 +1102,9 @@ namespace ImGuiDrawFunctions {
             if (ImGui::MenuItem(Get("texture.frame.placement_to_all").c_str(), nullptr, false, count > 1))
                 action = {FrameAction::Kind::PlacementToAll, index};
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Get("editor.tooltip.texture.frame.placement_to_all").c_str());
+            if (ImGui::MenuItem(Get("texture.frame.color_to_all").c_str(), nullptr, false, count > 1))
+                action = {FrameAction::Kind::ColorToAll, index};
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Get("editor.tooltip.texture.frame.color_to_all").c_str());
 
             ImGui::Separator();
             if (ImGui::MenuItem(Get("texture.frame.remove").c_str()))
@@ -1124,10 +1127,30 @@ namespace ImGuiDrawFunctions {
         return changed;
     }
 
+    // A frame's color row: RGBA, not clamped, with Reset. On a wall piece
+    // it multiplies the wall's color.
+    static bool FrameColorRow(const bool wallPiece, Vector4 &color) {
+        const std::string resetLabel = Get("common.reset");
+
+        Property(Get(wallPiece ? "wall.piece_color" : "inspector.color").c_str());
+        const float colorWidth = WidthBeforeButtons({resetLabel.c_str()});
+        FieldWidth(colorWidth);
+        bool changed = ImGui::ColorEdit4("##FrameColor", &color.x,
+                                         ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf |
+                                         ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float | CompactColorFlags(colorWidth, 4));
+        Tooltip(Get(wallPiece ? "editor.tooltip.wall.piece_color" : "editor.tooltip.texture.frame.color").c_str());
+        ImGui::SameLine();
+        if (ImGui::Button((resetLabel + "##FrameColor").c_str())) {
+            color = {1.0f, 1.0f, 1.0f, 1.0f};
+            changed = true;
+        }
+        return changed;
+    }
+
     // A surface's texture: the Animation mode, then each frame as its own
     // collapsible section (texture, duration, offset, scale, flips, offset
-    // per second), then Add Frame. `drawSettings` adds the surface's own
-    // property rows (anchor, color, slope) in a table below. The thumbnail
+    // per second, color), then Add Frame. `drawSettings` adds the surface's own
+    // property rows (anchor, sky, slope) in a table below. The thumbnail
     // is the Texture Field Size user setting, shrunk to fit the value column.
     template<typename DrawSettings>
     static void TextureBlock(const char *id, SurfaceTexture &texture, const char *tooltipKey, const bool draggable,
@@ -1135,6 +1158,7 @@ namespace ImGuiDrawFunctions {
         ImGui::PushID(id);
 
         const char *placementPrefix = std::strcmp(id, "floor") == 0 || std::strcmp(id, "ceiling") == 0 ? "sector" : "wall";
+        const bool wallPiece = std::strcmp(placementPrefix, "wall") == 0;
 
         // ── Animation ────────────────────────────────────────────────────
         if (BeginProperties("##Animation")) {
@@ -1181,6 +1205,11 @@ namespace ImGuiDrawFunctions {
                 texture.AddFrame(std::move(first));
             Tooltip(Get(tooltipKey).c_str());
 
+            // An untextured surface still has a color: setting one makes
+            // an empty frame to hold it.
+            Vector4 color = texture.ShownColor();
+            if (FrameColorRow(wallPiece, color)) texture.SetColor(color);
+
             EndProperties();
         }
 
@@ -1213,6 +1242,8 @@ namespace ImGuiDrawFunctions {
                     InputOrDrag2("##OffsetPerSecond", &frame.offsetPerSecond.x, draggable, 0.1f);
                     Tooltip(Get("editor.tooltip.texture.offset_per_second").c_str());
 
+                    FrameColorRow(wallPiece, frame.color);
+
                     EndProperties();
                 }
 
@@ -1232,6 +1263,9 @@ namespace ImGuiDrawFunctions {
             case FrameAction::Kind::Duplicate: frames.insert(at(action.index + 1), frames[action.index]); break;
             case FrameAction::Kind::PlacementToAll:
                 for (TextureFrame &frame: frames) frame.CopyPlacement(frames[action.index]);
+                break;
+            case FrameAction::Kind::ColorToAll:
+                for (TextureFrame &frame: frames) frame.color = frames[action.index].color;
                 break;
             case FrameAction::Kind::Remove:
                 frames.erase(at(action.index));
@@ -4572,21 +4606,41 @@ namespace ImGuiDrawFunctions {
         EndSection();
     }
 
-    // One floor or ceiling of a sector floor: texture with its offset, scale
-    // and flips beside it, then color and slope.
+    // A surface's Sky tick and, while it's on, the projection beneath it.
+    static void DrawSurfaceSkyRows(SurfaceSky &sky) {
+        Property(Get("surface.sky").c_str());
+        ImGui::Checkbox("##Sky", &sky.enabled);
+        Tooltip(Get("editor.tooltip.surface.sky").c_str());
+
+        if (!sky.enabled) return;
+
+        const SurfaceSkyProjectionInfo *selected = FindSurfaceSkyProjection(sky.projection);
+        if (selected == nullptr) selected = &SURFACE_SKY_PROJECTIONS[0];
+
+        Property(Get("surface.sky_projection").c_str());
+        FieldWidth(ImGui::GetContentRegionAvail().x);
+
+        if (SearchCombo::Begin("##SkyProjection", Get(selected->labelKey).c_str())) {
+            for (const SurfaceSkyProjectionInfo &projection : SURFACE_SKY_PROJECTIONS) {
+                if (SearchCombo::Item(Get(projection.labelKey).c_str(), projection.projection == sky.projection))
+                    sky.projection = projection.projection;
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Get(projection.tooltipKey).c_str());
+            }
+
+            SearchCombo::End();
+        }
+
+        Tooltip(Get(selected->tooltipKey).c_str());
+    }
+
+    // One floor or ceiling of a sector floor: its frames (each with its own
+    // offset, scale, flips and color), then sky and slope.
     static void DrawSectorSurface(const char *id, const char *textureTooltipKey, SectorSurface &surface,
                                   const bool draggable, const bool showSlope = true) {
         TextureBlock(id, surface.texture, textureTooltipKey, draggable, [&] {
             const std::string resetLabel = Get("common.reset");
 
-            Property(Get("inspector.color").c_str());
-            const float colorWidth = WidthBeforeButtons({resetLabel.c_str()});
-            FieldWidth(colorWidth);
-            ImGui::ColorEdit4("##Color", &surface.color.x,
-                              ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf |
-                              ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float | CompactColorFlags(colorWidth, 4));
-            ImGui::SameLine();
-            if (ImGui::Button((resetLabel + "##color").c_str())) surface.color = {1.0f, 1.0f, 1.0f, 1.0f};
+            DrawSurfaceSkyRows(surface.sky);
 
             if (!showSlope) return;
 
@@ -4851,6 +4905,53 @@ namespace ImGuiDrawFunctions {
     // ─────────────────────────────────────────────────────────────────────────
     //  Sector Editor
     // ─────────────────────────────────────────────────────────────────────────
+    // ── Inspector focus (3D right-click on a floor, ceiling or wall piece) ──
+    namespace {
+        enum class SurfaceFocusKind { None, Sector, Wall };
+
+        struct SurfaceFocus {
+            SurfaceFocusKind kind = SurfaceFocusKind::None;
+            ID objectID = INVALID_ID;
+            int floorIndex = 0;
+            bool ceiling = false;
+            WallSurfaceSlot wallSlot = WallSurfaceSlot::Top;
+            int requestFrame = 0;
+        };
+
+        SurfaceFocus surfaceFocus;
+
+        // Frames a request waits for its inspector to be drawn (the docked
+        // Inspector tab can take a few frames to come to the front).
+        constexpr int kSurfaceFocusFrames = 10;
+
+        bool SurfaceFocusPending(const SurfaceFocusKind kind, const ID objectID) {
+            if (surfaceFocus.kind == SurfaceFocusKind::None) return false;
+
+            if (ImGui::GetFrameCount() - surfaceFocus.requestFrame > kSurfaceFocusFrames) {
+                surfaceFocus = {};
+                return false;
+            }
+
+            return surfaceFocus.kind == kind && surfaceFocus.objectID == objectID;
+        }
+
+        // Before the focused section's header: brings it to the top of the
+        // inspector unless it already sits in the upper half of the view.
+        void ScrollSurfaceFocusIntoView() {
+            const float y = ImGui::GetCursorScreenPos().y;
+            const float top = ImGui::GetWindowPos().y;
+            if (y < top || y > top + ImGui::GetWindowHeight() * 0.5f) ImGui::SetScrollHereY(0.0f);
+        }
+    }
+
+    void FocusSectorSurface(const ID sectorID, const int floorIndex, const bool ceiling) {
+        surfaceFocus = {SurfaceFocusKind::Sector, sectorID, floorIndex, ceiling, WallSurfaceSlot::Top, ImGui::GetFrameCount()};
+    }
+
+    void FocusWallSurface(const ID wallID, const WallSurfaceSlot slot) {
+        surfaceFocus = {SurfaceFocusKind::Wall, wallID, 0, false, slot, ImGui::GetFrameCount()};
+    }
+
     bool DrawSectorEditor(Sector &sector, bool *open, const bool draggable, bool *copyRequested,
                           MakeDoorRequest *makeDoorRequest, const char *windowId) {
         bool deleteRequested = false;
@@ -4858,8 +4959,8 @@ namespace ImGuiDrawFunctions {
 
         if (sector.floors.empty()) {
             sector.floors.push_back({
-                {0.0f, {1.0f, 1.0f, 1.0f, 1.0f}, {}},
-                {40.0f, {1.0f, 1.0f, 1.0f, 1.0f}, {}}
+                {0.0f, {}},
+                {40.0f, {}}
             });
         }
 
@@ -4869,6 +4970,16 @@ namespace ImGuiDrawFunctions {
         if (!ImGui::Begin(InspectorWindowTitle(Get("sector.title"), windowId).c_str(), windowId != nullptr ? nullptr : open, kInspectorFlags)) {
             ImGui::End();
             return false;
+        }
+
+        // A 3D right-click on one of this sector's floors or ceilings: that
+        // floor's section opens on the clicked surface's tab.
+        int focusFloor = -1;
+        bool focusCeiling = false;
+        if (SurfaceFocusPending(SurfaceFocusKind::Sector, sector.id)) {
+            focusFloor = surfaceFocus.floorIndex;
+            focusCeiling = surfaceFocus.ceiling;
+            surfaceFocus = {};
         }
 
         // Preset marks for the sector's own link (each floor swaps in its
@@ -4931,6 +5042,12 @@ namespace ImGuiDrawFunctions {
 
             // DefaultOpen only applies the first time ImGui sees this ID, so a
             // floor the user collapses stays collapsed.
+            const bool focusThisFloor = static_cast<int>(floorIndex) == focusFloor;
+            if (focusThisFloor) {
+                ScrollSurfaceFocusIntoView();
+                ImGui::SetNextItemOpen(true);
+            }
+
             const bool floorOpen = InspectorSection(sectionTitle, "floor_header");
 
             // The warning is inside the body, which is hidden while collapsed.
@@ -5197,7 +5314,10 @@ namespace ImGuiDrawFunctions {
             // ── Floor / Ceiling tabs, like a wall's Top / Bottom / Middle ────
             ImGui::Spacing();
             if (ImGui::BeginTabBar("##Surfaces")) {
-                if (ImGui::BeginTabItem(Get("sector.floor_surface").c_str())) {
+                const ImGuiTabItemFlags floorTabFlags = focusThisFloor && !focusCeiling ? ImGuiTabItemFlags_SetSelected : 0;
+                const ImGuiTabItemFlags ceilingTabFlags = focusThisFloor && focusCeiling ? ImGuiTabItemFlags_SetSelected : 0;
+
+                if (ImGui::BeginTabItem(Get("sector.floor_surface").c_str(), nullptr, floorTabFlags)) {
                     {
                         PresetMarkScope marks(lookMarks(SECTOR_PRESET_FLOOR));
                         SectorPresetMark presetMark("floor/" + std::to_string(floorIndex), SECTOR_PRESET_FLOOR);
@@ -5206,7 +5326,7 @@ namespace ImGuiDrawFunctions {
                     ImGui::EndTabItem();
                 }
 
-                if (ImGui::BeginTabItem(Get("sector.ceiling_surface").c_str())) {
+                if (ImGui::BeginTabItem(Get("sector.ceiling_surface").c_str(), nullptr, ceilingTabFlags)) {
                     {
                         PresetMarkScope marks(lookMarks(SECTOR_PRESET_CEILING));
                         SectorPresetMark presetMark("ceiling/" + std::to_string(floorIndex), SECTOR_PRESET_CEILING);
@@ -5283,12 +5403,10 @@ namespace ImGuiDrawFunctions {
             sector.floors.push_back({
                 {
                     floorHeight,
-                    {1.0f, 1.0f, 1.0f, 1.0f},
                     {}
                 },
                 {
                     floorHeight + 40.0f,
-                    {1.0f, 1.0f, 1.0f, 1.0f},
                     {}
                 }
             });
@@ -5626,8 +5744,8 @@ namespace ImGuiDrawFunctions {
         ImGui::End();
     }
 
-    // The anchor of one wall surface, as a property row; offset, scale and
-    // flips live on each frame.
+    // The anchor of one wall surface, as a property row; offset, scale,
+    // flips and colour live on each frame.
     static void DrawWallSurfaceRows(WallSurface &surface, [[maybe_unused]] const bool draggable) {
         const WallTextureAnchorInfo *selected = FindWallTextureAnchor(surface.anchor);
         if (selected == nullptr) selected = &WALL_TEXTURE_ANCHORS[0];
@@ -5647,18 +5765,8 @@ namespace ImGuiDrawFunctions {
 
         Tooltip(Get(selected->tooltipKey).c_str());
 
-        // This piece's own colour, times the wall's Colour.
-        Property(Get("wall.piece_color").c_str());
-        ImGui::ColorEdit4(
-            "##PieceColor",
-            &surface.color.x,
-            ImGuiColorEditFlags_AlphaBar |
-            ImGuiColorEditFlags_AlphaPreviewHalf |
-            ImGuiColorEditFlags_HDR |
-            ImGuiColorEditFlags_Float |
-            CompactColorFlags(ImGui::GetContentRegionAvail().x, 4)
-        );
-        Tooltip(Get("editor.tooltip.wall.piece_color").c_str());
+        // The piece's colour is on each frame.
+        DrawSurfaceSkyRows(surface.sky);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -5791,6 +5899,17 @@ namespace ImGuiDrawFunctions {
             return false;
         }
 
+        // A 3D right-click on this wall: Textures opens on the clicked piece.
+        std::optional<WallSurfaceSlot> focusSlot;
+        if (SurfaceFocusPending(SurfaceFocusKind::Wall, wall.id)) {
+            focusSlot = surfaceFocus.wallSlot;
+            surfaceFocus = {};
+        }
+
+        const auto slotTabFlags = [&](const WallSurfaceSlot slot) {
+            return focusSlot == slot ? ImGuiTabItemFlags_SetSelected : 0;
+        };
+
         // ── Header: name, ID, Delete ─────────────────────────────────────────
         {
             const std::string deleteLabel = Get("common.delete");
@@ -5869,22 +5988,27 @@ namespace ImGuiDrawFunctions {
         // Only a portal has a step under the neighbour's floor, so only a
         // portal gets a Bottom texture; a solid wall shows Top everywhere.
         // Only a portal has openings too, so only a portal gets a Middle.
+        if (focusSlot.has_value()) {
+            ScrollSurfaceFocusIntoView();
+            ImGui::SetNextItemOpen(true);
+        }
+
         if (InspectorSection(Get("wall.textures"), "Textures")) {
             if (wall.IsPortal()) {
                 if (ImGui::BeginTabBar("##Surfaces")) {
-                    if (ImGui::BeginTabItem(Get("wall.texture_top").c_str())) {
+                    if (ImGui::BeginTabItem(Get("wall.texture_top").c_str(), nullptr, slotTabFlags(WallSurfaceSlot::Top))) {
                         TextureBlock("Top", wall.top.texture, "editor.tooltip.wall.texture", draggable,
                                      [&] { DrawWallSurfaceRows(wall.top, draggable); });
                         ImGui::EndTabItem();
                     }
 
-                    if (ImGui::BeginTabItem(Get("wall.texture_bottom").c_str())) {
+                    if (ImGui::BeginTabItem(Get("wall.texture_bottom").c_str(), nullptr, slotTabFlags(WallSurfaceSlot::Bottom))) {
                         TextureBlock("Bottom", wall.bottom.texture, "editor.tooltip.wall.texture", draggable,
                                      [&] { DrawWallSurfaceRows(wall.bottom, draggable); });
                         ImGui::EndTabItem();
                     }
 
-                    if (ImGui::BeginTabItem(Get("wall.texture_middle").c_str())) {
+                    if (ImGui::BeginTabItem(Get("wall.texture_middle").c_str(), nullptr, slotTabFlags(WallSurfaceSlot::Middle))) {
                         TextureBlock("Middle", wall.middle.texture, "editor.tooltip.wall.texture_middle", draggable,
                                      [&] { DrawWallSurfaceRows(wall.middle, draggable); });
 

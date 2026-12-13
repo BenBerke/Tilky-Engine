@@ -64,12 +64,15 @@ namespace MapEditorInternal {
         }
 
         void LengthLabel(const Vector2& start, const Vector2& end, const float length) {
+            // Whole lengths read as "128", not "128.0".
             char buffer[32];
-            std::snprintf(buffer, sizeof(buffer), "%.1f", length);
+            const float rounded = std::round(length * 10.0f) / 10.0f;
+            if (std::fabs(rounded - std::round(rounded)) < 0.05f) std::snprintf(buffer, sizeof(buffer), "%.0f", rounded);
+            else std::snprintf(buffer, sizeof(buffer), "%.1f", rounded);
 
             const Vector2 a = Screen(start);
             const Vector2 b = Screen(end);
-            const Vector4 textColor = {225.0f / 255.0f, 225.0f / 255.0f, 225.0f / 255.0f, 1.0f};
+            const Vector4 textColor = {235.0f / 255.0f, 238.0f / 255.0f, 245.0f / 255.0f, 1.0f};
             canvas.frame->labels.push_back({buffer, {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f}, textColor, LABEL_FONT_SIZE,
                                             Editor2D::LabelStyle::LengthPill});
         }
@@ -134,10 +137,7 @@ namespace MapEditorInternal {
         }
 
         void EdgeLengthLabel(const Vector2& worldA, const Vector2& worldB) {
-            const float length = std::sqrt(Vector2Math::DistanceSquared(worldA, worldB));
-            char buffer[32];
-            std::snprintf(buffer, sizeof(buffer), "%.1f", length);
-            WorldLabel(buffer, {(worldA.x + worldB.x) * 0.5f, (worldA.y + worldB.y) * 0.5f}, ThemeText());
+            LengthLabel(worldA, worldB, std::sqrt(Vector2Math::DistanceSquared(worldA, worldB)));
         }
 
         void SnapTargetRing(const Vector2& worldPos) {
@@ -177,7 +177,17 @@ namespace MapEditorInternal {
 
             canvas.SetColor(kValidLineColor.r, kValidLineColor.g, kValidLineColor.b, 160);
             canvas.ThickLine(Screen(sectorBeingCreated.back()), Screen(previewPoint), 2.0f);
-            WorldLabel(GetActiveDrawToolMeasurementText(), previewPoint, ThemeText());
+
+            // The rubber-band edge gets the same length pill as the placed
+            // edges; the point count sits in a small badge off the cursor so
+            // it never covers the line being drawn.
+            if (Vector2Math::DistanceSquared(sectorBeingCreated.back(), previewPoint) > Constants::Epsilon)
+                EdgeLengthLabel(sectorBeingCreated.back(), previewPoint);
+
+            const Vector2 cursorScreen = Screen(previewPoint);
+            canvas.frame->labels.push_back({GetActiveDrawToolMeasurementText(), {cursorScreen.x + 14.0f, cursorScreen.y + 14.0f},
+                                            {235.0f / 255.0f, 238.0f / 255.0f, 245.0f / 255.0f, 1.0f}, LABEL_FONT_SIZE,
+                                            Editor2D::LabelStyle::Tag});
 
             const std::vector<Vector2> committedLoop = GetSectorVerticesWithoutClosingDuplicate();
             const std::vector<Vector2> dedupedLoop = DedupeConsecutivePoints(committedLoop);

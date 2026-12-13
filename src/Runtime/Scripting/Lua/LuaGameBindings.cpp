@@ -290,6 +290,18 @@ namespace {
         return values;
     }();
 
+    // A Cubemap face's quarter turns clockwise; any whole number, kept 0..3.
+    LuaProperty<SkySettings> FaceTurnsProperty(const char* name, const char* doc, int SkySettings::* field) {
+        return {
+            name, "integer", doc,
+            [field](sol::state_view lua, const SkySettings& sky) { return sol::make_object(lua, sky.*field); },
+            [name, field](SkySettings& sky, const sol::object& value) {
+                if (!value.is<int>()) ThrowPropertyType<SkySettings>(name, "a whole number of quarter turns");
+                sky.*field = value.as<int>() & 3;
+            },
+        };
+    }
+
     SkySettings& CurrentSky() {
         return LevelManager::CurrentLevel().sky;
     }
@@ -300,6 +312,10 @@ namespace {
                          &SkySettings::mode, SKY_MODE_VALUES),
             StringProperty("texture", "The image for Equirectangular and Cylinder, relative to Assets. \"\" clears it.",
                            &SkySettings::texture),
+            FaceTurnsProperty("upFaceTurns", "Cubemap: quarter turns clockwise for the Up image, 0..3.",
+                              &SkySettings::upFaceTurns),
+            FaceTurnsProperty("downFaceTurns", "Cubemap: quarter turns clockwise for the Down image, 0..3.",
+                              &SkySettings::downFaceTurns),
             NumberProperty("rotation", "Degrees, in the same direction as camera yaw.", &SkySettings::rotation),
             NumberProperty("rotationSpeed", "Degrees per second the sky keeps turning while the game runs.",
                            &SkySettings::rotationSpeed),

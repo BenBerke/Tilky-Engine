@@ -57,8 +57,8 @@ enum SlopeDirection {
 
 struct SectorSurface {
     float height = 0.0f;
-    Vector4 color = {1.0f, 1.0f, 1.0f, 1.0f};
-    SurfaceTexture texture; // frames, each with its own offset/scale/flip
+    SurfaceTexture texture; // frames, each with its own offset/scale/flip/color
+    SurfaceSky sky;         // drawn as a sky (see SurfaceSky)
 
     SlopeDirection slopeDirection = PLUS_X;
     float slopeStrength = 0.0f; // the slope's angle in degrees
@@ -365,8 +365,8 @@ struct Sector {
 
     std::vector<SectorFloor> floors = {
         {
-            {0.0f, {1.0f, 1.0f, 1.0f, 1.0f}, {}},
-            {DEFAULT_SECTOR_CEILING_HEIGHT, {1.0f, 1.0f, 1.0f, 1.0f}, {}}
+            {0.0f, {}},
+            {DEFAULT_SECTOR_CEILING_HEIGHT, {}}
         }
     };
 

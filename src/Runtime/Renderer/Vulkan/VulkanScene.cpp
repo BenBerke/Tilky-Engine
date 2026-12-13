@@ -188,6 +188,9 @@ void Vulkan::SetSceneCamera(const ComponentCamera& camera, const Vector3& eye) {
 
     // Distance lighting and which way sprites face are measured from here.
     SetVec3("uCameraWorldPos", eye.x, eye.y, eye.z);
+
+    // Sky surfaces' Cylinder rows follow the field of view, as the background's.
+    SetFloat("uTanHalfFovY", std::tan(camera.fov * Constants::DegToRad * 0.5f));
 }
 
 void Vulkan::SetupSceneShader(const Level& level, const ComponentCamera& camera, const Vector3& eye) {
@@ -987,6 +990,10 @@ void Vulkan::DrawBackground(const ComponentCamera& camera, const SkySettings& sk
     SetVec3("tint", sky.tint.x / 255.0f, sky.tint.y / 255.0f, sky.tint.z / 255.0f);
     SetVec3("fallbackColor", sky.fallbackColor.x / 255.0f, sky.fallbackColor.y / 255.0f, sky.fallbackColor.z / 255.0f);
     SetVec2("skyTextureSize", textureSize.x, textureSize.y);
+    const Vector4 cap = sky.mode == SkyMode::Cylinder ? GetSkyCapColor(sky.texture) : Vector4{};
+    SetVec4("skyCapColor", cap.x, cap.y, cap.z, cap.w);
+    SetInt("upFaceTurns", sky.upFaceTurns & 3);
+    SetInt("downFaceTurns", sky.downFaceTurns & 3);
 
     SetTexture("skyTexture", sky.mode == SkyMode::Cubemap ? nullptr : images[0], flatSampler);
     for (int face = 0; face < SKY_FACE_COUNT; ++face)

@@ -26,8 +26,12 @@ namespace {
             Prop("isValid", "boolean", true),
             Prop("floorHeight", "number"),
             Prop("ceilingHeight", "number"),
-            Prop("floorColor", "Vector4"),
-            Prop("ceilingColor", "Vector4"),
+            Prop("floorColor", "Vector4", false, "Reading gives the showing frame's color; writing sets every frame's."),
+            Prop("ceilingColor", "Vector4", false, "Reading gives the showing frame's color; writing sets every frame's."),
+            Prop("floorSky", "boolean", false, "Draws the floor as a sky: its texture wrapped around the camera, unlit."),
+            Prop("ceilingSky", "boolean", false, "Draws the ceiling as a sky: its texture wrapped around the camera, unlit."),
+            Prop("floorSkyProjection", "SkyProjection", false, "How the floor's sky wraps its texture."),
+            Prop("ceilingSkyProjection", "SkyProjection", false, "How the ceiling's sky wraps its texture."),
             Prop("floorTexture", "string"),
             Prop("ceilingTexture", "string"),
             Prop("tagCount", "integer", true, "This floor's own tags (set under the floor in the sector inspector)."),
@@ -201,6 +205,11 @@ void LuaScriptSystem::RegisterSectorBindings(sol::state& lua) {
             &ScriptSectorFloor::GetCeilingColor,
             &ScriptSectorFloor::SetCeilingColor
         ),
+
+        "floorSky", sol::property(&ScriptSectorFloor::GetFloorSky, &ScriptSectorFloor::SetFloorSky),
+        "ceilingSky", sol::property(&ScriptSectorFloor::GetCeilingSky, &ScriptSectorFloor::SetCeilingSky),
+        "floorSkyProjection", sol::property(&ScriptSectorFloor::GetFloorSkyProjection, &ScriptSectorFloor::SetFloorSkyProjection),
+        "ceilingSkyProjection", sol::property(&ScriptSectorFloor::GetCeilingSkyProjection, &ScriptSectorFloor::SetCeilingSkyProjection),
 
         "floorTexture", sol::property(
             &ScriptSectorFloor::GetFloorTexture,

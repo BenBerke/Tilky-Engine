@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../Math/Vector/Vector2.hpp"
+#include "../Math/Vector/Vector4.hpp"
 
 // How a surface's frames play once the last one is reached.
 enum class TextureAnimationMode : int {
@@ -47,7 +48,8 @@ inline std::optional<TextureAnimationMode> TextureAnimationModeFromInt(const int
 }
 
 // One step of a surface animation: show `texture` for `duration` seconds,
-// placed by its own offset, scale and flips, scrolling at its own speed.
+// placed by its own offset, scale and flips, scrolling at its own speed,
+// tinted by its own color.
 struct TextureFrame {
     std::string texture;
     float duration = 0.5f;
@@ -57,6 +59,10 @@ struct TextureFrame {
     bool flipTextureX = false;
     bool flipTextureY = false;
     Vector2 offsetPerSecond = {0.0f, 0.0f}; // map units per second while this frame shows
+    // RGBA, not clamped. On a floor or ceiling it is the surface's color; on
+    // a wall piece it multiplies the wall's color, and alpha 0 hides the
+    // piece (the sky or what's behind shows there).
+    Vector4 color = {1.0f, 1.0f, 1.0f, 1.0f};
 
     // Exact compares: this spots whether an edit wrote a field.
     bool operator==(const TextureFrame& other) const {
@@ -64,10 +70,17 @@ struct TextureFrame {
                textureOffset.x == other.textureOffset.x && textureOffset.y == other.textureOffset.y &&
                textureScale.x == other.textureScale.x && textureScale.y == other.textureScale.y &&
                flipTextureX == other.flipTextureX && flipTextureY == other.flipTextureY &&
-               offsetPerSecond.x == other.offsetPerSecond.x && offsetPerSecond.y == other.offsetPerSecond.y;
+               offsetPerSecond.x == other.offsetPerSecond.x && offsetPerSecond.y == other.offsetPerSecond.y &&
+               SameColor(color, other.color);
     }
 
-    // Copies everything but the texture and duration.
+    [[nodiscard]] static bool SameColor(const Vector4& a, const Vector4& b) {
+        return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
+    }
+
+    [[nodiscard]] bool HasDefaultColor() const { return SameColor(color, {1.0f, 1.0f, 1.0f, 1.0f}); }
+
+    // Copies the placement: everything but the texture, duration and color.
     void CopyPlacement(const TextureFrame& from) {
         textureOffset = from.textureOffset;
         textureScale = from.textureScale;
@@ -79,7 +92,8 @@ struct TextureFrame {
 
 // What a wall piece, floor or ceiling shows: one or more frames played in
 // order. One frame is a plain, still texture. No frames (or only empty ones)
-// means untextured. Each frame carries its own placement and scroll speed;
+// means untextured; a frame with no texture still has a color, so an
+// untextured surface can be tinted. Each frame carries its own placement, color and scroll speed;
 // the scroll itself is one running value whose speed is the showing frame's,
 // so changing frames never makes the texture jump.
 //
@@ -134,6 +148,20 @@ struct SurfaceTexture {
         return frames.empty() ? NONE : frames.front();
     }
 
+    // The showing frame's color (white with no frames): what the renderer,
+    // collision and Lua's getters use.
+    [[nodiscard]] Vector4 ShownColor() const { return Shown().color; }
+
+    // Writes `color` to every frame. An untextured surface without frames
+    // gets one empty frame to hold it (a white one needs none).
+    void SetColor(const Vector4& color) {
+        if (frames.empty()) {
+            if (TextureFrame::SameColor(color, {1.0f, 1.0f, 1.0f, 1.0f})) return;
+            frames.emplace_back();
+        }
+        for (TextureFrame& frame : frames) frame.color = color;
+    }
+
     // Runs `edit` on every frame: how a single value (an offset nudge, an
     // alignment, a script writing topTextureOffset) applies to them all.
     template<typename Edit>
@@ -183,6 +211,7 @@ struct SurfaceTexture {
             if (a.flipTextureX != b.flipTextureX) { t.flipTextureX = a.flipTextureX; wrote = true; }
             if (a.flipTextureY != b.flipTextureY) { t.flipTextureY = a.flipTextureY; wrote = true; }
             if (a.offsetPerSecond.x != b.offsetPerSecond.x || a.offsetPerSecond.y != b.offsetPerSecond.y) { t.offsetPerSecond = a.offsetPerSecond; wrote = true; }
+            if (!TextureFrame::SameColor(a.color, b.color)) { t.color = a.color; wrote = true; }
         }
 
         return wrote;
@@ -212,27 +241,32 @@ struct SurfaceTexture {
     }
 
     // Replaces every frame with one still frame of `texture` (none if it is
-    // empty). It keeps the first frame's duration, placement and scroll
-    // speed, so a scrolling surface keeps scrolling with its new texture.
+    // empty). It keeps the first frame's duration, placement, color and
+    // scroll speed, so a scrolling surface keeps scrolling with its new
+    // texture. Clearing the texture keeps an empty frame only to hold a
+    // color that isn't white.
     void Set(std::string texture) {
         TextureFrame frame = FirstFrame();
         frames.clear();
         frame.texture = std::move(texture);
-        if (!frame.texture.empty()) frames.push_back(std::move(frame));
+        if (!frame.texture.empty() || !frame.HasDefaultColor()) frames.push_back(std::move(frame));
         ResetTiming();
     }
 
     // Takes `from`'s frames (textures, durations), animation and phase offset, but keeps
     // this surface's own placement: frame i keeps the offset, scale, flips
-    // and scroll speed of this surface's frame i (its last one past the end).
+    // scroll speed and color of this surface's frame i (its last one past the end).
     // An untextured surface has the default placement (offset 0, scale 1,
-    // no flip), not `from`'s. What a texture-only paste does.
+    // no flip, white), not `from`'s. What a texture-only paste does.
     void PasteFramesKeepingPlacement(const SurfaceTexture& from) {
         static const TextureFrame DEFAULT_PLACEMENT;
 
         std::vector<TextureFrame> pasted = from.frames;
-        for (size_t i = 0; i < pasted.size(); ++i)
-            pasted[i].CopyPlacement(frames.empty() ? DEFAULT_PLACEMENT : frames[std::min(i, frames.size() - 1)]);
+        for (size_t i = 0; i < pasted.size(); ++i) {
+            const TextureFrame& own = frames.empty() ? DEFAULT_PLACEMENT : frames[std::min(i, frames.size() - 1)];
+            pasted[i].CopyPlacement(own);
+            pasted[i].color = own.color;
+        }
         frames = std::move(pasted);
         animation = from.animation;
         phaseOffset = from.phaseOffset;
@@ -424,6 +458,45 @@ private:
             for (int i = 1; i + 1 < static_cast<int>(frames.size()); ++i) cycle += Duration(i);
         return cycle;
     }
+};
+
+// How a sky surface wraps its texture around the camera.
+enum class SurfaceSkyProjection : int {
+    Cylinder = 0,        // DOOM's sky, like World Settings' Cylinder sky
+    Equirectangular = 1, // one 360 x 180 degree image
+};
+
+struct SurfaceSkyProjectionInfo {
+    SurfaceSkyProjection projection;
+    const char* name;     // level files and the Lua SkyProjection table
+    const char* labelKey; // editor label (localisation key)
+    const char* tooltipKey;
+};
+
+inline constexpr std::array SURFACE_SKY_PROJECTIONS = {
+    SurfaceSkyProjectionInfo{SurfaceSkyProjection::Cylinder, "Cylinder", "surface.sky_projection.cylinder", "editor.tooltip.surface.sky_projection.cylinder"},
+    SurfaceSkyProjectionInfo{SurfaceSkyProjection::Equirectangular, "Equirectangular", "surface.sky_projection.equirectangular", "editor.tooltip.surface.sky_projection.equirectangular"},
+};
+
+inline const SurfaceSkyProjectionInfo* FindSurfaceSkyProjection(const SurfaceSkyProjection projection) {
+    for (const SurfaceSkyProjectionInfo& info : SURFACE_SKY_PROJECTIONS) if (info.projection == projection) return &info;
+    return nullptr;
+}
+
+inline std::optional<SurfaceSkyProjection> FindSurfaceSkyProjectionByName(const std::string_view name) {
+    for (const SurfaceSkyProjectionInfo& info : SURFACE_SKY_PROJECTIONS) if (name == info.name) return info.projection;
+    return std::nullopt;
+}
+
+// A floor, ceiling or wall piece drawn as a sky (DOOM's F_SKY1): whatever
+// texture it holds is wrapped around the camera at infinite distance, so
+// it shows a sky instead of a flat picture, unlit. The surface still hides
+// what's behind it. The projection is kept while the tick is off.
+struct SurfaceSky {
+    bool enabled = false;
+    SurfaceSkyProjection projection = SurfaceSkyProjection::Cylinder;
+
+    bool operator==(const SurfaceSky&) const = default;
 };
 
 #endif //TILKY_ENGINE_SURFACE_TEXTURE_HPP

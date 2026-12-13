@@ -116,6 +116,14 @@ namespace ImGuiDrawFunctions {
     // A non-null windowId puts the window under that ImGui ID ("Title###id"),
     // so inspectors of different kinds can share one window - the Map
     // Editor's single inspector. Null keeps each kind in its own window.
+    // Asks the next sector/wall inspectors drawn for this object to open the
+    // clicked part: a floor's section with its Floor or Ceiling tab, or the
+    // wall's Textures section with its Top/Bottom/Middle tab, scrolled into
+    // view. Used by the 3D view's right-click. Dropped once used, or after a
+    // few frames if that object's inspector isn't drawn.
+    void FocusSectorSurface(ID sectorID, int floorIndex, bool ceiling);
+    void FocusWallSurface(ID wallID, WallSurfaceSlot slot);
+
     bool DrawSectorEditor   (Sector &sector, bool *open, bool draggable, bool *copyRequested = nullptr,
                              MakeDoorRequest *makeDoorRequest = nullptr, const char *windowId = nullptr);
     // The wall inspector's Gateway section. The inspector never changes the

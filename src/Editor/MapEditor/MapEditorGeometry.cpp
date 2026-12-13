@@ -495,14 +495,22 @@ namespace MapEditorInternal {
             return INVALID_ID;
         }
 
+        // One still frame of `texture` in `color` (an empty frame holds a
+        // color that isn't white on an untextured surface).
+        SurfaceTexture ColoredTexture(const std::string &texture, const Vector4 &color) {
+            SurfaceTexture result = SurfaceTexture::Single(texture);
+            result.SetColor(color);
+            return result;
+        }
+
         PendingSectorParams BuildPendingSectorParams() {
             PendingSectorParams params;
             params.wallTopTexture = wallTopTexture;
             params.wallBottomTexture = wallBottomTexture;
             params.floors = {
                 {
-                    {floorHeight, floorColor, SurfaceTexture::Single(floorTexture)},
-                    {ceilHeight, ceilColor, SurfaceTexture::Single(ceilTexture)}
+                    {floorHeight, ColoredTexture(floorTexture, floorColor)},
+                    {ceilHeight, ColoredTexture(ceilTexture, ceilColor)}
                 }
             };
             params.lightValue = lightValue;
@@ -1473,14 +1481,11 @@ namespace MapEditorInternal {
 
                 if (sectorBeingCreated.empty()) return "";
 
-                const Vector2 next = ResolveFreehandPoint(mouseWorld);
-                const float edgeLength = std::sqrt(Vector2Math::DistanceSquared(sectorBeingCreated.back(), next));
-
-                std::snprintf(buffer, sizeof(buffer), "%d %s   %s: %.1f",
-                              static_cast<int>(sectorBeingCreated.size()),
-                              Localisation::Get("editor.draw.measure.points").c_str(),
-                              Localisation::Get("editor.draw.measure.next_edge").c_str(),
-                              edgeLength);
+                // The next edge's length is drawn as a pill on the preview
+                // line itself (MapEditorFrame), so this is just the count.
+                const int pointCount = static_cast<int>(sectorBeingCreated.size());
+                std::snprintf(buffer, sizeof(buffer), "%d %s", pointCount,
+                              Localisation::Get(pointCount == 1 ? "editor.draw.measure.point" : "editor.draw.measure.points").c_str());
 
                 return buffer;
             }
@@ -4399,7 +4404,7 @@ namespace MapEditorInternal {
         copied.hasLight = true;
         copied.light = sector.light;
         copied.hasTint = true;
-        copied.tint = surface.color;
+        copied.tint = surface.texture.FirstFrame().color;
         copied.hasPlacement = !surface.texture.frames.empty();
         copied.placement = surface.texture.FirstFrame();
         copied.hasTags = true;
@@ -4586,10 +4591,13 @@ namespace MapEditorInternal {
                     break;
                 }
 
-                case PastePart::Tint:
-                    flatChanged = !SameTint(surface.color, clipboard.tint);
-                    surface.color = clipboard.tint;
+                case PastePart::Tint: {
+                    // On every frame, like the other per-frame values.
+                    const SurfaceTexture before = surface.texture;
+                    surface.texture.SetColor(clipboard.tint);
+                    flatChanged = !(surface.texture == before);
                     break;
+                }
 
                 case PastePart::Placement:
                 case PastePart::Offset:
@@ -5202,8 +5210,8 @@ namespace Editor {
 
         if (copy.floors.empty()) {
             copy.floors.push_back({
-                {0.0f, {1.0f, 1.0f, 1.0f, 1.0f}, {}},
-                {DEFAULT_SECTOR_CEILING_HEIGHT, {1.0f, 1.0f, 1.0f, 1.0f}, {}}
+                {0.0f, {}},
+                {DEFAULT_SECTOR_CEILING_HEIGHT, {}}
             });
         }
 

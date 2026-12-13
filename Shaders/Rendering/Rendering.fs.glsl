@@ -15,6 +15,8 @@
 // SurfaceMetaData bit flags (Headers/Runtime/Renderer/SurfaceMetaData.hpp).
 #define SURFACE_META_HOVERED 1
 #define SURFACE_META_SELECTED 2
+#define SURFACE_META_SKY 4                 // the surface's Sky tick (SurfaceSky)
+#define SURFACE_META_SKY_EQUIRECTANGULAR 8 // its projection: Equirectangular, else Cylinder
 
 in vec2 vSpriteUV;
 flat in int vSpriteTextureIndex;
@@ -46,6 +48,7 @@ uniform vec4 uModelBaseColor;
 
 uniform int renderMode;
 uniform vec3 uCameraWorldPos;
+uniform float uTanHalfFovY; // the camera's; sizes a Cylinder sky surface's rows
 uniform int uFullbright; // runtime editor: no distance light or wall AO
 
 // World Settings > Rendering. Start and End are in world units, End is above Start.
@@ -72,6 +75,7 @@ const float HOVER_TINT_STRENGTH = 0.2;
 struct TextureRegion {
     vec4 uvRect;
     vec4 data;
+    vec4 skyCap; // RendererGpu::GPUTextureRegion::skyCap
 };
 
 layout(std430, binding = 5) readonly buffer TextureRegionBuffer {
@@ -127,6 +131,109 @@ vec4 SampleTexture(int textureIndex, vec2 uv, bool repeatUV) {
     return texture(uAtlas, vec3(atlasUV, region.data.y));
 }
 
+// ── Sky surfaces ────────────────────────────────────────────────────────────
+// A floor, ceiling or wall piece with its Sky tick on shows its texture
+// wrapped around the camera at infinite distance, as Background.fs.glsl
+// draws World Settings' sky (no rotation or horizon offset), unlit.
+
+const float PI = 3.14159265358979323846;
+const float TWO_PI = PI * 2.0;
+const float HALF_PI = PI * 0.5;
+
+// As Background.fs.glsl's Cylinder sky.
+const float SKY_CAP_FADE = 0.3;
+const int SKY_CAP_BLUR_TAPS = 16;
+
+float SkyAzimuth(vec3 direction) {
+    // atan(0, 0) is undefined; straight up or down any azimuth will do.
+    if (abs(direction.x) + abs(direction.z) < 1e-12) return 0.0;
+    return atan(direction.x, direction.z);
+}
+
+// The region at `uv` (0..1 across the image, already wrapped), with
+// derivatives given in the same 0..1 units.
+vec4 SampleRegionGrad(TextureRegion region, vec2 uv, vec2 duvdx, vec2 duvdy) {
+    vec2 regionMin = region.uvRect.xy;
+    vec2 regionSize = region.uvRect.zw - regionMin;
+
+    return textureGrad(uAtlas, vec3(regionMin + uv * regionSize, region.data.y), duvdx * regionSize, duvdy * regionSize);
+}
+
+// DOOM's sky on a cylinder around the camera, as Background.fs.glsl's
+// SampleCylinder: 1024 pixels around 360 degrees, 200 rows from the top of
+// the screen to the bottom looking level with row 100 on the horizon. Above
+// the strip it fades into the region's skyCap colour; below it repeats.
+vec4 SampleSkyCylinder(TextureRegion region, vec3 direction) {
+    float azimuth = SkyAzimuth(direction);
+    float height = direction.y / max(length(direction.xz), 1e-4);
+    float rowsPerUnit = 100.0 / max(uTanHalfFovY, 1e-4);
+
+    vec2 texel = vec2(-degrees(azimuth) * (1024.0 / 360.0), 100.0 - rowsPerUnit * height);
+    vec2 size = max(region.data.zw, vec2(1.0));
+    texel.y = max(texel.y, 0.5); // stretch the top row's centre, no wrap bleed
+    vec2 uv = texel / size;
+
+    // Derivatives before wrapping, so the repeat seams don't pick a tiny mip.
+    vec2 duvdx = dFdx(uv);
+    vec2 duvdy = dFdy(uv);
+    duvdx.x -= floor(duvdx.x + 0.5);
+    duvdy.x -= floor(duvdy.x + 0.5);
+
+    float elevation = atan(direction.y, length(direction.xz));
+    float topElevation = atan(100.0 / rowsPerUnit);
+    float capElevation = mix(topElevation, HALF_PI, SKY_CAP_FADE);
+    float cap = smoothstep(topElevation, max(capElevation, topElevation + 1e-4), elevation);
+
+    // The top row blurred sideways as it fades, so it doesn't streak.
+    float spread = cap * 0.25;
+    vec4 color = vec4(0.0);
+    int taps = cap > 0.0 ? SKY_CAP_BLUR_TAPS : 1;
+    for (int tap = 0; tap < taps; ++tap) {
+        float offset = (float(tap) + 0.5) / float(taps) - 0.5;
+        color += SampleRegionGrad(region, fract(uv + vec2(offset * spread, 0.0)), duvdx, duvdy);
+    }
+    color /= float(taps);
+
+    // A select, not mix: right at the zenith the sample may not be a number.
+    return cap >= 1.0 ? region.skyCap : mix(color, region.skyCap, cap);
+}
+
+// One 360 x 180 degree image, as Background.fs.glsl's SampleEquirectangular.
+vec4 SampleSkyEquirectangular(TextureRegion region, vec3 direction) {
+    vec2 uv = vec2(0.5 - SkyAzimuth(direction) / TWO_PI, 0.5 - asin(clamp(direction.y, -1.0, 1.0)) / PI);
+
+    // The u seam jumps from 1 to 0; keep the derivatives continuous across it,
+    // and measure u by the angle it really spans towards the poles.
+    vec2 duvdx = dFdx(uv);
+    vec2 duvdy = dFdy(uv);
+    duvdx.x -= floor(duvdx.x + 0.5);
+    duvdy.x -= floor(duvdy.x + 0.5);
+
+    float rowScale = sqrt(max(1.0 - direction.y * direction.y, 0.0));
+    duvdx.x *= rowScale;
+    duvdy.x *= rowScale;
+
+    return SampleRegionGrad(region, vec2(fract(uv.x), clamp(uv.y, 0.0, 1.0)), duvdx, duvdy);
+}
+
+// The sky colour for this pixel of a sky surface, opaque.
+vec4 SampleSkySurface(int textureIndex) {
+    if (textureIndex < 0 || textureIndex >= uTextureCount) return vec4(0.0, 0.0, 0.0, 1.0);
+
+    TextureRegion region = textureRegions[textureIndex];
+    if (region.data.x < 0.5) return vec4(1.0);
+
+    vec3 direction = vWorldPos - uCameraWorldPos;
+    float lengthSquared = dot(direction, direction);
+    direction = lengthSquared > 1e-12 ? direction * inversesqrt(lengthSquared) : vec3(0.0, 0.0, 1.0);
+
+    vec4 color = (vSurfaceMetaData & SURFACE_META_SKY_EQUIRECTANGULAR) != 0
+        ? SampleSkyEquirectangular(region, direction)
+        : SampleSkyCylinder(region, direction);
+
+    return vec4(color.rgb, 1.0);
+}
+
 float GetDistanceLight() {
     float cameraDistance = length(vWorldPos - uCameraWorldPos);
     float fade = smoothstep(uDistanceLightStart, uDistanceLightEnd, cameraDistance);
@@ -175,10 +282,24 @@ vec4 ApplySurfaceMetaData(vec4 color) {
     return color;
 }
 
+// A sky surface's finished colour: no light, distance fade or edge shading.
+// The piece/surface colour's alpha still hides it (alpha 0 = not drawn).
+void DrawSkySurface(int textureIndex) {
+    if (vColor.a < 0.1) discard;
+
+    vec4 sky = SampleSkySurface(textureIndex) * vHookColor;
+    FragColor = FinishWorldColor(ApplySurfaceMetaData(vec4(sky.rgb, vColor.a * sky.a)));
+}
+
 void main() {
     MaskColor = vec4(float(vShaderMask & 255) / 255.0, 0.0, 0.0, 1.0);
 
     if (renderMode == RENDER_FLAT) {
+        if ((vSurfaceMetaData & SURFACE_META_SKY) != 0) {
+            DrawSkySurface(vFlatTextureIndex);
+            return;
+        }
+
         vec4 texColor = SampleTexture(vFlatTextureIndex, vFlatUV, true);
 
         if (texColor.a < 0.1) discard;
@@ -187,6 +308,11 @@ void main() {
         return;
     }
     else if (renderMode == RENDER_WALL) {
+        if ((vSurfaceMetaData & SURFACE_META_SKY) != 0) {
+            DrawSkySurface(vTextureIndex);
+            return;
+        }
+
         vec4 texColor = SampleTexture(vTextureIndex, vWallUV, true);
 
         if (texColor.a < 0.1) discard;

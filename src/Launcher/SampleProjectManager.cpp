@@ -247,14 +247,16 @@ namespace SampleProjectManager {
         return manifestError_;
     }
 
-    std::vector<SampleInfo> SampleProjectManager::GetSamples() const {
+    std::vector<SampleInfo> SampleProjectManager::GetSamples(const fs::path& projectsRootOverride) const {
         std::vector<SampleInfo> result;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             result = samples_;
         }
 
-        const fs::path projectsRoot = ProjectManager::GetDefaultProjectsFolder();
+        const fs::path projectsRoot = projectsRootOverride.empty()
+            ? ProjectManager::GetDefaultProjectsFolder()
+            : projectsRootOverride;
         for (SampleInfo& info : result) {
             std::error_code ec;
             info.installed = fs::exists(projectsRoot / info.projectFolder, ec);
@@ -263,7 +265,7 @@ namespace SampleProjectManager {
         return result;
     }
 
-    void SampleProjectManager::Install(const std::string& id) {
+    void SampleProjectManager::Install(const std::string& id, const fs::path& projectsRoot) {
         SampleInfo info;
 
         {
@@ -287,7 +289,7 @@ namespace SampleProjectManager {
             InstallState* const statePtr = state.get();
             installs_[id] = std::move(state);
 
-            statePtr->worker = std::thread(&SampleProjectManager::RunInstall, this, info);
+            statePtr->worker = std::thread(&SampleProjectManager::RunInstall, this, info, projectsRoot);
         }
     }
 
@@ -315,7 +317,7 @@ namespace SampleProjectManager {
         return progress;
     }
 
-    void SampleProjectManager::RunInstall(SampleInfo info) {
+    void SampleProjectManager::RunInstall(SampleInfo info, fs::path projectsRootOverride) {
         const std::string id = info.id;
         const fs::path partFile = WorkFolder() / (id + ".zip.part");
         const fs::path installingDir = WorkFolder() / (id + "-installing");
@@ -406,7 +408,9 @@ namespace SampleProjectManager {
         }
 
         // ---- Move into the projects folder ----
-        const fs::path projectsRoot = ProjectManager::GetDefaultProjectsFolder();
+        const fs::path projectsRoot = projectsRootOverride.empty()
+            ? ProjectManager::GetDefaultProjectsFolder()
+            : projectsRootOverride;
         fs::path destination;
 
         try {

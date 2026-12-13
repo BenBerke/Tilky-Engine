@@ -153,7 +153,7 @@ namespace RendererGpu {
     struct GpuWallInput {
         Vector4 startEnd;              // start.xy, end.xy
         Vector4 color;                 // the wall's colour
-        Vector4 surfaceColor[3];       // top, bottom, middle (WallSurface::color)
+        Vector4 surfaceColor[3];       // top, bottom, middle (showing frame's color)
         Vector4 surfaceOffsetScale[3]; // xy = shown frame's offset + scroll, zw = its scale
         IntVector4 build;              // x/y = front/back sector index (-1: none), z = GPU_WALL_* flags, w = wall length (float bits)
         IntVector4 info;               // x = Object State, y = Shader Mask (+256), z = SurfaceMetaData top | bottom << 8 | middle << 16,
@@ -302,6 +302,7 @@ namespace RendererGpu {
     struct GPUTextureRegion {
         Vector4 uvRect; // x = uMin, y = vMin, z = uMax, w = vMax
         Vector4 data;   // x = valid, y = atlas page (texture array layer), z/w = image width/height in pixels
+        Vector4 skyCap; // a sky surface's colour above its Cylinder strip (RendererCore::SkyCapOf), a = coverage
     };
 
     // An image decoded to tightly packed RGBA8, kept between atlas rebuilds
@@ -423,6 +424,12 @@ protected:
 
     std::vector<GPUTexture> textures;
     std::unordered_map<std::string, RendererGpu::DecodedImage> decodedImageCache; // keyed by absolute path
+
+    struct SkyCap {
+        std::filesystem::file_time_type writeTime;
+        Vector4 color;
+    };
+    std::unordered_map<std::string, SkyCap> skyCapColors; // GetSkyCapColor, keyed by absolute path
     // Fingerprint of the image list, their file times and the sampling
     // setting the atlas was built from; an unchanged one skips the rebuild.
     size_t atlasSignature = 0;
@@ -481,6 +488,11 @@ protected:
     std::unordered_set<std::string> failedModelFiles;
 
     int GetOrCreateTextureIndex(const std::string& fileName);
+    // The Cylinder sky's cap: the average colour of the image's top rows,
+    // 0..1, alpha their average alpha. Transparent if it can't be read.
+    [[nodiscard]] Vector4 GetSkyCapColor(const std::string& fileName);
+    // The same colour worked out from an image already decoded.
+    [[nodiscard]] static Vector4 SkyCapOf(const RendererGpu::DecodedImage& image);
     [[nodiscard]] int GetTextureRegionIndex(const std::string& fileName) const;
     // GetTextureRegionIndex's answer with nothing written, so threads can
     // share it; `note` turns true when GetTextureRegionIndex would note

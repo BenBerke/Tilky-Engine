@@ -29,6 +29,15 @@ uniform float horizonOffset; // radians, positive raises the horizon
 uniform vec3 tint;           // 0..1
 uniform vec3 fallbackColor;  // 0..1
 
+// Cylinder: the colour above the strip, the average of the image's top rows
+// (RendererCore::GetSkyCapColor), like UZDoom's sky cap. a = their alpha.
+uniform vec4 skyCapColor;
+
+// Cubemap: quarter turns clockwise applied to the Up and Down images, for
+// packs made with another orientation.
+uniform int upFaceTurns;
+uniform int downFaceTurns;
+
 // Equirectangular and Cylinder.
 uniform sampler2D skyTexture;
 uniform vec2 skyTextureSize; // pixels
@@ -45,7 +54,14 @@ const float PI = 3.14159265358979323846;
 const float TWO_PI = PI * 2.0;
 const float HALF_PI = PI * 0.5;
 
+// Cylinder: how far from the strip's top towards the zenith the fade into
+// skyCapColor runs before it is solid.
+const float CAP_FADE = 0.3;
+const int CAP_BLUR_TAPS = 16;
+
 float Azimuth(vec3 direction) {
+    // atan(0, 0) is undefined; straight up or down any azimuth will do.
+    if (abs(direction.x) + abs(direction.z) < 1e-12) return 0.0;
     return atan(direction.x, direction.z);
 }
 
@@ -71,6 +87,13 @@ vec4 SampleEquirectangular(vec3 direction) {
     duvdx.x -= floor(duvdx.x + 0.5);
     duvdy.x -= floor(duvdy.x + 0.5);
 
+    // Towards the poles a row's pixels squeeze into ever less of the view, so
+    // u races from pixel to pixel and the raw derivatives pick a tiny, blurred
+    // mip. Measure u by the angle it really spans instead.
+    float rowScale = sqrt(max(1.0 - sky.y * sky.y, 0.0));
+    duvdx.x *= rowScale;
+    duvdy.x *= rowScale;
+
     uv.x = fract(uv.x);
     uv.y = clamp(uv.y, 0.0, 1.0);
 
@@ -79,31 +102,62 @@ vec4 SampleEquirectangular(vec3 direction) {
 
 // Each face is seen from inside the cube, upright, reading left to right.
 // Up has Front at its bottom edge, Down has Front at its top edge.
+// Faces: 0 Right, 1 Left, 2 Up, 3 Down, 4 Front, 5 Back (SkyFace).
+int CubeFace(vec3 d) {
+    vec3 a = abs(d);
+    if (a.x >= a.y && a.x >= a.z) return d.x < 0.0 ? 0 : 1;
+    if (a.y >= a.z) return d.y > 0.0 ? 2 : 3;
+    return d.z > 0.0 ? 4 : 5;
+}
+
+// Where `d` lands on `face`'s image. Also for directions just past the
+// face's edge, so derivatives work out from neighbouring pixels' directions.
+vec2 CubeFaceUV(vec3 d, int face) {
+    if (face == 0) return vec2(0.5 - 0.5 * d.z / -d.x, 0.5 - 0.5 * d.y / -d.x); // Right (-X)
+    if (face == 1) return vec2(0.5 + 0.5 * d.z / d.x, 0.5 - 0.5 * d.y / d.x);   // Left (+X)
+    if (face == 2) return vec2(0.5 - 0.5 * d.x / d.y, 0.5 + 0.5 * d.z / d.y);   // Up
+    if (face == 3) return vec2(0.5 - 0.5 * d.x / -d.y, 0.5 - 0.5 * d.z / -d.y); // Down
+    if (face == 4) return vec2(0.5 - 0.5 * d.x / d.z, 0.5 - 0.5 * d.y / d.z);   // Front (+Z)
+    return vec2(0.5 + 0.5 * d.x / -d.z, 0.5 - 0.5 * d.y / -d.z);                // Back (-Z)
+}
+
+// The image turned `turns` quarter turns clockwise: a point and a derivative.
+vec2 TurnUV(vec2 uv, int turns) {
+    for (int i = 0; i < (turns & 3); ++i) uv = vec2(uv.y, 1.0 - uv.x);
+    return uv;
+}
+
+vec2 TurnGradient(vec2 g, int turns) {
+    for (int i = 0; i < (turns & 3); ++i) g = vec2(g.y, -g.x);
+    return g;
+}
+
 vec4 SampleCubemap(vec3 direction) {
     vec3 d = SkyDirection(direction);
-    vec3 a = abs(d);
 
-    if (a.x >= a.y && a.x >= a.z) {
-        vec3 p = d / a.x;
-        if (d.x < 0.0) // Right (-X): its right-hand side is -Z
-            return textureLod(faceRight, vec2(0.5 - 0.5 * p.z, 0.5 - 0.5 * p.y), 0.0);
-        // Left (+X): its right-hand side is +Z
-        return textureLod(faceLeft, vec2(0.5 + 0.5 * p.z, 0.5 - 0.5 * p.y), 0.0);
-    }
+    // The face images are separate textures, so the hardware's derivatives
+    // jump at every face edge. Take them from the view directions instead,
+    // which run smoothly across the edges, projected onto this pixel's face.
+    vec3 ddx = dFdx(d);
+    vec3 ddy = dFdy(d);
 
-    if (a.y >= a.z) {
-        vec3 p = d / a.y;
-        if (d.y > 0.0) // Up: right-hand side -X, Front at the bottom
-            return textureLod(faceUp, vec2(0.5 - 0.5 * p.x, 0.5 + 0.5 * p.z), 0.0);
-        // Down: right-hand side -X, Front at the top
-        return textureLod(faceDown, vec2(0.5 - 0.5 * p.x, 0.5 - 0.5 * p.z), 0.0);
-    }
+    int face = CubeFace(d);
+    vec2 uv = CubeFaceUV(d, face);
+    vec2 duvdx = CubeFaceUV(d + ddx, face) - uv;
+    vec2 duvdy = CubeFaceUV(d + ddy, face) - uv;
 
-    vec3 p = d / a.z;
-    if (d.z > 0.0) // Front (+Z): right-hand side -X
-        return textureLod(faceFront, vec2(0.5 - 0.5 * p.x, 0.5 - 0.5 * p.y), 0.0);
-    // Back (-Z): right-hand side +X
-    return textureLod(faceBack, vec2(0.5 + 0.5 * p.x, 0.5 - 0.5 * p.y), 0.0);
+    int turns = face == 2 ? upFaceTurns : (face == 3 ? downFaceTurns : 0);
+    uv = TurnUV(uv, turns);
+    duvdx = TurnGradient(duvdx, turns);
+    duvdy = TurnGradient(duvdy, turns);
+    uv = clamp(uv, 0.0, 1.0);
+
+    if (face == 0) return textureGrad(faceRight, uv, duvdx, duvdy);
+    if (face == 1) return textureGrad(faceLeft, uv, duvdx, duvdy);
+    if (face == 2) return textureGrad(faceUp, uv, duvdx, duvdy);
+    if (face == 3) return textureGrad(faceDown, uv, duvdx, duvdy);
+    if (face == 4) return textureGrad(faceFront, uv, duvdx, duvdy);
+    return textureGrad(faceBack, uv, duvdx, duvdy);
 }
 
 // DOOM's sky on a real cylinder around the camera: 1024 texture pixels around
@@ -111,8 +165,9 @@ vec4 SampleCubemap(vec3 direction) {
 // screen-tied sky: looking level, 200 rows fill the screen from top to bottom
 // with row 100 on the horizon, whatever the FOV. Each pixel's own view ray
 // picks its row, so the sky stays put in the world when the camera pitches.
-// Above the strip the top row is stretched up to the zenith; below the horizon
-// it repeats, like DOOM.
+// Above the strip it fades into skyCapColor, the average of the image's top
+// rows, solid from 30% of the way from the strip's top to the zenith, as
+// UZDoom caps its sky dome; below the horizon it repeats, like DOOM.
 vec4 SampleCylinder(vec3 direction) {
     float azimuth = Azimuth(direction) - rotation;
 
@@ -135,7 +190,26 @@ vec4 SampleCylinder(vec3 direction) {
     duvdx.x -= floor(duvdx.x + 0.5);
     duvdy.x -= floor(duvdy.x + 0.5);
 
-    return textureGrad(skyTexture, fract(uv), duvdx, duvdy);
+    // The strip's top (row 0) as an elevation, then the fade above it.
+    float elevation = atan(direction.y, length(direction.xz));
+    float topElevation = atan((100.0 + offsetRows) / rowsPerUnit);
+    float capElevation = mix(topElevation, HALF_PI, CAP_FADE);
+    float cap = smoothstep(topElevation, max(capElevation, topElevation + 1e-4), elevation);
+
+    // Above the strip only the top row is left, and it would streak into a
+    // starburst; blur it sideways (only along the row, so the rows below
+    // don't bleed in) as it fades. Inside the strip cap is 0: one sample.
+    float spread = cap * 0.25; // of the image's width
+    vec4 color = vec4(0.0);
+    int taps = cap > 0.0 ? CAP_BLUR_TAPS : 1;
+    for (int tap = 0; tap < taps; ++tap) {
+        float offset = (float(tap) + 0.5) / float(taps) - 0.5;
+        color += textureGrad(skyTexture, fract(uv + vec2(offset * spread, 0.0)), duvdx, duvdy);
+    }
+    color /= float(taps);
+
+    // A select, not mix: right at the zenith the sample may not be a number.
+    return cap >= 1.0 ? skyCapColor : mix(color, skyCapColor, cap);
 }
 
 void main() {
