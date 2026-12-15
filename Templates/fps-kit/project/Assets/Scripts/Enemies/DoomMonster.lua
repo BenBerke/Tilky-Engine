@@ -1163,8 +1163,51 @@ end
 
 -- ── Being hurt and dying ──
 
+-- Doom's thrust in P_DamageMobj: every hit shoves it straight away from whoever did
+-- it, damage x 100 / 8 / mass units a tic, so even a hit it doesn't flinch from
+-- moves it. The Pathfinder keeps the shove on top of its walking and slows it down
+-- with Doom's friction. No shove from the chainsaw (Global.NoDamagePush, set by
+-- Weapon.lua), as in Doom, or from things with no attacker (crushers, floors).
+-- `from` is where the hit came from (Doom's inflictor: an explosion's centre, the
+-- spot a rocket struck); without it, the attacker.
+-- The shove is also kept here (slideX/Z, fading with Doom's friction each tic), so
+-- a killing blow hands it to the body: Corpse.lua slides it along (Doom's corpses
+-- keep their momentum).
+local MAXMOVE = 30 -- Doom's speed limit, units a tic
+local FRICTION = 0.90625
+local slideX, slideZ = 0, 0
+local function Thrust(amount, source, from)
+    if Global.NoDamagePush then return end
+    if from == nil then
+        if source == nil or not source.isValid or source.id == entity.id then return end
+        from = source.transform.position
+    end
+    local body = entity.rigidbody
+    if body == nil or body.isStatic or def.hangs then return end
+    local me = entity.transform.position
+    local dx, dz = me.x - from.x, me.z - from.z
+    local length = math.sqrt(dx * dx + dz * dz)
+    if length <= 0 then return end
+    local perTic = amount * 100 / 8 / (def.mass or 100)
+    -- Doom: a killing blow from well below sometimes topples it forwards instead.
+    if amount < 40 and amount > entity.monsterAI.health and me.y - from.y > 64 and P_Random() % 2 == 1 then
+        perTic = -perTic * 4
+    end
+    local pushX, pushZ = dx / length * perTic * TICRATE, dz / length * perTic * TICRATE
+    local limit = MAXMOVE * TICRATE
+    local v = body.velocity
+    local vx, vz = v.x + pushX, v.z + pushZ
+    local speed = math.sqrt(vx * vx + vz * vz)
+    if speed > limit then vx, vz = vx / speed * limit, vz / speed * limit end
+    body.velocity = Vector3(vx, v.y, vz)
+
+    slideX, slideZ = slideX + pushX, slideZ + pushZ
+    speed = math.sqrt(slideX * slideX + slideZ * slideZ)
+    if speed > limit then slideX, slideZ = slideX / speed * limit, slideZ / speed * limit end
+end
+
 -- Doom's P_DamageMobj.
-local function DoDamage(amount, source)
+local function DoDamage(amount, source, from)
     if dead or amount <= 0 then return end
 
     if skullFly and entity.rigidbody ~= nil then
@@ -1172,6 +1215,8 @@ local function DoDamage(amount, source)
         entity.rigidbody:Stop()
         stoppedFlying = true
     end
+
+    Thrust(amount, source, from)
 
     entity.monsterAI:Hurt(source, amount)
     if entity.monsterAI.state == MonsterAIState.Dead then return end -- OnDeath takes it from here
@@ -1231,9 +1276,10 @@ local function NightmareRespawn()
     entity:Destroy()
 end
 
--- Called through Global.ApplyDamage (DamageRules.lua).
-public function Damage(amount, source)
-    DoDamage(amount, source)
+-- Called through Global.ApplyDamage (DamageRules.lua). `from` is optional: where
+-- the hit came from, if not from the attacker.
+public function Damage(amount, source, from)
+    DoDamage(amount, source, from)
 end
 
 -- For other scripts and tests: the state it is in (e.g. "see3"), the tics left in
@@ -1248,6 +1294,13 @@ function OnDeath(attacker)
     if skullFly then EndSkullFly() end
     walking = nil
     target = nil
+
+    -- The body keeps the shove it had (the killing blow's included): Corpse.lua slides it.
+    if slideX ~= 0 or slideZ ~= 0 then
+        Global.CorpseSlides = Global.CorpseSlides or {}
+        Global.CorpseSlides[entity.id] = { x = slideX, z = slideZ }
+        slideX, slideZ = 0, 0
+    end
     SetState("death1")
     -- Doom shortens the first death picture by up to 3 tics at random.
     if tics > 0 then tics = math.max(1, tics - (P_Random() % 4)) end
@@ -1394,6 +1447,12 @@ function FixedUpdate()
             end
         end
         return
+    end
+
+    -- The shove fades as the Pathfinder's does: Doom's friction, once a tic.
+    if slideX ~= 0 or slideZ ~= 0 then
+        slideX, slideZ = slideX * FRICTION, slideZ * FRICTION
+        if slideX * slideX + slideZ * slideZ < 1 then slideX, slideZ = 0, 0 end
     end
 
     SkullFlyTic()

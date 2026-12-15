@@ -174,7 +174,10 @@ local function FireRay()
     if hit.entity ~= nil and hit.entity.monsterAI ~= nil then
         local damage = mathT.Random(damageMin, damageMax)
         if Game.GetVariable("Berserk") ~= 0 then damage = damage * berserkMultiplier end
+        -- Doom's chainsaw doesn't shove what it cuts (DoomMonster.lua's Thrust).
+        Global.NoDamagePush = string.find(entity.name, "Chainsaw", 1, true) ~= nil
         Global.ApplyDamage(hit.entity, damage, owner)
+        Global.NoDamagePush = false
     end
 
     -- Blood carries on the way the shot was going, so it stains what's behind.

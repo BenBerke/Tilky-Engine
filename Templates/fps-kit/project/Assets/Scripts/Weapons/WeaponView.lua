@@ -40,6 +40,16 @@ public function IsShowingFlipbook(flipbook)
     return entity.flipbook.flipbookFileName == flipbook
 end
 
+-- ── Frame events ────────────────────────────────────────────────────────────
+
+-- A sound on one frame of a weapon's flipbook (the Super Shotgun's open, load and
+-- close, as in Doom): in the Flipbook editor, name the frame after the sound
+-- (e.g. "Sounds/Weapons/super shotgun open.wav") and set its Event Function to
+-- PlayFrameSound. Not public: frame events call it without the hidden handle.
+function PlayFrameSound(frameName)
+    if frameName ~= nil and frameName ~= "" then Audio.Play2D(frameName) end
+end
+
 -- ── Callbacks ───────────────────────────────────────────────────────────────
 
 function Start()

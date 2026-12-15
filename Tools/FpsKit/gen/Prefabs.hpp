@@ -642,31 +642,46 @@ struct WeaponSpec {
     float berserk;
     Str projectile;
     Str readyFrames = "Ready";
+    std::vector<std::pair<int, Str>> frameSounds; // fire frame index (from 0), sound (as Sound() takes it)
 };
 
 inline Str MakeWeaponView(const WeaponSpec& s) {
     const Str folder = "Sprites/Weapons/" + s.name + "/";
     std::vector<Frame> fire;
-    for (const auto& [picture, tics] : s.fireFrames) fire.push_back(Pic(folder + picture + ".png", tics / 35.0f));
+    std::vector<Str> fireNames;
+    for (const auto& [picture, tics] : s.fireFrames) {
+        fire.push_back(Pic(folder + picture + ".png", tics / 35.0f));
+        fireNames.push_back("Frame" + std::to_string(fire.size()));
+    }
+    // Sounds on firing frames: the frame is named after the sound and calls
+    // WeaponView.lua's PlayFrameSound, which plays it. The Super Shotgun opens on D,
+    // loads on F and closes on H, as Doom's A_OpenShotgun2/LoadShotgun2/CloseShotgun2.
+    for (const auto& [frameIndex, sound] : s.frameSounds) {
+        if (frameIndex < 0 || frameIndex >= static_cast<int>(fire.size())) Fail(s.name + ": no fire frame " + std::to_string(frameIndex));
+        fire[frameIndex].event = "PlayFrameSound";
+        fireNames[frameIndex] = Sound(sound);
+    }
 
     std::vector<Frame> ready;
     if (s.readyFrames == "Ready") ready.push_back(Pic(folder + "Ready.png", 1.0f));
     else { ready.push_back(Pic(folder + "Ready1.png", 0.11f)); ready.push_back(Pic(folder + "Ready2.png", 0.11f)); }
 
     const Str readyBook = Book("Animations/Weapons/" + s.name + " Ready.fpk", ready, FlipbookLoopMode::Loop);
-    const Str fireBook = Book("Animations/Weapons/" + s.name + " Fire.fpk", fire, FlipbookLoopMode::Once);
+    const Str fireBook = Book("Animations/Weapons/" + s.name + " Fire.fpk", fire, FlipbookLoopMode::Once, fireNames);
 
     // How it feels to fire: recoil degrees, shake, picture kick (a share of the
-    // Weapon View's height, Doom's 200 px screen), room flash, casing.
+    // Weapon View's height, Doom's 200 px screen), room flash, casing. Recoil, shake
+    // and kick are 0, as in Doom (the user's choice, 2026-12-15): raise them on a
+    // prefab for a kick the kit doesn't have.
     struct Feel { float recoil, shake, kick, flash; Str casing; };
     static const std::map<Str, Feel> kFeel = {
-        {"Pistol", {0.5f, 0.0f, 0.025f, 40.0f, "Bullet Casing"}},
-        {"Shotgun", {1.6f, 0.35f, 0.067f, 70.0f, "Shell Casing"}},
-        {"Super Shotgun", {2.8f, 0.7f, 0.1f, 90.0f, "Shell Casing"}},
-        {"Minigun", {0.3f, 0.12f, 0.025f, 45.0f, "Bullet Casing"}},
-        {"Rocket Launcher", {1.3f, 0.3f, 0.059f, 60.0f, ""}},
-        {"Plasma Rifle", {0.2f, 0.05f, 0.017f, 30.0f, ""}},
-        {"SKAG 1337", {3.0f, 1.0f, 0.1f, 120.0f, ""}},
+        {"Pistol", {0.0f, 0.0f, 0.0f, 40.0f, "Bullet Casing"}},
+        {"Shotgun", {0.0f, 0.0f, 0.0f, 70.0f, "Shell Casing"}},
+        {"Super Shotgun", {0.0f, 0.0f, 0.0f, 90.0f, "Shell Casing"}},
+        {"Minigun", {0.0f, 0.0f, 0.0f, 45.0f, "Bullet Casing"}},
+        {"Rocket Launcher", {0.0f, 0.0f, 0.0f, 60.0f, ""}},
+        {"Plasma Rifle", {0.0f, 0.0f, 0.0f, 30.0f, ""}},
+        {"SKAG 1337", {0.0f, 0.0f, 0.0f, 120.0f, ""}},
     };
 
     return MakePrefab("Prefabs/Weapons/In Hand/" + s.name + ".prefab", true, [&](Level&, Entity& e) {
@@ -712,7 +727,9 @@ inline std::vector<Str> MakeWeaponViews() {
      s.readyFrames = "Ready12"; specs.push_back(s);}
     specs.push_back({"Pistol", 0, 2, "HasPistol", "Bullets", 1, true, {{"Flash", 6}, {"C", 4}, {"B", 5}}, 15, 0, "", "Weapons/pistol", "", 1, 2.8f, 5, 15, 512, 1});
     specs.push_back({"Shotgun", 0, 3, "HasShotgun", "Shells", 1, true, {{"Flash1", 4}, {"Flash2", 3}, {"B", 5}, {"C", 5}, {"D", 5}, {"C", 5}, {"B", 5}}, 37, 0, "", "Weapons/shotgun", "", 7, 5.6f, 5, 15, 512, 1});
-    specs.push_back({"Super Shotgun", 0, 3, "HasSuperShotgun", "Shells", 2, true, {{"Flash1", 5}, {"Flash2", 5}, {"B", 7}, {"C", 7}, {"D", 7}, {"E", 7}, {"F", 7}, {"G", 6}, {"H", 6}}, 57, 0, "", "Weapons/super shotgun", "", 20, 11.2f, 5, 15, 512, 1});
+    {WeaponSpec s{"Super Shotgun", 0, 3, "HasSuperShotgun", "Shells", 2, true, {{"Flash1", 5}, {"Flash2", 5}, {"B", 7}, {"C", 7}, {"D", 7}, {"E", 7}, {"F", 7}, {"G", 6}, {"H", 6}}, 57, 0, "", "Weapons/super shotgun", "", 20, 11.2f, 5, 15, 512, 1};
+     s.frameSounds = {{4, "Weapons/super shotgun open"}, {6, "Weapons/super shotgun load"}, {8, "Weapons/super shotgun close"}};
+     specs.push_back(s);}
     specs.push_back({"Minigun", 0, 4, "HasMinigun", "Bullets", 1, true, {{"Flash1", 2}, {"Flash2", 2}}, 4, 0, "", "Weapons/pistol", "", 1, 5.6f, 5, 15, 512, 1});
     specs.push_back({"Rocket Launcher", 2, 5, "HasRocketLauncher", "Rockets", 1, false, {{"Flash1", 3}, {"Flash2", 4}, {"Flash3", 4}, {"Flash4", 4}, {"B", 5}}, 20, 8, "", "Weapons/rocket launcher", "", 1, 0, 0, 0, 0, 1, "Rocket"});
     specs.push_back({"Plasma Rifle", 2, 6, "HasPlasmaRifle", "Cells", 1, true, {{"Flash1", 2}, {"Flash2", 2}}, 4, 0, "", "Weapons/plasma", "", 1, 0, 0, 0, 0, 1, "Plasma"});

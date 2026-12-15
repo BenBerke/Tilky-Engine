@@ -21,7 +21,9 @@ public number gibOverkill = 1
 local startingHealth = {}
 
 -- Top level, not inside Start: this runs before any Start callback in the level.
-function Global.ApplyDamage(target, amount, attacker)
+-- `from` (optional): where the hit came from, which way it shoves a Doom monster
+-- (an explosion's centre, a rocket's impact). Left out: from the attacker.
+function Global.ApplyDamage(target, amount, attacker, from)
     if target == nil or not target.isValid or amount <= 0 then return end
 
     -- Enemies and barrels: the Monster AI subtracts the health. A kit enemy's
@@ -32,7 +34,7 @@ function Global.ApplyDamage(target, amount, attacker)
         local health = target.monsterAI.health
         startingHealth[target.id] = startingHealth[target.id] or health
         local brain = target:GetScript("DoomMonster")
-        if brain.isValid then brain:Damage(amount, attacker)
+        if brain.isValid then brain:Damage(amount, attacker, from)
         else target.monsterAI:Hurt(attacker, amount) end
 
         -- Only what bleeds bursts, and only on the blow that killed it.

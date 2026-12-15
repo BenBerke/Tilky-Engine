@@ -13,9 +13,46 @@
 -- starts are DoomMonster.lua's job.
 
 public number fallAcceleration = 1225 -- units per second, each second. Doom's gravity: 1 unit a tic, each tic
+public number slideFriction = 0.90625  -- a sliding body keeps this share of its speed each tic (Doom's friction)
+public number slideStepHeight = 24     -- a sliding body gets up steps this high, and no higher (Doom's)
 
 local dead = false
 local fallSpeed = 0
+local slideX, slideZ = 0, 0            -- units per second: the shove it died with (DoomMonster.lua)
+
+-- Doom's slide stops at walls and steps too high. Checked with a line at step height
+-- from the body's middle to its edge past the new spot.
+local function CanSlideTo(position, x, z)
+    if Game.GetSectorAt(Vector3(x, position.y, z)) == nil then return false end
+    local dx, dz = x - position.x, z - position.z
+    local length = math.sqrt(dx * dx + dz * dz)
+    if length <= 0 then return true end
+    local radius = entity.collider.scale.x * entity.transform.scale.x
+    local y = position.y + slideStepHeight + 1
+    local edge = Vector3(x + dx / length * radius, y, z + dz / length * radius)
+    return Game.LineOfSight(Vector3(position.x, y, position.z), edge)
+end
+
+local function Slide(position, dt)
+    local orders = Global.CorpseSlides
+    if orders ~= nil and orders[entity.id] ~= nil then
+        slideX, slideZ = orders[entity.id].x, orders[entity.id].z
+        orders[entity.id] = nil
+    end
+    if slideX == 0 and slideZ == 0 then return end
+
+    -- Straight on; along one wall (one axis), as Doom's P_SlideMove; or stop.
+    local nx, nz = position.x + slideX * dt, position.z + slideZ * dt
+    if CanSlideTo(position, nx, nz) then position.x, position.z = nx, nz
+    elseif CanSlideTo(position, nx, position.z) then position.x = nx; slideZ = 0
+    elseif CanSlideTo(position, position.x, nz) then position.z = nz; slideX = 0
+    else slideX, slideZ = 0, 0 end
+
+    local keep = slideFriction ^ (dt * 35)
+    slideX, slideZ = slideX * keep, slideZ * keep
+    -- Doom's STOPSPEED: 1/16 of a unit a tic.
+    if slideX * slideX + slideZ * slideZ < (35 / 16) ^ 2 then slideX, slideZ = 0, 0 end
+end
 
 function BecomeCorpse()
     dead = true
@@ -28,10 +65,11 @@ end
 function Update()
     if not dead then return end
 
-    entity.rigidbody:Stop() -- a last shot's knockback mustn't slide it along
+    entity.rigidbody:Stop() -- physics doesn't move it: Slide below does, stopping at walls
 
     local transform = entity.transform
     local position = transform.position
+    Slide(position, GameTime.deltaTime)
     local sector = Game.GetSectorAt(position)
     if sector == nil then return end
 

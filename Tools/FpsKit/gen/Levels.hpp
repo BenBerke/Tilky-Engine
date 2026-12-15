@@ -128,7 +128,8 @@ struct LevelB {
         upper.floor.texture = FlatTex(flat);
         upper.ceiling.height = ceilingHeight;
         upper.ceiling.texture = FlatTex(ceilingFlat);
-        upper.ceiling.color.w = 1.0f;
+        // Colour lives on the texture's frames now: the new ceiling texture is opaque.
+        { Vector4 c = upper.ceiling.texture.ShownColor(); c.w = 1.0f; upper.ceiling.texture.SetColor(c); }
         sector->floors.push_back(upper);
     }
 
@@ -180,7 +181,7 @@ struct LevelB {
             floor.floor.texture = FlatTex(r.flat);
             floor.ceiling.height = r.ceiling;
             floor.ceiling.texture = FlatTex(r.ceilingFlat);
-            if (r.sky) floor.ceiling.color.w = 0.0f;
+            if (r.sky) { Vector4 c = floor.ceiling.texture.ShownColor(); c.w = 0.0f; floor.ceiling.texture.SetColor(c); }
         }
 
         for (Wall& wall : level.walls) {

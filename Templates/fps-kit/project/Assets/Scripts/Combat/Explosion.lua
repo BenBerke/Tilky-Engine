@@ -30,11 +30,13 @@ local function Blast(attacker)
         if victim.id ~= entity.id and not victim.collider.isTrigger and Game.LineOfSight(centre, aim) then
             local away = (aim - centre).length
             local closeness = math.max(0, 1 - away / radius)
-            Global.ApplyDamage(victim, math.floor(damage * closeness), attacker)
+            Global.ApplyDamage(victim, math.floor(damage * closeness), attacker, centre)
 
-            -- A static body stays put, whatever hits it.
+            -- A static body stays put, whatever hits it. A Doom monster has already
+            -- been shoved away from the centre by the damage, as in Doom (no lift).
             local body = victim.rigidbody
-            if body ~= nil and not body.isStatic and away > 0 then
+            local doomMonster = Global.DoomMonsters ~= nil and Global.DoomMonsters[victim.id] ~= nil
+            if body ~= nil and not body.isStatic and away > 0 and not doomMonster then
                 local throw = (aim - centre) * (knockback * closeness / away)
                 body.velocity = body.velocity + throw + Vector3(0, knockback * closeness * lift, 0)
             end

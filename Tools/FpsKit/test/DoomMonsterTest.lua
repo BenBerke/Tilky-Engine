@@ -258,8 +258,10 @@ local STEPS = {
             check("zombie corpse is listed for raising", Global.DoomCorpses ~= nil and Global.DoomCorpses[corpse.id] ~= nil)
             -- The vile stands just beyond the body (not touching it, which would leave no
             -- room to stand up), so its first step south toward the player reaches it.
+            -- Measured from where the body came to rest: the killing blow slides it.
             entity.transform.position = base
-            vile = Spawn("Necromancer", 0, 250, 180)
+            local rest = corpse.transform.position
+            vile = Spawn("Necromancer", rest.x - base.x, rest.z - base.z + 50, 180)
             notes.vileSince = tic
             vile.monsterAI:Wake(entity)
             return false

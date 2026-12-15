@@ -77,7 +77,8 @@ local function Explode(hit)
         local sameKind = hit.entity ~= nil and ownerAlive and hit.entity.name == owner.name
         if hit.entity ~= nil and ownerAlive and Global.SameSpecies ~= nil and Global.SameSpecies(owner, hit.entity) then sameKind = true end
         if hit.entity ~= nil and not sameKind then
-            Global.ApplyDamage(hit.entity, RollDamage(), owner)
+            -- Shoved away from where it struck, not from whoever fired it.
+            Global.ApplyDamage(hit.entity, RollDamage(), owner, Centre())
         end
     end
 
