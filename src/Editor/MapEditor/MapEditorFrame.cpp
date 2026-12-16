@@ -96,8 +96,19 @@ namespace MapEditorInternal {
             return OneDecimal(std::sqrt(dx * dx + dy * dy)) + "  " + angle + "\xC2\xB0";
         }
 
-        Vector4 ThemeText() {
-            return Rgba01(themeTextColor);
+        // The draw tools' info badge: a dark tag below and to the right of
+        // the cursor, as Freehand draws its point count. `row` stacks extra
+        // badges (warnings, notes) under the first one.
+        constexpr float CURSOR_TAG_OFFSET = 14.0f;
+        constexpr float CURSOR_TAG_ROW_HEIGHT = LABEL_FONT_SIZE + 14.0f;
+        const Vector4 kCursorTagText = {235.0f / 255.0f, 238.0f / 255.0f, 245.0f / 255.0f, 1.0f};
+
+        void CursorTag(const Vector2& worldPoint, const std::string& text, const int row = 0, const Vector4& rgba01 = kCursorTagText) {
+            if (text.empty()) return;
+            const Vector2 screenPos = Screen(worldPoint);
+            canvas.frame->labels.push_back({text,
+                                            {screenPos.x + CURSOR_TAG_OFFSET, screenPos.y + CURSOR_TAG_OFFSET + CURSOR_TAG_ROW_HEIGHT * static_cast<float>(row)},
+                                            rgba01, LABEL_FONT_SIZE, Editor2D::LabelStyle::Tag});
         }
 
         // ---- Shared primitives (MapEditorDrawing.cpp) --------------------
@@ -204,9 +215,7 @@ namespace MapEditorInternal {
             if (Vector2Math::DistanceSquared(sectorBeingCreated.back(), previewPoint) > Constants::Epsilon)
                 PillAt({cursorScreen.x + 44.0f, cursorScreen.y - 16.0f}, LengthAngleText(sectorBeingCreated.back(), previewPoint));
 
-            canvas.frame->labels.push_back({GetActiveDrawToolMeasurementText(), {cursorScreen.x + 14.0f, cursorScreen.y + 14.0f},
-                                            {235.0f / 255.0f, 238.0f / 255.0f, 245.0f / 255.0f, 1.0f}, LABEL_FONT_SIZE,
-                                            Editor2D::LabelStyle::Tag});
+            CursorTag(previewPoint, GetActiveDrawToolMeasurementText());
 
             const std::vector<Vector2> committedLoop = GetSectorVerticesWithoutClosingDuplicate();
             const std::vector<Vector2> dedupedLoop = DedupeConsecutivePoints(committedLoop);
@@ -234,7 +243,7 @@ namespace MapEditorInternal {
             PreviewOutline(corners, true, valid);
             PreviewFill(corners, valid);
             AnchorPoint(rectangleFirstCorner);
-            WorldLabel(GetActiveDrawToolMeasurementText(), opposite, ThemeText());
+            CursorTag(opposite, GetActiveDrawToolMeasurementText());
         }
 
         void PolygonPreview() {
@@ -248,7 +257,7 @@ namespace MapEditorInternal {
             PreviewOutline(corners, true, valid);
             PreviewFill(corners, valid);
             AnchorPoint(polygonCenter);
-            WorldLabel(GetActiveDrawToolMeasurementText(), handle, ThemeText());
+            CursorTag(handle, GetActiveDrawToolMeasurementText());
         }
 
         void CirclePreview() {
@@ -263,7 +272,7 @@ namespace MapEditorInternal {
             PreviewOutline(points, true, valid);
             PreviewFill(points, valid);
             AnchorPoint(circleCenter);
-            WorldLabel(GetActiveDrawToolMeasurementText(), handle, ThemeText());
+            CursorTag(handle, GetActiveDrawToolMeasurementText());
         }
 
         void CurvePreview() {
@@ -277,7 +286,7 @@ namespace MapEditorInternal {
 
                 PreviewOutline({curveStart, end}, false, valid);
                 AnchorPoint(curveStart);
-                WorldLabel(GetActiveDrawToolMeasurementText(), end, ThemeText());
+                CursorTag(end, GetActiveDrawToolMeasurementText());
                 return;
             }
 
@@ -290,7 +299,7 @@ namespace MapEditorInternal {
             AnchorPoint(curveStart);
             AnchorPoint(curveEnd);
             AnchorPoint(control);
-            WorldLabel(GetActiveDrawToolMeasurementText(), control, ThemeText());
+            CursorTag(control, GetActiveDrawToolMeasurementText());
         }
 
         void Arrow(const Vector2& fromWorld, const Vector2& toWorld, const Vector3& color) {
@@ -340,7 +349,7 @@ namespace MapEditorInternal {
             AnchorPoint(staircaseFirstCorner);
 
             if (!plan.valid) {
-                WorldLabel(plan.error, opposite, {0.95f, 0.35f, 0.35f, 1.0f});
+                CursorTag(opposite, plan.error, 0, {0.95f, 0.35f, 0.35f, 1.0f});
                 return;
             }
 
@@ -348,10 +357,46 @@ namespace MapEditorInternal {
                 const std::vector<Vector2> quad = {step.corners[0], step.corners[1], step.corners[2], step.corners[3]};
                 PreviewOutline(quad, true, true);
                 PreviewFill(quad, true);
+            }
 
-                char label[64];
-                std::snprintf(label, sizeof(label), "#%d  h:%.1f", step.index, step.floorHeight);
-                WorldLabel(label, StepCentroid(step), ThemeText());
+            // Info badges stacked at the cursor: measurement, then any notes.
+            std::vector<std::pair<std::string, Vector4>> badges;
+            badges.push_back({GetActiveDrawToolMeasurementText(), kCursorTagText});
+            if (plan.headroomWarning)
+                badges.push_back({Localisation::Get("editor.staircase.warning.headroom"), {1.0f, 0.65f, 0.15f, 1.0f}});
+            if (plan.targetSingleSectorNote)
+                badges.push_back({Localisation::Get("editor.staircase.notice.target_single_step"), {1.0f, 0.8f, 0.2f, 1.0f}});
+
+            // Rough screen boxes (the renderer measures the real text) so a
+            // step's pill is skipped when it would cover one already placed
+            // or the badges: narrow steps then show every 2nd/3rd/... step.
+            struct Box { float minX, minY, maxX, maxY; };
+            std::vector<Box> taken;
+            const auto estimateWidth = [](const std::string& text) {
+                return static_cast<float>(text.size()) * LABEL_FONT_SIZE * 0.6f;
+            };
+            const Vector2 cursorScreen = Screen(opposite);
+            for (std::size_t i = 0; i < badges.size(); ++i) {
+                const float x = cursorScreen.x + CURSOR_TAG_OFFSET;
+                const float y = cursorScreen.y + CURSOR_TAG_OFFSET + CURSOR_TAG_ROW_HEIGHT * static_cast<float>(i);
+                taken.push_back({x, y, x + estimateWidth(badges[i].first) + 8.0f, y + CURSOR_TAG_ROW_HEIGHT});
+            }
+
+            constexpr float PILL_GAP = 4.0f;
+            const float pillHeight = LABEL_FONT_SIZE * 1.3f + 4.0f + PILL_GAP;
+            for (const StaircaseStepSpan& step : plan.steps) {
+                const std::string label = "#" + std::to_string(step.index) + "  h:" + OneDecimal(step.floorHeight);
+                const Vector2 centre = Screen(StepCentroid(step));
+                const float halfW = (estimateWidth(label) + 14.0f + PILL_GAP) * 0.5f;
+                const Box box = {centre.x - halfW, centre.y - pillHeight * 0.5f, centre.x + halfW, centre.y + pillHeight * 0.5f};
+
+                const bool overlaps = std::any_of(taken.begin(), taken.end(), [&box](const Box& other) {
+                    return box.minX < other.maxX && box.maxX > other.minX && box.minY < other.maxY && box.maxY > other.minY;
+                });
+                if (overlaps) continue;
+
+                taken.push_back(box);
+                PillAt(centre, label);
             }
 
             if (plan.steps.size() >= 2) {
@@ -364,12 +409,8 @@ namespace MapEditorInternal {
                 Arrow(StepCentroid(*bottom), StepCentroid(*top), kAnchorColor);
             }
 
-            WorldLabel(GetActiveDrawToolMeasurementText(), opposite, ThemeText());
-
-            if (plan.headroomWarning)
-                WorldLabel(Localisation::Get("editor.staircase.warning.headroom"), staircaseFirstCorner, {1.0f, 0.65f, 0.15f, 1.0f});
-            if (plan.targetSingleSectorNote)
-                WorldLabel(Localisation::Get("editor.staircase.notice.target_single_step"), staircaseFirstCorner, {1.0f, 0.8f, 0.2f, 1.0f});
+            for (std::size_t i = 0; i < badges.size(); ++i)
+                CursorTag(opposite, badges[i].first, static_cast<int>(i), badges[i].second);
         }
 
         void SnapIndicator() {
