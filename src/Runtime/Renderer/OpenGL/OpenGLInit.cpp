@@ -67,7 +67,16 @@ namespace OpenGLRendererInternal {
         }
     }
 
-    void ApplyTextureSampling(const TextureSampling& sampling, const GLenum target, const bool wraps) {
+    void ApplyAtlasSampling(const TextureSampling& sampling) {
+        // The atlas brings its own ATLAS_MIP_LEVELS mips (made per texture on
+        // the CPU): never regenerated here, and never read past the last.
+        TextureSampling atlas = sampling;
+        atlas.maxLevel = std::clamp(atlas.maxLevel, 0, RendererGpu::ATLAS_MIP_LEVELS - 1);
+        atlas.baseLevel = std::clamp(atlas.baseLevel, 0, atlas.maxLevel);
+        ApplyTextureSampling(atlas, GL_TEXTURE_2D_ARRAY, false, false);
+    }
+
+    void ApplyTextureSampling(const TextureSampling& sampling, const GLenum target, const bool wraps, const bool makeMips) {
         using Mip = CustomRendererSettings::MipmapMode;
 
         // Mips are made from the base level, so from the full image (level
@@ -75,7 +84,7 @@ namespace OpenGLRendererInternal {
         // above 0 from the last time, a texture redone in place (the atlas
         // gaining a texture on demand) made its mips from that stale
         // level: textures added since showed transparent.
-        if (sampling.mipmaps) {
+        if (sampling.mipmaps && makeMips) {
             glTexParameteri(target, GL_TEXTURE_BASE_LEVEL, 0);
             glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, 1000);
             glGenerateMipmap(target);

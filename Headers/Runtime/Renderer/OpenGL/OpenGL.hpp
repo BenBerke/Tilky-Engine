@@ -75,7 +75,10 @@ namespace OpenGLRendererInternal {
     // GL_TEXTURE_2D_ARRAY, one layer per page, always clamped) and model
     // textures so both look the same; `wraps` sets the wraps and border
     // colour too (models).
-    void ApplyTextureSampling(const TextureSampling& sampling, GLenum target = GL_TEXTURE_2D, bool wraps = false);
+    // `makeMips`: regenerate the mips from level 0 when the setting uses them.
+    void ApplyTextureSampling(const TextureSampling& sampling, GLenum target = GL_TEXTURE_2D, bool wraps = false, bool makeMips = true);
+    // The bound GL_TEXTURE_2D_ARRAY atlas: its uploaded mips kept, levels clamped to ATLAS_MIP_LEVELS.
+    void ApplyAtlasSampling(const TextureSampling& sampling);
 }
 
 class OpenGL final : public RendererCore {
@@ -133,9 +136,9 @@ protected:
     [[nodiscard]] bool AtlasExists() const override;
     [[nodiscard]] int MaxAtlasPages() const override;
     void CreateAtlasGpu(int pageCount) override;
-    void UploadAtlasPage(int page, const unsigned char* pixels) override;
+    void UploadAtlasPage(int page, int level, const unsigned char* pixels) override;
     void FinishAtlasGpu(const TextureSampling& sampling) override;
-    void UploadAtlasRegionGpu(int page, int x, int y, int width, int height, const unsigned char* pixels) override;
+    void UploadAtlasRegionGpu(int page, int level, int x, int y, int width, int height, const unsigned char* pixels) override;
     void RefreshAtlasGpu(const TextureSampling& sampling) override;
 
     // The level's UI Sprites and Texts over what's drawn (the end of Update).

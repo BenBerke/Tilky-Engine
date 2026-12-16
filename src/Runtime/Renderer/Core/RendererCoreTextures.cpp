@@ -560,8 +560,7 @@ bool RendererCore::BuildTextureAtlasFromLevel() {
         const int textureWidth = image->width;
         const int textureHeight = image->height;
 
-        if (textureWidth + ATLAS_PADDING * 2 > ATLAS_SIZE ||
-            textureHeight + ATLAS_PADDING * 2 > ATLAS_SIZE) {
+        if (AtlasCellSize(textureWidth) > ATLAS_SIZE || AtlasCellSize(textureHeight) > ATLAS_SIZE) {
             failed.push_back(fmt::format("{} (too large for the atlas: {}x{})", fileName, textureWidth, textureHeight));
             continue;
         }
@@ -608,64 +607,59 @@ bool RendererCore::BuildTextureAtlasFromLevel() {
     atlasPageCount = pageCount;
     atlasCursor = cursor;
 
-    // Pass 2: fill each page on the CPU and upload it as one layer.
+    // Pass 2: fill each page's mip levels on the CPU and upload them as one
+    // layer. Each texture's cell brings its own mips (BuildAtlasCellMips);
+    // the GPU never averages across the page.
     CreateAtlasGpu(pageCount);
 
-    std::vector<unsigned char> atlasPixels(ATLAS_SIZE * ATLAS_SIZE * 4);
+    std::vector<std::vector<unsigned char>> pageLevels(ATLAS_MIP_LEVELS);
+    for (int mip = 0; mip < ATLAS_MIP_LEVELS; ++mip) {
+        const size_t side = static_cast<size_t>(ATLAS_SIZE >> mip);
+        pageLevels[mip].resize(side * side * 4);
+    }
 
-    auto copyPixel = [&](int dstX, int dstY, int srcX, int srcY) {
-        if (dstX < 0 || dstX >= ATLAS_SIZE || dstY < 0 || dstY >= ATLAS_SIZE) return;
-        if (srcX < 0 || srcX >= ATLAS_SIZE || srcY < 0 || srcY >= ATLAS_SIZE) return;
-
-        unsigned char* dst = atlasPixels.data() + (dstY * ATLAS_SIZE + dstX) * 4;
-
-        const unsigned char* src = atlasPixels.data() + (srcY * ATLAS_SIZE + srcX) * 4;
-
-        std::memcpy(dst, src, 4);
-    };
-
+    // The cells' mips, made on several threads: all of them at once would
+    // hold every texture twice over, so a page at a time.
     for (int currentPage = 0; currentPage < pageCount; ++currentPage) {
-        std::ranges::fill(atlasPixels, 0);
+        for (std::vector<unsigned char>& levelPixels : pageLevels) std::ranges::fill(levelPixels, 0);
 
-        for (const Placement& placement : placements) {
-            if (placement.page != currentPage) continue;
+        std::vector<const Placement*> onPage;
+        for (const Placement& placement : placements)
+            if (placement.page == currentPage) onPage.push_back(&placement);
 
-            const int textureWidth = placement.image->width;
-            const int textureHeight = placement.image->height;
-            const int x0 = placement.x;
-            const int y0 = placement.y;
+        std::vector<std::vector<std::vector<unsigned char>>> cells(onPage.size());
+        std::atomic<size_t> next{0};
+        const auto work = [&] {
+            for (size_t index = next.fetch_add(1); index < onPage.size(); index = next.fetch_add(1))
+                cells[index] = BuildAtlasCellMips(*onPage[index]->image);
+        };
+        std::vector<std::thread> helpers;
+        for (unsigned i = 1; i < CpuThreads::ForJob(onPage.size()); ++i) helpers.emplace_back(work);
+        work();
+        for (std::thread& helper : helpers) helper.join();
 
-            for (int row = 0; row < textureHeight; ++row) {
-                const unsigned char* srcRow = placement.image->pixels.data() + row * textureWidth * 4;
-                unsigned char* dstRow = atlasPixels.data() + ((y0 + row) * ATLAS_SIZE + x0) * 4;
+        for (size_t index = 0; index < onPage.size(); ++index) {
+            const Placement& placement = *onPage[index];
+            const int cellX = placement.x - ATLAS_PADDING;
+            const int cellY = placement.y - ATLAS_PADDING;
+            const int cellWidth = AtlasCellSize(placement.image->width);
+            const int cellHeight = AtlasCellSize(placement.image->height);
 
-                std::memcpy(dstRow, srcRow, textureWidth * 4);
-            }
+            for (int mip = 0; mip < ATLAS_MIP_LEVELS; ++mip) {
+                const int side = ATLAS_SIZE >> mip;
+                const int width = cellWidth >> mip;
+                const int height = cellHeight >> mip;
+                const int x0 = cellX >> mip;
+                const int y0 = cellY >> mip;
+                const std::vector<unsigned char>& cell = cells[index][mip];
 
-            for (int pad = 1; pad <= ATLAS_PADDING; ++pad) {
-                // Left and right padding
-                for (int y = 0; y < textureHeight; ++y) {
-                    copyPixel(x0 - pad, y + y0, x0, y + y0);
-                    copyPixel(x0 + textureWidth - 1 + pad, y + y0, x0 + textureWidth - 1, y + y0);
-                }
-
-                // Top and bottom padding
-                for (int x = 0; x < textureWidth; ++x) {
-                    copyPixel(x + x0, y0 - pad, x + x0, y0);
-                    copyPixel(x + x0, y0 + textureHeight - 1 + pad, x + x0, y0 + textureHeight - 1);
-                }
-
-                // Corners
-                for (int yPad = 1; yPad <= ATLAS_PADDING; ++yPad) {
-                    copyPixel(x0 - pad, y0 - yPad, x0, y0);
-                    copyPixel(x0 + textureWidth - 1 + pad, y0 - yPad, x0 + textureWidth - 1, y0);
-                    copyPixel(x0 - pad, y0 + textureHeight - 1 + yPad, x0, y0 + textureHeight - 1);
-                    copyPixel(x0 + textureWidth - 1 + pad, y0 + textureHeight - 1 + yPad, x0 + textureWidth - 1, y0 + textureHeight - 1);
-                }
+                for (int row = 0; row < height; ++row)
+                    std::memcpy(pageLevels[mip].data() + (static_cast<size_t>(y0 + row) * side + x0) * 4,
+                                cell.data() + static_cast<size_t>(row) * width * 4, static_cast<size_t>(width) * 4);
             }
         }
 
-        UploadAtlasPage(currentPage, atlasPixels.data());
+        for (int mip = 0; mip < ATLAS_MIP_LEVELS; ++mip) UploadAtlasPage(currentPage, mip, pageLevels[mip].data());
     }
 
     FinishAtlasGpu(ResolveTextureSampling(level.rendererSettings));
@@ -679,30 +673,98 @@ bool RendererCore::BuildTextureAtlasFromLevel() {
     return true;
 }
 
+int RendererCore::AtlasCellSize(const int imageSize) {
+    return (imageSize + ATLAS_PADDING - 1) / ATLAS_PADDING * ATLAS_PADDING + ATLAS_PADDING * 2;
+}
+
 bool RendererCore::PlaceInAtlas(const int width, const int height, const int pageLimit, AtlasCursor& cursor, int& outPage, int& outX,
                                 int& outY) {
-    if (cursor.x + width + ATLAS_PADDING > ATLAS_SIZE) {
-        cursor.x = ATLAS_PADDING;
-        cursor.y += cursor.shelfHeight + ATLAS_PADDING;
+    const int cellWidth = AtlasCellSize(width);
+    const int cellHeight = AtlasCellSize(height);
+
+    if (cursor.x + cellWidth > ATLAS_SIZE) {
+        cursor.x = 0;
+        cursor.y += cursor.shelfHeight;
         cursor.shelfHeight = 0;
     }
 
-    if (cursor.y + height + ATLAS_PADDING > ATLAS_SIZE) {
+    if (cursor.y + cellHeight > ATLAS_SIZE) {
         if (cursor.page + 1 >= pageLimit) return false;
 
         ++cursor.page;
-        cursor.x = ATLAS_PADDING;
-        cursor.y = ATLAS_PADDING;
+        cursor.x = 0;
+        cursor.y = 0;
         cursor.shelfHeight = 0;
     }
 
     outPage = cursor.page;
-    outX = cursor.x;
-    outY = cursor.y;
+    outX = cursor.x + ATLAS_PADDING;
+    outY = cursor.y + ATLAS_PADDING;
 
-    cursor.x += width + ATLAS_PADDING;
-    cursor.shelfHeight = std::max(cursor.shelfHeight, height);
+    cursor.x += cellWidth;
+    cursor.shelfHeight = std::max(cursor.shelfHeight, cellHeight);
     return true;
+}
+
+std::vector<std::vector<unsigned char>> RendererCore::BuildAtlasCellMips(const DecodedImage& image) {
+    const int cellWidth = AtlasCellSize(image.width);
+    const int cellHeight = AtlasCellSize(image.height);
+
+    std::vector<std::vector<unsigned char>> levels(ATLAS_MIP_LEVELS);
+
+    // Level 0: the image, its edge pixels repeated out to the cell's sides.
+    std::vector<unsigned char>& base = levels[0];
+    base.resize(static_cast<size_t>(cellWidth) * cellHeight * 4);
+    for (int row = 0; row < cellHeight; ++row) {
+        const int sourceRow = std::clamp(row - ATLAS_PADDING, 0, image.height - 1);
+        const unsigned char* source = image.pixels.data() + static_cast<size_t>(sourceRow) * image.width * 4;
+        unsigned char* destination = base.data() + static_cast<size_t>(row) * cellWidth * 4;
+
+        for (int column = 0; column < ATLAS_PADDING; ++column) std::memcpy(destination + column * 4, source, 4);
+        std::memcpy(destination + ATLAS_PADDING * 4, source, static_cast<size_t>(image.width) * 4);
+        const unsigned char* lastPixel = source + static_cast<size_t>(image.width - 1) * 4;
+        for (int column = ATLAS_PADDING + image.width; column < cellWidth; ++column) std::memcpy(destination + column * 4, lastPixel, 4);
+    }
+
+    // Each level from the one above, 2x2 texels into one. Colour is weighted
+    // by alpha (a clear texel's colour is never seen), alpha is the mean.
+    for (int mip = 1; mip < ATLAS_MIP_LEVELS; ++mip) {
+        const int sourceWidth = cellWidth >> (mip - 1);
+        const int width = cellWidth >> mip;
+        const int height = cellHeight >> mip;
+        const std::vector<unsigned char>& source = levels[mip - 1];
+        std::vector<unsigned char>& destination = levels[mip];
+        destination.resize(static_cast<size_t>(width) * height * 4);
+
+        for (int row = 0; row < height; ++row) {
+            for (int column = 0; column < width; ++column) {
+                const unsigned char* texels[4] = {
+                    source.data() + (static_cast<size_t>(row * 2) * sourceWidth + column * 2) * 4,
+                    source.data() + (static_cast<size_t>(row * 2) * sourceWidth + column * 2 + 1) * 4,
+                    source.data() + (static_cast<size_t>(row * 2 + 1) * sourceWidth + column * 2) * 4,
+                    source.data() + (static_cast<size_t>(row * 2 + 1) * sourceWidth + column * 2 + 1) * 4,
+                };
+
+                unsigned alphaSum = 0;
+                unsigned weighted[3] = {0, 0, 0};
+                unsigned plain[3] = {0, 0, 0};
+                for (const unsigned char* texel : texels) {
+                    alphaSum += texel[3];
+                    for (int channel = 0; channel < 3; ++channel) {
+                        weighted[channel] += static_cast<unsigned>(texel[channel]) * texel[3];
+                        plain[channel] += texel[channel];
+                    }
+                }
+
+                unsigned char* out = destination.data() + (static_cast<size_t>(row) * width + column) * 4;
+                for (int channel = 0; channel < 3; ++channel)
+                    out[channel] = static_cast<unsigned char>(alphaSum > 0 ? (weighted[channel] + alphaSum / 2) / alphaSum : (plain[channel] + 2) / 4);
+                out[3] = static_cast<unsigned char>((alphaSum + 2) / 4);
+            }
+        }
+    }
+
+    return levels;
 }
 
 // Textures first used last frame that the atlas lacks (the editor, and
@@ -734,7 +796,7 @@ void RendererCore::ServiceLateTextures() {
         const fs::path path = ProjectManager::GetAssetsPath() / fs::path(fileName).lexically_normal();
         const DecodedImage* image = AssetFS::IsFile(path) ? GetDecodedImage(path) : nullptr;
 
-        if (image == nullptr || image->width + ATLAS_PADDING * 2 > ATLAS_SIZE || image->height + ATLAS_PADDING * 2 > ATLAS_SIZE) {
+        if (image == nullptr || AtlasCellSize(image->width) > ATLAS_SIZE || AtlasCellSize(image->height) > ATLAS_SIZE) {
             unresolvedLevelTextures.insert(fileName);
             continue;
         }
@@ -750,19 +812,13 @@ void RendererCore::ServiceLateTextures() {
             continue;
         }
 
-        // The image with its edges repeated ATLAS_PADDING out, as the full build pads.
-        const int paddedWidth = image->width + ATLAS_PADDING * 2;
-        const int paddedHeight = image->height + ATLAS_PADDING * 2;
-        std::vector<unsigned char> padded(static_cast<size_t>(paddedWidth) * paddedHeight * 4);
-        for (int row = 0; row < paddedHeight; ++row) {
-            const int sourceRow = std::clamp(row - ATLAS_PADDING, 0, image->height - 1);
-            for (int column = 0; column < paddedWidth; ++column) {
-                const int sourceColumn = std::clamp(column - ATLAS_PADDING, 0, image->width - 1);
-                std::memcpy(padded.data() + (static_cast<size_t>(row) * paddedWidth + column) * 4,
-                            image->pixels.data() + (static_cast<size_t>(sourceRow) * image->width + sourceColumn) * 4, 4);
-            }
-        }
-        UploadAtlasRegionGpu(page, x - ATLAS_PADDING, y - ATLAS_PADDING, paddedWidth, paddedHeight, padded.data());
+        // Its cell and the cell's mips, as the full build makes them.
+        const std::vector<std::vector<unsigned char>> cell = BuildAtlasCellMips(*image);
+        const int cellWidth = AtlasCellSize(image->width);
+        const int cellHeight = AtlasCellSize(image->height);
+        for (int mip = 0; mip < ATLAS_MIP_LEVELS; ++mip)
+            UploadAtlasRegionGpu(page, mip, (x - ATLAS_PADDING) >> mip, (y - ATLAS_PADDING) >> mip, cellWidth >> mip, cellHeight >> mip,
+                                 cell[mip].data());
 
         constexpr float halfTexel = .5f;
         textureRegions.push_back({
