@@ -200,6 +200,30 @@
       "downloadUrl": "https://github.com/BenBerke/Tilky-Engine/releases/download/v2.2.3/Tilky_Engine-macOS-arm64-2.2.3.zip",
       "size": 101900133,
       "sha256": "69d25507555343e543c98a6c444af57c54ee90b8b7526e352e09a6797b957e2c"
+    },
+    {
+      "version": "2.2.4",
+      "platform": "linux-x64",
+      "channel": "stable",
+      "downloadUrl": "https://github.com/BenBerke/Tilky-Engine/releases/download/v2.2.4/Tilky_Engine-Linux-x64-2.2.4.zip",
+      "size": 108525272,
+      "sha256": "e1bf98e69af7f00652e3a82f22fbc92cb9b86252898ae923c2e532970bf12ce3"
+    },
+    {
+      "version": "2.2.4",
+      "platform": "windows-x64",
+      "channel": "stable",
+      "downloadUrl": "https://github.com/BenBerke/Tilky-Engine/releases/download/v2.2.4/Tilky_Engine-Windows-x64-2.2.4.zip",
+      "size": 92506535,
+      "sha256": "59c3c14acc200ae527abcc90fa4884576129a1af9caa3b6278a6f0212c3ab7d1"
+    },
+    {
+      "version": "2.2.4",
+      "platform": "macos-arm64",
+      "channel": "stable",
+      "downloadUrl": "https://github.com/BenBerke/Tilky-Engine/releases/download/v2.2.4/Tilky_Engine-macOS-arm64-2.2.4.zip",
+      "size": 101970837,
+      "sha256": "b51754a1d7209977bbc73cee51ac95a9a59fa7c054b0fdf376d12ec2502f7e98"
     }
   ]
 }
