@@ -3324,4 +3324,8 @@ namespace MapEditorInternal {
 
         editingEntity = false;
     }
+
+    EntityTransformUndo FindDragCarriedEntities(const Level& level, const std::vector<Vector2>& movingPoints) {
+        return FindCarriedEntities(level, movingPoints);
+    }
 }

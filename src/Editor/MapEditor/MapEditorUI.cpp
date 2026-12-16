@@ -7319,6 +7319,65 @@ namespace MapEditorInternal {
         return (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
     }
 
+    // Geometry Mode's Rotate row: degrees for the whole selection (positive
+    // turns anticlockwise on the map), live, then -90/+90 buttons. Dragging
+    // the field steps by 15 degrees while snapping is on (the snap key held
+    // turns that off); a typed value is used as it is.
+    void DrawGeometryRotateRow() {
+        constexpr float SNAP_STEP = 15.0f;
+
+        static bool dragging = false;
+        static float rawDrag = 0.0f; // the field's own drag value, before snapping
+
+        const float angle = GeometryRotationAngle();
+        const bool snap = gridSnapEnabled && !GetKeyBind(KEYBIND_DISABLE_SNAP);
+        const auto snapped = [snap](const float value) { return snap ? std::round(value / SNAP_STEP) * SNAP_STEP : value; };
+
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(Get("editor.geometry.rotate").c_str());
+        ImGui::SameLine();
+
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const float buttonWidth = ImGui::CalcTextSize("+90").x + style.FramePadding.x * 2.0f;
+        ImGui::SetNextItemWidth(std::max(40.0f, ImGui::GetContentRegionAvail().x - (buttonWidth + style.ItemSpacing.x) * 2.0f));
+
+        // While dragging, the field moves its own unsnapped value and shows
+        // the snapped one it applies; typing shows and edits the real value.
+        float value = dragging ? rawDrag : angle;
+        char format[32];
+        if (dragging) std::snprintf(format, sizeof(format), "%.1f", snapped(rawDrag));
+        else std::snprintf(format, sizeof(format), "%%.1f");
+
+        const bool changed = ImGui::DragFloat("##RotateWalls", &value, 0.5f, 0.0f, 0.0f, format);
+        const bool active = ImGui::IsItemActive();
+        const bool typing = active && ImGui::TempInputIsActive(ImGui::GetItemID());
+
+        if (active && !typing) {
+            dragging = true;
+            rawDrag = value;
+            if (snapped(rawDrag) != angle) SetGeometryRotation(snapped(rawDrag));
+        }
+        else {
+            dragging = false;
+            if (changed && value != angle) SetGeometryRotation(value);
+        }
+
+        if (ImGui::IsItemDeactivated()) {
+            dragging = false;
+            EndGeometryRotation();
+        }
+
+        HoverTooltip(Get("editor.tooltip.geometry.rotate").c_str());
+
+        ImGui::SameLine();
+        if (ImGui::Button("-90##RotateWalls", ImVec2(buttonWidth, 0.0f))) RotateSelectedWallsBy(-90.0f);
+        HoverTooltip(Get("editor.tooltip.geometry.rotate_cw").c_str());
+
+        ImGui::SameLine();
+        if (ImGui::Button("+90##RotateWalls", ImVec2(buttonWidth, 0.0f))) RotateSelectedWallsBy(90.0f);
+        HoverTooltip(Get("editor.tooltip.geometry.rotate_ccw").c_str());
+    }
+
     // Geometry / Wall Edit Mode's panel: the selection's facts, actions on
     // it, filters and the shortcuts. The wall's own properties stay in the
     // wall inspector, which a right click opens.
@@ -7459,6 +7518,8 @@ namespace MapEditorInternal {
             NotifyActionResult(MergeSelectedWalls(), "editor.geometry.merge_done", "editor.geometry.merge_nothing");
         ImGui::EndDisabled();
         HoverTooltip(FormatKeyBinds(Get("editor.tooltip.geometry.merge")).c_str());
+
+        DrawGeometryRotateRow();
 
         ImGui::EndDisabled();
 

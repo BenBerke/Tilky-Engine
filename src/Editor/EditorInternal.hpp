@@ -1379,6 +1379,13 @@ namespace MapEditorInternal {
                                  const std::vector<Vector2>& movingPoints,
                                  const Vector2& delta);
 
+    // The same, with any change of position: `offset` gives where each
+    // moving point (as captured) goes. Rotation uses it.
+    void ApplyGeometryPointMap(const std::vector<Wall>& originalWalls,
+                               const std::vector<Sector>& originalSectors,
+                               const std::vector<Vector2>& movingPoints,
+                               const std::function<Vector2(const Vector2&)>& offset);
+
     // The two post-edit rebuilds. Which one an edit needs depends on
     // whether it changed the *shape* of the level or its *topology*:
     //
@@ -1603,6 +1610,24 @@ namespace MapEditorInternal {
     // references are kept, or cleared when pasting into another level.
     // Returns how many walls the paste left (0: nothing pasted).
     int PasteWallClipboard(const Vector2& topLeft);
+
+    // Geometry Mode's Rotate field. The selected walls' corners turn about
+    // the centre of their bounding box, `degrees` in total for this
+    // selection (the field's value; 0 again once the selection changes or
+    // the walls are changed some other way). Corners shared with unselected
+    // walls take those along, like a drag, and entities in rooms that turn
+    // whole go with them. Live: SetGeometryRotation every change, then
+    // EndGeometryRotation once (one undo step, joining onto walls it now
+    // touches like the end of a drag).
+    [[nodiscard]] float GeometryRotationAngle();
+    void SetGeometryRotation(float degrees);
+    void EndGeometryRotation();
+    // Turns the selection by `degrees` more, as one step (the ±90 buttons).
+    void RotateSelectedWallsBy(float degrees);
+
+    // The entities a drag of these points carries (MapEditorInput.cpp).
+    struct EntityTransformUndo;
+    [[nodiscard]] EntityTransformUndo FindDragCarriedEntities(const Level& level, const std::vector<Vector2>& movingPoints);
 
     // Toast for a panel action: `doneKey` (with the count) when it did
     // something, `nothingKey` when it didn't.

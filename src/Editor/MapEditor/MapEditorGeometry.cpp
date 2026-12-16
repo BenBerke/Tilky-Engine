@@ -2857,6 +2857,15 @@ namespace MapEditorInternal {
                                  const std::vector<Sector>& originalSectors,
                                  const std::vector<Vector2>& movingPoints,
                                  const Vector2& delta) {
+        ApplyGeometryPointMap(originalWalls, originalSectors, movingPoints, [&delta](const Vector2& point) -> Vector2 {
+            return {point.x + delta.x, point.y + delta.y};
+        });
+    }
+
+    void ApplyGeometryPointMap(const std::vector<Wall>& originalWalls,
+                               const std::vector<Sector>& originalSectors,
+                               const std::vector<Vector2>& movingPoints,
+                               const std::function<Vector2(const Vector2&)>& offset) {
         Level& level = LevelManager::CurrentLevel();
 
         const auto follows = [&](const Vector2& point) {
@@ -2864,10 +2873,6 @@ namespace MapEditorInternal {
                 if (SamePoint(movingPoint, point)) return true;
 
             return false;
-        };
-
-        const auto offset = [&](const Vector2& point) -> Vector2 {
-            return {point.x + delta.x, point.y + delta.y};
         };
 
         std::unordered_map<ID, const Wall*> originalWallByID;
@@ -3926,6 +3931,223 @@ namespace MapEditorInternal {
         MarkUnsavedChanges();
 
         return static_cast<int>(pastedWalls.size());
+    }
+
+    // =========================================================================
+    //  Rotate field (Geometry Mode panel)
+    // =========================================================================
+
+    namespace {
+        struct RotateSession {
+            // What the field's value belongs to: this selection, in this
+            // level, with its walls where `expected` says.
+            LevelID levelID = 0;
+            std::vector<ID> selection; // sorted
+            std::vector<std::pair<ID, std::pair<Vector2, Vector2>>> expected;
+            float angle = 0.0f;
+
+            // An edit in progress, captured at its first change: the field
+            // value then (`baseAngle`) and everything as it was.
+            bool live = false;
+            float baseAngle = 0.0f;
+            std::vector<Wall> originalWalls;
+            std::vector<Sector> originalSectors;
+            std::vector<Vector2> points;
+            std::vector<ID> touchedWalls; // every wall with one of `points` as an end
+            Vector2 centre = {0.0f, 0.0f};
+            GeometrySnapshot undo;
+            EntityTransformUndo carried;
+            bool pushed = false;
+            float applied = 0.0f; // degrees turned from the capture
+        };
+        RotateSession rotateSession;
+
+        std::vector<ID> SortedSelection() {
+            std::vector<ID> ids = selectedWalls;
+            std::ranges::sort(ids);
+            return ids;
+        }
+
+        Vector2 RotateAbout(const Vector2& point, const Vector2& centre, const float radians) {
+            const float c = std::cos(radians);
+            const float s = std::sin(radians);
+            const float x = point.x - centre.x;
+            const float y = point.y - centre.y;
+            return {centre.x + x * c - y * s, centre.y + x * s + y * c};
+        }
+
+        // Where the selected walls are now, so a later look can tell whether
+        // something else (undo, a drag) moved them since.
+        void RememberRotatedWalls(const Level& level) {
+            rotateSession.expected.clear();
+
+            for (const ID id : rotateSession.selection) {
+                const auto it = level.wallIDToIndex.find(id);
+                if (it == level.wallIDToIndex.end()) continue;
+
+                const Wall& wall = level.walls[it->second];
+                rotateSession.expected.push_back({id, {wall.start, wall.end}});
+            }
+        }
+
+        bool WallsAsRemembered(const Level& level) {
+            if (rotateSession.expected.size() != rotateSession.selection.size()) return false;
+
+            for (const auto& [id, ends] : rotateSession.expected) {
+                const auto it = level.wallIDToIndex.find(id);
+                if (it == level.wallIDToIndex.end()) return false;
+
+                const Wall& wall = level.walls[it->second];
+                if (wall.start.x != ends.first.x || wall.start.y != ends.first.y ||
+                    wall.end.x != ends.second.x || wall.end.y != ends.second.y) return false;
+            }
+
+            return true;
+        }
+
+        bool CaptureRotation(Level& level) {
+            RotateSession& session = rotateSession;
+
+            session.points.clear();
+
+            for (const ID id : session.selection) {
+                const auto it = level.wallIDToIndex.find(id);
+                if (it == level.wallIDToIndex.end()) continue;
+
+                const Wall& wall = level.walls[it->second];
+
+                for (const Vector2& point : {wall.start, wall.end})
+                    if (std::ranges::none_of(session.points, [&point](const Vector2& p) { return SamePoint(p, point); }))
+                        session.points.push_back(point);
+            }
+
+            if (session.points.empty()) return false;
+
+            Vector2 min = session.points.front();
+            Vector2 max = min;
+
+            for (const Vector2& point : session.points) {
+                min = {std::min(min.x, point.x), std::min(min.y, point.y)};
+                max = {std::max(max.x, point.x), std::max(max.y, point.y)};
+            }
+
+            session.centre = {(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f};
+
+            session.touchedWalls.clear();
+            for (const Wall& wall : level.walls) {
+                const bool touched = std::ranges::any_of(session.points, [&wall](const Vector2& p) {
+                    return SamePoint(p, wall.start) || SamePoint(p, wall.end);
+                });
+
+                if (touched) session.touchedWalls.push_back(wall.id);
+            }
+
+            session.originalWalls = level.walls;
+            session.originalSectors = level.sectors;
+            session.undo = CaptureGeometryUndoSnapshot();
+            session.carried = FindDragCarriedEntities(level, session.points);
+            session.pushed = false;
+            session.applied = 0.0f;
+            session.baseAngle = session.angle;
+            session.live = true;
+            return true;
+        }
+    }
+
+    float GeometryRotationAngle() {
+        const Level& level = LevelManager::CurrentLevel();
+        RotateSession& session = rotateSession;
+
+        if (session.live) return session.angle;
+
+        // A new selection, another level, or walls moved some other way
+        // (undo included): the field starts again from 0.
+        if (session.levelID != level.id || session.selection != SortedSelection() ||
+            (session.angle != 0.0f && !WallsAsRemembered(level))) {
+            session = {};
+            session.levelID = level.id;
+            session.selection = SortedSelection();
+        }
+
+        return session.angle;
+    }
+
+    void SetGeometryRotation(const float degrees) {
+        Level& level = LevelManager::CurrentLevel();
+        RotateSession& session = rotateSession;
+
+        (void)GeometryRotationAngle();
+
+        if (!session.live && !CaptureRotation(level)) return;
+
+        session.angle = degrees;
+
+        const float turn = degrees - session.baseAngle;
+        if (turn == session.applied) return;
+
+        // Pushed on the first real change, so touching the field without
+        // changing it leaves no undo step.
+        if (!session.pushed) {
+            PushGeometryUndoSnapshot(session.undo, "editor.history.rotate_walls", static_cast<int>(session.selection.size()));
+            if (!session.carried.positions.empty()) undoSteps.back().carriedEntities = session.carried;
+            session.pushed = true;
+        }
+
+        // The map's y grows downwards: positive degrees turn anticlockwise on screen.
+        const float radians = -turn * Constants::DegToRad;
+        const Vector2 centre = session.centre;
+
+        // From the capture every time, so any number of changes in one edit
+        // can't drift.
+        ApplyGeometryPointMap(session.originalWalls, session.originalSectors, session.points,
+                              [centre, radians](const Vector2& point) { return RotateAbout(point, centre, radians); });
+
+        for (const auto& [entityID, start] : session.carried.positions) {
+            ComponentTransform* transform = level.transforms.Get(entityID);
+            if (transform == nullptr) continue;
+
+            const Vector2 turned = RotateAbout({start.x, start.z}, centre, radians);
+            transform->SetPosition({turned.x, start.y, turned.y});
+            transform->isDirty = true;
+        }
+
+        session.applied = turn;
+    }
+
+    void EndGeometryRotation() {
+        RotateSession& session = rotateSession;
+        if (!session.live) return;
+
+        session.live = false;
+
+        const bool changed = session.pushed;
+        const float radians = -session.applied * Constants::DegToRad;
+
+        std::vector<Vector2> movedPoints;
+        movedPoints.reserve(session.points.size());
+        for (const Vector2& point : session.points) movedPoints.push_back(RotateAbout(point, session.centre, radians));
+
+        const std::vector<ID> touchedWalls = session.touchedWalls;
+
+        session.originalWalls.clear();
+        session.originalSectors.clear();
+        session.points.clear();
+        session.touchedWalls.clear();
+        session.undo = {};
+        session.carried = {};
+
+        if (!changed) return;
+
+        // Like the end of a drag: corners that landed on other walls join them.
+        RebuildGeometryAfterWallDrag(movedPoints, touchedWalls);
+        MarkUnsavedChanges();
+
+        RememberRotatedWalls(LevelManager::CurrentLevel());
+    }
+
+    void RotateSelectedWallsBy(const float degrees) {
+        SetGeometryRotation(GeometryRotationAngle() + degrees);
+        EndGeometryRotation();
     }
 
     int ApplyToSelectedWalls(const WallBatchValues& values) {
