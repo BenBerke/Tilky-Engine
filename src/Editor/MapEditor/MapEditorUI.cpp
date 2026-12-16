@@ -182,6 +182,8 @@ namespace {
     constexpr Vector3 defaultNormalWallColor = {205, 205, 205};
     constexpr Vector3 defaultPortalWallColor = {150, 150, 150};
     constexpr Vector3 defaultHighlightedWallColor = {80, 220, 255};
+    constexpr Vector3 defaultWallTickColor = {205, 205, 205};
+    constexpr Vector3 defaultPortalWallTickColor = {150, 150, 150};
 
     constexpr Vector3 defaultLinedefColor = {135, 206, 250};
     constexpr Vector3 defaultLinedefEndpointColor = {135, 206, 250};
@@ -3315,6 +3317,18 @@ namespace {
                         highlightedWallColor,
                         defaultHighlightedWallColor
                     );
+
+                    DrawColor3Setting(
+                        "editor.user_settings.wall_tick_color",
+                        wallTickColor,
+                        defaultWallTickColor
+                    );
+
+                    DrawColor3Setting(
+                        "editor.user_settings.portal_wall_tick_color",
+                        portalWallTickColor,
+                        defaultPortalWallTickColor
+                    );
                 }
             );
 
@@ -3483,6 +3497,14 @@ namespace {
             ImGui::SliderInt(Get("editor.user_settings.linedef_endpoint_size").c_str(), &linedefEndpointSize,
                              MIN_LINEDEF_ENDPOINT_SIZE, MAX_LINEDEF_ENDPOINT_SIZE);
             HoverTooltip(Get("editor.tooltip.user_settings.linedef_endpoint_size").c_str());
+
+            ImGui::SliderFloat(Get("editor.user_settings.wall_tick_length").c_str(), &wallTickLength,
+                               MIN_WALL_TICK_LENGTH, MAX_WALL_TICK_LENGTH, "%.0f");
+            HoverTooltip(Get("editor.tooltip.user_settings.wall_tick_length").c_str());
+
+            ImGui::SliderFloat(Get("editor.user_settings.wall_tick_thickness").c_str(), &wallTickThickness,
+                               MIN_WALL_TICK_THICKNESS, MAX_WALL_TICK_THICKNESS, "%.1f");
+            HoverTooltip(Get("editor.tooltip.user_settings.wall_tick_thickness").c_str());
 
             ImGui::Separator();
             ImGui::Spacing();

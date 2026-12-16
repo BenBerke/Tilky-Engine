@@ -191,6 +191,11 @@ namespace MapEditorInternal {
     Vector3 portalWallColor = {150, 150, 150};
     Vector3 highlightedWallColor = {80, 220, 255};
 
+    Vector3 wallTickColor = {205, 205, 205};
+    Vector3 portalWallTickColor = {150, 150, 150};
+    float wallTickLength = DEFAULT_WALL_TICK_LENGTH;
+    float wallTickThickness = DEFAULT_WALL_TICK_THICKNESS;
+
     Vector3 linedefColor = {135, 206, 250};
     float linedefThickness = DEFAULT_LINEDEF_THICKNESS;
     Vector3 linedefEndpointColor = {135, 206, 250};

@@ -499,6 +499,8 @@ namespace MapEditorInternal {
             for (const std::vector<Vector2>& innerLoop : selectedSector->innerLoops) outlineLoop(innerLoop);
         }
 
+        void BuildWallMidpointTicks(const Frame& frame);
+
         void BuildWalls(Frame& frame) {
             const Level& level = LevelManager::CurrentLevel();
 
@@ -531,6 +533,53 @@ namespace MapEditorInternal {
                 else if (hovered && (wallOverlay ? !selected : !(editingWall && selected))) flags |= Editor2D::LINE_HOVERED;
 
                 frame.wallFlags.push_back(flags);
+            }
+
+            BuildWallMidpointTicks(frame);
+        }
+
+        // A short tick out of every wall's middle, toward its front sector
+        // (the one on the right of start->end), or into its only sector.
+        // The midpoint snaps like a corner (ResolveSnapPointExcluding).
+        void BuildWallMidpointTicks(const Frame& frame) {
+            const Level& level = LevelManager::CurrentLevel();
+            canvas.layer = Layer::AfterLinedefs;
+            canvas.SetBlend(true);
+
+            // User Settings: length 0 hides them.
+            const float tickLength = wallTickLength;
+            const float tickWidth = wallTickThickness;
+            if (tickLength <= 0.0f) return;
+            const float minWallPixels = 3.0f * tickLength;
+            const float margin = tickLength + tickWidth;
+
+            for (std::size_t i = 0; i < level.walls.size(); ++i) {
+                const Wall& wall = level.walls[i];
+                if (frame.wallFlags[i] & Editor2D::LINE_HIDDEN) continue;
+
+                const Vector2 a = Screen(wall.start);
+                const Vector2 b = Screen(wall.end);
+                const float dx = b.x - a.x;
+                const float dy = b.y - a.y;
+                const float length = std::sqrt(dx * dx + dy * dy);
+                if (length < minWallPixels) continue;
+
+                const Vector2 middle = {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f};
+                if (middle.x < -margin || middle.y < -margin || middle.x > static_cast<float>(screenWidth) + margin ||
+                    middle.y > static_cast<float>(screenHeight) + margin)
+                    continue;
+
+                // Right of start->end (the front side); flipped when only the
+                // back has a sector.
+                float side = 1.0f;
+                if (wall.frontSector == INVALID_ID && wall.backSector != INVALID_ID) side = -1.0f;
+                const Vector2 normal = {dy / length * side, -dx / length * side};
+
+                const bool portal = !(wall.frontSector == INVALID_ID || wall.backSector == INVALID_ID);
+                Vector4 color = Rgba01(portal ? portalWallTickColor : wallTickColor);
+                color.w = (frame.wallFlags[i] & Editor2D::LINE_FAINT) ? frame.style.wallFaintAlpha : frame.style.wallAlpha;
+
+                canvas.Band(middle, {middle.x + normal.x * tickLength, middle.y + normal.y * tickLength}, tickWidth, 0.0f, color);
             }
         }
 

@@ -225,6 +225,8 @@ namespace MapEditorInternal {
             LoadColor3("normalWallColor", normalWallColor);
             LoadColor3("portalWallColor", portalWallColor);
             LoadColor3("highlightedWallColor", highlightedWallColor);
+            LoadColor3("wallTickColor", wallTickColor);
+            LoadColor3("portalWallTickColor", portalWallTickColor);
             LoadColor3("linedefColor", linedefColor);
             LoadColor3("linedefEndpointColor", linedefEndpointColor);
             LoadColor3("hoveredSectorColor", hoveredSectorColor);
@@ -349,6 +351,16 @@ namespace MapEditorInternal {
                 settings.value("linedefEndpointSize", DEFAULT_LINEDEF_ENDPOINT_SIZE),
                 MIN_LINEDEF_ENDPOINT_SIZE,
                 MAX_LINEDEF_ENDPOINT_SIZE
+            );
+            wallTickLength = std::clamp(
+                settings.value("wallTickLength", DEFAULT_WALL_TICK_LENGTH),
+                MIN_WALL_TICK_LENGTH,
+                MAX_WALL_TICK_LENGTH
+            );
+            wallTickThickness = std::clamp(
+                settings.value("wallTickThickness", DEFAULT_WALL_TICK_THICKNESS),
+                MIN_WALL_TICK_THICKNESS,
+                MAX_WALL_TICK_THICKNESS
             );
 
 #ifndef TILKY_STANDALONE
@@ -532,6 +544,12 @@ namespace MapEditorInternal {
                     {"highlightedWallColor",
                      SerializeColor(highlightedWallColor)},
 
+                    {"wallTickColor",
+                     SerializeColor(wallTickColor)},
+
+                    {"portalWallTickColor",
+                     SerializeColor(portalWallTickColor)},
+
                     {"linedefColor",
                      SerializeColor(linedefColor)},
 
@@ -640,7 +658,9 @@ namespace MapEditorInternal {
                 {"colliderOutlineThickness", colliderOutlineThickness},
                 {"entitySquareSize", entitySquareSize},
                 {"linedefThickness", linedefThickness},
-                {"linedefEndpointSize", linedefEndpointSize}
+                {"linedefEndpointSize", linedefEndpointSize},
+                {"wallTickLength", wallTickLength},
+                {"wallTickThickness", wallTickThickness}
             };
 
 #ifndef TILKY_STANDALONE

@@ -594,6 +594,14 @@ namespace MapEditorInternal {
     constexpr int DEFAULT_LINEDEF_ENDPOINT_SIZE = 3;
     constexpr int MIN_LINEDEF_ENDPOINT_SIZE = 1;
     constexpr int MAX_LINEDEF_ENDPOINT_SIZE = 15;
+
+    constexpr float DEFAULT_WALL_TICK_LENGTH = 8.0f;
+    constexpr float MIN_WALL_TICK_LENGTH = 0.0f; // 0 hides the ticks
+    constexpr float MAX_WALL_TICK_LENGTH = 30.0f;
+
+    constexpr float DEFAULT_WALL_TICK_THICKNESS = 2.0f;
+    constexpr float MIN_WALL_TICK_THICKNESS = 1.0f;
+    constexpr float MAX_WALL_TICK_THICKNESS = 10.0f;
     constexpr float MAX_TEXTURE_FIELD_SIZE = 512.0f;
 
     // Selection within the UI Editor. Independent of selectedEntity/editingEntity
@@ -724,6 +732,13 @@ namespace MapEditorInternal {
     extern Vector3 normalWallColor;
     extern Vector3 portalWallColor;
     extern Vector3 highlightedWallColor;
+
+    // The tick out of every wall's middle on the 2D map: colour for
+    // one-sided and portal walls, length and width in pixels.
+    extern Vector3 wallTickColor;
+    extern Vector3 portalWallTickColor;
+    extern float wallTickLength;
+    extern float wallTickThickness;
 
     // Linedefs: the line in pixels, and the square at each end (size =
     // its width and height in pixels).

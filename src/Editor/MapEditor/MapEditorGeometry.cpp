@@ -348,9 +348,12 @@ namespace MapEditorInternal {
 
             const std::vector<Wall>& snapCandidateWalls = filteringWalls ? candidateWalls : level.walls;
 
+            // A wall's midpoint (the tick the 2D map draws there) snaps
+            // just like its corners; the nearest of all of them wins.
             for (const Wall& wall : snapCandidateWalls) {
                 consider(wall.start);
                 consider(wall.end);
+                consider((wall.start + wall.end) * 0.5f);
             }
 
             if (found) return best;
