@@ -9,9 +9,13 @@
 #include <cmath>
 #include <filesystem>
 #include <limits>
+#include <map>
+#include <optional>
 #include <random>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 
 #include <spdlog/spdlog.h>
 
@@ -24,6 +28,7 @@
 #include "Headers/Map/WallPieces.hpp"
 #include "Headers/Math/Constants.hpp"
 #include "Headers/Math/Quaternion/QuaternionMath.hpp"
+#include "Headers/Objects/EntityTransfer.hpp"
 #include "Headers/Objects/Prefab.hpp"
 #include "Headers/Objects/SectorPreset.hpp"
 #include "Headers/Editor/ImGuiDrawFunctions.hpp"
@@ -3540,6 +3545,387 @@ namespace MapEditorInternal {
         }
 
         return merged;
+    }
+
+    // =========================================================================
+    //  Wall clipboard (Geometry Mode's Ctrl+C/V)
+    // =========================================================================
+
+    namespace {
+        struct WallClipboard {
+            bool filled = false;
+            LevelID levelID = 0;
+
+            // As they were copied, with their own IDs, in level order.
+            std::vector<Wall> walls;
+
+            // Every sector whose outline was all copied: only its
+            // properties are used, never its ID or shape.
+            std::vector<Sector> sectors;
+
+            // The walls' bounding box's top-left corner (smallest x and y:
+            // the map's y grows downwards).
+            Vector2 topLeft = {0.0f, 0.0f};
+        };
+        WallClipboard wallClipboard;
+
+        // Whether the wall is one edge of one of the sector's holes.
+        bool OnInnerLoop(const Sector& sector, const Wall& wall) {
+            for (const std::vector<Vector2>& loop : sector.innerLoops) {
+                for (size_t i = 0; i < loop.size(); ++i) {
+                    const Vector2& a = loop[i];
+                    const Vector2& b = loop[(i + 1) % loop.size()];
+
+                    if ((NearlySame(wall.start, a) && NearlySame(wall.end, b)) ||
+                        (NearlySame(wall.start, b) && NearlySame(wall.end, a))) return true;
+                }
+            }
+
+            return false;
+        }
+
+        // A point inside the sector (the centre of its first triangle).
+        std::optional<Vector2> InsidePoint(const Sector& sector) {
+            if (sector.triangles.empty()) return std::nullopt;
+
+            const Triangle& t = sector.triangles.front();
+            return Vector2{(t.a.x + t.b.x + t.c.x) / 3.0f, (t.a.y + t.b.y + t.c.y) / 3.0f};
+        }
+
+        // Marks a pasted wall through PlanarizeWalls: split pieces copy the
+        // whole wall, name included, so each piece still says which copied
+        // wall it came from. Taken off again straight after.
+        constexpr std::string_view PASTE_MARK = "\x01paste:";
+
+        void ReplaceSectorID(Level& level, const ID from, const ID to) {
+            for (Wall& wall : level.walls) {
+                if (wall.frontSector == from) wall.frontSector = to;
+                if (wall.backSector == from) wall.backSector = to;
+            }
+        }
+    }
+
+    bool WallClipboardEmpty() {
+        return !wallClipboard.filled || wallClipboard.walls.empty();
+    }
+
+    int CopySelectedWalls() {
+        const Level& level = LevelManager::CurrentLevel();
+
+        std::unordered_set<ID> selected;
+        for (const ID id : selectedWalls)
+            if (level.wallIDToIndex.contains(id)) selected.insert(id);
+
+        if (selected.empty()) return 0;
+
+        WallClipboard copied;
+        copied.filled = true;
+        copied.levelID = level.id;
+
+        std::vector<ID> touchedSectors;
+
+        for (const Wall& wall : level.walls) {
+            if (!selected.contains(wall.id)) continue;
+
+            copied.walls.push_back(wall);
+
+            for (const ID side : {wall.frontSector, wall.backSector})
+                if (side != INVALID_ID && std::ranges::find(touchedSectors, side) == touchedSectors.end()) touchedSectors.push_back(side);
+        }
+
+        Vector2 minPoint = copied.walls.front().start;
+        for (const Wall& wall : copied.walls) {
+            for (const Vector2& point : {wall.start, wall.end}) {
+                minPoint.x = std::min(minPoint.x, point.x);
+                minPoint.y = std::min(minPoint.y, point.y);
+            }
+        }
+        copied.topLeft = minPoint;
+
+        // A sector comes along when every wall of its outline is copied.
+        // Its holes' walls don't count (a room copied without its pillar is
+        // still the room), nor do loose walls with it on both sides.
+        for (const ID sectorID : touchedSectors) {
+            const Sector* sector = level.GetSector(sectorID);
+            if (sector == nullptr) continue;
+
+            bool closed = true;
+            bool any = false;
+
+            for (const Wall& wall : level.walls) {
+                if (wall.frontSector != sectorID && wall.backSector != sectorID) continue;
+                if (wall.frontSector == wall.backSector || OnInnerLoop(*sector, wall)) continue;
+
+                any = true;
+                if (!selected.contains(wall.id)) {
+                    closed = false;
+                    break;
+                }
+            }
+
+            if (!closed || !any) continue;
+
+            Sector& kept = copied.sectors.emplace_back(*sector);
+
+            // Pointers into this level and shape: not wanted, and not safe to keep.
+            kept.children.clear();
+            kept.entitiesInside.clear();
+            kept.neighbors.clear();
+            kept.walls.clear();
+            kept.pvs.clear();
+            kept.linedefs.clear();
+        }
+
+        const int count = static_cast<int>(copied.walls.size());
+        wallClipboard = std::move(copied);
+        return count;
+    }
+
+    int PasteWallClipboard(const Vector2& topLeft) {
+        if (WallClipboardEmpty()) return 0;
+
+        Level& level = LevelManager::CurrentLevel();
+        const WallClipboard& clipboard = wallClipboard;
+
+        // References to anything that wasn't copied stay as they are, but
+        // only in the level they were copied from: elsewhere those IDs are
+        // other things, so the references are cleared.
+        const bool sameLevel = clipboard.levelID == level.id;
+
+        GeometrySnapshot before = CaptureGeometryUndoSnapshot();
+
+        std::unordered_set<ID> oldSectorIDs;
+        for (const Sector& sector : level.sectors) oldSectorIDs.insert(sector.id);
+
+        std::unordered_set<ID> copiedSectorIDs;
+        for (const Sector& sector : clipboard.sectors) copiedSectorIDs.insert(sector.id);
+
+        const Vector2 offset = {topLeft.x - clipboard.topLeft.x, topLeft.y - clipboard.topLeft.y};
+
+        std::vector<Wall> walls = level.walls;
+        ID nextWallID = level.nextWallID;
+
+        // Copied wall ID -> its copy's ID.
+        std::unordered_map<ID, ID> wallMap;
+        std::vector<ID> pastedIDs;
+
+        for (size_t i = 0; i < clipboard.walls.size(); ++i) {
+            Wall wall = clipboard.walls[i];
+            wall.id = nextWallID++;
+            wall.start = {wall.start.x + offset.x, wall.start.y + offset.y};
+            wall.end = {wall.end.x + offset.x, wall.end.y + offset.y};
+            wall.RefreshDerived();
+            wall.name = std::string(PASTE_MARK) + std::to_string(i);
+
+            wallMap[clipboard.walls[i].id] = wall.id;
+            pastedIDs.push_back(wall.id);
+            walls.push_back(std::move(wall));
+        }
+
+        // A gateway goes to the copy of its target, or nowhere when its
+        // target wasn't copied.
+        for (size_t i = walls.size() - pastedIDs.size(); i < walls.size(); ++i) {
+            Wall& wall = walls[i];
+            if (wall.gatewayTarget == INVALID_ID) continue;
+
+            const auto it = wallMap.find(wall.gatewayTarget);
+            wall.gatewayTarget = it != wallMap.end() ? it->second : INVALID_ID;
+        }
+
+        MapTopology::PlanarizeWalls(walls, nextWallID, pastedIDs);
+
+        // Every wall that came from the paste (pieces too) -> the index of
+        // the copied wall it came from. The marks come off here.
+        std::unordered_map<ID, size_t> pieceSource;
+
+        for (Wall& wall : walls) {
+            if (!wall.name.starts_with(PASTE_MARK)) continue;
+
+            const size_t index = std::stoul(wall.name.substr(PASTE_MARK.size()));
+            pieceSource[wall.id] = index;
+            wall.name = clipboard.walls[index].name;
+        }
+
+        level.walls = std::move(walls);
+        level.nextWallID = nextWallID;
+
+        if (!MapTopology::RebuildSectorsFromWalls(level)) {
+            RestoreGeometrySnapshot(before);
+            return 0;
+        }
+
+        // Which new sector each copied sector became: the one the pasted
+        // walls have on the side the copied sector was on, by majority.
+        std::map<ID, std::map<ID, int>> votes;
+
+        for (const Wall& wall : level.walls) {
+            const auto it = pieceSource.find(wall.id);
+            if (it == pieceSource.end()) continue;
+
+            const Wall& source = clipboard.walls[it->second];
+
+            if (copiedSectorIDs.contains(source.frontSector) && wall.frontSector != INVALID_ID) ++votes[source.frontSector][wall.frontSector];
+            if (copiedSectorIDs.contains(source.backSector) && wall.backSector != INVALID_ID) ++votes[source.backSector][wall.backSector];
+        }
+
+        struct Candidate { int count; ID source; ID target; };
+        std::vector<Candidate> candidates;
+        for (const auto& [source, targets] : votes)
+            for (const auto& [target, count] : targets) candidates.push_back({count, source, target});
+
+        std::ranges::stable_sort(candidates, [](const Candidate& a, const Candidate& b) { return a.count > b.count; });
+
+        std::unordered_map<ID, ID> sectorMap; // copied sector ID -> pasted sector ID
+        std::unordered_set<ID> claimed;
+
+        for (const Candidate& candidate : candidates) {
+            if (sectorMap.contains(candidate.source) || claimed.contains(candidate.target)) continue;
+
+            sectorMap[candidate.source] = candidate.target;
+            claimed.insert(candidate.target);
+        }
+
+        // A pasted room may have kept the ID of a sector that was already
+        // there (when it covers that sector's old sample point): the rest of
+        // that sector gets its ID and identity back, and the pasted room a
+        // new ID. When nothing of it is left outside the paste, the room is
+        // that old sector and keeps its own properties.
+        for (auto it = sectorMap.begin(); it != sectorMap.end();) {
+            const ID target = it->second;
+
+            if (!oldSectorIDs.contains(target)) {
+                ++it;
+                continue;
+            }
+
+            const auto old = std::ranges::find(before.sectors, target, &Sector::id);
+
+            Sector* heir = nullptr;
+
+            if (old != before.sectors.end()) {
+                for (Sector& sector : level.sectors) {
+                    if (oldSectorIDs.contains(sector.id) || claimed.contains(sector.id)) continue;
+
+                    const std::optional<Vector2> inside = InsidePoint(sector);
+                    if (!inside || !Geometry::IsPointInPolygon(old->vertices, old->innerLoops, *inside)) continue;
+
+                    if (heir == nullptr || sector.area > heir->area) heir = &sector;
+                }
+            }
+
+            if (heir == nullptr) {
+                claimed.erase(target);
+                it = sectorMap.erase(it);
+                continue;
+            }
+
+            const ID fresh = level.nextSectorID++;
+            const ID heirID = heir->id;
+
+            ReplaceSectorID(level, target, fresh);
+            ReplaceSectorID(level, heirID, target);
+
+            heir->id = target;
+            heir->name = old->name;
+            heir->scripts = old->scripts;
+            heir->nextScriptInstanceID = old->nextScriptInstanceID;
+            heir->presetLink = old->presetLink;
+            heir->floors = old->floors;
+            heir->parentID = old->parentID;
+
+            for (Sector& sector : level.sectors)
+                if (sector.id == target && &sector != heir) sector.id = fresh;
+
+            claimed.erase(target);
+            claimed.insert(fresh);
+            it->second = fresh;
+            ++it;
+        }
+
+        MapQueries::RebuildSectorRuntimeLinks(level);
+
+        // Each pasted sector takes its copied sector's properties.
+        for (const Sector& source : clipboard.sectors) {
+            const auto it = sectorMap.find(source.id);
+            if (it == sectorMap.end()) continue;
+
+            Sector* target = level.GetSector(it->second);
+            if (target == nullptr) continue;
+
+            target->name = source.name;
+            target->scripts = source.scripts;
+            target->nextScriptInstanceID = source.nextScriptInstanceID;
+            target->presetLink = source.presetLink;
+            target->floors = source.floors;
+            target->light = source.light;
+            target->lightFade = {};
+
+            for (SectorFloor& floor : target->floors) {
+                floor.floorMove = {};
+                floor.ceilingMove = {};
+                floor.floorDelta = 0.0f;
+                for (Event& event : floor.events) event.triggerCount = 0;
+            }
+
+            // The copy of its parent when that was copied too.
+            if (const auto parent = sectorMap.find(source.parentID); parent != sectorMap.end()) target->parentID = parent->second;
+            else target->parentID = sameLevel ? source.parentID : INVALID_ID;
+        }
+
+        // References between copied things follow the copies.
+        EntityTransfer::ReferenceVisitor remap;
+
+        remap.sector = [&](ID& id) {
+            // A floor's owner ID carries the floor index in its top byte.
+            const ID floorBits = id & ~0x00FFFFFFu;
+
+            if (const auto it = sectorMap.find(FloorOwnerSector(id)); it != sectorMap.end()) id = floorBits | it->second;
+            else if (!sameLevel) id = INVALID_ID;
+        };
+        remap.wall = [&](ID& id) {
+            if (const auto it = wallMap.find(id); it != wallMap.end()) id = it->second;
+            else if (!sameLevel) id = INVALID_ID;
+        };
+        if (!sameLevel) {
+            remap.linedef = [](ID& id) { id = INVALID_ID; };
+            remap.entity = [](ID& id) { id = INVALID_ID; };
+            remap.component = [](int, ID& owner, std::uint64_t& instance) {
+                owner = INVALID_ID;
+                instance = 0;
+            };
+        }
+
+        std::vector<ID> pastedWalls;
+
+        for (Wall& wall : level.walls) {
+            if (!pieceSource.contains(wall.id)) continue;
+
+            for (Event& event : wall.events) event.triggerCount = 0;
+            EntityTransfer::VisitEvents(wall.events, wall.dispatches, remap);
+            pastedWalls.push_back(wall.id);
+        }
+
+        for (const auto& [source, target] : sectorMap) {
+            Sector* sector = level.GetSector(target);
+            if (sector == nullptr) continue;
+
+            for (SectorFloor& floor : sector->floors) EntityTransfer::VisitEvents(floor.events, floor.dispatches, remap);
+            for (SectorScript& script : sector->scripts) EntityTransfer::VisitScriptValues(script.publicValues, remap);
+        }
+
+        if (pastedWalls.empty()) {
+            RestoreGeometrySnapshot(before);
+            return 0;
+        }
+
+        // Every wall of the paste ends up selected.
+        SelectWall(pastedWalls.front());
+        selectedWalls = pastedWalls;
+
+        PushGeometryUndoSnapshot(std::move(before), "editor.history.paste_walls", static_cast<int>(pastedWalls.size()));
+        MarkUnsavedChanges();
+
+        return static_cast<int>(pastedWalls.size());
     }
 
     int ApplyToSelectedWalls(const WallBatchValues& values) {

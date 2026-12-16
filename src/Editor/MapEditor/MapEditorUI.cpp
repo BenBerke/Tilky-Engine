@@ -7552,6 +7552,7 @@ namespace MapEditorInternal {
             HintText(Get("editor.geometry.hint.drag").c_str());
             HintText(FormatKeyBinds(Get("editor.geometry.hint.split")).c_str());
             HintText(FormatKeyBinds(Get("editor.geometry.hint.delete")).c_str());
+            HintText(FormatKeyBinds(Get("editor.geometry.hint.copy")).c_str());
         }
     }
 

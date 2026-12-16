@@ -2338,10 +2338,14 @@ namespace MapEditorInternal {
         // on the hovered entity's sprite texture.
         bool HandleCanvasTextureShortcuts(Level& level, const Vector2& mouseWorld, const bool mouseBlockedByImGui) {
             const bool entityMode = currentMode == MODE_ENTITY;
+            // Geometry Mode's Ctrl+C/V copy and paste walls (the wall
+            // clipboard); only Alt+C/V are textures there.
+            const bool wallMode = currentMode == MODE_GEOMETRY && !linedefMode;
+            const bool plainTextureKeys = !entityMode && !wallMode;
             const bool copyWithPlacement = GetComboDown(COMBO_RT_COPY_TEXTURE_PLACEMENT);
-            const bool copy = copyWithPlacement || (!entityMode && GetComboDown(COMBO_RT_COPY_TEXTURE));
+            const bool copy = copyWithPlacement || (plainTextureKeys && GetComboDown(COMBO_RT_COPY_TEXTURE));
             const bool pasteWithPlacement = GetComboDown(COMBO_RT_PASTE_TEXTURE_PLACEMENT);
-            const bool paste = pasteWithPlacement || (!entityMode && GetComboDown(COMBO_RT_PASTE_TEXTURE));
+            const bool paste = pasteWithPlacement || (plainTextureKeys && GetComboDown(COMBO_RT_PASTE_TEXTURE));
 
             if (!copy && !paste) return false;
 
@@ -3267,6 +3271,25 @@ namespace MapEditorInternal {
 
             if (GetComboDown(COMBO_PASTE_ENTITIES)) [[unlikely]]
                 PasteEntityClipboard(level, mouseWorld, "editor.history.paste_entities");
+        }
+
+        if (!textureShortcutTaken && currentMode == MODE_GEOMETRY && !linedefMode) {
+            if (GetComboDown(COMBO_COPY_WALLS)) [[unlikely]]
+                NotifyActionResult(CopySelectedWalls(), "editor.geometry.copy_done", "editor.geometry.copy_nothing");
+
+            if (GetComboDown(COMBO_PASTE_WALLS)) [[unlikely]] {
+                if (WallClipboardEmpty()) {
+                    ImGuiDrawFunctions::ShowNotification(Localisation::Get("editor.geometry.paste_empty").c_str(), true, 2.0f);
+                }
+                else {
+                    // The copied walls' top-left corner goes to the cursor,
+                    // on the grid unless snapping is off or held off.
+                    Vector2 target = mouseWorld;
+                    if (gridSnapEnabled && !GetKeyBind(KEYBIND_DISABLE_SNAP)) target = SnapToGrid(target);
+
+                    NotifyActionResult(PasteWallClipboard(target), "editor.geometry.paste_done", "editor.geometry.paste_failed");
+                }
+            }
         }
 
         // Ctrl+Delete first: while Ctrl is held the plain Delete bind is

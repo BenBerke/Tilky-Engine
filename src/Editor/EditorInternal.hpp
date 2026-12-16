@@ -1589,6 +1589,21 @@ namespace MapEditorInternal {
     // many joins were made.
     int MergeSelectedWalls();
 
+    // Geometry Mode's wall clipboard. Copying takes the selected walls with
+    // everything on them, plus the properties of every sector whose whole
+    // outline is selected (its holes' walls don't count). Returns how many
+    // walls were copied.
+    int CopySelectedWalls();
+    [[nodiscard]] bool WallClipboardEmpty();
+
+    // Pastes the copied walls with the top-left corner of their bounding box
+    // at `topLeft`, as one undo step, and selects them. Each copied sector's
+    // copy takes its properties. References between copied walls and sectors
+    // (events, gateways, parents, script fields) point at the copies; other
+    // references are kept, or cleared when pasting into another level.
+    // Returns how many walls the paste left (0: nothing pasted).
+    int PasteWallClipboard(const Vector2& topLeft);
+
     // Toast for a panel action: `doneKey` (with the count) when it did
     // something, `nothingKey` when it didn't.
     void NotifyActionResult(int count, const char* doneKey, const char* nothingKey);
@@ -1970,6 +1985,8 @@ namespace MapEditorInternal {
         COMBO_ADD_COMMENT,
         COMBO_TOGGLE_SNAP_TO_FLOOR, // selected entities
         COMBO_MERGE_WALLS,          // Geometry Mode: selected walls
+        COMBO_COPY_WALLS,           // Geometry Mode: selected walls (+ whole sectors)
+        COMBO_PASTE_WALLS,
 
         // Runtime editor
         COMBO_RT_UNDO,

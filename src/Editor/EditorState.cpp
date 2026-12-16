@@ -405,6 +405,8 @@ namespace MapEditorInternal {
         {"add_comment",         "editor.key.add_comment",           "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_RSHIFT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN}},
         {"toggle_snap_to_floor", "editor.combo.toggle_snap_to_floor", "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_T, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_T}},
         {"merge_walls",         "editor.combo.merge_walls",         "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_M, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_M}},
+        {"copy_walls",          "editor.combo.copy_walls",          "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C}},
+        {"paste_walls",         "editor.combo.paste_walls",         "editor.key_group.shortcuts", KEYSCOPE_MAP, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V}},
 
         {"rt_undo",          "editor.combo.rt_undo",          "editor.key_group.runtime_shortcuts", KEYSCOPE_RUNTIME, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Z, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_Z}},
         // Redo is Ctrl+Shift+Z in every editor (Ctrl+Y flips textures in
