@@ -177,6 +177,8 @@ struct TextureRegion {
     vec4 uvRect;
     vec4 data;
     vec4 skyCap; // RendererGpu::GPUTextureRegion::skyCap
+    // x = the first mip level's entry (textureRegions[uTextureCount + x]), y = level count.
+    vec4 mip;
 };
 
 layout(std430, binding = 5) readonly buffer TextureRegionBuffer {

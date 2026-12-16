@@ -53,14 +53,12 @@ void OpenGL::CreateAtlasGpu(const int pageCount) {
     glGenTextures(1, &atlasTexture);
     glBindTexture(GL_TEXTURE_2D_ARRAY, atlasTexture);
 
-    for (int level = 0; level < ATLAS_MIP_LEVELS; ++level)
-        glTexImage3D(GL_TEXTURE_2D_ARRAY, level, GL_RGBA8, ATLAS_SIZE >> level, ATLAS_SIZE >> level, pageCount, 0, GL_RGBA, GL_UNSIGNED_BYTE,
-                     nullptr);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, ATLAS_SIZE, ATLAS_SIZE, pageCount, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
 }
 
-void OpenGL::UploadAtlasPage(const int page, const int level, const unsigned char* pixels) {
+void OpenGL::UploadAtlasPage(const int page, const unsigned char* pixels) {
     using namespace RendererGpu;
-    glTexSubImage3D(GL_TEXTURE_2D_ARRAY, level, 0, 0, page, ATLAS_SIZE >> level, ATLAS_SIZE >> level, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, page, ATLAS_SIZE, ATLAS_SIZE, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
 }
 
 void OpenGL::FinishAtlasGpu(const TextureSampling& sampling) {
@@ -73,21 +71,17 @@ void OpenGL::FinishAtlasGpu(const TextureSampling& sampling) {
     glGenBuffers(1, &textureRegionSSBO);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, textureRegionSSBO);
 
-    glBufferData(
-        GL_SHADER_STORAGE_BUFFER,
-        textureRegions.size() * sizeof(RendererGpu::GPUTextureRegion),
-        textureRegions.empty() ? nullptr : textureRegions.data(),
-        GL_STATIC_DRAW
-    );
+    const std::vector<RendererGpu::GPUTextureRegion> regions = AtlasRegionBuffer();
+    glBufferData(GL_SHADER_STORAGE_BUFFER, regions.size() * sizeof(RendererGpu::GPUTextureRegion), regions.empty() ? nullptr : regions.data(),
+                 GL_STATIC_DRAW);
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, textureRegionSSBO);
 }
 
-void OpenGL::UploadAtlasRegionGpu(const int page, const int level, const int x, const int y, const int width, const int height,
-                                  const unsigned char* pixels) {
+void OpenGL::UploadAtlasRegionGpu(const int page, const int x, const int y, const int width, const int height, const unsigned char* pixels) {
     if (atlasTexture == 0) return;
     glBindTexture(GL_TEXTURE_2D_ARRAY, atlasTexture);
-    glTexSubImage3D(GL_TEXTURE_2D_ARRAY, level, x, y, page, width, height, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, x, y, page, width, height, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
 }
 
 void OpenGL::RefreshAtlasGpu(const TextureSampling& sampling) {
@@ -100,8 +94,9 @@ void OpenGL::RefreshAtlasGpu(const TextureSampling& sampling) {
 
     if (textureRegionSSBO == 0) glGenBuffers(1, &textureRegionSSBO);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, textureRegionSSBO);
-    glBufferData(GL_SHADER_STORAGE_BUFFER, textureRegions.size() * sizeof(RendererGpu::GPUTextureRegion),
-                 textureRegions.empty() ? nullptr : textureRegions.data(), GL_STATIC_DRAW);
+    const std::vector<RendererGpu::GPUTextureRegion> regions = AtlasRegionBuffer();
+    glBufferData(GL_SHADER_STORAGE_BUFFER, regions.size() * sizeof(RendererGpu::GPUTextureRegion), regions.empty() ? nullptr : regions.data(),
+                 GL_STATIC_DRAW);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, textureRegionSSBO);
 }
 

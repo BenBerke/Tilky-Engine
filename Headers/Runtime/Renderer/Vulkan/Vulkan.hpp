@@ -300,9 +300,9 @@ protected:
     [[nodiscard]] bool AtlasExists() const override;
     [[nodiscard]] int MaxAtlasPages() const override;
     void CreateAtlasGpu(int pageCount) override;
-    void UploadAtlasPage(int page, int level, const unsigned char* pixels) override;
+    void UploadAtlasPage(int page, const unsigned char* pixels) override;
     void FinishAtlasGpu(const TextureSampling& sampling) override;
-    void UploadAtlasRegionGpu(int page, int level, int x, int y, int width, int height, const unsigned char* pixels) override;
+    void UploadAtlasRegionGpu(int page, int x, int y, int width, int height, const unsigned char* pixels) override;
     void RefreshAtlasGpu(const TextureSampling& sampling) override;
 
     // The level's UI Sprites and Texts over what's drawn (the end of Update).

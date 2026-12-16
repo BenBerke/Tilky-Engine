@@ -122,6 +122,8 @@ void OpenGL::DrawUIRectangle(
         SetUniform1i("uAtlas", 0);
         SetUniform1i("uTextureIndex", textureIndex);
         SetUniform1i("uTextureCount", static_cast<int>(textureRegions.size()));
+        const Vector4 atlasMip = AtlasMipSettings(atlasSampling);
+        glUniform4f(glGetUniformLocation(uiShader->ID, "uAtlasMip"), atlasMip.x, atlasMip.y, atlasMip.z, atlasMip.w);
 
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, textureRegionSSBO);
     }

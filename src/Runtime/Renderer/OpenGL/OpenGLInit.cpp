@@ -68,15 +68,21 @@ namespace OpenGLRendererInternal {
     }
 
     void ApplyAtlasSampling(const TextureSampling& sampling) {
-        // The atlas brings its own ATLAS_MIP_LEVELS mips (made per texture on
-        // the CPU): never regenerated here, and never read past the last.
-        TextureSampling atlas = sampling;
-        atlas.maxLevel = std::clamp(atlas.maxLevel, 0, RendererGpu::ATLAS_MIP_LEVELS - 1);
-        atlas.baseLevel = std::clamp(atlas.baseLevel, 0, atlas.maxLevel);
-        ApplyTextureSampling(atlas, GL_TEXTURE_2D_ARRAY, false, false);
+        // One level: the shaders pick each texture's mip themselves
+        // (textureLod 0 for magnified, 1 for minified, so the two filters
+        // still apply), taking the bias and LOD range from uAtlasMip.
+        constexpr GLenum target = GL_TEXTURE_2D_ARRAY;
+        glTexParameteri(target, GL_TEXTURE_MIN_FILTER, sampling.minLinear ? GL_LINEAR : GL_NEAREST);
+        glTexParameteri(target, GL_TEXTURE_MAG_FILTER, sampling.magLinear ? GL_LINEAR : GL_NEAREST);
+        glTexParameterf(target, GL_TEXTURE_LOD_BIAS, 0.0f);
+        glTexParameterf(target, GL_TEXTURE_MIN_LOD, -1000.0f);
+        glTexParameterf(target, GL_TEXTURE_MAX_LOD, 1000.0f);
+        glTexParameteri(target, GL_TEXTURE_BASE_LEVEL, 0);
+        glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, 0);
+        if (MaxAnisotropy() > 1.0f) glTexParameterf(target, GL_TEXTURE_MAX_ANISOTROPY, 1.0f);
     }
 
-    void ApplyTextureSampling(const TextureSampling& sampling, const GLenum target, const bool wraps, const bool makeMips) {
+    void ApplyTextureSampling(const TextureSampling& sampling, const GLenum target, const bool wraps) {
         using Mip = CustomRendererSettings::MipmapMode;
 
         // Mips are made from the base level, so from the full image (level
@@ -84,7 +90,7 @@ namespace OpenGLRendererInternal {
         // above 0 from the last time, a texture redone in place (the atlas
         // gaining a texture on demand) made its mips from that stale
         // level: textures added since showed transparent.
-        if (sampling.mipmaps && makeMips) {
+        if (sampling.mipmaps) {
             glTexParameteri(target, GL_TEXTURE_BASE_LEVEL, 0);
             glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, 1000);
             glGenerateMipmap(target);

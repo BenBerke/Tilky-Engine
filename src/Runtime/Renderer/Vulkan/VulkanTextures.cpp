@@ -88,8 +88,8 @@ int Vulkan::MaxAtlasPages() const {
 void Vulkan::CreateAtlasGpu(const int pageCount) {
     using RendererGpu::ATLAS_SIZE;
 
-    // Its mips are uploaded (made per texture on the CPU), never blitted.
-    if (!CreateImage(ATLAS_SIZE, ATLAS_SIZE, pageCount, RendererGpu::ATLAS_MIP_LEVELS, VK_FORMAT_R8G8B8A8_UNORM,
+    // One level: each texture brings its own mips, which the shaders pick.
+    if (!CreateImage(ATLAS_SIZE, ATLAS_SIZE, pageCount, 1, VK_FORMAT_R8G8B8A8_UNORM,
                      VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                      VK_IMAGE_ASPECT_COLOR_BIT, true, atlas))
         return;
@@ -101,17 +101,16 @@ void Vulkan::CreateAtlasGpu(const int pageCount) {
     CreateBuffer(static_cast<VkDeviceSize>(ATLAS_SIZE) * ATLAS_SIZE * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, atlasStaging);
 }
 
-void Vulkan::UploadAtlasPage(const int page, const int level, const unsigned char* pixels) {
+void Vulkan::UploadAtlasPage(const int page, const unsigned char* pixels) {
     using RendererGpu::ATLAS_SIZE;
     if (atlas.image == VK_NULL_HANDLE || atlasStaging.mapped == nullptr) return;
 
-    const int side = ATLAS_SIZE >> level;
-    std::memcpy(atlasStaging.mapped, pixels, static_cast<size_t>(side) * side * 4);
+    std::memcpy(atlasStaging.mapped, pixels, static_cast<size_t>(ATLAS_SIZE) * ATLAS_SIZE * 4);
 
     VkCommandBuffer commands = BeginOneShot();
     VkBufferImageCopy copy{};
-    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, static_cast<uint32_t>(level), static_cast<uint32_t>(page), 1};
-    copy.imageExtent = {static_cast<uint32_t>(side), static_cast<uint32_t>(side), 1};
+    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, static_cast<uint32_t>(page), 1};
+    copy.imageExtent = {static_cast<uint32_t>(ATLAS_SIZE), static_cast<uint32_t>(ATLAS_SIZE), 1};
     vkCmdCopyBufferToImage(commands, atlasStaging.buffer, atlas.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
     EndOneShot(commands);
 }
@@ -120,7 +119,6 @@ void Vulkan::FinishAtlasGpu(const TextureSampling&) {
     DestroyBuffer(atlasStaging); // every copy was waited for
     if (atlas.image == VK_NULL_HANDLE) return;
 
-    // Every level is uploaded, whatever the setting: its sampler (SyncLevelSamplers) decides whether they're read.
     VkCommandBuffer commands = BeginOneShot();
     Transition(commands, atlas, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     EndOneShot(commands);
@@ -129,13 +127,13 @@ void Vulkan::FinishAtlasGpu(const TextureSampling&) {
     WriteTextureSlot(atlas, true);
 
     DeferDestroyBuffer(textureRegionBuffer);
-    const size_t bytes = textureRegions.size() * sizeof(RendererGpu::GPUTextureRegion);
+    const std::vector<RendererGpu::GPUTextureRegion> regions = AtlasRegionBuffer();
+    const size_t bytes = regions.size() * sizeof(RendererGpu::GPUTextureRegion);
     if (CreateBuffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, true, textureRegionBuffer) && bytes > 0)
-        std::memcpy(textureRegionBuffer.mapped, textureRegions.data(), bytes);
+        std::memcpy(textureRegionBuffer.mapped, regions.data(), bytes);
 }
 
-void Vulkan::UploadAtlasRegionGpu(const int page, const int level, const int x, const int y, const int width, const int height,
-                                  const unsigned char* pixels) {
+void Vulkan::UploadAtlasRegionGpu(const int page, const int x, const int y, const int width, const int height, const unsigned char* pixels) {
     if (atlas.image == VK_NULL_HANDLE || width <= 0 || height <= 0) return;
 
     Buffer staging;
@@ -148,7 +146,7 @@ void Vulkan::UploadAtlasRegionGpu(const int page, const int level, const int x, 
     VkCommandBuffer commands = BeginOneShot();
     Transition(commands, atlas, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     VkBufferImageCopy copy{};
-    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, static_cast<uint32_t>(level), static_cast<uint32_t>(page), 1};
+    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, static_cast<uint32_t>(page), 1};
     copy.imageOffset = {x, y, 0};
     copy.imageExtent = {static_cast<uint32_t>(width), static_cast<uint32_t>(height), 1};
     vkCmdCopyBufferToImage(commands, staging.buffer, atlas.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
@@ -160,16 +158,17 @@ void Vulkan::UploadAtlasRegionGpu(const int page, const int level, const int x, 
 void Vulkan::RefreshAtlasGpu(const TextureSampling&) {
     if (atlas.image == VK_NULL_HANDLE) return;
 
-    // The late cells' mips came with them.
+    // The late blocks' mips came with them.
     VkCommandBuffer commands = BeginOneShot();
     Transition(commands, atlas, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     EndOneShot(commands);
 
     // Frames in flight keep reading the old list until they finish.
     DeferDestroyBuffer(textureRegionBuffer);
-    const size_t bytes = textureRegions.size() * sizeof(RendererGpu::GPUTextureRegion);
+    const std::vector<RendererGpu::GPUTextureRegion> regions = AtlasRegionBuffer();
+    const size_t bytes = regions.size() * sizeof(RendererGpu::GPUTextureRegion);
     if (CreateBuffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, true, textureRegionBuffer) && bytes > 0)
-        std::memcpy(textureRegionBuffer.mapped, textureRegions.data(), bytes);
+        std::memcpy(textureRegionBuffer.mapped, regions.data(), bytes);
 }
 
 void Vulkan::DestroyAtlasGpu() {

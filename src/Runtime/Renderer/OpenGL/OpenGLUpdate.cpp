@@ -105,6 +105,8 @@ void OpenGL::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     glUniform1i(modelTextureUniform, 1);
 
     glUniform1i(glGetUniformLocation(projectionShader->ID, "uTextureCount"), static_cast<int>(textureRegions.size()));
+    const Vector4 atlasMip = AtlasMipSettings(atlasSampling);
+    glUniform4f(glGetUniformLocation(projectionShader->ID, "uAtlasMip"), atlasMip.x, atlasMip.y, atlasMip.z, atlasMip.w);
     glUniform1f(glGetUniformLocation(projectionShader->ID, "uTexelsPerUnit"), ProjectManager::GetTexelsPerUnit());
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, textureRegionSSBO);

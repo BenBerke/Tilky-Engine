@@ -208,6 +208,8 @@ void Vulkan::SetupSceneShader(const Level& level, const ComponentCamera& camera,
 
     SetTexture("uAtlas", atlas.image != VK_NULL_HANDLE ? &atlas : nullptr, AtlasSampler());
     SetInt("uTextureCount", static_cast<int>(textureRegions.size()));
+    const Vector4 atlasMip = AtlasMipSettings(levelSampling);
+    SetVec4("uAtlasMip", atlasMip.x, atlasMip.y, atlasMip.z, atlasMip.w);
     SetFloat("uTexelsPerUnit", ProjectManager::GetTexelsPerUnit());
 
     BindStorage(BINDING_TEXTURE_REGIONS, textureRegionBuffer.address);
@@ -1073,6 +1075,8 @@ void Vulkan::DrawUIRectangle(const Vector2& position, const Vector2& size, const
         SetTexture("uAtlas", &atlas, AtlasSampler());
         SetInt("uTextureIndex", textureIndex);
         SetInt("uTextureCount", static_cast<int>(textureRegions.size()));
+        const Vector4 atlasMip = AtlasMipSettings(levelSampling);
+        SetVec4("uAtlasMip", atlasMip.x, atlasMip.y, atlasMip.z, atlasMip.w);
         BindStorage(BINDING_TEXTURE_REGIONS, textureRegionBuffer.address);
     }
 

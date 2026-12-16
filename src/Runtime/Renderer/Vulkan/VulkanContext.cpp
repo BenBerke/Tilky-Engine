@@ -639,10 +639,15 @@ void Vulkan::SyncLevelSamplers() {
     info.borderColor = sampling.vkBorderColor;
 
     VkSamplerCreateInfo atlasInfo = info;
-    // The atlas has ATLAS_MIP_LEVELS mips, each texture's own (past them
-    // they'd mix neighbours).
-    atlasInfo.maxLod = std::min(atlasInfo.maxLod, static_cast<float>(RendererGpu::ATLAS_MIP_LEVELS - 1));
-    atlasInfo.minLod = std::min(atlasInfo.minLod, atlasInfo.maxLod);
+    // The atlas has one level: the shaders pick each texture's mip
+    // themselves (uAtlasMip) and pass LOD 0 (magnified) or 1 (minified),
+    // so only the two filters matter here.
+    atlasInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    atlasInfo.minLod = 0.0f;
+    atlasInfo.maxLod = VK_LOD_CLAMP_NONE;
+    atlasInfo.mipLodBias = 0.0f;
+    atlasInfo.anisotropyEnable = VK_FALSE;
+    atlasInfo.maxAnisotropy = 1.0f;
     atlasInfo.addressModeU = atlasInfo.addressModeV = atlasInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     VkSamplerCreateInfo modelInfo = info;
     modelInfo.addressModeU = WrapToVk(sampling.wrapU, mirrorClampToEdgeSupported);

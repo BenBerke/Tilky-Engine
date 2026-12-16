@@ -54,15 +54,15 @@ namespace RendererGpu {
     inline constexpr int RENDER_GATEWAY = 8;
 
     inline constexpr int ATLAS_SIZE = 4096;
-    // The atlas's mip levels (0 = full size). Each texture gets its own mips,
-    // made on the CPU (RendererCore::BuildAtlasCellMips), so a far wall never
-    // averages in its neighbour or the empty page: that showed as gaps.
-    inline constexpr int ATLAS_MIP_LEVELS = 5;
-    // Each texture sits in a cell of its edge pixels repeated ATLAS_PADDING
-    // out, the cell's corners on multiples of ATLAS_PADDING: so every mip
-    // texel up to the last level holds one texture only, with a texel of
-    // repeated edge round it.
-    inline constexpr int ATLAS_PADDING = 1 << (ATLAS_MIP_LEVELS - 1);
+    // The atlas has one level: each texture brings its whole mip chain, down
+    // to 1x1, as smaller copies beside it (RendererCore::LayoutAtlasBlock),
+    // and the shaders pick the level themselves (SampleAtlasGrad). Hardware
+    // mips of a shared page mixed neighbours (gaps); capping them left far
+    // surfaces without small enough levels (moire).
+    // Each copy's edge pixels are repeated ATLAS_PADDING out round it. One
+    // is enough: the shaders' rects are inset half a texel, so even linear
+    // filtering only touches the copy's own edge.
+    inline constexpr int ATLAS_PADDING = 1;
 
     // Pixel size RenderTextRaw's scale 1 stands for (the console and debug text).
     inline constexpr float UI_FONT_SIZE = 48.0f;
@@ -311,6 +311,10 @@ namespace RendererGpu {
         Vector4 uvRect; // x = uMin, y = vMin, z = uMax, w = vMax
         Vector4 data;   // x = valid, y = atlas page (texture array layer), z/w = image width/height in pixels
         Vector4 skyCap; // a sky surface's colour above its Cylinder strip (RendererCore::SkyCapOf), a = coverage
+        // x = its first mip level's entry in the level list (stored after the
+        // regions in the same buffer: index uTextureCount + x), y = level count.
+        // A level entry uses uvRect and data.y (page) only.
+        Vector4 mip;
     };
 
     // An image decoded to tightly packed RGBA8, kept between atlas rebuilds
@@ -401,18 +405,16 @@ protected:
     // The atlas: a 2D array texture of ATLAS_SIZE square RGBA8 pages.
     [[nodiscard]] virtual bool AtlasExists() const = 0;
     [[nodiscard]] virtual int MaxAtlasPages() const = 0;
-    // ATLAS_MIP_LEVELS levels; the mips are uploaded, never made by the GPU.
+    // One level, no hardware mips: the shaders read each texture's own (see ATLAS_PADDING).
     virtual void CreateAtlasGpu(int pageCount) = 0;
-    // One mip level of a page: (ATLAS_SIZE >> level) square.
-    virtual void UploadAtlasPage(int page, int level, const unsigned char* pixels) = 0;
+    virtual void UploadAtlasPage(int page, const unsigned char* pixels) = 0;
     // After every page is uploaded: sampling for the level's setting and the
-    // region list (textureRegions) for the shaders.
+    // region list (AtlasRegionBuffer) for the shaders.
     virtual void FinishAtlasGpu(const TextureSampling& sampling) = 0;
     virtual void DestroyAtlasGpu() = 0;
-    // A late texture's cell at one mip level (x, y, width, height in that
-    // level's texels) into a built atlas: then RefreshAtlasGpu redoes the
-    // region list.
-    virtual void UploadAtlasRegionGpu(int page, int level, int x, int y, int width, int height, const unsigned char* pixels) = 0;
+    // A late texture's block into a built atlas: then RefreshAtlasGpu redoes
+    // the region list.
+    virtual void UploadAtlasRegionGpu(int page, int x, int y, int width, int height, const unsigned char* pixels) = 0;
     virtual void RefreshAtlasGpu(const TextureSampling& sampling) = 0;
 
     // A standalone RGBA8 texture, mipmapped and repeating. Returns its id (not 0).
@@ -491,15 +493,39 @@ protected:
     mutable std::vector<char> regionSetChecked;
     mutable std::uint64_t regionSetCheckedGeneration = 0;
 
-    // Places a w x h image's cell at the cursor; out x/y are the image's own
-    // corner. False when it doesn't fit in `pageLimit` pages.
+    // Places a w x h block at the cursor (out x/y its corner). False when it
+    // doesn't fit in `pageLimit` pages.
     static bool PlaceInAtlas(int width, int height, int pageLimit, AtlasCursor& cursor, int& outPage, int& outX, int& outY);
-    // A w (or h) image's cell side: rounded up to ATLAS_PADDING, padding both sides.
-    static int AtlasCellSize(int imageSize);
-    // The image's cell (edges repeated ATLAS_PADDING out) at every mip level,
-    // each level made from the one above in 2x2 blocks, colour weighted by
-    // alpha so clear texels don't darken the edges.
-    static std::vector<std::vector<unsigned char>> BuildAtlasCellMips(const RendererGpu::DecodedImage& image);
+
+    // A texture's block in the atlas: its mip levels, each with ATLAS_PADDING
+    // of repeated edge round it. Level 0 at the top left; the rest in a row
+    // under it (wide images) or a column beside it (tall ones).
+    struct AtlasBlockLayout {
+        struct Level {
+            int x = 0; // the level's own corner in the block (inside its padding)
+            int y = 0;
+            int width = 0;
+            int height = 0;
+        };
+        int width = 0;
+        int height = 0;
+        std::vector<Level> levels; // 0 = full size, down to 1x1
+    };
+    static AtlasBlockLayout LayoutAtlasBlock(int imageWidth, int imageHeight);
+    // The block's pixels (layout.width x layout.height RGBA8). Each level is
+    // made from the one above, colour weighted by alpha so clear texels don't
+    // darken the edges.
+    static std::vector<unsigned char> BuildAtlasBlock(const RendererGpu::DecodedImage& image, const AtlasBlockLayout& layout);
+    // The texture's region and its level entries, for a block at (x, y) of `page`.
+    RendererGpu::GPUTextureRegion MakeAtlasRegion(const RendererGpu::DecodedImage& image, const AtlasBlockLayout& layout, int page, int x,
+                                                  int y);
+    // Each region's mip levels (GPUTextureRegion::mip), after textureRegions in the shaders' buffer.
+    std::vector<RendererGpu::GPUTextureRegion> atlasLevelRegions;
+    // textureRegions then atlasLevelRegions: what the backends upload.
+    [[nodiscard]] std::vector<RendererGpu::GPUTextureRegion> AtlasRegionBuffer() const;
+    // The shaders' uAtlasMip from the level's texture setting: x = mip mode
+    // (0 none, 1 nearest, 2 linear), y = LOD bias, z/w = LOD range.
+    [[nodiscard]] static Vector4 AtlasMipSettings(const TextureSampling& sampling);
     void ServiceLateTextures();
 
     // A model that failed to load may have been imported or fixed since; a
