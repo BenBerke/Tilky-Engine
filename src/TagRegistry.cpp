@@ -21,6 +21,7 @@ namespace
     std::unordered_map<TagId, std::string> idToTag;
     std::unordered_set<TagId> eventTagIds;
     uint32_t nextTagId = 0;
+    TagRegistry::ReservedIdSource reservedIdSource;
 }
 
 std::optional<TagId> TagRegistry::Find(const std::string& name) {
@@ -42,14 +43,28 @@ std::optional<std::string> TagRegistry::GetName(const TagId id) {
 TagId TagRegistry::GetOrCreate(const std::string& name, const TagKind kind) {
     if (const auto id = Find(name)) return *id;
 
-    if (nextTagId > std::numeric_limits<TagId>::max()) throw std::runtime_error("Maximum number of tags reached");
+    std::unordered_set<TagId> reserved;
+    if (reservedIdSource) reservedIdSource(reserved);
 
-    const auto id = static_cast<TagId>(nextTagId++);
+    // NO_TAG is "no tag" in tag fields, so never a tag's ID.
+    uint32_t candidate = nextTagId;
+    while (candidate < NO_TAG && (idToTag.contains(static_cast<TagId>(candidate)) ||
+                                  reserved.contains(static_cast<TagId>(candidate))))
+        ++candidate;
+
+    if (candidate >= NO_TAG) throw std::runtime_error("Maximum number of tags reached");
+
+    const auto id = static_cast<TagId>(candidate);
+    nextTagId = candidate + 1;
     tagToId.emplace(name, id);
     idToTag[id] = name;
     if (kind == TagKind::EVENT) eventTagIds.insert(id);
 
     return id;
+}
+
+void TagRegistry::SetReservedIdSource(ReservedIdSource source) {
+    reservedIdSource = std::move(source);
 }
 
 std::optional<TagId> TagRegistry::Create(const std::string& name, const TagKind kind) {

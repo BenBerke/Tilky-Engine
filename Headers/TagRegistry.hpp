@@ -7,9 +7,11 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -34,8 +36,16 @@ namespace TagRegistry
     // The name of a registered tag, or nullopt if `id` isn't registered
     // (e.g. a tag deleted while another level still held it).
     std::optional<std::string> GetName(TagId id);
-    // An existing tag keeps its kind.
+    // An existing tag keeps its kind. A new one takes the first free ID
+    // from the next one up: neither registered nor reserved (see below).
     TagId GetOrCreate(const std::string& name, TagKind kind = TagKind::NORMAL);
+
+    // IDs a new tag must not take although no tag has them: IDs files still
+    // use. A level copied in from another project keeps that project's tag
+    // IDs; a new tag given one of them would link to whatever still holds
+    // it. Asked once for each new tag; unset (the game): none.
+    using ReservedIdSource = std::function<void(std::unordered_set<TagId>& reserved)>;
+    void SetReservedIdSource(ReservedIdSource source);
 
     // Strict creation for UI-driven tag creation: fails (returns nullopt,
     // registry left untouched) if name is empty or already registered,

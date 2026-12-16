@@ -14,6 +14,7 @@
 #include "Headers/UISystem.hpp"
 #include "Headers/Editor/EditorStyle.hpp"
 #include "Headers/Editor/EditorTextureCache.hpp"
+#include "Headers/Editor/TagIdsInUse.hpp"
 #include "Headers/Engine/InputManager.hpp"
 #include "Headers/Objects/Level.hpp"
 #include "Headers/Map/LevelManager.hpp"
@@ -329,6 +330,10 @@ namespace Editor {
 
         canvasRenderer->MakeCurrent();
         window = canvasRenderer->GetWindow();
+
+        // New tags (Make Door, the Tags list, ...) skip the IDs the project's
+        // files still use.
+        TagIdsInUse::Install();
 
         if (window == nullptr) {
             spdlog::critical("The renderer has no window for the editor");

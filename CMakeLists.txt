@@ -907,6 +907,8 @@ set(TILKY_EDITOR_SOURCES
         Headers/Editor/EventLinks.hpp
         src/Editor/TagExplorer.cpp
         Headers/Editor/TagExplorer.hpp
+        src/Editor/TagIdsInUse.cpp
+        Headers/Editor/TagIdsInUse.hpp
         src/Editor/Comments.cpp
         Headers/Editor/Comments.hpp
         src/Editor/ObjExport.cpp
