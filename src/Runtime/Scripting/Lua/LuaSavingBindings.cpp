@@ -6,7 +6,7 @@
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
 
-#include <sol/sol.hpp>
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -34,80 +34,74 @@ namespace {
         return type;
     }
 
-    std::string LuaTypeName(const sol::object& value) {
-        return sol::type_name(value.lua_state(), value.get_type());
+    std::string LuaTypeName(const luau::object& value) {
+        return luau::type_name(value.lua_state(), value.get_type());
     }
 
-    std::string CheckFileName(const sol::object& value, const std::string& function) {
-        if (value.get_type() != sol::type::string)
-            throw sol::error(function + ": the file name must be a string, got " + LuaTypeName(value));
+    std::string CheckFileName(const luau::object& value, const std::string& function) {
+        if (value.get_type() != luau::type::string)
+            throw luau::error(function + ": the file name must be a string, got " + LuaTypeName(value));
 
         const std::string fileName = value.as<std::string>();
         if (const std::string problem = SaveSystem::FileNameProblem(fileName); !problem.empty())
-            throw sol::error(function + ": " + problem);
+            throw luau::error(function + ": " + problem);
 
         return fileName;
     }
 
-    std::string CheckName(const sol::object& value, const std::string& function) {
-        if (value.get_type() != sol::type::string)
-            throw sol::error(function + ": the variable name must be a string, got " + LuaTypeName(value));
+    std::string CheckName(const luau::object& value, const std::string& function) {
+        if (value.get_type() != luau::type::string)
+            throw luau::error(function + ": the variable name must be a string, got " + LuaTypeName(value));
 
         std::string name = value.as<std::string>();
-        if (name.empty()) throw sol::error(function + ": the variable name is empty");
+        if (name.empty()) throw luau::error(function + ": the variable name is empty");
 
         return name;
     }
 
-    // Lua 3 and 3.0 are different numbers; the file keeps which one it was.
-    json ToJsonNumber(const sol::object& value, const std::string& function) {
-        lua_State* state = value.lua_state();
-        value.push(state);
-        const bool isInteger = lua_isinteger(state, -1);
-        lua_pop(state, 1);
-
-        if (isInteger) return value.as<std::int64_t>();
-
+    // Every script number is a double; whole ones are written without ".0".
+    json ToJsonNumber(const luau::object& value, const std::string& function) {
         const double number = value.as<double>();
-        if (!std::isfinite(number)) throw sol::error(function + ": can't save nan or infinity");
+        if (std::abs(number) <= 9007199254740992.0 && std::floor(number) == number) return static_cast<std::int64_t>(number);
+        if (!std::isfinite(number)) throw luau::error(function + ": can't save nan or infinity");
         return number;
     }
 
-    sol::object FromJsonNumber(const json& value, const sol::state_view lua) {
-        if (value.is_number_integer()) return sol::make_object(lua, value.get<std::int64_t>());
-        return sol::make_object(lua, value.get<double>());
+    luau::object FromJsonNumber(const json& value, const luau::state_view lua) {
+        if (value.is_number_integer()) return luau::make_object(lua, value.get<std::int64_t>());
+        return luau::make_object(lua, value.get<double>());
     }
 
     // The saved value as a Lua value of its kind.
-    sol::object ToLua(const std::string& type, const json& value, const sol::state_view lua) {
+    luau::object ToLua(const std::string& type, const json& value, const luau::state_view lua) {
         if (type == TYPE_NUMBER) return FromJsonNumber(value, lua);
-        if (type == TYPE_TEXT) return sol::make_object(lua, value.get<std::string>());
-        if (type == TYPE_BOOL) return sol::make_object(lua, value.get<bool>());
-        return sol::make_object(lua, Vector3{value.at(0).get<float>(), value.at(1).get<float>(), value.at(2).get<float>()});
+        if (type == TYPE_TEXT) return luau::make_object(lua, value.get<std::string>());
+        if (type == TYPE_BOOL) return luau::make_object(lua, value.get<bool>());
+        return luau::make_object(lua, Vector3{value.at(0).get<float>(), value.at(1).get<float>(), value.at(2).get<float>()});
     }
 
     // Whether a Lua value is of the kind `type`.
-    bool IsKind(const sol::object& value, const std::string& type) {
-        if (type == TYPE_NUMBER) return value.get_type() == sol::type::number;
-        if (type == TYPE_TEXT) return value.get_type() == sol::type::string;
-        if (type == TYPE_BOOL) return value.get_type() == sol::type::boolean;
+    bool IsKind(const luau::object& value, const std::string& type) {
+        if (type == TYPE_NUMBER) return value.get_type() == luau::type::number;
+        if (type == TYPE_TEXT) return value.get_type() == luau::type::string;
+        if (type == TYPE_BOOL) return value.get_type() == luau::type::boolean;
         return value.is<Vector3>();
     }
 
-    sol::object Zero(const std::string& type, const sol::state_view lua) {
-        if (type == TYPE_NUMBER) return sol::make_object(lua, 0);
-        if (type == TYPE_TEXT) return sol::make_object(lua, std::string());
-        if (type == TYPE_BOOL) return sol::make_object(lua, false);
-        return sol::make_object(lua, Vector3{0.0f, 0.0f, 0.0f});
+    luau::object Zero(const std::string& type, const luau::state_view lua) {
+        if (type == TYPE_NUMBER) return luau::make_object(lua, 0);
+        if (type == TYPE_TEXT) return luau::make_object(lua, std::string());
+        if (type == TYPE_BOOL) return luau::make_object(lua, false);
+        return luau::make_object(lua, Vector3{0.0f, 0.0f, 0.0f});
     }
 
-    void Save(const std::string& type, const sol::object& fileName, const sol::object& name, const sol::object& value) {
+    void Save(const std::string& type, const luau::object& fileName, const luau::object& name, const luau::object& value) {
         const std::string function = "Saving.Save" + KindName(type);
         const std::string file = CheckFileName(fileName, function);
         const std::string key = CheckName(name, function);
 
         if (!IsKind(value, type))
-            throw sol::error(function + ": the value must be " + (type == TYPE_VECTOR3 ? std::string("a Vector3") : "a " + std::string(type == TYPE_TEXT ? "string" : type == TYPE_BOOL ? "boolean" : "number")) +
+            throw luau::error(function + ": the value must be " + (type == TYPE_VECTOR3 ? std::string("a Vector3") : "a " + std::string(type == TYPE_TEXT ? "string" : type == TYPE_BOOL ? "boolean" : "number")) +
                              ", got " + LuaTypeName(value));
 
         json saved;
@@ -122,29 +116,29 @@ namespace {
         SaveSystem::Set(file, key, type, std::move(saved));
     }
 
-    sol::object Load(const std::string& type, const sol::object& fileName, const sol::object& name,
-                     const sol::object& fallback, const sol::this_state state) {
+    luau::object Load(const std::string& type, const luau::object& fileName, const luau::object& name,
+                     const luau::object& fallback, const luau::this_state state) {
         const std::string function = "Saving.Load" + KindName(type);
         const std::string file = CheckFileName(fileName, function);
         const std::string key = CheckName(name, function);
 
-        const bool hasFallback = fallback.get_type() != sol::type::lua_nil && fallback.get_type() != sol::type::none;
+        const bool hasFallback = fallback.get_type() != luau::type::lua_nil && fallback.get_type() != luau::type::none;
         if (hasFallback && !IsKind(fallback, type))
-            throw sol::error(function + ": the default must be the same kind of value, got " + LuaTypeName(fallback));
+            throw luau::error(function + ": the default must be the same kind of value, got " + LuaTypeName(fallback));
 
         const json* saved = SaveSystem::Find(file, key);
         if (saved == nullptr) return hasFallback ? fallback : Zero(type, state);
 
         const std::string savedType = saved->value("type", "");
         if (savedType != type)
-            throw sol::error(function + ": \"" + key + "\" in \"" + file + "\" was saved with Save" + KindName(savedType) +
+            throw luau::error(function + ": \"" + key + "\" in \"" + file + "\" was saved with Save" + KindName(savedType) +
                              " - load it with Load" + KindName(savedType));
 
         try {
             return ToLua(type, saved->at("value"), state);
         }
         catch (const json::exception&) {
-            throw sol::error(function + ": \"" + key + "\" in \"" + file + "\" is damaged");
+            throw luau::error(function + ": \"" + key + "\" in \"" + file + "\" is damaged");
         }
     }
 
@@ -184,42 +178,42 @@ namespace {
     }
 }
 
-void LuaScriptSystem::RegisterSavingBindings(sol::state& lua) {
+void LuaScriptSystem::RegisterSavingBindings(luau::state& lua) {
     RegisterSavingMetadata();
 
-    sol::table saving = lua.create_named_table("Saving");
+    luau::table saving = lua.create_named_table("Saving");
 
     for (const char* type : {TYPE_NUMBER, TYPE_TEXT, TYPE_BOOL, TYPE_VECTOR3}) {
         const std::string kind = KindName(type);
 
-        saving.set_function("Save" + kind, [type](const sol::object fileName, const sol::object name, const sol::object value) {
+        saving.set_function("Save" + kind, [type](const luau::object fileName, const luau::object name, const luau::object value) {
             Save(type, fileName, name, value);
         });
 
-        saving.set_function("Load" + kind, [type](const sol::object fileName, const sol::object name, const sol::object fallback,
-                                                  const sol::this_state state) {
+        saving.set_function("Load" + kind, [type](const luau::object fileName, const luau::object name, const luau::object fallback,
+                                                  const luau::this_state state) {
             return Load(type, fileName, name, fallback, state);
         });
     }
 
-    saving.set_function("HasKey", [](const sol::object fileName, const sol::object name) {
+    saving.set_function("HasKey", [](const luau::object fileName, const luau::object name) {
         return SaveSystem::Find(CheckFileName(fileName, "Saving.HasKey"), CheckName(name, "Saving.HasKey")) != nullptr;
     });
 
-    saving.set_function("DeleteKey", [](const sol::object fileName, const sol::object name) {
+    saving.set_function("DeleteKey", [](const luau::object fileName, const luau::object name) {
         return SaveSystem::DeleteKey(CheckFileName(fileName, "Saving.DeleteKey"), CheckName(name, "Saving.DeleteKey"));
     });
 
-    saving.set_function("FileExists", [](const sol::object fileName) {
+    saving.set_function("FileExists", [](const luau::object fileName) {
         return SaveSystem::FileExists(CheckFileName(fileName, "Saving.FileExists"));
     });
 
-    saving.set_function("DeleteFile", [](const sol::object fileName) {
+    saving.set_function("DeleteFile", [](const luau::object fileName) {
         return SaveSystem::DeleteSaveFile(CheckFileName(fileName, "Saving.DeleteFile"));
     });
 
     saving.set_function("GetFiles", []() {
-        return sol::as_table(SaveSystem::GetFiles());
+        return luau::as_table(SaveSystem::GetFiles());
     });
 
     saving.set_function("ClearSavedStates", []() {

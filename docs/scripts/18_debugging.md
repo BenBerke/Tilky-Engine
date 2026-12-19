@@ -14,6 +14,9 @@ like Lua's `print`: `Debug.Print("hp", hp, "alive", alive)`.
 A script that fails to *load* (a syntax error) never runs. Its error, including the line number,
 appears in the console and in the script's inspector panel.
 
+The script editor also lists likely mistakes as yellow warnings while you type, such as a misspelled
+function name. See [Luau](../wiki/Luau.md#warnings-in-the-script-editor).
+
 ## Autocomplete
 
 When scripting starts, the engine writes an API description to `.luals/tilky_api.lua` in the project

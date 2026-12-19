@@ -62,7 +62,7 @@
 #include <minizip-ng/mz_zip.h>
 #include <minizip-ng/mz_zip_rw.h>
 #include <nlohmann/json.hpp>
-#include <sol/sol.hpp>
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 #include "Headers/Engine/AssetFS.hpp"
 #include "Headers/Engine/WadReader.hpp"
@@ -389,7 +389,6 @@ static bool PrecompileScripts(const fs::path& assetsDest, std::vector<std::strin
         return false;
     }
 
-    sol::state lua;
     const std::size_t problemsBefore = problems.size();
 
     for (const fs::path& script : scripts) {
@@ -417,25 +416,18 @@ static bool PrecompileScripts(const fs::path& assetsDest, std::vector<std::strin
             continue;
         }
 
-        // Same chunk name the editor uses, so error messages match.
-        const sol::load_result loaded = lua.load(compiled.luaSource, "@" + chunkName, sol::load_mode::text);
-        if (!loaded.valid()) {
-            const sol::error error = loaded;
-            problems.push_back(error.what());
+        if (const std::string error = luau::syntax_error(compiled.luaSource); !error.empty()) {
+            problems.push_back(chunkName + ":" + error);
             continue;
         }
-
-        const sol::protected_function function = loaded;
-        // Not stripped: the Call Lua Function dispatch tells a public function
-        // by its first parameter's name (__self) in the debug info.
-        const sol::bytecode bytecode = function.dump();
+        const std::string bytecode = luau::compile(compiled.luaSource);
 
         fs::path bytecodePath = script;
         bytecodePath.replace_extension(".luac");
         fs::path fieldsPath = script;
         fieldsPath.replace_extension(".fields.json");
 
-        if (!WriteFileChecked(bytecodePath, bytecode.as_string_view())) return false;
+        if (!WriteFileChecked(bytecodePath, bytecode)) return false;
         if (!WriteFileChecked(fieldsPath, LevelSerialization::ScriptPublicFieldsToJsonText(compiled.publicFields))) return false;
 
         // A class script also lists its classes, so the game can run it first.

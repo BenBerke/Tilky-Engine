@@ -3,7 +3,8 @@
 This guide takes you from nothing to a working script, then builds up the ideas you'll use in
 every script after that. Follow it in order the first time. Each step builds on the one before.
 
-You don't need to know Lua already. The language basics used here are explained as they come up.
+You don't need to know the language already. It's called Luau, a version of Lua, and the basics used
+here are explained as they come up. [Luau](Luau.md) has the rest, such as types.
 
 ---
 
@@ -174,12 +175,13 @@ component at a time:
 entity.transform.position.y = 50        -- moves the entity
 ```
 
-But a vector you store in a variable is your own **copy**:
+But a `Vector3` you store in a variable is a **value**, like a number. It can't be changed one
+component at a time; make a new one:
 
 ```lua
 local start = entity.transform.position
-start.y = 50                            -- only changes `start`, the entity stays put
-entity.transform.position = start       -- now it moves
+start = Vector3(start.x, 50, start.z)   -- `start.y = 50` would be an error
+entity.transform.position = start       -- now the entity moves
 
 -- or, with vector maths:
 entity.transform.position = entity.transform.position + Vector3(0, 10, 0)
@@ -338,8 +340,8 @@ end
 
 ## 12. What's not available
 
-Only Lua's `base`, `math`, `table` and `string` libraries are loaded: no `os`, `io`, `require` or
-`coroutine`. Scripts can create entities (`Game.CreateEntity()`) and add or remove their
+Only Lua's basic functions and its `math`, `table`, `string`, `bit32` and `utf8` libraries are
+loaded: no `os`, `io`, `require` or `coroutine` (see [What scripts can't do](Luau.md#what-scripts-cant-do)). Scripts can create entities (`Game.CreateEntity()`) and add or remove their
 components (`entity:AddComponent(Component.Sprite)`), but they can't attach scripts. Place anything that
 needs a script in the editor ahead of time and "switch it on" when you need it: move it into place, make its sprite
 visible, turn its collider on. Note that `entity.enabled = false` only pauses the entity's
@@ -364,9 +366,12 @@ add one yourself:
 
 The built-in script editor's autocomplete comes from the same data.
 
-LuaLS doesn't know Tilky's [directives](Directives.md) (`@editor`, `@export`, `@end`, `@define`)
+LuaLS doesn't know Luau's own syntax (types, `+=`, `` `text {value}` ``), Tilky's [directives](Directives.md) (`@editor`, `@export`, `@end`, `@define`)
 or [classes](Classes.md) (`class`, `new`, `super`), so it marks those lines as errors. The engine
 reads them fine.
+
+The built-in script editor doesn't have that problem. It also warns you about likely mistakes, such
+as a misspelled function. See [Warnings in the script editor](Luau.md#warnings-in-the-script-editor).
 
 ---
 

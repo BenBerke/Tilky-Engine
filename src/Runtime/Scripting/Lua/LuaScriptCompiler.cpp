@@ -57,6 +57,35 @@ namespace {
         return close == std::string_view::npos ? source.size() : close + closing.size();
     }
 
+    // `text {expression} text`: the expressions are ordinary code; each piece
+    // of text between them, with its ` or brace on both sides, is skipped.
+    class InterpolatedText {
+    public:
+        explicit InterpolatedText(const std::string_view source) : source(source) {}
+
+        // Asked for every character outside strings and comments, in order.
+        // The end of the piece of text starting at `i`, or `i` if none does.
+        std::size_t Skip(std::size_t i) {
+            const char c = source[i];
+            const bool goesOn = c == '}' && !braces.empty() && braces.back() == 0;
+            if (c != '`' && !goesOn) {
+                if (!braces.empty() && c == '{') ++braces.back();
+                if (!braces.empty() && c == '}') --braces.back();
+                return i;
+            }
+            if (goesOn) braces.pop_back();
+            ++i;
+            while (i < source.size() && source[i] != '`' && source[i] != '{') i += source[i] == '\\' ? 2 : 1;
+            if (i >= source.size()) return source.size();
+            if (source[i] == '{') braces.push_back(0);
+            return i + 1;
+        }
+
+    private:
+        std::string_view source;
+        std::vector<int> braces; // per open `text {`, how many { of the expression's own are open
+    };
+
     // Lexes just enough Lua to find names, strings and punctuation; anything
     // the real parser would reject is still tokenized somehow and the passes
     // simply won't match, leaving the error to Lua.
@@ -64,9 +93,16 @@ namespace {
         std::vector<Token> tokens;
         std::size_t i = 0;
         const std::size_t n = source.size();
+        InterpolatedText text(source);
 
         while (i < n) {
             const char c = source[i];
+
+            if (const std::size_t end = text.Skip(i); end != i) {
+                tokens.push_back({TokenKind::Symbol, i, end});
+                i = end;
+                continue;
+            }
 
             if (std::isspace(static_cast<unsigned char>(c))) { ++i; continue; }
 
@@ -131,7 +167,7 @@ namespace {
         return tokens;
     }
 
-    // Lua 5.4's keywords plus `global` (a keyword from Lua 5.5 on).
+    // Luau's keywords plus `global`, which scripts may not use as a name either.
     bool IsLuaKeyword(const std::string_view word) {
         return word == "global" || LuaBindingMetadata::IsLuaKeyword(word);
     }
@@ -425,6 +461,7 @@ namespace {
     public:
         explicit Compiler(const std::string_view source) : source(source), tokens(Tokenize(source)) {
             MatchBrackets();
+            FindIfExpressions();
             ComputeLineStarts();
             ComputeTopLevel();
         }
@@ -480,6 +517,7 @@ namespace {
         std::vector<Token> tokens;
         std::vector<std::size_t> match;      // matching bracket index, or npos
         std::vector<std::size_t> lineStarts; // source offset of each line
+        std::vector<bool> ifExpression;       // an `if` that is a value, without `end`
         std::vector<bool> topLevel;          // token sits outside every block and bracket
         std::vector<Edit> edits;
         std::vector<std::size_t> declaredFunctions; // name token of each compiled function declaration
@@ -535,6 +573,67 @@ namespace {
             }
         }
 
+        // Luau's `local x = if a then b else c` is a value with no `end`, unlike
+        // the statement. It stands where a value is expected.
+        void FindIfExpressions() {
+            enum class Part { Condition, Then, Else };
+            struct Block {
+                bool isIf = false;
+                bool expression = false;
+                Part part = Part::Condition;
+            };
+            static constexpr std::string_view kBeforeValue[] = {
+                "=", "(", ",", "{", "[", "+", "-", "*", "/", "//", "%", "^", "..", "==", "~=", "<", ">", "<=", ">=", "#",
+                "return", "and", "or"
+            };
+
+            ifExpression.assign(tokens.size(), false);
+            std::vector<Block> blocks;
+            const auto dropFinishedExpressions = [&] {
+                while (!blocks.empty() && blocks.back().expression && blocks.back().part == Part::Else) blocks.pop_back();
+            };
+
+            for (std::size_t i = 0; i < tokens.size(); ++i) {
+                if (tokens[i].kind != TokenKind::Name) continue;
+                const std::string_view t = Text(i);
+
+                if (t == "if") {
+                    bool expression = false;
+                    if (i > 0) {
+                        const std::string_view before = Text(i - 1);
+                        if (before == "then" || before == "else") expression = !blocks.empty() && blocks.back().expression;
+                        else expression = before == "not" || before == "elseif" || before == "until" || before == "while" || before == "in" || before == "if"
+                            || (tokens[i - 1].kind == TokenKind::Symbol && before.size() > 1 && before.back() == '{') // `text {if a then b else c}`
+                            || (tokens[i - 1].kind != TokenKind::String && std::ranges::find(kBeforeValue, before) != std::end(kBeforeValue));
+                    }
+                    ifExpression[i] = expression;
+                    blocks.push_back({true, expression, Part::Condition});
+                }
+                else if (t == "function" || t == "do" || t == "repeat") {
+                    if (!IsAbstractFunction(i)) blocks.push_back({});
+                }
+                else if (t == "then") {
+                    dropFinishedExpressions();
+                    if (!blocks.empty()) blocks.back().part = Part::Then;
+                }
+                else if (t == "elseif" || t == "else") {
+                    dropFinishedExpressions();
+                    if (!blocks.empty()) blocks.back().part = t == "else" ? Part::Else : Part::Condition;
+                }
+                else if (t == "end" || t == "until") {
+                    while (!blocks.empty() && blocks.back().expression) blocks.pop_back();
+                    if (!blocks.empty()) blocks.pop_back();
+                }
+            }
+        }
+
+        // `function`, `do`, `repeat` or an `if` that has an `end`.
+        [[nodiscard]] bool OpensBlock(const std::size_t i) const {
+            if (tokens[i].kind != TokenKind::Name) return false;
+            const std::string_view t = Text(i);
+            return t == "function" || t == "do" || t == "repeat" || (t == "if" && !ifExpression[i]);
+        }
+
         void ComputeLineStarts() {
             lineStarts.push_back(0);
             for (std::size_t i = 0; i < source.size(); ++i)
@@ -567,9 +666,7 @@ namespace {
                     continue;
                 }
 
-                if (tokens[i].kind == TokenKind::Name && (t == "function" || t == "do" || t == "if" || t == "repeat")
-                    && !IsAbstractFunction(i))
-                    ++blocks;
+                if (OpensBlock(i) && !IsAbstractFunction(i)) ++blocks;
             }
         }
 
@@ -608,7 +705,7 @@ namespace {
             for (std::size_t i = opener; i < tokens.size(); ++i) {
                 if (tokens[i].kind != TokenKind::Name) continue;
                 const std::string_view t = Text(i);
-                if (t == "function" || t == "do" || t == "if" || t == "repeat") {
+                if (OpensBlock(i)) {
                     if (i == opener || !IsAbstractFunction(i)) ++depth;
                 }
                 else if ((t == "end" || t == "until") && --depth == 0) return i;
@@ -696,7 +793,7 @@ namespace {
 
         static bool IsReservedClassName(const std::string& name) {
             static const std::unordered_set<std::string_view> kNames = {
-                "class", "inherits", "new", "super", "self", "entity", "sector", "Global", "_G", "_ENV", "_VERSION",
+                "class", "inherits", "new", "super", "self", "entity", "sector", "Global", "_G", "_VERSION",
                 "print", "type", "pairs", "ipairs", "next", "select", "tostring", "tonumber", "error", "assert",
                 "pcall", "xpcall", "rawget", "rawset", "rawequal", "rawlen", "setmetatable", "getmetatable",
                 "load", "collectgarbage", "warn", "math", "string", "table", "utf8", "coroutine"
@@ -792,9 +889,7 @@ namespace {
             }
             info.endLine = LineOf(classEnd);
 
-            // _ENV: in an attached copy, the class's name points at a throwaway
-            // table while the file runs (see LuaSystem's class runtime).
-            std::string arguments = fmt::format("\"{}\", {}, {}, _ENV", info.name,
+            const std::string arguments = fmt::format("\"{}\", {}, {}", info.name,
                                                 info.base.empty() ? std::string("nil") : fmt::format("\"{}\"", info.base),
                                                 info.isAbstract ? "true" : "nil");
             Replace(tokens[start].begin, tokens[bodyStart - 1].end, fmt::format(
@@ -1572,9 +1667,24 @@ namespace {
 
         // -- vector write-through ----------------------------------------------
 
-        // <prefix> . <key> . <x|y|z|w>  followed by `=` or `, <more targets> =`
-        // becomes  __vref(<prefix>, "key").x
+        // <prefix> . <key> . <x|y|z|w>  followed by `=`, `+=` and the like, or
+        // `, <more targets> =`  becomes  __vref(<prefix>, "key").x
+        // <prefix> [ <index> ] . <x|y|z|w>  becomes  __vref(<prefix>, <index>).x
         void CompileVectorAssignments() {
+            for (std::size_t close = 2; close + 2 < tokens.size(); ++close) {
+                if (!IsSymbol(close, "]") || match[close] == npos || match[close] == 0) continue;
+                if (!IsSymbol(close + 1, ".") || !IsComponentName(close + 2) || !IsAssignmentTarget(close + 3)) continue;
+
+                const std::size_t open = match[close];
+                const std::optional<std::size_t> prefixStart = FindPrefixStart(open - 1);
+                if (!prefixStart) continue;
+
+                const std::size_t at = tokens[*prefixStart].begin;
+                edits.push_back({at, at, std::string(LuaScriptCompiler::kVectorRefFunction) + "("});
+                edits.push_back({tokens[open].begin, tokens[open].end, ","});
+                edits.push_back({tokens[close].begin, tokens[close].end, ")"});
+            }
+
             for (std::size_t dot = 1; dot + 3 < tokens.size(); ++dot) {
                 if (!IsSymbol(dot, ".") || !IsPlainName(dot + 1) || !IsSymbol(dot + 2, ".")) continue;
                 if (!IsComponentName(dot + 3)) continue;
@@ -1598,9 +1708,23 @@ namespace {
             return t == "x" || t == "y" || t == "z" || t == "w";
         }
 
-        // `i` is the token right after the matched `.x`. True for `=`, and for
-        // `, a.b, c[1] =` (the rest of a multiple-assignment target list).
+        // `+=`, `//=`, `..=`...: an operator right before an `=`.
+        [[nodiscard]] bool IsCompoundAssignment(const std::size_t i) const {
+            std::size_t last = i;
+            while (last < i + 2 && last + 1 < tokens.size() && !IsSymbol(last, "=")) {
+                if (tokens[last + 1].begin != tokens[last].end) return false;
+                ++last;
+            }
+            if (last == i) return false;
+            const std::string_view op = source.substr(tokens[i].begin, tokens[last].end - tokens[i].begin);
+            return op == "+=" || op == "-=" || op == "*=" || op == "/=" || op == "//=" || op == "%=" || op == "^=" || op == "..=";
+        }
+
+        // `i` is the token right after the matched `.x`. True for `=`, `+=` and
+        // the like, and for `, a.b, c[1] =` (the rest of a target list).
         [[nodiscard]] bool IsAssignmentTarget(std::size_t i) const {
+            if (i >= tokens.size()) return false;
+            if (IsCompoundAssignment(i)) return true;
             while (true) {
                 if (IsSymbol(i, "=")) return true;
                 if (!IsSymbol(i, ",")) return false;
@@ -1674,6 +1798,7 @@ namespace {
             out.reserve(source.size());
             const std::size_t n = source.size();
             std::size_t i = 0;
+            InterpolatedText text(source);
             bool lineStart = true;
 
             while (i < n) {
@@ -1702,6 +1827,12 @@ namespace {
                 if (c == '-' && i + 1 < n && source[i + 1] == '-') {
                     if (const auto level = LongBracketLevel(source, i + 2)) i = SkipLongBracket(source, i + 2, *level);
                     else i = std::min(source.find('\n', i), n);
+                    Emit(source.substr(begin, i - begin));
+                    continue;
+                }
+
+                if (const std::size_t end = text.Skip(i); end != i) {
+                    i = end;
                     Emit(source.substr(begin, i - begin));
                     continue;
                 }

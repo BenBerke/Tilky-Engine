@@ -6,7 +6,7 @@
 
 #include "Headers/Objects/LuaWrappers.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
-#include "sol/sol.hpp"
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 // The frame/animation/scroll members every textured surface gets in Lua:
 // wall Top/Bottom/Middle and SectorFloor Floor/Ceiling. `lower`/`upper`
@@ -40,21 +40,21 @@ namespace LuaSurfaceTextureBindings {
     // `Access` provides Read(wrapper) -> const SurfaceTexture& and
     // Write(wrapper, fn), where fn takes a SurfaceTexture&.
     template<typename Wrapper, typename Access>
-    void Bind(sol::usertype<Wrapper>& type, const std::string& lower, const std::string& upper) {
-        type[lower + "Animation"] = sol::property(
+    void Bind(luau::usertype<Wrapper>& type, const std::string& lower, const std::string& upper) {
+        type[lower + "Animation"] = luau::property(
             [](const Wrapper& wrapper) { return static_cast<int>(Access::Read(wrapper).animation); },
             [](const Wrapper& wrapper, const int value) {
                 const TextureAnimationMode mode = LuaSurfaceTextures::ToMode(value);
                 Access::Write(wrapper, [mode](SurfaceTexture& texture) { texture.animation = mode; });
             });
 
-        type[lower + "PhaseOffset"] = sol::property(
+        type[lower + "PhaseOffset"] = luau::property(
             [](const Wrapper& wrapper) { return Access::Read(wrapper).phaseOffset; },
             [](const Wrapper& wrapper, const float value) {
                 Access::Write(wrapper, [value](SurfaceTexture& texture) { texture.phaseOffset = value; });
             });
 
-        type[lower + "ScrollSpeed"] = sol::property(
+        type[lower + "ScrollSpeed"] = luau::property(
             [](const Wrapper& wrapper) { return Access::Read(wrapper).Shown().offsetPerSecond; },
             [](const Wrapper& wrapper, const Vector2& value) {
                 Access::Write(wrapper, [&value](SurfaceTexture& texture) {
@@ -62,11 +62,11 @@ namespace LuaSurfaceTextureBindings {
                 });
             });
 
-        type["Get" + upper + "Frames"] = [](const Wrapper& wrapper, const sol::this_state state) {
+        type["Get" + upper + "Frames"] = [](const Wrapper& wrapper, const luau::this_state state) {
             return LuaSurfaceTextures::GetFrames(Access::Read(wrapper), state);
         };
 
-        type["Set" + upper + "Frames"] = [](const Wrapper& wrapper, const sol::table& frames) {
+        type["Set" + upper + "Frames"] = [](const Wrapper& wrapper, const luau::table& frames) {
             // Read first, so a bad list leaves the surface as it was.
             std::vector<TextureFrame> read = LuaSurfaceTextures::ReadFrames(frames, Access::Read(wrapper));
             Access::Write(wrapper, [&read](SurfaceTexture& texture) {
@@ -75,7 +75,7 @@ namespace LuaSurfaceTextureBindings {
             });
         };
 
-        type["Add" + upper + "Frame"] = [](const Wrapper& wrapper, const std::string& texture, const sol::optional<float> duration) {
+        type["Add" + upper + "Frame"] = [](const Wrapper& wrapper, const std::string& texture, const luau::optional<float> duration) {
             Access::Write(wrapper, [&](SurfaceTexture& surface) { LuaSurfaceTextures::AddFrame(surface, texture, duration); });
         };
 

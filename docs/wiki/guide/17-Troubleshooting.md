@@ -131,6 +131,14 @@ That button also needs **Resume Game**.
 **My script doesn't run.** A syntax error is shown in the inspector, under the script's **File Name**, as soon as you
 save the file. See [Script](../Script.md).
 
+**The script editor shows yellow warnings.** The script still runs, but a name may be misspelled or an argument
+missing. See [Warnings in the script editor](../Luau.md#warnings-in-the-script-editor).
+
+**"can't change 'y' of a Vector3 in a variable".** Make a new vector instead, or change it straight on the component.
+See [Vectors in variables](../Vector.md#vectors-in-variables).
+
+**"stopped: it ran for more than 10 seconds".** The script has a loop that never ends, on the line in the message.
+
 **My script can't find a new entity.** A new entity's scripts can't be reached until the next frame. See
 [Invoke](../Invoke.md) for doing something a little later.
 

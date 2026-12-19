@@ -75,7 +75,7 @@ hands, and the one you pick up.
 
 ## What about scripts?
 
-A **Custom Script** is a component that runs code in the Lua language. The kit uses them only where
+A **Custom Script** is a component that runs code in the Luau language. The kit uses them only where
 ordinary settings can't do the job, such as firing a shot with random spread. You'll find them in
 `Assets/Scripts`, with comments explaining each one.
 

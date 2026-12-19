@@ -25,7 +25,7 @@
 #include "Headers/Runtime/EventSystem.hpp"
 #include "Headers/Objects/EventFields.hpp"
 
-#include <sol/sol.hpp>
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 #include <spdlog/spdlog.h>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
@@ -57,8 +57,8 @@
 // Tilky Lua scripting runtime
 //
 // Every Lua script attached to an Entity (ComponentScript) OR to a sector
-// (Sector::scripts) runs in its own sol::environment - a Behaviour instance -
-// sharing one sol::state. Entity and sector scripts go through the very same
+// (Sector::scripts) runs in its own luau::environment - a Behaviour instance -
+// sharing one luau::state. Entity and sector scripts go through the very same
 // load / reconcile / lifecycle code; the only differences are the owner
 // context (ScriptOwnerKind) and the owner globals injected into the
 // environment (`entity` for entities, `sector` + an unbound `entity`
@@ -105,9 +105,13 @@ namespace {
         fs::file_time_type lastWriteTime {};
         std::uint64_t schemaHash = 0;
 
-        // What Lua loads: the compiled plain-Lua source in the editor, the
+        // What Luau loads: the compiled plain source in the editor, the
         // exported bytecode in the standalone game.
         std::string chunk;
+
+        // The chunk once loaded (not run), in the current Lua state. Every
+        // instance runs a clone of it, so they share one copy of the code.
+        std::optional<luau::protected_function> loaded;
 
         // LuaScriptCompiler's errors ("Scripts/Foo.lua:3: unknown type ..."),
         // or the reason the exported files couldn't be read. Empty if fine.
@@ -142,8 +146,8 @@ namespace {
         double interval = -1.0; // InvokeRepeating's seconds between calls; below 0 = call once
         std::uint64_t createdTick = 0; // never called on the tick it was scheduled in
 
-        sol::protected_function function;
-        std::vector<sol::object> arguments;
+        luau::protected_function function;
+        std::vector<luau::object> arguments;
     };
 
     struct ScriptInstance {
@@ -156,7 +160,7 @@ namespace {
         ScriptInstanceID instanceID = INVALID_SCRIPT_INSTANCE_ID;
         std::string scriptId; // for diagnostics only - identity is instanceID
 
-        sol::environment environment;
+        luau::environment environment;
 
         // Unique for the whole play session, sector scripts included, so the
         // Invoke functions bound into the environment can find their instance.
@@ -165,51 +169,51 @@ namespace {
         // Scheduled by this script, so they go when it does.
         std::vector<PendingInvoke> invokes;
 
-        sol::protected_function startFunction;
-        sol::protected_function updateFunction;
-        sol::protected_function fixedUpdateFunction;
-        sol::protected_function onEnableFunction;
-        sol::protected_function onDisableFunction;
-        sol::protected_function onDestroyFunction;
+        luau::protected_function startFunction;
+        luau::protected_function updateFunction;
+        luau::protected_function fixedUpdateFunction;
+        luau::protected_function onEnableFunction;
+        luau::protected_function onDisableFunction;
+        luau::protected_function onDestroyFunction;
 
         // Sector scripts only.
-        sol::protected_function onEntityEnterFunction;
-        sol::protected_function onEntityExitFunction;
+        luau::protected_function onEntityEnterFunction;
+        luau::protected_function onEntityExitFunction;
 
         // Entity scripts only.
-        sol::protected_function onCollisionEnterFunction;
-        sol::protected_function onCollisionFunction;
-        sol::protected_function onCollisionExitFunction;
-        sol::protected_function onTriggerEnterFunction;
-        sol::protected_function onTriggerFunction;
-        sol::protected_function onTriggerExitFunction;
-        sol::protected_function onSectorChangeFunction;
+        luau::protected_function onCollisionEnterFunction;
+        luau::protected_function onCollisionFunction;
+        luau::protected_function onCollisionExitFunction;
+        luau::protected_function onTriggerEnterFunction;
+        luau::protected_function onTriggerFunction;
+        luau::protected_function onTriggerExitFunction;
+        luau::protected_function onSectorChangeFunction;
 
         // Entity scripts carried into a new level (LevelTransfer).
-        sol::protected_function onLevelLoadedFunction;
+        luau::protected_function onLevelLoadedFunction;
 
         // Scripts on a UI entity with a UI Button.
-        sol::protected_function onClickFunction;
-        sol::protected_function onReleaseFunction;
-        sol::protected_function onHoverEnterFunction;
-        sol::protected_function onPathfinderArrivedFunction;
-        sol::protected_function onPathfinderBlockedFunction;
-        sol::protected_function onPathfinderStuckFunction;
-        sol::protected_function onPathfinderStartedMovingFunction;
-        sol::protected_function onPathfinderStoppedMovingFunction;
-        sol::protected_function onTargetSpottedFunction;
-        sol::protected_function onTargetLostFunction;
-        sol::protected_function onMeleeReadyFunction;
-        sol::protected_function onMissileReadyFunction;
-        sol::protected_function onPainFunction;
-        sol::protected_function onActiveFunction;
-        sol::protected_function onDeathFunction;
-        sol::protected_function onTeleportFunction;
-        sol::protected_function onHoverExitFunction;
+        luau::protected_function onClickFunction;
+        luau::protected_function onReleaseFunction;
+        luau::protected_function onHoverEnterFunction;
+        luau::protected_function onPathfinderArrivedFunction;
+        luau::protected_function onPathfinderBlockedFunction;
+        luau::protected_function onPathfinderStuckFunction;
+        luau::protected_function onPathfinderStartedMovingFunction;
+        luau::protected_function onPathfinderStoppedMovingFunction;
+        luau::protected_function onTargetSpottedFunction;
+        luau::protected_function onTargetLostFunction;
+        luau::protected_function onMeleeReadyFunction;
+        luau::protected_function onMissileReadyFunction;
+        luau::protected_function onPainFunction;
+        luau::protected_function onActiveFunction;
+        luau::protected_function onDeathFunction;
+        luau::protected_function onTeleportFunction;
+        luau::protected_function onHoverExitFunction;
 
         // Saved games (GameSaves).
-        sol::protected_function onSaveGameFunction;
-        sol::protected_function onLoadGameFunction;
+        luau::protected_function onSaveGameFunction;
+        luau::protected_function onLoadGameFunction;
 
         bool started = false;   // Start() has run at least once
         bool enabled = false;   // last computed effective-enabled state (script.enabled && owner.enabled)
@@ -222,7 +226,7 @@ namespace {
 
     struct ScriptGameTime {};
 
-    sol::state lua;
+    luau::state lua;
 
     std::vector<ScriptInstance> scriptInstances;
 
@@ -265,7 +269,7 @@ namespace {
     std::vector<ID> pendingDestroys;
 
     // StartFromSave's OnLoadGame calls, by instance serial, with their data.
-    std::vector<std::pair<std::uint64_t, sol::table>> pendingLoadGameCalls;
+    std::vector<std::pair<std::uint64_t, luau::table>> pendingLoadGameCalls;
 
     // FixedUpdate runs on its own fixed-step accumulator, independent from
     // the variable-dt Update() loop. NOTE: engine physics (see
@@ -328,7 +332,7 @@ namespace {
         std::ranges::replace(name, '\\', '/');
         if (name.ends_with(".lua")) name.resize(name.size() - 4);
 
-        if (name.empty()) throw sol::error("AddComponent: the script name is empty");
+        if (name.empty()) throw luau::error("AddComponent: the script name is empty");
         if (AssetFS::Exists(GetScriptPathFromId(name))) return name;
 
         const fs::path extension = BuildVariant::IsStandalone() ? ".luac" : ".lua";
@@ -352,11 +356,11 @@ namespace {
             }
         }
 
-        if (matches.empty()) throw sol::error(fmt::format("AddComponent: there is no script \"{}\" under Assets", rawName));
+        if (matches.empty()) throw luau::error(fmt::format("AddComponent: there is no script \"{}\" under Assets", rawName));
 
         if (matches.size() > 1) {
             std::ranges::sort(matches);
-            throw sol::error(fmt::format("AddComponent: \"{}\" matches several scripts ({}) - write more of its path",
+            throw luau::error(fmt::format("AddComponent: \"{}\" matches several scripts ({}) - write more of its path",
                                          rawName, fmt::join(matches, ", ")));
         }
 
@@ -376,7 +380,7 @@ namespace {
 
     void ThrowIfExposedField(const ScriptInstance& instance, const std::string& key) {
         if (IsExposedField(instance, key))
-            throw sol::error(fmt::format("'{}' is an exposed field of script '{}' - other scripts can't read or write it (declare it public instead)",
+            throw luau::error(fmt::format("'{}' is an exposed field of script '{}' - other scripts can't read or write it (declare it public instead)",
                                          key, ScriptChunkName(instance.scriptId)));
     }
 
@@ -421,16 +425,16 @@ namespace {
         return nullptr;
     }
 
-    sol::protected_function GetOptionalScriptFunction(
-        sol::environment environment,
+    luau::protected_function GetOptionalScriptFunction(
+        luau::environment environment,
         const char* functionName,
         const std::string& scriptId
     ) {
-        const sol::object value = environment[functionName];
+        const luau::object value = environment[functionName];
 
-        if (value.get_type() == sol::type::lua_nil) return {};
+        if (value.get_type() == luau::type::lua_nil) return {};
 
-        if (value.get_type() != sol::type::function) {
+        if (value.get_type() != luau::type::function) {
             spdlog::warn(
                 "Lua '{}' in script '{}' is not a function and will be ignored",
                 functionName,
@@ -440,7 +444,7 @@ namespace {
             return {};
         }
 
-        return value.as<sol::protected_function>();
+        return value.as<luau::protected_function>();
     }
 
     // Every callback a script can define. LoadScriptIntoInstance() looks
@@ -449,7 +453,7 @@ namespace {
     // callback needs to show up in autocomplete, tooltips, reserved-name
     // checks and the LuaLS stub.
     struct LifecycleCallback {
-        sol::protected_function ScriptInstance::* function;
+        luau::protected_function ScriptInstance::* function;
         LuaBindingMetadata::CallbackDoc doc;
     };
 
@@ -568,14 +572,14 @@ namespace {
     }
 
     template<typename... Args>
-    void CallLifecycle(const ScriptInstance& instance, const sol::protected_function& fn, const char* stageName,
+    void CallLifecycle(const ScriptInstance& instance, const luau::protected_function& fn, const char* stageName,
                        Args&&... args) {
         if (!fn.valid()) return;
 
-        const sol::protected_function_result result = fn(std::forward<Args>(args)...);
+        const luau::protected_function_result result = fn(std::forward<Args>(args)...);
 
         if (!result.valid()) {
-            const sol::error error = result;
+            const luau::error error = result;
 
             ReportScriptError(fmt::format(
                 "Lua {} error in script '{}' on {} (instance {}): {}",
@@ -852,19 +856,19 @@ namespace {
 
     // The referenced component, as long as it still exists on that entity.
     template<typename Wrapper, typename Storage>
-    sol::object ResolveInstanceRef(const sol::state_view luaView, Level& level, Storage& storage, const ComponentRefValue& ref) {
+    luau::object ResolveInstanceRef(const luau::state_view luaView, Level& level, Storage& storage, const ComponentRefValue& ref) {
         const auto* component = storage.GetInstance(ref.instanceId);
-        if (component == nullptr || component->ownerID != ref.entityId) return sol::make_object(luaView, sol::lua_nil);
-        return sol::make_object(luaView, Wrapper{&level, ref.entityId, ref.instanceId});
+        if (component == nullptr || component->ownerID != ref.entityId) return luau::make_object(luaView, luau::lua_nil);
+        return luau::make_object(luaView, Wrapper{&level, ref.entityId, ref.instanceId});
     }
 
-    sol::object ResolveComponentRef(const sol::state_view luaView, Level& level, const ComponentRefValue& ref) {
-        if (ref.entityId == INVALID_ID) return sol::make_object(luaView, sol::lua_nil);
+    luau::object ResolveComponentRef(const luau::state_view luaView, Level& level, const ComponentRefValue& ref) {
+        if (ref.entityId == INVALID_ID) return luau::make_object(luaView, luau::lua_nil);
 
         switch (ref.componentType) {
             case CMP_TRANSFORM:
                 if (!level.transforms.Has(ref.entityId)) break;
-                return sol::make_object(luaView, ScriptTransform{&level, ref.entityId});
+                return luau::make_object(luaView, ScriptTransform{&level, ref.entityId});
 
             case CMP_SPRITE: return ResolveInstanceRef<ScriptSprite>(luaView, level, level.sprites, ref);
             case CMP_AUDIO_SOURCE: return ResolveInstanceRef<ScriptAudioSource>(luaView, level, level.audioSources, ref);
@@ -881,50 +885,50 @@ namespace {
             default: break;
         }
 
-        return sol::make_object(luaView, sol::lua_nil);
+        return luau::make_object(luaView, luau::lua_nil);
     }
 
-    sol::object ResolveScriptValueImpl(const sol::state_view luaView, Level& level, const ScriptValue& value) {
+    luau::object ResolveScriptValueImpl(const luau::state_view luaView, Level& level, const ScriptValue& value) {
         return std::visit(
-            [&](const auto& typedValue) -> sol::object {
+            [&](const auto& typedValue) -> luau::object {
                 using T = std::decay_t<decltype(typedValue)>;
 
                 if constexpr (std::is_same_v<T, EntityRefValue>) {
                     if (!typedValue.prefab.empty()) {
                         Level* copy = Prefab::GetScriptCopy(typedValue.prefab);
-                        if (copy == nullptr) return sol::make_object(luaView, sol::lua_nil);
-                        return sol::make_object(luaView, ScriptEntity{copy, Prefab::RootOf(*copy).id});
+                        if (copy == nullptr) return luau::make_object(luaView, luau::lua_nil);
+                        return luau::make_object(luaView, ScriptEntity{copy, Prefab::RootOf(*copy).id});
                     }
 
                     if (typedValue.entityId == INVALID_ID || level.GetEntity(typedValue.entityId) == nullptr)
-                        return sol::make_object(luaView, sol::lua_nil);
+                        return luau::make_object(luaView, luau::lua_nil);
 
-                    return sol::make_object(luaView, ScriptEntity{&level, typedValue.entityId});
+                    return luau::make_object(luaView, ScriptEntity{&level, typedValue.entityId});
                 }
                 else if constexpr (std::is_same_v<T, ComponentRefValue>) return ResolveComponentRef(luaView, level, typedValue);
                 else if constexpr (std::is_same_v<T, BehaviourRefValue>) {
                     if (typedValue.entityId == INVALID_ID || typedValue.instanceId == INVALID_SCRIPT_INSTANCE_ID)
-                        return sol::make_object(luaView, sol::lua_nil);
+                        return luau::make_object(luaView, luau::lua_nil);
 
                     if (!LuaScriptRuntime::IsInstanceValid(typedValue.entityId, typedValue.instanceId))
-                        return sol::make_object(luaView, sol::lua_nil);
+                        return luau::make_object(luaView, luau::lua_nil);
 
-                    return sol::make_object(luaView, ScriptBehaviourRef{&level, typedValue.entityId, typedValue.instanceId});
+                    return luau::make_object(luaView, ScriptBehaviourRef{&level, typedValue.entityId, typedValue.instanceId});
                 }
-                else if constexpr (std::is_same_v<T, AssetRefValue>) return sol::make_object(luaView, typedValue.path);
+                else if constexpr (std::is_same_v<T, AssetRefValue>) return luau::make_object(luaView, typedValue.path);
                 else if constexpr (std::is_same_v<T, WallRefValue>) {
                     const ScriptWall wall{&level, typedValue.wallId};
-                    if (!wall.IsValid()) return sol::make_object(luaView, sol::lua_nil);
+                    if (!wall.IsValid()) return luau::make_object(luaView, luau::lua_nil);
 
-                    return sol::make_object(luaView, wall);
+                    return luau::make_object(luaView, wall);
                 }
                 else if constexpr (std::is_same_v<T, SectorRefValue>) {
                     const ScriptSector sector{&level, typedValue.sectorId};
-                    if (!sector.IsValid()) return sol::make_object(luaView, sol::lua_nil);
+                    if (!sector.IsValid()) return luau::make_object(luaView, luau::lua_nil);
 
-                    return sol::make_object(luaView, sector);
+                    return luau::make_object(luaView, sector);
                 }
-                else return sol::make_object(luaView, typedValue);
+                else return luau::make_object(luaView, typedValue);
             },
             value
         );
@@ -934,28 +938,41 @@ namespace {
     // Instance load / lifecycle
     // ------------------------------------------------------------------
 
-    sol::table classRuntime;   // {begin, finish, new, validate, classes, ...} - see RegisterClassRuntime
+    luau::table classRuntime;   // {begin, finish, new, validate, classes, ...} - see RegisterClassRuntime
+
+    // The classes by name. Scripts look a name up in their own environment,
+    // then here, then in the engine's globals (which are read-only).
+    luau::table classGlobals;
+
+    luau::environment MakeScriptEnvironment() { return {lua, luau::create, classGlobals}; }
+
+    // Runs a script's top level. Its class blocks need to know which
+    // environment they run in; a top level can make another script run its own.
+    luau::protected_function_result RunTopLevel(const luau::protected_function& script, const luau::environment& environment) {
+        const luau::protected_function setEnvironment = classRuntime["setEnvironment"];
+        const luau::object previous = setEnvironment(environment);
+        luau::protected_function_result result = luau::instantiate(script, environment)();
+        setEnvironment(previous);
+        return result;
+    }
 
     struct LoadedChunk {
-        std::optional<sol::protected_function> function;
+        std::optional<luau::protected_function> function;
         std::string error;
     };
 
-    // Loads (doesn't run) a script asset's chunk. The editor only accepts
-    // source and the standalone game only bytecode, so a stray file of the
-    // other kind is an error rather than something run unchecked.
-    LoadedChunk LoadScriptChunk(const ScriptAsset& asset) {
+    // Loads (doesn't run) a script asset's chunk, once. The standalone game
+    // only has bytecode and the editor only source.
+    LoadedChunk LoadScriptChunk(ScriptAsset& asset) {
         if (!asset.compileError.empty()) return {std::nullopt, asset.compileError};
+        if (asset.loaded) return {asset.loaded, {}};
 
-        const sol::load_mode mode = BuildVariant::IsStandalone() ? sol::load_mode::binary : sol::load_mode::text;
-        const sol::load_result loaded = lua.load(asset.chunk, "@" + ScriptChunkName(asset.assetId), mode);
+        const luau::load_result loaded = luau::load(lua, BuildVariant::IsStandalone() ? asset.chunk : luau::compile(asset.chunk),
+                                                    ScriptChunkName(asset.assetId));
+        if (!loaded.valid()) return {std::nullopt, loaded.error_message()};
 
-        if (!loaded.valid()) {
-            const sol::error error = loaded;
-            return {std::nullopt, error.what()};
-        }
-
-        return {loaded.get<sol::protected_function>(), {}};
+        asset.loaded = loaded.get<luau::protected_function>();
+        return {asset.loaded, {}};
     }
 
     bool IsSectorOwnerGlobal(const std::string& name) {
@@ -1001,28 +1018,28 @@ namespace {
         for (ScriptInstance& instance : addedInstances)
             if (instance.serial == serial) return instance;
 
-        throw sol::error(fmt::format("{} can't be called from a script's top level - call it from Start or later", function));
+        throw luau::error(fmt::format("{} can't be called from a script's top level - call it from Start or later", function));
     }
 
-    sol::type ArgumentType(const sol::variadic_args& args, const std::size_t index) {
-        if (index >= args.size()) return sol::type::none;
-        return args.get<sol::object>(static_cast<int>(index)).get_type();
+    luau::type ArgumentType(const luau::variadic_args& args, const std::size_t index) {
+        if (index >= args.size()) return luau::type::none;
+        return args.get<luau::object>(static_cast<int>(index)).get_type();
     }
 
     // "nothing" when the argument wasn't passed at all.
-    std::string ArgumentTypeName(const sol::variadic_args& args, const std::size_t index) {
+    std::string ArgumentTypeName(const luau::variadic_args& args, const std::size_t index) {
         if (index >= args.size()) return "nothing";
-        return sol::type_name(args.lua_state(), ArgumentType(args, index));
+        return luau::type_name(args.lua_state(), ArgumentType(args, index));
     }
 
-    double InvokeNumber(const sol::variadic_args& args, const std::size_t index, const char* function, const char* name) {
-        if (ArgumentType(args, index) != sol::type::number)
-            throw sol::error(fmt::format("{}: {} must be a number, got {}", function, name, ArgumentTypeName(args, index)));
+    double InvokeNumber(const luau::variadic_args& args, const std::size_t index, const char* function, const char* name) {
+        if (ArgumentType(args, index) != luau::type::number)
+            throw luau::error(fmt::format("{}: {} must be a number, got {}", function, name, ArgumentTypeName(args, index)));
 
-        const sol::object value = args.get<sol::object>(static_cast<int>(index));
+        const luau::object value = args.get<luau::object>(static_cast<int>(index));
 
         const double number = value.as<double>();
-        if (!std::isfinite(number)) throw sol::error(fmt::format("{}: {} must be a finite number", function, name));
+        if (!std::isfinite(number)) throw luau::error(fmt::format("{}: {} must be a finite number", function, name));
 
         return std::max(number, 0.0);
     }
@@ -1030,11 +1047,11 @@ namespace {
     // args: the function, the delay, InvokeRepeating's interval, then the
     // arguments to call the function with.
     std::int64_t ScheduleInvoke(const std::uint64_t serial, const char* function, const InvokeClock clock,
-                                const bool repeating, const sol::variadic_args& args) {
+                                const bool repeating, const luau::variadic_args& args) {
         ScriptInstance& instance = InvokeOwner(serial, function);
 
-        if (ArgumentType(args, 0) != sol::type::function)
-            throw sol::error(fmt::format("{}: the first argument must be a function, got {}", function, ArgumentTypeName(args, 0)));
+        if (ArgumentType(args, 0) != luau::type::function)
+            throw luau::error(fmt::format("{}: the first argument must be a function, got {}", function, ArgumentTypeName(args, 0)));
 
         PendingInvoke invoke;
         invoke.handle = nextInvokeHandle++;
@@ -1043,10 +1060,10 @@ namespace {
         if (clock == InvokeClock::Frames) invoke.remaining = std::floor(invoke.remaining);
         if (repeating) invoke.interval = InvokeNumber(args, 2, function, "interval");
         invoke.createdTick = invokeTick;
-        invoke.function = args.get<sol::protected_function>(0);
+        invoke.function = args.get<luau::protected_function>(0);
 
         for (std::size_t i = repeating ? 3 : 2; i < args.size(); ++i)
-            invoke.arguments.push_back(args.get<sol::object>(static_cast<int>(i)));
+            invoke.arguments.push_back(args.get<luau::object>(static_cast<int>(i)));
 
         instance.invokes.push_back(std::move(invoke));
         return instance.invokes.back().handle;
@@ -1054,9 +1071,9 @@ namespace {
 
     // The invoke whose handle is the first argument, or invokes.end() once it
     // has been called (one-shot) or cancelled.
-    std::vector<PendingInvoke>::iterator FindInvoke(ScriptInstance& instance, const sol::variadic_args& args, const char* function) {
-        if (ArgumentType(args, 0) != sol::type::number)
-            throw sol::error(fmt::format("{}: expected a handle returned by an Invoke function, got {}", function, ArgumentTypeName(args, 0)));
+    std::vector<PendingInvoke>::iterator FindInvoke(ScriptInstance& instance, const luau::variadic_args& args, const char* function) {
+        if (ArgumentType(args, 0) != luau::type::number)
+            throw luau::error(fmt::format("{}: expected a handle returned by an Invoke function, got {}", function, ArgumentTypeName(args, 0)));
 
         return std::ranges::find(instance.invokes, args.get<std::int64_t>(0), &PendingInvoke::handle);
     }
@@ -1064,23 +1081,23 @@ namespace {
     void BindInvokeFunctions(ScriptInstance& instance) {
         const std::uint64_t serial = instance.serial;
 
-        instance.environment.set_function("Invoke", [serial](const sol::variadic_args args) {
+        instance.environment.set_function("Invoke", [serial](const luau::variadic_args args) {
             return ScheduleInvoke(serial, "Invoke", InvokeClock::Scaled, false, args);
         });
 
-        instance.environment.set_function("InvokeReal", [serial](const sol::variadic_args args) {
+        instance.environment.set_function("InvokeReal", [serial](const luau::variadic_args args) {
             return ScheduleInvoke(serial, "InvokeReal", InvokeClock::Real, false, args);
         });
 
-        instance.environment.set_function("InvokeFrame", [serial](const sol::variadic_args args) {
+        instance.environment.set_function("InvokeFrame", [serial](const luau::variadic_args args) {
             return ScheduleInvoke(serial, "InvokeFrame", InvokeClock::Frames, false, args);
         });
 
-        instance.environment.set_function("InvokeRepeating", [serial](const sol::variadic_args args) {
+        instance.environment.set_function("InvokeRepeating", [serial](const luau::variadic_args args) {
             return ScheduleInvoke(serial, "InvokeRepeating", InvokeClock::Scaled, true, args);
         });
 
-        instance.environment.set_function("CancelInvoke", [serial](const sol::variadic_args args) {
+        instance.environment.set_function("CancelInvoke", [serial](const luau::variadic_args args) {
             ScriptInstance& owner = InvokeOwner(serial, "CancelInvoke");
 
             if (args.size() == 0) {
@@ -1092,7 +1109,7 @@ namespace {
             if (it != owner.invokes.end()) owner.invokes.erase(it);
         });
 
-        instance.environment.set_function("IsInvoking", [serial](const sol::variadic_args args) {
+        instance.environment.set_function("IsInvoking", [serial](const luau::variadic_args args) {
             ScriptInstance& owner = InvokeOwner(serial, "IsInvoking");
 
             if (args.size() == 0) return !owner.invokes.empty();
@@ -1136,8 +1153,8 @@ namespace {
                 const auto it = std::ranges::find(owner.invokes, handle, &PendingInvoke::handle);
                 if (it == owner.invokes.end()) continue;
 
-                const sol::protected_function function = it->function;
-                const std::vector<sol::object> arguments = it->arguments;
+                const luau::protected_function function = it->function;
+                const std::vector<luau::object> arguments = it->arguments;
 
                 // At most one call per tick, however short the interval.
                 if (it->interval >= 0.0) it->remaining = std::max(it->remaining + it->interval, 0.0);
@@ -1147,10 +1164,10 @@ namespace {
                 const std::string ownerLabel = DescribeOwner(owner.ownerKind, owner.ownerID);
                 const ScriptInstanceID instanceID = owner.instanceID;
 
-                const sol::protected_function_result result = function(sol::as_args(arguments));
+                const luau::protected_function_result result = function.call(arguments);
 
                 if (!result.valid()) {
-                    const sol::error error = result;
+                    const luau::error error = result;
                     ReportScriptError(fmt::format("Lua Invoke error in script '{}' on {} (instance {}): {}",
                                                   scriptId, ownerLabel, instanceID, error.what()));
                 }
@@ -1189,7 +1206,7 @@ namespace {
         const ScriptOwnerKind ownerKind,
         const ID ownerID,
         ScriptAttachmentData& script,
-        const ScriptAsset& asset,
+        ScriptAsset& asset,
         ScriptInstance& instance
     ) {
         const std::string& assetId = asset.assetId;
@@ -1202,7 +1219,7 @@ namespace {
         instance.enabled = false;
         instance.destroyed = false;
 
-        instance.environment = sol::environment(lua, sol::create, lua.globals());
+        instance.environment = MakeScriptEnvironment();
         instance.serial = nextInstanceSerial++;
         instance.invokes.clear();
 
@@ -1210,15 +1227,12 @@ namespace {
         instance.environment["Global"] = lua["Global"];
         BindInvokeFunctions(instance);
 
-        LoadedChunk loadedScript = LoadScriptChunk(asset);
+        const LoadedChunk loadedScript = LoadScriptChunk(asset);
 
         if (!loadedScript.function) {
             ReportScriptError(fmt::format("Failed to load Lua script '{}': {}", ScriptChunkName(assetId), loadedScript.error));
             return false;
         }
-
-        sol::protected_function scriptFunction = std::move(*loadedScript.function);
-        sol::set_environment(instance.environment, scriptFunction);
 
         // Running the script body sets every field to its own inline default
         // (`maxHealth = 100`) and defines its lifecycle functions. The
@@ -1228,17 +1242,17 @@ namespace {
         // Public.Float(...)-style declarative call: the variable has to
         // actually be assigned by the script for it to exist at all, so the
         // serialized override necessarily has to come second.
-        const sol::protected_function_result result = scriptFunction();
+        const luau::protected_function_result result = RunTopLevel(*loadedScript.function, instance.environment);
 
         // Its class blocks made throwaway tables under the class names; from
         // now on those names are the real classes again.
         if (!asset.classes.empty()) {
-            const sol::protected_function endAttachedRun = classRuntime["endAttachedRun"];
+            const luau::protected_function endAttachedRun = classRuntime["endAttachedRun"];
             endAttachedRun(instance.environment);
         }
 
         if (!result.valid()) {
-            const sol::error error = result;
+            const luau::error error = result;
             ReportScriptError(fmt::format("Failed to run Lua script '{}': {}", ScriptChunkName(assetId), error.what()));
             return false;
         }
@@ -1330,7 +1344,7 @@ namespace {
     // A script that declares a class (see LuaScriptCompiler.hpp) is a class
     // script. Every class script of the project runs once, in its own
     // environment, before the first level's scripts, base classes' scripts
-    // first; its classes become globals every script can see. In the editor
+    // first; its classes become names every script can see. In the editor
     // they run again when one of them changed on disk; a class keeps its
     // table, so objects made before see the new methods.
     // ------------------------------------------------------------------
@@ -1338,11 +1352,11 @@ namespace {
     bool classScriptsLoaded = false;
     std::vector<std::pair<std::string, fs::file_time_type>> classScriptsSignature;
     std::vector<std::string> loadedClassNames;
-    std::vector<sol::environment> classScriptEnvironments;
+    std::vector<luau::environment> classScriptEnvironments;
 
     void RegisterClassRuntime() {
-        const sol::protected_function make = lua.safe_script(R"lua(
-            return function(globals)
+        const luau::protected_function make = lua.safe_script(R"lua(
+            return function(classGlobals, describe)
                 local setmetatable, getmetatable, rawget, rawset, next, type, error, select, tostring, ipairs =
                       setmetatable, getmetatable, rawget, rawset, next, type, error, select, tostring, ipairs
 
@@ -1383,14 +1397,22 @@ namespace {
                 local defining = false
                 local function nothing() end
                 local throwaway = setmetatable({}, {__mode = "k"})
-                local function begin(name, baseName, isAbstract, env)
+                -- The environment of the script whose top level is running.
+                local environment = nil
+                local function setEnvironment(env)
+                    local previous = environment
+                    environment = env
+                    return previous
+                end
+
+                local function begin(name, baseName, isAbstract)
                     if not defining then
                         -- So `function Name.Count()` outside the class doesn't
                         -- replace the real one with this copy's version. Removed
                         -- again once the file ran (EndAttachedRun).
                         local dummy = {__fields = {}}
                         throwaway[dummy] = true
-                        if env ~= nil then rawset(env, name, dummy) end
+                        if environment ~= nil then rawset(environment, name, dummy) end
                         return dummy, nil, nothing, nothing, nothing, nothing
                     end
                     local base = nil
@@ -1416,7 +1438,7 @@ namespace {
                     class.__base = base
                     class.__fields = {}
                     if base ~= nil then setmetatable(class, {__index = base}) end
-                    rawset(globals, name, class)
+                    rawset(classGlobals, name, class)
 
                     local detail = {abstract = isAbstract == true, abstractMethods = {}, overrides = {}}
                     details[class] = detail
@@ -1445,10 +1467,12 @@ namespace {
                 -- its parent's copied.
                 local function finish(class)
                     local base = rawget(class, "__base")
-                    if base == nil then return end
-                    for _, key in ipairs(metamethods) do
-                        if rawget(class, key) == nil and base[key] ~= nil then rawset(class, key, base[key]) end
+                    if base ~= nil then
+                        for _, key in ipairs(metamethods) do
+                            if rawget(class, key) == nil and base[key] ~= nil then rawset(class, key, base[key]) end
+                        end
                     end
+                    if rawget(class, "__tostring") == nil then rawset(class, "__tostring", describe) end
                 end
 
                 local function new(name, ...)
@@ -1510,11 +1534,28 @@ namespace {
                 end
 
                 return {begin = begin, finish = finish, new = new, validate = validate, classes = classes,
-                        setDefining = setDefining, endAttachedRun = endAttachedRun}
+                        setDefining = setDefining, endAttachedRun = endAttachedRun,
+                        setEnvironment = setEnvironment}
             end
-        )lua", "=(classes)");
+        )lua", "(classes)");
 
-        classRuntime = make(lua.globals()).get<sol::table>();
+        // Names that aren't a class go on to the globals.
+        classGlobals = lua.create_table();
+        luau::table meta = lua.create_table();
+        meta[luau::meta_function::index] = lua.globals();
+        classGlobals[luau::metatable_key] = meta;
+
+        // tostring(object) of a class without a __tostring: "Shotgun: 0x...".
+        lua_State* L = lua.lua_state();
+        lua_pushcfunction(L, [](lua_State* state) -> int {
+            const char* name = luaL_getmetafield(state, 1, "__name") ? lua_tostring(state, -1) : nullptr;
+            luau::stack::push(state, fmt::format("{}: {}", name != nullptr ? name : "table", lua_topointer(state, 1)));
+            return 1;
+        }, "tostring");
+        const luau::object describe(L, -1);
+        lua_pop(L, 1);
+
+        classRuntime = make(classGlobals, describe).get<luau::table>();
         lua[LuaScriptCompiler::kClassBeginFunction] = classRuntime["begin"];
         lua[LuaScriptCompiler::kClassEndFunction] = classRuntime["finish"];
         lua[LuaScriptCompiler::kNewFunction] = classRuntime["new"];
@@ -1572,11 +1613,11 @@ namespace {
             }
         }
 
-        // Classes gone from every script go from the globals too.
+        // Classes gone from every script stop being visible.
         for (const std::string& name : loadedClassNames) {
             if (owner.contains(name)) continue;
-            classRuntime["classes"][name] = sol::lua_nil;
-            if (lua[name].get_type() == sol::type::table) lua[name] = sol::lua_nil;
+            classRuntime["classes"][name] = luau::lua_nil;
+            classGlobals[name] = luau::lua_nil;
         }
         loadedClassNames.clear();
         for (const auto& [name, script] : owner) loadedClassNames.push_back(name);
@@ -1603,20 +1644,19 @@ namespace {
         for (ScriptAsset* script : scripts) visit(script);
 
         classScriptEnvironments.clear();
-        const sol::protected_function setDefining = classRuntime["setDefining"];
+        const luau::protected_function setDefining = classRuntime["setDefining"];
         setDefining(true);
         for (ScriptAsset* script : order) {
-            LoadedChunk chunk = LoadScriptChunk(*script);
+            const LoadedChunk chunk = LoadScriptChunk(*script);
             if (!chunk.function) {
                 ReportScriptError(fmt::format("Failed to load class script '{}': {}", ScriptChunkName(script->assetId), chunk.error));
                 continue;
             }
 
-            sol::environment environment(lua, sol::create, lua.globals());
-            sol::set_environment(environment, *chunk.function);
-            const sol::protected_function_result result = (*chunk.function)();
+            luau::environment environment = MakeScriptEnvironment();
+            const luau::protected_function_result result = RunTopLevel(*chunk.function, environment);
             if (!result.valid()) {
-                const sol::error error = result;
+                const luau::error error = result;
                 // The whole file runs here once, with no entity or sector, to make
                 // its classes - attached copies of it run again on their own.
                 ReportScriptError(fmt::format("Making the classes of '{}' failed: {} (its code outside functions runs once more "
@@ -1628,16 +1668,16 @@ namespace {
         setDefining(false);
 
         // Overrides and abstract functions span files, so they're checked now.
-        const sol::protected_function validate = classRuntime["validate"];
-        const sol::protected_function_result checked = validate();
+        const luau::protected_function validate = classRuntime["validate"];
+        const luau::protected_function_result checked = validate();
         if (!checked.valid()) {
-            const sol::error error = checked;
+            const luau::error error = checked;
             ReportScriptError(fmt::format("Checking the classes failed: {}", error.what()));
             return;
         }
-        const sol::table problems = checked;
+        const luau::table problems = checked;
         for (std::size_t i = 1; i <= problems.size(); ++i) {
-            const sol::table problem = problems[i];
+            const luau::table problem = problems[i];
             const std::string name = problem[1];
             const std::string message = problem[2];
             const auto it = owner.find(name);
@@ -1728,7 +1768,7 @@ namespace {
         return lhs.a != rhs.a ? lhs.a < rhs.a : lhs.b < rhs.b;
     }
 
-    using ContactCallback = sol::protected_function ScriptInstance::*;
+    using ContactCallback = luau::protected_function ScriptInstance::*;
 
     // One Enter/every-frame/Exit callback family, e.g. OnCollision*.
     struct ContactCallbacks {
@@ -1857,45 +1897,43 @@ namespace {
         }));
     }
 
-    void RegisterGameTimeBindings(sol::state& luaState) {
+    void RegisterGameTimeBindings(luau::state& luaState) {
         RegisterGameTimeMetadata();
 
         luaState.new_usertype<ScriptGameTime>(
             "ScriptGameTime",
-            sol::no_constructor,
-
             "deltaTime",
-            sol::property([](const ScriptGameTime&) { return GameTime::deltaTime; }),
+            luau::property([](const ScriptGameTime&) { return GameTime::deltaTime; }),
 
             "unscaledDeltaTime",
-            sol::property([](const ScriptGameTime&) { return GameTime::unscaledDeltaTime; }),
+            luau::property([](const ScriptGameTime&) { return GameTime::unscaledDeltaTime; }),
 
             "timeScale",
-            sol::property(
+            luau::property(
                 [](const ScriptGameTime&) { return GameTime::timeScale; },
-                [](ScriptGameTime&, const sol::object& value) {
-                    if (value.get_type() != sol::type::number)
-                        throw sol::error("GameTime.timeScale must be a number");
+                [](ScriptGameTime&, const luau::object& value) {
+                    if (value.get_type() != luau::type::number)
+                        throw luau::error("GameTime.timeScale must be a number");
                     GameTime::SetTimeScale(value.as<float>());
                 }),
 
             "time",
-            sol::property([](const ScriptGameTime&) { return GameTime::time; }),
+            luau::property([](const ScriptGameTime&) { return GameTime::time; }),
 
             "unscaledTime",
-            sol::property([](const ScriptGameTime&) { return GameTime::unscaledTime; }),
+            luau::property([](const ScriptGameTime&) { return GameTime::unscaledTime; }),
 
             "frameCount",
-            sol::property([](const ScriptGameTime&) { return static_cast<std::int64_t>(GameTime::frameCount); }),
+            luau::property([](const ScriptGameTime&) { return static_cast<std::int64_t>(GameTime::frameCount); }),
 
             // Matches Unity's Time.fixedDeltaTime - the fixed step FixedUpdate
             // runs on. See the FixedTimeStep comment above for why engine
             // physics doesn't use it yet.
             "fixedDeltaTime",
-            sol::property([](const ScriptGameTime&) { return FixedTimeStep(); }),
+            luau::property([](const ScriptGameTime&) { return FixedTimeStep(); }),
 
             "osTime",
-            sol::property([](const ScriptGameTime&) {
+            luau::property([](const ScriptGameTime&) {
                 const auto now = std::chrono::system_clock::now();
 
                 // Convert duration since epoch to integer seconds
@@ -1904,12 +1942,12 @@ namespace {
             }),
 
             "fps",
-            sol::property([](const ScriptGameTime&) {
+            luau::property([](const ScriptGameTime&) {
                 return GameTime::GetFPS();
             }),
 
             "timeInSeconds",
-            sol::property([](const ScriptGameTime&) {
+            luau::property([](const ScriptGameTime&) {
                 return GameTime::timeInSeconds;
             })
         );
@@ -1917,144 +1955,48 @@ namespace {
         luaState["GameTime"] = ScriptGameTime {};
     }
 
-    // Registers the "Behaviour" usertype (ScriptBehaviourRef). Only
-    // __index/__newindex are bound - see the comment on
-    // ScriptBehaviourRef::LuaGet/LuaSet in LuaWrappers.hpp for why isValid/
-    // entity/enabled are handled inside those two functions instead of
-    // being registered as ordinary usertype properties.
-    // behaviour.field / behaviour:Function(): ScriptBehaviourRef::LuaGet as a
-    // plain C function. Through sol2 every read copied the key into a
-    // std::string and the value into a registry reference (~340 ns for
-    // `isValid`, measured 2026-12-06). Same results and the same error.
-    int BehaviourIndex(lua_State* L) {
-        // Arg 1 is always a Behaviour: this is its own metatable's __index.
-        const ScriptBehaviourRef& ref = *sol::stack::get<ScriptBehaviourRef*>(L, 1);
-
-        const int keyType = lua_type(L, 2);
-        if (keyType != LUA_TSTRING && keyType != LUA_TNUMBER) {
+    // behaviour.field / behaviour:Function(): ScriptBehaviourRef::LuaGet
+    // without copying the key or the value.
+    void BehaviourGet(lua_State* L) {
+        const ScriptBehaviourRef& ref = luau::stack::get<ScriptBehaviourRef>(L, 1);
+        if (!luau::stack::check<std::string>(L, 2)) {
             lua_pushnil(L);
-            return 1;
+            return;
         }
-        std::size_t length = 0;
-        const char* keyText = lua_tolstring(L, 2, &length); // a number key becomes its text, as before
-        const std::string_view key(keyText, length);
 
-        if (key == "isValid") {
-            lua_pushboolean(L, ref.IsValid());
-            return 1;
+        const std::string_view key = luau::stack::get<std::string_view>(L, 2);
+        if (key == "isValid") return lua_pushboolean(L, ref.IsValid());
+        if (key == "entity") {
+            luau::stack::push(L, ref.GetEntity());
+            return;
         }
-        if (key == "entity") return sol::stack::push(L, ref.GetEntity());
-        if (key == "enabled") {
-            lua_pushboolean(L, ref.GetEnabled());
-            return 1;
-        }
+        if (key == "enabled") return lua_pushboolean(L, ref.GetEnabled());
 
         const ScriptInstance* instance = ref.OwnerCurrent() ? FindInstanceById(ref.instanceID) : nullptr;
         if (instance == nullptr || instance->ownerID != ref.ownerID || instance->destroyed || !instance->environment.valid()) {
             lua_pushnil(L);
-            return 1;
+            return;
         }
+        ThrowIfExposedField(*instance, std::string(key));
 
-        if (IsExposedField(*instance, key)) {
-            lua_pushfstring(L, "'%s' is an exposed field of script '%s.lua' - other scripts can't read or write it (declare it public instead)",
-                            keyText, instance->scriptId.c_str());
-            return lua_error(L); // nothing with a destructor is alive here
-        }
-
-        // Not raw: like before, a name the script doesn't have reads the globals.
+        // Not raw: a name the script doesn't have reads the globals.
         instance->environment.push(L);
         lua_pushvalue(L, 2);
         lua_gettable(L, -2);
-        return 1;
+        lua_remove(L, -2);
     }
 
-    // __index wrapper for sol2 usertypes: remembers each method it hands out.
-    // sol2 makes a new C closure for every method lookup (~180 ns and 64
-    // bytes of garbage for `e:HasTag(...)`, measured 2026-12-06), though a
-    // type's methods never change. Upvalue 1 is sol2's own __index, upvalue 2
-    // the type's table of methods found so far. Only C functions are kept:
-    // sol2 methods are C closures, while properties give values; no engine
-    // property returns a C function.
-    int CachedUsertypeIndex(lua_State* L) {
-        const bool stringKey = lua_type(L, 2) == LUA_TSTRING;
-        if (stringKey) {
-            lua_pushvalue(L, 2);
-            if (lua_rawget(L, lua_upvalueindex(2)) != LUA_TNIL) return 1;
-            lua_pop(L, 1);
-        }
-
-        lua_pushvalue(L, lua_upvalueindex(1));
-        lua_pushvalue(L, 1);
-        lua_pushvalue(L, 2);
-        lua_call(L, 2, 1);
-
-        if (stringKey && lua_iscfunction(L, -1)) {
-            lua_pushvalue(L, 2);
-            lua_pushvalue(L, -2);
-            lua_rawset(L, lua_upvalueindex(2));
-        }
-        return 1;
+    void BehaviourSet(lua_State* L) {
+        luau::stack::get<ScriptBehaviourRef>(L, 1).LuaSet(luau::stack::get<std::string>(L, 2), luau::object(L, 3));
     }
 
-    // Puts CachedUsertypeIndex in front of every sol2 usertype metatable's
-    // __index (sol2 keeps them in the registry under "sol.<type>..." names).
-    // Behaviour's __index is dynamic (another script's fields) and is left alone.
-    void CacheUsertypeMethods(lua_State* L) {
-        std::vector<int> metatables;
-        lua_pushnil(L);
-        while (lua_next(L, LUA_REGISTRYINDEX) != 0) {
-            // Key at -2, value at -1. Never lua_tolstring a non-string key here: it would break lua_next.
-            if (lua_type(L, -2) == LUA_TSTRING && lua_type(L, -1) == LUA_TTABLE) {
-                const std::string_view name = lua_tostring(L, -2);
-                if (name.starts_with("sol.")) {
-                    lua_pushvalue(L, -1);
-                    metatables.push_back(luaL_ref(L, LUA_REGISTRYINDEX));
-                }
-            }
-            lua_pop(L, 1);
-        }
-
-        for (const int ref : metatables) {
-            lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
-            const int meta = lua_gettop(L);
-            lua_pushliteral(L, "__index");
-            lua_rawget(L, meta);
-            const lua_CFunction index = lua_tocfunction(L, -1);
-            if (index != nullptr && index != BehaviourIndex && index != CachedUsertypeIndex) {
-                // Stack: meta, original __index.
-                lua_createtable(L, 0, 16);
-                lua_pushcclosure(L, CachedUsertypeIndex, 2);
-                lua_pushliteral(L, "__index");
-                lua_insert(L, -2);
-                lua_rawset(L, meta);
-            }
-            lua_settop(L, meta - 1);
-            luaL_unref(L, LUA_REGISTRYINDEX, ref);
-        }
-    }
-
-    void RegisterBehaviourRefBindings(sol::state& luaState) {
-        luaState.new_usertype<ScriptBehaviourRef>(
-            "Behaviour",
-            sol::no_constructor,
-
-            sol::meta_function::index, &ScriptBehaviourRef::LuaGet,
-            sol::meta_function::new_index, &ScriptBehaviourRef::LuaSet
-        );
-
-        // Reads go straight to BehaviourIndex instead of through sol2.
-        lua_State* L = luaState.lua_state();
-        for (const std::string* name : {&sol::usertype_traits<ScriptBehaviourRef>::metatable(),
-                                        &sol::usertype_traits<ScriptBehaviourRef*>::metatable(),
-                                        &sol::usertype_traits<sol::d::u<ScriptBehaviourRef>>::metatable()}) {
-            luaL_getmetatable(L, name->c_str());
-            if (lua_istable(L, -1)) {
-                lua_pushliteral(L, "__index");
-                lua_pushcfunction(L, BehaviourIndex);
-                lua_rawset(L, -3);
-            }
-            lua_pop(L, 1);
-        }
+    // Registers the "Behaviour" type (ScriptBehaviourRef). Its members are the
+    // other script's, so every read and write goes through the two above.
+    void RegisterBehaviourRefBindings(const luau::state& luaState) {
+        luau::detail::type_data& type = luau::detail::type_of<ScriptBehaviourRef>();
+        type.dynamic_get = BehaviourGet;
+        type.dynamic_set = BehaviourSet;
+        luaState.new_usertype<ScriptBehaviourRef>("Behaviour");
 
         // Behaviour's real shape is dynamic (see LuaGet/LuaSet) so LuaLS
         // cannot infer its fields the way it can a normal usertype - this at
@@ -2105,11 +2047,11 @@ namespace LuaScriptRuntime {
         pendingScriptStarts.push_back(entityId);
     }
 
-    sol::object AddEntityScript(Level& level, const ID entityId, const std::string& name, const sol::this_state state) {
+    luau::object AddEntityScript(Level& level, const ID entityId, const std::string& name, const luau::this_state state) {
         const std::string assetId = FindScriptIdByName(name);
 
         Entity* entity = level.GetEntity(entityId);
-        if (entity == nullptr) return sol::make_object(state, sol::lua_nil);
+        if (entity == nullptr) return luau::make_object(state, luau::lua_nil);
 
         ComponentScript& attached = entity->AddScript();
         attached.fileName = assetId;
@@ -2124,7 +2066,7 @@ namespace LuaScriptRuntime {
         if (!instance || script == nullptr) {
             // Already reported; a script that can't run isn't left attached.
             if (Entity* owner = level.GetEntity(entityId)) owner->RemoveScript(instanceID);
-            return sol::make_object(state, sol::lua_nil);
+            return luau::make_object(state, luau::lua_nil);
         }
 
         script->publicValues = std::move(loaded.publicValues);
@@ -2139,7 +2081,7 @@ namespace LuaScriptRuntime {
             CallLifecycle(added, added.onEnableFunction, "OnEnable");
         }
 
-        return sol::make_object(state, ScriptBehaviourRef{&level, entityId, instanceID});
+        return luau::make_object(state, ScriptBehaviourRef{&level, entityId, instanceID});
     }
 
     bool IsInstanceValid(const ID entityId, const ScriptInstanceID instanceId) {
@@ -2158,19 +2100,19 @@ namespace LuaScriptRuntime {
         script->enabled = enabled;
     }
 
-    sol::object GetInstanceField(const ID entityId, const ScriptInstanceID instanceId, const std::string& key, const sol::this_state state) {
-        const sol::state_view luaView(state);
+    luau::object GetInstanceField(const ID entityId, const ScriptInstanceID instanceId, const std::string& key, const luau::this_state state) {
+        const luau::state_view luaView(state);
 
         const ScriptInstance* instance = FindInstanceById(instanceId);
 
         if (instance == nullptr || instance->ownerID != entityId || instance->destroyed || !instance->environment.valid())
-            return sol::make_object(luaView, sol::lua_nil);
+            return luau::make_object(luaView, luau::lua_nil);
 
         ThrowIfExposedField(*instance, key);
-        return instance->environment.get<sol::object>(key);
+        return instance->environment.get<luau::object>(key);
     }
 
-    void SetInstanceField(const ID entityId, const ScriptInstanceID instanceId, const std::string& key, sol::object value) {
+    void SetInstanceField(const ID entityId, const ScriptInstanceID instanceId, const std::string& key, luau::object value) {
         ScriptInstance* instance = FindInstanceById(instanceId);
 
         if (instance == nullptr || instance->ownerID != entityId || instance->destroyed || !instance->environment.valid())
@@ -2186,7 +2128,7 @@ namespace LuaScriptRuntime {
             pendingDestroys.push_back(entityId);
     }
 
-    sol::object ResolveScriptValue(const sol::state_view luaView, Level& level, const ScriptValue& value) {
+    luau::object ResolveScriptValue(const luau::state_view luaView, Level& level, const ScriptValue& value) {
         return ResolveScriptValueImpl(luaView, level, value);
     }
 }
@@ -2197,22 +2139,21 @@ namespace LuaScriptRuntime {
 
 bool LuaScriptSystem::Initialize() {
     try {
-        lua.open_libraries(
-            sol::lib::base,
-            sol::lib::math,
-            sol::lib::table,
-            sol::lib::string
-        );
-
+        lua.open_libraries();
         RegisterBindings(*this);
-        // After every usertype exists.
-        CacheUsertypeMethods(lua.lua_state());
         RegisterClassRuntime();
 
         // Shared by every script. Made here and not in Start() so it lives as
         // long as this Lua state - the whole game session, across level
         // changes - and starts empty again only on the next Initialize().
-        lua["Global"] = lua.create_table();
+        const luau::table global = lua.create_table();
+        lua["Global"] = global;
+
+        // From here on scripts can read the engine's tables but not change them.
+        lua.sandbox(global);
+
+        // Loaded into another state, or before the engine's globals were there.
+        for (auto& [id, asset] : scriptAssets) asset.loaded.reset();
 
         // Best-effort: regenerate the LuaLS stub file every time scripting
         // initializes, so it never drifts from the metadata registered
@@ -2443,9 +2384,9 @@ void LuaScriptSystem::DispatchSectorChangeEvents(Level& level) {
     }
 
     for (const auto& [entityID, sectorID] : changed) {
-        const sol::object sectorObject = sectorID == INVALID_ID
-            ? sol::make_object(lua, sol::lua_nil)
-            : sol::make_object(lua, ScriptSector{&level, sectorID});
+        const luau::object sectorObject = sectorID == INVALID_ID
+            ? luau::make_object(lua, luau::lua_nil)
+            : luau::make_object(lua, ScriptSector{&level, sectorID});
 
         // By index: a handler can't add instances, but keep it safe anyway.
         for (size_t i = 0; i < scriptInstances.size(); ++i) {
@@ -2474,14 +2415,14 @@ namespace {
             if (scriptInstances[i].ownerKind != ScriptOwnerKind::Entity || scriptInstances[i].ownerID != entityID) continue;
             if (scriptInstances[i].destroyed) continue;
 
-            const sol::object value = scriptInstances[i].environment[functionName];
-            if (value.get_type() != sol::type::function) continue;
+            const luau::object value = scriptInstances[i].environment[functionName];
+            if (value.get_type() != luau::type::function) continue;
 
             defined = true;
             if (!scriptInstances[i].enabled) continue;
 
             // Copied: the instance can move while the handler runs.
-            const sol::protected_function function = value.as<sol::protected_function>();
+            const luau::protected_function function = value.as<luau::protected_function>();
             const ScriptInstance instance = scriptInstances[i];
             CallLifecycle(instance, function, functionName.c_str(), argument);
         }
@@ -2497,9 +2438,9 @@ bool LuaScriptSystem::DispatchEntityEvent(Level&, const ID entityID, const std::
 
 bool LuaScriptSystem::DispatchEntityEvent(Level& level, const ID entityID, const std::string& functionName,
                                           const ID argumentEntityID) {
-    const sol::object argument = level.GetEntity(argumentEntityID) == nullptr
-        ? sol::make_object(lua, sol::lua_nil)
-        : sol::make_object(lua, ScriptEntity{&level, argumentEntityID});
+    const luau::object argument = level.GetEntity(argumentEntityID) == nullptr
+        ? luau::make_object(lua, luau::lua_nil)
+        : luau::make_object(lua, ScriptEntity{&level, argumentEntityID});
 
     return DispatchToEntityScripts(entityID, functionName, argument);
 }
@@ -2508,11 +2449,8 @@ namespace {
     // `public function F()` compiles to `function F(__self)`, so a function is
     // public when its first parameter has that name. Read from the debug info,
     // which the exporter's bytecode keeps.
-    bool IsPublicFunction(const sol::protected_function& function) {
-        lua_State* state = function.lua_state();
-        function.push(state);
-        const char* firstParameter = lua_getlocal(state, nullptr, 1); // pops the function
-        return firstParameter != nullptr && std::string_view(firstParameter) == LuaScriptCompiler::kSelfParameter;
+    bool IsPublicFunction(const luau::protected_function& function) {
+        return luau::first_parameter(function) == LuaScriptCompiler::kSelfParameter;
     }
 }
 
@@ -2555,13 +2493,13 @@ void LuaScriptSystem::CallPublicFunction(Level& level, const bool onSector, cons
             if (instance.ownerKind != ownerKind || instance.ownerID != ownerID || instance.instanceID != instanceID) continue;
             if (instance.destroyed || !instance.enabled) break;
 
-            const sol::object value = instance.environment[functionName];
-            if (value.get_type() != sol::type::function) {
+            const luau::object value = instance.environment[functionName];
+            if (value.get_type() != luau::type::function) {
                 ReportScriptError(fmt::format("{}: script '{}' has no function '{}'", where, script, functionName));
                 break;
             }
 
-            const sol::protected_function function = value.as<sol::protected_function>();
+            const luau::protected_function function = value.as<luau::protected_function>();
             if (!IsPublicFunction(function)) {
                 ReportScriptError(fmt::format("{}: '{}' in script '{}' is not a public function (declare it `public function {}()`)",
                                               where, functionName, script, functionName));
@@ -2571,7 +2509,7 @@ void LuaScriptSystem::CallPublicFunction(Level& level, const bool onSector, cons
             // Copied: the instance can move while the function runs. The
             // hidden __self parameter gets nil, as the script's own calls do.
             const ScriptInstance copy = instance;
-            CallLifecycle(copy, function, functionName.c_str(), sol::lua_nil);
+            CallLifecycle(copy, function, functionName.c_str(), luau::lua_nil);
             break;
         }
     }
@@ -2611,7 +2549,7 @@ std::optional<std::pair<FieldValueKind, FieldValue>> LuaScriptSystem::GetScriptF
     const std::optional<FieldValueKind> kind = ScriptFieldKindOf(*declared);
     if (!kind) return std::nullopt;
 
-    const sol::object object = instance->environment[field];
+    const luau::object object = instance->environment[field];
     FieldValue value;
 
     switch (*kind) {
@@ -2655,7 +2593,7 @@ void LuaScriptSystem::SetScriptField(Level& level, const ID entityID, const int 
     ScriptInstance* instance = FindEntityScriptInstance(level, entityID, scriptIndex, &script);
     if (!instance) return;
 
-    sol::environment& environment = instance->environment;
+    luau::environment& environment = instance->environment;
 
     switch (kind) {
         case FieldValueKind::INT:
@@ -2687,7 +2625,7 @@ void LuaScriptSystem::SetScriptField(Level& level, const ID entityID, const int 
 }
 
 void LuaScriptSystem::DispatchUIButtonCallback(Level&, const ID entityID, const EventSystem::UIButtonEvent kind) {
-    using Callback = sol::protected_function ScriptInstance::*;
+    using Callback = luau::protected_function ScriptInstance::*;
 
     Callback callback = nullptr;
     const char* name = "";
@@ -2711,7 +2649,7 @@ void LuaScriptSystem::DispatchUIButtonCallback(Level&, const ID entityID, const 
 }
 
 void LuaScriptSystem::DispatchPathfinderNotice(Level&, const ID entityID, const PathfinderSystem::NoticeKind kind) {
-    using Callback = sol::protected_function ScriptInstance::*;
+    using Callback = luau::protected_function ScriptInstance::*;
 
     Callback callback = nullptr;
     const char* name = "";
@@ -2736,7 +2674,7 @@ void LuaScriptSystem::DispatchPathfinderNotice(Level&, const ID entityID, const 
 }
 
 void LuaScriptSystem::DispatchMonsterNotice(Level& level, const ID entityID, const MonsterAISystem::NoticeKind kind, const ID otherID) {
-    using Callback = sol::protected_function ScriptInstance::*;
+    using Callback = luau::protected_function ScriptInstance::*;
 
     Callback callback = nullptr;
     const char* name = "";
@@ -2762,7 +2700,7 @@ void LuaScriptSystem::DispatchMonsterNotice(Level& level, const ID entityID, con
 
         if (!passesEntity) CallLifecycle(instance, instance.*callback, name);
         else if (level.GetEntity(otherID) != nullptr) CallLifecycle(instance, instance.*callback, name, ScriptEntity{&level, otherID});
-        else CallLifecycle(instance, instance.*callback, name, sol::lua_nil);
+        else CallLifecycle(instance, instance.*callback, name, luau::lua_nil);
     }
 }
 
@@ -2870,11 +2808,12 @@ void LuaScriptSystem::Shutdown() {
     LuaWrapperCache::Reset();
     pendingLoadGameCalls.clear();
     classScriptEnvironments.clear();
-    classRuntime = sol::table {};
+    classRuntime = luau::table {};
+    classGlobals = luau::table {};
     classScriptsLoaded = false;
     classScriptsSignature.clear();
     loadedClassNames.clear();
-    lua = sol::state {};
+    lua = luau::state {};
 
     spdlog::info("Lua scripting shutdown");
 }
@@ -2990,70 +2929,88 @@ namespace {
     // One of a script's top-level locals: the `index`-th upvalue of `function`.
     struct UpvalueSlot {
         std::string key;
-        sol::reference function;
+        luau::reference function;
         int index = 0;
+        bool copy = false; // this function's own copy of a local, see CollectUpvalues
     };
 
     // The script's top-level locals, reached through its functions: the
-    // environment's functions in name order, then the local functions they
-    // hold, depth first. Each local is listed once (the first function that
-    // holds it), by name; a second local with the same name gets "#2", so
-    // the same code always gives the same keys.
-    std::vector<UpvalueSlot> CollectUpvalues(lua_State* L, const ScriptInstance& instance) {
-        std::vector<std::pair<std::string, sol::reference>> roots;
-
-        instance.environment.push(L);
-        const int env = lua_gettop(L);
-        lua_pushnil(L);
-        while (lua_next(L, env) != 0) {
-            if (lua_type(L, -2) == LUA_TSTRING && lua_type(L, -1) == LUA_TFUNCTION && !lua_iscfunction(L, -1)) {
-                size_t length = 0;
-                const char* key = lua_tolstring(L, -2, &length);
-                roots.emplace_back(std::string(key, length), sol::reference(L, -1));
-            }
-            lua_pop(L, 1);
-        }
-        lua_pop(L, 1);
-
-        std::ranges::sort(roots, [](const auto& a, const auto& b) { return a.first < b.first; });
-
+    // environment's functions in name order, then the functions their locals
+    // hold (in tables too), depth first; the same code always gives the same
+    // keys.
+    //
+    // A local that is assigned again after the functions were made is one
+    // variable they share. It is listed once, by name; a second one with the
+    // same name gets "#2". Of any other local Luau gives each function a copy:
+    // every copy is listed, as "<function>/<name>", so loading reaches all.
+    std::vector<UpvalueSlot> CollectUpvalues(lua_State* L, const ScriptInstance& instance, const luau::table& global) {
         std::vector<UpvalueSlot> slots;
-        std::unordered_set<const void*> seenFunctions;
-        std::unordered_set<void*> seenUpvalues;
+        std::unordered_set<const void*> seen; // functions, tables and shared variables
         std::unordered_map<std::string, int> nameCounts;
 
-        std::function<void(const sol::reference&)> visit = [&](const sol::reference& function) {
-            function.push(L);
-            const int fn = lua_gettop(L);
-            if (!seenFunctions.insert(lua_topointer(L, fn)).second) {
+        // The script's own: not Global, which every script shares.
+        global.push(L);
+        seen.insert(lua_topointer(L, -1));
+        lua_pop(L, 1);
+
+        std::function<void(const std::string&, int)> visit; // the value at the top, left there
+
+        const auto visitTable = [&](const std::string& path, const int depth) {
+            const int at = lua_gettop(L);
+            if (depth > 6 || lua_getreadonly(L, at) || !seen.insert(lua_topointer(L, at)).second) return;
+            luaL_checkstack(L, 6, "finding a script's locals");
+
+            // Sorted: a table's own order can differ from run to run.
+            std::vector<std::pair<std::string, luau::reference>> fields;
+            lua_pushnil(L);
+            while (lua_next(L, at) != 0) {
+                const bool holdsFunctions = (lua_isfunction(L, -1) && !lua_iscfunction(L, -1)) || lua_istable(L, -1);
+                if (holdsFunctions && lua_type(L, -2) == LUA_TSTRING) fields.emplace_back(lua_tostring(L, -2), luau::reference(L, -1));
+                else if (holdsFunctions && lua_type(L, -2) == LUA_TNUMBER) fields.emplace_back(fmt::format("[{}]", lua_tonumber(L, -2)), luau::reference(L, -1));
                 lua_pop(L, 1);
-                return;
             }
+            std::ranges::sort(fields, {}, &std::pair<std::string, luau::reference>::first);
+
+            for (const auto& [name, value] : fields) {
+                // The engine put these in the environment.
+                if (depth == 0 && IsInjectedEnvName(name)) continue;
+                value.push(L);
+                visit(path.empty() ? name : path + "/" + name, depth + 1);
+                lua_pop(L, 1);
+            }
+        };
+
+        visit = [&](const std::string& path, const int depth) {
+            if (lua_istable(L, -1)) return visitTable(path, depth);
+            if (!lua_isfunction(L, -1) || lua_iscfunction(L, -1)) return;
+
+            const int fn = lua_gettop(L);
+            if (!seen.insert(lua_topointer(L, fn)).second) return;
+            luaL_checkstack(L, 6, "finding a script's locals");
 
             for (int i = 1;; ++i) {
                 const char* name = lua_getupvalue(L, fn, i);
                 if (name == nullptr) break;
 
-                const std::string upvalueName = name;
-                void* id = lua_upvalueid(L, fn, i);
-                const bool localFunction = lua_type(L, -1) == LUA_TFUNCTION && !lua_iscfunction(L, -1);
-                sol::reference value(L, -1);
+                const std::string upvalueName = *name != '\0' ? name : "?";
+                const void* shared = luau::shared_upvalue(L, fn, i);
+                if (shared == nullptr) {
+                    slots.push_back({path + "/" + upvalueName, luau::reference(L, fn), i, true});
+                    visit(path + "/" + upvalueName, depth);
+                }
+                else if (seen.insert(shared).second) {
+                    const int count = ++nameCounts[upvalueName];
+                    const std::string key = count > 1 ? upvalueName + "#" + std::to_string(count) : upvalueName;
+                    slots.push_back({key, luau::reference(L, fn), i, false});
+                    visit(key, depth);
+                }
                 lua_pop(L, 1);
-
-                if (upvalueName == "_ENV" || !seenUpvalues.insert(id).second) continue;
-
-                const int count = ++nameCounts[upvalueName];
-                const std::string key = (upvalueName.empty() ? std::string("?") : upvalueName) +
-                                        (count > 1 ? "#" + std::to_string(count) : std::string());
-                slots.push_back({key, sol::reference(L, fn), i});
-
-                if (localFunction) visit(value);
             }
-
-            lua_pop(L, 1);
         };
 
-        for (const auto& [name, function] : roots) visit(function);
+        instance.environment.push(L);
+        visitTable("", 0);
+        lua_pop(L, 1);
         return slots;
     }
 
@@ -3061,7 +3018,7 @@ namespace {
     class NamedValues {
     public:
         // Global is saved by value, though engine tables hold it too.
-        NamedValues(lua_State* L, const sol::table& global) : L(L) {
+        NamedValues(lua_State* L, const luau::table& global) : L(L) {
             global.push(L);
             neverNamed = lua_topointer(L, -1);
             lua_pop(L, 1);
@@ -3069,33 +3026,12 @@ namespace {
 
         // Engine tables and functions, two levels into the globals.
         void AddEngineGlobals() {
-            lua_pushglobaltable(L);
-            const int globals = lua_gettop(L);
-            lua_pushnil(L);
-            while (lua_next(L, globals) != 0) {
-                if (lua_type(L, -2) == LUA_TSTRING) {
-                    const std::string key = lua_tostring(L, -2);
-                    if (key != "Global" && key != "_G" && IsNamedKind(lua_type(L, -1))) {
-                        Add(json::array({"g", key}), -1);
-
-                        if (lua_type(L, -1) == LUA_TTABLE) {
-                            const int table = lua_gettop(L);
-                            lua_pushnil(L);
-                            while (lua_next(L, table) != 0) {
-                                if (lua_type(L, -2) == LUA_TSTRING && IsNamedKind(lua_type(L, -1)))
-                                    Add(json::array({"g", key, std::string(lua_tostring(L, -2))}), -1);
-                                lua_pop(L, 1);
-                            }
-                        }
-                    }
-                }
-                lua_pop(L, 1);
-            }
-            lua_pop(L, 1);
+            AddNamesOf(lua.globals());
+            AddNamesOf(classGlobals);
         }
 
         // Functions anywhere in Global, by their path of string keys.
-        void AddGlobalFunctions(const sol::table& global) {
+        void AddGlobalFunctions(const luau::table& global) {
             std::unordered_set<const void*> visited;
             json path = json::array({"G"});
             global.push(L);
@@ -3152,8 +3088,34 @@ namespace {
     private:
         lua_State* L;
         std::unordered_map<const void*, json> pathByPointer;
-        std::unordered_map<std::string, sol::reference> valueByPath;
+        std::unordered_map<std::string, luau::reference> valueByPath;
         const void* neverNamed = nullptr;
+
+        void AddNamesOf(const luau::table& names) {
+            names.push(L);
+            const int globals = lua_gettop(L);
+            lua_pushnil(L);
+            while (lua_next(L, globals) != 0) {
+                if (lua_type(L, -2) == LUA_TSTRING) {
+                    const std::string key = lua_tostring(L, -2);
+                    if (key != "Global" && key != "_G" && IsNamedKind(lua_type(L, -1))) {
+                        Add(json::array({"g", key}), -1);
+
+                        if (lua_type(L, -1) == LUA_TTABLE) {
+                            const int table = lua_gettop(L);
+                            lua_pushnil(L);
+                            while (lua_next(L, table) != 0) {
+                                if (lua_type(L, -2) == LUA_TSTRING && IsNamedKind(lua_type(L, -1)))
+                                    Add(json::array({"g", key, std::string(lua_tostring(L, -2))}), -1);
+                                lua_pop(L, 1);
+                            }
+                        }
+                    }
+                }
+                lua_pop(L, 1);
+            }
+            lua_pop(L, 1);
+        }
 
         static bool IsNamedKind(const int type) {
             return type == LUA_TTABLE || type == LUA_TFUNCTION || type == LUA_TUSERDATA;
@@ -3164,7 +3126,7 @@ namespace {
             const int absolute = lua_absindex(L, index);
             if (lua_topointer(L, absolute) == neverNamed) return;
             pathByPointer.try_emplace(lua_topointer(L, absolute), path);
-            valueByPath.try_emplace(path.dump(), sol::reference(L, absolute));
+            valueByPath.try_emplace(path.dump(), luau::reference(L, absolute));
         }
 
         // The functions in a table and the tables in it, by their path of
@@ -3176,10 +3138,10 @@ namespace {
             lua_pushnil(L);
             while (lua_next(L, table) != 0) {
                 const int keyType = lua_type(L, -2);
-                if (keyType == LUA_TSTRING || (keyType == LUA_TNUMBER && lua_isinteger(L, -2))) {
+                if (keyType == LUA_TSTRING || (keyType == LUA_TNUMBER && std::floor(lua_tonumber(L, -2)) == lua_tonumber(L, -2))) {
                     // Not lua_tostring on a number key: that would change it under lua_next.
                     if (keyType == LUA_TSTRING) path.push_back(std::string(lua_tostring(L, -2)));
-                    else path.push_back(static_cast<std::int64_t>(lua_tointeger(L, -2)));
+                    else path.push_back(static_cast<std::int64_t>(lua_tonumber(L, -2)));
                     if (lua_type(L, -1) == LUA_TFUNCTION) Add(path, -1);
                     else if (lua_type(L, -1) == LUA_TTABLE) WalkFunctions(lua_gettop(L), path, visited, depth + 1);
                     path.erase(path.size() - 1);
@@ -3192,8 +3154,8 @@ namespace {
     // Handles to one component of an entity, saved as owner + instance.
     template <typename Handle>
     bool EncodeInstanceHandle(lua_State* L, const int index, const char* kind, json& out) {
-        if (!sol::stack::check<Handle>(L, index, sol::no_panic)) return false;
-        const Handle& handle = sol::stack::get<Handle>(L, index);
+        if (!luau::stack::check<Handle>(L, index)) return false;
+        const Handle& handle = luau::stack::get<Handle>(L, index);
         out = {{"u", kind}, {"id", handle.ownerID}, {"inst", handle.instanceID}};
         return true;
     }
@@ -3212,9 +3174,15 @@ namespace {
             switch (lua_type(L, at)) {
                 case LUA_TNIL: return json(nullptr);
                 case LUA_TBOOLEAN: return json(lua_toboolean(L, at) != 0);
-                case LUA_TNUMBER:
-                    if (lua_isinteger(L, at)) return json(static_cast<std::int64_t>(lua_tointeger(L, at)));
-                    return json(static_cast<double>(lua_tonumber(L, at)));
+                case LUA_TNUMBER: {
+                    const double number = lua_tonumber(L, at);
+                    if (std::abs(number) <= 9007199254740992.0 && std::floor(number) == number) return json(static_cast<std::int64_t>(number));
+                    return json(number);
+                }
+                case LUA_TVECTOR: {
+                    const float* v = lua_tovector(L, at);
+                    return json{{"u", "Vector3"}, {"v", {v[0], v[1], v[2]}}};
+                }
                 case LUA_TSTRING: {
                     size_t length = 0;
                     const char* text = lua_tolstring(L, at, &length);
@@ -3281,36 +3249,32 @@ namespace {
         std::optional<json> EncodeUserdata(const int at) {
             if (const json* path = named.PathOf(at)) return json{{"n", *path}};
 
-            if (sol::stack::check<Vector2>(L, at, sol::no_panic)) {
-                const Vector2 v = sol::stack::get<Vector2>(L, at);
+            if (luau::stack::check<Vector2>(L, at)) {
+                const Vector2 v = luau::stack::get<Vector2>(L, at);
                 return json{{"u", "Vector2"}, {"v", {v.x, v.y}}};
             }
-            if (sol::stack::check<Vector3>(L, at, sol::no_panic)) {
-                const Vector3 v = sol::stack::get<Vector3>(L, at);
-                return json{{"u", "Vector3"}, {"v", {v.x, v.y, v.z}}};
-            }
-            if (sol::stack::check<Vector4>(L, at, sol::no_panic)) {
-                const Vector4 v = sol::stack::get<Vector4>(L, at);
+            if (luau::stack::check<Vector4>(L, at)) {
+                const Vector4 v = luau::stack::get<Vector4>(L, at);
                 return json{{"u", "Vector4"}, {"v", {v.x, v.y, v.z, v.w}}};
             }
-            if (sol::stack::check<ScriptEntity>(L, at, sol::no_panic))
-                return json{{"u", "Entity"}, {"id", sol::stack::get<ScriptEntity>(L, at).ownerID}};
-            if (sol::stack::check<ScriptBehaviourRef>(L, at, sol::no_panic)) {
-                const ScriptBehaviourRef& ref = sol::stack::get<ScriptBehaviourRef>(L, at);
+            if (luau::stack::check<ScriptEntity>(L, at))
+                return json{{"u", "Entity"}, {"id", luau::stack::get<ScriptEntity>(L, at).ownerID}};
+            if (luau::stack::check<ScriptBehaviourRef>(L, at)) {
+                const ScriptBehaviourRef& ref = luau::stack::get<ScriptBehaviourRef>(L, at);
                 return json{{"u", "Script"}, {"id", ref.ownerID}, {"inst", ref.instanceID}};
             }
-            if (sol::stack::check<ScriptSector>(L, at, sol::no_panic))
-                return json{{"u", "Sector"}, {"id", sol::stack::get<ScriptSector>(L, at).sectorID}};
-            if (sol::stack::check<ScriptSectorFloor>(L, at, sol::no_panic)) {
-                const ScriptSectorFloor& floor = sol::stack::get<ScriptSectorFloor>(L, at);
+            if (luau::stack::check<ScriptSector>(L, at))
+                return json{{"u", "Sector"}, {"id", luau::stack::get<ScriptSector>(L, at).sectorID}};
+            if (luau::stack::check<ScriptSectorFloor>(L, at)) {
+                const ScriptSectorFloor& floor = luau::stack::get<ScriptSectorFloor>(L, at);
                 return json{{"u", "SectorFloor"}, {"id", floor.sectorID}, {"floor", floor.floorIndex}};
             }
-            if (sol::stack::check<ScriptWall>(L, at, sol::no_panic))
-                return json{{"u", "Wall"}, {"id", sol::stack::get<ScriptWall>(L, at).wallID}};
-            if (sol::stack::check<ScriptTransform>(L, at, sol::no_panic))
-                return json{{"u", "Transform"}, {"id", sol::stack::get<ScriptTransform>(L, at).ownerID}};
-            if (sol::stack::check<ScriptUITransform>(L, at, sol::no_panic))
-                return json{{"u", "UITransform"}, {"id", sol::stack::get<ScriptUITransform>(L, at).ownerID}};
+            if (luau::stack::check<ScriptWall>(L, at))
+                return json{{"u", "Wall"}, {"id", luau::stack::get<ScriptWall>(L, at).wallID}};
+            if (luau::stack::check<ScriptTransform>(L, at))
+                return json{{"u", "Transform"}, {"id", luau::stack::get<ScriptTransform>(L, at).ownerID}};
+            if (luau::stack::check<ScriptUITransform>(L, at))
+                return json{{"u", "UITransform"}, {"id", luau::stack::get<ScriptUITransform>(L, at).ownerID}};
 
             json out;
             if (EncodeInstanceHandle<ScriptAudioSource>(L, at, "AudioSource", out) ||
@@ -3340,13 +3304,23 @@ namespace {
         handle.level = &level;
         handle.ownerID = value.value("id", INVALID_ID);
         handle.instanceID = value.value("inst", INVALID_COMPONENT_INSTANCE_ID);
-        sol::stack::push(L, handle);
+        luau::stack::push(L, handle);
     }
 
     class LuaSaveReader {
     public:
-        LuaSaveReader(lua_State* L, Level& level, const NamedValues& named, const sol::table& global)
+        LuaSaveReader(lua_State* L, Level& level, const NamedValues& named, const luau::table& global)
             : L(L), level(level), named(named), global(global) {}
+
+        // The table at the stack's top becomes the saved table `id`, with the
+        // saved contents, instead of a new one: functions the loader can't
+        // reach may hold it already. False if it or `id` is taken.
+        bool Adopt(const std::size_t id) {
+            if (lua_getreadonly(L, -1) || named.PathOf(-1) != nullptr) return false;
+            if (adopted.contains(id) || !adoptedPointers.insert(lua_topointer(L, -1)).second) return false;
+            adopted.emplace(id, luau::table(L, -1));
+            return true;
+        }
 
         // Makes every table of the graph, then fills them. The one marked as
         // Global is the live Global table: saved keys are written over it.
@@ -3355,8 +3329,17 @@ namespace {
 
             tables.reserve(saved.size());
             for (const json& entry : saved) {
+                const auto existing = adopted.find(tables.size());
                 if (entry.is_object() && entry.value("global", false)) tables.emplace_back(global);
-                else tables.emplace_back(sol::table(L, sol::create));
+                else if (existing == adopted.end()) tables.emplace_back(luau::table(L, luau::create));
+                else {
+                    existing->second.push(L);
+                    lua_pushnil(L);
+                    lua_setmetatable(L, -2);
+                    lua_cleartable(L, -1);
+                    lua_pop(L, 1);
+                    tables.push_back(existing->second);
+                }
             }
 
             for (std::size_t i = 0; i < saved.size(); ++i) {
@@ -3396,8 +3379,8 @@ namespace {
             switch (value.type()) {
                 case json::value_t::null: lua_pushnil(L); return true;
                 case json::value_t::boolean: lua_pushboolean(L, value.get<bool>()); return true;
-                case json::value_t::number_integer: lua_pushinteger(L, value.get<std::int64_t>()); return true;
-                case json::value_t::number_unsigned: lua_pushinteger(L, static_cast<lua_Integer>(value.get<std::uint64_t>())); return true;
+                case json::value_t::number_integer: lua_pushnumber(L, static_cast<double>(value.get<std::int64_t>())); return true;
+                case json::value_t::number_unsigned: lua_pushnumber(L, static_cast<double>(value.get<std::uint64_t>())); return true;
                 case json::value_t::number_float: lua_pushnumber(L, value.get<double>()); return true;
                 case json::value_t::string: {
                     const std::string& text = value.get_ref<const std::string&>();
@@ -3413,8 +3396,10 @@ namespace {
         lua_State* L;
         Level& level;
         const NamedValues& named;
-        sol::table global;
-        std::vector<sol::table> tables;
+        luau::table global;
+        std::vector<luau::table> tables;
+        std::unordered_map<std::size_t, luau::table> adopted; // by saved table, see Adopt
+        std::unordered_set<const void*> adoptedPointers;
         std::unordered_set<std::string> warned;
 
         bool PushObject(const json& value) {
@@ -3440,41 +3425,41 @@ namespace {
             };
 
             if (kind == "Vector2" && vector(2)) {
-                sol::stack::push(L, Vector2{value["v"][0].get<float>(), value["v"][1].get<float>()});
+                luau::stack::push(L, Vector2{value["v"][0].get<float>(), value["v"][1].get<float>()});
                 return true;
             }
             if (kind == "Vector3" && vector(3)) {
-                sol::stack::push(L, Vector3{value["v"][0].get<float>(), value["v"][1].get<float>(), value["v"][2].get<float>()});
+                luau::stack::push(L, Vector3{value["v"][0].get<float>(), value["v"][1].get<float>(), value["v"][2].get<float>()});
                 return true;
             }
             if (kind == "Vector4" && vector(4)) {
-                sol::stack::push(L, Vector4{value["v"][0].get<float>(), value["v"][1].get<float>(),
+                luau::stack::push(L, Vector4{value["v"][0].get<float>(), value["v"][1].get<float>(),
                                             value["v"][2].get<float>(), value["v"][3].get<float>()});
                 return true;
             }
 
             const ID id = value.value("id", INVALID_ID);
-            if (kind == "Entity") { sol::stack::push(L, ScriptEntity{&level, id}); return true; }
+            if (kind == "Entity") { luau::stack::push(L, ScriptEntity{&level, id}); return true; }
             if (kind == "Script") {
                 ScriptBehaviourRef ref;
                 ref.level = &level;
                 ref.ownerID = id;
                 ref.instanceID = value.value("inst", INVALID_SCRIPT_INSTANCE_ID);
-                sol::stack::push(L, ref);
+                luau::stack::push(L, ref);
                 return true;
             }
-            if (kind == "Sector") { sol::stack::push(L, ScriptSector{&level, id}); return true; }
+            if (kind == "Sector") { luau::stack::push(L, ScriptSector{&level, id}); return true; }
             if (kind == "SectorFloor") {
                 ScriptSectorFloor floor;
                 floor.level = &level;
                 floor.sectorID = id;
                 floor.floorIndex = value.value("floor", -1);
-                sol::stack::push(L, floor);
+                luau::stack::push(L, floor);
                 return true;
             }
-            if (kind == "Wall") { sol::stack::push(L, ScriptWall{&level, id}); return true; }
-            if (kind == "Transform") { sol::stack::push(L, ScriptTransform{&level, id}); return true; }
-            if (kind == "UITransform") { sol::stack::push(L, ScriptUITransform{&level, id}); return true; }
+            if (kind == "Wall") { luau::stack::push(L, ScriptWall{&level, id}); return true; }
+            if (kind == "Transform") { luau::stack::push(L, ScriptTransform{&level, id}); return true; }
+            if (kind == "UITransform") { luau::stack::push(L, ScriptUITransform{&level, id}); return true; }
             if (kind == "AudioSource") { PushInstanceHandle<ScriptAudioSource>(L, level, value); return true; }
             if (kind == "Sprite") { PushInstanceHandle<ScriptSprite>(L, level, value); return true; }
             if (kind == "Rigidbody") { PushInstanceHandle<ScriptRigidbody>(L, level, value); return true; }
@@ -3520,22 +3505,22 @@ json LuaScriptSystem::CaptureSavedState(Level& level) {
     RegisterAddedInstances();
 
     // What each script adds itself, before anything is written down.
-    std::vector<std::optional<sol::table>> saveData(scriptInstances.size());
+    std::vector<std::optional<luau::table>> saveData(scriptInstances.size());
     for (std::size_t i = 0; i < scriptInstances.size(); ++i) {
         if (scriptInstances[i].destroyed || !scriptInstances[i].onSaveGameFunction.valid()) continue;
-        sol::table data(L, sol::create);
+        luau::table data(L, luau::create);
         const ScriptInstance instance = scriptInstances[i];
         CallLifecycle(instance, instance.onSaveGameFunction, "OnSaveGame", data);
         saveData[i] = data;
     }
 
-    const sol::table global = lua["Global"];
+    const luau::table global = lua["Global"];
 
     std::vector<std::vector<UpvalueSlot>> upvalues(scriptInstances.size());
     NamedValues named(L, global);
     for (std::size_t i = 0; i < scriptInstances.size(); ++i) {
         if (scriptInstances[i].destroyed) continue;
-        upvalues[i] = CollectUpvalues(L, scriptInstances[i]);
+        upvalues[i] = CollectUpvalues(L, scriptInstances[i], global);
         named.AddScript(scriptInstances[i], upvalues[i]);
     }
     named.AddGlobalFunctions(global);
@@ -3608,7 +3593,7 @@ json LuaScriptSystem::CaptureSavedState(Level& level) {
 
             json arguments = json::array();
             bool argumentsSaved = true;
-            for (const sol::object& argument : invoke.arguments) {
+            for (const luau::object& argument : invoke.arguments) {
                 argument.push(L);
                 std::optional<json> value = writer.Encode(-1);
                 lua_pop(L, 1);
@@ -3666,8 +3651,10 @@ void LuaScriptSystem::StartFromSave(Level& level, const json& state) {
 
     // The saved Global replaces this session's: the scripts' own top levels
     // fill it again first, so its functions are there to be named.
-    sol::table global = lua["Global"];
-    global.clear();
+    luau::table global = lua["Global"];
+    global.push(L);
+    lua_cleartable(L, -1);
+    lua_pop(L, 1);
 
     // The saved objects name their classes.
     LoadClassScripts();
@@ -3687,13 +3674,36 @@ void LuaScriptSystem::StartFromSave(Level& level, const json& state) {
     std::vector<std::vector<UpvalueSlot>> upvalues(scriptInstances.size());
     NamedValues named(L, global);
     for (std::size_t i = 0; i < scriptInstances.size(); ++i) {
-        upvalues[i] = CollectUpvalues(L, scriptInstances[i]);
+        upvalues[i] = CollectUpvalues(L, scriptInstances[i], global);
         named.AddScript(scriptInstances[i], upvalues[i]);
     }
     named.AddGlobalFunctions(global);
     named.AddEngineGlobals();
 
     LuaSaveReader reader(L, level, named, global);
+
+    // Tables in locals that are copied into each function keep being the same
+    // table, whoever holds it.
+    for (std::size_t i = 0; i < scriptInstances.size(); ++i) {
+        const ScriptInstance& instance = scriptInstances[i];
+        const auto found = savedByKey.find(InstanceKey(instance.ownerKind, instance.ownerID, instance.instanceID));
+        if (found == savedByKey.end() || found->second->value("script", std::string()) != instance.scriptId) continue;
+
+        std::unordered_map<std::string, const UpvalueSlot*> slotByKey;
+        for (const UpvalueSlot& slot : upvalues[i])
+            if (slot.copy) slotByKey[slot.key] = &slot;
+
+        for (const json& pair : found->second->value("locals", json::array())) {
+            if (!pair.is_array() || pair.size() != 2 || !pair[0].is_string() || !pair[1].is_object() || !pair[1].contains("t")) continue;
+            const auto slot = slotByKey.find(pair[0].get<std::string>());
+            if (slot == slotByKey.end()) continue;
+            slot->second->function.push(L);
+            lua_getupvalue(L, -1, slot->second->index);
+            if (lua_istable(L, -1)) reader.Adopt(pair[1]["t"].get<std::size_t>());
+            lua_pop(L, 2);
+        }
+    }
+
     reader.ReadTables(state.value("tables", json::array()));
 
     std::int64_t highestHandle = state.value("nextInvokeHandle", std::int64_t{1}) - 1;
@@ -3743,7 +3753,7 @@ void LuaScriptSystem::StartFromSave(Level& level, const json& state) {
         for (const json& savedInvoke : saved.value("invokes", json::array())) {
             if (!named.Push(savedInvoke.value("function", json()))) continue;
             PendingInvoke invoke;
-            invoke.function = sol::protected_function(L, -1);
+            invoke.function = luau::protected_function(L, -1);
             lua_pop(L, 1);
 
             invoke.handle = savedInvoke.value("handle", std::int64_t{0});
@@ -3758,7 +3768,7 @@ void LuaScriptSystem::StartFromSave(Level& level, const json& state) {
                     argumentsLoaded = false;
                     break;
                 }
-                invoke.arguments.push_back(sol::object(L, -1));
+                invoke.arguments.push_back(luau::object(L, -1));
                 lua_pop(L, 1);
             }
             if (!argumentsLoaded) continue;
@@ -3808,9 +3818,9 @@ void LuaScriptSystem::StartFromSave(Level& level, const json& state) {
     for (std::size_t i = 0; i < scriptInstances.size(); ++i) {
         if (restored[i] == nullptr || !scriptInstances[i].onLoadGameFunction.valid()) continue;
 
-        sol::table data(L, sol::create);
+        luau::table data(L, luau::create);
         if (const auto it = restored[i]->find("saveData"); it != restored[i]->end() && reader.Push(*it)) {
-            if (lua_type(L, -1) == LUA_TTABLE) data = sol::table(L, -1);
+            if (lua_type(L, -1) == LUA_TTABLE) data = luau::table(L, -1);
             lua_pop(L, 1);
         }
 

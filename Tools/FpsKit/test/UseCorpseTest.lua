@@ -36,7 +36,7 @@ local function StandBefore(sw)
         local p = Vector3(s.x + d[1] * 56, s.y, s.z + d[2] * 56)
         local sector = Game.GetSectorAt(p)
         if sector ~= nil then
-            p.y = sector:GetFloorHeightAt(p, sector:GetFloorIndexAt(p))
+            p = Vector3(p.x, sector:GetFloorHeightAt(p, sector:GetFloorIndexAt(p)), p.z)
             entity.transform.position = p
             entity.rigidbody:Stop()
             local yaw = math.deg(math.atan(-d[1], -d[2]))

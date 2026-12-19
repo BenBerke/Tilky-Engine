@@ -61,8 +61,8 @@ namespace LuaBindingMetadata {
 
     const std::vector<std::string>& LuaKeywordNames() {
         static const std::vector<std::string> keywords = {
-            "and", "break", "do", "else", "elseif", "end", "false", "for", "function",
-            "goto", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then",
+            "and", "break", "continue", "do", "else", "elseif", "end", "false", "for", "function",
+            "if", "in", "local", "nil", "not", "or", "repeat", "return", "then",
             "true", "until", "while"
         };
         return keywords;

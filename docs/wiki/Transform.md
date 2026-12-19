@@ -152,12 +152,11 @@ direction is ignored. Pass `false` to tilt up and down as well (never any roll).
 such as sprites and characters usually want the default.
 
 You can change one component directly: `entity.transform.position.x = 5` moves the entity. A
-vector stored in a variable is a copy, so assign it back when you've changed it:
+`Vector3` stored in a variable is a value, so make a new one and assign it:
 
 ```lua
 local p = entity.transform.position
-p.x = 5                                 -- only changes p
-entity.transform.position = p           -- moves the entity
+entity.transform.position = Vector3(5, p.y, p.z)
 ```
 
 ### Moving things that have a Rigidbody

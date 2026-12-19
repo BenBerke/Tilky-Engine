@@ -5,7 +5,7 @@
 #include "Headers/Engine/InputManager.hpp"
 #include "../../../../Headers/Runtime/Scripting/Lua/LuaScripting.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
-#include "sol/sol.hpp"
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 #include <string>
 #include <unordered_set>
@@ -146,12 +146,12 @@ namespace {
     struct ScriptCursor {};
 
     // Raises a Lua error for anything that isn't a value of the Key table.
-    // Takes a sol::object, not an int: sol would turn nil (a misspelled
+    // Takes a luau::object, not an int: sol would turn nil (a misspelled
     // Key.X) or a string into 0 and hide the mistake.
-    SDL_Scancode ToScancode(const sol::object& value) {
-        if (value.get_type() != sol::type::number)
-            throw sol::error(std::string("Expected a Key value, e.g. Key.Space, got ") +
-                             sol::type_name(value.lua_state(), value.get_type()));
+    SDL_Scancode ToScancode(const luau::object& value) {
+        if (value.get_type() != luau::type::number)
+            throw luau::error(std::string("Expected a Key value, e.g. Key.Space, got ") +
+                             luau::type_name(value.lua_state(), value.get_type()));
 
         const int key = value.as<int>();
 
@@ -162,18 +162,18 @@ namespace {
         }();
 
         if (!validKeys.contains(key))
-            throw sol::error("Unknown key " + std::to_string(key) + " - use a value from the Key table, e.g. Key.Space");
+            throw luau::error("Unknown key " + std::to_string(key) + " - use a value from the Key table, e.g. Key.Space");
 
         return static_cast<SDL_Scancode>(key);
     }
 
     // The first key of LUA_KEYS that `matches`, or nil.
     template<typename Predicate>
-    sol::object FirstKey(const sol::this_state state, Predicate matches) {
+    luau::object FirstKey(const luau::this_state state, Predicate matches) {
         for (const LuaKey& key : LUA_KEYS)
-            if (matches(key.scancode)) return sol::make_object(state, static_cast<int>(key.scancode));
+            if (matches(key.scancode)) return luau::make_object(state, static_cast<int>(key.scancode));
 
-        return sol::make_object(state, sol::lua_nil);
+        return luau::make_object(state, luau::lua_nil);
     }
 }
 
@@ -184,39 +184,39 @@ std::vector<ScriptEnumOption> LuaScriptSystem::KeyEnumOptions() {
     return options;
 }
 
-void LuaScriptSystem::RegisterInputBindings(sol::state& lua) {
+void LuaScriptSystem::RegisterInputBindings(luau::state& lua) {
     RegisterInputMetadata();
 
-    sol::table key = lua.create_named_table("Key");
+    luau::table key = lua.create_named_table("Key");
     for (const LuaKey& luaKey : LUA_KEYS) key[luaKey.name] = static_cast<int>(luaKey.scancode);
 
-    sol::table inputManager = lua.create_table();
+    luau::table inputManager = lua.create_table();
 
-    inputManager.set_function("GetKeyDown", [](const sol::object& key) -> bool {
+    inputManager.set_function("GetKeyDown", [](const luau::object& key) -> bool {
         return InputManager::GetKeyDown(ToScancode(key));
     });
 
-    inputManager.set_function("GetKey", [](const sol::object& key) -> bool {
+    inputManager.set_function("GetKey", [](const luau::object& key) -> bool {
         return InputManager::GetKey(ToScancode(key));
     });
 
-    inputManager.set_function("GetKeyUp", [](const sol::object& key) -> bool {
+    inputManager.set_function("GetKeyUp", [](const luau::object& key) -> bool {
         return InputManager::GetKeyUp(ToScancode(key));
     });
 
-    inputManager.set_function("GetAnyKey", [](const sol::this_state state) -> sol::object {
+    inputManager.set_function("GetAnyKey", [](const luau::this_state state) -> luau::object {
         return FirstKey(state, [](const SDL_Scancode scancode) { return InputManager::GetKey(scancode); });
     });
 
-    inputManager.set_function("GetAnyKeyDown", [](const sol::this_state state) -> sol::object {
+    inputManager.set_function("GetAnyKeyDown", [](const luau::this_state state) -> luau::object {
         return FirstKey(state, [](const SDL_Scancode scancode) { return InputManager::GetKeyDown(scancode); });
     });
 
-    inputManager.set_function("GetAnyKeyUp", [](const sol::this_state state) -> sol::object {
+    inputManager.set_function("GetAnyKeyUp", [](const luau::this_state state) -> luau::object {
         return FirstKey(state, [](const SDL_Scancode scancode) { return InputManager::GetKeyUp(scancode); });
     });
 
-    inputManager.set_function("GetKeyName", [](const sol::object& key) -> std::string {
+    inputManager.set_function("GetKeyName", [](const luau::object& key) -> std::string {
         const SDL_Scancode scancode = ToScancode(key);
 
         for (const LuaKey& luaKey : LUA_KEYS)
@@ -225,11 +225,11 @@ void LuaScriptSystem::RegisterInputBindings(sol::state& lua) {
         return {};
     });
 
-    inputManager.set_function("GetDoubleKeyDown", [](const sol::object& key, const sol::object& keyTwo) -> bool {
+    inputManager.set_function("GetDoubleKeyDown", [](const luau::object& key, const luau::object& keyTwo) -> bool {
         return InputManager::GetDoubleKeyDown(ToScancode(key), ToScancode(keyTwo));
     });
 
-    inputManager.set_function("GetDoubleKey", [](const sol::object& key, const sol::object& keyTwo) -> bool {
+    inputManager.set_function("GetDoubleKey", [](const luau::object& key, const luau::object& keyTwo) -> bool {
         return InputManager::GetDoubleKey(ToScancode(key), ToScancode(keyTwo));
     });
 
@@ -265,32 +265,31 @@ void LuaScriptSystem::RegisterInputBindings(sol::state& lua) {
 
     lua["Input"] = inputManager;
 
-    sol::table lockModes = lua.create_named_table("CursorLockMode");
+    luau::table lockModes = lua.create_named_table("CursorLockMode");
     lockModes["None"] = static_cast<int>(InputManager::CursorLockMode::None);
     lockModes["Locked"] = static_cast<int>(InputManager::CursorLockMode::Locked);
     lockModes["Confined"] = static_cast<int>(InputManager::CursorLockMode::Confined);
 
     lua.new_usertype<ScriptCursor>(
         "ScriptCursor",
-        sol::no_constructor,
 
         "lockState",
-        sol::property(
+        luau::property(
             [](const ScriptCursor&) { return static_cast<int>(InputManager::GetCursorLockMode()); },
-            [](ScriptCursor&, const sol::object& value) {
-                const int mode = value.get_type() == sol::type::number ? value.as<int>() : -1;
+            [](ScriptCursor&, const luau::object& value) {
+                const int mode = value.get_type() == luau::type::number ? value.as<int>() : -1;
                 if (mode < static_cast<int>(InputManager::CursorLockMode::None) ||
                     mode > static_cast<int>(InputManager::CursorLockMode::Confined))
-                    throw sol::error("Cursor.lockState must be a CursorLockMode value, e.g. CursorLockMode.None");
+                    throw luau::error("Cursor.lockState must be a CursorLockMode value, e.g. CursorLockMode.None");
 
                 InputManager::SetCursorLockMode(static_cast<InputManager::CursorLockMode>(mode));
             }),
 
         "visible",
-        sol::property(
+        luau::property(
             [](const ScriptCursor&) { return InputManager::IsCursorVisible(); },
-            [](ScriptCursor&, const sol::object& value) {
-                if (value.get_type() != sol::type::boolean) throw sol::error("Cursor.visible must be true or false");
+            [](ScriptCursor&, const luau::object& value) {
+                if (value.get_type() != luau::type::boolean) throw luau::error("Cursor.visible must be true or false");
                 InputManager::SetCursorVisible(value.as<bool>());
             })
     );

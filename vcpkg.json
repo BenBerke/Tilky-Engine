@@ -5,7 +5,6 @@
     "cpr",
     "drlibs",
     "freetype",
-    "lua",
     "minizip-ng",
     "nlohmann-json",
     "openal-soft",
@@ -22,7 +21,6 @@
         "png"
       ]
     },
-    "sol2",
     "spdlog",
     "stb",
     "assimp",

@@ -16,6 +16,14 @@ local savedCount = 0
 local pinged = 0
 local pingHandle = nil
 
+-- Never assigned again, so Luau gives every function its own copy of these.
+local kept = { n = 0 }
+local stamp = math.random()
+local actions = {
+    Bump = function() kept.n = kept.n + 1 end,
+    Stamp = function() return stamp end,
+}
+
 local function log(...)
     local parts = {}
     for i, v in ipairs({ ... }) do parts[i] = tostring(v) end
@@ -50,6 +58,8 @@ function Update()
         counter = 5
         shared = { a = 1, list = { 1, 2, 3 }, v = Vector3(1, 2, 3) }
         Global.SaveTestShared = shared
+        Global.SaveTestStamp = stamp
+        kept.n = 7
         pingHandle = Invoke(Ping, 2)
 
         local spawned = Game.CreateEntity(false, Vector3(0, 0, 0))
@@ -84,6 +94,7 @@ function Update()
         Game.SetVariable("Bullets", 1)
         counter = 99
         shared.a = 2
+        kept.n = 50
         Global.SaveTestShared = nil
         CancelInvoke(pingHandle)
         entity.transform.position = savedPos + Vector3(64, 0, 0)
@@ -102,6 +113,10 @@ function Update()
         check("shared table", shared ~= nil and shared.a == 1 and #shared.list == 3, shared and shared.a)
         check("vector in table", shared ~= nil and shared.v.y == 2)
         check("global identity", Global.SaveTestShared == shared)
+        check("copied local table", kept.n == 7, kept.n)
+        actions.Bump()
+        check("copied local is one table", kept.n == 8, kept.n)
+        check("copied local number", stamp == Global.SaveTestStamp and actions.Stamp() == stamp, tostring(stamp))
         check("invoke", IsInvoking(pingHandle))
         local p = entity.transform.position
         check("position", (p - savedPos).length < 1, tostring(p) .. " vs " .. tostring(savedPos))

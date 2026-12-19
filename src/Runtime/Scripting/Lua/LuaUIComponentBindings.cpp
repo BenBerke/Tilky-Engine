@@ -3,7 +3,7 @@
 // faster.
 
 #include "../../../../Headers/Runtime/Scripting/Lua/LuaScripting.hpp"
-#include "sol/sol.hpp"
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 #include "Headers/Objects/LuaWrappers.hpp"
 #include "Headers/Objects/Components.hpp"
@@ -24,11 +24,11 @@ namespace {
     // The UI layout `name` (its file name) that the current level shows.
     std::uint64_t LevelLayoutNamed(const Level& level, const std::string& name, const char* function) {
         const UILayouts::Info* info = UILayouts::FindByName(name);
-        if (info == nullptr) throw sol::error(std::string(function) + ": there is no UI layout \"" + name + "\"");
+        if (info == nullptr) throw luau::error(std::string(function) + ": there is no UI layout \"" + name + "\"");
 
         if (std::ranges::find(level.worldSettings.uiLayouts, info->id) == level.worldSettings.uiLayouts.end() &&
             std::ranges::none_of(level.entities, [&](const Entity& entity) { return entity.layoutID == info->id; }))
-            throw sol::error(std::string(function) + ": this level doesn't use the UI layout \"" + name + "\" (World Settings > UI Layouts)");
+            throw luau::error(std::string(function) + ": this level doesn't use the UI layout \"" + name + "\" (World Settings > UI Layouts)");
 
         return info->id;
     }
@@ -49,72 +49,72 @@ namespace {
     }
 }
 
-void LuaScriptSystem::RegisterUIComponentBindings(sol::state& lua) {
+void LuaScriptSystem::RegisterUIComponentBindings(luau::state& lua) {
     lua.new_usertype<ScriptUITransform>(
         "UITransform",
 
-        "isValid", sol::property(&ScriptUITransform::IsValid),
+        "isValid", luau::property(&ScriptUITransform::IsValid),
 
-        "anchorMin", sol::property(
+        "anchorMin", luau::property(
             &ScriptUITransform::GetAnchorMin,
             &ScriptUITransform::SetAnchorMin
         ),
 
-        "anchorMax", sol::property(
+        "anchorMax", luau::property(
             &ScriptUITransform::GetAnchorMax,
             &ScriptUITransform::SetAnchorMax
         ),
 
-        "pivot", sol::property(
+        "pivot", luau::property(
             &ScriptUITransform::GetPivot,
             &ScriptUITransform::SetPivot
         ),
 
-        "position", sol::property(
+        "position", luau::property(
             &ScriptUITransform::GetPosition,
             &ScriptUITransform::SetPosition
         ),
 
-        "scale", sol::property(
+        "scale", luau::property(
             &ScriptUITransform::GetScale,
             &ScriptUITransform::SetScale
         ),
 
-        "rotation", sol::property(
+        "rotation", luau::property(
             &ScriptUITransform::GetRotation,
             &ScriptUITransform::SetRotation
         ),
 
-        "resolvedPosition", sol::property(&ScriptUITransform::GetResolvedPosition),
-        "resolvedSize", sol::property(&ScriptUITransform::GetResolvedSize)
+        "resolvedPosition", luau::property(&ScriptUITransform::GetResolvedPosition),
+        "resolvedSize", luau::property(&ScriptUITransform::GetResolvedSize)
     );
 
     lua.new_usertype<ScriptUISprite>(
         "UISprite",
 
-        "isValid", sol::property(&ScriptUISprite::IsValid),
+        "isValid", luau::property(&ScriptUISprite::IsValid),
 
-        "isActive", sol::property(
+        "isActive", luau::property(
             &ScriptUISprite::GetIsActive,
             &ScriptUISprite::SetIsActive
         ),
 
-        "textureIndex", sol::property(
+        "textureIndex", luau::property(
             &ScriptUISprite::GetTextureIndex,
             &ScriptUISprite::SetTextureIndex
         ),
 
-        "color", sol::property(
+        "color", luau::property(
             &ScriptUISprite::GetColor,
             &ScriptUISprite::SetColor
         ),
 
-        "drawOrder", sol::property(
+        "drawOrder", luau::property(
             &ScriptUISprite::GetDrawOrder,
             &ScriptUISprite::SetDrawOrder
         ),
 
-        "fillWhenEmpty", sol::property(
+        "fillWhenEmpty", luau::property(
             &ScriptUISprite::GetFillWhenEmpty,
             &ScriptUISprite::SetFillWhenEmpty
         )
@@ -123,7 +123,7 @@ void LuaScriptSystem::RegisterUIComponentBindings(sol::state& lua) {
     {
         // A changed setting shows on the sprite straight away.
         const auto boolField = [](bool ComponentUIButton::* field, const bool fallback) {
-            return sol::property(
+            return luau::property(
                 [field, fallback](const ScriptUIButton& self) {
                     const ComponentUIButton* button = self.GetComponent();
                     return button != nullptr ? button->*field : fallback;
@@ -137,7 +137,7 @@ void LuaScriptSystem::RegisterUIComponentBindings(sol::state& lua) {
         };
 
         const auto colorField = [](Vector4 ComponentUIButton::* field) {
-            return sol::property(
+            return luau::property(
                 [field](const ScriptUIButton& self) {
                     const ComponentUIButton* button = self.GetComponent();
                     return button != nullptr ? button->*field : Vector4{1.0f, 1.0f, 1.0f, 1.0f};
@@ -151,7 +151,7 @@ void LuaScriptSystem::RegisterUIComponentBindings(sol::state& lua) {
         };
 
         const auto textureField = [](std::string ComponentUIButton::* field) {
-            return sol::property(
+            return luau::property(
                 [field](const ScriptUIButton& self) {
                     const ComponentUIButton* button = self.GetComponent();
                     return button != nullptr ? button->*field : std::string();
@@ -165,7 +165,7 @@ void LuaScriptSystem::RegisterUIComponentBindings(sol::state& lua) {
         };
 
         const auto readOnly = [](bool ComponentUIButton::* field) {
-            return sol::readonly_property([field](const ScriptUIButton& self) {
+            return luau::readonly_property([field](const ScriptUIButton& self) {
                 const ComponentUIButton* button = self.GetComponent();
                 return button != nullptr && button->*field;
             });
@@ -174,7 +174,7 @@ void LuaScriptSystem::RegisterUIComponentBindings(sol::state& lua) {
         lua.new_usertype<ScriptUIButton>(
             "UIButton",
 
-            "isValid", sol::property(&ScriptUIButton::IsValid),
+            "isValid", luau::property(&ScriptUIButton::IsValid),
             "interactable", boolField(&ComponentUIButton::interactable, false),
             "isHovered", readOnly(&ComponentUIButton::hovered),
             "isPressed", readOnly(&ComponentUIButton::pressed),
@@ -197,34 +197,34 @@ void LuaScriptSystem::RegisterUIComponentBindings(sol::state& lua) {
     lua.new_usertype<ScriptUIText>(
         "UIText",
 
-        "isValid", sol::property(&ScriptUIText::IsValid),
+        "isValid", luau::property(&ScriptUIText::IsValid),
 
-        "text", sol::property(
+        "text", luau::property(
             &ScriptUIText::GetText,
             &ScriptUIText::SetText
         ),
 
-        "prefix", sol::property(
+        "prefix", luau::property(
             &ScriptUIText::GetPrefix,
             &ScriptUIText::SetPrefix
         ),
 
-        "suffix", sol::property(
+        "suffix", luau::property(
             &ScriptUIText::GetSuffix,
             &ScriptUIText::SetSuffix
         ),
 
-        "font", sol::property(
+        "font", luau::property(
             &ScriptUIText::GetFont,
             &ScriptUIText::SetFont
         ),
 
-        "fontSize", sol::property(
+        "fontSize", luau::property(
             &ScriptUIText::GetFontSize,
             &ScriptUIText::SetFontSize
         ),
 
-        "color", sol::property(
+        "color", luau::property(
             &ScriptUIText::GetColor,
             &ScriptUIText::SetColor
         )
@@ -232,7 +232,7 @@ void LuaScriptSystem::RegisterUIComponentBindings(sol::state& lua) {
 
     RegisterUILayoutMetadata();
 
-    sol::table ui = lua.create_named_table("UI");
+    luau::table ui = lua.create_named_table("UI");
 
     ui.set_function("SetLayoutVisible", [](const std::string& name, const bool visible) {
         Level& level = LevelManager::CurrentLevel();

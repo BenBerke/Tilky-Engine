@@ -4,7 +4,7 @@
 
 #include "../../../../Headers/Runtime/Scripting/Lua/LuaScripting.hpp"
 
-#include <sol/sol.hpp>
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 #include "Headers/Objects/LuaWrappers.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
@@ -35,16 +35,16 @@ namespace {
         ComponentType type;
         LuaComponentPlacement placement;
         // Adds a new one (Transform/UITransform: returns the existing one) and returns it.
-        sol::object (*add)(Level&, Entity&, sol::state_view);
+        luau::object (*add)(Level&, Entity&, luau::state_view);
         // Removes every component of this type.
         bool (*removeAll)(Entity&);
         // If `component` is this kind's Lua object, removes that one component
         // and sets `matched`.
-        bool (*removeOne)(Entity&, const sol::object& component, bool& matched);
+        bool (*removeOne)(Entity&, const luau::object& component, bool& matched);
         // The first one.
-        sol::object (*get)(const ScriptEntity&, sol::state_view);
+        luau::object (*get)(const ScriptEntity&, luau::state_view);
         // All of them, in order.
-        sol::table (*getAll)(const ScriptEntity&, sol::state_view);
+        luau::table (*getAll)(const ScriptEntity&, luau::state_view);
     };
 
     // Per-type extras when Lua adds or removes a component.
@@ -86,10 +86,10 @@ namespace {
     }
 
     template<typename T, typename Wrapper>
-    sol::object AddComponentOf(Level& level, Entity& entity, const sol::state_view lua) {
+    luau::object AddComponentOf(Level& level, Entity& entity, const luau::state_view lua) {
         T* component = entity.AddComponent<T>();
         OnAdded(level, *component);
-        return sol::make_object(lua, MakeWrapper<T, Wrapper>(&level, entity.id, component->instanceID));
+        return luau::make_object(lua, MakeWrapper<T, Wrapper>(&level, entity.id, component->instanceID));
     }
 
     template<typename T>
@@ -99,12 +99,12 @@ namespace {
     }
 
     template<typename T, typename Wrapper>
-    bool RemoveOneComponentOf(Entity& entity, const sol::object& object, bool& matched) {
+    bool RemoveOneComponentOf(Entity& entity, const luau::object& object, bool& matched) {
         if (!object.is<Wrapper>()) return false;
         matched = true;
 
         const Wrapper wrapper = object.as<Wrapper>();
-        if (wrapper.ownerID != entity.id) throw sol::error("RemoveComponent: that component belongs to another Entity");
+        if (wrapper.ownerID != entity.id) throw luau::error("RemoveComponent: that component belongs to another Entity");
 
         if constexpr (IsSingleComponent<T>) {
             return RemoveAllComponentsOf<T>(entity);
@@ -117,13 +117,13 @@ namespace {
     }
 
     template<auto Getter>
-    sol::object GetComponentOf(const ScriptEntity& entity, const sol::state_view lua) {
-        return sol::make_object(lua, (entity.*Getter)());
+    luau::object GetComponentOf(const ScriptEntity& entity, const luau::state_view lua) {
+        return luau::make_object(lua, (entity.*Getter)());
     }
 
     template<typename T, typename Wrapper>
-    sol::table GetAllComponentsOf(const ScriptEntity& self, sol::state_view lua) {
-        sol::table result = lua.create_table();
+    luau::table GetAllComponentsOf(const ScriptEntity& self, luau::state_view lua) {
+        luau::table result = lua.create_table();
         Entity* entity = self.GetEntity();
         if (entity == nullptr) return result;
 
@@ -159,12 +159,12 @@ namespace {
         Kind<ComponentUIButton, ScriptUIButton, &ScriptEntity::GetUIButton>("UIButton", CMP_UI_BUTTON, LuaComponentPlacement::UI),
     };
 
-    // Takes a sol::object, not an int: sol would turn nil (a misspelled
+    // Takes a luau::object, not an int: sol would turn nil (a misspelled
     // Component.X) or a string into 0, which is Component.Transform.
-    const LuaComponentKind& FindLuaComponentKind(const sol::object& value) {
-        if (value.get_type() != sol::type::number)
-            throw sol::error(std::string("Expected a Component value, e.g. Component.Sprite, got ") +
-                             sol::type_name(value.lua_state(), value.get_type()));
+    const LuaComponentKind& FindLuaComponentKind(const luau::object& value) {
+        if (value.get_type() != luau::type::number)
+            throw luau::error(std::string("Expected a Component value, e.g. Component.Sprite, got ") +
+                             luau::type_name(value.lua_state(), value.get_type()));
 
         const int type = value.as<int>();
 
@@ -176,7 +176,7 @@ namespace {
 
         const auto it = kindsByType.find(type);
         if (it == kindsByType.end())
-            throw sol::error("Unknown component " + std::to_string(type) + " - use a value from the Component table, e.g. Component.Sprite");
+            throw luau::error("Unknown component " + std::to_string(type) + " - use a value from the Component table, e.g. Component.Sprite");
 
         return *it->second;
     }
@@ -276,39 +276,39 @@ namespace {
 // Entity facade. This never exposes raw entity IDs, component storages,
 // or the owning Level - every accessor here is a null-checked {Level*, ID}
 // handle, matching every other ScriptXxx wrapper in LuaWrappers.hpp.
-void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
+void LuaScriptSystem::RegisterEntityBindings(luau::state& lua) {
     RegisterEntityMetadata();
     RegisterComponentMetadata();
 
-    sol::table component = lua.create_named_table("Component");
+    luau::table component = lua.create_named_table("Component");
     for (const LuaComponentKind& kind : LUA_COMPONENT_KINDS) component[kind.name] = static_cast<int>(kind.type);
 
     lua.new_usertype<ScriptEntity>(
         "Entity",
 
         "id",
-        sol::property(&ScriptEntity::GetID),
+        luau::property(&ScriptEntity::GetID),
 
         "isValid",
-        sol::property(&ScriptEntity::IsValid),
+        luau::property(&ScriptEntity::IsValid),
 
         "name",
-        sol::property(&ScriptEntity::GetName, &ScriptEntity::SetName),
+        luau::property(&ScriptEntity::GetName, &ScriptEntity::SetName),
 
         // Entity-level active state. See Entity::enabled - disabling a
         // Entity disables every attached script's ticking without
         // touching each script's own `enabled` flag.
         "enabled",
-        sol::property(&ScriptEntity::GetEnabled, &ScriptEntity::SetEnabled),
+        luau::property(&ScriptEntity::GetEnabled, &ScriptEntity::SetEnabled),
 
         "state",
-        sol::property(&ScriptEntity::GetState, &ScriptEntity::SetState),
+        luau::property(&ScriptEntity::GetState, &ScriptEntity::SetState),
 
         "shaderMask",
-        sol::property(&ScriptEntity::GetShaderMask, &ScriptEntity::SetShaderMask),
+        luau::property(&ScriptEntity::GetShaderMask, &ScriptEntity::SetShaderMask),
 
         "maskOnly",
-        sol::property(&ScriptEntity::GetMaskOnly, &ScriptEntity::SetMaskOnly),
+        luau::property(&ScriptEntity::GetMaskOnly, &ScriptEntity::SetMaskOnly),
 
         // Queues this Entity for destruction; the actual removal happens
         // once, after every script has finished running this frame.
@@ -316,36 +316,36 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         &ScriptEntity::Destroy,
 
         "hasTransform",
-        sol::property(&ScriptEntity::HasTransform),
+        luau::property(&ScriptEntity::HasTransform),
 
         "transform",
-        sol::property(
-            [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                if (!entity.HasTransform()) return sol::lua_nil;
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
+                if (!entity.HasTransform()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, entity.GetTransform());
             }
         ),
 
         "hasSprite",
-        sol::property(&ScriptEntity::HasSprite),
+        luau::property(&ScriptEntity::HasSprite),
 
         "sprite",
-        sol::property(
-            [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                if (!entity.HasSprite()) return sol::lua_nil;
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
+                if (!entity.HasSprite()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, entity.GetSprite());
             }
         ),
 
         "hasAudioSource",
-        sol::property(&ScriptEntity::HasAudioSource),
+        luau::property(&ScriptEntity::HasAudioSource),
 
         "audioSource",
-        sol::property(
-            [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                if (!entity.HasAudioSource()) return sol::lua_nil;
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
+                if (!entity.HasAudioSource()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, entity.GetAudioSource());
             }
@@ -354,7 +354,7 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         // True if this Entity has ANY attached script. See GetScript /
         // HasScriptNamed below to look one up specifically.
         "hasScript",
-        sol::property(&ScriptEntity::HasScript),
+        luau::property(&ScriptEntity::HasScript),
 
         // True if this Entity has an attached script matching `name`
         // (matches the final path segment of the script's asset id - see
@@ -371,14 +371,14 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         // forwarded straight into that script's own environment.
         "GetScript",
         // The same Behaviour object for the same script each time (see LuaWrapperCache).
-        [](const ScriptEntity& entity, const std::string_view name, const sol::this_state state) {
+        [](const ScriptEntity& entity, const std::string_view name, const luau::this_state state) {
             return LuaWrapperCache::Get(state, entity.GetScript(name));
         },
 
         // Unambiguous lookup by the script's globally-unique instance id -
         // what a serialized Behaviour-reference field resolves through.
         "GetScriptById",
-        [](const ScriptEntity& entity, const ScriptInstanceID instanceId, const sol::this_state state) {
+        [](const ScriptEntity& entity, const ScriptInstanceID instanceId, const luau::this_state state) {
             return LuaWrapperCache::Get(state, entity.GetScriptById(instanceId));
         },
 
@@ -387,158 +387,158 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         &ScriptEntity::GetScripts,
 
         "hasPlayerController",
-        sol::property(&ScriptEntity::HasPlayerController),
+        luau::property(&ScriptEntity::HasPlayerController),
 
         "playerController",
-        sol::property(
-            [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                if (!entity.HasPlayerController()) return sol::lua_nil;
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
+                if (!entity.HasPlayerController()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, entity.GetPlayerController());
             }
         ),
 
         "hasCamera",
-        sol::property(&ScriptEntity::HasCamera),
+        luau::property(&ScriptEntity::HasCamera),
 
         "camera",
-        sol::property(
-            [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                if (!entity.HasCamera()) return sol::lua_nil;
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
+                if (!entity.HasCamera()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, entity.GetCamera());
             }
         ),
 
         "hasCollider",
-        sol::property(&ScriptEntity::HasCollider),
+        luau::property(&ScriptEntity::HasCollider),
 
         "collider",
-        sol::property(
-            [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                if (!entity.HasCollider()) return sol::lua_nil;
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
+                if (!entity.HasCollider()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, entity.GetCollider());
             }
         ),
 
         "hasRigidbody",
-        sol::property(&ScriptEntity::HasRigidbody),
+        luau::property(&ScriptEntity::HasRigidbody),
 
         "rigidbody",
-        sol::property(
-            [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                if (!entity.HasRigidbody()) return sol::lua_nil;
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
+                if (!entity.HasRigidbody()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, entity.GetRigidbody());
             }
         ),
 
         "hasModel",
-        sol::property(&ScriptEntity::HasModel),
+        luau::property(&ScriptEntity::HasModel),
 
         "model",
-        sol::property(
-            [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                if (!entity.HasModel()) return sol::lua_nil;
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
+                if (!entity.HasModel()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, entity.GetModel());
             }
         ),
 
         "hasFlipbook",
-        sol::property(&ScriptEntity::HasFlipbook),
+        luau::property(&ScriptEntity::HasFlipbook),
 
         "flipbook",
-        sol::property(
-            [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                if (!entity.HasFlipbook()) return sol::lua_nil;
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
+                if (!entity.HasFlipbook()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, entity.GetFlipbook());
             }
         ),
 
         "hasPathfinder",
-        sol::property(&ScriptEntity::HasPathfinder),
+        luau::property(&ScriptEntity::HasPathfinder),
 
         "pathfinder",
-        sol::property(
-            [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                if (!entity.HasPathfinder()) return sol::lua_nil;
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
+                if (!entity.HasPathfinder()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, entity.GetPathfinder());
             }
         ),
 
         "hasMonsterAI",
-        sol::property(&ScriptEntity::HasMonsterAI),
+        luau::property(&ScriptEntity::HasMonsterAI),
 
         "hasParticleEmitter",
-        sol::property(&ScriptEntity::HasParticleEmitter),
+        luau::property(&ScriptEntity::HasParticleEmitter),
 
         "monsterAI",
-        sol::property(
-            [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                if (!entity.HasMonsterAI()) return sol::lua_nil;
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
+                if (!entity.HasMonsterAI()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, entity.GetMonsterAI());
             }
         ),
 
         "particleEmitter",
-        sol::property(
-            [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
                 const ScriptParticleEmitter emitter = entity.GetParticleEmitter();
 
-                if (!emitter.IsValid()) return sol::lua_nil;
+                if (!emitter.IsValid()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, emitter);
             }
         ),
 
         "hasUITransform",
-        sol::property(&ScriptEntity::HasUITransform),
+        luau::property(&ScriptEntity::HasUITransform),
 
         "uiTransform",
-        sol::property(
-            [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                if (!entity.HasUITransform()) return sol::lua_nil;
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
+                if (!entity.HasUITransform()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, entity.GetUITransform());
             }
         ),
 
         "hasUISprite",
-        sol::property(&ScriptEntity::HasUISprite),
+        luau::property(&ScriptEntity::HasUISprite),
 
         "uiSprite",
-        sol::property(
-            [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                if (!entity.HasUISprite()) return sol::lua_nil;
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
+                if (!entity.HasUISprite()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, entity.GetUISprite());
             }
         ),
 
         "hasUIText",
-        sol::property(&ScriptEntity::HasUIText),
+        luau::property(&ScriptEntity::HasUIText),
 
         "uiText",
-        sol::property(
-            [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                if (!entity.HasUIText()) return sol::lua_nil;
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
+                if (!entity.HasUIText()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, entity.GetUIText());
             }
         ),
 
         "hasUIButton",
-        sol::property(&ScriptEntity::HasUIButton),
+        luau::property(&ScriptEntity::HasUIButton),
 
         "uiButton",
-        sol::property(
-            [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
-                if (!entity.HasUIButton()) return sol::lua_nil;
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
+                if (!entity.HasUIButton()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, entity.GetUIButton());
             }
@@ -546,10 +546,10 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
 
         // Only tags from Project Settings - see ScriptEntity::AddTag.
         "tagCount",
-        sol::property(&ScriptEntity::GetTagCount),
+        luau::property(&ScriptEntity::GetTagCount),
 
         "boxSize",
-        sol::property([](const ScriptEntity& entity) -> Vector3 {
+        luau::property([](const ScriptEntity& entity) -> Vector3 {
             const ComponentTransform* transform =
                 entity.level != nullptr ? entity.level->transforms.Get(entity.ownerID) : nullptr;
             if (transform == nullptr) return {0.0f, 0.0f, 0.0f};
@@ -569,7 +569,7 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         &ScriptEntity::RemoveTag,
 
         "SetParent",
-        [](const ScriptEntity& entity, const sol::object parent, const sol::optional<bool> keepWorld) {
+        [](const ScriptEntity& entity, const luau::object parent, const luau::optional<bool> keepWorld) {
             Entity* self = entity.GetEntity();
             if (self == nullptr) return false;
 
@@ -579,8 +579,8 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
                 if (other.level != entity.level || other.GetEntity() == nullptr) return false;
                 parentID = other.ownerID;
             }
-            else if (parent.get_type() != sol::type::lua_nil && parent.get_type() != sol::type::none)
-                throw sol::error("Entity:SetParent: parent must be an Entity or nil");
+            else if (parent.get_type() != luau::type::lua_nil && parent.get_type() != luau::type::none)
+                throw luau::error("Entity:SetParent: parent must be an Entity or nil");
 
             // Both where they really are this frame before it's measured.
             entity.level->SyncEntityToParent(self->id);
@@ -590,16 +590,16 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         },
 
         "GetParent",
-        [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
+        [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
             const Entity* self = entity.GetEntity();
             if (self == nullptr || self->parentID == INVALID_ID || entity.level->GetEntity(self->parentID) == nullptr)
-                return sol::make_object(state, sol::lua_nil);
-            return sol::make_object(state, ScriptEntity{entity.level, self->parentID});
+                return luau::make_object(state, luau::lua_nil);
+            return luau::make_object(state, ScriptEntity{entity.level, self->parentID});
         },
 
         "GetChildren",
-        [](const ScriptEntity& entity, const sol::this_state state) {
-            sol::table children = sol::state_view(state).create_table();
+        [](const ScriptEntity& entity, const luau::this_state state) {
+            luau::table children = luau::state_view(state).create_table();
             if (entity.GetEntity() == nullptr) return children;
 
             int index = 1;
@@ -611,15 +611,15 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         // The sector whose entitiesInside lists this Entity - the same
         // membership Sector:ContainsEntity and OnEntityEnter use.
         "GetSector",
-        [](const ScriptEntity& entity, const sol::this_state state) -> sol::object {
+        [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
             const ComponentTransform* transform =
                 entity.level != nullptr ? entity.level->transforms.Get(entity.ownerID) : nullptr;
 
             if (transform == nullptr || transform->sectorIndex < 0 ||
                 transform->sectorIndex >= static_cast<int>(entity.level->sectors.size()))
-                return sol::make_object(state, sol::lua_nil);
+                return luau::make_object(state, luau::lua_nil);
 
-            return sol::make_object(state, ScriptSector{
+            return luau::make_object(state, ScriptSector{
                 entity.level, entity.level->sectors[transform->sectorIndex].id
             });
         },
@@ -629,20 +629,19 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
         // Transform), same as in the editor. Flipbook goes on either. A
         // string is a script, which goes on either too.
         "AddComponent",
-        [](const ScriptEntity& self, const sol::object& type, const sol::this_state state) -> sol::object {
-            if (type.get_type() == sol::type::string) {
+        [](const ScriptEntity& self, const luau::object& type, const luau::this_state state) -> luau::object {
+            if (type.get_type() == luau::type::string) {
                 const std::string name = type.as<std::string>();
-                if (self.level == nullptr) return sol::make_object(state, sol::lua_nil);
+                if (self.level == nullptr) return luau::make_object(state, luau::lua_nil);
 
                 try {
                     return LuaScriptRuntime::AddEntityScript(*self.level, self.ownerID, name, state);
                 }
-                catch (const sol::error& error) {
+                catch (const luau::error& error) {
                     // AddComponent("Sprite") most likely meant the component.
                     for (const LuaComponentKind& kind : LUA_COMPONENT_KINDS)
                         if (name == kind.name)
-                            throw sol::error(sol::detail::direct_error,
-                                             std::string(error.what()) + " - for the " + name + " component, use Component." + name);
+                            throw luau::error(std::string(error.what()) + " - for the " + name + " component, use Component." + name);
                     throw;
                 }
             }
@@ -650,29 +649,29 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
             const LuaComponentKind& kind = FindLuaComponentKind(type);
 
             Entity* entity = self.GetEntity();
-            if (entity == nullptr) return sol::make_object(state, sol::lua_nil);
+            if (entity == nullptr) return luau::make_object(state, luau::lua_nil);
 
             if (kind.placement == LuaComponentPlacement::UI && entity->HasComponent<ComponentTransform>())
-                throw sol::error(std::string("Can't add ") + kind.name + " to a world entity (it has a Transform)");
+                throw luau::error(std::string("Can't add ") + kind.name + " to a world entity (it has a Transform)");
 
             if (kind.placement == LuaComponentPlacement::World && entity->HasComponent<ComponentUITransform>())
-                throw sol::error(std::string("Can't add ") + kind.name + " to a UI entity (it has a UITransform)");
+                throw luau::error(std::string("Can't add ") + kind.name + " to a UI entity (it has a UITransform)");
 
             return kind.add(*self.level, *entity, state);
         },
 
         "GetComponents",
-        [](const ScriptEntity& self, const sol::object& type, const sol::this_state state) -> sol::table {
+        [](const ScriptEntity& self, const luau::object& type, const luau::this_state state) -> luau::table {
             return FindLuaComponentKind(type).getAll(self, state);
         },
 
         // A Component value removes every component of that type; a
         // component object removes just that one.
         "RemoveComponent",
-        [](const ScriptEntity& self, const sol::object& typeOrComponent) -> bool {
+        [](const ScriptEntity& self, const luau::object& typeOrComponent) -> bool {
             Entity* entity = self.GetEntity();
 
-            if (typeOrComponent.get_type() == sol::type::number) {
+            if (typeOrComponent.get_type() == luau::type::number) {
                 const LuaComponentKind& kind = FindLuaComponentKind(typeOrComponent);
                 return entity != nullptr && kind.removeAll(*entity);
             }
@@ -685,8 +684,8 @@ void LuaScriptSystem::RegisterEntityBindings(sol::state& lua) {
                 if (matched) return removed;
             }
 
-            throw sol::error(std::string("RemoveComponent expects a Component value (e.g. Component.Sprite) or a component, got ") +
-                             sol::type_name(typeOrComponent.lua_state(), typeOrComponent.get_type()));
+            throw luau::error(std::string("RemoveComponent expects a Component value (e.g. Component.Sprite) or a component, got ") +
+                             luau::type_name(typeOrComponent.lua_state(), typeOrComponent.get_type()));
         }
     );
 }

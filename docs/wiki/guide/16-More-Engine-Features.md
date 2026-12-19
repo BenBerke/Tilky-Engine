@@ -217,7 +217,7 @@ result, which is often easier than switching between the map and the game. See [
 
 ## Writing your own scripts
 
-Eventually you'll want something dispatches can't do. Scripts use the **Lua** language, and aren't as hard as you'd
+Eventually you'll want something dispatches can't do. Scripts use the **Luau** language, a version of Lua, and aren't as hard as you'd
 expect. Start with [Getting Started with Scripting](../GettingStarted.md).
 
 The kit's scripts are a good place to learn, since each one has one job and explains itself at the top:

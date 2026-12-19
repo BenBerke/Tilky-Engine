@@ -2,18 +2,16 @@
 #define TILKY_ENGINE_LUAWRAPPERCACHE_HPP
 
 // One Lua object per handle, so `entity.transform` read twice hands back the
-// same object instead of making a new one each time. Making a sol2 usertype
-// object cost ~430 ns and 87+ bytes of garbage per read (measured
-// 2026-12-06); finding the cached one is a hash lookup. Used for component
-// handles, Behaviours from GetScript, and every Entity (see sol_lua_push in
-// LuaWrappers.hpp).
+// same object instead of making a new one (and garbage) each time. Used for
+// component handles, Behaviours from GetScript, and every Entity (see
+// custom_push<ScriptEntity> in LuaWrappers.hpp).
 //
 // A handle is the same handle when its type, level, owner, instance and
 // LevelEpoch all match, so a cached object holds exactly what a fresh one
 // would. The objects sit in a weak-valued Lua table: one no script keeps is
 // collected as before and simply made again next time.
 
-#include <sol/sol.hpp>
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 #include <cstdint>
 
@@ -61,11 +59,11 @@ namespace LuaWrapperCache {
     }
 
     template<typename Handle>
-    sol::object Get(lua_State* state, const Handle& handle) {
+    luau::object Get(lua_State* state, const Handle& handle) {
         Push(state, KeyOf(handle), [](lua_State* L, const void* h) {
-            sol::stack::push(L, *static_cast<const Handle*>(h));
+            luau::stack::push(L, *static_cast<const Handle*>(h));
         }, &handle);
-        sol::object object(state, -1);
+        luau::object object(state, -1);
         lua_pop(state, 1);
         return object;
     }

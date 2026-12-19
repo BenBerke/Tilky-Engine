@@ -6,7 +6,7 @@
 #include "Headers/Objects/LuaWrappers.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaSurfaceTextureBindings.hpp"
-#include "sol/sol.hpp"
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 namespace {
     using namespace LuaBindingMetadata;
@@ -101,96 +101,96 @@ namespace {
     }
 }
 
-void LuaScriptSystem::RegisterWallBindings(sol::state& lua) {
+void LuaScriptSystem::RegisterWallBindings(luau::state& lua) {
     RegisterWallMetadata();
 
     // Shared with SectorFloor's floor/ceiling skies.
-    sol::table skyProjection = lua.create_named_table("SkyProjection");
+    luau::table skyProjection = lua.create_named_table("SkyProjection");
     for (const SurfaceSkyProjectionInfo& info : SURFACE_SKY_PROJECTIONS) skyProjection[info.name] = static_cast<int>(info.projection);
 
-    sol::table wallAnchor = lua.create_named_table("WallAnchor");
+    luau::table wallAnchor = lua.create_named_table("WallAnchor");
     for (const WallTextureAnchorInfo& anchor : WALL_TEXTURE_ANCHORS) wallAnchor[anchor.name] = static_cast<int>(anchor.anchor);
 
     // Shared with SectorFloor's floor/ceiling animations.
-    sol::table textureAnimation = lua.create_named_table("TextureAnimation");
+    luau::table textureAnimation = lua.create_named_table("TextureAnimation");
     for (const TextureAnimationModeInfo& mode : TEXTURE_ANIMATION_MODES) textureAnimation[mode.name] = static_cast<int>(mode.mode);
 
-    sol::usertype<ScriptWall> wallType = lua.new_usertype<ScriptWall>(
+    luau::usertype<ScriptWall> wallType = lua.new_usertype<ScriptWall>(
         "Wall",
 
-        "id", sol::readonly_property(
+        "id", luau::readonly_property(
             &ScriptWall::GetID
         ),
 
-        "isValid", sol::readonly_property(
+        "isValid", luau::readonly_property(
             &ScriptWall::IsValid
         ),
 
-        "start", sol::readonly_property(
+        "start", luau::readonly_property(
             &ScriptWall::GetStart
         ),
 
-        "end", sol::readonly_property(
+        "end", luau::readonly_property(
             &ScriptWall::GetEnd
         ),
 
-        "frontSector", sol::readonly_property(
+        "frontSector", luau::readonly_property(
             &ScriptWall::GetFrontSector
         ),
 
-        "backSector", sol::readonly_property(
+        "backSector", luau::readonly_property(
             &ScriptWall::GetBackSector
         ),
 
-        "dir", sol::readonly_property(
+        "dir", luau::readonly_property(
             &ScriptWall::GetDir
         ),
 
-        "normal", sol::readonly_property(
+        "normal", luau::readonly_property(
             &ScriptWall::GetNormal
         ),
 
-        "length", sol::readonly_property(
+        "length", luau::readonly_property(
             &ScriptWall::GetLength
         ),
 
-        "color", sol::property(
+        "color", luau::property(
             &ScriptWall::GetColor,
             &ScriptWall::SetColor
         ),
 
-        "topColor", sol::property(
+        "topColor", luau::property(
             &ScriptWall::GetTopColor,
             &ScriptWall::SetTopColor
         ),
 
-        "bottomColor", sol::property(
+        "bottomColor", luau::property(
             &ScriptWall::GetBottomColor,
             &ScriptWall::SetBottomColor
         ),
 
-        "middleColor", sol::property(
+        "middleColor", luau::property(
             &ScriptWall::GetMiddleColor,
             &ScriptWall::SetMiddleColor
         ),
 
-        "topSky", sol::property(&ScriptWall::GetTopSky, &ScriptWall::SetTopSky),
-        "bottomSky", sol::property(&ScriptWall::GetBottomSky, &ScriptWall::SetBottomSky),
-        "middleSky", sol::property(&ScriptWall::GetMiddleSky, &ScriptWall::SetMiddleSky),
-        "topSkyProjection", sol::property(&ScriptWall::GetTopSkyProjection, &ScriptWall::SetTopSkyProjection),
-        "bottomSkyProjection", sol::property(&ScriptWall::GetBottomSkyProjection, &ScriptWall::SetBottomSkyProjection),
-        "middleSkyProjection", sol::property(&ScriptWall::GetMiddleSkyProjection, &ScriptWall::SetMiddleSkyProjection),
+        "topSky", luau::property(&ScriptWall::GetTopSky, &ScriptWall::SetTopSky),
+        "bottomSky", luau::property(&ScriptWall::GetBottomSky, &ScriptWall::SetBottomSky),
+        "middleSky", luau::property(&ScriptWall::GetMiddleSky, &ScriptWall::SetMiddleSky),
+        "topSkyProjection", luau::property(&ScriptWall::GetTopSkyProjection, &ScriptWall::SetTopSkyProjection),
+        "bottomSkyProjection", luau::property(&ScriptWall::GetBottomSkyProjection, &ScriptWall::SetBottomSkyProjection),
+        "middleSkyProjection", luau::property(&ScriptWall::GetMiddleSkyProjection, &ScriptWall::SetMiddleSkyProjection),
 
-        "isPortal", sol::readonly_property(
+        "isPortal", luau::readonly_property(
             &ScriptWall::IsPortal
         ),
 
-        "topTexture", sol::property(
+        "topTexture", luau::property(
             &ScriptWall::GetTopTexture,
             &ScriptWall::SetTopTexture
         ),
 
-        "bottomTexture", sol::property(
+        "bottomTexture", luau::property(
             &ScriptWall::GetBottomTexture,
             &ScriptWall::SetBottomTexture
         ),
@@ -201,38 +201,38 @@ void LuaScriptSystem::RegisterWallBindings(sol::state& lua) {
         "ClearBottomTexture",
         &ScriptWall::ClearBottomTexture,
 
-        "topTextureOffset", sol::property(
+        "topTextureOffset", luau::property(
             &ScriptWall::GetTopTextureOffset,
             &ScriptWall::SetTopTextureOffset
         ),
 
-        "bottomTextureOffset", sol::property(
+        "bottomTextureOffset", luau::property(
             &ScriptWall::GetBottomTextureOffset,
             &ScriptWall::SetBottomTextureOffset
         ),
 
-        "topTextureScale", sol::property(
+        "topTextureScale", luau::property(
             &ScriptWall::GetTopTextureScale,
             &ScriptWall::SetTopTextureScale
         ),
 
-        "bottomTextureScale", sol::property(
+        "bottomTextureScale", luau::property(
             &ScriptWall::GetBottomTextureScale,
             &ScriptWall::SetBottomTextureScale
         ),
 
-        "topAnchor", sol::property(
+        "topAnchor", luau::property(
             &ScriptWall::GetTopAnchor,
             &ScriptWall::SetTopAnchor
         ),
 
-        "bottomAnchor", sol::property(
+        "bottomAnchor", luau::property(
             &ScriptWall::GetBottomAnchor,
             &ScriptWall::SetBottomAnchor
         ),
 
         // Fills the wall's openings; no texture means no middle at all.
-        "middleTexture", sol::property(
+        "middleTexture", luau::property(
             &ScriptWall::GetMiddleTexture,
             &ScriptWall::SetMiddleTexture
         ),
@@ -240,73 +240,73 @@ void LuaScriptSystem::RegisterWallBindings(sol::state& lua) {
         "ClearMiddleTexture",
         &ScriptWall::ClearMiddleTexture,
 
-        "middleTextureOffset", sol::property(
+        "middleTextureOffset", luau::property(
             &ScriptWall::GetMiddleTextureOffset,
             &ScriptWall::SetMiddleTextureOffset
         ),
 
-        "middleTextureScale", sol::property(
+        "middleTextureScale", luau::property(
             &ScriptWall::GetMiddleTextureScale,
             &ScriptWall::SetMiddleTextureScale
         ),
 
-        "middleAnchor", sol::property(
+        "middleAnchor", luau::property(
             &ScriptWall::GetMiddleAnchor,
             &ScriptWall::SetMiddleAnchor
         ),
 
-        "blocksPathfinders", sol::property(
+        "blocksPathfinders", luau::property(
             &ScriptWall::GetBlocksPathfinders,
             &ScriptWall::SetBlocksPathfinders
         ),
 
-        "blocksSound", sol::property(
+        "blocksSound", luau::property(
             &ScriptWall::GetBlocksSound,
             &ScriptWall::SetBlocksSound
         ),
 
-        "automapSecret", sol::property(
+        "automapSecret", luau::property(
             &ScriptWall::GetAutomapSecret,
             &ScriptWall::SetAutomapSecret
         ),
 
-        "automapSeen", sol::property(
+        "automapSeen", luau::property(
             &ScriptWall::GetAutomapSeen,
             &ScriptWall::SetAutomapSeen
         ),
 
-        "state", sol::property(
+        "state", luau::property(
             &ScriptWall::GetState,
             &ScriptWall::SetState
         ),
 
-        "shaderMask", sol::property(
+        "shaderMask", luau::property(
             &ScriptWall::GetShaderMask,
             &ScriptWall::SetShaderMask
         ),
 
-        "maskOnly", sol::property(
+        "maskOnly", luau::property(
             &ScriptWall::GetMaskOnly,
             &ScriptWall::SetMaskOnly
         ),
 
-        "middleHasCollision", sol::property(
+        "middleHasCollision", luau::property(
             &ScriptWall::GetMiddleHasCollision,
             &ScriptWall::SetMiddleHasCollision
         ),
 
-        "middleIgnoredByRaycast", sol::property(
+        "middleIgnoredByRaycast", luau::property(
             &ScriptWall::GetMiddleIgnoredByRaycast,
             &ScriptWall::SetMiddleIgnoredByRaycast
         ),
 
-        "upperLowerIgnoredByRaycast", sol::property(
+        "upperLowerIgnoredByRaycast", luau::property(
             &ScriptWall::GetUpperLowerIgnoredByRaycast,
             &ScriptWall::SetUpperLowerIgnoredByRaycast
         ),
 
         // Read-only: tags are assigned from the editor only - no SetTag.
-        "tagCount", sol::readonly_property(
+        "tagCount", luau::readonly_property(
             &ScriptWall::GetTagCount
         ),
 

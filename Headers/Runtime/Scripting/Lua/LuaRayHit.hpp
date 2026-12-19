@@ -7,7 +7,7 @@
 
 #include <optional>
 
-#include <sol/sol.hpp>
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 #include "Headers/Objects/Level.hpp"
 #include "Headers/Objects/RayHit.hpp"
@@ -17,11 +17,11 @@ namespace LuaRayHit {
     // distance/entityID/wallID/sectorID/linedefID and entity/wall/sector, or nil
     // on a miss.
     // Defined in LuaGameBindings.cpp.
-    sol::object ToLua(sol::state_view lua, Level& level, const std::optional<RayHit>& hit);
+    luau::object ToLua(luau::state_view lua, Level& level, const std::optional<RayHit>& hit);
 
     // A RayType value passed from Lua (nil = General); raises a Lua error
     // naming `function` on anything else. Defined in LuaGameBindings.cpp.
-    RayType ToRayType(const sol::optional<int>& value, const char* function);
+    RayType ToRayType(const luau::optional<int>& value, const char* function);
 }
 
 #endif //TILKY_ENGINE_LUARAYHIT_HPP

@@ -6,7 +6,7 @@
 #include "../../../../Headers/Runtime/Scripting/Lua/LuaScripting.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaSurfaceTextureBindings.hpp"
-#include "sol/sol.hpp"
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 namespace {
     using namespace LuaBindingMetadata;
@@ -151,7 +151,7 @@ namespace {
     }
 }
 
-void LuaScriptSystem::RegisterSectorBindings(sol::state& lua) {
+void LuaScriptSystem::RegisterSectorBindings(luau::state& lua) {
     RegisterSectorMetadata();
 
     lua.create_named_table("SectorCollision",
@@ -160,63 +160,63 @@ void LuaScriptSystem::RegisterSectorBindings(sol::state& lua) {
         "Retract", static_cast<int>(SECTOR_RETRACT),
         "DontMove", static_cast<int>(SECTOR_DONT_MOVE));
 
-    sol::usertype<ScriptSectorFloor> floorType = lua.new_usertype<ScriptSectorFloor>(
+    luau::usertype<ScriptSectorFloor> floorType = lua.new_usertype<ScriptSectorFloor>(
         "SectorFloor",
 
-        "index", sol::readonly_property(
+        "index", luau::readonly_property(
             &ScriptSectorFloor::GetIndex
         ),
 
-        "isValid", sol::readonly_property(
+        "isValid", luau::readonly_property(
             &ScriptSectorFloor::IsValid
         ),
 
-        "state", sol::property(
+        "state", luau::property(
             &ScriptSectorFloor::GetState,
             &ScriptSectorFloor::SetState
         ),
 
-        "shaderMask", sol::property(
+        "shaderMask", luau::property(
             &ScriptSectorFloor::GetShaderMask,
             &ScriptSectorFloor::SetShaderMask
         ),
 
-        "maskOnly", sol::property(
+        "maskOnly", luau::property(
             &ScriptSectorFloor::GetMaskOnly,
             &ScriptSectorFloor::SetMaskOnly
         ),
 
-        "floorHeight", sol::property(
+        "floorHeight", luau::property(
             &ScriptSectorFloor::GetFloorHeight,
             &ScriptSectorFloor::SetFloorHeight
         ),
 
-        "ceilingHeight", sol::property(
+        "ceilingHeight", luau::property(
             &ScriptSectorFloor::GetCeilingHeight,
             &ScriptSectorFloor::SetCeilingHeight
         ),
 
-        "floorColor", sol::property(
+        "floorColor", luau::property(
             &ScriptSectorFloor::GetFloorColor,
             &ScriptSectorFloor::SetFloorColor
         ),
 
-        "ceilingColor", sol::property(
+        "ceilingColor", luau::property(
             &ScriptSectorFloor::GetCeilingColor,
             &ScriptSectorFloor::SetCeilingColor
         ),
 
-        "floorSky", sol::property(&ScriptSectorFloor::GetFloorSky, &ScriptSectorFloor::SetFloorSky),
-        "ceilingSky", sol::property(&ScriptSectorFloor::GetCeilingSky, &ScriptSectorFloor::SetCeilingSky),
-        "floorSkyProjection", sol::property(&ScriptSectorFloor::GetFloorSkyProjection, &ScriptSectorFloor::SetFloorSkyProjection),
-        "ceilingSkyProjection", sol::property(&ScriptSectorFloor::GetCeilingSkyProjection, &ScriptSectorFloor::SetCeilingSkyProjection),
+        "floorSky", luau::property(&ScriptSectorFloor::GetFloorSky, &ScriptSectorFloor::SetFloorSky),
+        "ceilingSky", luau::property(&ScriptSectorFloor::GetCeilingSky, &ScriptSectorFloor::SetCeilingSky),
+        "floorSkyProjection", luau::property(&ScriptSectorFloor::GetFloorSkyProjection, &ScriptSectorFloor::SetFloorSkyProjection),
+        "ceilingSkyProjection", luau::property(&ScriptSectorFloor::GetCeilingSkyProjection, &ScriptSectorFloor::SetCeilingSkyProjection),
 
-        "floorTexture", sol::property(
+        "floorTexture", luau::property(
             &ScriptSectorFloor::GetFloorTexture,
             &ScriptSectorFloor::SetFloorTexture
         ),
 
-        "ceilingTexture", sol::property(
+        "ceilingTexture", luau::property(
             &ScriptSectorFloor::GetCeilingTexture,
             &ScriptSectorFloor::SetCeilingTexture
         ),
@@ -224,7 +224,7 @@ void LuaScriptSystem::RegisterSectorBindings(sol::state& lua) {
         "ClearFloorTexture",
         &ScriptSectorFloor::ClearFloorTexture,
 
-        "tagCount", sol::readonly_property(&ScriptSectorFloor::GetTagCount),
+        "tagCount", luau::readonly_property(&ScriptSectorFloor::GetTagCount),
         "HasTag", &ScriptSectorFloor::HasTag,
         "GetTag", &ScriptSectorFloor::GetTag,
 
@@ -238,52 +238,52 @@ void LuaScriptSystem::RegisterSectorBindings(sol::state& lua) {
     lua.new_usertype<ScriptSector>(
         "Sector",
 
-        "id", sol::readonly_property(
+        "id", luau::readonly_property(
             &ScriptSector::GetID
         ),
 
-        "isValid", sol::readonly_property(
+        "isValid", luau::readonly_property(
             &ScriptSector::IsValid
         ),
 
-        "name", sol::property(
+        "name", luau::property(
             &ScriptSector::GetName,
             &ScriptSector::SetName
         ),
 
         // First floor interval's floor height; see ScriptSector::GetFloorHeight.
-        "floorHeight", sol::property(
+        "floorHeight", luau::property(
             &ScriptSector::GetFloorHeight,
             &ScriptSector::SetFloorHeight
         ),
 
-        "light", sol::property(
+        "light", luau::property(
             &ScriptSector::GetLight,
             &ScriptSector::SetLight
         ),
 
-        "floorCount", sol::readonly_property(
+        "floorCount", luau::readonly_property(
             &ScriptSector::GetFloorCount
         ),
 
-        "vertexCount", sol::readonly_property(
+        "vertexCount", luau::readonly_property(
             &ScriptSector::GetVertexCount
         ),
 
-        "wallCount", sol::readonly_property(
+        "wallCount", luau::readonly_property(
             &ScriptSector::GetWallCount
         ),
 
-        "entityCount", sol::readonly_property(
+        "entityCount", luau::readonly_property(
             &ScriptSector::GetEntityCount
         ),
 
-        "neighborCount", sol::readonly_property(
+        "neighborCount", luau::readonly_property(
             &ScriptSector::GetNeighborCount
         ),
 
         // Read-only: tags are assigned from the editor only - no SetTag.
-        "tagCount", sol::readonly_property(
+        "tagCount", luau::readonly_property(
             &ScriptSector::GetTagCount
         ),
 
@@ -292,7 +292,7 @@ void LuaScriptSystem::RegisterSectorBindings(sol::state& lua) {
         "GetWall", &ScriptSector::GetWall,
         "GetEntity", &ScriptSector::GetEntity,
         "GetNeighbor", &ScriptSector::GetNeighbor,
-        "HasTag", sol::overload(
+        "HasTag", luau::overload(
             [](const ScriptSector& self, const std::string& tag) { return self.HasTag(tag); },
             [](const ScriptSector& self, const std::string& tag, const int floorIndex) { return self.HasTag(tag, floorIndex); }
         ),
@@ -301,7 +301,7 @@ void LuaScriptSystem::RegisterSectorBindings(sol::state& lua) {
 
         // Each move has overloads that leave out the default gap (0) and
         // collision (SectorCollision.ForceMove).
-        "MoveFloorToCeiling", sol::overload(
+        "MoveFloorToCeiling", luau::overload(
             &ScriptSector::MoveFloorToCeiling,
             [](const ScriptSector& self, const int floorIndex, const float speed, const float gap) {
                 self.MoveFloorToCeiling(floorIndex, speed, gap, SECTOR_FORCE_MOVE);
@@ -310,7 +310,7 @@ void LuaScriptSystem::RegisterSectorBindings(sol::state& lua) {
                 self.MoveFloorToCeiling(floorIndex, speed, 0.0f, SECTOR_FORCE_MOVE);
             }
         ),
-        "MoveCeilingToFloor", sol::overload(
+        "MoveCeilingToFloor", luau::overload(
             &ScriptSector::MoveCeilingToFloor,
             [](const ScriptSector& self, const int floorIndex, const float speed, const float gap) {
                 self.MoveCeilingToFloor(floorIndex, speed, gap, SECTOR_FORCE_MOVE);
@@ -319,7 +319,7 @@ void LuaScriptSystem::RegisterSectorBindings(sol::state& lua) {
                 self.MoveCeilingToFloor(floorIndex, speed, 0.0f, SECTOR_FORCE_MOVE);
             }
         ),
-        "MoveFloorToCeilingOverTime", sol::overload(
+        "MoveFloorToCeilingOverTime", luau::overload(
             &ScriptSector::MoveFloorToCeilingOverTime,
             [](const ScriptSector& self, const int floorIndex, const float seconds, const float gap) {
                 self.MoveFloorToCeilingOverTime(floorIndex, seconds, gap, SECTOR_FORCE_MOVE);
@@ -328,7 +328,7 @@ void LuaScriptSystem::RegisterSectorBindings(sol::state& lua) {
                 self.MoveFloorToCeilingOverTime(floorIndex, seconds, 0.0f, SECTOR_FORCE_MOVE);
             }
         ),
-        "MoveCeilingToFloorOverTime", sol::overload(
+        "MoveCeilingToFloorOverTime", luau::overload(
             &ScriptSector::MoveCeilingToFloorOverTime,
             [](const ScriptSector& self, const int floorIndex, const float seconds, const float gap) {
                 self.MoveCeilingToFloorOverTime(floorIndex, seconds, gap, SECTOR_FORCE_MOVE);
@@ -343,36 +343,36 @@ void LuaScriptSystem::RegisterSectorBindings(sol::state& lua) {
         // ---- Occupancy ----
         "ContainsEntity", &ScriptSector::ContainsEntity,
         "ContainsEntityWithTag", &ScriptSector::ContainsEntityWithTag,
-        "GetEntities", [](const ScriptSector& self) { return sol::as_table(self.GetEntities()); },
+        "GetEntities", [](const ScriptSector& self) { return luau::as_table(self.GetEntities()); },
         "GetEntitiesWithTag", [](const ScriptSector& self, const std::string& tag) {
-            return sol::as_table(self.GetEntitiesWithTag(tag));
+            return luau::as_table(self.GetEntitiesWithTag(tag));
         },
-        "CountEntities", sol::overload(
+        "CountEntities", luau::overload(
             &ScriptSector::CountEntities,
             &ScriptSector::CountEntitiesWithTag
         ),
         "IsEmpty", &ScriptSector::IsEmpty,
 
         // ---- Moving to a set height ----
-        "MoveFloorTo", sol::overload(
+        "MoveFloorTo", luau::overload(
             &ScriptSector::MoveFloorTo,
             [](const ScriptSector& self, const int floorIndex, const float height, const float speed) {
                 self.MoveFloorTo(floorIndex, height, speed, SECTOR_FORCE_MOVE);
             }
         ),
-        "MoveCeilingTo", sol::overload(
+        "MoveCeilingTo", luau::overload(
             &ScriptSector::MoveCeilingTo,
             [](const ScriptSector& self, const int floorIndex, const float height, const float speed) {
                 self.MoveCeilingTo(floorIndex, height, speed, SECTOR_FORCE_MOVE);
             }
         ),
-        "MoveFloorToOverTime", sol::overload(
+        "MoveFloorToOverTime", luau::overload(
             &ScriptSector::MoveFloorToOverTime,
             [](const ScriptSector& self, const int floorIndex, const float height, const float seconds) {
                 self.MoveFloorToOverTime(floorIndex, height, seconds, SECTOR_FORCE_MOVE);
             }
         ),
-        "MoveCeilingToOverTime", sol::overload(
+        "MoveCeilingToOverTime", luau::overload(
             &ScriptSector::MoveCeilingToOverTime,
             [](const ScriptSector& self, const int floorIndex, const float height, const float seconds) {
                 self.MoveCeilingToOverTime(floorIndex, height, seconds, SECTOR_FORCE_MOVE);
@@ -392,19 +392,19 @@ void LuaScriptSystem::RegisterSectorBindings(sol::state& lua) {
         "DistanceToSector", &ScriptSector::DistanceToSector,
         "DistanceToSectorSquared", &ScriptSector::DistanceToSectorSquared,
 
-        "RandomPointInside", sol::overload(
+        "RandomPointInside", luau::overload(
             [](const ScriptSector& self) { return RandomPointInside(self, 1); },
             [](const ScriptSector& self, const int floorIndex) { return RandomPointInside(self, floorIndex); }
         ),
 
         // Positions are map-space: a Vector2 is (x, z), a Vector3 uses its x and z.
-        "GetFloorHeightAt", sol::overload(
+        "GetFloorHeightAt", luau::overload(
             [](const ScriptSector& self, const Vector2& p) { return self.GetFloorHeightAt(p, 1); },
             [](const ScriptSector& self, const Vector2& p, const int i) { return self.GetFloorHeightAt(p, i); },
             [](const ScriptSector& self, const Vector3& p) { return self.GetFloorHeightAt({p.x, p.z}, 1); },
             [](const ScriptSector& self, const Vector3& p, const int i) { return self.GetFloorHeightAt({p.x, p.z}, i); }
         ),
-        "GetCeilingHeightAt", sol::overload(
+        "GetCeilingHeightAt", luau::overload(
             [](const ScriptSector& self, const Vector2& p) { return self.GetCeilingHeightAt(p, 1); },
             [](const ScriptSector& self, const Vector2& p, const int i) { return self.GetCeilingHeightAt(p, i); },
             [](const ScriptSector& self, const Vector3& p) { return self.GetCeilingHeightAt({p.x, p.z}, 1); },
