@@ -247,7 +247,7 @@ end
 
 ### Make Door
 
-In the editor, every floor of the sector inspector has a **Make Door...** button. It opens a small
+In the editor, every floor of the sector inspector has **Make Door...** in the **⋮** menu on its header. It opens a small
 window that asks for a **Lip**, a **Wait** (seconds) and four textures, then turns that floor into
 a door you open with Use. The textures start from Project Settings > **Default Assets** (Default
 Door / Door Track / Door Ceiling / Door Floor Texture); drag one from the Asset Browser onto a box
@@ -257,11 +257,14 @@ to change it, and an empty box leaves that part as it is:
 - **Track**: the Top texture of every one-sided wall (the sides the door slides in).
 - **Ceiling** and **Floor**: that floor's ceiling and floor textures.
 
-It shuts the door (the floor's ceiling drops to its floor height) and adds:
+It shuts the door (the floor's ceiling drops to its floor height), sets the Top texture's
+[Anchor](Wall.md#anchor) of every one-sided wall to **World**, so the track stays still while the
+door moves, and adds:
 
 - A new event tag, `Door <sector name>` (`Door 2`, ... when taken; `Door #<id>` for an unnamed
   sector), in Project Settings > **Event Tags**.
-- A **Receive Ray** event on **every** wall of the sector: Interact rays (the
+- A **Receive Ray** event on every wall with another sector behind it (the door itself, not the
+  one-sided track walls): Interact rays (the
   [Player Controller](PlayerController.md)'s Use key) from entities tagged **Player**.
 - A **Door** dispatch on the sector for that floor: the ceiling opens to the lowest neighbouring
   ceiling minus the lip, waits, then closes. Using it while it closes reopens it. The dispatch
@@ -306,10 +309,10 @@ one click: a hurting floor, a secret, an exit. The parts are **Events and dispat
 the outline are never part of a preset.
 
 - **Save as Preset...** saves the ticked parts to `Assets/Presets/<name>.sectorpreset` and links
-  them to it. The row under the sector's header works on the whole sector; the row on each floor
-  (under Make Door) works on that floor's own layer: its tags, events and dispatches, and its floor
+  them to it. The **⋮** menu beside the sector's name works on the whole sector; the one on each floor's
+  header works on that floor's own layer: its tags, events and dispatches, and its floor
   and ceiling look. A floor has no light or scripts, so those can't be saved from or applied to one.
-- **Presets...** applies one, the same way: to the whole sector or to that floor, of this sector or
+- **Apply Preset** applies one, the same way: to the whole sector or to that floor, of this sector or
   of every selected sector. Dragging the file from the Asset Browser onto a sector does the same
   (onto a selected sector: the whole selection). A preset with only floor parts goes to the floor:
   the one under the cursor in the Scene, the bottom one on the 2D map. Anything else goes to the

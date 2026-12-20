@@ -59,6 +59,7 @@
 #include "Headers/Map/LevelSerialization.hpp"
 #include "Headers/Objects/EventFields.hpp"
 #include "Headers/Runtime/EventSystem.hpp"
+#include "External/tracy/profiler/src/profiler/IconsFontAwesome6.h"
 // #include "Headers/Runtime/Scripting/Lua/LuaScripting.hpp"
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -116,6 +117,9 @@ namespace {
             script.publicValues.clear();
             script.schemaHash = 0;
         }
+        else if constexpr (std::is_same_v<T, ComponentUIText> || std::is_same_v<T, ComponentUIButton>) {
+            if (T *component = entity.AddComponent<T>()) DefaultAssets::ApplyTo(*component);
+        }
         else if (!IsSingleComponent<T> || !entity.HasComponent<T>()) entity.AddComponent<T>();
     }
 
@@ -172,7 +176,7 @@ namespace {
         switch (componentType) {
     #define ADD_EDITOR_COMPONENT_CASE(Type, Bit, Storage, LabelKey) \
     case Bit: AddEditorComponent<Type>(entity); break;
-            TILKY_NORMAL_COMPONENTS(ADD_EDITOR_COMPONENT_CASE)
+            TILKY_COMPONENTS(ADD_EDITOR_COMPONENT_CASE)
     #undef ADD_EDITOR_COMPONENT_CASE
             default: break;
         }
@@ -195,14 +199,16 @@ namespace {
             return ImGui::DragFloat(label, value, speed);
         else if constexpr (std::is_same_v<T, int>)
             return ImGui::DragInt(label, value, std::max(speed, 0.1f));
-        return false;
+        else if constexpr (std::is_same_v<T, unsigned int>)
+            return ImGui::DragScalar(label, ImGuiDataType_U32, value, std::max(speed, 0.1f));
+        else static_assert(!sizeof(T), "InputOrDrag has no field for this type");
     }
 
     bool InputOrDrag2(const char *label, float *v, [[maybe_unused]] bool drag, float speed = 1.0f) {
         return ImGui::DragFloat2(label, v, speed);
     }
     bool InputOrDrag3(const char *label, float *v, [[maybe_unused]] bool drag, float speed = 1.0f) {
-        return ImGui::DragFloat3(label, v, speed);
+        return ImGui::DragFloat3(label, v, speed, 0.0f, 0.0f, "%.3f", ImGuiSliderFlags_ColorMarkers);
     }
     bool InputOrDrag4(const char *label, float *v, [[maybe_unused]] bool drag, float speed = 1.0f) {
         return ImGui::DragFloat4(label, v, speed);
@@ -212,14 +218,22 @@ namespace {
     // UI primitive helpers
     // ─────────────────────────────────────────────────────────────────────────
 
-    // Reset a float3 to zero with a small inline button
-    bool ResetFloat3Button(const char *id, float *v) {
-        ImGui::PushID(id);
-        ImGui::SameLine();
-        bool pressed = ImGui::SmallButton("Reset");
-        if (pressed) { v[0] = 0.0f; v[1] = 0.0f; v[2] = 0.0f; }
-        ImGui::PopID();
-        return pressed;
+    // One X/Y/Z row: the label, the three fields and a reset button.
+    // `changed` and `reset` say which of them was used.
+    struct Float3RowResult { bool changed = false; bool reset = false; };
+
+    Float3RowResult Float3Row(const std::string &label, const char *id, float *v, const bool draggable, const float speed = 1.0f,
+                              const char *tooltip = nullptr) {
+        Float3RowResult result;
+        ImGuiDrawFunctions::RowLabel(label.c_str());
+
+        ImGui::SetNextItemWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemInnerSpacing.x));
+        result.changed = InputOrDrag3(id, v, draggable, speed);
+        if (tooltip != nullptr) ImGuiDrawFunctions::Tooltip(tooltip);
+
+        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+        result.reset = ImGuiDrawFunctions::ResetIconButton(id);
+        return result;
     }
 
     // ── Reference-field pickers (Entity / Wall / Sector / Component / Behaviour)
@@ -307,9 +321,8 @@ namespace {
         bool changed = false;
 
         ImGui::PushID(label);
-        ImGui::TextUnformatted(label);
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(200.0f);
+        ImGuiDrawFunctions::RowLabel(label);
+        ImGui::SetNextItemWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x - ObjectPickButtonWidth()));
 
         if (SearchCombo::Begin("##refPicker", preview.c_str())) {
             if (SearchCombo::Item("(None)", id == INVALID_ID)) {
@@ -453,9 +466,8 @@ namespace {
         bool changed = false;
 
         ImGui::PushID(label);
-        ImGui::TextUnformatted(label);
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(200.0f);
+        ImGuiDrawFunctions::RowLabel(label);
+        ImGui::SetNextItemWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x - ObjectPickButtonWidth()));
 
         if (SearchCombo::Begin("##componentPicker", preview.c_str())) {
             if (SearchCombo::Item("(None)", ref.entityId == INVALID_ID)) {
@@ -527,8 +539,8 @@ namespace {
         bool changed = false;
 
         ImGui::PushID(label);
-        ImGui::TextUnformatted(label);
-        ImGui::SetNextItemWidth(240.0f);
+        ImGuiDrawFunctions::RowLabel(label);
+        ImGui::SetNextItemWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x - ObjectPickButtonWidth()));
 
         if (SearchCombo::Begin("##behaviourPicker", preview.c_str())) {
             if (SearchCombo::Item("(None)", ref.entityId == INVALID_ID)) {
@@ -590,43 +602,43 @@ namespace {
             case ScriptValueType::Int: {
                 int *iv = std::get_if<int>(&value);
                 if (!iv) return;
-                ImGui::DragInt(field.displayName.c_str(), iv);
+                ImGui::DragInt(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), iv);
                 break;
             }
             case ScriptValueType::Float: {
                 float *fv = std::get_if<float>(&value);
                 if (!fv) return;
-                ImGui::DragFloat(field.displayName.c_str(), fv, 0.1f);
+                ImGui::DragFloat(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), fv, 0.1f);
                 break;
             }
             case ScriptValueType::Bool: {
                 bool *bv = std::get_if<bool>(&value);
                 if (!bv) return;
-                ImGui::Checkbox(field.displayName.c_str(), bv);
+                ImGuiDrawFunctions::CheckboxRow(field.displayName.c_str(), bv);
                 break;
             }
             case ScriptValueType::String: {
                 std::string *sv = std::get_if<std::string>(&value);
                 if (!sv) return;
-                ImGui::InputText(field.displayName.c_str(), sv);
+                ImGui::InputText(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), sv);
                 break;
             }
             case ScriptValueType::Vector2: {
                 Vector2 *vv = std::get_if<Vector2>(&value);
                 if (!vv) return;
-                ImGui::DragFloat2(field.displayName.c_str(), &vv->x, 0.1f);
+                ImGui::DragFloat2(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), &vv->x, 0.1f);
                 break;
             }
             case ScriptValueType::Vector3: {
                 Vector3 *vv = std::get_if<Vector3>(&value);
                 if (!vv) return;
-                ImGui::DragFloat3(field.displayName.c_str(), &vv->x, 0.1f);
+                ImGui::DragFloat3(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), &vv->x, 0.1f, 0.0f, 0.0f, "%.3f", ImGuiSliderFlags_ColorMarkers);
                 break;
             }
             case ScriptValueType::Vector4: {
                 Vector4 *vv = std::get_if<Vector4>(&value);
                 if (!vv) return;
-                ImGui::DragFloat4(field.displayName.c_str(), &vv->x, 0.1f);
+                ImGui::DragFloat4(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), &vv->x, 0.1f);
                 break;
             }
             case ScriptValueType::Enum: {
@@ -637,7 +649,7 @@ namespace {
                 for (std::size_t i = 0; i < field.enumOptions.size(); ++i)
                     if (field.enumOptions[i].value == *iv) { currentIndex = i; break; }
 
-                if (SearchCombo::Begin(field.displayName.c_str(), field.enumOptions[currentIndex].name.c_str())) {
+                if (SearchCombo::Begin(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), field.enumOptions[currentIndex].name.c_str())) {
                     for (std::size_t i = 0; i < field.enumOptions.size(); ++i) {
                         const bool isSelected = i == currentIndex;
 
@@ -853,7 +865,11 @@ namespace ImGuiDrawFunctions {
     // Section header with SeparatorText (falls back gracefully)
     void BeginSection(const char *label) {
         ImGui::Spacing();
+        ImGui::PushStyleVar(ImGuiStyleVar_SeparatorTextPadding, ImVec2(0.0f, 2.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         ImGui::SeparatorText(label);
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar();
     }
 
     // Small grey metadata text (IDs, read-only info)
@@ -867,9 +883,17 @@ namespace ImGuiDrawFunctions {
     }
 
     // Tooltip on last item
+    // Wrapped, so a long one isn't cut off at the screen's edge.
+    static void ShowWrappedTooltip(const char *text) {
+        if (!ImGui::BeginTooltip()) return;
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26.0f);
+        ImGui::TextUnformatted(text);
+        ImGui::PopTextWrapPos();
+        ImGui::EndTooltip();
+    }
+
     void Tooltip(const char *text) {
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-            ImGui::SetTooltip("%s", text);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ShowWrappedTooltip(text);
     }
 
     // Runtime-safe inspector window flags:
@@ -893,12 +917,138 @@ namespace ImGuiDrawFunctions {
     // Fields sit in a two-column property table: labels on the left in one
     // column, every field filling the rest. Groups are collapsible sections.
 
+    float LabelColumnWidth() {
+        return std::clamp(ImGui::GetContentRegionAvail().x * 0.38f, 80.0f, 165.0f);
+    }
+
+    // Where the value column starts, from the label's left edge: a table
+    // pads both sides of the line between its columns.
+    float ValueColumnOffset() { return LabelColumnWidth() + ImGui::GetStyle().CellPadding.x * 2.0f; }
+
+    void RowLabel(const char *label) {
+        const float labelWidth = LabelColumnWidth();
+        const float valueX = ImGui::GetCursorPosX() + ValueColumnOffset();
+
+        const ImVec2 start = ImGui::GetCursorScreenPos();
+        const char *labelEnd = ImGui::FindRenderedTextEnd(label);
+        const bool clipped = ImGui::CalcTextSize(label, labelEnd).x > labelWidth;
+
+        ImGui::AlignTextToFramePadding();
+        ImGui::PushClipRect(start, ImVec2(start.x + labelWidth, start.y + ImGui::GetFrameHeight()), true);
+        ImGui::TextUnformatted(label, labelEnd);
+        ImGui::PopClipRect();
+        if (clipped) Tooltip(std::string(label, labelEnd).c_str());
+
+        // Not SameLine(valueX): that counts from the group or table cell.
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(valueX);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+    }
+
+    std::string LabelRow(const std::string &label) {
+        RowLabel(label.c_str());
+        return "##" + label;
+    }
+
+    bool CheckboxRow(const char *label, bool *value) {
+        const float width = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(label, nullptr, true).x;
+        const float offset = ValueColumnOffset();
+        if (offset + width <= ImGui::GetContentRegionAvail().x) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + offset);
+        return ImGui::Checkbox(label, value);
+    }
+
+    bool ResetIconButton(const char *id) {
+        ImGui::PushID(id);
+
+        const float size = ImGui::GetFrameHeight();
+        const ImVec2 min = ImGui::GetCursorScreenPos();
+        const bool pressed = ImGui::InvisibleButton("##reset", ImVec2(size, size));
+        const bool hovered = ImGui::IsItemHovered();
+        ImDrawList *drawList = ImGui::GetWindowDrawList();
+
+        if (hovered)
+            drawList->AddRectFilled(min, ImVec2(min.x + size, min.y + size), ImGui::GetColorU32(ImGuiCol_ButtonHovered), ImGui::GetStyle().FrameRounding);
+
+        // Without the icon font, an "R".
+        ImFont *font = MapEditorInternal::editorIconFont != nullptr ? MapEditorInternal::editorIconFont : ImGui::GetFont();
+        const char *icon = MapEditorInternal::editorIconFont != nullptr ? ICON_FA_ROTATE_LEFT : "R";
+        const float fontSize = ImGui::GetFontSize() * 0.75f;
+        const ImVec2 iconSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, icon);
+        drawList->AddText(font, fontSize, ImVec2(min.x + (size - iconSize.x) * 0.5f, min.y + (size - iconSize.y) * 0.5f),
+                          ImGui::GetColorU32(hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled), icon);
+
+        Tooltip(Get("common.reset").c_str());
+        ImGui::PopID();
+        return pressed;
+    }
+
+    void PushQuietHeaderStyle() {
+        ImGui::PushStyleColor(ImGuiCol_Header, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
+        ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive));
+    }
+
+    void PopQuietHeaderStyle() { ImGui::PopStyleColor(3); }
+
+    bool FoldoutSection(const std::string &title, const std::string &key, const int count, const bool defaultOpen,
+                        bool *menuPressed, const std::function<void()> &onHeaderItem) {
+        // A skipped window draws no header, which would read as "closed".
+        if (ImGui::GetCurrentWindow()->SkipItems) return false;
+
+        std::map<std::string, bool> &states = MapEditorInternal::foldoutStates;
+        const auto stored = states.find(key);
+        bool open = stored != states.end() ? stored->second : defaultOpen;
+
+        // A caller's SetNextItemOpen (the 3D view's right-click) wins and sticks.
+        if (ImGuiNextItemData &next = GImGui->NextItemData; next.HasFlags & ImGuiNextItemDataFlags_HasOpen) {
+            open = next.OpenVal;
+            if (open == defaultOpen) states.erase(key);
+            else states[key] = open;
+        }
+
+        // Closed sections stack close together; an open one's content gets
+        // some room before the next header.
+        static float closedHeaderEnd = 0.0f;
+        if (std::abs(ImGui::GetCursorScreenPos().y - closedHeaderEnd) > 0.5f) ImGui::Spacing();
+
+        std::string label = title;
+        if (count > 0) label += " (" + std::to_string(count) + ")";
+        label += "###" + key;
+
+        ImGui::SetNextItemOpen(open, ImGuiCond_Always);
+        const bool shown = ImGui::CollapsingHeader(label.c_str(), menuPressed != nullptr ? ImGuiTreeNodeFlags_AllowOverlap : 0);
+
+        if (shown != open) {
+            if (shown == defaultOpen) states.erase(key);
+            else states[key] = shown;
+            MapEditorInternal::SaveUserSettings();
+        }
+
+        const ImVec2 headerMin = ImGui::GetItemRectMin();
+        const ImVec2 headerMax = ImGui::GetItemRectMax();
+        const ImVec2 afterHeader = ImGui::GetCursorScreenPos();
+        const bool rightClicked = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+
+        if (onHeaderItem) onHeaderItem();
+
+        if (menuPressed != nullptr) {
+            const float size = headerMax.y - headerMin.y;
+            ImGui::SetCursorScreenPos(ImVec2(headerMax.x - size, headerMin.y));
+            *menuPressed = MenuDotsButton(("##menu_" + key).c_str(), size) || rightClicked;
+            Tooltip(Get("editor.tooltip.inspector.menu").c_str());
+            ImGui::SetCursorScreenPos(afterHeader);
+            ImGui::Dummy(ImVec2(0.0f, 0.0f));
+        }
+
+        closedHeaderEnd = shown ? -FLT_MAX : ImGui::GetCursorScreenPos().y;
+        return shown;
+    }
+
     // Starts a property table; call EndProperties only when this returns true.
     static bool BeginProperties(const char *id) {
         if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings)) return false;
 
-        const float labelWidth = std::clamp(ImGui::GetContentRegionAvail().x * 0.38f, 80.0f, 150.0f);
-        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, labelWidth);
+        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, LabelColumnWidth());
         ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
         return true;
     }
@@ -933,17 +1083,30 @@ namespace ImGuiDrawFunctions {
         return std::max(40.0f, width);
     }
 
-    // A collapsible section. `count` >= 0 is shown after the title
-    // ("Events (2)"); `id` keeps the open state while the title changes.
-    static bool InspectorSection(const std::string &title, const char *id, const int count = -1,
-                                 const bool defaultOpen = true) {
-        std::string label = title;
-        if (count >= 0) label += " (" + std::to_string(count) + ")";
-        label += "###";
-        label += id;
+    // The width left for a field with a ResetIconButton after it.
+    static float WidthBeforeReset() {
+        return std::max(40.0f, ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemInnerSpacing.x);
+    }
 
-        ImGui::Spacing();
-        return ImGui::CollapsingHeader(label.c_str(), defaultOpen ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+    // Which inspector is being drawn. Sections of different inspectors (a
+    // wall's Events, a sector's) are opened and closed separately.
+    static std::string inspectorScope = "inspector";
+
+    struct InspectorScope {
+        explicit InspectorScope(std::string name) : previous(std::move(inspectorScope)) { inspectorScope = std::move(name); }
+        ~InspectorScope() { inspectorScope = std::move(previous); }
+        InspectorScope(const InspectorScope&) = delete;
+        InspectorScope& operator=(const InspectorScope&) = delete;
+    private:
+        std::string previous;
+    };
+
+    // One of the current inspector's foldouts. `id` keeps the open state while
+    // the title changes; `count` > 0 is shown after the title.
+    static bool InspectorSection(const std::string &title, const char *id, const int count = -1,
+                                 const bool defaultOpen = true, bool *menuPressed = nullptr,
+                                 const std::function<void()> &onHeaderItem = {}) {
+        return FoldoutSection(title, inspectorScope + "/" + id, count, defaultOpen, menuPressed, onHeaderItem);
     }
 
     // Orange wrapped text for problems the user should fix.
@@ -954,15 +1117,17 @@ namespace ImGuiDrawFunctions {
     }
 
     // The top row of an inspector: the name field filling the row, the
-    // object's ID, then room for `buttonsWidth` of buttons on the right.
-    static void InspectorNameRow(std::string &name, const ID id, const float buttonsWidth, const char *tooltipKey) {
+    // object's ID and, with `hasMenu`, a ⋮ button. True when that is pressed.
+    static bool InspectorNameRow(std::string &name, const ID id, const bool hasMenu, const char *tooltipKey) {
         char idText[24];
         snprintf(idText, sizeof(idText), "#%u", id);
 
         const ImGuiStyle &style = ImGui::GetStyle();
+        const float menuSize = ImGui::GetFrameHeight();
         const float idWidth = ImGui::CalcTextSize(idText).x + style.ItemSpacing.x;
 
-        ImGui::SetNextItemWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x - idWidth - buttonsWidth));
+        ImGui::SetNextItemWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x - idWidth -
+                                                (hasMenu ? menuSize + style.ItemInnerSpacing.x : 0.0f)));
         ImGui::InputTextWithHint("##Name", Get("inspector.name_hint").c_str(), &name);
         Tooltip(Get(tooltipKey).c_str());
 
@@ -970,15 +1135,31 @@ namespace ImGuiDrawFunctions {
         ImGui::AlignTextToFramePadding();
         ImGui::TextDisabled("%s", idText);
         Tooltip(Get("editor.tooltip.inspector.id").c_str());
+
+        if (!hasMenu) return false;
+
+        ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
+        const bool pressed = MenuDotsButton("##inspector_menu", menuSize);
+        Tooltip(Get("editor.tooltip.inspector.menu").c_str());
+        return pressed;
     }
 
-    // The width of small header buttons with these labels, spacing included.
-    static float HeaderButtonsWidth(std::initializer_list<const char *> labels) {
-        const ImGuiStyle &style = ImGui::GetStyle();
-        float width = 0.0f;
-        for (const char *label: labels)
-            width += ImGui::CalcTextSize(label, nullptr, true).x + style.FramePadding.x * 2.0f + style.ItemSpacing.x;
-        return width;
+    // A menu item with its tooltip.
+    static bool MenuAction(const std::string &label, const char *tooltipKey = nullptr, const bool enabled = true) {
+        const bool pressed = ImGui::MenuItem(label.c_str(), nullptr, false, enabled);
+        if (tooltipKey != nullptr && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
+            ShowWrappedTooltip(Get(tooltipKey).c_str());
+        return pressed;
+    }
+
+    // The same in red, for Delete / Remove.
+    static bool DangerMenuAction(const std::string &label, const char *tooltipKey = nullptr, const bool enabled = true) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.90f, 0.30f, 0.30f, 1.0f));
+        const bool pressed = ImGui::MenuItem(label.c_str(), nullptr, false, enabled);
+        ImGui::PopStyleColor();
+        if (tooltipKey != nullptr && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
+            ShowWrappedTooltip(Get(tooltipKey).c_str());
+        return pressed;
     }
 
     // A small red button, for the header row and card corners.
@@ -1026,18 +1207,13 @@ namespace ImGuiDrawFunctions {
         const size_t count = texture.frames.size();
         const ImGuiStyle &style = ImGui::GetStyle();
 
-        // Only a lone frame starts open; with several, the list reads at a glance.
-        const ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_SpanAvailWidth |
-                                         ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_FramePadding |
-                                         (count == 1 ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+        // All start closed, so the list reads at a glance.
+        constexpr ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_SpanAvailWidth |
+                                             ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_FramePadding;
 
-        // In the field colours rather than the section blue, so frames read
-        // as parts of the surface, not as sections of their own.
-        ImGui::PushStyleColor(ImGuiCol_Header, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
-        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
-        ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive));
+        PushQuietHeaderStyle();
         const bool open = ImGui::TreeNodeEx("##frame", flags);
-        ImGui::PopStyleColor(3);
+        PopQuietHeaderStyle();
 
         const ImVec2 headerMin = ImGui::GetItemRectMin();
         const ImVec2 headerMax = ImGui::GetItemRectMax();
@@ -1130,28 +1306,49 @@ namespace ImGuiDrawFunctions {
     // A frame's color row: RGBA, not clamped, with Reset. On a wall piece
     // it multiplies the wall's color.
     static bool FrameColorRow(const bool wallPiece, Vector4 &color) {
-        const std::string resetLabel = Get("common.reset");
 
-        Property(Get(wallPiece ? "wall.piece_color" : "inspector.color").c_str());
-        const float colorWidth = WidthBeforeButtons({resetLabel.c_str()});
+        Property(Get("inspector.color").c_str());
+        const float colorWidth = WidthBeforeReset();
         FieldWidth(colorWidth);
         bool changed = ImGui::ColorEdit4("##FrameColor", &color.x,
                                          ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf |
                                          ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float | CompactColorFlags(colorWidth, 4));
         Tooltip(Get(wallPiece ? "editor.tooltip.wall.piece_color" : "editor.tooltip.texture.frame.color").c_str());
-        ImGui::SameLine();
-        if (ImGui::Button((resetLabel + "##FrameColor").c_str())) {
+        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+        if (ResetIconButton("##ResetFrameColor")) {
             color = {1.0f, 1.0f, 1.0f, 1.0f};
             changed = true;
         }
         return changed;
     }
 
-    // A surface's texture: the Animation mode, then each frame as its own
-    // collapsible section (texture, duration, offset, scale, flips, offset
-    // per second, color), then Add Frame. `drawSettings` adds the surface's own
-    // property rows (anchor, sky, slope) in a table below. The thumbnail
-    // is the Texture Field Size user setting, shrunk to fit the value column.
+    // One frame's fields, as rows of the open property table: the texture,
+    // how long it shows (`animated`), then placement and color.
+    static void FrameRows(TextureFrame &frame, const char *placementPrefix, const char *tooltipKey, const bool animated,
+                          const bool draggable, const std::function<void()> &textureButtons = {}) {
+        Property(Get("inspector.texture").c_str());
+        MapEditorInternal::DrawTextureThumbnailField(frame.texture, MapEditorInternal::textureFieldSize, Get(tooltipKey).c_str(), textureButtons);
+
+        if (animated) {
+            Property(Get("texture.frame.duration").c_str());
+            DurationField("##Duration", frame.duration, draggable);
+            Tooltip(Get("editor.tooltip.texture.frame.duration").c_str());
+        }
+
+        TextureTransformRows(placementPrefix, frame.textureOffset, frame.textureScale,
+                             frame.flipTextureX, frame.flipTextureY, draggable);
+
+        Property(Get("texture.offset_per_second").c_str());
+        InputOrDrag2("##OffsetPerSecond", &frame.offsetPerSecond.x, draggable, 0.1f);
+        Tooltip(Get("editor.tooltip.texture.offset_per_second").c_str());
+
+        FrameColorRow(std::strcmp(placementPrefix, "wall") == 0, frame.color);
+    }
+
+    // A surface's texture. With one frame, its fields directly; the Animation
+    // mode, durations and a collapsible section per frame come with a second
+    // one. `drawSettings` adds the surface's own property rows (anchor, sky,
+    // slope) below. The thumbnail is the Texture Field Size user setting.
     template<typename DrawSettings>
     static void TextureBlock(const char *id, SurfaceTexture &texture, const char *tooltipKey, const bool draggable,
                              DrawSettings &&drawSettings) {
@@ -1160,138 +1357,131 @@ namespace ImGuiDrawFunctions {
         const char *placementPrefix = std::strcmp(id, "floor") == 0 || std::strcmp(id, "ceiling") == 0 ? "sector" : "wall";
         const bool wallPiece = std::strcmp(placementPrefix, "wall") == 0;
 
-        // ── Animation ────────────────────────────────────────────────────
-        if (BeginProperties("##Animation")) {
-            const TextureAnimationModeInfo *selected = FindTextureAnimationMode(texture.animation);
-            if (selected == nullptr) selected = &TEXTURE_ANIMATION_MODES[0];
+        std::vector<TextureFrame> &frames = texture.frames;
+        const bool animated = frames.size() > 1;
 
-            Property(Get("texture.animation").c_str());
-            FieldWidth(-FLT_MIN);
-            ImGui::BeginDisabled(texture.frames.size() < 2);
-            if (SearchCombo::Begin("##Animation", Get(selected->labelKey).c_str())) {
-                for (const TextureAnimationModeInfo &mode: TEXTURE_ANIMATION_MODES) {
-                    const bool isSelected = mode.mode == texture.animation;
-
-                    if (SearchCombo::Item(Get(mode.labelKey).c_str(), isSelected)) {
-                        texture.animation = mode.mode;
-                        texture.ResetTiming();
-                    }
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Get(mode.tooltipKey).c_str());
-                }
-
-                SearchCombo::End();
-            }
-            ImGui::EndDisabled();
-            Tooltip(Get(texture.frames.size() < 2 ? "editor.tooltip.texture.animation.needs_frames" : selected->tooltipKey).c_str());
-
-            // Shifts frames and scroll along the level's shared clock, so it
-            // also matters for one scrolling frame.
+        // Shifts frames and scroll along the level's shared clock, so one
+        // scrolling frame has it too.
+        const auto phaseOffsetRow = [&texture] {
             Property(Get("texture.phase_offset").c_str());
-            FieldWidth(-FLT_MIN);
             ImGui::DragFloat("##PhaseOffset", &texture.phaseOffset, 0.01f, 0.0f, 0.0f, "%.2f s");
             Tooltip(Get("editor.tooltip.texture.phase_offset").c_str());
-
-            EndProperties();
-        }
-
-        // ── Frames ───────────────────────────────────────────────────────
-        // No frames yet: one texture field to drop onto makes the first.
-        if (texture.frames.empty() && BeginProperties("##NoFrames")) {
-            Property(Get("inspector.texture").c_str());
-
-            const float thumbnail = std::min(MapEditorInternal::textureFieldSize, ImGui::GetContentRegionAvail().x);
-            std::string first;
-            if (MapEditorInternal::DrawAssetField("", first, AssetKind::Texture, thumbnail) && !first.empty())
-                texture.AddFrame(std::move(first));
-            Tooltip(Get(tooltipKey).c_str());
-
-            // An untextured surface still has a color: setting one makes
-            // an empty frame to hold it.
-            Vector4 color = texture.ShownColor();
-            if (FrameColorRow(wallPiece, color)) texture.SetColor(color);
-
-            EndProperties();
-        }
-
-        FrameAction action;
-
-        for (size_t frameIndex = 0; frameIndex < texture.frames.size(); ++frameIndex) {
-            ImGui::PushID(static_cast<int>(frameIndex));
-
-            if (FrameHeader(texture, frameIndex, action)) {
-                TextureFrame &frame = texture.frames[frameIndex];
-
-                if (BeginProperties("##Frame")) {
-                    Property(Get("inspector.texture").c_str());
-                    const float thumbnail = std::min(MapEditorInternal::textureFieldSize, ImGui::GetContentRegionAvail().x);
-                    MapEditorInternal::DrawAssetField("", frame.texture, AssetKind::Texture, thumbnail);
-                    Tooltip(Get(tooltipKey).c_str());
-
-                    Property(Get("texture.frame.duration").c_str());
-                    FieldWidth(-FLT_MIN);
-                    ImGui::BeginDisabled(texture.frames.size() < 2);
-                    DurationField("##Duration", frame.duration, draggable);
-                    ImGui::EndDisabled();
-                    Tooltip(Get(texture.frames.size() < 2 ? "editor.tooltip.texture.frame.duration_single"
-                                                          : "editor.tooltip.texture.frame.duration").c_str());
-
-                    TextureTransformRows(placementPrefix, frame.textureOffset, frame.textureScale,
-                                         frame.flipTextureX, frame.flipTextureY, draggable);
-
-                    Property(Get("texture.offset_per_second").c_str());
-                    InputOrDrag2("##OffsetPerSecond", &frame.offsetPerSecond.x, draggable, 0.1f);
-                    Tooltip(Get("editor.tooltip.texture.offset_per_second").c_str());
-
-                    FrameColorRow(wallPiece, frame.color);
-
-                    EndProperties();
-                }
-
-                ImGui::Spacing();
-                ImGui::TreePop();
-            }
-
-            ImGui::PopID();
-        }
-
-        std::vector<TextureFrame> &frames = texture.frames;
-        const auto at = [&frames](const size_t index) { return frames.begin() + static_cast<std::ptrdiff_t>(index); };
-
-        switch (action.kind) {
-            case FrameAction::Kind::MoveUp: std::swap(frames[action.index], frames[action.index - 1]); break;
-            case FrameAction::Kind::MoveDown: std::swap(frames[action.index], frames[action.index + 1]); break;
-            case FrameAction::Kind::Duplicate: frames.insert(at(action.index + 1), frames[action.index]); break;
-            case FrameAction::Kind::PlacementToAll:
-                for (TextureFrame &frame: frames) frame.CopyPlacement(frames[action.index]);
-                break;
-            case FrameAction::Kind::ColorToAll:
-                for (TextureFrame &frame: frames) frame.color = frames[action.index].color;
-                break;
-            case FrameAction::Kind::Remove:
-                frames.erase(at(action.index));
-                texture.ResetTiming();
-                break;
-            case FrameAction::Kind::None: break;
-        }
+        };
 
         // A new frame starts as a copy of the last one, open for editing.
-        if (!frames.empty()) {
-            ImGui::Spacing();
-            if (ImGui::Button(Get("texture.frame.add").c_str(), ImVec2(-FLT_MIN, 0.0f))) {
-                frames.push_back(frames.back());
-                ImGui::PushID(static_cast<int>(frames.size() - 1));
-                ImGui::GetStateStorage()->SetInt(ImGui::GetID("##frame"), 1);
+        bool addFrame = false;
+
+        if (!animated) {
+            if (BeginProperties("##SingleFrame")) {
+                if (frames.empty()) {
+                    // No frames yet: one texture field to drop onto makes the first.
+                    Property(Get("inspector.texture").c_str());
+                    std::string first;
+                    if (MapEditorInternal::DrawTextureThumbnailField(first, MapEditorInternal::textureFieldSize, Get(tooltipKey).c_str()) && !first.empty())
+                        texture.AddFrame(std::move(first));
+
+                    // An untextured surface still has a color: setting one makes
+                    // an empty frame to hold it.
+                    Vector4 color = texture.ShownColor();
+                    if (FrameColorRow(wallPiece, color)) texture.SetColor(color);
+                }
+                else {
+                    TextureFrame &frame = frames.front();
+
+                    FrameRows(frame, placementPrefix, tooltipKey, false, draggable, [&addFrame] {
+                        // On a line of its own where it doesn't fit after Clear.
+                        const std::string addLabel = Get("texture.frame.add");
+                        if (ImGui::GetContentRegionAvail().x < ImGui::CalcTextSize(addLabel.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f) ImGui::NewLine();
+                        if (ImGui::SmallButton(addLabel.c_str())) addFrame = true;
+                        Tooltip(Get("editor.tooltip.texture.frame.add").c_str());
+                    });
+
+                    if (frame.offsetPerSecond.x != 0.0f || frame.offsetPerSecond.y != 0.0f || texture.phaseOffset != 0.0f) phaseOffsetRow();
+                }
+
+                drawSettings();
+                EndProperties();
+            }
+        }
+        else {
+            // ── Animation ────────────────────────────────────────────────
+            if (BeginProperties("##Animation")) {
+                const TextureAnimationModeInfo *selected = FindTextureAnimationMode(texture.animation);
+                if (selected == nullptr) selected = &TEXTURE_ANIMATION_MODES[0];
+
+                Property(Get("texture.animation").c_str());
+                if (SearchCombo::Begin("##Animation", Get(selected->labelKey).c_str())) {
+                    for (const TextureAnimationModeInfo &mode: TEXTURE_ANIMATION_MODES) {
+                        const bool isSelected = mode.mode == texture.animation;
+
+                        if (SearchCombo::Item(Get(mode.labelKey).c_str(), isSelected)) {
+                            texture.animation = mode.mode;
+                            texture.ResetTiming();
+                        }
+                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Get(mode.tooltipKey).c_str());
+                    }
+
+                    SearchCombo::End();
+                }
+                Tooltip(Get(selected->tooltipKey).c_str());
+
+                phaseOffsetRow();
+                EndProperties();
+            }
+
+            // ── Frames ───────────────────────────────────────────────────
+            FrameAction action;
+
+            for (size_t frameIndex = 0; frameIndex < frames.size(); ++frameIndex) {
+                ImGui::PushID(static_cast<int>(frameIndex));
+
+                if (FrameHeader(texture, frameIndex, action)) {
+                    if (BeginProperties("##Frame")) {
+                        FrameRows(frames[frameIndex], placementPrefix, tooltipKey, true, draggable);
+                        EndProperties();
+                    }
+
+                    ImGui::Spacing();
+                    ImGui::TreePop();
+                }
+
                 ImGui::PopID();
             }
+
+            const auto at = [&frames](const size_t index) { return frames.begin() + static_cast<std::ptrdiff_t>(index); };
+
+            switch (action.kind) {
+                case FrameAction::Kind::MoveUp: std::swap(frames[action.index], frames[action.index - 1]); break;
+                case FrameAction::Kind::MoveDown: std::swap(frames[action.index], frames[action.index + 1]); break;
+                case FrameAction::Kind::Duplicate: frames.insert(at(action.index + 1), frames[action.index]); break;
+                case FrameAction::Kind::PlacementToAll:
+                    for (TextureFrame &frame: frames) frame.CopyPlacement(frames[action.index]);
+                    break;
+                case FrameAction::Kind::ColorToAll:
+                    for (TextureFrame &frame: frames) frame.color = frames[action.index].color;
+                    break;
+                case FrameAction::Kind::Remove:
+                    frames.erase(at(action.index));
+                    texture.ResetTiming();
+                    break;
+                case FrameAction::Kind::None: break;
+            }
+
+            if (ImGui::Button(Get("texture.frame.add").c_str(), ImVec2(-FLT_MIN, 0.0f))) addFrame = true;
             Tooltip(Get("editor.tooltip.texture.frame.add").c_str());
+
+            // ── The surface's own settings ───────────────────────────────
+            if (BeginProperties("##SurfaceSettings")) {
+                drawSettings();
+                EndProperties();
+            }
         }
 
-        // ── The surface's own settings ───────────────────────────────────
-        ImGui::Spacing();
-        ImGui::Separator();
-        if (BeginProperties("##SurfaceSettings")) {
-            drawSettings();
-            EndProperties();
+        if (addFrame && !frames.empty()) {
+            frames.push_back(frames.back());
+            ImGui::PushID(static_cast<int>(frames.size() - 1));
+            ImGui::GetStateStorage()->SetInt(ImGui::GetID("##frame"), 1);
+            ImGui::PopID();
         }
 
         ImGui::PopID();
@@ -1323,11 +1513,12 @@ namespace ImGuiDrawFunctions {
     }
 
     // A checkbox for one bit of an object's flags (Entity, Wall, SectorFloor:
-    // SetFlag/HasFlag). Returns true when it was clicked, like ImGui::Checkbox.
+    // SetFlag/HasFlag), as a row by default. Returns true when it was clicked,
+    // like ImGui::Checkbox.
     template <typename Owner, typename Flag>
-    static bool FlagCheckbox(const char *label, Owner &owner, const Flag flag) {
+    static bool FlagCheckbox(const char *label, Owner &owner, const Flag flag, const bool inValueColumn = true) {
         bool value = owner.HasFlag(flag);
-        if (!ImGui::Checkbox(label, &value)) return false;
+        if (!(inValueColumn ? CheckboxRow(label, &value) : ImGui::Checkbox(label, &value))) return false;
         owner.SetFlag(flag, value);
         return true;
     }
@@ -1335,24 +1526,13 @@ namespace ImGuiDrawFunctions {
     // The Object State row under the tags in an Information section: a whole
     // number (int32) that Set Variable's Object State / Instigator State
     // and conditions read and change.
-    // Save Permanently, on the same row, keeps what play changes it to.
+    // Save Permanently, under it, keeps what play changes it to.
     static void DrawObjectStateField(ObjectState &state, bool &saveState) {
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(Get("object_state.label").c_str());
-        Tooltip(Get("editor.tooltip.object_state").c_str());
-        ImGui::SameLine();
-
-        const std::string saveLabel = Get("object_state.save_permanently");
-        const float checkboxWidth = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x +
-                                    ImGui::CalcTextSize(saveLabel.c_str(), nullptr, true).x + ImGui::GetStyle().ItemSpacing.x;
-
         constexpr ImS32 step = 1;
-        FieldWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x - checkboxWidth));
-        ImGui::InputScalar("##ObjectState", ImGuiDataType_S32, &state, &step, nullptr, "%d");
+        ImGui::InputScalar(LabelRow(Get("object_state.label")).c_str(), ImGuiDataType_S32, &state, &step, nullptr, "%d");
         Tooltip(Get("editor.tooltip.object_state").c_str());
 
-        ImGui::SameLine();
-        ImGui::Checkbox(saveLabel.c_str(), &saveState);
+        CheckboxRow(Get("object_state.save_permanently").c_str(), &saveState);
         Tooltip(Get("editor.tooltip.object_state.save_permanently").c_str());
     }
 
@@ -1366,29 +1546,17 @@ namespace ImGuiDrawFunctions {
 
     // The Shader Mask row under Object State: 0-255 written for each of the
     // object's pixels into the mask post shaders read (SurfaceMask), and Draw
-    // Only To Mask on the same row. `active` false (UI not drawn under the
+    // Only To Mask under it. `active` false (UI not drawn under the
     // post shaders) shows it greyed, as it does nothing there.
     template <typename Owner, typename Flag>
     static void DrawShaderMaskField(Owner &owner, const Flag maskOnlyFlag, const bool active = true) {
         ImGui::BeginDisabled(!active);
 
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(Get("shader_mask.label").c_str());
-        Tooltip(Get(active ? "editor.tooltip.shader_mask" : "editor.tooltip.shader_mask.inactive").c_str());
-        ImGui::SameLine();
-
-        const std::string maskOnlyLabel = Get("shader_mask.mask_only");
-        const float checkboxWidth = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x +
-                                    ImGui::CalcTextSize(maskOnlyLabel.c_str(), nullptr, true).x + ImGui::GetStyle().ItemSpacing.x;
-
         int mask = owner.shaderMask;
-        FieldWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x - checkboxWidth));
-        if (ImGui::InputInt("##ShaderMask", &mask, 1, 10)) owner.shaderMask = static_cast<uint8_t>(std::clamp(mask, 0, 255));
+        if (ImGui::InputInt(LabelRow(Get("shader_mask.label")).c_str(), &mask, 1, 10)) owner.shaderMask = static_cast<uint8_t>(std::clamp(mask, 0, 255));
         Tooltip(Get(active ? "editor.tooltip.shader_mask" : "editor.tooltip.shader_mask.inactive").c_str());
 
-        ImGui::SameLine();
-        bool maskOnly = owner.HasFlag(maskOnlyFlag);
-        if (ImGui::Checkbox(maskOnlyLabel.c_str(), &maskOnly)) owner.SetFlag(maskOnlyFlag, maskOnly);
+        FlagCheckbox(Get("shader_mask.mask_only").c_str(), owner, maskOnlyFlag);
         Tooltip(Get("editor.tooltip.shader_mask.mask_only").c_str());
 
         ImGui::EndDisabled();
@@ -1434,9 +1602,8 @@ namespace ImGuiDrawFunctions {
 
     // Wall and linedef collision filter: Ignore / Only these tags, then the
     // tags. Its own section, collapsed by default like Tags.
-    static void DrawCollisionFilterSection(CollisionFilter &filter) {
-        if (!InspectorSection(Get("collision_filter.title"), "CollisionFilter", static_cast<int>(filter.tags.size()), false)) return;
-
+    static void DrawCollisionFilter(CollisionFilter &filter) {
+        BeginSection(Get("collision_filter.title").c_str());
         ImGui::PushID("CollisionFilter");
 
         const char *modeKeys[] = {"collision_filter.mode.ignore", "collision_filter.mode.only"};
@@ -4529,8 +4696,6 @@ namespace ImGuiDrawFunctions {
     // Enabled checkbox (the entity inspector).
     static void DrawScriptAttachmentFields(ScriptAttachmentData &script, const std::string &ownerLabel,
                                            const bool showEnabled = true) {
-        BeginSection("Script File");
-
         {
             PrefabField prefabField("fileName");
             if (MapEditorInternal::DrawAssetField(Get("component.script.file_name").c_str(), script.fileName, AssetKind::Script)) {
@@ -4540,15 +4705,12 @@ namespace ImGuiDrawFunctions {
         }
 
         if (showEnabled) {
-            {
-                PrefabField prefabField("enabled");
-                ImGui::Checkbox(Get("component.script.enabled").c_str(), &script.enabled);
-            }
-
-            ImGui::SameLine();
+            PrefabField prefabField("enabled");
+            CheckboxRow(Get("component.script.enabled").c_str(), &script.enabled);
         }
 
-        if (ImGui::SmallButton("Refresh Fields")) {
+        RowLabel("");
+        if (ImGui::SmallButton(Get("component.script.refresh_fields").c_str())) {
             LevelSystem::ReconcileScriptPublicValues(script, ownerLabel);
         }
 
@@ -4560,8 +4722,6 @@ namespace ImGuiDrawFunctions {
                 MapEditorInternal::assetBrowser.RequestOpenScript(ProjectManager::GetAssetsPath() / (script.fileName + ".lua"));
             Tooltip(Get("editor.tooltip.component.script.open_file").c_str());
         }
-
-        EndSection();
 
         // Syntax/compile error in the file itself (never runs the script).
         // Runtime errors still go to the in-game console.
@@ -4581,7 +4741,7 @@ namespace ImGuiDrawFunctions {
             return;
         }
 
-        BeginSection("Public Variables");
+        if (!fields->empty()) BeginSection(Get("component.script.public_variables").c_str());
 
         // Drop values for fields the script no longer declares (e.g. after
         // editing it while this inspector is open).
@@ -4608,8 +4768,8 @@ namespace ImGuiDrawFunctions {
 
     // A surface's Sky tick and, while it's on, the projection beneath it.
     static void DrawSurfaceSkyRows(SurfaceSky &sky) {
-        Property(Get("surface.sky").c_str());
-        ImGui::Checkbox("##Sky", &sky.enabled);
+        Property("");
+        ImGui::Checkbox(Get("surface.sky").c_str(), &sky.enabled);
         Tooltip(Get("editor.tooltip.surface.sky").c_str());
 
         if (!sky.enabled) return;
@@ -4638,8 +4798,6 @@ namespace ImGuiDrawFunctions {
     static void DrawSectorSurface(const char *id, const char *textureTooltipKey, SectorSurface &surface,
                                   const bool draggable, const bool showSlope = true) {
         TextureBlock(id, surface.texture, textureTooltipKey, draggable, [&] {
-            const std::string resetLabel = Get("common.reset");
-
             DrawSurfaceSkyRows(surface.sky);
 
             if (!showSlope) return;
@@ -4655,12 +4813,12 @@ namespace ImGuiDrawFunctions {
             Tooltip(Get("sector.slope_direction").c_str());
 
             ImGui::SameLine();
-            FieldWidth(WidthBeforeButtons({resetLabel.c_str()}));
+            FieldWidth(WidthBeforeReset());
             InputOrDrag("##SlopeStrength", &surface.slopeStrength, draggable, .1f);
             Tooltip(Get("sector.slope_strength").c_str());
 
-            ImGui::SameLine();
-            if (ImGui::Button((resetLabel + "##slope").c_str())) {
+            ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+            if (ResetIconButton("##slope")) {
                 surface.slopeDirection = PLUS_X;
                 surface.slopeStrength = 0.0f;
             }
@@ -4796,57 +4954,72 @@ namespace ImGuiDrawFunctions {
         ImGui::PopID();
     }
 
-    // The Presets list (applies one to the selection) and Save as Preset,
-    // on a row under Make Door.
-    static void DrawSectorPresetButtons(const Sector &sector, const int floor, MakeDoorRequest &request, const float buttonWidth) {
-        using Action = MakeDoorRequest::PresetAction;
+    static void AskApplyPreset(MakeDoorRequest &request, const std::string &reference, const int floor) {
+        request.presetAction = MakeDoorRequest::PresetAction::Apply;
+        request.presetReference = reference;
+        request.presetFloor = floor;
+    }
+
+    // A .sectorpreset dropped on the item just drawn is applied to `floor`.
+    static void AcceptSectorPresetDrop(MakeDoorRequest &request, const int floor) {
+        if (!ImGui::BeginDragDropTarget()) return;
+        if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::SectorPreset)))
+            AskApplyPreset(request, AssetBrowser::ToAssetReference(static_cast<const char *>(payload->Data), AssetKind::SectorPreset), floor);
+        ImGui::EndDragDropTarget();
+    }
+
+    // The ⋮ menu's preset items: the Apply Preset list and Save as Preset.
+    // Returns true when Save as Preset was picked: the caller passes that on
+    // to DrawSavePresetPopup once the menu is drawn.
+    static bool DrawSectorPresetMenuItems(const Sector &sector, const int floor, MakeDoorRequest &request) {
         const bool onFloor = floor != SectorPreset::kWholeSector;
 
         // Scanned each time the list opens, so new files show up.
         static std::vector<std::string> presets;
+        static std::string search;
 
-        ImGui::SetNextItemWidth(buttonWidth);
-        if (SearchCombo::Begin("##ApplyPreset", Get("sector_preset.apply").c_str(), ImGuiComboFlags_HeightLarge)) {
-            if (SearchCombo::Appearing()) presets = ScanSectorPresets();
+        ImGui::SetNextWindowSizeConstraints(ImVec2(180.0f, 0.0f), ImVec2(FLT_MAX, ImGui::GetTextLineHeightWithSpacing() * 20.0f));
+        const bool listOpen = ImGui::BeginMenu(Get("sector_preset.apply").c_str());
+        if (!listOpen) Tooltip(Get(onFloor ? "editor.tooltip.sector_preset.apply_floor" : "editor.tooltip.sector_preset.apply").c_str());
+
+        if (listOpen) {
+            if (ImGui::IsWindowAppearing()) {
+                presets = ScanSectorPresets();
+                search.clear();
+            }
             if (presets.empty()) ImGui::TextDisabled("%s", Get("sector_preset.none_found").c_str());
 
+            const std::string needle = SearchCombo::ListSearchBox("##PresetSearch", search, presets.size());
+
             for (const std::string &reference : presets) {
+                const std::string name = std::filesystem::path(reference).stem().string();
+                if (!SearchCombo::ListMatches(name, needle)) continue;
+
                 const bool current = reference == SectorPreset::LinkOf(sector, floor).preset;
-                const std::string label = std::filesystem::path(reference).stem().string() + "##" + reference;
-
-                if (SearchCombo::Item(label.c_str(), current)) {
-                    request.presetAction = Action::Apply;
-                    request.presetReference = reference;
-                    request.presetFloor = floor;
-                }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", reference.c_str());
+                if (ImGui::MenuItem((name + "##" + reference).c_str(), nullptr, current)) AskApplyPreset(request, reference, floor);
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", reference.c_str());
             }
 
-            SearchCombo::End();
+            ImGui::EndMenu();
         }
-        Tooltip(Get(onFloor ? "editor.tooltip.sector_preset.apply_floor" : "editor.tooltip.sector_preset.apply").c_str());
 
-        // A .sectorpreset dropped on the list applies it too.
-        if (ImGui::BeginDragDropTarget()) {
-            if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::SectorPreset))) {
-                request.presetAction = Action::Apply;
-                request.presetReference = AssetBrowser::ToAssetReference(static_cast<const char *>(payload->Data), AssetKind::SectorPreset);
-                request.presetFloor = floor;
-            }
-            ImGui::EndDragDropTarget();
-        }
+        return MenuAction(Get("sector_preset.save_as"),
+                          onFloor ? "editor.tooltip.sector_preset.save_as_floor" : "editor.tooltip.sector_preset.save_as");
+    }
+
+    // Save as Preset's name and parts. Called every frame, at one ID level.
+    static void DrawSavePresetPopup(const Sector &sector, const int floor, MakeDoorRequest &request, const bool openNow) {
+        using Action = MakeDoorRequest::PresetAction;
 
         static char presetName[128] = "";
         static std::uint32_t presetParts = SECTOR_PRESET_EVENTS | SECTOR_PRESET_TAGS;
 
-        ImGui::SameLine();
-        if (ImGui::Button(Get("sector_preset.save_as").c_str(), ImVec2(buttonWidth, 0.0f))) {
+        if (openNow) {
             const std::string initial = sector.name.empty() ? Get("sector_preset.default_name") : sector.name;
             std::strncpy(presetName, initial.c_str(), sizeof(presetName) - 1);
             presetName[sizeof(presetName) - 1] = '\0';
             ImGui::OpenPopup("save_sector_preset");
         }
-        Tooltip(Get(onFloor ? "editor.tooltip.sector_preset.save_as_floor" : "editor.tooltip.sector_preset.save_as").c_str());
 
         ImGui::SetNextWindowSize(ImVec2(300.0f, 0.0f));
         if (ImGui::BeginPopup("save_sector_preset")) {
@@ -4952,6 +5125,231 @@ namespace ImGuiDrawFunctions {
         surfaceFocus = {SurfaceFocusKind::Wall, wallID, 0, false, slot, ImGui::GetFrameCount()};
     }
 
+    // Make Door's settings. A window, not a popup: a popup closes as soon as a
+    // texture is dragged in from the Asset Browser.
+    static void DrawMakeDoorWindow(const Sector &sector, const int floorIndex, MakeDoorRequest &request, const bool openNow) {
+        // Lip and Wait are kept between doors, so a row of doors is
+        // quick to make. The textures start from Project Settings >
+        // Default Assets each time the window opens.
+        struct MakeDoorWindow {
+            bool open = false;
+            ID sectorID = INVALID_ID;
+            int floorIndex = -1;
+            float lip = 4.0f;
+            float wait = 3.0f;
+            MakeDoorTextures textures;
+            bool justOpened = false; // placed at the mouse when it opens
+        };
+        static MakeDoorWindow doorWindow;
+
+        if (openNow) {
+            const DefaultAssets::Settings& defaults = DefaultAssets::Current();
+            doorWindow.open = true;
+            doorWindow.sectorID = sector.id;
+            doorWindow.floorIndex = floorIndex;
+            doorWindow.textures = {defaults.doorTexture, defaults.doorTrackTexture,
+                                   defaults.doorCeilingTexture, defaults.doorFloorTexture};
+            doorWindow.justOpened = true;
+        }
+
+        // Another sector in the inspector: the window was for the old one.
+        if (doorWindow.open && doorWindow.sectorID != sector.id) doorWindow.open = false;
+
+        if (doorWindow.open && doorWindow.floorIndex == floorIndex) {
+            const std::string title = Get("sector.make_door_window") + " - " +
+                                      (sector.name.empty() ? "#" + std::to_string(sector.id) : sector.name) +
+                                      "###MakeDoorWindow";
+            if (doorWindow.justOpened) {
+                // To the left of the mouse: the ⋮ menu sits at the panel's right edge.
+                ImGui::SetNextWindowPos(ImGui::GetMousePos(), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+                ImGui::SetNextWindowFocus();
+                doorWindow.justOpened = false;
+            }
+            if (ImGui::Begin(title.c_str(), &doorWindow.open,
+                             ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse |
+                             ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings)) {
+                if (BeginProperties("##MakeDoor")) {
+                    Property(Get("events.door.lip").c_str());
+                    ImGui::SetNextItemWidth(160.0f);
+                    if (ImGui::DragFloat("##Lip", &doorWindow.lip, 0.25f, 0.0f, 10000.0f, "%.2f"))
+                        doorWindow.lip = std::max(0.0f, doorWindow.lip);
+                    Tooltip(Get("editor.tooltip.dispatches.door_lip").c_str());
+
+                    Property(Get("events.door.wait").c_str());
+                    ImGui::SetNextItemWidth(160.0f);
+                    if (ImGui::DragFloat("##Wait", &doorWindow.wait, 0.05f, 0.0f, 10000.0f, "%.2f s"))
+                        doorWindow.wait = std::max(0.0f, doorWindow.wait);
+                    Tooltip(Get("editor.tooltip.dispatches.door_wait").c_str());
+
+                    EndProperties();
+                }
+
+                ImGui::Spacing();
+                ImGui::TextUnformatted(Get("sector.make_door_textures").c_str());
+                Tooltip(Get("editor.tooltip.sector.make_door_textures").c_str());
+
+                // Four boxes in a row, each with its name under it.
+                constexpr float BOX_SIZE = 48.0f;
+                const std::pair<const char*, std::string*> boxes[] = {
+                    {"sector.make_door_texture_door", &doorWindow.textures.door},
+                    {"sector.make_door_texture_track", &doorWindow.textures.track},
+                    {"sector.make_door_texture_ceiling", &doorWindow.textures.ceiling},
+                    {"sector.make_door_texture_floor", &doorWindow.textures.floor},
+                };
+                for (std::size_t i = 0; i < std::size(boxes); ++i) {
+                    if (i > 0) ImGui::SameLine(0.0f, 12.0f);
+                    MapEditorInternal::DrawAssetField(Get(boxes[i].first).c_str(), *boxes[i].second, AssetKind::Texture, BOX_SIZE);
+                    Tooltip(Get(std::string("editor.tooltip.") + boxes[i].first).c_str());
+                }
+
+                ImGui::Spacing();
+                if (ImGui::Button(Get("sector.make_door_confirm").c_str(), ImVec2(-FLT_MIN, 0.0f))) {
+                    request.floorIndex = doorWindow.floorIndex;
+                    request.lip = doorWindow.lip;
+                    request.wait = doorWindow.wait;
+                    request.textures = doorWindow.textures;
+                    doorWindow.open = false;
+                }
+            }
+            ImGui::End();
+        }
+    }
+
+    // Make Lift's motion, triggers and heights.
+    static void DrawMakeLiftPopup(const int floorIndex, MakeDoorRequest &request, const bool openNow) {
+        if (openNow) ImGui::OpenPopup("make_lift");
+
+        ImGui::SetNextWindowSize(ImVec2(300.0f, 0.0f));
+        if (ImGui::BeginPopup("make_lift")) {
+            MapEditorInternal::MakeLiftSettings &lift = MapEditorInternal::makeLiftSettings;
+            using Lift = PayloadDispatchSectorLift;
+
+            if (BeginProperties("##MakeLift")) {
+                Property(Get("sector.make_lift.motion").c_str());
+                DrawEnumCombo("##Motion", lift.motion, kMakeLiftMotionOptions);
+                Tooltip(Get("editor.tooltip.sector.make_lift.motion").c_str());
+
+                Property(Get("sector.make_lift.use_walls").c_str());
+                ImGui::Checkbox("##UseWalls", &lift.useWalls);
+                Tooltip(Get("editor.tooltip.sector.make_lift.use_walls").c_str());
+
+                Property(Get("sector.make_lift.step_on").c_str());
+                ImGui::Checkbox("##StepOn", &lift.stepOn);
+                Tooltip(Get("editor.tooltip.sector.make_lift.step_on").c_str());
+
+                Property(Get("sector.make_lift.on_start").c_str());
+                ImGui::Checkbox("##OnStart", &lift.onStart);
+                Tooltip(Get("editor.tooltip.sector.make_lift.on_start").c_str());
+
+                if (lift.GoesDown()) {
+                    Property(Get("events.lift.low_mode").c_str());
+                    DrawEnumCombo("##LowMode", lift.lowMode, kLiftLowModeOptions);
+                    if (lift.lowMode == Lift::FIXED_LOW) {
+                        Property(Get("events.lift.low_height").c_str());
+                        ImGui::DragFloat("##LowHeight", &lift.lowHeight, 0.25f, 0.0f, 0.0f, "%.2f");
+                    } else {
+                        Property(Get("events.lift.low_lip").c_str());
+                        ImGui::DragFloat("##LowLip", &lift.lowLip, 0.25f, 0.0f, 0.0f, "%.2f");
+                        Tooltip(Get("editor.tooltip.dispatches.lift_low_lip").c_str());
+                    }
+                }
+
+                if (lift.GoesUp()) {
+                    Property(Get("events.lift.high_mode").c_str());
+                    DrawEnumCombo("##HighMode", lift.highMode, kLiftHighModeOptions);
+                    if (lift.highMode == Lift::FIXED_HIGH) {
+                        Property(Get("events.lift.high_height").c_str());
+                        ImGui::DragFloat("##HighHeight", &lift.highHeight, 0.25f, 0.0f, 0.0f, "%.2f");
+                    } else {
+                        Property(Get("events.lift.high_lip").c_str());
+                        ImGui::DragFloat("##HighLip", &lift.highLip, 0.25f, 0.0f, 0.0f, "%.2f");
+                        Tooltip(Get("editor.tooltip.dispatches.lift_high_lip").c_str());
+                    }
+                }
+
+                Property(Get("events.speed").c_str());
+                if (ImGui::DragFloat("##Speed", &lift.speed, 0.25f, 0.01f, 100000.0f, "%.2f")) lift.speed = std::max(0.01f, lift.speed);
+                Tooltip(Get("editor.tooltip.dispatches.move_speed").c_str());
+
+                if (lift.UsesLiftDispatch()) {
+                    Property(Get("events.door.wait").c_str());
+                    if (ImGui::DragFloat("##Wait", &lift.wait, 0.05f, 0.0f, 10000.0f, "%.2f s")) lift.wait = std::max(0.0f, lift.wait);
+                    Tooltip(Get("editor.tooltip.dispatches.lift_wait").c_str());
+                }
+
+                if (lift.motion == MapEditorInternal::MakeLiftSettings::DOWN_WAIT_UP ||
+                    lift.motion == MapEditorInternal::MakeLiftSettings::UP_WAIT_DOWN) {
+                    Property(Get("events.door.retrigger").c_str());
+                    DrawEnumCombo("##Retrigger", lift.retrigger, kLiftRetriggerOptions);
+                    Tooltip(Get("editor.tooltip.dispatches.lift_retrigger").c_str());
+                }
+
+                Property(Get("sector.make_lift.once_only").c_str());
+                ImGui::Checkbox("##OnceOnly", &lift.onceOnly);
+                Tooltip(Get("editor.tooltip.sector.make_lift.once_only").c_str());
+
+                if (lift.UsesLiftDispatch()) {
+                    Property(Get("events.door.locked").c_str());
+                    ImGui::Checkbox("##Locked", &lift.locked);
+                    Tooltip(Get("editor.tooltip.dispatches.lift_locked").c_str());
+
+                    if (lift.locked) {
+                        Property(Get("events.door.required_tag").c_str());
+                        DrawTagCombo("##RequiredTag", lift.requiredTag, TagRegistry::TagKind::NORMAL);
+                        Tooltip(Get("editor.tooltip.dispatches.door_required_tag").c_str());
+                    }
+                }
+
+                EndProperties();
+            }
+
+            if (ImGui::Button(Get("sector.make_lift_confirm").c_str(), ImVec2(-FLT_MIN, 0.0f))) {
+                request.liftFloorIndex = floorIndex;
+                ImGui::CloseCurrentPopup();
+            }
+
+            ImGui::EndPopup();
+        }
+    }
+
+    // What a sector inspector does while it draws: set by its ⋮ menus.
+    struct SectorMenuResult {
+        bool makeDoor = false;
+        bool makeLift = false;
+        bool savePreset = false;
+        bool removeFloor = false;
+    };
+
+    // A floor's ⋮ menu: the Make actions, its own presets, Remove Floor.
+    static SectorMenuResult DrawSectorFloorMenu(const Sector &sector, const int floorIndex, MakeDoorRequest *request) {
+        SectorMenuResult result;
+        if (!ImGui::BeginPopup("floor_menu")) return result;
+
+        if (request != nullptr) {
+            result.makeDoor = MenuAction(Get("sector.make_door"), "editor.tooltip.sector.make_door");
+
+            // The destination is clicked on the map.
+            if (request->teleporterAllowed) {
+                const bool waiting = MapEditorInternal::teleporterPick.has_value() &&
+                                     MapEditorInternal::teleporterPick->sectorID == sector.id;
+                if (MenuAction(Get(waiting ? "sector.make_teleporter_waiting" : "sector.make_teleporter"),
+                               "editor.tooltip.sector.make_teleporter", !waiting))
+                    request->teleporterFloorIndex = floorIndex;
+            }
+
+            result.makeLift = MenuAction(Get("sector.make_lift"), "editor.tooltip.sector.make_lift");
+
+            ImGui::Separator();
+            result.savePreset = DrawSectorPresetMenuItems(sector, floorIndex, *request);
+            ImGui::Separator();
+        }
+
+        result.removeFloor = DangerMenuAction(Get("sector.remove_floor"), "editor.tooltip.sector.remove_floor", sector.floors.size() > 1);
+
+        ImGui::EndPopup();
+        return result;
+    }
+
     bool DrawSectorEditor(Sector &sector, bool *open, const bool draggable, bool *copyRequested,
                           MakeDoorRequest *makeDoorRequest, const char *windowId) {
         bool deleteRequested = false;
@@ -4987,39 +5385,35 @@ namespace ImGuiDrawFunctions {
         pendingPresetMarkAction = MakeDoorRequest::PresetAction::None;
         presetMarks = MarkContextFor(sector, SectorPreset::kWholeSector);
 
-        // ── Header: name, ID, Copy, Delete ───────────────────────────────────
-        {
-            const std::string copyLabel = Get("sector.copy");
-            const std::string deleteLabel = Get("common.delete");
+        // ── Header: name, ID and the sector's ⋮ menu ────────────────────────
+        const InspectorScope scope("sector");
 
-            const float buttonsWidth = copyRequested != nullptr
-                ? HeaderButtonsWidth({copyLabel.c_str(), deleteLabel.c_str()})
-                : HeaderButtonsWidth({deleteLabel.c_str()});
+        if (InspectorNameRow(sector.name, sector.id, true, "editor.tooltip.inspector.name")) ImGui::OpenPopup("sector_menu");
 
-            InspectorNameRow(sector.name, sector.id, buttonsWidth, "editor.tooltip.inspector.name");
-
+        bool saveSectorPreset = false;
+        if (ImGui::BeginPopup("sector_menu")) {
             if (copyRequested != nullptr) {
-                ImGui::SameLine();
-                if (ImGui::Button(copyLabel.c_str())) *copyRequested = true;
-                Tooltip(Get("editor.tooltip.sector.copy").c_str());
+                if (MenuAction(Get("sector.copy_properties"), "editor.tooltip.sector.copy")) *copyRequested = true;
+                ImGui::Separator();
             }
 
-            ImGui::SameLine();
-            if (DangerButton(deleteLabel.c_str())) {
+            // Presets for the whole sector; each floor's menu has its own.
+            if (makeDoorRequest != nullptr) {
+                saveSectorPreset = DrawSectorPresetMenuItems(sector, SectorPreset::kWholeSector, *makeDoorRequest);
+                ImGui::Separator();
+            }
+
+            if (DangerMenuAction(Get("common.delete"), "editor.tooltip.sector.delete")) {
                 deleteRequested = true;
                 if (open != nullptr) *open = false;
             }
-            Tooltip(Get("editor.tooltip.sector.delete").c_str());
+
+            ImGui::EndPopup();
         }
+
+        if (makeDoorRequest != nullptr) DrawSavePresetPopup(sector, SectorPreset::kWholeSector, *makeDoorRequest, saveSectorPreset);
 
         if (sector.presetLink.IsLinked()) DrawSectorPresetBar(sector, SectorPreset::kWholeSector, makeDoorRequest);
-
-        // Presets for the whole sector; each floor has its own row below.
-        if (makeDoorRequest != nullptr) {
-            ImGui::PushID("SectorPresets");
-            DrawSectorPresetButtons(sector, SectorPreset::kWholeSector, *makeDoorRequest, 130.0f);
-            ImGui::PopID();
-        }
 
         // ── Floors ───────────────────────────────────────────────────────────
         for (size_t floorIndex = 0; floorIndex < sector.floors.size(); ++floorIndex) {
@@ -5048,10 +5442,26 @@ namespace ImGuiDrawFunctions {
                 ImGui::SetNextItemOpen(true);
             }
 
-            const bool floorOpen = InspectorSection(sectionTitle, "floor_header");
+            const int floorTarget = static_cast<int>(floorIndex);
+            const std::string floorKey = "floor" + std::to_string(floorIndex);
+            bool menuPressed = false;
 
-            // The warning is inside the body, which is hidden while collapsed.
-            if (hasInvalidHeights) Tooltip(Get("editor.tooltip.sector.invalid_floor_heights").c_str());
+            const bool floorOpen = InspectorSection(sectionTitle, floorKey.c_str(), -1, true, &menuPressed, [&] {
+                // The warning is inside the body, which is hidden while collapsed.
+                if (hasInvalidHeights) Tooltip(Get("editor.tooltip.sector.invalid_floor_heights").c_str());
+                if (makeDoorRequest != nullptr) AcceptSectorPresetDrop(*makeDoorRequest, floorTarget);
+            });
+
+            // The menu works on a closed floor too.
+            if (menuPressed) ImGui::OpenPopup("floor_menu");
+            const SectorMenuResult menu = DrawSectorFloorMenu(sector, floorTarget, makeDoorRequest);
+            if (menu.removeFloor) floorToRemove = floorTarget;
+
+            if (makeDoorRequest != nullptr) {
+                DrawMakeDoorWindow(sector, floorTarget, *makeDoorRequest, menu.makeDoor);
+                DrawMakeLiftPopup(floorTarget, *makeDoorRequest, menu.makeLift);
+                DrawSavePresetPopup(sector, floorTarget, *makeDoorRequest, menu.savePreset);
+            }
 
             if (!floorOpen) {
                 ImGui::PopID();
@@ -5060,7 +5470,6 @@ namespace ImGuiDrawFunctions {
 
             if (hasInvalidHeights) WarningText(Get("editor.tooltip.sector.invalid_floor_heights").c_str());
 
-            const int floorTarget = static_cast<int>(floorIndex);
             if (sectorFloor.presetLink.IsLinked()) DrawSectorPresetBar(sector, floorTarget, makeDoorRequest);
 
             // ── Heights ──────────────────────────────────────────────────────
@@ -5090,212 +5499,6 @@ namespace ImGuiDrawFunctions {
                 Tooltip(Get("editor.tooltip.sector.ceil_height").c_str());
 
                 EndProperties();
-            }
-
-            // ── Make Door: its settings in a small window first ──────────────
-            // A window, not a popup: a popup closes as soon as a texture is
-            // dragged in from the Asset Browser.
-            if (makeDoorRequest != nullptr) {
-                // Lip and Wait are kept between doors, so a row of doors is
-                // quick to make. The textures start from Project Settings >
-                // Default Assets each time the window opens.
-                struct MakeDoorWindow {
-                    bool open = false;
-                    ID sectorID = INVALID_ID;
-                    int floorIndex = -1;
-                    float lip = 4.0f;
-                    float wait = 3.0f;
-                    MakeDoorTextures textures;
-                    bool justOpened = false; // placed at the mouse when it opens
-                };
-                static MakeDoorWindow doorWindow;
-
-                // Make Door, Make Teleporter and Make Lift share a row, at one fixed width.
-                constexpr float MAKE_BUTTON_WIDTH = 130.0f;
-
-                if (ImGui::Button(Get("sector.make_door").c_str(), ImVec2(MAKE_BUTTON_WIDTH, 0.0f))) {
-                    const DefaultAssets::Settings& defaults = DefaultAssets::Current();
-                    doorWindow.open = true;
-                    doorWindow.sectorID = sector.id;
-                    doorWindow.floorIndex = static_cast<int>(floorIndex);
-                    doorWindow.textures = {defaults.doorTexture, defaults.doorTrackTexture,
-                                           defaults.doorCeilingTexture, defaults.doorFloorTexture};
-                    doorWindow.justOpened = true;
-                }
-                Tooltip(Get("editor.tooltip.sector.make_door").c_str());
-
-                // Another sector in the inspector: the window was for the old one.
-                if (doorWindow.open && doorWindow.sectorID != sector.id) doorWindow.open = false;
-
-                if (doorWindow.open && doorWindow.floorIndex == static_cast<int>(floorIndex)) {
-                    const std::string title = Get("sector.make_door_window") + " - " +
-                                              (sector.name.empty() ? "#" + std::to_string(sector.id) : sector.name) +
-                                              "###MakeDoorWindow";
-                    if (doorWindow.justOpened) {
-                        ImGui::SetNextWindowPos(ImGui::GetMousePos(), ImGuiCond_Always);
-                        ImGui::SetNextWindowFocus();
-                        doorWindow.justOpened = false;
-                    }
-                    if (ImGui::Begin(title.c_str(), &doorWindow.open,
-                                     ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse |
-                                     ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings)) {
-                        if (BeginProperties("##MakeDoor")) {
-                            Property(Get("events.door.lip").c_str());
-                            ImGui::SetNextItemWidth(160.0f);
-                            if (ImGui::DragFloat("##Lip", &doorWindow.lip, 0.25f, 0.0f, 10000.0f, "%.2f"))
-                                doorWindow.lip = std::max(0.0f, doorWindow.lip);
-                            Tooltip(Get("editor.tooltip.dispatches.door_lip").c_str());
-
-                            Property(Get("events.door.wait").c_str());
-                            ImGui::SetNextItemWidth(160.0f);
-                            if (ImGui::DragFloat("##Wait", &doorWindow.wait, 0.05f, 0.0f, 10000.0f, "%.2f s"))
-                                doorWindow.wait = std::max(0.0f, doorWindow.wait);
-                            Tooltip(Get("editor.tooltip.dispatches.door_wait").c_str());
-
-                            EndProperties();
-                        }
-
-                        ImGui::Spacing();
-                        ImGui::TextUnformatted(Get("sector.make_door_textures").c_str());
-                        Tooltip(Get("editor.tooltip.sector.make_door_textures").c_str());
-
-                        // Four boxes in a row, each with its name under it.
-                        constexpr float BOX_SIZE = 48.0f;
-                        const std::pair<const char*, std::string*> boxes[] = {
-                            {"sector.make_door_texture_door", &doorWindow.textures.door},
-                            {"sector.make_door_texture_track", &doorWindow.textures.track},
-                            {"sector.make_door_texture_ceiling", &doorWindow.textures.ceiling},
-                            {"sector.make_door_texture_floor", &doorWindow.textures.floor},
-                        };
-                        for (std::size_t i = 0; i < std::size(boxes); ++i) {
-                            if (i > 0) ImGui::SameLine(0.0f, 12.0f);
-                            MapEditorInternal::DrawAssetField(Get(boxes[i].first).c_str(), *boxes[i].second, AssetKind::Texture, BOX_SIZE);
-                            Tooltip(Get(std::string("editor.tooltip.") + boxes[i].first).c_str());
-                        }
-
-                        ImGui::Spacing();
-                        if (ImGui::Button(Get("sector.make_door_confirm").c_str(), ImVec2(-FLT_MIN, 0.0f))) {
-                            makeDoorRequest->floorIndex = doorWindow.floorIndex;
-                            makeDoorRequest->lip = doorWindow.lip;
-                            makeDoorRequest->wait = doorWindow.wait;
-                            makeDoorRequest->textures = doorWindow.textures;
-                            doorWindow.open = false;
-                        }
-                    }
-                    ImGui::End();
-                }
-
-                // ── Make Teleporter: the destination is clicked on the map ──
-                if (makeDoorRequest->teleporterAllowed) {
-                    ImGui::SameLine();
-                    const bool waiting = MapEditorInternal::teleporterPick.has_value() &&
-                                         MapEditorInternal::teleporterPick->sectorID == sector.id;
-                    ImGui::BeginDisabled(waiting);
-                    if (ImGui::Button(Get(waiting ? "sector.make_teleporter_waiting" : "sector.make_teleporter").c_str(), ImVec2(MAKE_BUTTON_WIDTH, 0.0f)))
-                        makeDoorRequest->teleporterFloorIndex = static_cast<int>(floorIndex);
-                    ImGui::EndDisabled();
-                    Tooltip(Get("editor.tooltip.sector.make_teleporter").c_str());
-                }
-
-                // ── Make Lift: motion, triggers and heights in a popup ───
-                ImGui::SameLine();
-                if (ImGui::Button(Get("sector.make_lift").c_str(), ImVec2(MAKE_BUTTON_WIDTH, 0.0f))) ImGui::OpenPopup("make_lift");
-                Tooltip(Get("editor.tooltip.sector.make_lift").c_str());
-
-                ImGui::SetNextWindowSize(ImVec2(300.0f, 0.0f));
-                if (ImGui::BeginPopup("make_lift")) {
-                    MapEditorInternal::MakeLiftSettings &lift = MapEditorInternal::makeLiftSettings;
-                    using Lift = PayloadDispatchSectorLift;
-
-                    if (BeginProperties("##MakeLift")) {
-                        Property(Get("sector.make_lift.motion").c_str());
-                        DrawEnumCombo("##Motion", lift.motion, kMakeLiftMotionOptions);
-                        Tooltip(Get("editor.tooltip.sector.make_lift.motion").c_str());
-
-                        Property(Get("sector.make_lift.use_walls").c_str());
-                        ImGui::Checkbox("##UseWalls", &lift.useWalls);
-                        Tooltip(Get("editor.tooltip.sector.make_lift.use_walls").c_str());
-
-                        Property(Get("sector.make_lift.step_on").c_str());
-                        ImGui::Checkbox("##StepOn", &lift.stepOn);
-                        Tooltip(Get("editor.tooltip.sector.make_lift.step_on").c_str());
-
-                        Property(Get("sector.make_lift.on_start").c_str());
-                        ImGui::Checkbox("##OnStart", &lift.onStart);
-                        Tooltip(Get("editor.tooltip.sector.make_lift.on_start").c_str());
-
-                        if (lift.GoesDown()) {
-                            Property(Get("events.lift.low_mode").c_str());
-                            DrawEnumCombo("##LowMode", lift.lowMode, kLiftLowModeOptions);
-                            if (lift.lowMode == Lift::FIXED_LOW) {
-                                Property(Get("events.lift.low_height").c_str());
-                                ImGui::DragFloat("##LowHeight", &lift.lowHeight, 0.25f, 0.0f, 0.0f, "%.2f");
-                            } else {
-                                Property(Get("events.lift.low_lip").c_str());
-                                ImGui::DragFloat("##LowLip", &lift.lowLip, 0.25f, 0.0f, 0.0f, "%.2f");
-                                Tooltip(Get("editor.tooltip.dispatches.lift_low_lip").c_str());
-                            }
-                        }
-
-                        if (lift.GoesUp()) {
-                            Property(Get("events.lift.high_mode").c_str());
-                            DrawEnumCombo("##HighMode", lift.highMode, kLiftHighModeOptions);
-                            if (lift.highMode == Lift::FIXED_HIGH) {
-                                Property(Get("events.lift.high_height").c_str());
-                                ImGui::DragFloat("##HighHeight", &lift.highHeight, 0.25f, 0.0f, 0.0f, "%.2f");
-                            } else {
-                                Property(Get("events.lift.high_lip").c_str());
-                                ImGui::DragFloat("##HighLip", &lift.highLip, 0.25f, 0.0f, 0.0f, "%.2f");
-                                Tooltip(Get("editor.tooltip.dispatches.lift_high_lip").c_str());
-                            }
-                        }
-
-                        Property(Get("events.speed").c_str());
-                        if (ImGui::DragFloat("##Speed", &lift.speed, 0.25f, 0.01f, 100000.0f, "%.2f")) lift.speed = std::max(0.01f, lift.speed);
-                        Tooltip(Get("editor.tooltip.dispatches.move_speed").c_str());
-
-                        if (lift.UsesLiftDispatch()) {
-                            Property(Get("events.door.wait").c_str());
-                            if (ImGui::DragFloat("##Wait", &lift.wait, 0.05f, 0.0f, 10000.0f, "%.2f s")) lift.wait = std::max(0.0f, lift.wait);
-                            Tooltip(Get("editor.tooltip.dispatches.lift_wait").c_str());
-                        }
-
-                        if (lift.motion == MapEditorInternal::MakeLiftSettings::DOWN_WAIT_UP ||
-                            lift.motion == MapEditorInternal::MakeLiftSettings::UP_WAIT_DOWN) {
-                            Property(Get("events.door.retrigger").c_str());
-                            DrawEnumCombo("##Retrigger", lift.retrigger, kLiftRetriggerOptions);
-                            Tooltip(Get("editor.tooltip.dispatches.lift_retrigger").c_str());
-                        }
-
-                        Property(Get("sector.make_lift.once_only").c_str());
-                        ImGui::Checkbox("##OnceOnly", &lift.onceOnly);
-                        Tooltip(Get("editor.tooltip.sector.make_lift.once_only").c_str());
-
-                        if (lift.UsesLiftDispatch()) {
-                            Property(Get("events.door.locked").c_str());
-                            ImGui::Checkbox("##Locked", &lift.locked);
-                            Tooltip(Get("editor.tooltip.dispatches.lift_locked").c_str());
-
-                            if (lift.locked) {
-                                Property(Get("events.door.required_tag").c_str());
-                                DrawTagCombo("##RequiredTag", lift.requiredTag, TagRegistry::TagKind::NORMAL);
-                                Tooltip(Get("editor.tooltip.dispatches.door_required_tag").c_str());
-                            }
-                        }
-
-                        EndProperties();
-                    }
-
-                    if (ImGui::Button(Get("sector.make_lift_confirm").c_str(), ImVec2(-FLT_MIN, 0.0f))) {
-                        makeDoorRequest->liftFloorIndex = static_cast<int>(floorIndex);
-                        ImGui::CloseCurrentPopup();
-                    }
-
-                    ImGui::EndPopup();
-                }
-
-                // ── Presets for this floor's own layer ───────────────────
-                DrawSectorPresetButtons(sector, floorTarget, *makeDoorRequest, MAKE_BUTTON_WIDTH);
             }
 
             // The floor's own link marks its look when it holds it, else the sector's does.
@@ -5340,16 +5543,11 @@ namespace ImGuiDrawFunctions {
 
             // ── This floor's information (tags, state), events and dispatches ─
             {
-                const int layerCount = static_cast<int>(sectorFloor.tagIds.size() + sectorFloor.events.size() + sectorFloor.dispatches.size());
-                const std::string layerTitle = Get("sector.floor_layer") + " (" + std::to_string(layerCount) + ")###FloorLayer";
+                const InspectorScope floorScope("sector/" + floorKey);
+                const ID ownerID = FloorOwnerID(sector.id, floorTarget);
+                const auto layerTooltip = [] { Tooltip(Get("editor.tooltip.sector.floor_layer").c_str()); };
 
-                const bool layerOpen = ImGui::TreeNodeEx(layerTitle.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen);
-                Tooltip(Get("editor.tooltip.sector.floor_layer").c_str());
-
-                if (layerOpen) {
-                    const ID ownerID = FloorOwnerID(sector.id, floorTarget);
-
-                    ImGui::SeparatorText(Get("inspector.information").c_str());
+                if (InspectorSection(Get("inspector.information"), "Information", static_cast<int>(sectorFloor.tagIds.size()), false, nullptr, layerTooltip)) {
                     ImGui::PushID("FloorTags");
                     {
                         // Tags and Object State are one preset unit (Information).
@@ -5360,34 +5558,22 @@ namespace ImGuiDrawFunctions {
                         DrawShaderMaskField(sectorFloor, SectorFloor::SectorFloorFlag::MASK_ONLY);
                     }
                     ImGui::PopID();
+                }
 
-                    ImGui::SeparatorText(Get("events.title").c_str());
-                    {
-                        PresetMarkScope marks(layerMarks(SECTOR_PRESET_EVENTS));
-                        ImGui::PushID("FloorEvents");
-                        DrawEventsEditor(sectorFloor.events, EventOwnerKind::FLOOR, ownerID);
-                        ImGui::PopID();
+                PresetMarkScope marks(layerMarks(SECTOR_PRESET_EVENTS));
 
-                        ImGui::SeparatorText(Get("dispatches.title").c_str());
-                        ImGui::PushID("FloorDispatches");
-                        DrawDispatchesEditor(sectorFloor.dispatches, EventOwnerKind::FLOOR, ownerID, draggable);
-                        ImGui::PopID();
-                    }
+                if (InspectorSection(Get("events.title"), "Events", static_cast<int>(sectorFloor.events.size()), false, nullptr, layerTooltip)) {
+                    ImGui::PushID("FloorEvents");
+                    DrawEventsEditor(sectorFloor.events, EventOwnerKind::FLOOR, ownerID);
+                    ImGui::PopID();
+                }
 
-                    ImGui::TreePop();
+                if (InspectorSection(Get("dispatches.title"), "Dispatches", static_cast<int>(sectorFloor.dispatches.size()), false, nullptr, layerTooltip)) {
+                    ImGui::PushID("FloorDispatches");
+                    DrawDispatchesEditor(sectorFloor.dispatches, EventOwnerKind::FLOOR, ownerID, draggable);
+                    ImGui::PopID();
                 }
             }
-
-            // Small, on the right, after the floor's settings.
-            ImGui::Spacing();
-            const std::string removeLabel = Get("sector.remove_floor");
-            const float removeWidth = ImGui::CalcTextSize(removeLabel.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f;
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - removeWidth));
-
-            ImGui::BeginDisabled(sector.floors.size() <= 1);
-            if (SmallDangerButton(removeLabel.c_str())) floorToRemove = static_cast<int>(floorIndex);
-            ImGui::EndDisabled();
-            Tooltip(Get("editor.tooltip.sector.remove_floor").c_str());
 
             ImGui::PopID();
         }
@@ -5424,10 +5610,9 @@ namespace ImGuiDrawFunctions {
                 sector.light.z / 255.0f
             };
 
-            const std::string resetLabel = Get("common.reset");
 
             Property(Get("inspector.color").c_str());
-            const float colorWidth = WidthBeforeButtons({resetLabel.c_str()});
+            const float colorWidth = WidthBeforeReset();
             FieldWidth(colorWidth);
 
             if (ImGui::ColorEdit3(
@@ -5443,9 +5628,9 @@ namespace ImGuiDrawFunctions {
 
             Tooltip(Get("editor.tooltip.sector.light_color").c_str());
 
-            ImGui::SameLine();
+            ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
 
-            if (ImGui::Button(resetLabel.c_str())) sector.light = {255.0f, 255.0f, 255.0f};
+            if (ResetIconButton("##ResetLight")) sector.light = {255.0f, 255.0f, 255.0f};
 
             EndProperties();
         }
@@ -5456,7 +5641,7 @@ namespace ImGuiDrawFunctions {
         // Picked from the combo or dropped from the hierarchy. Attaching keeps
         // every value as it is - from then on, edits to the parent move this
         // sector's values by the same amount (Level::PropagateSectorChanges).
-        if (InspectorSection(Get("sector.parent"), "Parent", -1, false)) {
+        if (InspectorSection(Get("sector.parent"), "Parent", sector.parentID != INVALID_ID ? 1 : 0, false)) {
             ImGui::PushID("SectorParent");
 
             Level &level = LevelManager::CurrentLevel();
@@ -5530,9 +5715,15 @@ namespace ImGuiDrawFunctions {
         pendingPresetMarkAction = MakeDoorRequest::PresetAction::None;
         presetMarks = {};
 
-        // A .lua dropped anywhere on the inspector is added as a sector script
-        // (a field's own drop target, being smaller, still takes its drop).
+        // A .lua dropped anywhere on the inspector is added as a sector script,
+        // a .sectorpreset is applied to the sector (a smaller drop target, like
+        // a field or a floor's header, still takes its own drop).
         if (ImGuiWindow* window = ImGui::GetCurrentWindow(); ImGui::BeginDragDropTargetCustom(window->InnerRect, window->ID)) {
+            if (makeDoorRequest != nullptr)
+                if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::SectorPreset)))
+                    AskApplyPreset(*makeDoorRequest, AssetBrowser::ToAssetReference(static_cast<const char *>(payload->Data), AssetKind::SectorPreset),
+                                   SectorPreset::kWholeSector);
+
             if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::Script)))
                 MapEditorInternal::AddScriptToSector(sector, AssetBrowser::ToAssetReference(static_cast<const char *>(payload->Data), AssetKind::Script));
             ImGui::EndDragDropTarget();
@@ -5656,6 +5847,7 @@ namespace ImGuiDrawFunctions {
         if (data.fromFloor) SmallMetaText("%s", Get("sector_preset.from_floor_hint").c_str());
 
         // ── Parts ────────────────────────────────────────────────────────────
+        const InspectorScope scope("preset");
         if (InspectorSection(Get("sector_preset.parts"), "Parts")) {
             for (const SectorPresetPart part : SectorPreset::kAllParts) {
                 bool on = (data.parts & part) != 0;
@@ -5789,7 +5981,7 @@ namespace ImGuiDrawFunctions {
         bool gatewayTwoWayDefault = true;
 
         void DrawGatewaySection(Wall &wall, ImGuiDrawFunctions::GatewayRequest &request) {
-            if (!InspectorSection(Get("wall.gateway"), "Gateway")) return;
+            if (!InspectorSection(Get("wall.gateway"), "Gateway", wall.gatewayTarget != INVALID_ID ? 1 : 0, false)) return;
 
             Level &level = LevelManager::CurrentLevel();
             const Wall *target = MapQueries::GetWallByID(level, wall.gatewayTarget);
@@ -5827,17 +6019,8 @@ namespace ImGuiDrawFunctions {
                 request.twoWay = twoWay;
             }
 
-            if (linked) {
-                if (ImGui::Button(Get("wall.gateway.remove").c_str())) {
-                    request.set = true;
-                    request.target = INVALID_ID;
-                    request.twoWay = false;
-                }
-                Tooltip(Get("editor.tooltip.wall.gateway.remove").c_str());
-            }
-
             bool twoWayChecked = twoWay;
-            if (ImGui::Checkbox(Get("wall.gateway.two_way").c_str(), &twoWayChecked)) {
+            if (CheckboxRow(Get("wall.gateway.two_way").c_str(), &twoWayChecked)) {
                 if (linked) {
                     request.set = true;
                     request.target = wall.gatewayTarget;
@@ -5858,9 +6041,7 @@ namespace ImGuiDrawFunctions {
                 };
                 const int current = std::clamp(static_cast<int>(wall.gatewaySide), 0, 2);
 
-                ImGui::TextUnformatted(Get("wall.gateway.side").c_str());
-                ImGui::SameLine();
-                ImGui::SetNextItemWidth(-FLT_MIN);
+                RowLabel(Get("wall.gateway.side").c_str());
 
                 if (SearchCombo::Begin("##GatewaySide", Get(SIDE_KEYS[current]).c_str())) {
                     for (int side = 0; side < 3; ++side) {
@@ -5882,7 +6063,14 @@ namespace ImGuiDrawFunctions {
                     const float width = (opening.endT - opening.startT) * wall.length;
                     ImGui::TextDisabled("%s %.2f x %.2f", Get("wall.gateway.opening").c_str(), width, opening.top - opening.bottom);
                 }
-                else ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", Get(GatewayProblemKey(problem)).c_str());
+                else WarningText(Get(GatewayProblemKey(problem)).c_str());
+
+                if (ImGui::Button(Get("wall.gateway.remove").c_str(), ImVec2(-FLT_MIN, 0.0f))) {
+                    request.set = true;
+                    request.target = INVALID_ID;
+                    request.twoWay = false;
+                }
+                Tooltip(Get("editor.tooltip.wall.gateway.remove").c_str());
             }
 
             ImGui::PopID();
@@ -5910,42 +6098,17 @@ namespace ImGuiDrawFunctions {
             return focusSlot == slot ? ImGuiTabItemFlags_SetSelected : 0;
         };
 
-        // ── Header: name, ID, Delete ─────────────────────────────────────────
-        {
-            const std::string deleteLabel = Get("common.delete");
+        // ── Header: name, ID and the ⋮ menu ─────────────────────────────────
+        const InspectorScope scope("wall");
 
-            InspectorNameRow(wall.name, wall.id, HeaderButtonsWidth({deleteLabel.c_str()}), "editor.tooltip.inspector.name");
+        if (InspectorNameRow(wall.name, wall.id, true, "editor.tooltip.inspector.name")) ImGui::OpenPopup("wall_menu");
 
-            ImGui::SameLine();
-            if (DangerButton(deleteLabel.c_str())) {
+        if (ImGui::BeginPopup("wall_menu")) {
+            if (DangerMenuAction(Get("common.delete"), "editor.tooltip.wall.delete")) {
                 deleteRequested = true;
                 if (open) *open = false;
             }
-            Tooltip(Get("editor.tooltip.wall.delete").c_str());
-        }
-
-        // ── Sector buttons: Front + Back on a portal, one Sector otherwise ──
-        if (openSectorRequest != nullptr) {
-            const bool hasFront = wall.frontSector != INVALID_ID;
-            const bool hasBack = wall.backSector != INVALID_ID;
-
-            if (hasFront && hasBack) {
-                const float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-
-                if (ImGui::Button(Get("wall.front_sector").c_str(), ImVec2(width, 0.0f)))
-                    *openSectorRequest = wall.frontSector;
-                Tooltip(Get("editor.tooltip.wall.edit_front_sector").c_str());
-
-                ImGui::SameLine();
-                if (ImGui::Button(Get("wall.back_sector").c_str(), ImVec2(-FLT_MIN, 0.0f)))
-                    *openSectorRequest = wall.backSector;
-                Tooltip(Get("editor.tooltip.wall.edit_back_sector").c_str());
-            }
-            else if (hasFront || hasBack) {
-                if (ImGui::Button(Get("sector.title").c_str(), ImVec2(-FLT_MIN, 0.0f)))
-                    *openSectorRequest = hasFront ? wall.frontSector : wall.backSector;
-                Tooltip(Get("editor.tooltip.wall.edit_sector").c_str());
-            }
+            ImGui::EndPopup();
         }
 
         // ── General ──────────────────────────────────────────────────────────
@@ -5958,13 +6121,26 @@ namespace ImGuiDrawFunctions {
 
             bool wallSectorChanged = false;
 
-            Property(Get("wall.front_sector").c_str());
-            wallSectorChanged |= InputID("##FrontSector", wall.frontSector);
-            Tooltip(Get("editor.tooltip.wall.front_sector").c_str());
+            // The sector's ID, then Open for its inspector.
+            const auto sectorRow = [&](const char *labelKey, const char *id, ID &sectorID, const char *tooltipKey, const char *openTooltipKey) {
+                const std::string openLabel = Get("inspector.open_object");
 
-            Property(Get("wall.back_sector").c_str());
-            wallSectorChanged |= InputID("##BackSector", wall.backSector);
-            Tooltip(Get("editor.tooltip.wall.back_sector").c_str());
+                Property(Get(labelKey).c_str());
+                if (openSectorRequest != nullptr) ImGui::SetNextItemWidth(WidthBeforeButtons({openLabel.c_str()}));
+                wallSectorChanged |= InputID(id, sectorID);
+                Tooltip(Get(tooltipKey).c_str());
+
+                if (openSectorRequest == nullptr) return;
+
+                ImGui::SameLine();
+                ImGui::BeginDisabled(sectorID == INVALID_ID);
+                if (ImGui::Button((openLabel + id).c_str())) *openSectorRequest = sectorID;
+                ImGui::EndDisabled();
+                Tooltip(Get(openTooltipKey).c_str());
+            };
+
+            sectorRow("wall.front_sector", "##FrontSector", wall.frontSector, "editor.tooltip.wall.front_sector", "editor.tooltip.wall.edit_front_sector");
+            sectorRow("wall.back_sector", "##BackSector", wall.backSector, "editor.tooltip.wall.back_sector", "editor.tooltip.wall.edit_back_sector");
 
             if (wallSectorChanged)
                 MapQueries::RebuildSectorRuntimeLinks(LevelManager::CurrentLevel());
@@ -6027,21 +6203,25 @@ namespace ImGuiDrawFunctions {
             else TextureBlock("Top", wall.top.texture, "editor.tooltip.wall.texture", draggable,
                               [&] { DrawWallSurfaceRows(wall.top, draggable); });
 
-            FlagCheckbox(Get("wall.upper_lower_ignored_by_raycast").c_str(), wall, Wall::WallFlag::UPPER_LOWER_IGNORED_BY_RAYCAST);
-            Tooltip(Get("editor.tooltip.wall.upper_lower_ignored_by_raycast").c_str());
         }
 
-        DrawCollisionFilterSection(wall.collisionFilter);
+        // ── Collision: what passes through, and what it blocks ───────────────
+        const int collisionCount = static_cast<int>(wall.collisionFilter.tags.size()) +
+                                   wall.HasFlag(Wall::WallFlag::BLOCKS_PATHFINDERS) + wall.HasFlag(Wall::WallFlag::BLOCKS_SOUND) +
+                                   wall.HasFlag(Wall::WallFlag::UPPER_LOWER_IGNORED_BY_RAYCAST);
 
-        FlagCheckbox(Get("wall.blocks_pathfinders").c_str(), wall, Wall::WallFlag::BLOCKS_PATHFINDERS);
-        Tooltip(Get("editor.tooltip.wall.blocks_pathfinders").c_str());
+        if (InspectorSection(Get("inspector.collision"), "Collision", collisionCount, false)) {
+            FlagCheckbox(Get("wall.blocks_pathfinders").c_str(), wall, Wall::WallFlag::BLOCKS_PATHFINDERS);
+            Tooltip(Get("editor.tooltip.wall.blocks_pathfinders").c_str());
 
-        FlagCheckbox(Get("wall.blocks_sound").c_str(), wall, Wall::WallFlag::BLOCKS_SOUND);
-        Tooltip(Get("editor.tooltip.wall.blocks_sound").c_str());
+            FlagCheckbox(Get("wall.blocks_sound").c_str(), wall, Wall::WallFlag::BLOCKS_SOUND);
+            Tooltip(Get("editor.tooltip.wall.blocks_sound").c_str());
 
-        bool automapSecret = wall.IsAutomapSecret();
-        if (ImGui::Checkbox(Get("wall.automap_secret").c_str(), &automapSecret)) wall.SetAutomapBit(WALL_AUTOMAP_SECRET, automapSecret);
-        Tooltip(Get("editor.tooltip.wall.automap_secret").c_str());
+            FlagCheckbox(Get("wall.upper_lower_ignored_by_raycast").c_str(), wall, Wall::WallFlag::UPPER_LOWER_IGNORED_BY_RAYCAST);
+            Tooltip(Get("editor.tooltip.wall.upper_lower_ignored_by_raycast").c_str());
+
+            DrawCollisionFilter(wall.collisionFilter);
+        }
 
         if (gatewayRequest != nullptr) DrawGatewaySection(wall, *gatewayRequest);
 
@@ -6051,6 +6231,10 @@ namespace ImGuiDrawFunctions {
             DrawTagsEditor(wall.tagIds);
             DrawObjectStateField(wall, Wall::WallFlag::SAVE_STATE);
             DrawShaderMaskField(wall, Wall::WallFlag::MASK_ONLY);
+
+            bool automapSecret = wall.IsAutomapSecret();
+            if (CheckboxRow(Get("wall.automap_secret").c_str(), &automapSecret)) wall.SetAutomapBit(WALL_AUTOMAP_SECRET, automapSecret);
+            Tooltip(Get("editor.tooltip.wall.automap_secret").c_str());
             ImGui::PopID();
         }
 
@@ -6064,6 +6248,7 @@ namespace ImGuiDrawFunctions {
     //  Linedef Editor
     // ─────────────────────────────────────────────────────────────────────────
     void DrawLevelEventSections(Level &level, const bool draggable) {
+        const InspectorScope scope("level");
         ImGui::PushID("LevelEvents");
         DrawEventSections(level.worldSettings.events, level.worldSettings.dispatches, EventOwnerKind::LEVEL, ID{0}, draggable);
         ImGui::PopID();
@@ -6099,45 +6284,57 @@ namespace ImGuiDrawFunctions {
             return false;
         }
 
-        // ── Summary header ───────────────────────────────────────────────────
-        DrawInspectorHeader("Linedef", DescribeLinedef(linedef).c_str());
+        // ── Header: name, ID and the ⋮ menu ─────────────────────────────────
+        const InspectorScope scope("linedef");
 
-        BeginSection("Identity");
-        SmallMetaText("ID: %u", linedef.id);
+        if (InspectorNameRow(linedef.name, linedef.id, true, "editor.tooltip.inspector.name")) ImGui::OpenPopup("linedef_menu");
 
-        ImGui::SameLine(60);
+        if (ImGui::BeginPopup("linedef_menu")) {
+            if (DangerMenuAction(Get("common.delete"), "editor.tooltip.linedef.delete")) {
+                deleteRequested = true;
+                if (open) *open = false;
+            }
+            ImGui::EndPopup();
+        }
 
-        SmallMetaText("%s: %f", Get("editor.wall.length").c_str(), linedef.length);
+        // ── General ──────────────────────────────────────────────────────────
+        if (InspectorSection(Get("inspector.general"), "General") && BeginProperties("##General")) {
+            Property("");
+            ImGui::Checkbox(Get("linedef.enabled").c_str(), &linedef.enabled);
+            Tooltip(Get("editor.tooltip.linedef.enabled").c_str());
 
-        ImGui::SameLine();
+            Property(Get("editor.wall.length").c_str());
+            ImGui::TextDisabled("%.2f", linedef.length);
 
-        SmallMetaText("%s: %f", Get("editor.wall.angle").c_str(), linedef.angle);
+            Property(Get("editor.wall.angle").c_str());
+            ImGui::TextDisabled("%.2f", linedef.angle);
 
-        FieldWidth(220.0f);
-        ImGui::InputText(Get("linedef.name").c_str(), &linedef.name);
+            // Nothing shares a linedef's ends, so they are edited directly.
+            bool pointsChanged = false;
 
-        // Nothing shares a linedef's ends, so they are edited directly.
-        bool pointsChanged = false;
+            Property(Get("linedef.start").c_str());
+            pointsChanged |= InputOrDrag2("##Start", &linedef.start.x, draggable);
 
-        FieldWidth(220.0f);
-        pointsChanged |= InputOrDrag2(Get("linedef.start").c_str(), &linedef.start.x, draggable);
+            Property(Get("linedef.end").c_str());
+            pointsChanged |= InputOrDrag2("##End", &linedef.end.x, draggable);
 
-        FieldWidth(220.0f);
-        pointsChanged |= InputOrDrag2(Get("linedef.end").c_str(), &linedef.end.x, draggable);
+            if (pointsChanged) linedef.RefreshDerived();
 
-        if (pointsChanged) linedef.RefreshDerived();
+            EndProperties();
+        }
 
-        ImGui::Checkbox(Get("linedef.enabled").c_str(), &linedef.enabled);
-        Tooltip(Get("editor.tooltip.linedef.enabled").c_str());
+        // ── Collision ────────────────────────────────────────────────────────
+        const int collisionCount = static_cast<int>(linedef.collisionFilter.tags.size()) + linedef.blocksPathfinders + linedef.blocksRays;
 
-        ImGui::Checkbox(Get("linedef.blocks_pathfinders").c_str(), &linedef.blocksPathfinders);
-        Tooltip(Get("editor.tooltip.linedef.blocks_pathfinders").c_str());
+        if (InspectorSection(Get("inspector.collision"), "Collision", collisionCount, false)) {
+            CheckboxRow(Get("linedef.blocks_pathfinders").c_str(), &linedef.blocksPathfinders);
+            Tooltip(Get("editor.tooltip.linedef.blocks_pathfinders").c_str());
 
-        ImGui::Checkbox(Get("linedef.blocks_rays").c_str(), &linedef.blocksRays);
-        Tooltip(Get("editor.tooltip.linedef.blocks_rays").c_str());
-        EndSection();
+            CheckboxRow(Get("linedef.blocks_rays").c_str(), &linedef.blocksRays);
+            Tooltip(Get("editor.tooltip.linedef.blocks_rays").c_str());
 
-        DrawCollisionFilterSection(linedef.collisionFilter);
+            DrawCollisionFilter(linedef.collisionFilter);
+        }
 
         // ── Information: Object State (linedefs have no tags) ────────────────
         if (InspectorSection(Get("inspector.information"), "Information", -1, false)) {
@@ -6147,22 +6344,6 @@ namespace ImGuiDrawFunctions {
         }
 
         DrawEventSections(linedef.events, linedef.dispatches, EventOwnerKind::LINEDEF, linedef.id, draggable);
-
-        // ── Actions ──────────────────────────────────────────────────────────
-        ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::Spacing();
-
-        if (DangerButton(Get("common.delete").c_str())) {
-            deleteRequested = true;
-            if (open) *open = false;
-        }
-        Tooltip(Get("editor.tooltip.linedef.delete").c_str());
-
-        ImGui::SameLine();
-
-        if (ImGui::Button(Get("common.close").c_str()))
-            if (open) *open = false;
 
         ImGui::End();
         return deleteRequested;
@@ -6413,7 +6594,7 @@ namespace ImGuiDrawFunctions {
 
         {
             PrefabField prefabField("persistent");
-            FlagCheckbox(Get("entity.persist_between_levels").c_str(), entity, Entity::EntityFlag::PERSISTENT);
+            FlagCheckbox(Get("entity.persist_between_levels").c_str(), entity, Entity::EntityFlag::PERSISTENT, false);
             Tooltip(Get("editor.tooltip.entity.persist_between_levels").c_str());
         }
 
@@ -6427,7 +6608,7 @@ namespace ImGuiDrawFunctions {
         // UI entities only: the world's post shaders cover them too.
         if (entity.componentsMask.test(static_cast<size_t>(CMP_UI_TRANSFORM))) {
             PrefabField prefabField("affectedByPostShaders");
-            FlagCheckbox(Get("entity.affected_by_post_shaders").c_str(), entity, Entity::EntityFlag::AFFECTED_BY_POST_SHADERS);
+            FlagCheckbox(Get("entity.affected_by_post_shaders").c_str(), entity, Entity::EntityFlag::AFFECTED_BY_POST_SHADERS, false);
             Tooltip(Get("editor.tooltip.entity.affected_by_post_shaders").c_str());
         }
 
@@ -6452,11 +6633,14 @@ namespace ImGuiDrawFunctions {
         ImGui::PushID(header.componentType);
         ImGui::PushID(std::to_string(header.instanceID).c_str());
 
+        ImGui::Spacing();
         ImGui::SetNextItemOpen(wasOpen, ImGuiCond_Always);
 
         // Only the arrow and the hit area: the checkbox, the label and the
         // menu button are drawn over it below.
+        PushQuietHeaderStyle();
         result.open = ImGui::CollapsingHeader("##component_header", ImGuiTreeNodeFlags_AllowOverlap);
+        PopQuietHeaderStyle();
 
         const ImVec2 headerMin = ImGui::GetItemRectMin();
         const ImVec2 headerMax = ImGui::GetItemRectMax();
@@ -6475,7 +6659,8 @@ namespace ImGuiDrawFunctions {
         const ImGuiStyle &style = ImGui::GetStyle();
         const float height = headerMax.y - headerMin.y;
         const float menuSize = height;
-        float labelX = headerMin.x + ImGui::GetTreeNodeToLabelSpacing();
+        // Where CollapsingHeader puts a label, so every foldout's lines up.
+        float labelX = afterHeader.x + ImGui::GetFontSize() + ImGui::GetStyle().FramePadding.x * 3.0f;
 
         if (header.enabled != nullptr) {
             ImGui::SetCursorScreenPos(ImVec2(labelX, headerMin.y + (height - ImGui::GetFrameHeight()) * 0.5f));
@@ -6522,6 +6707,11 @@ namespace ImGuiDrawFunctions {
                 ImGui::Separator();
                 ImGui::MenuItem(Get("entity.component_menu.take_from_level_copy").c_str(), nullptr, levelCopyFlag);
                 Tooltip(Get("editor.tooltip.entity.take_from_level_copy").c_str());
+            }
+
+            if (header.drawMenuItems) {
+                ImGui::Separator();
+                header.drawMenuItems();
             }
 
             ImGui::Separator();
@@ -6600,6 +6790,10 @@ namespace ImGuiDrawFunctions {
         particlePreviewAllowed = state.allowParticlePreview;
         bool deleteRequested = false;
 
+        // UI entities have no place in the world: nothing that snaps to or
+        // stands on it, and only the components UI uses.
+        const bool uiEntity = entity.HasComponent<ComponentUITransform>();
+
         ImGui::SetNextWindowSize(ImVec2(340, 0), ImGuiCond_FirstUseEver);
         const std::string entityWindowTitle = state.windowTitle.empty() ? Get("entity.title") : state.windowTitle;
 
@@ -6615,35 +6809,36 @@ namespace ImGuiDrawFunctions {
         DrawPrefabInstanceBar(entity);
         BeginPrefabFields(entity, -1, 0);
 
-        // ── Header: enabled, name, ID, Delete ────────────────────────────────
+        // ── Header: enabled, name, ID and the ⋮ menu ────────────────────────
+        const InspectorScope scope("entity");
+
         ImGui::PushID("entity_header");
         {
-            const std::string deleteLabel = Get("common.delete");
-
             // Entity-level active state (Lua: entity.enabled). Disabling
             // an Entity pauses every attached script's ticking without
             // touching each script's own enabled flag - see Entity::enabled.
             // The prefab mark covers the whole row.
             PrefabField prefabField("enabled");
 
-            FlagCheckbox("##Enabled", entity, Entity::EntityFlag::ENABLED);
+            FlagCheckbox("##Enabled", entity, Entity::EntityFlag::ENABLED, false);
             Tooltip(Get("editor.tooltip.entity.enabled").c_str());
             ImGui::SameLine();
 
-            InspectorNameRow(entity.name, entity.id, state.allowDelete ? HeaderButtonsWidth({deleteLabel.c_str()}) : 0.0f,
-                             "editor.tooltip.inspector.name");
+            if (InspectorNameRow(entity.name, entity.id, state.allowDelete, "editor.tooltip.inspector.name")) ImGui::OpenPopup("entity_menu");
+        }
 
-            if (state.allowDelete) {
-                ImGui::SameLine();
+        if (state.allowDelete) {
+            // Not the Delete key while typing: it deletes text there.
+            bool deletePressed = state.allowDeleteKey && !ImGui::GetIO().WantTextInput && InputManager::GetKeyDown(SDL_SCANCODE_DELETE);
 
-                // Not the Delete key while typing: it deletes text there.
-                if (DangerButton(deleteLabel.c_str())
-                    || (!ImGui::GetIO().WantTextInput && InputManager::GetKeyDown(SDL_SCANCODE_DELETE)))
-                {
-                    deleteRequested = true;
-                    if (open) *open = false;
-                }
-                Tooltip(Get("editor.tooltip.entity.common.delete").c_str());
+            if (ImGui::BeginPopup("entity_menu")) {
+                if (DangerMenuAction(Get("common.delete"), "editor.tooltip.entity.common.delete")) deletePressed = true;
+                ImGui::EndPopup();
+            }
+
+            if (deletePressed) {
+                deleteRequested = true;
+                if (open) *open = false;
             }
         }
         ImGui::PopID();
@@ -6651,7 +6846,7 @@ namespace ImGuiDrawFunctions {
         DrawPersistenceFields(entity);
 
         // ── Snap to Wall / Snap to Floor, under Persist Between Levels ───────
-        if (state.allowSnapToWall || state.allowSnapToFloor) {
+        if (!uiEntity && (state.allowSnapToWall || state.allowSnapToFloor)) {
             ImGui::PushID("snap_buttons");
 
             using WallSnapStatus = EntityInspectorState::WallSnapStatus;
@@ -6744,7 +6939,7 @@ namespace ImGuiDrawFunctions {
         // A Transform field, drawn here rather than in its foldout. Prefab
         // marks are the Transform's; the component foldouts below start
         // their own.
-        if (ComponentTransform *transform = entity.GetComponent<ComponentTransform>()) {
+        if (ComponentTransform *transform = uiEntity ? nullptr : entity.GetComponent<ComponentTransform>()) {
             ImGui::PushID("height_mode");
             BeginPrefabFields(entity, CMP_TRANSFORM, transform->instanceID);
 
@@ -6783,7 +6978,7 @@ namespace ImGuiDrawFunctions {
 
         // ── Components ───────────────────────────────────────────────────────
         // One foldout per component instance, Unity style. An entity can have
-        // several of every type except Transform; headers of the same type
+        // several of every type except the Transforms; headers of the same type
         // can be dragged onto each other to reorder them - the first one is
         // what entity.<component> returns in Lua. Removing and moving wait
         // until every section is drawn: they shift components around in
@@ -6814,12 +7009,14 @@ namespace ImGuiDrawFunctions {
         ) {
             BeginPrefabFields(entity, componentType, instanceID);
 
+            const bool movable = componentType != CMP_TRANSFORM && componentType != CMP_UI_TRANSFORM;
+
             ComponentHeader header;
             header.label = PrefabCardLabel(entity, componentType, instanceID, label);
             header.componentType = componentType;
             header.instanceID = instanceID;
-            header.canMoveUp = componentType != CMP_TRANSFORM && indexInType > 0;
-            header.canMoveDown = componentType != CMP_TRANSFORM && indexInType + 1 < countInType;
+            header.canMoveUp = movable && indexInType > 0;
+            header.canMoveDown = movable && indexInType + 1 < countInType;
 
             bool enabled = true;
             const std::string enabledTooltip = Get("editor.tooltip.entity.component_enabled");
@@ -6850,10 +7047,29 @@ namespace ImGuiDrawFunctions {
                 case CMP_PARTICLE_EMITTER:
                     if (const auto *c = entity.GetComponentInstance<ComponentParticleEmitter>(instanceID)) { enabled = c->isActive; header.enabled = &enabled; }
                     break;
+                case CMP_UI_SPRITE:
+                    if (const auto *c = entity.GetComponentInstance<ComponentUISprite>(instanceID)) { enabled = c->isActive; header.enabled = &enabled; }
+                    break;
                 default: break;
             }
 
-            if (componentType != CMP_TRANSFORM) {
+            if (componentType == CMP_UI_TRANSFORM) {
+                header.drawMenuItems = [&entity] {
+                    if (!ImGui::MenuItem(Get("editor.ui.transform.reset_all").c_str())) return;
+
+                    if (auto *c = entity.GetComponent<ComponentUITransform>()) {
+                        const ComponentUITransform defaults;
+                        c->position = defaults.position;
+                        c->rotation = defaults.rotation;
+                        c->scale = defaults.scale;
+                        c->anchorMin = defaults.anchorMin;
+                        c->anchorMax = defaults.anchorMax;
+                        c->pivot = defaults.pivot;
+                    }
+                };
+            }
+
+            if (movable) {
                 header.onHeaderItem = [&] {
                     if (ImGui::BeginDragDropSource()) {
                         const ComponentDragPayload payload{componentType, instanceID};
@@ -6894,6 +7110,14 @@ namespace ImGuiDrawFunctions {
                             case CMP_FLIPBOOK:
                                 if (const auto reference = acceptAsset(AssetKind::Flipbook))
                                     if (auto *c = entity.GetComponentInstance<ComponentFlipbook>(instanceID)) c->flipbookFileName = *reference;
+                                break;
+                            case CMP_UI_SPRITE:
+                                if (const auto reference = acceptAsset(AssetKind::Texture))
+                                    if (auto *c = entity.GetComponentInstance<ComponentUISprite>(instanceID)) c->texture = *reference;
+                                break;
+                            case CMP_UI_TEXT:
+                                if (const auto reference = acceptAsset(AssetKind::Font))
+                                    if (auto *c = entity.GetComponentInstance<ComponentUIText>(instanceID)) c->font = *reference;
                                 break;
                             default: break;
                         }
@@ -6940,6 +7164,9 @@ namespace ImGuiDrawFunctions {
                     case CMP_MONSTER_AI:
                         if (auto *c = entity.GetComponentInstance<ComponentMonsterAI>(instanceID)) c->isActive = enabled;
                         break;
+                    case CMP_UI_SPRITE:
+                        if (auto *c = entity.GetComponentInstance<ComponentUISprite>(instanceID)) c->isActive = enabled;
+                        break;
                     default: break;
                 }
             }
@@ -6971,6 +7198,7 @@ namespace ImGuiDrawFunctions {
 #define DRAW_ENTITY_COMPONENT_FOLDOUTS(Type, Bit, Storage, LabelKey) \
         if constexpr (Bit != CMP_SCRIPT) DrawComponentFoldouts(Bit, Get(LabelKey), ComponentInstancesOf<Type>(entity));
 
+        TILKY_UI_COMPONENTS(DRAW_ENTITY_COMPONENT_FOLDOUTS)
         TILKY_NORMAL_COMPONENTS(DRAW_ENTITY_COMPONENT_FOLDOUTS)
 
 #undef DRAW_ENTITY_COMPONENT_FOLDOUTS
@@ -7011,16 +7239,39 @@ namespace ImGuiDrawFunctions {
 
 #define FILL_COMPONENT_NAME(Type, Bit, Storage, LabelKey) \
             componentNames[Bit] = Get(LabelKey);
-            TILKY_NORMAL_COMPONENTS(FILL_COMPONENT_NAME)
+            if (uiEntity) {
+                TILKY_UI_COMPONENTS(FILL_COMPONENT_NAME)
+                // The two others UI uses; a Flipbook plays on its Images.
+                for (const int type : {CMP_SCRIPT, CMP_FLIPBOOK}) componentNames[type] = GetComponentDisplayName(type);
+            }
+            else {
+                TILKY_NORMAL_COMPONENTS(FILL_COMPONENT_NAME)
+            }
 #undef FILL_COMPONENT_NAME
 
             ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
+
+            // A searchable dropdown drawn as a full-width button, like the
+            // sector inspector's Add Script.
+            const std::string addLabel = Get("entity.add_component");
+            const ImVec2 buttonPos = ImGui::GetCursorScreenPos();
+            const ImVec2 buttonSize(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight());
+            ImDrawList *drawList = ImGui::GetWindowDrawList();
+
+            ImGui::PushStyleColor(ImGuiCol_FrameBg, ImGui::GetStyleColorVec4(ImGuiCol_Button));
+            ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImGui::GetStyleColorVec4(ImGuiCol_ButtonHovered));
             FieldWidth(-FLT_MIN);
-            if (SearchCombo::Begin("##AddComponent", Get("entity.add_component_placeholder").c_str())) {
+            const bool addOpen = SearchCombo::Begin("##AddComponent", "", ImGuiComboFlags_NoArrowButton);
+            ImGui::PopStyleColor(2);
+
+            // Into the inspector's own list: the open dropdown is another window.
+            const ImVec2 labelSize = ImGui::CalcTextSize(addLabel.c_str());
+            drawList->AddText(ImVec2(buttonPos.x + (buttonSize.x - labelSize.x) * 0.5f, buttonPos.y + (buttonSize.y - labelSize.y) * 0.5f),
+                              ImGui::GetColorU32(ImGuiCol_Text), addLabel.c_str());
+
+            if (addOpen) {
                 for (int i = 0; i < CMP_COUNT; i++) {
-                    if (i == CMP_TRANSFORM || componentNames[i].empty()) continue;
+                    if (i == CMP_TRANSFORM || i == CMP_UI_TRANSFORM || componentNames[i].empty()) continue;
                     if (SearchCombo::Item(componentNames[i].c_str())) AddEditorComponentByType(entity, i);
                 }
                 SearchCombo::End();
@@ -7047,10 +7298,9 @@ namespace ImGuiDrawFunctions {
             {
                 // A UI entity only reaches the mask while it's drawn under the
                 // post shaders.
-                const bool isUI = entity.componentsMask.test(static_cast<size_t>(CMP_UI_TRANSFORM));
                 PrefabField prefabField("shaderMask");
                 DrawShaderMaskField(entity, Entity::EntityFlag::MASK_ONLY,
-                                    !isUI || entity.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS));
+                                    !uiEntity || entity.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS));
             }
             ImGui::PopID();
         }
@@ -7081,22 +7331,366 @@ namespace ImGuiDrawFunctions {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    //  UI component fields
+    // ─────────────────────────────────────────────────────────────────────────
+
+    // Float3Row for two fields, limited to min..max (both 0: no limit).
+    static Float3RowResult Float2Row(const std::string &label, const char *id, float *v, const float speed,
+                                     const float min, const float max, const char *format, const char *tooltipKey) {
+        Float3RowResult result;
+        RowLabel(label.c_str());
+
+        ImGui::SetNextItemWidth(WidthBeforeReset());
+        result.changed = ImGui::DragFloat2(id, v, speed, min, max, format);
+        Tooltip(Get(tooltipKey).c_str());
+
+        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+        result.reset = ResetIconButton(id);
+        return result;
+    }
+
+    // A UI colour: RGBA 0..1, filling the value column.
+    static void UIColorRow(const std::string &label, Vector4 &color, const char *tooltipKey) {
+        RowLabel(label.c_str());
+        ImGui::ColorEdit4(("##" + label).c_str(), &color.x,
+                          ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf | ImGuiColorEditFlags_Float |
+                          CompactColorFlags(ImGui::GetContentRegionAvail().x, 4));
+        Tooltip(Get(tooltipKey).c_str());
+    }
+
+    struct UIAnchorPreset {
+        const char *labelKey;
+        Vector2 min;
+        Vector2 max;
+    };
+
+    // The first nine, where min and max meet, are the pivot's presets too.
+    static constexpr int UI_POINT_PRESET_COUNT = 9;
+    static const UIAnchorPreset UI_ANCHOR_PRESETS[] = {
+        {"editor.ui.anchor.top_left",           {0.0f, 0.0f}, {0.0f, 0.0f}},
+        {"editor.ui.anchor.top_center",         {0.5f, 0.0f}, {0.5f, 0.0f}},
+        {"editor.ui.anchor.top_right",          {1.0f, 0.0f}, {1.0f, 0.0f}},
+        {"editor.ui.anchor.middle_left",        {0.0f, 0.5f}, {0.0f, 0.5f}},
+        {"editor.ui.anchor.center",             {0.5f, 0.5f}, {0.5f, 0.5f}},
+        {"editor.ui.anchor.middle_right",       {1.0f, 0.5f}, {1.0f, 0.5f}},
+        {"editor.ui.anchor.bottom_left",        {0.0f, 1.0f}, {0.0f, 1.0f}},
+        {"editor.ui.anchor.bottom_center",      {0.5f, 1.0f}, {0.5f, 1.0f}},
+        {"editor.ui.anchor.bottom_right",       {1.0f, 1.0f}, {1.0f, 1.0f}},
+        {"editor.ui.anchor.horizontal_stretch", {0.0f, 0.5f}, {1.0f, 0.5f}},
+        {"editor.ui.anchor.vertical_stretch",   {0.5f, 0.0f}, {0.5f, 1.0f}},
+        {"editor.ui.anchor.full_stretch",       {0.0f, 0.0f}, {1.0f, 1.0f}},
+    };
+
+    // A dropdown of the first `count` presets as little pictures, three a row.
+    // Its preview names the preset min and max are at. `drawBelow` adds to the
+    // open list. Returns the one clicked, or null.
+    static const UIAnchorPreset *UIAnchorPresetRow(const std::string &label, const int count, const Vector2 &min, const Vector2 &max,
+                                                   const std::function<void()> &drawBelow = {}) {
+        const UIAnchorPreset *picked = nullptr;
+        const auto same = [](const Vector2 &a, const Vector2 &b) { return a.x == b.x && a.y == b.y; };
+
+        const char *currentKey = "editor.ui.anchor.custom";
+        for (int i = 0; i < count; ++i)
+            if (same(UI_ANCHOR_PRESETS[i].min, min) && same(UI_ANCHOR_PRESETS[i].max, max)) currentKey = UI_ANCHOR_PRESETS[i].labelKey;
+
+        if (!ImGui::BeginCombo(LabelRow(label).c_str(), Get(currentKey).c_str(), ImGuiComboFlags_HeightLargest)) return nullptr;
+
+        constexpr float buttonSize = 34.0f;
+        constexpr float iconSize = 24.0f;
+        constexpr ImU32 markColor = IM_COL32(95, 175, 255, 255);
+
+        for (int i = 0; i < count; ++i) {
+            const UIAnchorPreset &preset = UI_ANCHOR_PRESETS[i];
+
+            if (i == UI_POINT_PRESET_COUNT) ImGui::Separator();
+            if (i % 3 != 0) ImGui::SameLine();
+
+            ImGui::PushID(i);
+            if (ImGui::Button("##preset", ImVec2(buttonSize, buttonSize))) {
+                picked = &preset;
+                ImGui::CloseCurrentPopup();
+            }
+            Tooltip(Get(preset.labelKey).c_str());
+
+            const ImVec2 itemMin = ImGui::GetItemRectMin();
+            const ImVec2 boxMin(itemMin.x + (buttonSize - iconSize) * 0.5f, itemMin.y + (buttonSize - iconSize) * 0.5f);
+            const ImVec2 markMin(boxMin.x + preset.min.x * iconSize, boxMin.y + preset.min.y * iconSize);
+            const ImVec2 markMax(boxMin.x + preset.max.x * iconSize, boxMin.y + preset.max.y * iconSize);
+
+            ImDrawList *drawList = ImGui::GetWindowDrawList();
+            drawList->AddRect(boxMin, ImVec2(boxMin.x + iconSize, boxMin.y + iconSize), ImGui::GetColorU32(ImGuiCol_TextDisabled));
+            if (same(preset.min, preset.max)) drawList->AddCircleFilled(markMin, 3.0f, markColor);
+            else {
+                drawList->AddRectFilled(markMin, markMax, IM_COL32(95, 175, 255, 110));
+                drawList->AddRect(markMin, markMax, markColor);
+            }
+            ImGui::PopID();
+        }
+
+        if (drawBelow) drawBelow();
+
+        ImGui::EndCombo();
+        return picked;
+    }
+
+    // The element's own box, with a dot to drag for the pivot.
+    static void DrawUIPivotDiagram(Vector2 &pivot) {
+        constexpr float size = 110.0f;
+
+        ImGui::Separator();
+        ImGui::InvisibleButton("##UIPivotDiagram", ImVec2(size, size));
+        const ImVec2 boxMin = ImGui::GetItemRectMin();
+        const ImVec2 boxMax = ImGui::GetItemRectMax();
+
+        if (ImGui::IsItemActive()) {
+            const ImVec2 mouse = ImGui::GetMousePos();
+            pivot = {std::clamp((mouse.x - boxMin.x) / size, 0.0f, 1.0f), std::clamp((mouse.y - boxMin.y) / size, 0.0f, 1.0f)};
+        }
+        Tooltip(Get("editor.ui.transform.pivot_diagram_hint").c_str());
+
+        const ImU32 lineColor = ImGui::GetColorU32(ImGuiCol_Border);
+        const ImVec2 middle((boxMin.x + boxMax.x) * 0.5f, (boxMin.y + boxMax.y) * 0.5f);
+        const ImVec2 dot(boxMin.x + pivot.x * size, boxMin.y + pivot.y * size);
+
+        ImDrawList *drawList = ImGui::GetWindowDrawList();
+        drawList->AddRectFilled(boxMin, boxMax, ImGui::GetColorU32(ImGuiCol_FrameBg));
+        drawList->AddLine(ImVec2(middle.x, boxMin.y), ImVec2(middle.x, boxMax.y), lineColor);
+        drawList->AddLine(ImVec2(boxMin.x, middle.y), ImVec2(boxMax.x, middle.y), lineColor);
+        drawList->AddRect(boxMin, boxMax, ImGui::GetColorU32(ImGuiCol_TextDisabled));
+        drawList->AddCircleFilled(dot, 5.0f, IM_COL32(90, 220, 255, 255));
+        drawList->AddCircle(dot, 5.0f, IM_COL32(20, 20, 20, 255), 0, 1.5f);
+    }
+
+    static void DrawUITransformFields(ComponentUITransform &transform) {
+        // Position and rotation belong to each instance, never a prefab field.
+        if (Float2Row(Get("editor.ui.transform.position"), "##UIPosition", &transform.position.x, 1.0f, 0.0f, 0.0f, "%.1f",
+                      "editor.ui.transform.tooltip_position").reset) transform.position = {0.0f, 0.0f};
+
+        RowLabel(Get("editor.ui.transform.rotation").c_str());
+        ImGui::SetNextItemWidth(WidthBeforeReset());
+        ImGui::DragFloat("##UIRotation", &transform.rotation, 1.0f, 0.0f, 0.0f, "%.2f deg");
+        Tooltip(Get("editor.ui.transform.tooltip_rotation").c_str());
+        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+        if (ResetIconButton("##UIRotation")) transform.rotation = 0.0f;
+
+        {
+            // No limits: a negative scale flips the element. In pixels, so whole steps.
+            PrefabField prefabField("scale");
+            if (Float2Row(Get("editor.ui.transform.scale"), "##UIScale", &transform.scale.x, 1.0f, 0.0f, 0.0f, "%.1f",
+                          "editor.ui.transform.tooltip_scale").reset) transform.scale = {1.0f, 1.0f};
+        }
+        {
+            PrefabField prefabField("anchorMin");
+            if (Float2Row(Get("editor.ui.transform.anchor_min"), "##UIAnchorMin", &transform.anchorMin.x, 0.001f, 0.0f, 1.0f, "%.3f",
+                          "editor.ui.transform.tooltip_anchor_min").reset) transform.anchorMin = {0.5f, 0.5f};
+        }
+        {
+            PrefabField prefabField("anchorMax");
+            if (Float2Row(Get("editor.ui.transform.anchor_max"), "##UIAnchorMax", &transform.anchorMax.x, 0.001f, 0.0f, 1.0f, "%.3f",
+                          "editor.ui.transform.tooltip_anchor_max").reset) transform.anchorMax = {0.5f, 0.5f};
+        }
+
+        if (const UIAnchorPreset *preset = UIAnchorPresetRow(Get("editor.ui.transform.anchor_presets"),
+                                                             static_cast<int>(std::size(UI_ANCHOR_PRESETS)),
+                                                             transform.anchorMin, transform.anchorMax)) {
+            transform.anchorMin = preset->min;
+            transform.anchorMax = preset->max;
+        }
+
+        // Typed values can be out of range, and Max may not be before Min.
+        transform.anchorMin.x = std::clamp(transform.anchorMin.x, 0.0f, 1.0f);
+        transform.anchorMin.y = std::clamp(transform.anchorMin.y, 0.0f, 1.0f);
+        transform.anchorMax.x = std::clamp(transform.anchorMax.x, transform.anchorMin.x, 1.0f);
+        transform.anchorMax.y = std::clamp(transform.anchorMax.y, transform.anchorMin.y, 1.0f);
+
+        {
+            PrefabField prefabField("pivot");
+            if (Float2Row(Get("editor.ui.transform.pivot"), "##UIPivot", &transform.pivot.x, 0.001f, 0.0f, 1.0f, "%.3f",
+                          "editor.ui.transform.tooltip_pivot").reset) transform.pivot = {0.5f, 0.5f};
+        }
+
+        if (const UIAnchorPreset *preset = UIAnchorPresetRow(Get("editor.ui.transform.pivot_presets"), UI_POINT_PRESET_COUNT,
+                                                             transform.pivot, transform.pivot,
+                                                             [&transform] { DrawUIPivotDiagram(transform.pivot); }))
+            transform.pivot = preset->min;
+
+        transform.pivot.x = std::clamp(transform.pivot.x, 0.0f, 1.0f);
+        transform.pivot.y = std::clamp(transform.pivot.y, 0.0f, 1.0f);
+
+        BeginSection(Get("editor.ui.transform.resolved").c_str());
+        RowLabel(Get("editor.ui.transform.resolved_position").c_str());
+        ImGui::TextDisabled("%.3f, %.3f", transform.resolvedPosition.x, transform.resolvedPosition.y);
+        Tooltip(Get("editor.ui.transform.tooltip_resolved").c_str());
+        RowLabel(Get("editor.ui.transform.resolved_size").c_str());
+        ImGui::TextDisabled("%.3f, %.3f", transform.resolvedSize.x, transform.resolvedSize.y);
+        Tooltip(Get("editor.ui.transform.tooltip_resolved").c_str());
+        EndSection();
+    }
+
+    // `transform` is the owner's, for Set Native Size; may be null.
+    static void DrawUISpriteFields(ComponentUISprite &sprite, ComponentUITransform *transform) {
+        {
+            PrefabField prefabField("texture");
+            RowLabel(Get("inspector.texture").c_str());
+            MapEditorInternal::DrawTextureThumbnailField(sprite.texture, MapEditorInternal::textureFieldSize, nullptr, [&] {
+                const auto *texture = sprite.texture.empty() ? nullptr : MapEditorInternal::GetEditorTexture(sprite.texture);
+                if (texture == nullptr || transform == nullptr || texture->width <= 0 || texture->height <= 0) {
+                    ImGui::NewLine(); // ends the line Clear left open
+                    return;
+                }
+
+                const bool stretched = transform->anchorMin.x != transform->anchorMax.x || transform->anchorMin.y != transform->anchorMax.y;
+                ImGui::BeginDisabled(stretched);
+                if (ImGui::SmallButton(Get("editor.ui.sprite.native_size").c_str()))
+                    transform->scale = {static_cast<float>(texture->width), static_cast<float>(texture->height)};
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
+                    ShowWrappedTooltip(Get(stretched ? "editor.tooltip.ui.sprite.native_size_stretched" : "editor.tooltip.ui.sprite.native_size").c_str());
+            });
+        }
+
+        if (sprite.texture.empty()) {
+            ImGui::PushTextWrapPos(0.0f);
+            SmallMetaText("%s", Get(sprite.fillWhenEmpty ? "editor.ui.sprite.no_texture" : "editor.ui.sprite.no_texture_no_fill").c_str());
+            ImGui::PopTextWrapPos();
+        }
+        else if (MapEditorInternal::GetEditorTexture(sprite.texture) == nullptr) WarningText(Get("editor.ui.sprite.missing_texture").c_str());
+
+        {
+            PrefabField prefabField("color");
+            UIColorRow(Get("editor.ui.sprite.color"), sprite.color, "editor.tooltip.ui.sprite.color");
+        }
+        {
+            PrefabField prefabField("fillWhenEmpty");
+            CheckboxRow(Get("editor.ui.sprite.fill_when_empty").c_str(), &sprite.fillWhenEmpty);
+            Tooltip(Get("editor.tooltip.ui.sprite.fill_when_empty").c_str());
+        }
+        {
+            PrefabField prefabField("drawOrder");
+            ImGui::DragInt(LabelRow(Get("editor.ui.sprite.draw_order")).c_str(), &sprite.drawOrder, 0.1f);
+            Tooltip(Get("editor.tooltip.ui.sprite.draw_order").c_str());
+        }
+    }
+
+    static void DrawUITextFields(ComponentUIText &text) {
+        {
+            PrefabField prefabField("text");
+            const ImVec2 editorMin = ImGui::GetCursorScreenPos();
+            ImGui::InputTextMultiline("##UITextEditor", &text.text, ImVec2(-FLT_MIN, ImGui::GetTextLineHeightWithSpacing() * 5.0f),
+                                      ImGuiInputTextFlags_AllowTabInput);
+
+            if (text.text.empty() && !ImGui::IsItemActive()) {
+                const ImVec2 padding = ImGui::GetStyle().FramePadding;
+                ImGui::GetWindowDrawList()->AddText(ImVec2(editorMin.x + padding.x, editorMin.y + padding.y),
+                                                    ImGui::GetColorU32(ImGuiCol_TextDisabled), Get("editor.ui.text.hint").c_str());
+            }
+        }
+        {
+            PrefabField prefabField("font");
+            MapEditorInternal::DrawAssetField(Get("editor.ui.text.font").c_str(), text.font, AssetKind::Font);
+            if (text.font.empty()) SmallMetaText("%s", Get("editor.ui.text.default_font").c_str());
+        }
+        {
+            PrefabField prefabField("fontSize");
+            if (ImGui::DragFloat(LabelRow(Get("editor.ui.text.font_size")).c_str(), &text.fontSize, 0.25f, 0.0f, 1000.0f, "%.1f"))
+                text.fontSize = std::max(0.0f, text.fontSize);
+            Tooltip(Get("editor.tooltip.ui.text.font_size").c_str());
+        }
+        {
+            PrefabField prefabField("color");
+            UIColorRow(Get("editor.ui.text.color"), text.color, "editor.tooltip.ui.text.color");
+        }
+
+        // Instead of the text above: prefix + a variable's value + suffix.
+        BeginSection(Get("editor.ui.text.variable_section").c_str());
+        {
+            PrefabField prefabField("variable");
+            RowLabel(Get("editor.ui.text.variable").c_str());
+            DrawEventVariablePicker("##Variable", text.variable, -FLT_MIN);
+            Tooltip(Get("editor.ui.text.tooltip.variable").c_str());
+        }
+
+        ImGui::BeginDisabled(text.variable == 0);
+        {
+            PrefabField prefabField("prefix");
+            ImGui::InputText(LabelRow(Get("editor.ui.text.prefix")).c_str(), &text.prefix);
+            Tooltip(Get("editor.ui.text.tooltip.prefix").c_str());
+        }
+        {
+            PrefabField prefabField("suffix");
+            ImGui::InputText(LabelRow(Get("editor.ui.text.suffix")).c_str(), &text.suffix);
+            Tooltip(Get("editor.ui.text.tooltip.suffix").c_str());
+        }
+        ImGui::EndDisabled();
+
+        if (text.variable != 0)
+            SmallMetaText("%s %s", Get("editor.ui.text.shows").c_str(), LevelManager::CurrentLevel().ShownUIText(text).c_str());
+        EndSection();
+    }
+
+    // One state's tint and texture.
+    static void DrawUIButtonState(const char *labelKey, const char *tooltipKey, const char *colorField, Vector4 &color,
+                                  const char *textureField, std::string &texture) {
+        ImGui::PushID(colorField);
+        BeginSection(Get(labelKey).c_str());
+        {
+            PrefabField prefabField(colorField);
+            UIColorRow(Get("editor.ui.button.tint"), color, tooltipKey);
+        }
+        {
+            PrefabField prefabField(textureField);
+            RowLabel(Get("editor.ui.button.texture").c_str());
+            MapEditorInternal::DrawTextureThumbnailField(texture, MapEditorInternal::textureFieldSize,
+                                                         Get("editor.tooltip.ui.button.texture").c_str());
+        }
+        EndSection();
+        ImGui::PopID();
+    }
+
+    static void DrawUIButtonFields(Entity &entity, ComponentUIButton &button) {
+        if (LevelManager::CurrentLevel().ui_buttons.Get(entity.id) != &button) WarningText(Get("editor.ui.button.not_first").c_str());
+        else if (!entity.HasComponent<ComponentUISprite>()) WarningText(Get("editor.ui.button.no_sprite").c_str());
+
+        {
+            PrefabField prefabField("interactable");
+            CheckboxRow(Get("editor.ui.button.interactable").c_str(), &button.interactable);
+            Tooltip(Get("editor.tooltip.ui.button.interactable").c_str());
+        }
+
+        DrawUIButtonState("editor.ui.button.normal", "editor.tooltip.ui.button.normal",
+                          "normalColor", button.normalColor, "normalTexture", button.normalTexture);
+        DrawUIButtonState("editor.ui.button.hover", "editor.tooltip.ui.button.hover",
+                          "hoverColor", button.hoverColor, "hoverTexture", button.hoverTexture);
+        DrawUIButtonState("editor.ui.button.pressed", "editor.tooltip.ui.button.pressed",
+                          "pressedColor", button.pressedColor, "pressedTexture", button.pressedTexture);
+        DrawUIButtonState("editor.ui.button.disabled", "editor.tooltip.ui.button.disabled",
+                          "disabledColor", button.disabledColor, "disabledTexture", button.disabledTexture);
+
+        BeginSection(Get("editor.ui.button.sounds").c_str());
+        {
+            PrefabField prefabField("hoverSound");
+            MapEditorInternal::DrawAssetField(Get("editor.ui.button.hover_sound").c_str(), button.hoverSound, AssetKind::Sound);
+            Tooltip(Get("editor.tooltip.ui.button.hover_sound").c_str());
+        }
+        {
+            PrefabField prefabField("clickSound");
+            MapEditorInternal::DrawAssetField(Get("editor.ui.button.click_sound").c_str(), button.clickSound, AssetKind::Sound);
+            Tooltip(Get("editor.tooltip.ui.button.click_sound").c_str());
+        }
+        EndSection();
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     //  Component fields
     // ─────────────────────────────────────────────────────────────────────────
     void DrawComponentFields(Entity &entity, const int componentType, const std::uint64_t instanceID, const bool _draggable) {
         constexpr bool draggable = true;
 
         // Sprite/Model/Collider/AudioSource sit at an offset from the Transform.
-        auto DrawOffsetSection = [&](Vector3 &offset, const char* tooltipKey = "editor.tooltip.component.offset", const float speed = 1.0f) {
+        auto DrawOffsetRow = [&](Vector3 &offset, const char* tooltipKey = "editor.tooltip.component.offset", const float speed = 1.0f) {
             {
                 PrefabField prefabField("offset");
-                BeginSection(Get("component.offset").c_str());
-                ImGui::TextDisabled("X                Y               Z");
-                FieldWidth(220.0f);
-                InputOrDrag3("##offset", &offset.x, draggable, speed);
-                Tooltip(Get(tooltipKey).c_str());
-                ResetFloat3Button("rst_offset", &offset.x);
-                EndSection();
+                if (Float3Row(Get("component.offset"), "##offset", &offset.x, draggable, speed, Get(tooltipKey).c_str()).reset) offset = {0.0f, 0.0f, 0.0f};
             }
         };
 
@@ -7107,17 +7701,10 @@ namespace ImGuiDrawFunctions {
             auto* c = entity.GetComponent<ComponentTransform>();
 
             if (c) {
-                BeginSection("Position");
-                ImGui::TextDisabled("X                Y               Z");
-                FieldWidth(220.0f);
-
-                if (InputOrDrag3("##pos", &c->position.x, draggable)) c->isDirty = true;
-
-                ResetFloat3Button("rst_pos", &c->position.x);
-                EndSection();
-
-                BeginSection("Rotation");
-                ImGui::TextDisabled("X                Y               Z");
+                if (const Float3RowResult row = Float3Row(Get("component.transform.position"), "##pos", &c->position.x, draggable); row.changed || row.reset) {
+                    if (row.reset) c->position = {0.0f, 0.0f, 0.0f};
+                    c->isDirty = true;
+                }
 
                 static ID rotationEditorOwner = INVALID_ENTITY_ID;
                 static Vector3 rotationEuler = {0.0f, 0.0f, 0.0f};
@@ -7137,46 +7724,42 @@ namespace ImGuiDrawFunctions {
                     rotationEuler = c->rotation.ToEulerDegrees();
                 }
 
-                FieldWidth(220.0f);
-
-                if (InputOrDrag3("##rotation", &rotationEuler.x, draggable)) {
+                if (const Float3RowResult row = Float3Row(Get("component.transform.rotation"), "##rotation", &rotationEuler.x, draggable); row.changed || row.reset) {
+                    if (row.reset) rotationEuler = {0.0f, 0.0f, 0.0f};
                     c->rotation = Quaternion::FromEulerDegrees(rotationEuler.x, rotationEuler.y, rotationEuler.z);
                     c->isDirty = true;
                 }
 
-                // ImGui::SameLine();
-                //
-                // if (ImGui::Button("Reset##rst_rotation")) {
-                //     rotationEuler = {0.0f, 0.0f, 0.0f};
-                //     c->rotation = Quaternion::Identity();
-                //     c->isDirty = true;
-                // }
-
-                ResetFloat3Button("##rotation", &c->rotation.x);
-
-                EndSection();
-
                 {
                     PrefabField prefabField("scale");
-                    BeginSection("Scale");
-                    ImGui::TextDisabled("X                Y               Z");
-                    FieldWidth(220.0f);
 
                     // A multiplier (1 = as authored), so small steps.
                     constexpr float TRANSFORM_SCALE_SPEED = 0.01f;
-                    if (InputOrDrag3("##scale", &c->scale.x, draggable, TRANSFORM_SCALE_SPEED)) c->isDirty = true;
-
-                    ImGui::PushID("rst_scale");
-                    ImGui::SameLine();
-                    if (ImGui::SmallButton("Reset")) {
-                        c->scale = {1.0f, 1.0f, 1.0f};
+                    if (const Float3RowResult row = Float3Row(Get("component.transform.scale"), "##scale", &c->scale.x, draggable, TRANSFORM_SCALE_SPEED);
+                        row.changed || row.reset) {
+                        if (row.reset) c->scale = {1.0f, 1.0f, 1.0f};
                         c->isDirty = true;
                     }
-                    ImGui::PopID();
-                    EndSection();
                 }
             }
             else ImGui::TextDisabled("Transform component missing");
+        }
+
+        // ════════════════════════════════════════════════════════════════════
+        //  UI components
+        // ════════════════════════════════════════════════════════════════════
+        else if (componentType == CMP_UI_TRANSFORM) {
+            if (auto *c = entity.GetComponent<ComponentUITransform>()) DrawUITransformFields(*c);
+        }
+        else if (componentType == CMP_UI_SPRITE) {
+            if (auto *c = entity.GetComponentInstance<ComponentUISprite>(instanceID))
+                DrawUISpriteFields(*c, entity.GetComponent<ComponentUITransform>());
+        }
+        else if (componentType == CMP_UI_TEXT) {
+            if (auto *c = entity.GetComponentInstance<ComponentUIText>(instanceID)) DrawUITextFields(*c);
+        }
+        else if (componentType == CMP_UI_BUTTON) {
+            if (auto *c = entity.GetComponentInstance<ComponentUIButton>(instanceID)) DrawUIButtonFields(entity, *c);
         }
 
         // ════════════════════════════════════════════════════════════════════
@@ -7186,9 +7769,6 @@ namespace ImGuiDrawFunctions {
             auto *c = entity.GetComponentInstance<ComponentSprite>(instanceID);
 
             if (c) {
-                BeginSection("Rendering");
-                FieldWidth(160.0f);
-
                 int directionMode = 0;
 
                 if (c->sideCount == SIDECOUNT_SINGLE) directionMode = 0;
@@ -7211,10 +7791,7 @@ namespace ImGuiDrawFunctions {
 
                 {
                     PrefabField prefabField("sideCount");
-                    ImGui::Text("%s", Get("component.sprite.directional").c_str());
-                    ImGui::SameLine();
-
-                    ImGui::SetNextItemWidth(160.0f);
+                    RowLabel(Get("component.sprite.directional").c_str());
 
                     if (SearchCombo::Combo("##sprite_direction_mode", &directionMode, directionModes, 3)) {
                         if (directionMode == 0) c->sideCount = SIDECOUNT_SINGLE;
@@ -7223,49 +7800,37 @@ namespace ImGuiDrawFunctions {
                     }
                 }
 
-                ImGui::Spacing();
-
                 {
                     PrefabField prefabField("textureFileNames");
-                    if (ImGui::SmallButton("Clear All")) for (std::string& name : c->textureFileNames) name.clear();
 
-
-                    ImGui::Spacing();
-                    ImGui::Separator();
-                    ImGui::Spacing();
-
-                    DrawDirectionalTextureSlots(c->textureFileNames, c->sideCount);
+                    if (c->sideCount == SIDECOUNT_SINGLE) {
+                        RowLabel(Get("inspector.texture").c_str());
+                        MapEditorInternal::DrawTextureThumbnailField(c->textureFileNames[0], MapEditorInternal::textureFieldSize);
+                    }
+                    else {
+                        ImGui::Spacing();
+                        DrawDirectionalTextureSlots(c->textureFileNames, c->sideCount);
+                        if (ImGui::SmallButton(Get("component.sprite.clear_all").c_str())) for (std::string& name : c->textureFileNames) name.clear();
+                        ImGui::Spacing();
+                    }
                 }
-
-                EndSection();
-
-                ImGui::Spacing();
 
                 {
                     PrefabField prefabField("color");
-                    ImGui::Text("%s", Get("component.sprite.color").c_str());
-                    ImGui::SameLine();
-                    ImGui::SetNextItemWidth(160.0f);
-
-                    if (ImGui::ColorEdit4(
-                        Get("wall.color").c_str(),
-                        &c->color.x,
-                        ImGuiColorEditFlags_AlphaBar |
-                        ImGuiColorEditFlags_AlphaPreviewHalf |
-                        ImGuiColorEditFlags_HDR |
-                        ImGuiColorEditFlags_Float
-                    )) {}
+                    RowLabel(Get("component.sprite.color").c_str());
+                    ImGui::ColorEdit4("##SpriteColor", &c->color.x,
+                                      ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf |
+                                      ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float |
+                                      CompactColorFlags(ImGui::GetContentRegionAvail().x, 4));
                 }
-
-                ImGui::Spacing();
 
                 {
                     PrefabField prefabField("isStatic");
-                    ImGui::Checkbox(Get("component.sprite.is_static").c_str(), &c->isStatic);
+                    CheckboxRow(Get("component.sprite.is_static").c_str(), &c->isStatic);
                     Tooltip(Get("editor.tooltip.component.sprite.is_static").c_str());
                 }
 
-                DrawOffsetSection(c->offset);
+                DrawOffsetRow(c->offset);
             }
             else ImGui::TextDisabled("Sprite component missing");
         }
@@ -7282,23 +7847,21 @@ namespace ImGuiDrawFunctions {
                     MapEditorInternal::DrawAssetField("Sound", c->soundFileName, AssetKind::Sound);
                     Tooltip(Get("editor.tooltip.component.audio_source.sound").c_str());
                 }
-                FieldWidth(120.0f);
                 {
                     PrefabField prefabField("pitch");
-                    InputOrDrag(Get("component.audio_source.pitch").c_str(), &c->pitch, draggable, 0.01f);
+                    InputOrDrag(LabelRow(Get("component.audio_source.pitch")).c_str(), &c->pitch, draggable, 0.01f);
                 }
-                FieldWidth(120.0f);
                 {
                     PrefabField prefabField("gain");
-                    InputOrDrag(Get("component.audio_source.gain").c_str(),  &c->gain,  draggable, 0.01f);
+                    InputOrDrag(LabelRow(Get("component.audio_source.gain")).c_str(),  &c->gain,  draggable, 0.01f);
                 }
                 {
                     PrefabField prefabField("looping");
-                    ImGui::Checkbox(Get("component.audio_source.looping").c_str(),       &c->looping);
+                    CheckboxRow(Get("component.audio_source.looping").c_str(),       &c->looping);
                 }
                 {
                     PrefabField prefabField("playOnStart");
-                    ImGui::Checkbox(Get("component.audio_source.play_on_start").c_str(), &c->playOnStart);
+                    CheckboxRow(Get("component.audio_source.play_on_start").c_str(), &c->playOnStart);
                 }
                 ImGui::BeginDisabled(c->soundFileName.empty());
                 if (ImGui::Button(Get("component.audio_source.play_sound").c_str()))
@@ -7307,47 +7870,41 @@ namespace ImGuiDrawFunctions {
                 EndSection();
 
                 BeginSection("Attenuation");
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("referenceDistance");
-                    InputOrDrag(Get("component.audio_source.ref_distance").c_str(), &c->referenceDistance, draggable, 0.1f);
+                    InputOrDrag(LabelRow(Get("component.audio_source.ref_distance")).c_str(), &c->referenceDistance, draggable, 0.1f);
                     Tooltip(Get("editor.tooltip.component.audio_source.ref_distance").c_str());
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("maxDistance");
-                    InputOrDrag(Get("component.audio_source.max_distance").c_str(), &c->maxDistance,       draggable, 1.0f);
+                    InputOrDrag(LabelRow(Get("component.audio_source.max_distance")).c_str(), &c->maxDistance,       draggable, 1.0f);
                     Tooltip(Get("editor.tooltip.component.audio_source.max_distance").c_str());
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("rollOffFactor");
-                    InputOrDrag(Get("component.audio_source.rolloff").c_str(),       &c->rollOffFactor,     draggable, 0.01f);
+                    InputOrDrag(LabelRow(Get("component.audio_source.rolloff")).c_str(),       &c->rollOffFactor,     draggable, 0.01f);
                     Tooltip(Get("editor.tooltip.component.audio_source.rolloff").c_str());
                 }
                 EndSection();
 
                 BeginSection("Cone");
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("innerConeAngle");
-                    InputOrDrag(Get("component.audio_source.inner_angle").c_str(), &c->innerConeAngle, draggable, 1.0f);
+                    InputOrDrag(LabelRow(Get("component.audio_source.inner_angle")).c_str(), &c->innerConeAngle, draggable, 1.0f);
                     Tooltip(Get("editor.tooltip.component.audio_source.inner_angle").c_str());
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("outerConeAngle");
-                    InputOrDrag(Get("component.audio_source.outer_angle").c_str(), &c->outerConeAngle, draggable, 1.0f);
+                    InputOrDrag(LabelRow(Get("component.audio_source.outer_angle")).c_str(), &c->outerConeAngle, draggable, 1.0f);
                     Tooltip(Get("editor.tooltip.component.audio_source.outer_angle").c_str());
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("outerGain");
-                    InputOrDrag(Get("component.audio_source.outer_gain").c_str(),  &c->outerGain,      draggable, 0.01f);
+                    InputOrDrag(LabelRow(Get("component.audio_source.outer_gain")).c_str(),  &c->outerGain,      draggable, 0.01f);
                 }
                 EndSection();
 
-                DrawOffsetSection(c->offset);
+                DrawOffsetRow(c->offset);
             } else { ImGui::TextDisabled("Audio component missing"); }
         }
 
@@ -7372,47 +7929,41 @@ namespace ImGuiDrawFunctions {
             auto *c = entity.GetComponentInstance<ComponentPlayerController>(instanceID);
             if (c) {
                 BeginSection("Movement");
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("speed");
-                    InputOrDrag(Get("component.player_controller.speed").c_str(), &c->speed, draggable);
+                    InputOrDrag(LabelRow(Get("component.player_controller.speed")).c_str(), &c->speed, draggable);
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("runningSpeed");
-                    InputOrDrag(Get("component.player_controller.running_speed").c_str(), &c->runningSpeed, draggable);
+                    InputOrDrag(LabelRow(Get("component.player_controller.running_speed")).c_str(), &c->runningSpeed, draggable);
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("strafeSpeed");
-                    InputOrDrag(Get("component.player_controller.strafe_speed").c_str(), &c->strafeSpeed, draggable);
+                    InputOrDrag(LabelRow(Get("component.player_controller.strafe_speed")).c_str(), &c->strafeSpeed, draggable);
                     Tooltip(Get("editor.tooltip.component.player_controller.strafe_speed").c_str());
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("runningStrafeSpeed");
-                    InputOrDrag(Get("component.player_controller.running_strafe_speed").c_str(), &c->runningStrafeSpeed, draggable);
+                    InputOrDrag(LabelRow(Get("component.player_controller.running_strafe_speed")).c_str(), &c->runningStrafeSpeed, draggable);
                 }
                 {
                     PrefabField prefabField("canOnlyRunForwards");
-                    ImGui::Checkbox(Get("component.player_controller.can_only_run_forwards").c_str(), &c->canOnlyRunForwards);
+                    CheckboxRow(Get("component.player_controller.can_only_run_forwards").c_str(), &c->canOnlyRunForwards);
                     Tooltip(Get("editor.tooltip.component.player_controller.can_only_run_forwards").c_str());
                 }
                 {
                     PrefabField prefabField("alwaysRun");
-                    ImGui::Checkbox(Get("component.player_controller.always_run").c_str(), &c->alwaysRun);
+                    CheckboxRow(Get("component.player_controller.always_run").c_str(), &c->alwaysRun);
                     Tooltip(Get("editor.tooltip.component.player_controller.always_run").c_str());
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("friction");
-                    InputOrDrag(Get("component.player_controller.friction").c_str(), &c->friction, draggable);
+                    InputOrDrag(LabelRow(Get("component.player_controller.friction")).c_str(), &c->friction, draggable);
                     Tooltip(Get("editor.tooltip.component.player_controller.friction").c_str());
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("airControl");
-                    InputOrDrag(Get("component.player_controller.air_control").c_str(), &c->airControl, draggable);
+                    InputOrDrag(LabelRow(Get("component.player_controller.air_control")).c_str(), &c->airControl, draggable);
                     Tooltip(Get("editor.tooltip.component.player_controller.air_control").c_str());
                 }
 
@@ -7421,82 +7972,71 @@ namespace ImGuiDrawFunctions {
                 BeginSection("Jumping");
                 {
                     PrefabField prefabField("canJump");
-                    ImGui::Checkbox(Get("component.player_controller.can_jump").c_str(), &c->canJump);
+                    CheckboxRow(Get("component.player_controller.can_jump").c_str(), &c->canJump);
                     Tooltip(Get("editor.tooltip.component.player_controller.can_jump").c_str());
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("jumpPower");
-                    InputOrDrag(Get("component.player_controller.jump_power").c_str(), &c->jumpPower, draggable);
+                    InputOrDrag(LabelRow(Get("component.player_controller.jump_power")).c_str(), &c->jumpPower, draggable);
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("jumpBufferMs");
-                    InputOrDrag(Get("component.player_controller.jump_buffer_ms").c_str(), &c->jumpBufferMs, draggable);
+                    InputOrDrag(LabelRow(Get("component.player_controller.jump_buffer_ms")).c_str(), &c->jumpBufferMs, draggable);
                     Tooltip(Get("editor.tooltip.component.player_controller.jump_buffer").c_str());
                 }
                 EndSection();
 
                 BeginSection("Camera");
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("eyeHeight");
-                    InputOrDrag(Get("component.player_controller.eye_height").c_str(), &c->eyeHeight, draggable);
+                    InputOrDrag(LabelRow(Get("component.player_controller.eye_height")).c_str(), &c->eyeHeight, draggable);
                     Tooltip(Get("editor.tooltip.component.player_controller.eye_height").c_str());
                 }
                 {
                     PrefabField prefabField("viewBob");
-                    ImGui::Checkbox(Get("component.player_controller.view_bob").c_str(), &c->viewBob);
+                    CheckboxRow(Get("component.player_controller.view_bob").c_str(), &c->viewBob);
                     Tooltip(Get("editor.tooltip.component.player_controller.view_bob").c_str());
                 }
                 if (c->viewBob) {
-                    FieldWidth(160.0f);
                     {
                         PrefabField prefabField("viewBobAmount");
-                        InputOrDrag(Get("component.player_controller.view_bob_amount").c_str(), &c->viewBobAmount, draggable);
+                        InputOrDrag(LabelRow(Get("component.player_controller.view_bob_amount")).c_str(), &c->viewBobAmount, draggable);
                         Tooltip(Get("editor.tooltip.component.player_controller.view_bob_amount").c_str());
                     }
-                    FieldWidth(160.0f);
                     {
                         PrefabField prefabField("viewBobSpeed");
-                        InputOrDrag(Get("component.player_controller.view_bob_speed").c_str(), &c->viewBobSpeed, draggable);
+                        InputOrDrag(LabelRow(Get("component.player_controller.view_bob_speed")).c_str(), &c->viewBobSpeed, draggable);
                         Tooltip(Get("editor.tooltip.component.player_controller.view_bob_speed").c_str());
                     }
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("sensitivityX");
-                    ImGui::SliderFloat(Get("component.player_controller.sensitivity_x").c_str(),
+                    ImGui::SliderFloat(LabelRow(Get("component.player_controller.sensitivity_x")).c_str(),
                         &c->sensitivityX, 0.001f, 2.0f);
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("sensitivityY");
-                    ImGui::SliderFloat(Get("component.player_controller.sensitivity_y").c_str(),
+                    ImGui::SliderFloat(LabelRow(Get("component.player_controller.sensitivity_y")).c_str(),
                                        &c->sensitivityY, 0.001f, 2.0f);
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("maxPitch");
-                    ImGui::SliderFloat(Get("component.player_controller.max_pitch").c_str(),
+                    ImGui::SliderFloat(LabelRow(Get("component.player_controller.max_pitch")).c_str(),
                                        &c->maxPitch, 0.0f, 360.0f);
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("minPitch");
-                    ImGui::SliderFloat(Get("component.player_controller.min_pitch").c_str(),
+                    ImGui::SliderFloat(LabelRow(Get("component.player_controller.min_pitch")).c_str(),
                                        &c->minPitch, 0.0f, 360.0f);
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("maxYaw");
-                    ImGui::SliderFloat(Get("component.player_controller.max_yaw").c_str(),
+                    ImGui::SliderFloat(LabelRow(Get("component.player_controller.max_yaw")).c_str(),
                                        &c->maxYaw, 0.0f, 360.0f);
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("minYaw");
-                    ImGui::SliderFloat(Get("component.player_controller.min_yaw").c_str(),
+                    ImGui::SliderFloat(LabelRow(Get("component.player_controller.min_yaw")).c_str(),
                                        &c->minYaw, 0.0f, 360.0f);
                 }
                 if (c->minYaw < .0f) c->minYaw = 0.0f;
@@ -7505,26 +8045,22 @@ namespace ImGuiDrawFunctions {
 
                 const auto KeyBindButton = [](const char* fieldName, SDL_Scancode* key, const std::string& label) {
                     PrefabField prefabField(fieldName);
-                    DrawKeyBindButton(fieldName, key);
-
-                    ImGui::SameLine();
-                    ImGui::TextUnformatted(label.c_str());
+                    RowLabel(label.c_str());
+                    DrawKeyBindButton(fieldName, key, -FLT_MIN);
                 };
 
                 BeginSection("Use");
                 KeyBindButton("useKey", &c->useKey, Get("component.player_controller.use_key"));
                 Tooltip(Get("editor.tooltip.component.player_controller.use_key").c_str());
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("useReach");
-                    if (InputOrDrag(Get("component.player_controller.use_reach").c_str(), &c->useReach, draggable))
+                    if (InputOrDrag(LabelRow(Get("component.player_controller.use_reach")).c_str(), &c->useReach, draggable))
                         c->useReach = std::max(0.0f, c->useReach);
                     Tooltip(Get("editor.tooltip.component.player_controller.use_reach").c_str());
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("useRayType");
-                    DrawEnumCombo(Get("component.player_controller.use_ray_type").c_str(), c->useRayType, kRayTypeOptionsWithGeneral);
+                    DrawEnumCombo(LabelRow(Get("component.player_controller.use_ray_type")).c_str(), c->useRayType, kRayTypeOptionsWithGeneral);
                     Tooltip(Get("editor.tooltip.component.player_controller.use_ray_type").c_str());
                 }
                 EndSection();
@@ -7547,30 +8083,26 @@ namespace ImGuiDrawFunctions {
             auto *c = entity.GetComponentInstance<ComponentCamera>(instanceID);
             if (c) {
                 BeginSection("Projection");
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("fov");
-                    ImGui::SliderFloat(Get("component.camera.fov").c_str(), &c->fov, 1.0f, 179.0f);
+                    ImGui::SliderFloat(LabelRow(Get("component.camera.fov")).c_str(), &c->fov, 1.0f, 179.0f);
                     Tooltip(Get("editor.tooltip.component.camera.fov").c_str());
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("aspectRatio");
-                    InputOrDrag(Get("component.camera.aspect_ratio").c_str(), &c->aspectRatio, draggable);
+                    InputOrDrag(LabelRow(Get("component.camera.aspect_ratio")).c_str(), &c->aspectRatio, draggable);
                 }
                 EndSection();
 
                 BeginSection("Clipping Planes");
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("nearPlane");
-                    InputOrDrag(Get("component.camera.near_plane").c_str(), &c->nearPlane, draggable);
+                    InputOrDrag(LabelRow(Get("component.camera.near_plane")).c_str(), &c->nearPlane, draggable);
                     Tooltip(Get("editor.tooltip.component.camera.near_plane").c_str());
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("farPlane");
-                    InputOrDrag(Get("component.camera.far_plane").c_str(),  &c->farPlane,  draggable);
+                    InputOrDrag(LabelRow(Get("component.camera.far_plane")).c_str(),  &c->farPlane,  draggable);
                     Tooltip(Get("editor.tooltip.component.camera.far_plane").c_str());
                 }
                 EndSection();
@@ -7578,12 +8110,12 @@ namespace ImGuiDrawFunctions {
                 BeginSection("Gameplay");
                 {
                     PrefabField prefabField("smoothStep");
-                    ImGui::Checkbox(Get("component.camera.smooth_step").c_str(), &c->smoothStep);
+                    CheckboxRow(Get("component.camera.smooth_step").c_str(), &c->smoothStep);
                     Tooltip(Get("editor.tooltip.component.camera.smooth_step").c_str());
                 }
                 {
                     PrefabField prefabField("smoothingSpeed");
-                    InputOrDrag(Get("component.camera.smoothing_speed").c_str(), &c->smoothingSpeed, draggable);
+                    InputOrDrag(LabelRow(Get("component.camera.smoothing_speed")).c_str(), &c->smoothingSpeed, draggable);
                     Tooltip(Get("editor.tooltip.component.camera.smoothing_speed").c_str());
                 }
             } else { ImGui::TextDisabled("Camera component missing"); }
@@ -7608,8 +8140,7 @@ namespace ImGuiDrawFunctions {
 
                 {
                     PrefabField prefabField("type");
-                    FieldWidth(140.0f);
-                    if (SearchCombo::Combo(Get("component.collider.type").c_str(),
+                    if (SearchCombo::Combo(LabelRow(Get("component.collider.type")).c_str(),
                                      &selectedColliderIndex, items, IM_ARRAYSIZE(items))) {
                         // Type decides where the collider sits in the storage, so it goes
                         // through SetType. That can move the component, so fetch it again.
@@ -7625,22 +8156,17 @@ namespace ImGuiDrawFunctions {
                     constexpr float COLLIDER_SIZE_SPEED = 0.5f;
 
                     if (c->type == COLLIDERTYPE_SPHERE) {
-                        FieldWidth(120.0f);
-                        InputOrDrag(Get("component.collider.sphere.scale").c_str(), &c->scale.x, draggable, COLLIDER_SIZE_SPEED);
+                        InputOrDrag(LabelRow(Get("component.collider.sphere.scale")).c_str(), &c->scale.x, draggable, COLLIDER_SIZE_SPEED);
                         Tooltip(Get("editor.tooltip.component.collider.sphere_radius").c_str());
                     }
                     else if (c->type == COLLIDERTYPE_CAPSULE) {
-                        FieldWidth(120.0f);
-                        InputOrDrag(Get("component.collider.sphere.scale").c_str(), &c->scale.x, draggable, COLLIDER_SIZE_SPEED);
+                        InputOrDrag(LabelRow(Get("component.collider.sphere.scale")).c_str(), &c->scale.x, draggable, COLLIDER_SIZE_SPEED);
                         Tooltip(Get("editor.tooltip.component.collider.capsule_radius").c_str());
-                        FieldWidth(120.0f);
-                        InputOrDrag(Get("component.collider.capsule.height").c_str(), &c->scale.y, draggable, COLLIDER_SIZE_SPEED);
+                        InputOrDrag(LabelRow(Get("component.collider.capsule.height")).c_str(), &c->scale.y, draggable, COLLIDER_SIZE_SPEED);
                         Tooltip(Get("editor.tooltip.component.collider.capsule_height").c_str());
                     }
                     else {
-                        ImGui::TextDisabled("X                Y               Z");
-                        FieldWidth(220.0f);
-                        InputOrDrag3("##collider_scale", &c->scale.x, draggable, COLLIDER_SIZE_SPEED);
+                        InputOrDrag3(LabelRow(Get("component.collider.box.scale")).c_str(), &c->scale.x, draggable, COLLIDER_SIZE_SPEED);
                         Tooltip(Get("editor.tooltip.component.collider.box_scale").c_str());
                     }
                 }
@@ -7650,25 +8176,23 @@ namespace ImGuiDrawFunctions {
                 BeginSection("Behaviour");
                 {
                     PrefabField prefabField("stepSize");
-                    FieldWidth(160.0f);
-                    InputOrDrag(Get("component.collider.step_size").c_str(), &c->stepSize, draggable);
+                    InputOrDrag(LabelRow(Get("component.collider.step_size")).c_str(), &c->stepSize, draggable);
                     Tooltip(Get("editor.tooltip.component.collider.step_size").c_str());
                 }
                 {
                     PrefabField prefabField("maxSlope");
-                    FieldWidth(160.0f);
-                    InputOrDrag(Get("component.collider.max_slope").c_str(), &c->maxSlope, draggable);
+                    InputOrDrag(LabelRow(Get("component.collider.max_slope")).c_str(), &c->maxSlope, draggable);
                     Tooltip(Get("editor.tooltip.component.collider.max_slope").c_str());
                     c->maxSlope = std::clamp(c->maxSlope, 0.0f, 90.0f);
                 }
                 {
                     PrefabField prefabField("isTrigger");
-                    ImGui::Checkbox(Get("component.collider.is_trigger").c_str(), &c->isTrigger);
+                    CheckboxRow(Get("component.collider.is_trigger").c_str(), &c->isTrigger);
                     Tooltip(Get("editor.tooltip.component.collider.is_trigger").c_str());
                 }
                 EndSection();
 
-                DrawOffsetSection(c->offset, "editor.tooltip.component.collider.offset", 0.01f);
+                DrawOffsetRow(c->offset, "editor.tooltip.component.collider.offset", 0.01f);
             } else ImGui::TextDisabled("Collider component missing");
         }
 
@@ -7685,26 +8209,23 @@ namespace ImGuiDrawFunctions {
                     ImGui::TextWrapped("%s", Get("component.rigidbody.no_collider").c_str());
 
                 BeginSection("Physics");
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("mass");
-                    InputOrDrag(Get("component.rigidbody.mass").c_str(),          &c->mass,         draggable);
+                    InputOrDrag(LabelRow(Get("component.rigidbody.mass")).c_str(),          &c->mass,         draggable);
                     Tooltip(Get("editor.tooltip.component.rigidbody.mass").c_str());
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("gravityScale");
-                    InputOrDrag(Get("component.rigidbody.gravityScale").c_str(),  &c->gravityScale, draggable);
+                    InputOrDrag(LabelRow(Get("component.rigidbody.gravityScale")).c_str(),  &c->gravityScale, draggable);
                     Tooltip(Get("editor.tooltip.component.rigidbody.gravity_scale").c_str());
                 }
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("friction");
-                    InputOrDrag(Get("component.rigidbody.friction").c_str(),      &c->friction,     draggable);
+                    InputOrDrag(LabelRow(Get("component.rigidbody.friction")).c_str(),      &c->friction,     draggable);
                 }
                 {
                     PrefabField prefabField("isStatic");
-                    ImGui::Checkbox(Get("component.rigidbody.is_static").c_str(), &c->isStatic);
+                    CheckboxRow(Get("component.rigidbody.is_static").c_str(), &c->isStatic);
                     Tooltip(Get("editor.tooltip.component.rigidbody.is_static").c_str());
                 }
                 EndSection();
@@ -7733,7 +8254,8 @@ namespace ImGuiDrawFunctions {
 
                 {
                     PrefabField prefabField("fileName");
-                    MapEditorInternal::DrawAssetField(Get("component.model.file_name").c_str(), c->fileName, AssetKind::Model, 64.0f);
+                    RowLabel(Get("component.model.file_name").c_str());
+                    MapEditorInternal::DrawAssetField("", c->fileName, AssetKind::Model, 64.0f);
                     Tooltip(Get("editor.tooltip.component.model.file_name").c_str());
                 }
 
@@ -7744,16 +8266,14 @@ namespace ImGuiDrawFunctions {
 
                 {
                     PrefabField prefabField("color");
-                    ImGui::Text("%s", Get("component.model.color").c_str());
-                    ImGui::SameLine();
-                    ImGui::SetNextItemWidth(160.0f);
+                    RowLabel(Get("component.model.color").c_str());
                     ImGui::ColorEdit3("##ModelColor", &c->color.x, ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float);
                     Tooltip(Get("editor.tooltip.component.model.color").c_str());
                 }
 
                 EndSection();
 
-                DrawOffsetSection(c->offset);
+                DrawOffsetRow(c->offset);
 
                 if (!c->fileName.empty()) {
                     const bool rescan = ImGui::SmallButton(Get("component.model.rescan").c_str());
@@ -7809,8 +8329,7 @@ namespace ImGuiDrawFunctions {
         else if (componentType == CMP_FLIPBOOK) {
             auto *c = entity.GetComponentInstance<ComponentFlipbook>(instanceID);
             if (c) {
-                // On a UI entity (the UI editor opens this same inspector) it
-                // drives a UI Sprite, which only ever shows slot 0.
+                // On a UI entity it drives a UI Sprite, which only ever shows slot 0.
                 const bool uiEntity = entity.HasComponent<ComponentUITransform>();
 
                 std::vector<ComponentInstanceID> sprites;
@@ -7837,13 +8356,12 @@ namespace ImGuiDrawFunctions {
                 const auto spriteLabel = [&](const int index) {
                     return index < 0
                         ? Get("component.flipbook.first_sprite")
-                        : Get(uiEntity ? "editor.ui.sprite.title" : "component.sprite") + " " + std::to_string(index + 1);
+                        : Get(uiEntity ? "component.ui_sprite" : "component.sprite") + " " + std::to_string(index + 1);
                 };
 
                 {
                     PrefabField prefabField("spriteInstanceID");
-                    FieldWidth(160.0f);
-                    if (SearchCombo::Begin(Get("component.flipbook.sprite").c_str(), spriteLabel(selectedSprite).c_str())) {
+                    if (SearchCombo::Begin(LabelRow(Get("component.flipbook.sprite")).c_str(), spriteLabel(selectedSprite).c_str())) {
                         if (SearchCombo::Item(spriteLabel(-1).c_str(), selectedSprite == -1))
                             c->spriteInstanceID = INVALID_COMPONENT_INSTANCE_ID;
 
@@ -7859,10 +8377,9 @@ namespace ImGuiDrawFunctions {
                     Tooltip(Get("editor.tooltip.component.flipbook.sprite").c_str());
                 }
 
-                FieldWidth(120.0f);
                 {
                     PrefabField prefabField("speed");
-                    InputOrDrag(Get("component.flipbook.speed").c_str(), &c->speed, draggable, 0.01f);
+                    InputOrDrag(LabelRow(Get("component.flipbook.speed")).c_str(), &c->speed, draggable, 0.01f);
                     Tooltip(Get("editor.tooltip.component.flipbook.speed").c_str());
                 }
 
@@ -7939,8 +8456,7 @@ namespace ImGuiDrawFunctions {
                         Get("component.pathfinder.input.position"), Get("component.pathfinder.input.entity")
                     };
                     const int input = static_cast<int>(c->input);
-                    FieldWidth(160.0f);
-                    if (SearchCombo::Begin(Get("component.pathfinder.input").c_str(), inputLabels[input].c_str())) {
+                    if (SearchCombo::Begin(LabelRow(Get("component.pathfinder.input")).c_str(), inputLabels[input].c_str())) {
                         for (int i = 0; i < 2; ++i)
                             if (SearchCombo::Item(inputLabels[i].c_str(), input == i)) c->input = static_cast<PathfinderInput>(i);
                         SearchCombo::End();
@@ -7950,11 +8466,9 @@ namespace ImGuiDrawFunctions {
 
                 if (c->input == PathfinderInput::POSITION) {
                     PrefabField prefabField("destination");
-                    ImGui::TextDisabled("X                Y               Z");
-                    FieldWidth(220.0f);
-                    InputOrDrag3("##destination", &c->destination.x, draggable);
-                    Tooltip(Get("editor.tooltip.component.pathfinder.destination").c_str());
-                    ResetFloat3Button("rst_destination", &c->destination.x);
+                    if (Float3Row(Get("component.pathfinder.input.position"), "##destination", &c->destination.x, draggable, 1.0f,
+                                  Get("editor.tooltip.component.pathfinder.destination").c_str()).reset)
+                        c->destination = {0.0f, 0.0f, 0.0f};
                 }
                 else {
                     {
@@ -7983,38 +8497,33 @@ namespace ImGuiDrawFunctions {
                     }
                     {
                         PrefabField prefabField("offset");
-                        ImGui::TextUnformatted(Get("component.pathfinder.offset").c_str());
-                        ImGui::TextDisabled("X                Y               Z");
-                        FieldWidth(220.0f);
-                        InputOrDrag3("##target_offset", &c->offset.x, draggable);
-                        Tooltip(Get("editor.tooltip.component.pathfinder.offset").c_str());
-                        ResetFloat3Button("rst_target_offset", &c->offset.x);
+                        if (Float3Row(Get("component.pathfinder.offset"), "##target_offset", &c->offset.x, draggable, 1.0f,
+                                      Get("editor.tooltip.component.pathfinder.offset").c_str()).reset)
+                            c->offset = {0.0f, 0.0f, 0.0f};
                     }
                 }
                 EndSection();
 
                 BeginSection(Get("component.pathfinder.movement").c_str());
-                FieldWidth(160.0f);
                 {
                     PrefabField prefabField("speed");
-                    InputOrDrag(Get("component.pathfinder.speed").c_str(), &c->speed, draggable);
+                    InputOrDrag(LabelRow(Get("component.pathfinder.speed")).c_str(), &c->speed, draggable);
                     Tooltip(Get("editor.tooltip.component.pathfinder.speed").c_str());
                     c->speed = std::max(c->speed, 0.0f);
                 }
                 {
                     PrefabField prefabField("metadata");
                     bool air = c->IsAirEntity();
-                    if (ImGui::Checkbox(Get("component.pathfinder.air").c_str(), &air)) c->SetFlag(ComponentPathfinder::IS_AIR_ENTITY, air);
+                    if (CheckboxRow(Get("component.pathfinder.air").c_str(), &air)) c->SetFlag(ComponentPathfinder::IS_AIR_ENTITY, air);
                     Tooltip(Get("editor.tooltip.component.pathfinder.air").c_str());
 
                     bool ranged = c->IsRangedEntity();
-                    if (ImGui::Checkbox(Get("component.pathfinder.ranged").c_str(), &ranged)) c->SetFlag(ComponentPathfinder::IS_RANGED_ENTITY, ranged);
+                    if (CheckboxRow(Get("component.pathfinder.ranged").c_str(), &ranged)) c->SetFlag(ComponentPathfinder::IS_RANGED_ENTITY, ranged);
                     Tooltip(Get("editor.tooltip.component.pathfinder.ranged").c_str());
                 }
                 if (c->IsRangedEntity()) {
                     PrefabField prefabField("range");
-                    FieldWidth(160.0f);
-                    InputOrDrag(Get("component.pathfinder.range").c_str(), &c->range, draggable);
+                    InputOrDrag(LabelRow(Get("component.pathfinder.range")).c_str(), &c->range, draggable);
                     Tooltip(Get("editor.tooltip.component.pathfinder.range").c_str());
                     c->range = std::max(c->range, 0.0f);
                 }
@@ -8022,18 +8531,18 @@ namespace ImGuiDrawFunctions {
                     PrefabField prefabField("metadata");
                     if (c->IsRangedEntity()) {
                         bool keepMoving = c->KeepsMovingInRange();
-                        if (ImGui::Checkbox(Get("component.pathfinder.keep_moving").c_str(), &keepMoving))
+                        if (CheckboxRow(Get("component.pathfinder.keep_moving").c_str(), &keepMoving))
                             c->SetFlag(ComponentPathfinder::KEEP_MOVING_IN_RANGE, keepMoving);
                         Tooltip(Get("editor.tooltip.component.pathfinder.keep_moving").c_str());
                     }
 
                     bool dropOff = c->CanDropOff();
-                    if (ImGui::Checkbox(Get("component.pathfinder.can_drop_off").c_str(), &dropOff))
+                    if (CheckboxRow(Get("component.pathfinder.can_drop_off").c_str(), &dropOff))
                         c->SetFlag(ComponentPathfinder::CAN_DROP_OFF, dropOff);
                     Tooltip(Get("editor.tooltip.component.pathfinder.can_drop_off").c_str());
 
                     bool doors = c->OpensDoors();
-                    if (ImGui::Checkbox(Get("component.pathfinder.opens_doors").c_str(), &doors))
+                    if (CheckboxRow(Get("component.pathfinder.opens_doors").c_str(), &doors))
                         c->SetFlag(ComponentPathfinder::OPENS_DOORS, doors);
                     Tooltip(Get("editor.tooltip.component.pathfinder.opens_doors").c_str());
                 }
@@ -8046,8 +8555,7 @@ namespace ImGuiDrawFunctions {
                         Get("component.pathfinder.facing.move_direction"), Get("component.pathfinder.facing.target"), Get("component.pathfinder.facing.none")
                     };
                     const int value = static_cast<int>(c->facing);
-                    FieldWidth(160.0f);
-                    if (SearchCombo::Begin(Get("component.pathfinder.facing").c_str(), labels[value].c_str())) {
+                    if (SearchCombo::Begin(LabelRow(Get("component.pathfinder.facing")).c_str(), labels[value].c_str())) {
                         for (int i = 0; i < 3; ++i)
                             if (SearchCombo::Item(labels[i].c_str(), value == i)) c->facing = static_cast<PathfinderFacing>(i);
                         SearchCombo::End();
@@ -8058,8 +8566,7 @@ namespace ImGuiDrawFunctions {
                     PrefabField prefabField("turning");
                     const std::string labels[] = {Get("component.pathfinder.turning.steps_45"), Get("component.pathfinder.turning.snap")};
                     const int value = static_cast<int>(c->turning);
-                    FieldWidth(160.0f);
-                    if (SearchCombo::Begin(Get("component.pathfinder.turning").c_str(), labels[value].c_str())) {
+                    if (SearchCombo::Begin(LabelRow(Get("component.pathfinder.turning")).c_str(), labels[value].c_str())) {
                         for (int i = 0; i < 2; ++i)
                             if (SearchCombo::Item(labels[i].c_str(), value == i)) c->turning = static_cast<PathfinderTurning>(i);
                         SearchCombo::End();
@@ -8072,8 +8579,7 @@ namespace ImGuiDrawFunctions {
                 {
                     const auto number = [&](const char *field, const char *labelKey, const char *tooltipKey, float *value) {
                         PrefabField prefabField(field);
-                        FieldWidth(160.0f);
-                        InputOrDrag(Get(labelKey).c_str(), value, draggable);
+                        InputOrDrag(LabelRow(Get(labelKey)).c_str(), value, draggable);
                         Tooltip(Get(tooltipKey).c_str());
                         *value = std::max(*value, 0.0f);
                     };
@@ -8106,27 +8612,24 @@ namespace ImGuiDrawFunctions {
             if (c) {
                 const auto number = [&](const char *field, const char *key, float *value, const float low = 0.0f) {
                     PrefabField prefabField(field);
-                    FieldWidth(160.0f);
-                    InputOrDrag(Get(std::string("component.particle_emitter.") + key).c_str(), value, draggable);
+                    InputOrDrag(LabelRow(Get(std::string("component.particle_emitter.") + key)).c_str(), value, draggable);
                     Tooltip(Get(std::string("editor.tooltip.component.particle_emitter.") + key).c_str());
                     *value = std::max(*value, low);
                 };
                 const auto whole = [&](const char *field, const char *key, int *value) {
                     PrefabField prefabField(field);
-                    FieldWidth(160.0f);
-                    ImGui::DragInt(Get(std::string("component.particle_emitter.") + key).c_str(), value);
+                    ImGui::DragInt(LabelRow(Get(std::string("component.particle_emitter.") + key)).c_str(), value);
                     Tooltip(Get(std::string("editor.tooltip.component.particle_emitter.") + key).c_str());
                     *value = std::max(*value, 0);
                 };
                 const auto flag = [&](const char *field, const char *key, bool *value) {
                     PrefabField prefabField(field);
-                    ImGui::Checkbox(Get(std::string("component.particle_emitter.") + key).c_str(), value);
+                    CheckboxRow(Get(std::string("component.particle_emitter.") + key).c_str(), value);
                     Tooltip(Get(std::string("editor.tooltip.component.particle_emitter.") + key).c_str());
                 };
                 const auto colorField = [&](const char *field, const char *key, Vector4 *value) {
                     PrefabField prefabField(field);
-                    FieldWidth(220.0f);
-                    ImGui::ColorEdit4(Get(std::string("component.particle_emitter.") + key).c_str(), &value->x);
+                    ImGui::ColorEdit4(LabelRow(Get(std::string("component.particle_emitter.") + key)).c_str(), &value->x);
                     Tooltip(Get(std::string("editor.tooltip.component.particle_emitter.") + key).c_str());
                 };
                 const auto textureList = [&](const char *field, const char *key, std::vector<std::string> &list) {
@@ -8176,14 +8679,12 @@ namespace ImGuiDrawFunctions {
                 BeginSection(Get("component.particle_emitter.motion").c_str());
                 {
                     PrefabField prefabField("offset");
-                    FieldWidth(220.0f);
-                    InputOrDrag3(Get("component.particle_emitter.offset").c_str(), &c->offset.x, draggable);
+                    InputOrDrag3(LabelRow(Get("component.particle_emitter.offset")).c_str(), &c->offset.x, draggable);
                     Tooltip(Get("editor.tooltip.component.particle_emitter.offset").c_str());
                 }
                 {
                     PrefabField prefabField("direction");
-                    FieldWidth(220.0f);
-                    InputOrDrag3(Get("component.particle_emitter.direction").c_str(), &c->direction.x, draggable);
+                    InputOrDrag3(LabelRow(Get("component.particle_emitter.direction")).c_str(), &c->direction.x, draggable);
                     Tooltip(Get("editor.tooltip.component.particle_emitter.direction").c_str());
                 }
                 number("spread", "spread", &c->spread);
@@ -8214,8 +8715,7 @@ namespace ImGuiDrawFunctions {
                         Get("component.particle_emitter.collision.none"), Get("component.particle_emitter.collision.die"), Get("component.particle_emitter.collision.bounce")
                     };
                     const int value = static_cast<int>(c->collision);
-                    FieldWidth(160.0f);
-                    if (SearchCombo::Begin(Get("component.particle_emitter.collision").c_str(), labels[value].c_str())) {
+                    if (SearchCombo::Begin(LabelRow(Get("component.particle_emitter.collision")).c_str(), labels[value].c_str())) {
                         for (int i = 0; i < 3; ++i)
                             if (SearchCombo::Item(labels[i].c_str(), value == i)) c->collision = static_cast<ParticleCollision>(i);
                         SearchCombo::End();
@@ -8235,10 +8735,9 @@ namespace ImGuiDrawFunctions {
                         colorField("stainColor", "stain_color", &c->stainColor);
                         {
                             PrefabField prefabField("noStainTag");
-                            FieldWidth(160.0f);
                             bool useTag = c->noStainTag != NO_TAG;
                             TagId tag = useTag ? c->noStainTag : TagId{0};
-                            if (DrawTagCombo(Get("component.particle_emitter.no_stain_tag").c_str(), tag, TagRegistry::TagKind::NORMAL, &useTag))
+                            if (DrawTagCombo(LabelRow(Get("component.particle_emitter.no_stain_tag")).c_str(), tag, TagRegistry::TagKind::NORMAL, &useTag))
                                 c->noStainTag = useTag ? tag : NO_TAG;
                             Tooltip(Get("editor.tooltip.component.particle_emitter.no_stain_tag").c_str());
                         }
@@ -8259,14 +8758,13 @@ namespace ImGuiDrawFunctions {
 
                 const auto number = [&](const char *field, const char *labelKey, const char *tooltipKey, float *value) {
                     PrefabField prefabField(field);
-                    FieldWidth(160.0f);
-                    InputOrDrag(Get(labelKey).c_str(), value, draggable);
+                    InputOrDrag(LabelRow(Get(labelKey)).c_str(), value, draggable);
                     Tooltip(Get(tooltipKey).c_str());
                     *value = std::max(*value, 0.0f);
                 };
                 const auto flag = [&](const char *field, const char *labelKey, const char *tooltipKey, bool *value) {
                     PrefabField prefabField(field);
-                    ImGui::Checkbox(Get(labelKey).c_str(), value);
+                    CheckboxRow(Get(labelKey).c_str(), value);
                     Tooltip(Get(tooltipKey).c_str());
                 };
 

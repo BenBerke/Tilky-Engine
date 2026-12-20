@@ -39,19 +39,20 @@ local function Slide(position, dt)
         slideX, slideZ = orders[entity.id].x, orders[entity.id].z
         orders[entity.id] = nil
     end
-    if slideX == 0 and slideZ == 0 then return end
+    if slideX == 0 and slideZ == 0 then return position end
 
     -- Straight on; along one wall (one axis), as Doom's P_SlideMove; or stop.
     local nx, nz = position.x + slideX * dt, position.z + slideZ * dt
-    if CanSlideTo(position, nx, nz) then position.x, position.z = nx, nz
-    elseif CanSlideTo(position, nx, position.z) then position.x = nx; slideZ = 0
-    elseif CanSlideTo(position, position.x, nz) then position.z = nz; slideX = 0
+    if CanSlideTo(position, nx, nz) then position = Vector3(nx, position.y, nz)
+    elseif CanSlideTo(position, nx, position.z) then position = Vector3(nx, position.y, position.z); slideZ = 0
+    elseif CanSlideTo(position, position.x, nz) then position = Vector3(position.x, position.y, nz); slideX = 0
     else slideX, slideZ = 0, 0 end
 
     local keep = slideFriction ^ (dt * 35)
     slideX, slideZ = slideX * keep, slideZ * keep
     -- Doom's STOPSPEED: 1/16 of a unit a tic.
     if slideX * slideX + slideZ * slideZ < (35 / 16) ^ 2 then slideX, slideZ = 0, 0 end
+    return position
 end
 
 function BecomeCorpse()
@@ -68,21 +69,20 @@ function Update()
     entity.rigidbody:Stop() -- physics doesn't move it: Slide below does, stopping at walls
 
     local transform = entity.transform
-    local position = transform.position
-    Slide(position, GameTime.deltaTime)
+    local position = Slide(transform.position, GameTime.deltaTime)
     local sector = Game.GetSectorAt(position)
     if sector == nil then return end
 
     -- The floor the body is on (or above): a room over a room has several, and
     -- floor 1 is the lowest one, so a body upstairs would drop through to it.
     local floor = sector:GetFloorHeightAt(position, sector:GetFloorIndexAt(position))
+    local height = floor
     if position.y > floor then
         local dt = GameTime.deltaTime
         fallSpeed = fallSpeed + fallAcceleration * GameTime.deltaTime
-        position.y = math.max(floor, position.y - fallSpeed * dt)
+        height = math.max(floor, position.y - fallSpeed * dt)
     else
         fallSpeed = 0
-        position.y = floor
     end
-    transform.position = position
+    transform.position = Vector3(position.x, height, position.z)
 end

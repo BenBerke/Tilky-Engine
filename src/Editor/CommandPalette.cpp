@@ -136,7 +136,7 @@ namespace CommandPalette {
             return "command_palette.scope.map";
         }
 
-        // Group combos run in whichever of the two editors is open.
+        // Group combos run in the Map and in the Scene panel.
         bool RunsIn(const Command& command, const KeyBindScope current) {
             if (command.combo >= COMBO_SELECT_GROUP_1 && command.combo <= COMBO_SELECT_GROUP_LAST)
                 return current == KEYSCOPE_MAP || current == KEYSCOPE_RUNTIME;

@@ -14,7 +14,7 @@
 
 #include <nlohmann/json_fwd.hpp>
 
-namespace sol {
+namespace luau {
     class state;
 }
 
@@ -55,20 +55,20 @@ public:
     // system has started, so what they do there counts.
     void FinishLoadGame();
 
-    static void RegisterVectorBindings(sol::state& lua);
-    static void RegisterComponentBindings(sol::state& lua);
+    static void RegisterVectorBindings(luau::state& lua);
+    static void RegisterComponentBindings(luau::state& lua);
     // Parts of RegisterComponentBindings, in their own files only so each
     // compiles faster: LuaGameplayComponentBindings.cpp, LuaUIComponentBindings.cpp.
-    static void RegisterGameplayComponentBindings(sol::state& lua);
-    static void RegisterCharacterComponentBindings(sol::state& lua); // LuaCharacterComponentBindings.cpp
-    static void RegisterUIComponentBindings(sol::state& lua);
-    void RegisterEntityBindings(sol::state& lua);
-    void RegisterInputBindings(sol::state& lua);
+    static void RegisterGameplayComponentBindings(luau::state& lua);
+    static void RegisterCharacterComponentBindings(luau::state& lua); // LuaCharacterComponentBindings.cpp
+    static void RegisterUIComponentBindings(luau::state& lua);
+    void RegisterEntityBindings(luau::state& lua);
+    void RegisterInputBindings(luau::state& lua);
 
     // The Lua Key table as enum options (name, scancode), for public fields
     // typed `Key`. Defined in LuaInputBindings.cpp.
     static std::vector<ScriptEnumOption> KeyEnumOptions();
-    static void RegisterMathBindings(sol::state& lua);
+    static void RegisterMathBindings(luau::state& lua);
 
     // A float in [0, 1] from the same generator as mathT.RandomF, so
     // mathT.RandomSeed also makes Sector:RandomPointInside repeatable.
@@ -139,14 +139,14 @@ public:
     void SetScriptField(Level& level, ID entityID, int scriptIndex, const std::string& field,
                         FieldValueKind kind, const FieldValue& value);
 
-    void RegisterEditorFunctionBindings(sol::state& lua);
-    static void RegisterGameBindings(sol::state& lua);
-    static void RegisterSavingBindings(sol::state& lua);
-    static void RegisterMusicBindings(sol::state& lua);
-    static void RegisterRendererBindings(sol::state& lua);
+    void RegisterEditorFunctionBindings(luau::state& lua);
+    static void RegisterGameBindings(luau::state& lua);
+    static void RegisterSavingBindings(luau::state& lua);
+    static void RegisterMusicBindings(luau::state& lua);
+    static void RegisterRendererBindings(luau::state& lua);
 
-    static void RegisterWallBindings(sol::state& lua);
-    void RegisterSectorBindings(sol::state& lua);
+    static void RegisterWallBindings(luau::state& lua);
+    void RegisterSectorBindings(luau::state& lua);
 
     const std::vector<ScriptPublicField>* GetPublicFieldsForScript(const std::string& fileName);
     // Entity scripts: the owner label for log messages is derived from the

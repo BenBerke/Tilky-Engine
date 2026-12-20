@@ -3,7 +3,7 @@
 // compiles faster.
 
 #include "../../../../Headers/Runtime/Scripting/Lua/LuaScripting.hpp"
-#include "sol/sol.hpp"
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 #include "Headers/Objects/LuaWrappers.hpp"
 #include "Headers/Objects/Components.hpp"
@@ -15,38 +15,38 @@
 #include <optional>
 #include <tuple>
 
-void LuaScriptSystem::RegisterGameplayComponentBindings(sol::state& lua) {
+void LuaScriptSystem::RegisterGameplayComponentBindings(luau::state& lua) {
     lua.new_usertype<ScriptRigidbody>(
         "Rigidbody",
 
-        "isValid", sol::property(&ScriptRigidbody::IsValid),
+        "isValid", luau::property(&ScriptRigidbody::IsValid),
 
-        "isGrounded", sol::property(
+        "isGrounded", luau::property(
           &ScriptRigidbody::GetIsGrounded,
           &ScriptRigidbody::SetIsGrounded
         ),
 
-        "isStatic", sol::property(
+        "isStatic", luau::property(
             &ScriptRigidbody::GetIsStatic,
             &ScriptRigidbody::SetIsStatic
         ),
 
-        "mass", sol::property(
+        "mass", luau::property(
             &ScriptRigidbody::GetMass,
             &ScriptRigidbody::SetMass
         ),
 
-        "gravityScale", sol::property(
+        "gravityScale", luau::property(
             &ScriptRigidbody::GetGravityScale,
             &ScriptRigidbody::SetGravityScale
         ),
 
-        "friction", sol::property(
+        "friction", luau::property(
             &ScriptRigidbody::GetFriction,
             &ScriptRigidbody::SetFriction
         ),
 
-        "velocity", sol::property(
+        "velocity", luau::property(
             &ScriptRigidbody::GetVelocity,
             &ScriptRigidbody::SetVelocity
         ),
@@ -59,30 +59,30 @@ void LuaScriptSystem::RegisterGameplayComponentBindings(sol::state& lua) {
     lua.new_usertype<ScriptModel>(
         "Model",
 
-        "offset", sol::property(&ScriptModel::GetOffset, &ScriptModel::SetOffset),
+        "offset", luau::property(&ScriptModel::GetOffset, &ScriptModel::SetOffset),
 
-        "isValid", sol::property(&ScriptModel::IsValid),
+        "isValid", luau::property(&ScriptModel::IsValid),
 
-        "fileName", sol::property(
+        "fileName", luau::property(
             &ScriptModel::GetFileName,
             &ScriptModel::SetFileName
         ),
 
-        "color", sol::property(&ScriptModel::GetColor, &ScriptModel::SetColor),
+        "color", luau::property(&ScriptModel::GetColor, &ScriptModel::SetColor),
 
         "ClearFileName", &ScriptModel::ClearFileName
     );
 
 #define TILKY_EMITTER_FIELD(name) \
-        #name, sol::property( \
+        #name, luau::property( \
             [](const ScriptParticleEmitter& self) { const auto* c = self.GetComponent(); return c != nullptr ? c->name : ComponentParticleEmitter{}.name; }, \
             [](const ScriptParticleEmitter& self, const decltype(ComponentParticleEmitter::name)& value) { if (auto* c = self.GetComponent()) c->name = value; })
 
     lua.new_usertype<ScriptParticleEmitter>(
         "ParticleEmitter",
 
-        "isValid", sol::property(&ScriptParticleEmitter::IsValid),
-        "isPlaying", sol::property([](const ScriptParticleEmitter& self) { const auto* c = self.GetComponent(); return c != nullptr && c->clock.playing; }),
+        "isValid", luau::property(&ScriptParticleEmitter::IsValid),
+        "isPlaying", luau::property([](const ScriptParticleEmitter& self) { const auto* c = self.GetComponent(); return c != nullptr && c->clock.playing; }),
 
         TILKY_EMITTER_FIELD(isActive), TILKY_EMITTER_FIELD(rate), TILKY_EMITTER_FIELD(burstMin), TILKY_EMITTER_FIELD(burstMax),
         TILKY_EMITTER_FIELD(offset), TILKY_EMITTER_FIELD(direction), TILKY_EMITTER_FIELD(spread),
@@ -94,7 +94,7 @@ void LuaScriptSystem::RegisterGameplayComponentBindings(sol::state& lua) {
 
         "Play", [](const ScriptParticleEmitter& self) { if (auto* c = self.GetComponent()) ParticleSystem::PlayEmitter(*c); },
         "Stop", [](const ScriptParticleEmitter& self) { if (auto* c = self.GetComponent()) ParticleSystem::StopEmitter(*c); },
-        "Emit", [](const ScriptParticleEmitter& self, const sol::optional<int> count, const sol::optional<Vector3> position, const sol::optional<Vector3> direction) -> int {
+        "Emit", [](const ScriptParticleEmitter& self, const luau::optional<int> count, const luau::optional<Vector3> position, const luau::optional<Vector3> direction) -> int {
             const ComponentParticleEmitter* c = self.GetComponent();
             if (c == nullptr || !c->isActive) return 0;
             const Vector3 at = position.value_or(self.level->transforms.Get(c->ownerID)->LocalToWorld(c->offset));
@@ -107,18 +107,18 @@ void LuaScriptSystem::RegisterGameplayComponentBindings(sol::state& lua) {
     lua.new_usertype<ScriptFlipbook>(
         "Flipbook",
 
-        "isValid", sol::property(&ScriptFlipbook::IsValid),
-        "isPlaying", sol::property(&ScriptFlipbook::IsPlaying),
+        "isValid", luau::property(&ScriptFlipbook::IsValid),
+        "isPlaying", luau::property(&ScriptFlipbook::IsPlaying),
 
-        "flipbookFileName", sol::property(
+        "flipbookFileName", luau::property(
             &ScriptFlipbook::GetFlipbookFileName,
             &ScriptFlipbook::SetFlipbookFileName
         ),
 
-        "speed", sol::property(&ScriptFlipbook::GetSpeed, &ScriptFlipbook::SetSpeed),
+        "speed", luau::property(&ScriptFlipbook::GetSpeed, &ScriptFlipbook::SetSpeed),
 
-        "Play", [](const ScriptFlipbook& self, const sol::optional<std::string>& fileName,
-                   const sol::optional<bool> restart) {
+        "Play", [](const ScriptFlipbook& self, const luau::optional<std::string>& fileName,
+                   const luau::optional<bool> restart) {
             self.Play(fileName.value_or(""), restart.value_or(false));
         },
         "Pause", &ScriptFlipbook::Pause,
@@ -131,28 +131,28 @@ void LuaScriptSystem::RegisterGameplayComponentBindings(sol::state& lua) {
     lua.new_usertype<ScriptPathfinder>(
         "Pathfinder",
 
-        "isValid", sol::property(&ScriptPathfinder::IsValid),
-        "isActive", sol::property(&ScriptPathfinder::GetIsActive, &ScriptPathfinder::SetIsActive),
-        "hasArrived", sol::property(&ScriptPathfinder::GetHasArrived),
+        "isValid", luau::property(&ScriptPathfinder::IsValid),
+        "isActive", luau::property(&ScriptPathfinder::GetIsActive, &ScriptPathfinder::SetIsActive),
+        "hasArrived", luau::property(&ScriptPathfinder::GetHasArrived),
 
-        "input", sol::property(&ScriptPathfinder::GetInput),
-        "destination", sol::property(&ScriptPathfinder::GetDestination),
-        "target", sol::property(
-            [](const ScriptPathfinder& self, const sol::this_state state) -> sol::object {
+        "input", luau::property(&ScriptPathfinder::GetInput),
+        "destination", luau::property(&ScriptPathfinder::GetDestination),
+        "target", luau::property(
+            [](const ScriptPathfinder& self, const luau::this_state state) -> luau::object {
                 const ID targetID = self.GetTargetID();
-                if (targetID == INVALID_ENTITY_ID) return sol::make_object(state, sol::lua_nil);
-                return sol::make_object(state, ScriptEntity{self.level, targetID});
+                if (targetID == INVALID_ENTITY_ID) return luau::make_object(state, luau::lua_nil);
+                return luau::make_object(state, ScriptEntity{self.level, targetID});
             }
         ),
-        "offset", sol::property(&ScriptPathfinder::GetOffset, &ScriptPathfinder::SetOffset),
+        "offset", luau::property(&ScriptPathfinder::GetOffset, &ScriptPathfinder::SetOffset),
 
-        "speed", sol::property(&ScriptPathfinder::GetSpeed, &ScriptPathfinder::SetSpeed),
-        "range", sol::property(&ScriptPathfinder::GetRange, &ScriptPathfinder::SetRange),
-        "isAirEntity", sol::property(&ScriptPathfinder::GetIsAirEntity, &ScriptPathfinder::SetIsAirEntity),
-        "isRangedEntity", sol::property(&ScriptPathfinder::GetIsRangedEntity, &ScriptPathfinder::SetIsRangedEntity),
+        "speed", luau::property(&ScriptPathfinder::GetSpeed, &ScriptPathfinder::SetSpeed),
+        "range", luau::property(&ScriptPathfinder::GetRange, &ScriptPathfinder::SetRange),
+        "isAirEntity", luau::property(&ScriptPathfinder::GetIsAirEntity, &ScriptPathfinder::SetIsAirEntity),
+        "isRangedEntity", luau::property(&ScriptPathfinder::GetIsRangedEntity, &ScriptPathfinder::SetIsRangedEntity),
 
         "SetDestination", &ScriptPathfinder::SetDestination,
-        "SetTarget", [](const ScriptPathfinder& self, const ScriptEntity& target, const sol::optional<Vector3> offset) {
+        "SetTarget", [](const ScriptPathfinder& self, const ScriptEntity& target, const luau::optional<Vector3> offset) {
             if (target.GetEntity() == nullptr) {
                 spdlog::warn("Pathfinder.SetTarget: the entity is gone");
                 return;
@@ -164,29 +164,29 @@ void LuaScriptSystem::RegisterGameplayComponentBindings(sol::state& lua) {
         "Pause", &ScriptPathfinder::Pause,
         "PickNewDirection", &ScriptPathfinder::PickNewDirection,
 
-        "isMoving", sol::property(&ScriptPathfinder::GetIsMoving),
-        "isStuck", sol::property(&ScriptPathfinder::GetIsStuck),
-        "holdTimeLeft", sol::property(&ScriptPathfinder::GetHoldTimeLeft),
-        "moveDirection", sol::property(&ScriptPathfinder::GetMoveDirection),
+        "isMoving", luau::property(&ScriptPathfinder::GetIsMoving),
+        "isStuck", luau::property(&ScriptPathfinder::GetIsStuck),
+        "holdTimeLeft", luau::property(&ScriptPathfinder::GetHoldTimeLeft),
+        "moveDirection", luau::property(&ScriptPathfinder::GetMoveDirection),
 
-        "keepMovingInRange", sol::property(
+        "keepMovingInRange", luau::property(
             [](const ScriptPathfinder& self) { const auto* c = self.GetComponent(); return c != nullptr && c->KeepsMovingInRange(); },
             [](const ScriptPathfinder& self, const bool on) { if (auto* c = self.GetComponent()) c->SetFlag(ComponentPathfinder::KEEP_MOVING_IN_RANGE, on); }),
-        "canDropOff", sol::property(
+        "canDropOff", luau::property(
             [](const ScriptPathfinder& self) { const auto* c = self.GetComponent(); return c != nullptr && c->CanDropOff(); },
             [](const ScriptPathfinder& self, const bool on) { if (auto* c = self.GetComponent()) c->SetFlag(ComponentPathfinder::CAN_DROP_OFF, on); }),
-        "opensDoors", sol::property(
+        "opensDoors", luau::property(
             [](const ScriptPathfinder& self) { const auto* c = self.GetComponent(); return c != nullptr && c->OpensDoors(); },
             [](const ScriptPathfinder& self, const bool on) { if (auto* c = self.GetComponent()) c->SetFlag(ComponentPathfinder::OPENS_DOORS, on); }),
-        "facing", sol::property(
+        "facing", luau::property(
             [](const ScriptPathfinder& self) { const auto* c = self.GetComponent(); return c != nullptr ? static_cast<int>(c->facing) : 0; },
             [](const ScriptPathfinder& self, const int value) { if (auto* c = self.GetComponent()) c->facing = static_cast<PathfinderFacing>(std::clamp(value, 0, 2)); }),
-        "turning", sol::property(
+        "turning", luau::property(
             [](const ScriptPathfinder& self) { const auto* c = self.GetComponent(); return c != nullptr ? static_cast<int>(c->turning) : 0; },
             [](const ScriptPathfinder& self, const int value) { if (auto* c = self.GetComponent()) c->turning = static_cast<PathfinderTurning>(std::clamp(value, 0, 1)); }),
 
 #define TILKY_PATHFINDER_NUMBER(name) \
-        #name, sol::property( \
+        #name, luau::property( \
             [](const ScriptPathfinder& self) { const auto* c = self.GetComponent(); return c != nullptr ? c->name : 0.0f; }, \
             [](const ScriptPathfinder& self, const float value) { if (auto* c = self.GetComponent()) c->name = std::max(value, 0.0f); })
 

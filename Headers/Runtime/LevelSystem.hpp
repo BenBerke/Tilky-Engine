@@ -67,7 +67,7 @@ namespace LevelSystem {
     // start it (Lock Cursor / Hide Cursor on Level Start).
     void ResumeGame(const Level& level);
 
-    // Boots the Lua scripting subsystem (opens the sol::state, registers
+    // Boots the Lua scripting subsystem (opens the luau::state, registers
     // every binding, populates LuaBindingMetadata) if it hasn't already run.
     // Safe to call outside Play mode - it does not load or run any script -
     // so editor-side tooling (e.g. the script editor's autocomplete list in

@@ -30,8 +30,8 @@ Press **P** to try it. You can walk around the empty room. Press **Shift + F1** 
 The new room shares part of an edge with the first one, so that part becomes an opening. If you
 draw it with a gap between the rooms, they won't connect. Press **Ctrl + Z** and try again.
 
-The grid helps here: corners snap to it, so edges line up exactly. The **Drawing Tools** panel lists
-the keys for the tool you're using. Hold **Shift** to draw a perfect square.
+The grid helps here: corners snap to it, so edges line up exactly. **Shortcuts**, at the
+bottom of the Editor Panel, lists the keys for the tool you're using. Hold **Shift** to draw a perfect square.
 
 **Right-click the new room** and give it a floor, a ceiling and a texture, the same way as before.
 

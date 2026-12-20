@@ -1059,8 +1059,13 @@ namespace {
     // Window > Reset Layout: the default layout on the next frame.
     bool resetLayoutRequested = false;
 
+    // The UI panel starts as a tab beside Scene, and ImGui brings a tab it
+    // hasn't seen to the front: for this many frames Scene is put back there.
+    constexpr int KEEP_SCENE_TAB_FRAMES = 4;
+    int keepSceneTabFrames = 0;
+
     // The default layout: the Map and Scene panels side by side in the
-    // middle, the inspector and the level's panels as tabs on the right, the
+    // middle with the UI panel as a tab beside Scene, the inspector and the level's panels as tabs on the right, the
     // Asset Browser and the other shared panels as tabs along the bottom.
     // Windows not open now go there when opened.
     void BuildDefaultLayout(const ImGuiID dockspaceID) {
@@ -1079,6 +1084,8 @@ namespace {
 
         ImGui::DockBuilderDockWindow(MAP_PANEL_WINDOW_NAME, map);
         ImGui::DockBuilderDockWindow(SCENE_PANEL_WINDOW_NAME, scene);
+        ImGui::DockBuilderDockWindow(UI_PANEL_WINDOW_NAME, scene);
+        keepSceneTabFrames = KEEP_SCENE_TAB_FRAMES;
 
         // Window names as each panel's Begin() gives them.
         ImGui::DockBuilderDockWindow("###MapInspector", right);
@@ -1280,6 +1287,34 @@ namespace {
         drawList->PopClipRect();
 
         ImGui::End();
+    }
+
+    // The UI panel, the first time ever as a tab behind Scene.
+    void DrawDockedUIPanel(const ImGuiID dockSpaceID) {
+        if (uiPanelVisible) {
+            const ImGuiID windowID = ImHashStr(UI_PANEL_WINDOW_NAME);
+            const bool neverShown = ImGui::FindWindowByID(windowID) == nullptr && ImGui::FindWindowSettingsByID(windowID) == nullptr;
+            // Asked for with its key or button, it is the one to show.
+            if (neverShown && keyboardPanel != EditorPanel::UI) keepSceneTabFrames = KEEP_SCENE_TAB_FRAMES;
+
+            const ImGuiID sceneDock = DockIdOfWindow(ImHashStr(SCENE_PANEL_WINDOW_NAME));
+            DrawUIPanel(sceneDock != 0 ? sceneDock : dockSpaceID);
+        }
+
+        // Closed with its tab's X or from the Window menu.
+        if (!uiPanelVisible) {
+            uiPanelMaximized = false;
+            uiPanelShown = false;
+            uiMouseFree = false;
+        }
+
+        if (keepSceneTabFrames > 0) {
+            --keepSceneTabFrames;
+
+            const ImGuiWindow* scene = ImGui::FindWindowByName(SCENE_PANEL_WINDOW_NAME);
+            if (scene != nullptr && scene->DockNode != nullptr && scene->DockNode->TabBar != nullptr)
+                scene->DockNode->TabBar->NextSelectedTabId = scene->TabId;
+        }
     }
 
     // =========================================================================
@@ -4451,7 +4486,6 @@ namespace {
     void SaveLevelFromEditor() {
         if (Save(Editor::currentMap)) {
             hasUnsavedChanges = false;
-            ClearUIUnsavedChanges();
             ShowNotification(Get("levels.notification.saved").c_str());
         } else ShowNotification(Get("levels.notification.save_failed_check_logs").c_str(), /*isError=*/true);
     }
@@ -4459,7 +4493,6 @@ namespace {
     void SaveAndPlayFromEditor() {
         if (Save(Editor::currentMap)) {
             hasUnsavedChanges = false;
-            ClearUIUnsavedChanges();
             SDL_Log("%s", Editor::currentMap.c_str());
             CancelActiveDrawing(); // don't leave a half-drawn shape pending while playing
 
@@ -4508,11 +4541,10 @@ namespace {
     // front and gives it the keys. The level is no longer saved first -
     // nothing is left for it.
     void OpenRuntimeEditorFromEditor() {
-        // In the UI Editor the mouse isn't over the map.
-        if (!rememberCameraPosition && currentState == STATE_MAP && RuntimeSession::EditorViewRunning())
+        // From the UI panel the mouse isn't over the map.
+        if (!rememberCameraPosition && keyboardPanel != EditorPanel::UI && RuntimeSession::EditorViewRunning())
             MoveRuntimeCameraToMouse();
 
-        currentState = STATE_MAP;
         FocusEditorPanel(EditorPanel::Scene);
     }
 
@@ -4982,7 +5014,6 @@ namespace {
                 // Saved first, so the new editor opens what this one had.
                 if (Save(Editor::currentMap)) {
                     hasUnsavedChanges = false;
-                    ClearUIUnsavedChanges();
                     CancelActiveDrawing();
 
                     if (LaunchEditorAgain()) {
@@ -5165,6 +5196,7 @@ namespace {
                 ImGui::MenuItem(Get("editor.layout_menu.world_settings_visible").c_str(), nullptr, &worldSettingsVisible);
                 ImGui::MenuItem(Get("editor.layout_menu.editor_panel_visible").c_str(), nullptr, &editorPanelVisible);
                 ImGui::MenuItem(Get("editor.layout_menu.asset_browser_visible").c_str(), nullptr, &assetBrowserVisible);
+                ImGui::MenuItem(Get("editor.ui.title").c_str(), nullptr, &uiPanelVisible);
                 ImGui::MenuItem(Get("editor.layout_menu.history_visible").c_str(), nullptr, &historyVisible);
                 ImGui::MenuItem(Get("editor.layout_menu.tag_explorer_visible").c_str(), nullptr, &tagExplorerVisible);
                 ImGui::MenuItem(Get("editor.layout_menu.comments_visible").c_str(), nullptr, &commentsVisible);
@@ -5177,6 +5209,7 @@ namespace {
                     worldSettingsVisible = true;
                     editorPanelVisible = true;
                     assetBrowserVisible = true;
+                    uiPanelVisible = true;
                     resetLayoutRequested = true;
                 }
                 HoverTooltip(Get("editor.tooltip.menu.window.reset_layout").c_str());
@@ -5242,7 +5275,15 @@ namespace {
                 char coordinates[64];
                 std::snprintf(coordinates, sizeof(coordinates), "X:%.2f Y:%.2f", mouseWorld.x, mouseWorld.y);
 
-                const std::string text = Get(modeKey) + " - " + coordinates;
+                std::string text = Get(modeKey) + " - " + coordinates;
+
+                // The mouse's place on the previewed game screen instead.
+                if (keyboardPanel == EditorPanel::UI) {
+                    const Vector2 mouseCanvas = ScreenToUICanvas(UIMousePosition());
+                    std::snprintf(coordinates, sizeof(coordinates), "X:%.0f Y:%.0f", mouseCanvas.x, mouseCanvas.y);
+                    text = Get("editor.ui.title") + " - " + coordinates;
+                }
+
                 ImGui::TextUnformatted(text.c_str());
 
                 ImGui::EndMenuBar();
@@ -5275,33 +5316,26 @@ namespace {
         return pressed;
     }
 
-    // The toolbar's buttons: in a strip along the top of the Map panel, or
-    // floating over the UI editor's canvas.
+    // The toolbar's buttons, in a strip along the top of the Map panel.
     void DrawToolbarButtons() {
         if (ToolbarButton("save", ICON_FA_FLOPPY_DISK, "S", Get("editor.save"), Get("editor.tooltip.save")))
             SaveLevelFromEditor();
 
         ImGui::SameLine();
 
-        // The one history both editors share; greyed out when there's nothing to do.
-        const bool uiState = currentState == STATE_UI;
-
+        // The one history every panel shares; greyed out when there's nothing to do.
         ImGui::BeginDisabled(undoSteps.empty());
         if (ToolbarButton("undo", ICON_FA_ROTATE_LEFT, "<-", Get("editor.combo.undo"),
-                          FormatKeyBinds(Get(uiState ? "editor.tooltip.toolbar.ui_undo" : "editor.tooltip.toolbar.undo")))) {
-            if (uiState) UIEditorUndo();
-            else UndoLastAction();
-        }
+                          FormatKeyBinds(Get("editor.tooltip.toolbar.undo"))))
+            UndoLastAction();
         ImGui::EndDisabled();
 
         ImGui::SameLine();
 
         ImGui::BeginDisabled(redoSteps.empty());
         if (ToolbarButton("redo", ICON_FA_ROTATE_RIGHT, "->", Get("editor.combo.redo"),
-                          FormatKeyBinds(Get(uiState ? "editor.tooltip.toolbar.ui_redo" : "editor.tooltip.toolbar.redo")))) {
-            if (uiState) UIEditorRedo();
-            else RedoLastAction();
-        }
+                          FormatKeyBinds(Get("editor.tooltip.toolbar.redo"))))
+            RedoLastAction();
         ImGui::EndDisabled();
 
         ImGui::SameLine();
@@ -5314,31 +5348,22 @@ namespace {
 
         ImGui::SameLine();
 
-        // Lit in the UI Editor, where it goes back to the map editor.
-        const bool inUIEditor = currentState == STATE_UI;
-        if (inUIEditor) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        const bool uiPressed = inUIEditor
-            ? ToolbarButton("edit_ui", ICON_FA_DISPLAY, "UI", Get("editor.ui.back_to_map_editor"), Get("editor.tooltip.back_to_map_editor"))
-            : ToolbarButton("edit_ui", ICON_FA_DISPLAY, "UI", Get("editor.switch_to_ui"), Get("editor.tooltip.switch_to_ui"));
-        if (inUIEditor) ImGui::PopStyleColor();
-        if (uiPressed) currentState = inUIEditor ? STATE_MAP : STATE_UI;
+        if (ToolbarButton("edit_ui", ICON_FA_DISPLAY, "UI", Get("editor.switch_to_ui"), FormatKeyBinds(Get("editor.tooltip.switch_to_ui"))))
+            ShowUIPanel();
 
-        // The paint selection brush is a map editor tool, lit while on; its
-        // radius beside it.
-        if (!inUIEditor) {
+        ImGui::SameLine();
+
+        // The paint selection brush, lit while on; its radius beside it.
+        const bool paintWasOn = paintSelectTool;
+        if (paintWasOn) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        if (ToolbarButton("paint_select", ICON_FA_PAINTBRUSH, "PS", Get("editor.paint_select"), FormatKeyBinds(Get("editor.tooltip.paint_select"))))
+            paintSelectTool = !paintSelectTool;
+        if (paintWasOn) ImGui::PopStyleColor();
+
+        if (paintSelectTool) {
             ImGui::SameLine();
-
-            const bool paintWasOn = paintSelectTool;
-            if (paintWasOn) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-            if (ToolbarButton("paint_select", ICON_FA_PAINTBRUSH, "PS", Get("editor.paint_select"), FormatKeyBinds(Get("editor.tooltip.paint_select"))))
-                paintSelectTool = !paintSelectTool;
-            if (paintWasOn) ImGui::PopStyleColor();
-
-            if (paintSelectTool) {
-                ImGui::SameLine();
-                ImGui::SetNextItemWidth(110.0f);
-                ImGui::SliderFloat("##PaintSelectRadius", &paintSelectRadius, MIN_PAINT_SELECT_RADIUS, MAX_PAINT_SELECT_RADIUS, Get("editor.paint_select.radius").c_str());
-            }
+            ImGui::SetNextItemWidth(110.0f);
+            ImGui::SliderFloat("##PaintSelectRadius", &paintSelectRadius, MIN_PAINT_SELECT_RADIUS, MAX_PAINT_SELECT_RADIUS, Get("editor.paint_select.radius").c_str());
         }
 
         ImGui::SameLine();
@@ -5377,42 +5402,9 @@ namespace {
 
         ImGui::SetCursorScreenPos(ImVec2(start.x, start.y + height));
     }
-
-    // The UI editor's canvas fills the window, so there the toolbar floats
-    // over its top middle.
-    void DrawToolbarOverlay() {
-        const ImGuiViewport *viewport = ImGui::GetMainViewport();
-        constexpr float margin = 6.0f;
-
-        // WorkPos is already below the main menu bar.
-        ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + margin),
-                                ImGuiCond_Always, ImVec2(0.5f, 0.0f));
-
-        ImGui::SetNextWindowBgAlpha(0.0f);
-
-        constexpr ImGuiWindowFlags overlayFlags =
-                ImGuiWindowFlags_NoDecoration |
-                ImGuiWindowFlags_NoMove |
-                ImGuiWindowFlags_NoSavedSettings |
-                ImGuiWindowFlags_NoFocusOnAppearing |
-                ImGuiWindowFlags_NoDocking |
-                ImGuiWindowFlags_AlwaysAutoResize;
-
-        ImGui::Begin("##EditorToolbarOverlay", nullptr, overlayFlags);
-        DrawToolbarButtons();
-        ImGui::End();
-    }
 } // anonymous namespace
 
 namespace MapEditorInternal {
-    void OpenRuntimeEditor() {
-        OpenRuntimeEditorFromEditor();
-    }
-
-    void DrawEditorToolbar() {
-        DrawToolbarOverlay();
-    }
-
     void DrawEditorMenuBar() {
         PollGameExport();
         DrawMainMenuBar();
@@ -5449,8 +5441,7 @@ namespace MapEditorInternal {
     }
 
     // Asks what to do when the window's close button is pressed: Save & Quit
-    // and Shutdown do what the Project menu's items do. Drawn in both the
-    // 2D and the UI editor.
+    // and Shutdown do what the Project menu's items do.
     void DrawCloseRequestModal() {
         if (InputManager::WindowCloseRequested()) closeRequestOpen = true;
 
@@ -5507,7 +5498,7 @@ namespace MapEditorInternal {
             textureViewMode = static_cast<TextureViewMode>(
                 (static_cast<int>(textureViewMode) + 1) % static_cast<int>(TextureViewMode::Count));
 
-        if (GetKeyBindDown(KEYBIND_TOGGLE_UI_EDITOR)) currentState = STATE_UI;
+        if (GetKeyBindDown(KEYBIND_TOGGLE_UI_EDITOR)) ShowUIPanel();
         else if (GetKeyBindDown(KEYBIND_SAVE_AND_PLAY)) SaveAndPlayFromEditor(); // same as the toolbar's Save & Play
     }
 } // namespace MapEditorInternal
@@ -5592,6 +5583,11 @@ namespace {
         }
 
         ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, 12.0f);
+
+        // First while the UI panel is up, else last: a level's walls would
+        // keep it far out of sight.
+        const bool uiFirst = uiPanelShown;
+        if (uiFirst) DrawUIHierarchySection(matches);
 
         // ---- Sectors ------------------------------------------------------
         {
@@ -5798,19 +5794,15 @@ namespace {
             }
         }
 
-        // ---- Entities / UI Entities --------------------------------------
-        // Both live in level.entities; an entity carrying a UI transform is
-        // what the UI Editor edits, so it gets its own section here. Clicking
-        // one still opens the regular entity inspector - a UI entity is a
-        // normal entity (scripts, tags, ...), the UI Editor just owns its
-        // on-screen layout.
-        auto drawEntitySection = [&](const std::string &header, const bool uiEntities,
-                                     const char *icon, const char *tag, const ImVec4 &tagColor) {
+        // ---- Entities -----------------------------------------------------
+        // Without the UI entities, which also live in level.entities: they
+        // have a section of their own, with the UI open in the UI panel.
+        {
             int count = 0;
             for (Entity &entity: level.entities)
-                if (entity.HasComponent<ComponentUITransform>() == uiEntities) ++count;
+                if (!entity.HasComponent<ComponentUITransform>()) ++count;
 
-            const bool open = ImGui::CollapsingHeader(header.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+            const bool open = ImGui::CollapsingHeader(Get("editor.hierarchy.entities").c_str(), ImGuiTreeNodeFlags_DefaultOpen);
             DrawCountBadge(count);
 
             if (open) {
@@ -5819,14 +5811,14 @@ namespace {
                 ID entityPendingDelete = INVALID_ID;
 
                 for (Entity &entity: level.entities) {
-                    if (entity.HasComponent<ComponentUITransform>() != uiEntities) continue;
+                    if (entity.HasComponent<ComponentUITransform>()) continue;
 
                     const std::string label = entity.name + "  (#" + std::to_string(entity.id) + ")";
                     if (!matches(label)) continue;
 
                     ImGui::PushID(static_cast<int>(entity.id));
 
-                    DrawHierarchyTypeIcon(icon, tag, tagColor);
+                    DrawHierarchyTypeIcon(ICON_FA_CUBE, "[E]", ImVec4(0.70f, 1.00f, 0.70f, 1.00f));
 
                     ImGui::SameLine(0.0f, 6.0f);
 
@@ -5875,17 +5867,15 @@ namespace {
                         editingEntity = false;
                         ResetInspectorState();
                     }
-                    if (selectedUIEntityID == entityPendingDelete) selectedUIEntityID = INVALID_ID;
                     EntitiesSnapshot before = CaptureEntitiesSnapshot();
                     level.DestroyEntityAndChildren(entityPendingDelete); // children go with their parent
                     PushEntitiesUndo(std::move(before), "editor.history.delete_entities");
                     hasUnsavedChanges = true;
                 }
             }
-        };
+        }
 
-        drawEntitySection(Get("editor.hierarchy.entities"), false, ICON_FA_CUBE, "[E]", ImVec4(0.70f, 1.00f, 0.70f, 1.00f));
-        drawEntitySection(Get("editor.hierarchy.ui_entities"), true, ICON_FA_DISPLAY, "[UI]", ImVec4(0.95f, 0.80f, 1.00f, 1.00f));
+        if (!uiFirst) DrawUIHierarchySection(matches);
 
         // Dots deliberately have no hierarchy section: they are internal
         // snap anchors, not user-facing objects (see EditorInternal.hpp).
@@ -6766,19 +6756,37 @@ namespace {
     // others, a flag that turned on since last frame wins here and the rest
     // are switched off.
     void DrawSelectionInspectors(Level &level) {
-        enum InspectorKind { INSPECT_NONE, INSPECT_SECTOR, INSPECT_ENTITY, INSPECT_WALL, INSPECT_LINEDEF };
+        enum InspectorKind { INSPECT_NONE, INSPECT_SECTOR, INSPECT_ENTITY, INSPECT_WALL, INSPECT_LINEDEF, INSPECT_UI };
 
         static InspectorKind shown = INSPECT_NONE;
-        static bool wasOpen[5] = {};
+        static bool wasOpen[6] = {};
 
-        bool *const flags[5] = {nullptr, &editingSector, &editingEntity, &editingWall, &editingLinedef};
+        // A selected UI entity is always inspected, so its flag is its
+        // selection. UI and the level's own objects are never selected
+        // together: picking one drops the other.
+        static ID inspectedUIEntity = INVALID_ID;
+
+        if (selectedUIEntityID != INVALID_ID && selectedUIEntityID != inspectedUIEntity) {
+            wasOpen[INSPECT_UI] = false; // just picked: the one to show
+
+            ClearWallSelection();
+            ClearSectorSelection();
+            ClearLinedefSelection();
+            ClearEntitySelection();
+        }
+        else if (!selectedWalls.empty() || !selectedSectors.empty() || !selectedLinedefs.empty() || !selectedEntities.empty())
+            SelectUIEntity(INVALID_ID);
+
+        bool editingUI = selectedUIEntityID != INVALID_ID;
+
+        bool *const flags[6] = {nullptr, &editingSector, &editingEntity, &editingWall, &editingLinedef, &editingUI};
 
         // Docked as a tab beside other panels, a newly opened inspector is
         // the tab shown, as it was a window of its own on top before (a few
         // frames' tries: its tab exists once the dock node updated).
         static int selectTabTries = 0;
 
-        for (int kind = INSPECT_SECTOR; kind <= INSPECT_LINEDEF; ++kind)
+        for (int kind = INSPECT_SECTOR; kind <= INSPECT_UI; ++kind)
             if (*flags[kind] && !wasOpen[kind]) {
                 shown = static_cast<InspectorKind>(kind);
                 selectTabTries = 3;
@@ -6798,27 +6806,33 @@ namespace {
         if (shown == INSPECT_NONE || !*flags[shown]) {
             shown = INSPECT_NONE;
 
-            for (int kind = INSPECT_SECTOR; kind <= INSPECT_LINEDEF; ++kind)
+            for (int kind = INSPECT_SECTOR; kind <= INSPECT_UI; ++kind)
                 if (*flags[kind]) {
                     shown = static_cast<InspectorKind>(kind);
                     break;
                 }
         }
 
-        for (int kind = INSPECT_SECTOR; kind <= INSPECT_LINEDEF; ++kind)
+        for (int kind = INSPECT_SECTOR; kind <= INSPECT_UI; ++kind)
             if (kind != shown) *flags[kind] = false;
+
+        if (!editingUI) SelectUIEntity(INVALID_ID);
 
         switch (shown) {
             case INSPECT_SECTOR: DrawSelectedSectorInspector(level); break;
             case INSPECT_ENTITY: DrawSelectedEntityInspector(level); break;
             case INSPECT_WALL: DrawSelectedWallInspector(level); break;
             case INSPECT_LINEDEF: DrawSelectedLinedefInspector(level); break;
+            case INSPECT_UI:
+                DrawUISelectionInspector(Get("editor.inspector") + "###" + MAP_INSPECTOR_WINDOW_ID);
+                editingUI = selectedUIEntityID != INVALID_ID;
+                break;
             default: break;
         }
 
         // Unity style, the panel always stays open: with nothing to show (or
         // what it showed just went away), it says how to fill it.
-        if (!editingSector && !editingEntity && !editingWall && !editingLinedef) {
+        if (!editingSector && !editingEntity && !editingWall && !editingLinedef && !editingUI) {
             ImGui::SetNextWindowSize(ImVec2(320.0f, 0.0f), ImGuiCond_FirstUseEver);
             if (ImGui::Begin((Get("editor.inspector") + "###" + MAP_INSPECTOR_WINDOW_ID).c_str(), nullptr,
                              ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoCollapse)) {
@@ -6830,7 +6844,8 @@ namespace {
             ImGui::End();
         }
 
-        for (int kind = INSPECT_SECTOR; kind <= INSPECT_LINEDEF; ++kind) wasOpen[kind] = *flags[kind];
+        for (int kind = INSPECT_SECTOR; kind <= INSPECT_UI; ++kind) wasOpen[kind] = *flags[kind];
+        inspectedUIEntity = selectedUIEntityID;
     }
 
     // =========================================================================
@@ -7023,22 +7038,63 @@ namespace MapEditorInternal {
         return changed;
     }
 
-    bool AcceptCanvasAssetDrop(const ImGuiID dockspaceID, const AssetKind kind, std::string& outReference) {
-        // The canvas is the dockspace's passthrough middle, so no ImGui
-        // window is hovered there and BeginDragDropTarget(Custom) never
-        // accepts. Instead: the drag being released this frame over the
-        // central node, with no window under the cursor.
-        const ImGuiPayload* payload = ImGui::GetDragDropPayload();
-        if (payload == nullptr || !payload->IsDataType(AssetBrowser::DragDropPayloadTypeFor(kind))) return false;
-        if (!ImGui::IsMouseReleased(ImGuiMouseButton_Left) || GImGui->HoveredWindow != nullptr) return false;
+    bool DrawTextureThumbnailField(std::string &value, const float previewSize, const char *tooltip,
+                                   const std::function<void()> &drawButtons) {
+        bool changed = false;
 
-        const ImGuiDockNode* canvas = ImGui::DockBuilderGetCentralNode(dockspaceID);
-        if (canvas == nullptr) return false;
-        if (!ImGui::IsMouseHoveringRect(canvas->Pos, ImVec2(canvas->Pos.x + canvas->Size.x, canvas->Pos.y + canvas->Size.y), false))
-            return false;
+        ImGui::PushID("ThumbnailField");
+        ImGui::BeginGroup();
 
-        outReference = AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), kind);
-        return true;
+        const float size = std::min(previewSize, ImGui::GetContentRegionAvail().x);
+        const ImVec2 cursor = ImGui::GetCursorScreenPos();
+
+        if (const ImTextureID preview = GetPreviewTextureID(value); preview != ImTextureID{}) ImGui::Image(preview, ImVec2(size, size));
+        else {
+            ImGui::Dummy(ImVec2(size, size));
+            ImDrawList *dl = ImGui::GetWindowDrawList();
+            dl->AddRectFilled(cursor, ImVec2(cursor.x + size, cursor.y + size), ImGui::GetColorU32(ImGuiCol_FrameBg), 2.0f);
+            dl->AddRect(cursor, ImVec2(cursor.x + size, cursor.y + size), ImGui::GetColorU32(ImGuiCol_Border), 2.0f);
+        }
+
+        changed |= AcceptAssetDropOrClick(value, AssetKind::Texture);
+        HoverTooltip(tooltip != nullptr ? (Get("editor.asset_field.tooltip") + "\n" + tooltip).c_str() : Get("editor.asset_field.tooltip").c_str());
+
+        // Beside the thumbnail; under it once that leaves too little room.
+        if (ImGui::GetContentRegionAvail().x - size > 70.0f) ImGui::SameLine();
+        ImGui::BeginGroup();
+
+        // The file name, cut to the space left; its folder is in the tooltip.
+        const std::string name = value.empty() ? Get("editor.none") : std::filesystem::path(value).filename().string();
+        const ImVec2 textPos = ImGui::GetCursorScreenPos();
+        const float textWidth = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+
+        ImGui::Dummy(ImVec2(textWidth, ImGui::GetTextLineHeight()));
+        if (value.empty()) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), textPos, ImVec2(textPos.x + textWidth, textPos.y + ImGui::GetTextLineHeight()),
+                                  textPos.x + textWidth, name.c_str(), nullptr, nullptr);
+        if (value.empty()) ImGui::PopStyleColor();
+        else HoverTooltip(value.c_str());
+
+        if (!value.empty()) {
+            // The image's size in pixels. The line is kept while it loads, so
+            // the buttons don't jump.
+            const EditorTextureCache::Texture *texture = GetEditorTexture(value);
+            if (texture != nullptr) ImGui::TextDisabled("%d x %d", texture->width, texture->height);
+            else ImGui::TextUnformatted("");
+
+            if (ImGui::SmallButton(Get("editor.asset_field.clear").c_str())) {
+                value.clear();
+                changed = true;
+            }
+            if (drawButtons) ImGui::SameLine();
+        }
+        if (drawButtons) drawButtons();
+
+        ImGui::EndGroup();
+        ImGui::EndGroup();
+        ImGui::PopID();
+
+        return changed;
     }
 
     bool DrawAssetField(const char *label, std::string &value, const AssetKind kind, const float previewSize) {
@@ -7089,14 +7145,20 @@ namespace MapEditorInternal {
                 changed = true;
             }
         } else {
+            // With a label, a row of its own filling the width; without one,
+            // a fixed width, as callers put more after it.
+            float fieldWidth = 180.0f;
             if (label != nullptr && label[0] != '\0') {
-                ImGui::TextUnformatted(label);
-                ImGui::SameLine();
+                ImGuiDrawFunctions::RowLabel(label);
+                fieldWidth = ImGui::GetContentRegionAvail().x;
+                if (!value.empty())
+                    fieldWidth -= ImGui::CalcTextSize(Get("editor.asset_field.clear").c_str()).x +
+                                  ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x;
             }
 
             char buf[160];
             snprintf(buf, sizeof(buf), "%s", value.empty() ? "(none)" : value.c_str());
-            ImGui::SetNextItemWidth(180.0f);
+            ImGui::SetNextItemWidth(std::max(60.0f, fieldWidth));
             ImGui::InputText("##value", buf, sizeof(buf), ImGuiInputTextFlags_ReadOnly);
 
             changed |= AcceptAssetDropOrClick(value, kind);
@@ -7168,6 +7230,7 @@ namespace MapEditorInternal {
         ClearLinedefSelection();
         ClearSectorSelection();
         ClearEntitySelection();
+        ForgetLevelUISelection();
 
         hasUnsavedChanges = false;
 
@@ -7186,37 +7249,77 @@ namespace MapEditorInternal {
     // keys that already existed for this sub-mode; everything else needs the
     // new editor.grid.* / editor.draw.* keys.
 
-    void DrawGridSnappingSection() {
-        ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::Spacing();
+    using ImGuiDrawFunctions::CheckboxRow;
+    using ImGuiDrawFunctions::LabelRow;
+    using ImGuiDrawFunctions::RowLabel;
 
-        SectionHeader(Get("editor.grid.title").c_str());
-        ImGui::Spacing();
+    // One of the panel's foldouts. Its open state is remembered under `id`.
+    bool PanelSection(const char* titleKey, const std::string& id, const bool defaultOpen = true, const int count = -1) {
+        return ImGuiDrawFunctions::FoldoutSection(Get(titleKey), "panel/" + id, count, defaultOpen);
+    }
 
+    float WidthBeforeResetIcon() {
+        return std::max(40.0f, ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemInnerSpacing.x);
+    }
+
+    // For a colour field filling the value column: only the swatch when the
+    // column is too narrow for four numbers.
+    ImGuiColorEditFlags PanelColorFlags() {
+        return ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf | ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float |
+               (ImGui::GetContentRegionAvail().x < 208.0f ? ImGuiColorEditFlags_NoInputs : 0);
+    }
+
+    // Checkboxes in two even columns from the cursor on, or one when the
+    // labels don't fit.
+    struct GridCheckbox { const char* labelKey; bool* value; const char* tooltipKey; };
+
+    bool CheckboxGrid(const std::initializer_list<GridCheckbox> boxes) {
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const float startX = ImGui::GetCursorPosX();
+        const float columnWidth = ImGui::GetContentRegionAvail().x * 0.5f;
+
+        int columns = 2;
+        for (const GridCheckbox& box : boxes)
+            if (ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize(Get(box.labelKey).c_str()).x > columnWidth) columns = 1;
+
+        bool changed = false;
+        int index = 0;
+        for (const GridCheckbox& box : boxes) {
+            const int column = index % columns;
+            if (column > 0) ImGui::SameLine();
+            if (index > 0) ImGui::SetCursorPosX(startX + columnWidth * static_cast<float>(column));
+
+            changed |= ImGui::Checkbox(Get(box.labelKey).c_str(), box.value);
+            HoverTooltip(FormatKeyBinds(Get(box.tooltipKey)).c_str());
+            ++index;
+        }
+        return changed;
+    }
+
+    void DrawGridFields() {
         if (gridScalesWithZoom) {
             // Read-only: the zoom decides the size (User Settings > Grid Scales With Zoom).
             double zoomSize = ZoomGridSize();
             ImGui::BeginDisabled();
-            ImGui::SetNextItemWidth(110.0f);
-            ImGui::DragScalar((Get("editor.grid.size") + "##EditorGridSize").c_str(), ImGuiDataType_Double,
+            ImGui::DragScalar(LabelRow(Get("editor.grid.size")).c_str(), ImGuiDataType_Double,
                               &zoomSize, 1.0f, nullptr, nullptr, "%g");
             ImGui::EndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                 ImGui::SetTooltip("%s", Get("editor.tooltip.grid.size_follows_zoom").c_str());
         }
         else {
-            ImGui::SetNextItemWidth(110.0f);
+            RowLabel(Get("editor.grid.size").c_str());
+            ImGui::SetNextItemWidth(WidthBeforeResetIcon());
             if (ImGui::DragScalar(
-                (Get("editor.grid.size") + "##EditorGridSize").c_str(), ImGuiDataType_Double,
+                "##EditorGridSize", ImGuiDataType_Double,
                 &GRID_SIZE, 1.0f, nullptr, nullptr, "%.1f"))
                 GRID_SIZE = std::max(GRID_SIZE, MIN_GRID_SIZE);
 
             HoverTooltip(FormatKeyBinds(Get("editor.tooltip.grid.size")).c_str());
 
-            ImGui::SameLine();
+            ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
             ImGui::BeginDisabled(GRID_SIZE == DEFAULT_GRID_SIZE);
-            if (ImGui::Button((Get("editor.user_settings.default") + "##EditorGridSizeDefault").c_str())) GRID_SIZE = DEFAULT_GRID_SIZE;
+            if (ImGuiDrawFunctions::ResetIconButton("##EditorGridSizeDefault")) GRID_SIZE = DEFAULT_GRID_SIZE;
             ImGui::EndDisabled();
         }
 
@@ -7230,8 +7333,7 @@ namespace MapEditorInternal {
 
             const int current = static_cast<int>(gridStyle);
 
-            ImGui::SetNextItemWidth(110.0f);
-            if (SearchCombo::Begin((Get("editor.grid.style") + "##EditorGridStyle").c_str(), Get(labelKeys[current]).c_str())) {
+            if (SearchCombo::Begin(LabelRow(Get("editor.grid.style")).c_str(), Get(labelKeys[current]).c_str())) {
                 for (int style = 0; style < static_cast<int>(GridStyle::Count); ++style) {
                     const bool selected = style == current;
                     if (SearchCombo::Item(Get(labelKeys[style]).c_str(), selected)) {
@@ -7244,27 +7346,28 @@ namespace MapEditorInternal {
             HoverTooltip(Get("editor.tooltip.grid.style").c_str());
         }
 
-        ImGui::Checkbox(Get("editor.grid.snap_to_grid").c_str(), &gridSnapEnabled);
-        HoverTooltip(Get("editor.tooltip.grid.snap_to_grid").c_str());
+        RowLabel(Get("editor.grid.snap").c_str());
+        CheckboxGrid({
+            {"editor.grid.snap.grid", &gridSnapEnabled, "editor.tooltip.grid.snap_to_grid"},
+            {"editor.grid.snap.points", &vertexSnapEnabled, "editor.tooltip.grid.snap_to_points"},
+        });
+    }
 
-        ImGui::SameLine(0.0f, 16.0f);
-
-        ImGui::Checkbox(Get("editor.grid.snap_to_points").c_str(), &vertexSnapEnabled);
-        HoverTooltip(Get("editor.tooltip.grid.snap_to_points").c_str());
+    // Grid & Snapping, then the grid's transform and the background texture.
+    void DrawGridSnappingSection() {
+        if (PanelSection("editor.grid.title", "grid")) DrawGridFields();
 
         Level& level = LevelManager::CurrentLevel();
 
         // ---- Grid transform: where the grid's origin is and how it's turned.
-        if (ImGui::TreeNode((Get("editor.grid.transform") + "##EditorGridTransform").c_str())) {
+        if (PanelSection("editor.grid.transform", "grid_transform", false)) {
             EditorGridTransform& grid = level.gridTransform;
 
-            ImGui::SetNextItemWidth(160.0f);
-            if (ImGui::DragFloat2((Get("editor.grid.origin") + "##EditorGridOrigin").c_str(), &grid.origin.x, 0.25f, 0.0f, 0.0f, "%.2f"))
+            if (ImGui::DragFloat2(LabelRow(Get("editor.grid.origin")).c_str(), &grid.origin.x, 0.25f, 0.0f, 0.0f, "%.2f"))
                 MarkUnsavedChanges();
             HoverTooltip(FormatKeyBinds(Get("editor.tooltip.grid.origin")).c_str());
 
-            ImGui::SetNextItemWidth(160.0f);
-            if (ImGui::DragFloat((Get("editor.grid.angle") + "##EditorGridAngle").c_str(), &grid.angle, 0.25f, -360.0f, 360.0f, "%.2f"))
+            if (ImGui::DragFloat(LabelRow(Get("editor.grid.angle")).c_str(), &grid.angle, 0.25f, -360.0f, 360.0f, "%.2f"))
                 MarkUnsavedChanges();
             HoverTooltip(Get("editor.tooltip.grid.angle").c_str());
 
@@ -7278,32 +7381,27 @@ namespace MapEditorInternal {
             if (ImGui::Button((Get("editor.grid.reset") + "##EditorGridReset").c_str())) ResetGridTransform();
             ImGui::EndDisabled();
             HoverTooltip(FormatKeyBinds(Get("editor.tooltip.grid.reset")).c_str());
-
-            ImGui::TreePop();
         }
 
         // ---- Background image to trace over.
-        if (ImGui::TreeNode((Get("editor.grid.background_image") + "##EditorBackgroundImage").c_str())) {
+        if (PanelSection("editor.grid.background_image", "background_texture", false)) {
             EditorBackgroundImage& image = level.backgroundImage;
 
-            if (DrawAssetField(Get("editor.grid.background_image.texture").c_str(), image.texture, AssetKind::Texture, 48.0f))
+            RowLabel(Get("editor.grid.background_image.texture").c_str());
+            if (DrawTextureThumbnailField(image.texture, 48.0f))
                 MarkUnsavedChanges();
 
-            if (ImGui::Checkbox((Get("editor.grid.background_image.visible") + "##EditorBackgroundVisible").c_str(), &image.visible))
+            if (CheckboxRow((Get("editor.grid.background_image.visible") + "##EditorBackgroundVisible").c_str(), &image.visible))
                 MarkUnsavedChanges();
 
-            ImGui::SetNextItemWidth(160.0f);
-            if (ImGui::DragFloat((Get("editor.grid.background_image.scale") + "##EditorBackgroundScale").c_str(), &image.scale, 0.005f, 0.001f, 1000.0f, "%.3f")) {
+            if (ImGui::DragFloat(LabelRow(Get("editor.grid.background_image.scale")).c_str(), &image.scale, 0.005f, 0.001f, 1000.0f, "%.3f")) {
                 image.scale = std::max(image.scale, 0.001f);
                 MarkUnsavedChanges();
             }
             HoverTooltip(Get("editor.tooltip.grid.background_image.scale").c_str());
 
-            ImGui::SetNextItemWidth(160.0f);
-            if (ImGui::SliderFloat((Get("editor.grid.background_image.opacity") + "##EditorBackgroundOpacity").c_str(), &image.opacity, 0.0f, 1.0f, "%.2f"))
+            if (ImGui::SliderFloat(LabelRow(Get("editor.grid.background_image.opacity")).c_str(), &image.opacity, 0.0f, 1.0f, "%.2f"))
                 MarkUnsavedChanges();
-
-            ImGui::TreePop();
         }
     }
 
@@ -7317,16 +7415,6 @@ namespace MapEditorInternal {
     std::string Lowercase(std::string text) {
         for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         return text;
-    }
-
-    // A sub-heading inside a mode panel: spacing, separator, accent label.
-    void ModePanelSection(const char* label) {
-        ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::Spacing();
-
-        SectionHeader(label);
-        ImGui::Spacing();
     }
 
     // Toast for a panel action: `doneKey` (with the count) when it did
@@ -7355,9 +7443,7 @@ namespace MapEditorInternal {
         const bool snap = gridSnapEnabled && !GetKeyBind(KEYBIND_DISABLE_SNAP);
         const auto snapped = [snap](const float value) { return snap ? std::round(value / SNAP_STEP) * SNAP_STEP : value; };
 
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(Get("editor.geometry.rotate").c_str());
-        ImGui::SameLine();
+        RowLabel(Get("editor.geometry.rotate").c_str());
 
         const ImGuiStyle& style = ImGui::GetStyle();
         const float buttonWidth = ImGui::CalcTextSize("+90").x + style.FramePadding.x * 2.0f;
@@ -7400,64 +7486,71 @@ namespace MapEditorInternal {
         HoverTooltip(Get("editor.tooltip.geometry.rotate_ccw").c_str());
     }
 
+    // Geometry Mode's switch between walls and linedefs.
+    void DrawLinedefModeCheckbox() {
+        bool enabled = linedefMode;
+        if (ImGui::Checkbox(Get("editor.linedef.mode").c_str(), &enabled)) SetLinedefMode(enabled);
+        HoverTooltip(FormatKeyBinds(Get("editor.tooltip.linedef.mode")).c_str());
+    }
+
     // Geometry / Wall Edit Mode's panel: the selection's facts, actions on
     // it, filters and the shortcuts. The wall's own properties stay in the
     // wall inspector, which a right click opens.
     // Geometry Mode's panel while Linedef Mode is on.
     void DrawLinedefModePanel(Level& level) {
-        ModePanelSection(Get("editor.linedef.title").c_str());
+        if (PanelSection("editor.linedef.title", "geometry")) {
+            DrawLinedefModeCheckbox();
 
-        const int selectedCount = static_cast<int>(selectedLinedefs.size());
+            const int selectedCount = static_cast<int>(selectedLinedefs.size());
 
-        if (selectedCount > 0) {
-            const std::string selectedText = (selectedCount == 1)
-                                                 ? Get("editor.linedef.selected_singular")
-                                                 : Get("editor.linedef.selected_plural");
+            if (selectedCount > 0) {
+                const std::string selectedText = (selectedCount == 1)
+                                                     ? Get("editor.linedef.selected_singular")
+                                                     : Get("editor.linedef.selected_plural");
 
-            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_CheckMark));
-            ImGui::Text(selectedText.c_str(), selectedCount);
-            ImGui::PopStyleColor();
-        }
-        else HintText(Get("editor.linedef.none_selected").c_str());
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_CheckMark));
+                ImGui::Text(selectedText.c_str(), selectedCount);
+                ImGui::PopStyleColor();
+            }
+            else HintText(Get("editor.linedef.none_selected").c_str());
 
-        // ---- Info -----------------------------------------------------------
-        if (selectedCount > 0) {
-            float totalLength = 0.0f;
-            const Linedef* only = nullptr;
+            // ---- Info -----------------------------------------------------------
+            if (selectedCount > 0) {
+                float totalLength = 0.0f;
+                const Linedef* only = nullptr;
 
-            for (const ID linedefID : selectedLinedefs) {
-                const Linedef* linedef = level.GetLinedef(linedefID);
-                if (linedef == nullptr) continue;
+                for (const ID linedefID : selectedLinedefs) {
+                    const Linedef* linedef = level.GetLinedef(linedefID);
+                    if (linedef == nullptr) continue;
 
-                totalLength += linedef->length;
-                only = linedef;
+                    totalLength += linedef->length;
+                    only = linedef;
+                }
+
+                if (selectedCount == 1 && only != nullptr)
+                    ImGui::Text("%s %.2f", Get("editor.geometry.info.length").c_str(), only->length);
+                else ImGui::Text("%s %.2f", Get("editor.geometry.info.total_length").c_str(), totalLength);
             }
 
-            if (selectedCount == 1 && only != nullptr)
-                ImGui::Text("%s %.2f", Get("editor.geometry.info.length").c_str(), only->length);
-            else ImGui::Text("%s %.2f", Get("editor.geometry.info.total_length").c_str(), totalLength);
+            // ---- Edit -----------------------------------------------------------
+            ImGui::Spacing();
+            ImGui::BeginDisabled(selectedCount == 0);
+
+            if (ImGui::Button(Get("editor.geometry.split").c_str(), ImVec2(HalfButtonWidth(), 0.0f)))
+                NotifyActionResult(SplitSelectedLinedefsAtMidpoint(), "editor.linedef.split_done", "editor.linedef.split_nothing");
+            HoverTooltip(FormatKeyBinds(Get("editor.tooltip.linedef.split")).c_str());
+
+            ImGui::SameLine();
+
+            if (ImGui::Button(Get("editor.linedef.flip").c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
+                NotifyActionResult(FlipSelectedLinedefs(), "editor.linedef.flip_done", "editor.linedef.nothing_selected");
+            HoverTooltip(FormatKeyBinds(Get("editor.tooltip.linedef.flip")).c_str());
+
+            ImGui::EndDisabled();
         }
 
-        // ---- Edit -----------------------------------------------------------
-        ModePanelSection(Get("editor.geometry.edit").c_str());
-        ImGui::BeginDisabled(selectedCount == 0);
-
-        if (ImGui::Button(Get("editor.geometry.split").c_str(), ImVec2(HalfButtonWidth(), 0.0f)))
-            NotifyActionResult(SplitSelectedLinedefsAtMidpoint(), "editor.linedef.split_done", "editor.linedef.split_nothing");
-        HoverTooltip(FormatKeyBinds(Get("editor.tooltip.linedef.split")).c_str());
-
-        ImGui::SameLine();
-
-        if (ImGui::Button(Get("editor.linedef.flip").c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
-            NotifyActionResult(FlipSelectedLinedefs(), "editor.linedef.flip_done", "editor.linedef.nothing_selected");
-        HoverTooltip(FormatKeyBinds(Get("editor.tooltip.linedef.flip")).c_str());
-
-        ImGui::EndDisabled();
-
         // ---- Shortcuts --------------------------------------------------------
-        ImGui::Spacing();
-
-        if (ImGui::CollapsingHeader(Get("editor.shortcuts").c_str())) {
+        if (PanelSection("editor.shortcuts", "linedef_shortcuts", false)) {
             HintText(Get("editor.linedef.hint.draw").c_str());
             HintText(Get("editor.linedef.hint.select").c_str());
             HintText(Get("editor.linedef.hint.drag").c_str());
@@ -7470,167 +7563,165 @@ namespace MapEditorInternal {
     void DrawGeometryModePanel() {
         Level& level = LevelManager::CurrentLevel();
 
-        bool linedefModeValue = linedefMode;
-        if (ImGui::Checkbox(Get("editor.linedef.mode").c_str(), &linedefModeValue)) SetLinedefMode(linedefModeValue);
-        HoverTooltip(FormatKeyBinds(Get("editor.tooltip.linedef.mode")).c_str());
-
         if (linedefMode) {
             DrawLinedefModePanel(level);
             return;
         }
 
-        ModePanelSection(Get("editor.geometry.title").c_str());
-
-        ImGui::Checkbox(Get("editor.geometry.drag_carries_entities").c_str(), &dragCarriesEntities);
-        HoverTooltip(Get("editor.tooltip.geometry.drag_carries_entities").c_str());
-
         const int selectedCount = static_cast<int>(selectedWalls.size());
 
-        if (selectedCount > 0) {
-            const std::string selectedText = (selectedCount == 1)
-                                                 ? Get("editor.geometry.selected_singular")
-                                                 : Get("editor.geometry.selected_plural");
+        if (PanelSection("editor.geometry.title", "geometry")) {
+            DrawLinedefModeCheckbox();
 
-            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_CheckMark));
-            ImGui::Text(selectedText.c_str(), selectedCount);
-            ImGui::PopStyleColor();
-        }
-        else HintText(Get("editor.geometry.none_selected").c_str());
+            ImGui::Checkbox(Get("editor.geometry.drag_carries_entities").c_str(), &dragCarriesEntities);
+            HoverTooltip(Get("editor.tooltip.geometry.drag_carries_entities").c_str());
 
-        // ---- Info -----------------------------------------------------------
-        if (selectedCount > 0) {
-            float totalLength = 0.0f;
-            const Wall* only = nullptr;
+            if (selectedCount > 0) {
+                const std::string selectedText = (selectedCount == 1)
+                                                     ? Get("editor.geometry.selected_singular")
+                                                     : Get("editor.geometry.selected_plural");
 
-            for (const ID wallID : selectedWalls) {
-                const auto it = level.wallIDToIndex.find(wallID);
-                if (it == level.wallIDToIndex.end()) continue;
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_CheckMark));
+                ImGui::Text(selectedText.c_str(), selectedCount);
+                ImGui::PopStyleColor();
+            }
+            else HintText(Get("editor.geometry.none_selected").c_str());
 
-                totalLength += level.walls[it->second].length;
-                only = &level.walls[it->second];
+            // ---- Info -----------------------------------------------------------
+            if (selectedCount > 0) {
+                float totalLength = 0.0f;
+                const Wall* only = nullptr;
+
+                for (const ID wallID : selectedWalls) {
+                    const auto it = level.wallIDToIndex.find(wallID);
+                    if (it == level.wallIDToIndex.end()) continue;
+
+                    totalLength += level.walls[it->second].length;
+                    only = &level.walls[it->second];
+                }
+
+                if (selectedCount == 1 && only != nullptr) {
+                    const auto sectorName = [&level](const ID sectorID) {
+                        const Sector* sector = level.GetSector(sectorID);
+                        return sector != nullptr ? SectorHierarchyLabel(*sector) : Get("editor.geometry.info.no_sector");
+                    };
+
+                    ImGui::Text("%s %.2f", Get("editor.geometry.info.length").c_str(), only->length);
+                    ImGui::Text("%s %s", Get("editor.geometry.info.type").c_str(),
+                                Get(only->IsPortal() ? "editor.geometry.info.portal" : "editor.geometry.info.solid").c_str());
+                    ImGui::Text("%s %s", Get("editor.geometry.info.front").c_str(), sectorName(only->frontSector).c_str());
+                    ImGui::Text("%s %s", Get("editor.geometry.info.back").c_str(), sectorName(only->backSector).c_str());
+                }
+                else ImGui::Text("%s %.2f", Get("editor.geometry.info.total_length").c_str(), totalLength);
             }
 
-            if (selectedCount == 1 && only != nullptr) {
-                const auto sectorName = [&level](const ID sectorID) {
-                    const Sector* sector = level.GetSector(sectorID);
-                    return sector != nullptr ? SectorHierarchyLabel(*sector) : Get("editor.geometry.info.no_sector");
-                };
+            // ---- Edit -----------------------------------------------------------
+            ImGui::Spacing();
+            ImGui::BeginDisabled(selectedCount == 0);
 
-                ImGui::Text("%s %.2f", Get("editor.geometry.info.length").c_str(), only->length);
-                ImGui::Text("%s %s", Get("editor.geometry.info.type").c_str(),
-                            Get(only->IsPortal() ? "editor.geometry.info.portal" : "editor.geometry.info.solid").c_str());
-                ImGui::Text("%s %s", Get("editor.geometry.info.front").c_str(), sectorName(only->frontSector).c_str());
-                ImGui::Text("%s %s", Get("editor.geometry.info.back").c_str(), sectorName(only->backSector).c_str());
-            }
-            else ImGui::Text("%s %.2f", Get("editor.geometry.info.total_length").c_str(), totalLength);
+            if (ImGui::Button(Get("editor.geometry.split").c_str(), ImVec2(HalfButtonWidth(), 0.0f)))
+                NotifyActionResult(SplitSelectedWallsAtMidpoint(), "editor.geometry.split_done", "editor.geometry.split_nothing");
+            HoverTooltip(FormatKeyBinds(Get("editor.tooltip.geometry.split")).c_str());
+
+            ImGui::SameLine();
+
+            ImGui::BeginDisabled(selectedCount < 2);
+            if (ImGui::Button(Get("editor.geometry.merge").c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
+                NotifyActionResult(MergeSelectedWalls(), "editor.geometry.merge_done", "editor.geometry.merge_nothing");
+            ImGui::EndDisabled();
+            HoverTooltip(FormatKeyBinds(Get("editor.tooltip.geometry.merge")).c_str());
+
+            DrawGeometryRotateRow();
+
+            ImGui::EndDisabled();
         }
-
-        // ---- Edit -----------------------------------------------------------
-        ModePanelSection(Get("editor.geometry.edit").c_str());
-        ImGui::BeginDisabled(selectedCount == 0);
-
-        if (ImGui::Button(Get("editor.geometry.split").c_str(), ImVec2(HalfButtonWidth(), 0.0f)))
-            NotifyActionResult(SplitSelectedWallsAtMidpoint(), "editor.geometry.split_done", "editor.geometry.split_nothing");
-        HoverTooltip(FormatKeyBinds(Get("editor.tooltip.geometry.split")).c_str());
-
-        ImGui::SameLine();
-
-        ImGui::BeginDisabled(selectedCount < 2);
-        if (ImGui::Button(Get("editor.geometry.merge").c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
-            NotifyActionResult(MergeSelectedWalls(), "editor.geometry.merge_done", "editor.geometry.merge_nothing");
-        ImGui::EndDisabled();
-        HoverTooltip(FormatKeyBinds(Get("editor.tooltip.geometry.merge")).c_str());
-
-        DrawGeometryRotateRow();
-
-        ImGui::EndDisabled();
-
-        // ---- Apply to selection -----------------------------------------------
-        ModePanelSection(Get("editor.geometry.batch").c_str());
-
-        static WallBatchValues batch;
-
-        ImGui::Checkbox("##BatchTopTexture", &batch.applyTopTexture);
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!batch.applyTopTexture);
-        DrawAssetField(Get("editor.geometry.batch.top_texture").c_str(), batch.topTexture, AssetKind::Texture, 32.0f);
-        ImGui::EndDisabled();
-
-        ImGui::Checkbox("##BatchBottomTexture", &batch.applyBottomTexture);
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!batch.applyBottomTexture);
-        DrawAssetField(Get("editor.geometry.batch.bottom_texture").c_str(), batch.bottomTexture, AssetKind::Texture, 32.0f);
-        ImGui::EndDisabled();
-
-        ImGui::Checkbox("##BatchColor", &batch.applyColor);
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!batch.applyColor);
-        ImGui::ColorEdit4(
-            (Get("wall.color") + "##BatchWallColor").c_str(),
-            &batch.color.x,
-            ImGuiColorEditFlags_AlphaBar |
-            ImGuiColorEditFlags_AlphaPreviewHalf |
-            ImGuiColorEditFlags_HDR |
-            ImGuiColorEditFlags_Float
-        );
-        ImGui::EndDisabled();
-
-        ImGui::BeginDisabled(selectedCount == 0 || (!batch.applyTopTexture && !batch.applyBottomTexture && !batch.applyColor));
-        PushAccentStyle();
-        if (FullWidthButton(FormatCount(Get("editor.geometry.batch.apply"), selectedCount).c_str()))
-            NotifyActionResult(ApplyToSelectedWalls(batch), "editor.geometry.batch.done", "editor.geometry.nothing_selected");
-        PopAccentStyle();
-        ImGui::EndDisabled();
-        HoverTooltip(Get("editor.tooltip.geometry.batch").c_str());
 
         // ---- Texture alignment ------------------------------------------------
-        ModePanelSection(Get("editor.geometry.align").c_str());
-        ImGui::BeginDisabled(selectedCount == 0);
+        if (PanelSection("editor.geometry.align", "geometry_align")) {
+            ImGui::BeginDisabled(selectedCount == 0);
 
-        ImGui::BeginDisabled(selectedCount < 2);
-        if (FullWidthButton(Get("editor.geometry.align.chain").c_str()))
-            NotifyActionResult(AlignSelectedWallTextures(), "editor.geometry.align.chain_done", "editor.geometry.align.chain_nothing");
-        ImGui::EndDisabled();
-        HoverTooltip(Get("editor.tooltip.geometry.align.chain").c_str());
+            ImGui::BeginDisabled(selectedCount < 2);
+            if (FullWidthButton(Get("editor.geometry.align.chain").c_str()))
+                NotifyActionResult(AlignSelectedWallTextures(), "editor.geometry.align.chain_done", "editor.geometry.align.chain_nothing");
+            ImGui::EndDisabled();
+            HoverTooltip(Get("editor.tooltip.geometry.align.chain").c_str());
 
-        if (ImGui::Button(Get("editor.geometry.align.reset").c_str(), ImVec2(HalfButtonWidth(), 0.0f)))
-            NotifyActionResult(ResetSelectedWallOffsets(), "editor.geometry.align.reset_done", "editor.geometry.nothing_selected");
-        HoverTooltip(Get("editor.tooltip.geometry.align.reset").c_str());
+            if (ImGui::Button(Get("editor.geometry.align.reset").c_str(), ImVec2(HalfButtonWidth(), 0.0f)))
+                NotifyActionResult(ResetSelectedWallOffsets(), "editor.geometry.align.reset_done", "editor.geometry.nothing_selected");
+            HoverTooltip(Get("editor.tooltip.geometry.align.reset").c_str());
 
-        ImGui::SameLine();
+            ImGui::SameLine();
 
-        if (ImGui::Button(Get("editor.geometry.align.fit").c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
-            NotifyActionResult(FitSelectedWallTexturesToHeight(), "editor.geometry.align.fit_done", "editor.geometry.align.fit_nothing");
-        HoverTooltip(Get("editor.tooltip.geometry.align.fit").c_str());
+            if (ImGui::Button(Get("editor.geometry.align.fit").c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
+                NotifyActionResult(FitSelectedWallTexturesToHeight(), "editor.geometry.align.fit_done", "editor.geometry.align.fit_nothing");
+            HoverTooltip(Get("editor.tooltip.geometry.align.fit").c_str());
 
-        ImGui::EndDisabled();
+            ImGui::EndDisabled();
+        }
+
+        // ---- Apply to selection -----------------------------------------------
+        if (PanelSection("editor.geometry.batch", "geometry_batch", false)) {
+            static WallBatchValues batch;
+
+            // A tick and a name in the label column, the value to set beside it.
+            const auto batchRow = [](const std::string& label, bool& apply) {
+                const float valueX = ImGui::GetCursorPosX() + ImGuiDrawFunctions::ValueColumnOffset();
+                ImGui::Checkbox(label.c_str(), &apply);
+                ImGui::SameLine();
+                ImGui::SetCursorPosX(std::max(valueX, ImGui::GetCursorPosX()));
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                ImGui::BeginDisabled(!apply);
+            };
+
+            ImGui::PushID("BatchTop");
+            batchRow(Get("editor.geometry.batch.top_texture"), batch.applyTopTexture);
+            DrawTextureThumbnailField(batch.topTexture, 40.0f);
+            ImGui::EndDisabled();
+            ImGui::PopID();
+
+            ImGui::PushID("BatchBottom");
+            batchRow(Get("editor.geometry.batch.bottom_texture"), batch.applyBottomTexture);
+            DrawTextureThumbnailField(batch.bottomTexture, 40.0f);
+            ImGui::EndDisabled();
+            ImGui::PopID();
+
+            batchRow(Get("wall.color"), batch.applyColor);
+            ImGui::ColorEdit4("##BatchWallColor", &batch.color.x, PanelColorFlags());
+            ImGui::EndDisabled();
+
+            ImGui::BeginDisabled(selectedCount == 0 || (!batch.applyTopTexture && !batch.applyBottomTexture && !batch.applyColor));
+            PushAccentStyle();
+            if (FullWidthButton(FormatCount(Get("editor.geometry.batch.apply"), selectedCount).c_str()))
+                NotifyActionResult(ApplyToSelectedWalls(batch), "editor.geometry.batch.done", "editor.geometry.nothing_selected");
+            PopAccentStyle();
+            ImGui::EndDisabled();
+            HoverTooltip(Get("editor.tooltip.geometry.batch").c_str());
+        }
 
         // ---- Filters ----------------------------------------------------------
-        ModePanelSection(Get("editor.filters").c_str());
+        if (PanelSection("editor.filters", "geometry_filters", false)) {
+            bool wallFilterChanged = ImGui::Checkbox(Get("editor.geometry.filter.solid").c_str(), &showSolidWalls);
+            HoverTooltip(Get("editor.tooltip.filters").c_str());
+            ImGui::SameLine(0.0f, 16.0f);
+            wallFilterChanged |= ImGui::Checkbox(Get("editor.geometry.filter.portal").c_str(), &showPortalWalls);
+            HoverTooltip(Get("editor.tooltip.filters").c_str());
 
-        bool wallFilterChanged = ImGui::Checkbox(Get("editor.geometry.filter.solid").c_str(), &showSolidWalls);
-        HoverTooltip(Get("editor.tooltip.filters").c_str());
-        ImGui::SameLine(0.0f, 16.0f);
-        wallFilterChanged |= ImGui::Checkbox(Get("editor.geometry.filter.portal").c_str(), &showPortalWalls);
-        HoverTooltip(Get("editor.tooltip.filters").c_str());
+            // Hiding walls drops them from the selection, so nothing hidden is edited.
+            if (wallFilterChanged) {
+                std::erase_if(selectedWalls, [&level](const ID wallID) {
+                    const auto it = level.wallIDToIndex.find(wallID);
+                    return it != level.wallIDToIndex.end() && !WallPassesFilter(level.walls[it->second]);
+                });
 
-        // Hiding walls drops them from the selection, so nothing hidden is edited.
-        if (wallFilterChanged) {
-            std::erase_if(selectedWalls, [&level](const ID wallID) {
-                const auto it = level.wallIDToIndex.find(wallID);
-                return it != level.wallIDToIndex.end() && !WallPassesFilter(level.walls[it->second]);
-            });
-
-            if (std::find(selectedWalls.begin(), selectedWalls.end(), selectedWallID) == selectedWalls.end()) {
-                selectedWallID = selectedWalls.empty() ? INVALID_ID : selectedWalls.front();
-                editingWall = editingWall && selectedWallID != INVALID_ID;
+                if (std::find(selectedWalls.begin(), selectedWalls.end(), selectedWallID) == selectedWalls.end()) {
+                    selectedWallID = selectedWalls.empty() ? INVALID_ID : selectedWalls.front();
+                    editingWall = editingWall && selectedWallID != INVALID_ID;
+                }
             }
         }
 
         // ---- Shortcuts --------------------------------------------------------
-        ImGui::Spacing();
-
-        if (ImGui::CollapsingHeader(Get("editor.shortcuts").c_str())) {
+        if (PanelSection("editor.shortcuts", "geometry_shortcuts", false)) {
             HintText(Get("editor.geometry.hint.select").c_str());
             HintText(Get("editor.geometry.hint.drag").c_str());
             HintText(FormatKeyBinds(Get("editor.geometry.hint.split")).c_str());
@@ -7796,170 +7887,163 @@ namespace MapEditorInternal {
     void DrawEntityModePanel() {
         Level& level = LevelManager::CurrentLevel();
 
-        ModePanelSection(Get("editor.entity_mode.title").c_str());
-
-        int worldEntityCount = 0;
-        for (const Entity& entity : level.entities)
-            if (level.transforms.Has(entity.id)) ++worldEntityCount;
-
         const int selectedCount = static_cast<int>(selectedEntities.size());
 
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(selectedCount > 0 ? ImGuiCol_CheckMark : ImGuiCol_TextDisabled));
-        ImGui::Text(Get("editor.entity_mode.counts").c_str(), worldEntityCount, selectedCount);
-        ImGui::PopStyleColor();
-
         // ---- Palette ----------------------------------------------------------
-        ModePanelSection(Get("editor.entity_mode.palette").c_str());
-
-        DrawEntityPalette("editor.entity_mode.palette.hint");
-
-        // ---- Placement --------------------------------------------------------
-        ModePanelSection(Get("editor.entity_mode.placement").c_str());
-
-        ImGui::Checkbox(Get("editor.entity_mode.placement.on_floor").c_str(), &placeOnFloor);
-        HoverTooltip(Get("editor.tooltip.entity_mode.placement.on_floor").c_str());
-        ImGui::SameLine(0.0f, 16.0f);
-        ImGui::Checkbox(Get("editor.entity_mode.placement.random_yaw").c_str(), &placeRandomYaw);
-        HoverTooltip(Get("editor.tooltip.entity_mode.placement.random_yaw").c_str());
-
-        static char defaultTagBuf[64] = "";
-        if (placeDefaultTag != defaultTagBuf) {
-            std::strncpy(defaultTagBuf, placeDefaultTag.c_str(), sizeof(defaultTagBuf) - 1);
-            defaultTagBuf[sizeof(defaultTagBuf) - 1] = '\0';
+        if (PanelSection("editor.entity_mode.palette", "entity_palette")) {
+            DrawEntityPalette("editor.entity_mode.palette.hint");
         }
 
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.6f);
-        if (ImGui::InputTextWithHint(Get("editor.entity_mode.placement.tag").c_str(), Get("editor.entity_mode.placement.tag_none").c_str(),
-                                     defaultTagBuf, sizeof(defaultTagBuf)))
-            placeDefaultTag = defaultTagBuf;
-        HoverTooltip(Get("editor.tooltip.entity_mode.placement.tag").c_str());
+        // ---- Placement --------------------------------------------------------
+        if (PanelSection("editor.entity_mode.placement", "entity_placement")) {
+            CheckboxGrid({
+                {"editor.entity_mode.placement.on_floor", &placeOnFloor, "editor.tooltip.entity_mode.placement.on_floor"},
+                {"editor.entity_mode.placement.random_yaw", &placeRandomYaw, "editor.tooltip.entity_mode.placement.random_yaw"},
+            });
 
-        const auto placeTag = TagRegistry::Find(placeDefaultTag);
-        if (!placeDefaultTag.empty() && (!placeTag || TagRegistry::GetKind(*placeTag) != TagRegistry::TagKind::NORMAL)) {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.00f, 0.65f, 0.30f, 1.00f));
-            ImGui::TextWrapped("%s", Get("editor.entity_mode.placement.tag_unknown").c_str());
-            ImGui::PopStyleColor();
+            static char defaultTagBuf[64] = "";
+            if (placeDefaultTag != defaultTagBuf) {
+                std::strncpy(defaultTagBuf, placeDefaultTag.c_str(), sizeof(defaultTagBuf) - 1);
+                defaultTagBuf[sizeof(defaultTagBuf) - 1] = '\0';
+            }
+
+            if (ImGui::InputTextWithHint(LabelRow(Get("editor.entity_mode.placement.tag")).c_str(), Get("editor.entity_mode.placement.tag_none").c_str(),
+                                         defaultTagBuf, sizeof(defaultTagBuf)))
+                placeDefaultTag = defaultTagBuf;
+            HoverTooltip(Get("editor.tooltip.entity_mode.placement.tag").c_str());
+
+            const auto placeTag = TagRegistry::Find(placeDefaultTag);
+            if (!placeDefaultTag.empty() && (!placeTag || TagRegistry::GetKind(*placeTag) != TagRegistry::TagKind::NORMAL)) {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.00f, 0.65f, 0.30f, 1.00f));
+                ImGui::TextWrapped("%s", Get("editor.entity_mode.placement.tag_unknown").c_str());
+                ImGui::PopStyleColor();
+            }
         }
 
         // ---- Selection --------------------------------------------------------
-        ModePanelSection(Get("editor.entity_mode.selection").c_str());
-        ImGui::BeginDisabled(selectedCount == 0);
+        if (PanelSection("editor.entity_mode.selection", "entity_selection")) {
+            int worldEntityCount = 0;
+            for (const Entity& entity : level.entities)
+                if (level.transforms.Has(entity.id)) ++worldEntityCount;
 
-        const auto alignRow = [](const char* axisKey, const EntityAlignment minimum, const EntityAlignment center, const EntityAlignment maximum) {
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(Get(axisKey).c_str());
-            ImGui::SameLine(60.0f);
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(selectedCount > 0 ? ImGuiCol_CheckMark : ImGuiCol_TextDisabled));
+            ImGui::Text(Get("editor.entity_mode.counts").c_str(), worldEntityCount, selectedCount);
+            ImGui::PopStyleColor();
 
-            const float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2.0f) / 3.0f;
-            const std::pair<const char*, EntityAlignment> buttons[] = {
-                {"editor.entity_mode.align.min", minimum},
-                {"editor.entity_mode.align.center", center},
-                {"editor.entity_mode.align.max", maximum},
+            ImGui::BeginDisabled(selectedCount == 0);
+
+            const auto alignRow = [](const char* axisKey, const EntityAlignment minimum, const EntityAlignment center, const EntityAlignment maximum) {
+                RowLabel(Get(axisKey).c_str());
+
+                const float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2.0f) / 3.0f;
+                const std::pair<const char*, EntityAlignment> buttons[] = {
+                    {"editor.entity_mode.align.min", minimum},
+                    {"editor.entity_mode.align.center", center},
+                    {"editor.entity_mode.align.max", maximum},
+                };
+
+                for (int i = 0; i < 3; ++i) {
+                    if (i > 0) ImGui::SameLine();
+
+                    ImGui::PushID(static_cast<int>(buttons[i].second));
+                    if (ImGui::Button(Get(buttons[i].first).c_str(), ImVec2(width, 0.0f)))
+                        NotifyActionResult(AlignSelectedEntities(buttons[i].second), "editor.entity_mode.moved", "editor.entity_mode.moved_nothing");
+                    ImGui::PopID();
+                }
             };
 
-            for (int i = 0; i < 3; ++i) {
-                if (i > 0) ImGui::SameLine();
+            ImGui::BeginDisabled(selectedCount < 2);
+            alignRow("editor.entity_mode.align.x", ALIGN_MIN_X, ALIGN_CENTER_X, ALIGN_MAX_X);
+            HoverTooltip(Get("editor.tooltip.entity_mode.align").c_str());
+            alignRow("editor.entity_mode.align.z", ALIGN_MIN_Z, ALIGN_CENTER_Z, ALIGN_MAX_Z);
+            HoverTooltip(Get("editor.tooltip.entity_mode.align").c_str());
+            ImGui::EndDisabled();
 
-                ImGui::PushID(static_cast<int>(buttons[i].second));
-                if (ImGui::Button(Get(buttons[i].first).c_str(), ImVec2(width, 0.0f)))
-                    NotifyActionResult(AlignSelectedEntities(buttons[i].second), "editor.entity_mode.moved", "editor.entity_mode.moved_nothing");
-                ImGui::PopID();
+            ImGui::BeginDisabled(selectedCount < 3);
+            if (ImGui::Button(Get("editor.entity_mode.distribute.x").c_str(), ImVec2(HalfButtonWidth(), 0.0f)))
+                NotifyActionResult(DistributeSelectedEntities(true), "editor.entity_mode.moved", "editor.entity_mode.moved_nothing");
+            HoverTooltip(Get("editor.tooltip.entity_mode.distribute").c_str());
+            ImGui::SameLine();
+            if (ImGui::Button(Get("editor.entity_mode.distribute.z").c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
+                NotifyActionResult(DistributeSelectedEntities(false), "editor.entity_mode.moved", "editor.entity_mode.moved_nothing");
+            HoverTooltip(Get("editor.tooltip.entity_mode.distribute").c_str());
+            ImGui::EndDisabled();
+
+            if (ImGui::Button(Get("editor.entity_mode.snap").c_str(), ImVec2(HalfButtonWidth(), 0.0f)))
+                NotifyActionResult(SnapSelectedEntitiesToGrid(), "editor.entity_mode.moved", "editor.entity_mode.moved_nothing");
+            HoverTooltip(Get("editor.tooltip.entity_mode.snap").c_str());
+            ImGui::SameLine();
+            if (ImGui::Button(Get("editor.entity_mode.drop").c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
+                NotifyActionResult(DropSelectedEntitiesToFloor(), "editor.entity_mode.moved", "editor.entity_mode.moved_nothing");
+            HoverTooltip(Get("editor.tooltip.entity_mode.drop").c_str());
+
+            if (FullWidthButton(Get("editor.entity_mode.make_prefab").c_str())) {
+                std::string error;
+                const int created = CreatePrefabsFromSelectedEntities(&error);
+
+                if (created > 0) {
+                    ShowNotification(FormatCount(Get("editor.entity_mode.make_prefab_done"), created).c_str());
+                    assetBrowser.Refresh();
+                    paletteScanned = false;
+                }
+                else {
+                    spdlog::error("Create prefab from selection failed: {}", error);
+                    ShowNotification(Get("editor.entity_mode.make_prefab_failed").c_str(), /*isError=*/true);
+                }
             }
-        };
+            HoverTooltip(Get("editor.tooltip.entity_mode.make_prefab").c_str());
 
-        ImGui::BeginDisabled(selectedCount < 2);
-        alignRow("editor.entity_mode.align.x", ALIGN_MIN_X, ALIGN_CENTER_X, ALIGN_MAX_X);
-        HoverTooltip(Get("editor.tooltip.entity_mode.align").c_str());
-        alignRow("editor.entity_mode.align.z", ALIGN_MIN_Z, ALIGN_CENTER_Z, ALIGN_MAX_Z);
-        HoverTooltip(Get("editor.tooltip.entity_mode.align").c_str());
-        ImGui::EndDisabled();
-
-        ImGui::BeginDisabled(selectedCount < 3);
-        if (ImGui::Button(Get("editor.entity_mode.distribute.x").c_str(), ImVec2(HalfButtonWidth(), 0.0f)))
-            NotifyActionResult(DistributeSelectedEntities(true), "editor.entity_mode.moved", "editor.entity_mode.moved_nothing");
-        HoverTooltip(Get("editor.tooltip.entity_mode.distribute").c_str());
-        ImGui::SameLine();
-        if (ImGui::Button(Get("editor.entity_mode.distribute.z").c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
-            NotifyActionResult(DistributeSelectedEntities(false), "editor.entity_mode.moved", "editor.entity_mode.moved_nothing");
-        HoverTooltip(Get("editor.tooltip.entity_mode.distribute").c_str());
-        ImGui::EndDisabled();
-
-        if (ImGui::Button(Get("editor.entity_mode.snap").c_str(), ImVec2(HalfButtonWidth(), 0.0f)))
-            NotifyActionResult(SnapSelectedEntitiesToGrid(), "editor.entity_mode.moved", "editor.entity_mode.moved_nothing");
-        HoverTooltip(Get("editor.tooltip.entity_mode.snap").c_str());
-        ImGui::SameLine();
-        if (ImGui::Button(Get("editor.entity_mode.drop").c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
-            NotifyActionResult(DropSelectedEntitiesToFloor(), "editor.entity_mode.moved", "editor.entity_mode.moved_nothing");
-        HoverTooltip(Get("editor.tooltip.entity_mode.drop").c_str());
-
-        if (FullWidthButton(Get("editor.entity_mode.make_prefab").c_str())) {
-            std::string error;
-            const int created = CreatePrefabsFromSelectedEntities(&error);
-
-            if (created > 0) {
-                ShowNotification(FormatCount(Get("editor.entity_mode.make_prefab_done"), created).c_str());
-                assetBrowser.Refresh();
-                paletteScanned = false;
-            }
-            else {
-                spdlog::error("Create prefab from selection failed: {}", error);
-                ShowNotification(Get("editor.entity_mode.make_prefab_failed").c_str(), /*isError=*/true);
-            }
+            ImGui::EndDisabled();
         }
-        HoverTooltip(Get("editor.tooltip.entity_mode.make_prefab").c_str());
-
-        ImGui::EndDisabled();
 
         // ---- Filters ----------------------------------------------------------
-        ModePanelSection(Get("editor.filters").c_str());
+        if (PanelSection("editor.filters", "entity_filters", false)) {
+            bool entityFilterChanged = false;
 
-        bool entityFilterChanged = false;
-
-        const auto toggleListEntry = [&entityFilterChanged]<typename T>(std::vector<T>& hidden, const T& value, const bool visible) {
-            if (visible) std::erase(hidden, value);
-            else if (std::find(hidden.begin(), hidden.end(), value) == hidden.end()) hidden.push_back(value);
-            entityFilterChanged = true;
-        };
+            const auto toggleListEntry = [&entityFilterChanged]<typename T>(std::vector<T>& hidden, const T& value, const bool visible) {
+                if (visible) std::erase(hidden, value);
+                else if (std::find(hidden.begin(), hidden.end(), value) == hidden.end()) hidden.push_back(value);
+                entityFilterChanged = true;
+            };
 
 #define TILKY_ENTITY_FILTER_ROW(Type, Bit, Storage, LabelKey)                                                   \
-        if (Bit != CMP_TRANSFORM) {                                                                            \
-            const int type = Bit;                                                                              \
-            const bool visible = std::find(hiddenEntityComponentTypes.begin(), hiddenEntityComponentTypes.end(), type) \
-                                 == hiddenEntityComponentTypes.end();                                          \
-            DrawEntityFilterRow(level, #Bit, Get(LabelKey), visible,                                           \
-                [type](const Entity& entity) { return entity.componentsMask.test(static_cast<size_t>(type)); }, \
-                [&, type](const bool show) { toggleListEntry(hiddenEntityComponentTypes, type, show); });      \
-        }
-        TILKY_NORMAL_COMPONENTS(TILKY_ENTITY_FILTER_ROW)
+            if (Bit != CMP_TRANSFORM) {                                                                            \
+                const int type = Bit;                                                                              \
+                const bool visible = std::find(hiddenEntityComponentTypes.begin(), hiddenEntityComponentTypes.end(), type) \
+                                     == hiddenEntityComponentTypes.end();                                          \
+                DrawEntityFilterRow(level, #Bit, Get(LabelKey), visible,                                           \
+                    [type](const Entity& entity) { return entity.componentsMask.test(static_cast<size_t>(type)); }, \
+                    [&, type](const bool show) { toggleListEntry(hiddenEntityComponentTypes, type, show); });      \
+            }
+            TILKY_NORMAL_COMPONENTS(TILKY_ENTITY_FILTER_ROW)
 #undef TILKY_ENTITY_FILTER_ROW
 
-        if (const auto normalTags = TagRegistry::GetAllOfKind(TagRegistry::TagKind::NORMAL); !normalTags.empty()) {
-            ImGui::Spacing();
-            ImGui::TextDisabled("%s", Get("editor.entity_mode.filter.tags").c_str());
+            if (const auto normalTags = TagRegistry::GetAllOfKind(TagRegistry::TagKind::NORMAL); !normalTags.empty()) {
+                ImGui::Spacing();
+                ImGui::TextDisabled("%s", Get("editor.entity_mode.filter.tags").c_str());
 
-            for (const auto& [tagName, tagId] : normalTags) {
-                const TagId tag = tagId;
-                const bool visible = std::ranges::find(hiddenEntityTags, tag) == hiddenEntityTags.end();
+                for (const auto& [tagName, tagId] : normalTags) {
+                    const TagId tag = tagId;
+                    const bool visible = std::ranges::find(hiddenEntityTags, tag) == hiddenEntityTags.end();
 
-                DrawEntityFilterRow(level, tagName.c_str(), tagName, visible,
-                    [tag](const Entity& entity) { return std::ranges::find(entity.tagIds, tag) != entity.tagIds.end(); },
-                    [&, tag](const bool show) { toggleListEntry(hiddenEntityTags, tag, show); });
+                    DrawEntityFilterRow(level, tagName.c_str(), tagName, visible,
+                        [tag](const Entity& entity) { return std::ranges::find(entity.tagIds, tag) != entity.tagIds.end(); },
+                        [&, tag](const bool show) { toggleListEntry(hiddenEntityTags, tag, show); });
+                }
             }
-        }
 
-        // Hiding entities drops them from the selection, so nothing hidden is edited.
-        if (entityFilterChanged && std::erase_if(selectedEntities, [&level](const ID id) {
-            const Entity* entity = level.GetEntity(id);
-            return entity != nullptr && !EntityPassesFilter(*entity);
-        }) > 0) {
-            if (selectedEntities.empty()) ClearEntitySelection();
-            else if (const Entity* primary = level.GetEntity(selectedEntities.front())) selectedEntity = *primary;
+            // Hiding entities drops them from the selection, so nothing hidden is edited.
+            if (entityFilterChanged && std::erase_if(selectedEntities, [&level](const ID id) {
+                const Entity* entity = level.GetEntity(id);
+                return entity != nullptr && !EntityPassesFilter(*entity);
+            }) > 0) {
+                if (selectedEntities.empty()) ClearEntitySelection();
+                else if (const Entity* primary = level.GetEntity(selectedEntities.front())) selectedEntity = *primary;
+            }
         }
 
         // ---- Shortcuts --------------------------------------------------------
-        ImGui::Spacing();
-
-        if (ImGui::CollapsingHeader(Get("editor.shortcuts").c_str())) {
+        if (PanelSection("editor.shortcuts", "entity_shortcuts", false)) {
             HintText(FormatKeyBinds(Get("editor.entity_mode.hint.create")).c_str());
             HintText(FormatKeyBinds(Get("editor.entity_mode.hint.edit")).c_str());
             HintText(Get("editor.entity_mode.hint.move").c_str());
@@ -7985,54 +8069,38 @@ namespace MapEditorInternal {
     // rectangle is in progress - the same calculated values the preview
     // shows (BuildStaircasePlan is the single source of truth for both).
     void DrawStaircaseSettingsPanel() {
-        constexpr float INPUT_WIDTH = 110.0f;
-
         // ---- Calculation Mode -----------------------------------------
-        ImGui::TextUnformatted(Get("editor.staircase.calc_mode").c_str());
+        static constexpr const char* calcModes[] = {"step_height", "target_height", "step_count"}; // StaircaseCalculationMode order
+        static_assert(STAIRCASE_CALC_STEP_HEIGHT == 0 && STAIRCASE_CALC_TARGET_HEIGHT == 1 && STAIRCASE_CALC_STEP_COUNT == 2);
 
-        int calcModeInt = static_cast<int>(staircaseCalcMode);
-
-        if (ImGui::RadioButton((Get("editor.staircase.calc_mode.step_height") + "##StaircaseCalcStepHeight").c_str(), &calcModeInt, STAIRCASE_CALC_STEP_HEIGHT))
-            staircaseCalcMode = STAIRCASE_CALC_STEP_HEIGHT;
-        HoverTooltip(Get("editor.tooltip.staircase.calc_mode.step_height").c_str());
-
-        ImGui::SameLine();
-
-        if (ImGui::RadioButton((Get("editor.staircase.calc_mode.target_height") + "##StaircaseCalcTargetHeight").c_str(), &calcModeInt, STAIRCASE_CALC_TARGET_HEIGHT))
-            staircaseCalcMode = STAIRCASE_CALC_TARGET_HEIGHT;
-        HoverTooltip(Get("editor.tooltip.staircase.calc_mode.target_height").c_str());
-
-        ImGui::SameLine();
-
-        if (ImGui::RadioButton((Get("editor.staircase.calc_mode.step_count") + "##StaircaseCalcStepCount").c_str(), &calcModeInt, STAIRCASE_CALC_STEP_COUNT))
-            staircaseCalcMode = STAIRCASE_CALC_STEP_COUNT;
-        HoverTooltip(Get("editor.tooltip.staircase.calc_mode.step_count").c_str());
-
-        ImGui::Spacing();
+        const std::string modeKey = "editor.staircase.calc_mode.";
+        if (SearchCombo::Begin(LabelRow(Get("editor.staircase.calc_mode")).c_str(), Get(modeKey + calcModes[staircaseCalcMode]).c_str())) {
+            for (int mode = 0; mode < 3; ++mode) {
+                if (SearchCombo::Item(Get(modeKey + calcModes[mode]), mode == staircaseCalcMode)) staircaseCalcMode = static_cast<StaircaseCalculationMode>(mode);
+                HoverTooltip(Get("editor.tooltip.staircase.calc_mode." + std::string(calcModes[mode])).c_str());
+            }
+            SearchCombo::End();
+        }
 
         // ---- Mode-specific fields - only what the selected mode uses --
         if (staircaseCalcMode == STAIRCASE_CALC_STEP_HEIGHT || staircaseCalcMode == STAIRCASE_CALC_STEP_COUNT) {
-            ImGui::SetNextItemWidth(INPUT_WIDTH);
-            ImGui::DragFloat((Get("editor.staircase.step_height") + "##StaircaseStepHeight").c_str(), &staircaseStepHeight, 1.0f, 0.0f, 0.0f, "%.2f");
+            ImGui::DragFloat(LabelRow(Get("editor.staircase.step_height")).c_str(), &staircaseStepHeight, 1.0f, 0.0f, 0.0f, "%.2f");
             HoverTooltip(Get("editor.tooltip.staircase.step_height").c_str());
         }
 
         if (StaircaseModeUsesStepLength(staircaseCalcMode)) {
-            ImGui::SetNextItemWidth(INPUT_WIDTH);
-            ImGui::DragFloat((Get("editor.staircase.step_length") + "##StaircaseStepLength").c_str(), &staircaseStepLength, 1.0f, 0.0f, 0.0f, "%.2f");
+            ImGui::DragFloat(LabelRow(Get("editor.staircase.step_length")).c_str(), &staircaseStepLength, 1.0f, 0.0f, 0.0f, "%.2f");
             staircaseStepLength = std::max(staircaseStepLength, 0.0f);
             HoverTooltip(Get("editor.tooltip.staircase.step_length").c_str());
         }
 
         if (staircaseCalcMode == STAIRCASE_CALC_TARGET_HEIGHT) {
-            ImGui::SetNextItemWidth(INPUT_WIDTH);
-            ImGui::DragFloat((Get("editor.staircase.target_floor_height") + "##StaircaseTargetFloorHeight").c_str(), &staircaseTargetFloorHeight, 1.0f, 0.0f, 0.0f, "%.2f");
+            ImGui::DragFloat(LabelRow(Get("editor.staircase.target_floor_height")).c_str(), &staircaseTargetFloorHeight, 1.0f, 0.0f, 0.0f, "%.2f");
             HoverTooltip(Get("editor.tooltip.staircase.target_floor_height").c_str());
         }
 
         if (staircaseCalcMode == STAIRCASE_CALC_STEP_COUNT) {
-            ImGui::SetNextItemWidth(INPUT_WIDTH);
-            ImGui::DragInt((Get("editor.staircase.step_count") + "##StaircaseStepCount").c_str(), &staircaseStepCount);
+            ImGui::DragInt(LabelRow(Get("editor.staircase.step_count")).c_str(), &staircaseStepCount);
             staircaseStepCount = std::max(staircaseStepCount, 1);
             HoverTooltip(Get("editor.tooltip.staircase.step_count").c_str());
         }
@@ -8040,7 +8108,7 @@ namespace MapEditorInternal {
         ImGui::Spacing();
 
         // ---- Direction ---------------------------------------------------
-        ImGui::TextUnformatted(Get("editor.staircase.direction").c_str());
+        RowLabel(Get("editor.staircase.direction").c_str());
 
         int dirInt = static_cast<int>(staircaseDirection);
 
@@ -8056,13 +8124,13 @@ namespace MapEditorInternal {
 
         ImGui::Spacing();
 
-        ImGui::Checkbox(Get("editor.staircase.raise_ceiling").c_str(), &staircaseRaiseCeiling);
+        CheckboxRow(Get("editor.staircase.raise_ceiling").c_str(), &staircaseRaiseCeiling);
         HoverTooltip(Get("editor.tooltip.staircase.raise_ceiling").c_str());
 
         // Same flag a single LALT/RALT press toggles (MapEditorInput.cpp) -
         // this checkbox is just another way to flip it, not a separate
         // input path.
-        ImGui::Checkbox(Get("editor.staircase.reverse_rise").c_str(), &staircaseReverseRise);
+        CheckboxRow(Get("editor.staircase.reverse_rise").c_str(), &staircaseReverseRise);
         HoverTooltip(FormatKeyBinds(Get("editor.tooltip.staircase.reverse_rise")).c_str());
 
         ImGui::Spacing();
@@ -8114,32 +8182,24 @@ namespace MapEditorInternal {
     // the active tool. Sector Mode only, placed right above the existing
     // "New sector properties" section, since every tool here ultimately
     // produces a sector through that same pending-params pipeline.
-    //
-    // Three buttons per row (matching DrawMode's layout) rather than five
-    // across, so translated tool names have room instead of being clipped.
-    void DrawDrawingToolsPanel() {
-        ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::Spacing();
+    void DrawDrawingTools() {
+        // Three per row, so translated tool names have room.
+        constexpr float GAP = 4.0f;
+        const float toolButtonWidth = (ImGui::GetContentRegionAvail().x - GAP * 2.0f) / 3.0f;
 
-        SectionHeader(Get("editor.draw.title").c_str());
-        ImGui::Spacing();
+        const std::pair<const char*, DrawTool> tools[] = {
+            {"editor.draw.tool.freehand", DRAWTOOL_FREEHAND},
+            {"editor.draw.tool.rectangle", DRAWTOOL_RECTANGLE},
+            {"editor.draw.tool.polygon", DRAWTOOL_POLYGON},
+            {"editor.draw.tool.circle", DRAWTOOL_CIRCLE},
+            {"editor.draw.tool.curve", DRAWTOOL_CURVE},
+            {"editor.draw.tool.staircase", DRAWTOOL_STAIRCASE},
+        };
 
-        const float toolButtonWidth = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
-
-        DrawToolButton(Get("editor.draw.tool.freehand").c_str(), DRAWTOOL_FREEHAND, toolButtonWidth);
-        ImGui::SameLine(0.0f, 4.0f);
-        DrawToolButton(Get("editor.draw.tool.rectangle").c_str(), DRAWTOOL_RECTANGLE, toolButtonWidth);
-
-        //ImGui::SameLine(0.0f, 4.0f);
-        DrawToolButton(Get("editor.draw.tool.polygon").c_str(), DRAWTOOL_POLYGON, toolButtonWidth);
-        ImGui::SameLine(0.0f, 4.0f);
-        DrawToolButton(Get("editor.draw.tool.staircase").c_str(), DRAWTOOL_STAIRCASE, toolButtonWidth);
-
-        DrawToolButton(Get("editor.draw.tool.circle").c_str(), DRAWTOOL_CIRCLE, toolButtonWidth);
-        ImGui::SameLine(0.0f, 4.0f);
-        DrawToolButton(Get("editor.draw.tool.curve").c_str(), DRAWTOOL_CURVE, toolButtonWidth);
-
+        for (std::size_t i = 0; i < std::size(tools); ++i) {
+            if (i % 3 != 0) ImGui::SameLine(0.0f, GAP);
+            DrawToolButton(Get(tools[i].first).c_str(), tools[i].second, toolButtonWidth);
+        }
 
         ImGui::Spacing();
 
@@ -8179,9 +8239,11 @@ namespace MapEditorInternal {
                 break;
 
             case DRAWTOOL_POLYGON: {
-                ImGui::SetNextItemWidth(110.0f);
+                RowLabel(Get("editor.draw.sides").c_str());
+                ImGui::SetNextItemWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x -
+                                                        ImGui::GetStyle().FramePadding.x * 2.0f - ImGui::CalcTextSize(Get("editor.draw.hexagon").c_str()).x));
                 ImGui::SliderInt(
-                    (Get("editor.draw.sides") + "##DrawPolygonSides").c_str(),
+                    "##DrawPolygonSides",
                     &polygonSideCount,
                     3,
                     MAX_POLYGON_SIDES
@@ -8199,9 +8261,8 @@ namespace MapEditorInternal {
             }
 
             case DRAWTOOL_CIRCLE:
-                ImGui::SetNextItemWidth(110.0f);
                 ImGui::SliderInt(
-                    (Get("editor.draw.segments") + "##DrawCircleSegments").c_str(),
+                    LabelRow(Get("editor.draw.segments")).c_str(),
                     &circleSegments,
                     3,
                     128
@@ -8213,9 +8274,8 @@ namespace MapEditorInternal {
                 break;
 
             case DRAWTOOL_CURVE:
-                ImGui::SetNextItemWidth(110.0f);
                 ImGui::SliderInt(
-                    (Get("editor.draw.subdivisions") + "##DrawCurveSubdivisions").c_str(),
+                    LabelRow(Get("editor.draw.subdivisions")).c_str(),
                     &curveSubdivisions,
                     1,
                     64
@@ -8233,7 +8293,15 @@ namespace MapEditorInternal {
             default: break;
         }
 
-        ImGui::Spacing();
+    }
+
+    void DrawDrawingToolsPanel() {
+        if (PanelSection("editor.draw.title", "draw_tools")) DrawDrawingTools();
+    }
+
+    // At the very bottom of Sector Mode's panel.
+    void DrawDrawingShortcuts() {
+        if (!PanelSection("editor.shortcuts", "draw_shortcuts", false)) return;
 
         HintText(FormatKeyBinds(Get("editor.draw.shortcuts.general")).c_str());
         HintText(FormatKeyBinds(Get("editor.draw.shortcuts.edit_sectors")).c_str());
@@ -8259,6 +8327,57 @@ namespace MapEditorInternal {
     //  Editor Panel
     // =========================================================================
 
+    // The heights, light, textures and colors the next drawn sector gets.
+    void DrawNewSectorFields() {
+        if (ImGui::DragFloat(LabelRow(Get("sector.floor_height")).c_str(), &floorHeight, 1.0f, 0.0f, 0.0f, "%.2f")) hasUnsavedChanges = true;
+        HoverTooltip(Get("editor.tooltip.floor_height").c_str());
+
+        if (ImGui::DragFloat(LabelRow(Get("sector.ceil_height")).c_str(), &ceilHeight, 1.0f, 0.0f, 0.0f, "%.2f")) hasUnsavedChanges = true;
+        HoverTooltip(Get("editor.tooltip.ceil_height").c_str());
+
+        if (ceilHeight <= floorHeight) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.6f, 0.1f, 1.0f));
+            ImGui::TextWrapped("%s", Get("editor.tooltip.sector.invalid_floor_heights").c_str());
+            ImGui::PopStyleColor();
+        }
+
+        float lightPicker[3] = {lightValue.x / 255.0f, lightValue.y / 255.0f, lightValue.z / 255.0f};
+
+        RowLabel(Get("sector.light_value").c_str());
+        if (ImGui::ColorEdit3("##NewSectorLight", lightPicker, ImGuiColorEditFlags_Uint8 | (PanelColorFlags() & ImGuiColorEditFlags_NoInputs))) {
+            lightValue = {lightPicker[0] * 255.0f, lightPicker[1] * 255.0f, lightPicker[2] * 255.0f};
+            hasUnsavedChanges = true;
+        }
+        HoverTooltip(Get("editor.tooltip.light_value").c_str());
+
+        const std::pair<const char*, std::string*> textures[] = {
+            {"editor.new_sector.wall_top_texture", &wallTopTexture},
+            {"editor.new_sector.wall_bottom_texture", &wallBottomTexture},
+            {"editor.new_sector.ceil_texture", &ceilTexture},
+            {"editor.new_sector.floor_texture", &floorTexture},
+        };
+
+        ImGui::Spacing();
+        for (const auto& [labelKey, texture] : textures) {
+            ImGui::PushID(labelKey);
+            RowLabel(Get(labelKey).c_str());
+            if (DrawTextureThumbnailField(*texture, 40.0f)) hasUnsavedChanges = true;
+            ImGui::PopID();
+        }
+
+        const std::pair<const char*, Vector4*> colors[] = {
+            {"wall.color", &wallColor},
+            {"sector.ceil_color", &ceilColor},
+            {"sector.floor_color", &floorColor},
+        };
+
+        ImGui::Spacing();
+        for (const auto& [labelKey, color] : colors) {
+            RowLabel(Get(labelKey).c_str());
+            if (ImGui::ColorEdit4((std::string("##") + labelKey).c_str(), &color->x, PanelColorFlags())) hasUnsavedChanges = true;
+        }
+    }
+
     void DrawEditorPanel() {
         // Append * to the title bar when the level has unsaved changes. The
         // ### part keeps the window's ID the same either way, so it doesn't
@@ -8279,59 +8398,43 @@ namespace MapEditorInternal {
 
         ImGui::Begin(panelTitle.c_str());
 
-        // ---- Mode ---------------------------------------------------------
-        SectionHeader(Get("editor.mode").c_str());
-        ImGui::Spacing();
-        DrawMode();
-        ImGui::Spacing();
+        // ---- View: what the map shows, and what the mouse can reach on it ----
+        if (PanelSection("editor.view", "view")) {
+            {
+                // Same order as TextureViewMode.
+                static constexpr const char* labelKeys[] = {
+                    "editor.texture_view_mode.off",
+                    "editor.texture_view_mode.floor",
+                    "editor.texture_view_mode.ceiling",
+                    "editor.texture_view_mode.brightness",
+                    "editor.texture_view_mode.floor_height",
+                    "editor.texture_view_mode.ceiling_height",
+                    "editor.texture_view_mode.room_height",
+                };
+                static_assert(std::size(labelKeys) == static_cast<size_t>(TextureViewMode::Count));
 
-        // ---- View toggles -------------------------------------------------
-        ImGui::Separator();
-        ImGui::Spacing();
+                const int current = static_cast<int>(textureViewMode);
 
-        {
-            // Same order as TextureViewMode.
-            static constexpr const char* labelKeys[] = {
-                "editor.texture_view_mode.off",
-                "editor.texture_view_mode.floor",
-                "editor.texture_view_mode.ceiling",
-                "editor.texture_view_mode.brightness",
-                "editor.texture_view_mode.floor_height",
-                "editor.texture_view_mode.ceiling_height",
-                "editor.texture_view_mode.room_height",
-            };
-            static_assert(std::size(labelKeys) == static_cast<size_t>(TextureViewMode::Count));
-
-            const int current = static_cast<int>(textureViewMode);
-
-            ImGui::SetNextItemWidth(180.0f);
-            if (SearchCombo::Begin(Get("editor.texture_view_mode").c_str(), Get(labelKeys[current]).c_str())) {
-                for (int mode = 0; mode < static_cast<int>(TextureViewMode::Count); ++mode) {
-                    const bool selected = mode == current;
-                    if (SearchCombo::Item(Get(labelKeys[mode]).c_str(), selected))
-                        textureViewMode = static_cast<TextureViewMode>(mode);
+                if (SearchCombo::Begin(LabelRow(Get("editor.texture_view_mode")).c_str(), Get(labelKeys[current]).c_str())) {
+                    for (int mode = 0; mode < static_cast<int>(TextureViewMode::Count); ++mode) {
+                        const bool selected = mode == current;
+                        if (SearchCombo::Item(Get(labelKeys[mode]).c_str(), selected))
+                            textureViewMode = static_cast<TextureViewMode>(mode);
+                    }
+                    SearchCombo::End();
                 }
-                SearchCombo::End();
+                HoverTooltip(FormatKeyBinds(Get("editor.tooltip.texture_view_mode")).c_str());
             }
-            HoverTooltip(FormatKeyBinds(Get("editor.tooltip.texture_view_mode")).c_str());
-        }
 
-        // ---- Layers: what the mouse can reach on the canvas ---------------
-        {
-            ImGui::TextUnformatted(Get("editor.canvas_layers").c_str());
-            HoverTooltip(Get("editor.tooltip.canvas_layers").c_str());
-
-            const std::pair<const char*, bool*> layers[] = {
-                {"editor.canvas_layers.entities", &canvasLayerEntities},
-                {"editor.canvas_layers.walls", &canvasLayerWalls},
-                {"editor.canvas_layers.linedefs", &canvasLayerLinedefs},
-                {"editor.canvas_layers.sectors", &canvasLayerSectors},
-            };
-
-            for (const auto& [labelKey, enabled] : layers) {
-                ImGui::SameLine();
-                ImGui::Checkbox(Get(labelKey).c_str(), enabled);
-                HoverTooltip(Get("editor.tooltip.canvas_layers").c_str());
+            // ---- Layers: what the mouse can reach on the canvas ---------------
+            {
+                RowLabel(Get("editor.canvas_layers").c_str());
+                CheckboxGrid({
+                    {"editor.canvas_layers.entities", &canvasLayerEntities, "editor.tooltip.canvas_layers"},
+                    {"editor.canvas_layers.walls", &canvasLayerWalls, "editor.tooltip.canvas_layers"},
+                    {"editor.canvas_layers.linedefs", &canvasLayerLinedefs, "editor.tooltip.canvas_layers"},
+                    {"editor.canvas_layers.sectors", &canvasLayerSectors, "editor.tooltip.canvas_layers"},
+                });
             }
         }
 
@@ -8339,6 +8442,11 @@ namespace MapEditorInternal {
         // wall/endpoint dragging and every Sector drawing tool both
         // read GRID_SIZE/gridSnapEnabled/vertexSnapEnabled) -----------------
         DrawGridSnappingSection();
+
+        // ---- Mode: below what every mode shares, above its own sections ----
+        ImGui::Spacing();
+        DrawMode();
+        ImGui::Spacing();
 
         // ---- Geometry Mode hints (only visible in Geometry mode) ---------
         if (currentMode == MODE_GEOMETRY) DrawGeometryModePanel();
@@ -8350,132 +8458,10 @@ namespace MapEditorInternal {
         if (currentMode == MODE_SECTOR) {
             DrawDrawingToolsPanel();
 
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
+            if (PanelSection("editor.new_sector_properties", "new_sector")) DrawNewSectorFields();
+            DrawDrawingShortcuts();
 
-            SectionHeader(Get("editor.new_sector_properties").c_str());
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            if (DrawAssetField(
-                Get("editor.new_sector.wall_top_texture").c_str(),
-                wallTopTexture,
-                AssetKind::Texture,
-                32.0f
-            )) hasUnsavedChanges = true;
-
-            ImGui::SameLine(100.0f);
-
-            if (DrawAssetField(
-                Get("editor.new_sector.wall_bottom_texture").c_str(),
-                wallBottomTexture,
-                AssetKind::Texture,
-                32.0f
-            )) hasUnsavedChanges = true;
-
-
-            if (DrawAssetField(
-                Get("editor.new_sector.ceil_texture").c_str(),
-                ceilTexture,
-                AssetKind::Texture,
-                32.0f
-            )) hasUnsavedChanges = true;
-
-            ImGui::SameLine(100.0f);
-
-            if (DrawAssetField(
-                Get("editor.new_sector.floor_texture").c_str(),
-                floorTexture,
-                AssetKind::Texture,
-                32.0f
-            )) hasUnsavedChanges = true;
-
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            constexpr float INPUT_WIDTH = 110.0f;
-
-            ImGui::SetNextItemWidth(INPUT_WIDTH);
-
-            if (ImGui::DragFloat(
-                (Get("sector.floor_height") + "##NewSectorFloorHeight").c_str(),
-                &floorHeight, 1.0f, 0.0f, 0.0f, "%.2f")) hasUnsavedChanges = true;
-
-
-            HoverTooltip(Get("editor.tooltip.floor_height").c_str());
-
-            ImGui::SetNextItemWidth(INPUT_WIDTH);
-
-            if (ImGui::DragFloat(
-                (Get("sector.ceil_height") + "##NewSectorCeilHeight").c_str(),
-                &ceilHeight, 1.0f, 0.0f, 0.0f, "%.2f")) hasUnsavedChanges = true;
-
-
-            HoverTooltip(Get("editor.tooltip.ceil_height").c_str());
-
-            if (ceilHeight <= floorHeight) {
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.6f, 0.1f, 1.0f));
-
-                ImGui::TextWrapped(Get("editor.tooltip.sector.invalid_floor_heights").c_str());
-
-                ImGui::PopStyleColor();
-            }
-
-            ImGui::SetNextItemWidth(INPUT_WIDTH);
-
-            float lightPicker[3] = {
-                lightValue.x / 255.0f,
-                lightValue.y / 255.0f,
-                lightValue.z / 255.0f
-            };
-
-            if (ImGui::ColorEdit3(
-            (Get("sector.light_value") + "##NewSectorLight").c_str(),
-                lightPicker,
-                ImGuiColorEditFlags_Uint8
-            )) {
-                lightValue = {
-                    lightPicker[0] * 255.0f,
-                    lightPicker[1] * 255.0f,
-                    lightPicker[2] * 255.0f
-                };
-
-                hasUnsavedChanges = true;
-            }
-
-            HoverTooltip(Get("editor.tooltip.light_value").c_str());
-
-            ImGui::Spacing();
-
-            constexpr ImGuiColorEditFlags_ COLOR_PICKER_FLAGS = static_cast<ImGuiColorEditFlags_>(ImGuiColorEditFlags_AlphaBar |
-                ImGuiColorEditFlags_AlphaPreviewHalf |
-                ImGuiColorEditFlags_HDR |
-                ImGuiColorEditFlags_Float);
-
-            if (ImGui::ColorEdit4(
-                Get("wall.color").c_str(),
-                &wallColor.x,
-                COLOR_PICKER_FLAGS
-            )) hasUnsavedChanges = true;
-
-
-            if (ImGui::ColorEdit4(
-                Get("sector.ceil_color").c_str(),
-                &ceilColor.x,
-                COLOR_PICKER_FLAGS
-            )) hasUnsavedChanges = true;
-
-
-            if (ImGui::ColorEdit4(
-                Get("sector.floor_color").c_str(),
-                &floorColor.x,
-                COLOR_PICKER_FLAGS
-            )) hasUnsavedChanges = true;
-
-            ImGui::Spacing();
-
+            // What the tools create with, whether or not the fields are shown.
             pendingSectorParams.wallTopTexture = wallTopTexture;
             pendingSectorParams.wallBottomTexture = wallBottomTexture;
             pendingSectorParams.lightValue = lightValue;
@@ -8569,11 +8555,6 @@ namespace MapEditorInternal {
         return {mouse.x - origin.x, mouse.y - origin.y};
     }
 
-    Vector2 MouseInEditorWindow() {
-        // Window ID 0: the main viewport, the editor window.
-        return MouseInPanelWindow(0);
-    }
-
     ImGuiID ScenePanelWindowID() {
         static const ImGuiID id = ImHashStr(SCENE_PANEL_WINDOW_NAME);
         return id;
@@ -8583,13 +8564,19 @@ namespace MapEditorInternal {
         // A FocusEditorPanel request, applied on the next ImGui frame.
         std::optional<EditorPanel> pendingPanelFocus;
 
-        // The panel the mouse was over (0: neither) when no button was down.
+        // The panel the mouse was over (0: none) when no button was down.
         ImGuiID lastHoveredPanel = 0;
     }
 
     void FocusEditorPanel(const EditorPanel panel) {
         keyboardPanel = panel;
         pendingPanelFocus = panel;
+        if (panel != EditorPanel::UI) uiPanelMaximized = false;
+    }
+
+    void ShowUIPanel() {
+        uiPanelVisible = true;
+        FocusEditorPanel(EditorPanel::UI);
     }
 
     namespace {
@@ -8640,16 +8627,25 @@ namespace MapEditorInternal {
     }
 
     void UpdateKeyboardPanel(const bool sceneRunning) {
-        if (!sceneRunning) {
-            keyboardPanel = EditorPanel::Map;
-            pendingPanelFocus.reset();
-            return;
-        }
+        const auto available = [sceneRunning](const EditorPanel panel) {
+            return panel == EditorPanel::Map || (panel == EditorPanel::Scene ? sceneRunning : uiPanelVisible);
+        };
+        const auto windowIDOf = [](const EditorPanel panel) {
+            return panel == EditorPanel::Scene ? ScenePanelWindowID() : panel == EditorPanel::UI ? uiPanelWindowID : mapPanelWindowID;
+        };
+
+        if (!available(keyboardPanel)) keyboardPanel = EditorPanel::Map;
+        if (pendingPanelFocus.has_value() && !available(*pendingPanelFocus)) pendingPanelFocus.reset();
 
         if (pendingPanelFocus.has_value()) {
-            const ImGuiID windowID = *pendingPanelFocus == EditorPanel::Scene ? ScenePanelWindowID() : mapPanelWindowID;
-            if (ImGuiWindow* window = ImGui::FindWindowByID(windowID)) ImGui::FocusWindow(window);
-            pendingPanelFocus.reset();
+            // By name: the UI panel may never have had its tab in front yet.
+            // Closed until now, it has to be drawn once first.
+            ImGuiWindow* window = *pendingPanelFocus == EditorPanel::UI && !uiPanelMaximized ? ImGui::FindWindowByName(UI_PANEL_WINDOW_NAME)
+                                                                                             : ImGui::FindWindowByID(windowIDOf(*pendingPanelFocus));
+            if (window == nullptr || window->WasActive || *pendingPanelFocus != EditorPanel::UI) {
+                if (window != nullptr) ImGui::FocusWindow(window);
+                if (window != nullptr || *pendingPanelFocus != EditorPanel::UI) pendingPanelFocus.reset();
+            }
         }
 
         // Not mid-drag: a drag that started over one panel keeps the keys
@@ -8659,13 +8655,19 @@ namespace MapEditorInternal {
         // Hovering the toolbar over a panel isn't the panel.
         const ImGuiWindow* hovered = GImGui->HoveredWindow;
         const ImGuiID hoveredID = hovered != nullptr ? hovered->ID : 0;
-        const ImGuiID hoveredPanel = hoveredID == mapPanelWindowID || hoveredID == ScenePanelWindowID() ? hoveredID : 0;
+
+        ImGuiID hoveredPanel = 0;
+        EditorPanel panelUnderMouse = EditorPanel::Map;
+        for (const EditorPanel panel : {EditorPanel::Map, EditorPanel::Scene, EditorPanel::UI}) {
+            if (hoveredID == 0 || !available(panel) || hoveredID != windowIDOf(panel)) continue;
+            hoveredPanel = hoveredID;
+            panelUnderMouse = panel;
+        }
 
         // Only on entering a panel, so the Runtime Editor button (or palette
         // command) used with the mouse over the map hands the keys to the 3D view until the mouse moves there
         // or back.
-        if (hoveredPanel != 0 && hoveredPanel != lastHoveredPanel)
-            keyboardPanel = hoveredPanel == ScenePanelWindowID() ? EditorPanel::Scene : EditorPanel::Map;
+        if (hoveredPanel != 0 && hoveredPanel != lastHoveredPanel) keyboardPanel = panelUnderMouse;
 
         lastHoveredPanel = hoveredPanel;
     }
@@ -8677,6 +8679,7 @@ namespace MapEditorInternal {
         DrawStatusBar();
         const ImGuiID dockSpaceID = DrawDockSpaceHost();
         DrawMapPanel(dockSpaceID);
+        DrawDockedUIPanel(dockSpaceID);
         SubmitCanvasEntityDragSource();
         DrawCanvasPickUI();
 
@@ -8734,12 +8737,14 @@ namespace MapEditorInternal {
         }();
         (void)paletteCommandsRegistered;
 
-        // Also the 3D view's: it runs the commands of whichever panel has
-        // the keys, and switching hands them to the other.
-        CommandPalette::Draw(keyboardPanel == EditorPanel::Scene ? KEYSCOPE_RUNTIME : KEYSCOPE_MAP, [](const KeyBindScope scope) {
+        // Every canvas panel's: it runs the commands of whichever panel has
+        // the keys, and switching hands them to another.
+        const KeyBindScope paletteScope = keyboardPanel == EditorPanel::Scene ? KEYSCOPE_RUNTIME
+                                        : keyboardPanel == EditorPanel::UI ? KEYSCOPE_UI : KEYSCOPE_MAP;
+        CommandPalette::Draw(paletteScope, [](const KeyBindScope scope) {
             if (scope == KEYSCOPE_RUNTIME) FocusEditorPanel(EditorPanel::Scene);
             else if (scope == KEYSCOPE_MAP) FocusEditorPanel(EditorPanel::Map);
-            else if (scope == KEYSCOPE_UI) currentState = STATE_UI;
+            else if (scope == KEYSCOPE_UI) ShowUIPanel();
         });
 
         if (tagExplorerVisible)

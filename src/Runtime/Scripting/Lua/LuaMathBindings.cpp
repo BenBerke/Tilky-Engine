@@ -6,7 +6,7 @@
 #include "Headers/Math/Quaternion/QuaternionMath.hpp"
 #include "../../../../Headers/Runtime/Scripting/Lua/LuaScripting.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
-#include "sol/sol.hpp"
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -34,8 +34,8 @@ namespace {
             Prop("Infinity", "number", true, "Positive infinity."),
             Prop("NegativeInfinity", "number", true, "Negative infinity."),
             Prop("Epsilon", "number", true, "Default tolerance of Approximately (1e-6)."),
-            Prop("MaxInteger", "integer", true, "Largest integer value."),
-            Prop("MinInteger", "integer", true, "Smallest integer value."),
+            Prop("MaxInteger", "integer", true, "Largest whole number that is exact (2^53 - 1)."),
+            Prop("MinInteger", "integer", true, "Smallest whole number that is exact (-2^53 + 1)."),
         }, {
             // --- Basic ---
             Method("Abs", {Param("value", "number")}, "number"),
@@ -80,7 +80,7 @@ namespace {
             Method("Remap", {Param("value", "number"), Param("inMin", "number"), Param("inMax", "number"), Param("outMin", "number"), Param("outMax", "number")}, "number", "Maps value from inMin..inMax to outMin..outMax (unclamped)."),
             Method("SmoothStep", {Param("a", "number"), Param("b", "number"), Param("t", "number")}, "number", "Lerp from a to b with ease-in/ease-out. t is clamped to 0..1."),
             Method("MoveTowards", {Param("current", "number"), Param("target", "number"), Param("maxDelta", "number")}, "number", "Moves current toward target by at most maxDelta, never overshooting."),
-            Method("SmoothDamp", {Param("current", "number"), Param("target", "number"), Param("velocity", "number"), Param("smoothTime", "number"), Param("deltaTime", "number")}, "number, number", "Spring-like smoothing. Returns the new value and the new velocity; pass that velocity into the next call. deltaTime defaults to GameTime.deltaTime."),
+            Method("SmoothDamp", {Param("current", "number"), Param("target", "number"), Param("velocity", "number"), Param("smoothTime", "number"), Param("deltaTime", "number?")}, "number, number", "Spring-like smoothing. Returns the new value and the new velocity; pass that velocity into the next call. deltaTime defaults to GameTime.deltaTime."),
             Method("Repeat", {Param("value", "number"), Param("length", "number")}, "number", "Wraps value into 0..length."),
             Method("PingPong", {Param("value", "number"), Param("length", "number")}, "number", "Bounces value back and forth between 0 and length."),
             Method("Wrap", {Param("value", "number"), Param("minValue", "number"), Param("maxValue", "number")}, "number", "Wraps value into minValue..maxValue."),
@@ -182,11 +182,11 @@ namespace {
     // Whole-number results (Round/Trunc) come back as Lua integers, the way
     // Lua's own math.floor does, so they print as "3" and not "3.0".
     // Out-of-range values, NaN and infinities stay floats.
-    sol::object IntegerOrNumber(const sol::this_state state, const double value) {
+    luau::object IntegerOrNumber(const luau::this_state state, const double value) {
         if (value >= -9.2233720368547758e18 && value < 9.2233720368547758e18)
-            return sol::make_object(state, static_cast<lua_Integer>(value));
+            return luau::make_object(state, static_cast<lua_Integer>(value));
 
-        return sol::make_object(state, value);
+        return luau::make_object(state, value);
     }
 }
 
@@ -194,15 +194,15 @@ float LuaScriptSystem::SharedRandomUnitFloat() {
     return MathFunctions::RandomUnitFloat();
 }
 
-void LuaScriptSystem::RegisterMathBindings(sol::state &lua) {
+void LuaScriptSystem::RegisterMathBindings(luau::state &lua) {
     RegisterMathMetadata();
 
-    const sol::object existing = lua["mathT"];
-    sol::table math;
+    const luau::object existing = lua["mathT"];
+    luau::table math;
 
-    if (existing.get_type() == sol::type::table) math = existing.as<sol::table>();
+    if (existing.get_type() == luau::type::table) math = existing.as<luau::table>();
     else {
-        if (existing.get_type() != sol::type::lua_nil) spdlog::warn("Replacing Lua global 'mathT' because it is not a table");
+        if (existing.get_type() != luau::type::lua_nil) spdlog::warn("Replacing Lua global 'mathT' because it is not a table");
 
         math = lua.create_named_table("mathT");
     }
@@ -215,23 +215,23 @@ void LuaScriptSystem::RegisterMathBindings(sol::state &lua) {
     // base, math.atan's optional x, math.min/max take any number of args).
     // The math library is opened before any binding is registered - see
     // LuaScriptSystem::Initialize.
-    const sol::table luaMath = lua["math"];
+    const luau::table luaMath = lua["math"];
 
-    math["Abs"] = luaMath.get<sol::object>("abs");
-    math["Floor"] = luaMath.get<sol::object>("floor");
-    math["Ceil"] = luaMath.get<sol::object>("ceil");
-    math["Min"] = luaMath.get<sol::object>("min");
-    math["Max"] = luaMath.get<sol::object>("max");
-    math["Fmod"] = luaMath.get<sol::object>("fmod");
-    math["Sqrt"] = luaMath.get<sol::object>("sqrt");
-    math["Exp"] = luaMath.get<sol::object>("exp");
-    math["Log"] = luaMath.get<sol::object>("log");
-    math["Sin"] = luaMath.get<sol::object>("sin");
-    math["Cos"] = luaMath.get<sol::object>("cos");
-    math["Tan"] = luaMath.get<sol::object>("tan");
-    math["Asin"] = luaMath.get<sol::object>("asin");
-    math["Acos"] = luaMath.get<sol::object>("acos");
-    math["Atan"] = luaMath.get<sol::object>("atan");
+    math["Abs"] = luaMath.get<luau::object>("abs");
+    math["Floor"] = luaMath.get<luau::object>("floor");
+    math["Ceil"] = luaMath.get<luau::object>("ceil");
+    math["Min"] = luaMath.get<luau::object>("min");
+    math["Max"] = luaMath.get<luau::object>("max");
+    math["Fmod"] = luaMath.get<luau::object>("fmod");
+    math["Sqrt"] = luaMath.get<luau::object>("sqrt");
+    math["Exp"] = luaMath.get<luau::object>("exp");
+    math["Log"] = luaMath.get<luau::object>("log");
+    math["Sin"] = luaMath.get<luau::object>("sin");
+    math["Cos"] = luaMath.get<luau::object>("cos");
+    math["Tan"] = luaMath.get<luau::object>("tan");
+    math["Asin"] = luaMath.get<luau::object>("asin");
+    math["Acos"] = luaMath.get<luau::object>("acos");
+    math["Atan"] = luaMath.get<luau::object>("atan");
 
     math["Pi"] = Constants::Pi;
     math["Tau"] = 2.0f * Constants::Pi;
@@ -241,8 +241,10 @@ void LuaScriptSystem::RegisterMathBindings(sol::state &lua) {
     math["Infinity"] = std::numeric_limits<double>::infinity();
     math["NegativeInfinity"] = -std::numeric_limits<double>::infinity();
     math["Epsilon"] = static_cast<double>(Constants::Epsilon);
-    math["MaxInteger"] = luaMath.get<sol::object>("maxinteger");
-    math["MinInteger"] = luaMath.get<sol::object>("mininteger");
+    // Every number is a double: whole numbers are exact up to 2^53.
+    constexpr double largestWhole = 9007199254740991.0;
+    math["MaxInteger"] = largestWhole;
+    math["MinInteger"] = -largestWhole;
 
     // =====================================
     //               Basic
@@ -252,8 +254,8 @@ void LuaScriptSystem::RegisterMathBindings(sol::state &lua) {
         return (value > 0.0) - (value < 0.0);
     });
 
-    math.set_function("Round", sol::overload(
-        [](const sol::this_state state, const double value) -> sol::object {
+    math.set_function("Round", luau::overload(
+        [](const luau::this_state state, const double value) -> luau::object {
             return IntegerOrNumber(state, std::round(value));
         },
         [](const double value, const int digits) -> double {
@@ -262,7 +264,7 @@ void LuaScriptSystem::RegisterMathBindings(sol::state &lua) {
         }
     ));
 
-    math.set_function("Trunc", [](const sol::this_state state, const double value) -> sol::object {
+    math.set_function("Trunc", [](const luau::this_state state, const double value) -> luau::object {
         return IntegerOrNumber(state, std::trunc(value));
     });
 
@@ -386,7 +388,7 @@ void LuaScriptSystem::RegisterMathBindings(sol::state &lua) {
         return {output, newVelocity};
     };
 
-    math.set_function("SmoothDamp", sol::overload(
+    math.set_function("SmoothDamp", luau::overload(
         [smoothDamp](const double current, const double target, const double velocity, const double smoothTime) {
             return smoothDamp(current, target, velocity, smoothTime, GameTime::deltaTime);
         },
@@ -437,7 +439,7 @@ void LuaScriptSystem::RegisterMathBindings(sol::state &lua) {
     //                Checks
     // =====================================
 
-    math.set_function("Approximately", sol::overload(
+    math.set_function("Approximately", luau::overload(
         [](const double a, const double b) -> bool {
             return std::abs(a - b) <= Constants::Epsilon;
         },
@@ -462,7 +464,7 @@ void LuaScriptSystem::RegisterMathBindings(sol::state &lua) {
     //                Random
     // =====================================
 
-    math.set_function("Random", sol::overload(
+    math.set_function("Random", luau::overload(
         // One arg: int in [0, max).
         [](const int max) -> int {
             if (max <= 0) return 0;
@@ -475,7 +477,7 @@ void LuaScriptSystem::RegisterMathBindings(sol::state &lua) {
         }
     ));
 
-    math.set_function("RandomF", sol::overload(
+    math.set_function("RandomF", luau::overload(
         []() -> float {
             return MathFunctions::GetRandomFloat(0.0f, 1.0f);
         },

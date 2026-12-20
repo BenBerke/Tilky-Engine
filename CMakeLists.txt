@@ -205,8 +205,6 @@ find_package(SDL3 REQUIRED CONFIG COMPONENTS SDL3 Headers)
 find_package(SDL3_image REQUIRED CONFIG)
 find_package(Freetype REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
-find_package(sol2 CONFIG REQUIRED)
-find_package(Lua REQUIRED)
 find_package(assimp CONFIG REQUIRED)
 
 # Vulkan renderer: volk loads Vulkan at runtime (no link against vulkan-1),
@@ -333,6 +331,25 @@ set_source_files_properties(
         SKIP_PRECOMPILE_HEADERS ON
         COMPILE_OPTIONS "${TILKY_MIDI_SOURCE_OPTIONS}"
 )
+
+# ============================================================
+# Luau (the scripting language)
+# ============================================================
+
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/External/luau/CMakeLists.txt")
+    message(FATAL_ERROR "Luau not found at External/luau - run: git submodule update --init --recursive")
+endif()
+
+set(LUAU_BUILD_CLI OFF CACHE BOOL "" FORCE)
+set(LUAU_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+add_subdirectory(External/luau EXCLUDE_FROM_ALL)
+
+# Scripts would crawl in a Debug build with an unoptimised interpreter.
+if(NOT MSVC)
+    foreach(luau_target Luau.VM Luau.CodeGen Luau.Compiler Luau.Bytecode Luau.Ast Luau.Analysis)
+        target_compile_options(${luau_target} PRIVATE $<$<CONFIG:Debug>:-O2>)
+    endforeach()
+endif()
 
 # ============================================================
 # Dear ImGui
@@ -608,6 +625,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/PhysicsSystem.cpp
         src/Runtime/Blockmap.cpp
 
+        src/Runtime/Scripting/Lua/LuauBind.cpp
         src/Runtime/Scripting/Lua/LuaSystem.cpp
         src/Runtime/Scripting/Lua/LuaWrapperCache.cpp
         src/Runtime/Scripting/Lua/LuaBindingMetadata.cpp
@@ -924,8 +942,10 @@ set(TILKY_EDITOR_SOURCES
         src/Editor/CommandPalette.cpp
         Headers/Editor/CommandPalette.hpp
         src/Editor/ScriptIntellisense.cpp
+        src/Editor/ScriptTypeCheck.cpp
         src/Editor/GlslIntellisense.cpp
         Headers/Editor/ScriptIntellisense.hpp
+        Headers/Editor/ScriptTypeCheck.hpp
         Headers/Editor/GlslIntellisense.hpp
 
         src/Map/MapTopology.cpp
@@ -1065,36 +1085,17 @@ set(TILKY_ENGINE_PCH_HEADERS
 )
 
 # ============================================================
-# Heavy sol2 binding files
+# Luau's internal headers
 # ============================================================
 
-if(MINGW)
-    set_source_files_properties(
-            src/Runtime/Scripting/Lua/LuaVectorBindings.cpp
-            src/Runtime/Scripting/Lua/LuaComponentBindings.cpp
-            src/Runtime/Scripting/Lua/LuaGameplayComponentBindings.cpp
-            src/Runtime/Scripting/Lua/LuaCharacterComponentBindings.cpp
-            src/Runtime/Scripting/Lua/LuaUIComponentBindings.cpp
-            src/Runtime/Scripting/Lua/LuaEntityBindings.cpp
-            src/Runtime/Scripting/Lua/LuaInputBindings.cpp
-            src/Runtime/Scripting/Lua/LuaMathBindings.cpp
-
-            # -Og: at -O0 sol2's templates made 4x the code, and assembling
-            # it took longer than compiling (no debug info here anyway).
-            PROPERTIES
-            COMPILE_OPTIONS "-g0;$<$<CONFIG:Debug>:-Og>;-Wa,-mbig-obj;-fno-lto"
-    )
-
-    # Same template load, but keeps its debug info: only -Og (Debug).
-    # -fno-lto: LTO cannot read -mbig-obj objects ("COFF object format
-    # mismatch" when linking Release).
-    set_source_files_properties(
-            src/Runtime/Scripting/Lua/LuaSectorBindings.cpp
-            src/Runtime/Scripting/Lua/LuaWallBindings.cpp
-            PROPERTIES
-            COMPILE_OPTIONS "$<$<CONFIG:Debug>:-Og>;-Wa,-mbig-obj;-fno-lto"
-    )
-endif()
+# LuauBind.cpp looks inside a function (shared_upvalue, first_parameter),
+# which the public API can't do. Only this file sees them, and it can't share a unity build.
+set_source_files_properties(
+        src/Runtime/Scripting/Lua/LuauBind.cpp
+        PROPERTIES
+        INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/External/luau/VM/src"
+        SKIP_UNITY_BUILD_INCLUSION ON
+)
 
 # ============================================================
 # Project templates
@@ -1300,7 +1301,6 @@ function(configure_tilky_engine_executable target_name)
             src/Editor
             src/Editor/MapEditor
             src/Editor/UIEditor
-            ${LUA_INCLUDE_DIR}
     )
 
     target_link_libraries(${target_name} PRIVATE
@@ -1315,9 +1315,10 @@ function(configure_tilky_engine_executable target_name)
             Tilky_Project
             Tilky_Local
             nlohmann_json::nlohmann_json
-            sol2::sol2
             assimp::assimp
-            ${LUA_LIBRARIES}
+            Luau.VM
+            Luau.Compiler
+            Luau.CodeGen
             Vulkan::Headers
             volk::volk
             GPUOpen::VulkanMemoryAllocator
@@ -1484,6 +1485,7 @@ target_link_libraries(Tilky_Engine PRIVATE
         Tilky_LauncherCore
         imgui
         imgui_text_editor
+        Luau.Analysis # the script editor's type checker
 )
 
 if(TILKY_USE_IMGUI)

@@ -1,6 +1,6 @@
 #include "Headers/Editor/ScriptIntellisense.hpp"
 
-#include <lua.hpp>
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 #include <algorithm>
 #include <array>
@@ -381,6 +381,24 @@ namespace {
         return type;
     }
 
+    // `if a then b else c` where a value is expected: it has no `end`.
+    bool IsIfExpression(const View& v, const int i) {
+        if (i == 0) return false;
+        const std::string_view before = v.Text(i - 1);
+        if (v.Tok(i - 1).kind == TokenKind::Punct)
+            return before != ")" && before != "]" && before != "}" && before != ";" && before != "..." && before != "::" && before != ":";
+        if (v.Tok(i - 1).kind == TokenKind::String) return before.size() > 1 && before.back() == '{'; // `text {if a then b else c}`
+        if (v.Tok(i - 1).kind != TokenKind::Keyword) return false;
+        // The same kind as the `if` it is inside.
+        if (before == "then" || before == "else") {
+            for (int j = i - 2; j >= 0; --j)
+                if (v.IsKeyword(j, "if")) return IsIfExpression(v, j);
+            return false;
+        }
+        return before == "return" || before == "and" || before == "or" || before == "not" || before == "elseif" ||
+               before == "until" || before == "while" || before == "in" || before == "if";
+    }
+
     // ---- Scope walk --------------------------------------------------------
 
     struct Frame {
@@ -469,7 +487,8 @@ namespace {
             }
 
             if (word == "if") {
-                frames.push_back({Frame::Kind::If, {}, false, {}});
+                // `local x = if a then b else c`: a value, with no `end`.
+                if (!IsIfExpression(v, i)) frames.push_back({Frame::Kind::If, {}, false, {}});
                 return i + 1;
             }
 
@@ -523,7 +542,7 @@ namespace {
                 names.push_back(std::move(local));
                 ++i;
 
-                if (v.IsPunct(i, "<") && v.IsName(i + 1) && v.IsPunct(i + 2, ">")) i += 3; // <const>, <close>
+                if (v.IsPunct(i, ":")) names.back().type = Annotation(i);
                 if (!v.IsPunct(i, ",")) break;
                 ++i;
             }
@@ -532,7 +551,7 @@ namespace {
                 int expression = i + 1;
                 for (Symbol& name : names) {
                     if (!v.Valid(expression)) break;
-                    name.type = ExpressionType(expression);
+                    if (name.type.engine == nullptr) name.type = ExpressionType(expression);
                     expression = NextExpression(expression);
                     if (expression < 0) break;
                 }
@@ -540,6 +559,27 @@ namespace {
 
             for (Symbol& name : names) Declare(std::move(name));
             return i;
+        }
+
+        // `: Type` at `i`; leaves `i` after it. Only a plain engine type
+        // (`Entity`, `Entity?`, `{Entity}`) means anything here.
+        TypeRef Annotation(int& i) {
+            const int first = ++i;
+            int depth = 0;
+            for (; v.Valid(i); ++i) {
+                if (v.Tok(i).kind == TokenKind::Keyword && v.Text(i) != "nil" && v.Text(i) != "true" && v.Text(i) != "false") break;
+                const std::string_view p = v.Text(i);
+                if (p == "(" || p == "{" || p == "[" || p == "<") ++depth;
+                else if (depth > 0 && (p == ")" || p == "}" || p == "]" || p == ">")) --depth;
+                else if (depth == 0 && (p == ")" || p == "," || p == "=" || p == ";")) break;
+                // Two names in a row: the next statement began.
+                else if (depth == 0 && i > first && v.IsName(i) && (v.IsName(i - 1) || v.IsPunct(i - 1, "}") || v.IsPunct(i - 1, "?"))) break;
+            }
+
+            const bool list = v.IsPunct(first, "{") && v.IsName(first + 1) && v.IsPunct(first + 2, "}") && i <= first + 4;
+            if (list) return TypeFromString(std::string(v.Text(first + 1)) + "[]");
+            const bool plain = v.IsName(first) && (i == first + 1 || (i == first + 2 && v.IsPunct(first + 1, "?")));
+            return plain ? TypeFromString(v.Text(first)) : TypeRef{};
         }
 
         // The type of the expression starting at `i` if it is a plain chain.
@@ -631,9 +671,19 @@ namespace {
                         if (callback != nullptr && paramNames.size() < callback->params.size())
                             param.type = TypeFromString(callback->params[paramNames.size()].luaType);
                         paramNames.push_back(param.name);
+                        if (v.IsPunct(i + 1, ":")) {
+                            ++i;
+                            if (const TypeRef annotated = Annotation(i); annotated.engine != nullptr) param.type = annotated;
+                            --i; // the loop steps past it
+                        }
                         Declare(std::move(param));
                     } else if (v.IsPunct(i, "...")) {
                         paramNames.emplace_back("...");
+                        if (v.IsPunct(i + 1, ":")) {
+                            ++i;
+                            Annotation(i);
+                            --i;
+                        }
                     } else if (!v.IsPunct(i, ",")) {
                         break; // not a parameter list after all
                     }
@@ -667,6 +717,7 @@ namespace {
                 var.scopeBegin = var.declOffset;
                 vars.push_back(std::move(var));
                 ++i;
+                if (v.IsPunct(i, ":")) vars.back().type = Annotation(i);
                 if (!v.IsPunct(i, ",")) break;
                 ++i;
             }
@@ -950,7 +1001,7 @@ namespace {
                         if (v.Tok(i).kind != TokenKind::Keyword) continue;
                         const std::string_view word = v.Text(i);
                         if (word == "end") ++blocks;
-                        else if (word == "function" || word == "do" || word == "if") {
+                        else if (word == "function" || word == "do" || (word == "if" && !IsIfExpression(v, i))) {
                             if (--blocks == 0) break;
                         }
                     }
@@ -1130,6 +1181,10 @@ std::vector<Token> Tokenize(const std::string_view text) {
         tokens.push_back({kind, static_cast<int>(begin), static_cast<int>(end), unterminated});
     };
 
+    // For each `text {expression}` around i: how many { of the expression's
+    // own are open.
+    std::vector<int> textBraces;
+
     // At the start of a line, or only blanks before i on it: a `@` here
     // begins a directive line.
     bool lineStart = true;
@@ -1168,6 +1223,23 @@ std::vector<Token> Tokenize(const std::string_view text) {
             }
             continue;
         }
+
+        // `text {expression} text`: the text on each side of an expression is
+        // a string of its own, the expression ordinary code.
+        const bool textGoesOn = c == '}' && !textBraces.empty() && textBraces.back() == 0;
+        if (c == '`' || textGoesOn) {
+            if (textGoesOn) textBraces.pop_back();
+            std::size_t j = i + 1;
+            while (j < n && text[j] != '`' && text[j] != '{') j += text[j] == '\\' ? 2 : 1;
+            const bool closed = j < n;
+            if (closed && text[j] == '{') textBraces.push_back(0);
+            j = closed ? j + 1 : n;
+            push(TokenKind::String, i, j, !closed);
+            i = j;
+            continue;
+        }
+        if (!textBraces.empty() && c == '{') ++textBraces.back();
+        if (!textBraces.empty() && c == '}') --textBraces.back();
 
         if (c == '"' || c == '\'') {
             std::size_t j = i + 1;
@@ -1462,31 +1534,17 @@ std::optional<SignatureHelp> GetSignatureHelp(const Analysis& a, const int curso
 }
 
 namespace {
-    // Lua's own parser on a compiled script. nullopt when it parses.
+    // Luau's own parser on a compiled script. nullopt when it parses.
     std::optional<SyntaxError> ParseLua(const std::string& source) {
-        static lua_State* state = luaL_newstate(); // parse-only: never runs anything
-        if (state == nullptr) return std::nullopt;
+        std::string message = luau::syntax_error(source); // "12: Expected 'end', got <eof>"
+        if (message.empty()) return std::nullopt;
 
-        if (luaL_loadbufferx(state, source.data(), source.size(), "=script", "t") == LUA_OK) {
-            lua_pop(state, 1);
-            return std::nullopt;
-        }
-
-        std::string message = lua_tostring(state, -1) != nullptr ? lua_tostring(state, -1) : "syntax error";
-        lua_pop(state, 1);
-
-        // "script:12: 'end' expected near <eof>"
         int line = 1;
-        if (message.starts_with("script:")) {
-            std::size_t i = 7;
-            int parsed = 0;
-            while (i < message.size() && std::isdigit(static_cast<unsigned char>(message[i])) != 0) parsed = parsed * 10 + (message[i++] - '0');
+        if (const std::size_t colon = message.find(": "); colon != std::string::npos) {
+            const int parsed = std::atoi(message.c_str());
             if (parsed > 0) line = parsed;
-            if (i < message.size() && message[i] == ':') ++i;
-            while (i < message.size() && message[i] == ' ') ++i;
-            message.erase(0, i);
+            message.erase(0, colon + 2);
         }
-
         return SyntaxError{line, std::move(message)};
     }
 }

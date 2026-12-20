@@ -35,7 +35,7 @@ Components are what give an entity its behaviour. Add them in the entity inspect
 | [Model](Model.md) | Model | A 3D model file (`.glb`, `.gltf`, `.obj`, ...). |
 | [Flipbook](Flipbook.md) | Flipbook | Plays a sprite animation (`.fpk` file) on one of the entity's sprites or UI sprites. |
 | [Audio Source](AudioSource.md) | Audio Source | Plays a sound from the entity's position. |
-| [Script](Script.md) | Custom Script | Attaches a Lua script. |
+| [Script](Script.md) | Custom Script | Attaches a script, written in [Luau](Luau.md). |
 | [Player Controller](PlayerController.md) | Player Controller | Built-in first-person movement and mouse look. |
 | [Camera](Camera.md) | Camera | Where the game is rendered from. |
 | [Collider](Collider.md) | Collider | A collision shape. It can also be a trigger volume. |
@@ -67,10 +67,11 @@ Every script can use these globals without setting anything up.
 | [Renderer](Renderer.md) | Post shaders, the vertex shader, shader values and fullbright. |
 
 Besides these, a script also gets `entity` (or `sector` in a sector script) and Lua's standard
-`math`, `string` and `table` libraries. `os`, `io` and coroutines are not available.
+`math`, `string`, `table`, `bit32` and `utf8` libraries. `os`, `io` and coroutines are not available.
 
 ## More
 
+- [Luau](Luau.md): the scripting language. Types, the script editor's warnings, what scripts can't do.
 - [Rendering Settings](RenderingSettings.md): a level's texture filtering, distance fade, wall shading, sky and
   particle limits, in **World Settings**.
 - **Shaders (advanced):** [Shaders](Shaders.md) is the overview: making, previewing, turning on and

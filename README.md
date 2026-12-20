@@ -336,7 +336,7 @@ Instrumented systems include:
 
 ## 📜 Lua Scripting
 
-Gameplay logic can be attached to entities and sectors using Lua scripts through sol2.
+Gameplay logic can be attached to entities and sectors using Luau scripts.
 
 The scripting environment supports:
 
@@ -420,7 +420,7 @@ New to the engine? [**Make a Doom-Style Game**](docs/wiki/guide/README.md) is a 
 | **Framework**                 | SDL3                                  |
 | **UI**                        | Dear ImGui                            |
 | **Audio**                     | OpenAL, dr_libs, stb_vorbis, ymfm, TinySoundFont |
-| **Scripting**                 | Lua, sol2                             |
+| **Scripting**                 | Luau                                  |
 | **Profiling**                 | Tracy                                 |
 | **Serialization**             | nlohmann/json                         |
 | **Logging**                   | spdlog                                |
@@ -444,7 +444,7 @@ New to the engine? [**Make a Doom-Style Game**](docs/wiki/guide/README.md) is a 
 * **CMake**.
 * **vcpkg** for dependency management. Dependencies are listed in `vcpkg.json` and installed automatically during configuration.
 * A Vulkan driver is optional: Vulkan is loaded at runtime, and the engine falls back to OpenGL without one. On macOS, CMake finds or downloads MoltenVK.
-* Bundled in `External/`: `glad` and `ImGuiColorTextEdit` are part of the repository, while `imgui` and `tracy` are Git submodules.
+* Bundled in `External/`: `glad` and `ImGuiColorTextEdit` are part of the repository, while `imgui`, `tracy` and `luau` are Git submodules.
 
 ### Building
 
@@ -529,7 +529,7 @@ These are the defaults. Every key can be rebound in the editor.
 * [x] **Sloped Surfaces:** Added directional floor and ceiling slopes with configurable strength.
 * [x] **RGBA Rendering:** Added color tinting and functional alpha transparency for surfaces and sprites.
 * [x] **Quaternion Transform Rotation:** Added unrestricted quaternion-based entity rotation.
-* [x] **Lua Scripting Integration:** Embedded a custom gameplay scripting runtime using Lua and sol2.
+* [x] **Lua Scripting Integration:** Embedded a custom gameplay scripting runtime using Luau.
 * [x] **Embedded Lua Editor:** Added in-editor script editing, syntax highlighting, saving, focus handling, and asset-browser integration.
 * [x] **Visual UI Editor:** Added in-engine canvas tools for creating and editing HUDs, menus, and text elements.
 * [x] **Integrated Asset Browser:** Added asset navigation, previews, drag and drop, creation, renaming, and deletion.

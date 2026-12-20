@@ -3,12 +3,13 @@
 [Page 10](10-Finish-Your-Game.md) showed what the layouts are. This page shows how they're wired up, so you
 can add to them.
 
-Double-click **UI Layouts/HUD** to follow along. Click things in the UI Editor and look at their inspectors.
+Double-click **UI Layouts/HUD** to follow along. It opens in the UI panel. Click things there and look at them in
+the Inspector.
 
 ## What things draw on top of
 
 - **UI Text** always draws above every picture.
-- Pictures draw in order of their **Draw Order**, from lowest to highest. It's a number on the **UI Sprite**.
+- Pictures draw in order of their **Draw Order**, from lowest to highest. It's a number on the **Image** component.
 - This is across all layouts. A picture on the HUD and a picture on the Pause Menu use the same order.
 
 The weapon in your hands is the HUD's **Weapon View** picture, with **Draw Order** -1. That keeps it under the status bar
@@ -47,7 +48,7 @@ dispatch is a **Set Field** on the color:
 
 The easy way is **UI Text**, which uses a font:
 
-1. Add a new entity in the layout, with a **UI Text** component.
+1. Add a new entity in the layout, with a **Text** component.
 2. Turn on **Show Variable** and pick the variable.
 3. Set the **Prefix** and **Suffix** if you like, such as `Darts: `.
 

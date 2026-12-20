@@ -7,14 +7,14 @@
 
 // A small, engine-side registry describing the Lua-visible scripting API
 // (types, properties, methods, parameter/return types, documentation) as
-// plain data, independent of sol2. This exists so Tilky can eventually
+// plain data, independent of the binding layer. This exists so Tilky can eventually
 // generate LuaLS (Lua Language Server) type-definition stubs from ONE
 // source of truth instead of hand-maintaining separate autocomplete
 // definitions - see GenerateLuaLSStub below.
 //
 // Every binding file (LuaEntityBindings.cpp, LuaComponentBindings.cpp,
 // LuaVectorBindings.cpp, ...) registers its usertypes' documentation here
-// right alongside the matching sol::new_usertype<>()/set_function() calls,
+// right alongside the matching luau::new_usertype<>()/set_function() calls,
 // so the two never drift apart silently. LuaSystem.cpp does the same for
 // the callbacks it looks up in a script and the globals it injects into
 // one, so everything a script can see or define is described here: the
@@ -106,7 +106,7 @@ namespace LuaBindingMetadata {
     }
 
     // Registers one type's documentation. Call once per usertype, right
-    // alongside its sol::new_usertype<>() registration.
+    // alongside its luau::new_usertype<>() registration.
     void RegisterType(TypeDoc type);
 
     // Every type registered so far, in registration order.
@@ -133,7 +133,7 @@ namespace LuaBindingMetadata {
     // script function's signature as shown in the editor.
     [[nodiscard]] std::string FunctionSignature(const MethodDoc& function);
 
-    // Lua 5.4's reserved words.
+    // Luau's reserved words.
     const std::vector<std::string>& LuaKeywordNames();
     [[nodiscard]] bool IsLuaKeyword(std::string_view name);
 

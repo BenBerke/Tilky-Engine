@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <map>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -38,9 +39,9 @@ namespace MapEditorInternal {
     inline constexpr float LABEL_FONT_SIZE = 15.0f;
     inline constexpr float UI_TEXT_PADDING = 8.0f;
 
-    // The 2D canvas's size: the Map panel's in the map editor (the window's
-    // until it was first drawn), the window's in the UI editor. Canvas
-    // ("screen") coordinates start at the canvas's top-left corner.
+    // The 2D map canvas's size: the Map panel's (the window's until it was
+    // first drawn). Canvas ("screen") coordinates start at the canvas's
+    // top-left corner. The UI panel's is uiPanelSize.
     extern int screenWidth;
     extern int screenHeight;
 
@@ -72,26 +73,28 @@ namespace MapEditorInternal {
     [[nodiscard]] SDL_Window* PanelSdlWindow(ImGuiID windowID);
     [[nodiscard]] Vector2 MouseInPanelWindow(ImGuiID windowID);
 
-    // The mouse in the editor window's own coordinates, wherever it is (also
-    // while a drag from a pulled-out panel holds the mouse): the UI editor's
-    // canvas, drawn into that window.
-    [[nodiscard]] Vector2 MouseInEditorWindow();
-
-    // The editor's two side-by-side panels: the 2D map and the runtime
-    // editor's 3D view (Scene).
+    // The editor's canvas panels: the 2D map, the runtime editor's 3D view
+    // (Scene) and the UI editor's canvas.
     enum class EditorPanel {
         Map,
-        Scene
+        Scene,
+        UI
     };
 
     // The panel the keys go to: the last one the mouse was over (Map at
-    // first). The other panel's shortcuts and fly keys are off.
+    // first). The other panels' shortcuts and fly keys are off.
     extern EditorPanel keyboardPanel;
 
     // Gives `panel` the keys and focuses its window (its tab comes to the
     // front if it shares a dock node), on the next ImGui frame. The Runtime
-    // Editor button focuses Scene.
+    // Editor button focuses Scene. A maximized UI panel goes back to its
+    // place when another panel is focused.
     void FocusEditorPanel(EditorPanel panel);
+
+    inline constexpr const char* UI_PANEL_WINDOW_NAME = "###UIEditorPanel";
+
+    // Opens the UI panel if it is closed and focuses it.
+    void ShowUIPanel();
 
     // Opens the Editor panel if hidden and brings its tab to the front of
     // its dock node, without taking keyboard focus or the keys from the
@@ -166,13 +169,6 @@ namespace MapEditorInternal {
         MODE_ENTITY,
 
         MODE_COUNT
-    };
-
-    enum State {
-        STATE_MAP,
-        STATE_UI,
-
-        STATE_COUNT,
     };
 
     // Sector Mode's geometry-building tools. DRAWTOOL_FREEHAND covers the
@@ -352,7 +348,6 @@ namespace MapEditorInternal {
     extern std::string currentMap;
 
     extern Mode currentMode;
-    extern State currentState;
 
     // What the 2D canvas fills sectors with. Its key cycles through these in
     // order. Sprite textures show in every mode but Off.
@@ -553,16 +548,38 @@ namespace MapEditorInternal {
     // right before use), and view/overlay state is plain extern data owned by
     // EditorState.cpp.
     //
-    // The UI canvas renders full-screen via UIEditorDraw() (the same way
-    // DrawGrid()/DrawWalls()/DrawEntities() etc. draw the Map Editor's
-    // view directly onto the SDL window, unclipped, with ImGui panels
-    // floating on top) rather than into a bounded ImGui child panel — so
-    // uiCanvasPan/uiCanvasZoom play exactly the role cameraPos/editorZoom
-    // play for the Map Editor: uiCanvasPan is the canvas-space point
-    // currently at the centre of the screen.
+    // The UI canvas is drawn by UIEditorDraw() into the renderer's UI panel
+    // target and shown in the UI panel, a dockable window like the Map panel.
+    // Two sizes matter and they are not the same thing:
+    //   uiPreviewSize - the game screen the UI is laid out for, in canvas
+    //                   pixels. Picked in the panel; the panel's size never
+    //                   changes the layout.
+    //   uiPanelSize   - the panel, in pixels: what "screen" means for the UI
+    //                   canvas. uiCanvasPan/uiCanvasZoom map one to the other.
 
-    constexpr float MIN_UI_CANVAS_ZOOM = 0.10f;
+    constexpr float MIN_UI_CANVAS_ZOOM = 0.02f;
     constexpr float MAX_UI_CANVAS_ZOOM = 8.00f;
+
+    constexpr int MIN_UI_PREVIEW_SIZE = 64;
+    constexpr int MAX_UI_PREVIEW_SIZE = 7680;
+    extern Vector2 uiPreviewSize; // whole numbers
+    // Clamped, and the view goes back to showing the whole screen.
+    void SetUIPreviewSize(int width, int height);
+
+    // The UI panel as last drawn, as mapPanelOrigin and the rest are for the
+    // Map. uiPanelShown: its tab was in front, so its canvas needs drawing.
+    extern Vector2 uiPanelOrigin;
+    extern Vector2 uiPanelSize;
+    extern bool uiPanelShown;
+    extern bool uiMouseFree;
+    extern ImGuiID uiPanelWindowID;
+
+    // Over the whole editor window instead of docked.
+    extern bool uiPanelMaximized;
+
+    // The mouse on the UI canvas, in panel pixels: what UICanvasToScreen /
+    // ScreenToUICanvas work in.
+    [[nodiscard]] Vector2 UIMousePosition();
 
     constexpr float MIN_CAM_SPEED = 0.001f;
     constexpr float MAX_CAM_SPEED = 5.0f;
@@ -576,7 +593,7 @@ namespace MapEditorInternal {
     constexpr int MIN_MIDDLE_SCROLL_GRACE_MS = 0;
     constexpr int MAX_MIDDLE_SCROLL_GRACE_MS = 1000;
 
-    constexpr float DEFAULT_TEXTURE_FIELD_SIZE = 200.0f;
+    constexpr float DEFAULT_TEXTURE_FIELD_SIZE = 64.0f;
     constexpr float MIN_TEXTURE_FIELD_SIZE = 32.0f;
 
     constexpr float DEFAULT_EVENT_LINK_THICKNESS = 2.0f;
@@ -681,9 +698,6 @@ namespace MapEditorInternal {
     // "45.0 deg"); empty when not dragging.
     [[nodiscard]] const std::string& GetUIDragReadout();
 
-    // The UI editor's unsaved-changes flag (UIEditorUI.cpp).
-    void MarkUIUnsavedChanges();
-
     // Selection actions of the UI editor (UIEditorInput.cpp). Each pushes one
     // undo step when it changed anything.
     enum UIAlignment {
@@ -700,8 +714,11 @@ namespace MapEditorInternal {
     // Spaces the selection's centres evenly between its two outermost ones
     // (needs 3 or more).
     void DistributeSelectedUIEntities(bool horizontally);
-    // Centres the canvas on the selection (or the whole screen) and zooms to fit it.
+    // Centres the canvas on the selection and zooms to fit it; with nothing
+    // selected, shows the whole screen (uiCanvasFit).
     void FrameUISelection();
+    // Around the middle of the panel.
+    void ZoomUICanvas(float factor);
     void DeleteSelectedUIEntities();
     void DuplicateSelectedUIEntities();
 
@@ -710,11 +727,15 @@ namespace MapEditorInternal {
     [[nodiscard]] bool ConsumeUICanvasContextMenuRequest(Vector2* canvasPoint, bool* onElement);
 
     // Canvas pan/zoom. uiCanvasPan is the canvas-space point currently at
-    // the centre of the screen (mirrors cameraPos's role exactly).
+    // the centre of the panel (mirrors cameraPos's role exactly).
     extern Vector2 uiCanvasPan;
     extern float uiCanvasZoom;
 
-    // Canvas overlay toggles, set from the toolbar in DrawUIEditorUI().
+    // On: the whole screen stays in view, centred, whatever the panel's size.
+    // Zooming, panning or framing a selection turns it off.
+    extern bool uiCanvasFit;
+
+    // Canvas overlay toggles, set from the UI panel's View menu.
     extern bool showUIGrid;
     extern bool showUICenterLines;
     extern bool showUISafeArea;
@@ -834,6 +855,7 @@ namespace MapEditorInternal {
     extern bool editorPanelVisible;
     extern bool worldSettingsVisible;
     extern bool assetBrowserVisible;
+    extern bool uiPanelVisible;
 
     // The History, Tag Explorer and Comments windows, which serve the Map
     // and the 3D view (its toolbar buttons open them too).
@@ -866,16 +888,17 @@ namespace MapEditorInternal {
     // by Prefab::ComponentKey. Every other type starts open.
     extern std::set<std::string> collapsedComponentTypes;
 
+    // Inspector and Editor panel sections whose open state differs from
+    // their default, by the key given to ImGuiDrawFunctions::FoldoutSection.
+    extern std::map<std::string, bool> foldoutStates;
+
     // How opaque a wall or entity hidden by a panel filter is drawn.
     extern int filteredAlpha;
 
-    // Canvas-space (0,0 = top-left of the current screen, matching how
-    // UI_vs.glsl's uPosition/uScreenSize work at runtime - there is no
-    // separate design/reference resolution, so the canvas boundary is
-    // always exactly screenWidth x screenHeight, not a user-editable
-    // value) <-> screen-space, through the current uiCanvasPan/
-    // uiCanvasZoom and screenWidth/screenHeight (same inputs
-    // WorldToScreen/ScreenToWorld use for the Map Editor's own camera).
+    // Canvas-space (0,0 = top-left of the previewed game screen, which is
+    // uiPreviewSize big, matching how UI_vs.glsl's uPosition/uScreenSize work
+    // at runtime) <-> the UI panel's pixels, through the current uiCanvasPan/
+    // uiCanvasZoom and uiPanelSize.
     // Defined in UIEditorUI.cpp.
     [[nodiscard]] Vector2 UICanvasToScreen(const Vector2& canvasPos);
     [[nodiscard]] Vector2 ScreenToUICanvas(const Vector2& screenPos);
@@ -1160,24 +1183,26 @@ namespace MapEditorInternal {
     // the toolbar buttons that do the same.
     void HandleEditorShortcuts(bool keyboardBlockedByImgui);
 
-    // Focuses the 3D view (Scene panel), like the toolbar button, from the
-    // UI editor too (MapEditorUI.cpp).
-    void OpenRuntimeEditor();
     void DrawEditorUI();
 
     // The UI editor canvas, drawn by canvasRenderer (UiEditorDraw.cpp).
     void UIEditorDraw();
     // The UI editor canvas as a frame for the renderer (UIEditorFrame.cpp).
     void BuildUIEditorFrame(Editor2D::Frame& frame);
-    void DrawUIEditorUI();
-
-    // The map editor's toolbar (Save, Save & Play, Runtime Editor, UI Editor,
-    // and in the map editor the paint select brush). The UI Editor draws it too.
-    void DrawEditorToolbar();
+    // The UI panel: its toolbar, canvas, context menu and asset drops.
+    // `defaultDockID`: where it goes the first time it is ever shown.
+    void DrawUIPanel(ImGuiID defaultDockID);
+    // The edited UI's entities, as a section of the Hierarchy panel.
+    // `matches` is the panel's search filter.
+    void DrawUIHierarchySection(const std::function<bool(const std::string&)>& matches);
+    // The selected UI entity, drawn into the editor's one Inspector window.
+    void DrawUISelectionInspector(const std::string& windowTitle);
+    // Before another level replaces the open one: entity IDs start over.
+    void ForgetLevelUISelection();
 
     // The main menu bar (Project, settings windows) and the exports it
-    // starts. Shared by the map editor and the UI Editor; draw it before
-    // anything that sizes itself to the viewport's work area.
+    // starts; draw it before anything that sizes itself to the viewport's
+    // work area.
     void DrawEditorMenuBar();
 
     // Stops a quit while a game export runs and asks what to do instead.
@@ -1187,8 +1212,8 @@ namespace MapEditorInternal {
     // for its thread.
     void StopGameExportForExit();
 
-    // The UI Editor's undo / redo (Ctrl+Z / Ctrl+Y there and its toolbar
-    // buttons): the shared history, ending any drag first.
+    // The UI panel's undo / redo (Ctrl+Z / Ctrl+Y there): the shared
+    // history, ending any drag first.
     void UIEditorUndo();
     void UIEditorRedo();
 
@@ -1196,16 +1221,12 @@ namespace MapEditorInternal {
     void SaveLevel();
     void SaveAndPlay();
     // Save & Quit / Shutdown / Cancel when the window's close button is
-    // pressed. Called every editor frame, in both editors.
+    // pressed. Called every editor frame.
     void DrawCloseRequestModal();
 
-    // Clears the UI Editor's unsaved-changes mark, after a save from either editor.
-    void ClearUIUnsavedChanges();
-    // Ctrl+S and the key back to the Map Editor. Defined in UIEditorUI.cpp.
+    // The UI panel's keys that aren't the canvas's own: back to the Map,
+    // Save & Play, maximize. Defined in UIEditorUI.cpp.
     void HandleUIEditorShortcuts(bool keyboardBlockedByImgui);
-    // An asset of `kind` dragged from the Asset Browser and released over the
-    // canvas (the middle of the dockspace `dockspaceID`) this frame.
-    bool AcceptCanvasAssetDrop(ImGuiID dockspaceID, AssetKind kind, std::string& outReference);
     // A texture dropped on the canvas goes to the wall, sector or sprite
     // under the cursor in the current mode (a sector's floor or ceiling by
     // the texture view mode, Off counting as floor). False if nothing took it.
@@ -1228,12 +1249,6 @@ namespace MapEditorInternal {
     // every selected wall, sector or sprite in the current mode, like a drop
     // on a selected item. Other kinds are ignored. False if nothing took it.
     bool AssignAssetToCanvasSelection(AssetKind kind, const std::string& reference);
-    // The UI entity inspector (entity window plus its component windows) for
-    // an entity the UI editor doesn't have selected - the prefab editor's.
-    // idSuffix keeps its windows (and their state) apart from the UI
-    // editor's own; *open goes false when the user closes it.
-    void DrawUIEntityInspectorFor(Entity& entity, const std::string& windowTitle, const std::string& idSuffix, bool* open,
-                                  const std::function<void()>& drawExtras);
     void HandleUIEditorInput(bool mouseBlockedByImGui, bool keyboardBlockedByImgui);
 
     // ---- UI layouts in the UI editor (UIEditorUI.cpp) ---------------------
@@ -1441,8 +1456,9 @@ namespace MapEditorInternal {
     // The sector inspector's Make Door, as one undo step: a new event tag
     // "Door <sector name>" (numbered when taken), a Receive Ray event
     // (Interact rays from entities tagged Player) on every wall of the
-    // sector, and a Door dispatch on the sector for `floorIndex`, all linked
-    // by that tag. `textures` (null: none) retextures the door: its
+    // sector with another sector behind it, and a Door dispatch on the
+    // sector for `floorIndex`, all linked by that tag. One-sided walls (the
+    // track) get their Top texture anchored to the World. `textures` (null: none) retextures the door: its
     // two-sided walls, one-sided walls (the track), and that floor's ceiling
     // and floor; an empty one leaves that part alone. Returns the tag's
     // name, empty when the sector is gone.
@@ -1929,6 +1945,7 @@ namespace MapEditorInternal {
         KEYBIND_UI_DISABLE_SNAP,    // held while dragging
         KEYBIND_UI_ADD_TO_SELECTION, // held while clicking or box selecting
         KEYBIND_UI_KEEP_ASPECT,     // held while resizing
+        KEYBIND_UI_MAXIMIZE,
 
         KEYBIND_COUNT
     };
@@ -2549,6 +2566,11 @@ namespace MapEditorInternal {
     // double-clicking a matching asset there. Returns true the frame
     // `value` changes.
     bool DrawAssetField(const char* label, std::string& value, AssetKind kind, float previewSize = 0.0f);
+
+    // A texture field for inspectors: the thumbnail with the file name and
+    // Clear beside it rather than below. `drawButtons` adds buttons after Clear.
+    bool DrawTextureThumbnailField(std::string& value, float previewSize, const char* tooltip = nullptr,
+                                   const std::function<void()>& drawButtons = {});
 
     // Drag-and-drop of an entity onto the Asset Browser, which makes a
     // prefab of it. Sources are the hierarchy rows and the canvas: a left

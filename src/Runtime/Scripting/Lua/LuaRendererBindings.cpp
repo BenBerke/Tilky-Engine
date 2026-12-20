@@ -9,7 +9,7 @@
 
 #include <spdlog/spdlog.h>
 
-#include <sol/sol.hpp>
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 // Lua's Renderer table - switches on the renderer drawing the game window,
 // and the post shader stack (PostShaders.hpp).
@@ -54,36 +54,36 @@ namespace {
     }
 
     // nil (an empty Shader field) or not a string: nothing to do.
-    std::optional<std::string> ShaderArgument(const sol::object& shader, const char* function) {
+    std::optional<std::string> ShaderArgument(const luau::object& shader, const char* function) {
         if (shader.is<std::string>()) {
             std::string path = shader.as<std::string>();
             if (!path.empty()) return path;
         }
-        else if (shader.get_type() != sol::type::lua_nil)
+        else if (shader.get_type() != luau::type::lua_nil)
             spdlog::warn("Renderer.{}: the shader must be a Shader field or a path such as \"Shaders/Glow.glsl\"", function);
         return std::nullopt;
     }
 }
 
-void LuaScriptSystem::RegisterRendererBindings(sol::state& lua) {
+void LuaScriptSystem::RegisterRendererBindings(luau::state& lua) {
     RegisterRendererMetadata();
 
-    sol::table rendererTable = lua.create_named_table("Renderer");
+    luau::table rendererTable = lua.create_named_table("Renderer");
 
     // Without a renderer (headless runs) it does nothing.
     rendererTable.set_function("SetFullbright", [](const bool enabled) {
         if (IRenderer* renderer = IRenderer::Current()) renderer->SetFullbright(enabled);
     });
 
-    rendererTable.set_function("AddPostShader", [](const sol::object& shader) {
+    rendererTable.set_function("AddPostShader", [](const luau::object& shader) {
         if (const auto path = ShaderArgument(shader, "AddPostShader")) PostShaders::Add(*path);
     });
 
-    rendererTable.set_function("RemovePostShader", [](const sol::object& shader) {
+    rendererTable.set_function("RemovePostShader", [](const luau::object& shader) {
         if (const auto path = ShaderArgument(shader, "RemovePostShader")) PostShaders::Remove(*path);
     });
 
-    rendererTable.set_function("SetPostShader", [](const sol::object& shader) {
+    rendererTable.set_function("SetPostShader", [](const luau::object& shader) {
         if (const auto path = ShaderArgument(shader, "SetPostShader")) PostShaders::Set(*path);
         else PostShaders::ClearStack();
     });
@@ -92,18 +92,18 @@ void LuaScriptSystem::RegisterRendererBindings(sol::state& lua) {
         PostShaders::ClearStack();
     });
 
-    rendererTable.set_function("SetVertexShader", [](const sol::object& shader) {
+    rendererTable.set_function("SetVertexShader", [](const luau::object& shader) {
         const auto path = ShaderArgument(shader, "SetVertexShader");
         PostShaders::SetVertexShader(path ? *path : std::string());
     });
 
-    rendererTable.set_function("GetVertexShader", [](sol::this_state state) -> sol::object {
+    rendererTable.set_function("GetVertexShader", [](luau::this_state state) -> luau::object {
         const std::string& shader = PostShaders::CurrentVertexShader();
-        if (shader.empty()) return sol::lua_nil;
-        return sol::make_object(state, shader);
+        if (shader.empty()) return luau::lua_nil;
+        return luau::make_object(state, shader);
     });
 
-    rendererTable.set_function("SetShaderParam", [](const sol::object& shader, const std::string& name, const sol::object& value) {
+    rendererTable.set_function("SetShaderParam", [](const luau::object& shader, const std::string& name, const luau::object& value) {
         const auto path = ShaderArgument(shader, "SetShaderParam");
         if (!path) return;
 

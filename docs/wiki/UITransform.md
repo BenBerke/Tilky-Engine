@@ -65,24 +65,47 @@ Those results are readable as `resolvedPosition` (top-left corner) and `resolved
 
 ## In the editor
 
-UI entities are edited in the **UI Editor** (right-click the canvas and pick **Create UI Entity**). The
-canvas previews the layout at a target resolution.
+UI entities are edited in the **UI** panel, a tab beside the Scene (**U** over the Map shows it, **U** again
+goes back). **+ Add** in its toolbar makes one:
+
+| Kind | What you get |
+|---|---|
+| **Image** | A white 100 × 100 rectangle. Give it a texture in the Inspector. |
+| **Text** | A line of text. |
+| **Button** | A dark rectangle with a label and a [UI Button](UIButton.md). |
+| **Empty** | Only the UI Transform, 100 × 100. |
+
+The entities are listed under **UI Entities** in the Hierarchy and edited in the Inspector, like
+everything else: the same Inspector as a level entity's, without what only makes sense in the world
+(**Snap to Wall**, **Height Mode**, **Parent**...). Double-click one in the Hierarchy to frame it.
+
+The canvas is a game screen of the size picked in the toolbar (1920 × 1080 at first, or any custom
+size). The panel's own size never changes the layout, only how large you see it, so try a few
+sizes to check the UI on other screens. It is only a preview: it doesn't set the game's resolution.
+**Fit** keeps the whole screen in view, and **M** fills the editor window with the panel.
+
+An entity field of a script on the level's own UI can point at something in the level: press
+**Pick**, then click it on the Map. UI layouts are shared between levels, so theirs can't.
 
 | Field | Lua | Default | Notes |
 |---|---|---|---|
-| **Anchor Min** | `anchorMin` | `0.5, 0.5` | Fractions of the screen. **Presets** sets both anchors at once: corners, edges, centre, and horizontal, vertical or full stretch. |
+| **Anchor Min** | `anchorMin` | `0.5, 0.5` | Fractions of the screen. **Anchor Preset** sets both anchors at once: corners, edges, centre, and horizontal, vertical or full stretch. |
 | **Anchor Max** | `anchorMax` | `0.5, 0.5` | |
-| **Pivot X/Y** | `pivot` | `0.5, 0.5` | Fraction of the element. Drag inside the diagram, or use the presets. |
+| **Pivot** | `pivot` | `0.5, 0.5` | Fraction of the element. **Pivot Preset** has the corners, edges and centre, and a box to drag the pivot in. |
 | **Position** | `position` | `0, 0` | Pixels from the anchor. |
 | **Scale** | `scale` | `1, 1` | **Size in pixels**. The default is a 1 × 1 pixel dot, so set a real size. |
 | **Rotation** | `rotation` | `0` | Degrees. |
 | **Resolved Layout** | `resolvedPosition`, `resolvedSize` | | The computed result, read-only. |
 
+**Reset Transform**, in the component's **⋮** menu, puts every field back to its default.
+
 ### On the canvas
 
 | Do this | To |
 |---|---|
-| Right-click | **Create UI Entity** (100 × 100, centred on the cursor); on an element also Duplicate, Frame and Delete. |
+| Right-click | The same kinds as **+ Add**, centred on the cursor; on an element also Duplicate, Frame and Delete. |
+| Drop a texture from the Asset Browser | Make an image of it, at the texture's own size (smaller if it wouldn't fit the screen). |
+| Drop a UI prefab from the Asset Browser | Place it at the cursor. |
 | Click | Select the topmost element under the cursor. Click the same spot again to select the one underneath. |
 | Shift/Ctrl + click | Add the element to the selection, or take it out. |
 | Drag on empty canvas | Box select every element the box touches. |

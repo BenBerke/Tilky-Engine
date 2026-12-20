@@ -226,7 +226,7 @@ namespace MapEditorInternal {
 
 
     bool IsPaintSelectActive(const bool mouseBlockedByImGui) {
-        return !mouseBlockedByImGui && currentState == STATE_MAP && (paintSelectTool || GetKeyBind(KEYBIND_PAINT_SELECT));
+        return !mouseBlockedByImGui && (paintSelectTool || GetKeyBind(KEYBIND_PAINT_SELECT));
     }
 
     namespace {
@@ -344,6 +344,14 @@ namespace MapEditorInternal {
                 break;
 
             case EventOwnerKind::ENTITY:
+                // On the UI canvas, not on the map.
+                if (EditorLevel().ui_transforms.Has(id)) {
+                    SetUIEditedLayout(0);
+                    SelectUIEntity(id);
+                    ShowUIPanel();
+                    return;
+                }
+
                 currentMode = MODE_ENTITY;
                 SelectEntity(id);
                 editingEntity = !selectedEntities.empty();

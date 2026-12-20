@@ -28,6 +28,8 @@ namespace ImGuiDrawFunctions {
         // entity window's title (with its own "###id") and no Delete.
         std::string windowTitle;
         bool allowDelete = true;
+        // The Delete key deletes too. Off for the UI editor, which has its own key.
+        bool allowDeleteKey = true;
         // A Snap to Floor toggle button, for inspectors of a level's
         // entities. The caller fills in snapToFloorOn (and snapToFloorBlocked:
         // a Height Mode other than Free wins) before drawing; a click only
@@ -66,6 +68,38 @@ namespace ImGuiDrawFunctions {
 
     // ── Spacing utility ───────────────────────────────────────────────────────
     void PutSpace(int n);
+
+    // ── Rows and foldouts shared by the inspectors and the Editor panel ───────
+    // Every row has its label on the left and its field in one value column,
+    // the same column the property tables use, so fields line up everywhere.
+
+    // The width labels get at the cursor's indentation.
+    float LabelColumnWidth();
+    // Where the value column starts, from the cursor.
+    float ValueColumnOffset();
+    // Draws `label` and moves to the value column; the next item fills it.
+    void RowLabel(const char *label);
+    // The same, returning "##label" for the widget's own (hidden) label:
+    // ImGui::DragFloat(LabelRow(Get("...")).c_str(), &value).
+    std::string LabelRow(const std::string &label);
+    // A checkbox in the value column with its label on its right. A label too
+    // long for the column starts at the left edge instead.
+    bool CheckboxRow(const char *label, bool *value);
+    // A small "back to default" icon button.
+    bool ResetIconButton(const char *id);
+
+    // A collapsible section. Its open state is kept in the user settings under
+    // `key`, so `key` must tell sections apart that should open on their own.
+    // `count` > 0 is shown after the title. A non-null `menuPressed` adds a ⋮
+    // button at the right end (also on right-click). `onHeaderItem` runs right
+    // after the header item, for a tooltip or a drop target on it.
+    bool FoldoutSection(const std::string &title, const std::string &key, int count = -1, bool defaultOpen = true,
+                        bool *menuPressed = nullptr, const std::function<void()> &onHeaderItem = {});
+
+    // Grey header colours, for component headers and texture frames; sections
+    // keep the theme's accent, as in World Settings.
+    void PushQuietHeaderStyle();
+    void PopQuietHeaderStyle();
 
     // ── Inspector windows ─────────────────────────────────────────────────────
     // Returns true when the caller should delete the object.
@@ -158,7 +192,9 @@ namespace ImGuiDrawFunctions {
     // An entity's Events and Dispatches sections, each list one prefab
     // field. Call between BeginPrefabFields(entity, -1, 0) and EndPrefabFields.
     void DrawEntityEventSections(Entity &entity, bool draggable);
-    // The entity window: every component is a foldout section in it.
+    // The entity window: every component is a foldout section in it. UI
+    // entities (with a UI Transform) use it too, without the world-only parts:
+    // the snap buttons, Height Mode, Parent.
     bool DrawEntityEditor(Entity &entity, EntityInspectorState &state, bool *open, bool draggable);
 
     // The fields of one component (`instanceID` is a ScriptInstanceID for
@@ -182,6 +218,8 @@ namespace ImGuiDrawFunctions {
         bool canRemove = true;
         // Runs right after the header item, for drag and drop onto it.
         std::function<void()> onHeaderItem;
+        // Adds items to the menu, above Remove.
+        std::function<void()> drawMenuItems;
     };
 
     struct ComponentHeaderResult {
@@ -195,7 +233,7 @@ namespace ImGuiDrawFunctions {
     ComponentHeaderResult DrawComponentHeader(const Entity &entity, const ComponentHeader &header);
 
     // The Persist Between Levels checkbox and, while it's ticked, the
-    // persistence key. Both inspectors; call between BeginPrefabFields(entity,
+    // persistence key. Call between BeginPrefabFields(entity,
     // -1, 0) and the components.
     void DrawPersistenceFields(Entity &entity);
     void SmallMetaText(const char* fmt, ...);

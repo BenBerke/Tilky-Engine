@@ -1761,8 +1761,13 @@ namespace MapEditorInternal {
         event.payload = ray;
         event.tagId = link;
 
-        for (Wall* wall : sector->walls)
-            if (wall != nullptr) wall->events.push_back(event);
+        // Only the door itself (walls with a sector behind them) is used. The
+        // one-sided track walls keep their texture still while the door slides.
+        for (Wall* wall : sector->walls) {
+            if (wall == nullptr) continue;
+            if (wall->IsPortal()) wall->events.push_back(event);
+            else if (wall->gatewayTarget == INVALID_ID) wall->top.anchor = WallTextureAnchor::World;
+        }
 
         // A door starts shut.
         if (floorIndex >= 0 && floorIndex < static_cast<int>(sector->floors.size())) {
@@ -5287,15 +5292,20 @@ namespace MapEditorInternal {
             TILKY_COMPONENTS(RESTORE_STORAGE)
 #undef RESTORE_STORAGE
 
+            // Each selection only against the level its IDs are from: the
+            // Map's, and the edited UI's.
+            const Level* editedLayout = UIEditedLayout();
+            if (&level == (editedLayout != nullptr ? editedLayout : &EditorLevel()) && level.GetEntity(selectedUIEntityID) == nullptr)
+                selectedUIEntityID = INVALID_ID;
+
+            MarkUnsavedChanges();
+            if (&level != &EditorLevel()) return;
+
             std::erase_if(selectedEntities, [&level](const ID id) { return level.GetEntity(id) == nullptr; });
 
             if (const Entity* primary = level.GetEntity(selectedEntity.id)) selectedEntity = *primary;
             else if (!selectedEntities.empty()) selectedEntity = *level.GetEntity(selectedEntities.back());
             else editingEntity = false;
-
-            if (level.GetEntity(selectedUIEntityID) == nullptr) selectedUIEntityID = INVALID_ID;
-
-            MarkUnsavedChanges();
         }
 
         void SwapUndoStepIn(UndoStep& step);
@@ -5307,7 +5317,11 @@ namespace MapEditorInternal {
             Level* layout = step.uiLayout != 0 ? UILayouts::Get(step.uiLayout) : nullptr;
             if (step.uiLayout != 0 && layout == nullptr) return; // its file is gone
 
-            if (step.uiLayout != uiEditedLayout) SetUIEditedLayout(step.uiLayout);
+            // A step in the level itself only switches the UI panel to the
+            // level's own UI when it is a UI step: undoing a wall must not
+            // close the layout open beside the map.
+            if (step.uiLayout != uiEditedLayout && (step.uiLayout != 0 || std::string_view(step.labelKey).starts_with("editor.history.ui_")))
+                SetUIEditedLayout(step.uiLayout);
 
             LevelManager::ScopedCurrentLevel scope(layout != nullptr ? *layout : EditorLevel());
             SwapUndoStepIn(step);
@@ -5347,7 +5361,9 @@ namespace MapEditorInternal {
                 case UNDO_ENTITY_COMPONENTS: {
                     SwapEntityComponents(level, step.components);
 
-                    if (const Entity* primary = level.GetEntity(selectedEntity.id)) selectedEntity = *primary;
+                    // Not for a UI layout's step: the Map's selection isn't in it.
+                    if (const Entity* primary = &level == &EditorLevel() ? level.GetEntity(selectedEntity.id) : nullptr; primary != nullptr)
+                        selectedEntity = *primary;
                     MarkUnsavedChanges();
                     break;
                 }

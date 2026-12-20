@@ -28,7 +28,7 @@ namespace {
     int nextSlot = 0;
 
     void PushTable(lua_State* L) {
-        lua_State* main = sol::main_thread(L, L);
+        lua_State* main = lua_mainthread(L);
         if (main != owner || tableRef == LUA_NOREF) {
             // A Lua state we haven't seen: nothing cached belongs to it.
             slots.clear();
@@ -39,11 +39,10 @@ namespace {
             lua_pushliteral(L, "v");
             lua_setfield(L, -2, "__mode");
             lua_setmetatable(L, -2);
-            lua_pushvalue(L, -1);
-            tableRef = luaL_ref(L, LUA_REGISTRYINDEX);
+            tableRef = lua_ref(L, -1);
             return;
         }
-        lua_rawgeti(L, LUA_REGISTRYINDEX, tableRef);
+        lua_getref(L, tableRef);
     }
 }
 
@@ -71,7 +70,7 @@ void LuaWrapperCache::Push(lua_State* L, const Key& key, const PushFunction push
 void LuaWrapperCache::Reset() {
     // The registry reference dies with its state; Reset runs before the state
     // is replaced, and a new state is noticed by PushTable anyway.
-    if (owner != nullptr && tableRef != LUA_NOREF) luaL_unref(owner, LUA_REGISTRYINDEX, tableRef);
+    if (owner != nullptr && tableRef != LUA_NOREF) lua_unref(owner, tableRef);
     slots.clear();
     owner = nullptr;
     tableRef = LUA_NOREF;
@@ -79,11 +78,9 @@ void LuaWrapperCache::Reset() {
 }
 
 // Every Entity handed to Lua - Game.GetEntity, FindEntitiesWithTag, ray hits,
-// the `entity` global... - is the cached one. sol2's own value push makes it
-// the first time.
-int sol_lua_push(sol::types<ScriptEntity>, lua_State* L, const ScriptEntity& entity) {
+// the `entity` global... - is the cached one.
+void luau::custom_push<ScriptEntity>::push(lua_State* L, const ScriptEntity& entity) {
     LuaWrapperCache::Push(L, LuaWrapperCache::KeyOf(entity), [](lua_State* state, const void* handle) {
-        sol::stack::unqualified_pusher<sol::detail::as_value_tag<ScriptEntity>>::push(state, *static_cast<const ScriptEntity*>(handle));
+        luau::stack::push_new(state, *static_cast<const ScriptEntity*>(handle));
     }, &entity);
-    return 1;
 }

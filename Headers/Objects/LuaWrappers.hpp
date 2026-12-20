@@ -13,7 +13,7 @@
 #include <tuple>
 #include <vector>
 
-#include <sol/sol.hpp>
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 #include <spdlog/spdlog.h>
 
 #include "Headers/Math/Constants.hpp"
@@ -990,7 +990,7 @@ struct ScriptFlipbook {
 
     // An unknown name is reported (with the calling script's file and line)
     // and leaves the frame as it was, rather than stopping the script.
-    void SetFrame(const std::string& frameName, const sol::this_state state) const {
+    void SetFrame(const std::string& frameName, const luau::this_state state) const {
         ComponentFlipbook* flipbook = GetComponent();
         if (flipbook == nullptr) return;
         if (FlipbookSystem::SetFrame(*flipbook, frameName)) return;
@@ -2100,7 +2100,7 @@ struct ScriptEntity;
 // instance's own Lua environment via LuaScriptRuntime, so calling a public
 // function on a referenced Behaviour needs no owner-ID or filename lookup on
 // the Lua side - see the "Behaviour" usertype registration in LuaSystem.cpp
-// (sol::meta_function::index / new_index bound to LuaGet/LuaSet).
+// (its dynamic_get / dynamic_set are LuaGet/LuaSet).
 struct ScriptBehaviourRef {
     Level* level = nullptr;
     ID ownerID = INVALID_ENTITY_ID;
@@ -2125,23 +2125,19 @@ struct ScriptBehaviourRef {
     }
 
     // Dynamic field/function access into the target instance's environment -
-    // bound as sol::meta_function::index / new_index, not called directly
-    // from C++.
+    // only scripts use these.
     //
-    // A custom __index/__newindex on a sol2 usertype fully replaces its
-    // default property dispatch, so "isValid"/"entity"/"enabled" are
-    // handled here by name rather than also being registered as ordinary
-    // usertype properties (which sol2 would then never see) - see the
-    // "Behaviour" usertype registration in LuaSystem.cpp, which binds only
-    // these two functions and nothing else.
+    // A type with members of its own (dynamic_get/dynamic_set) has no
+    // registered ones, so "isValid"/"entity"/"enabled" are handled here by
+    // name - see the "Behaviour" registration in LuaSystem.cpp.
     //
     // Declared only here (like GetEntity() above) and defined out-of-line
     // after ScriptEntity is a complete type - LuaGet constructs a
-    // sol::object from a ScriptEntity returned by value, which needs
+    // luau::object from a ScriptEntity returned by value, which needs
     // ScriptEntity's full definition, not just the forward declaration
     // visible at this point in the file.
-    [[nodiscard]] sol::object LuaGet(const std::string& key, sol::this_state state) const;
-    void LuaSet(const std::string& key, sol::object value) const;
+    [[nodiscard]] luau::object LuaGet(const std::string& key, luau::this_state state) const;
+    void LuaSet(const std::string& key, luau::object value) const;
 
     // False when the owner is from an earlier level and wasn't carried into this one.
     [[nodiscard]] bool OwnerCurrent() const {
@@ -2325,12 +2321,12 @@ struct ScriptEntity {
 
     [[nodiscard]] std::string GetTag(const int luaIndex) const {
         const Entity* entity = GetEntity();
-        if (entity == nullptr) throw sol::error("Invalid Entity");
+        if (entity == nullptr) throw luau::error("Invalid Entity");
 
         const int index = luaIndex - 1;
 
         if (index < 0 || index >= static_cast<int>(entity->tagIds.size()))
-            throw sol::error("Entity tag index out of range");
+            throw luau::error("Entity tag index out of range");
 
         // A tag deleted from the project but still held here reads as "".
         return TagRegistry::GetName(entity->tagIds[index]).value_or("");
@@ -2341,9 +2337,9 @@ struct ScriptEntity {
         const std::optional<TagId> tagId = TagRegistry::Find(tag);
 
         if (!tagId.has_value())
-            throw sol::error(std::string(function) + ": there is no tag \"" + tag + "\" (tags are added in Project Settings > Tags)");
+            throw luau::error(std::string(function) + ": there is no tag \"" + tag + "\" (tags are added in Project Settings > Tags)");
         if (TagRegistry::GetKind(*tagId) == TagRegistry::TagKind::EVENT)
-            throw sol::error(std::string(function) + ": \"" + tag + "\" is an Event Tag, which only links events to dispatches");
+            throw luau::error(std::string(function) + ": \"" + tag + "\" is an Event Tag, which only links events to dispatches");
 
         return *tagId;
     }
@@ -2541,7 +2537,10 @@ public:
 // Pushing a ScriptEntity to Lua gives the one object already made for that
 // entity, if a script still holds it (LuaWrapperCache.cpp). Declared here,
 // next to the type, so every file that pushes an entity uses it.
-int sol_lua_push(sol::types<ScriptEntity>, lua_State* L, const ScriptEntity& entity);
+template<>
+struct luau::custom_push<ScriptEntity> {
+    static void push(lua_State* L, const ScriptEntity& entity);
+};
 
 // ---------------------------------------------------------
 // Behaviour <-> Entity cross-reference definitions
@@ -2558,18 +2557,18 @@ inline ScriptEntity ScriptBehaviourRef::GetEntity() const {
     return entity;
 }
 
-inline sol::object ScriptBehaviourRef::LuaGet(const std::string& key, const sol::this_state state) const {
-    const sol::state_view luaView(state);
+inline luau::object ScriptBehaviourRef::LuaGet(const std::string& key, const luau::this_state state) const {
+    const luau::state_view luaView(state);
 
-    if (key == "isValid") return sol::make_object(luaView, IsValid());
-    if (key == "entity") return sol::make_object(luaView, GetEntity());
-    if (key == "enabled") return sol::make_object(luaView, GetEnabled());
-    if (!OwnerCurrent()) return sol::make_object(luaView, sol::lua_nil);
+    if (key == "isValid") return luau::make_object(luaView, IsValid());
+    if (key == "entity") return luau::make_object(luaView, GetEntity());
+    if (key == "enabled") return luau::make_object(luaView, GetEnabled());
+    if (!OwnerCurrent()) return luau::make_object(luaView, luau::lua_nil);
 
     return LuaScriptRuntime::GetInstanceField(ownerID, instanceID, key, state);
 }
 
-inline void ScriptBehaviourRef::LuaSet(const std::string& key, sol::object value) const {
+inline void ScriptBehaviourRef::LuaSet(const std::string& key, luau::object value) const {
     if (key == "enabled") {
         SetEnabled(value.as<bool>());
         return;
@@ -2590,13 +2589,13 @@ inline void ScriptBehaviourRef::LuaSet(const std::string& key, sol::object value
 namespace LuaSurfaceTextures {
     // {{texture = "...", duration = 0.5, offset = Vector2, scale = Vector2,
     //   flipX = false, flipY = false, scrollSpeed = Vector2, color = Vector4}, ...}
-    inline sol::table GetFrames(const SurfaceTexture& texture, const sol::this_state state) {
-        sol::state_view lua(state);
-        sol::table frames = lua.create_table(static_cast<int>(texture.frames.size()), 0);
+    inline luau::table GetFrames(const SurfaceTexture& texture, const luau::this_state state) {
+        luau::state_view lua(state);
+        luau::table frames = lua.create_table(static_cast<int>(texture.frames.size()), 0);
 
         for (size_t i = 0; i < texture.frames.size(); ++i) {
             const TextureFrame& source = texture.frames[i];
-            sol::table frame = lua.create_table(0, 8);
+            luau::table frame = lua.create_table(0, 8);
             frame["texture"] = source.texture;
             frame["duration"] = source.duration;
             frame["offset"] = source.textureOffset;
@@ -2614,7 +2613,7 @@ namespace LuaSurfaceTextures {
     // Each entry is a table like GetFrames gives, only `texture` required,
     // or just the texture's path. A key left out keeps what frame i of
     // `current` has (its last frame past the end, defaults with none).
-    inline std::vector<TextureFrame> ReadFrames(const sol::table& table, const SurfaceTexture& current) {
+    inline std::vector<TextureFrame> ReadFrames(const luau::table& table, const SurfaceTexture& current) {
         std::vector<TextureFrame> frames;
         const size_t count = table.size();
 
@@ -2623,7 +2622,7 @@ namespace LuaSurfaceTextures {
             if (!current.frames.empty()) frame = current.frames[std::min(i - 1, current.frames.size() - 1)];
             frame.duration = SurfaceTexture::DEFAULT_FRAME_DURATION;
 
-            const sol::object entry = table[i];
+            const luau::object entry = table[i];
 
             if (entry.is<std::string>()) {
                 frame.texture = entry.as<std::string>();
@@ -2631,34 +2630,34 @@ namespace LuaSurfaceTextures {
                 continue;
             }
 
-            if (!entry.is<sol::table>())
-                throw sol::error("SetFrames expects a list of {texture = \"...\", duration = seconds, ...} tables");
+            if (!entry.is<luau::table>())
+                throw luau::error("SetFrames expects a list of {texture = \"...\", duration = seconds, ...} tables");
 
-            const sol::table fields = entry.as<sol::table>();
-            const sol::optional<std::string> texture = fields["texture"];
-            if (!texture) throw sol::error("SetFrames: frame " + std::to_string(i) + " has no texture");
+            const luau::table fields = entry.as<luau::table>();
+            const luau::optional<std::string> texture = fields["texture"];
+            if (!texture) throw luau::error("SetFrames: frame " + std::to_string(i) + " has no texture");
 
             frame.texture = *texture;
             frame.duration = fields.get_or("duration", frame.duration);
-            if (const sol::optional<Vector2> offset = fields["offset"]) frame.textureOffset = *offset;
-            if (const sol::optional<Vector2> scale = fields["scale"]) frame.textureScale = *scale;
-            if (const sol::optional<bool> flipX = fields["flipX"]) frame.flipTextureX = *flipX;
-            if (const sol::optional<bool> flipY = fields["flipY"]) frame.flipTextureY = *flipY;
-            if (const sol::optional<Vector2> speed = fields["scrollSpeed"]) frame.offsetPerSecond = *speed;
-            if (const sol::optional<Vector4> color = fields["color"]) frame.color = *color;
+            if (const luau::optional<Vector2> offset = fields["offset"]) frame.textureOffset = *offset;
+            if (const luau::optional<Vector2> scale = fields["scale"]) frame.textureScale = *scale;
+            if (const luau::optional<bool> flipX = fields["flipX"]) frame.flipTextureX = *flipX;
+            if (const luau::optional<bool> flipY = fields["flipY"]) frame.flipTextureY = *flipY;
+            if (const luau::optional<Vector2> speed = fields["scrollSpeed"]) frame.offsetPerSecond = *speed;
+            if (const luau::optional<Vector4> color = fields["color"]) frame.color = *color;
             frames.push_back(std::move(frame));
         }
 
         return frames;
     }
 
-    inline void AddFrame(SurfaceTexture& texture, const std::string& frameTexture, const sol::optional<float> duration) {
+    inline void AddFrame(SurfaceTexture& texture, const std::string& frameTexture, const luau::optional<float> duration) {
         texture.AddFrame(frameTexture, duration.value_or(SurfaceTexture::DEFAULT_FRAME_DURATION));
     }
 
     inline TextureAnimationMode ToMode(const int value) {
         const std::optional<TextureAnimationMode> mode = TextureAnimationModeFromInt(value);
-        if (!mode) throw sol::error("Texture animation expects a TextureAnimation value, e.g. TextureAnimation.Loop");
+        if (!mode) throw luau::error("Texture animation expects a TextureAnimation value, e.g. TextureAnimation.Loop");
         return *mode;
     }
 }
@@ -2670,7 +2669,7 @@ namespace LuaSurfaceTextures {
 inline SurfaceSkyProjection ToSkyProjection(const int value) {
     for (const SurfaceSkyProjectionInfo& info : SURFACE_SKY_PROJECTIONS)
         if (static_cast<int>(info.projection) == value) return info.projection;
-    throw sol::error("Sky projection expects a SkyProjection value, e.g. SkyProjection.Cylinder");
+    throw luau::error("Sky projection expects a SkyProjection value, e.g. SkyProjection.Cylinder");
 }
 
 struct ScriptWall {
@@ -2699,37 +2698,37 @@ struct ScriptWall {
 
     [[nodiscard]] Vector2 GetStart() const {
         const Wall* wall = GetWall();
-        if (wall == nullptr) throw sol::error("Invalid Wall");
+        if (wall == nullptr) throw luau::error("Invalid Wall");
         return wall->start;
     }
 
     [[nodiscard]] Vector2 GetEnd() const {
         const Wall* wall = GetWall();
-        if (wall == nullptr) throw sol::error("Invalid Wall");
+        if (wall == nullptr) throw luau::error("Invalid Wall");
         return wall->end;
     }
 
     [[nodiscard]] Vector4 GetColor() const {
         const Wall* wall = GetWall();
-        if (wall == nullptr) throw sol::error("Invalid Wall");
+        if (wall == nullptr) throw luau::error("Invalid Wall");
         return wall->color;
     }
 
     void SetColor(const Vector4& value) const {
         Wall* wall = GetWall();
-        if (wall == nullptr) throw sol::error("Invalid Wall");
+        if (wall == nullptr) throw luau::error("Invalid Wall");
         wall->color = value;
     }
 
     [[nodiscard]] WallSurface& GetSurface(const WallSurfaceSlot slot) const {
         Wall* wall = GetWall();
-        if (wall == nullptr) throw sol::error("Invalid Wall");
+        if (wall == nullptr) throw luau::error("Invalid Wall");
         return wall->Surface(slot);
     }
 
     [[nodiscard]] bool IsPortal() const {
         const Wall* wall = GetWall();
-        if (wall == nullptr) throw sol::error("Invalid Wall");
+        if (wall == nullptr) throw luau::error("Invalid Wall");
         return wall->IsPortal();
     }
 
@@ -2844,13 +2843,13 @@ struct ScriptWall {
 
     [[nodiscard]] Wall& CheckedWall() const {
         Wall* wall = GetWall();
-        if (wall == nullptr) throw sol::error("Invalid Wall");
+        if (wall == nullptr) throw luau::error("Invalid Wall");
         return *wall;
     }
 
     static WallTextureAnchor ToAnchor(const int value) {
         const std::optional<WallTextureAnchor> anchor = WallTextureAnchorFromInt(value);
-        if (!anchor) throw sol::error("Wall anchor expects a WallAnchor value, e.g. WallAnchor.TopEdge");
+        if (!anchor) throw luau::error("Wall anchor expects a WallAnchor value, e.g. WallAnchor.TopEdge");
         return *anchor;
     }
 
@@ -2858,7 +2857,7 @@ struct ScriptWall {
     {
         const Wall* wall = GetWall();
 
-        if (wall == nullptr) throw sol::error("Invalid Wall");
+        if (wall == nullptr) throw luau::error("Invalid Wall");
 
         const auto tagId = TagRegistry::Find(tag);
 
@@ -2873,18 +2872,18 @@ struct ScriptWall {
     // can't drift a wall's tags out of sync with what a level designer set.
     [[nodiscard]] int GetTagCount() const {
         const Wall* wall = GetWall();
-        if (wall == nullptr) throw sol::error("Invalid Wall");
+        if (wall == nullptr) throw luau::error("Invalid Wall");
         return static_cast<int>(wall->tagIds.size());
     }
 
     [[nodiscard]] std::string GetTag(const int luaIndex) const {
         const Wall* wall = GetWall();
-        if (wall == nullptr) throw sol::error("Invalid Wall");
+        if (wall == nullptr) throw luau::error("Invalid Wall");
 
         const int index = luaIndex - 1;
 
         if (index < 0 || index >= static_cast<int>(wall->tagIds.size()))
-            throw sol::error("Wall tag index out of range");
+            throw luau::error("Wall tag index out of range");
 
         // A tag deleted from the project but still held here reads as "".
         return TagRegistry::GetName(wall->tagIds[index]).value_or("");
@@ -2892,31 +2891,31 @@ struct ScriptWall {
 
     [[nodiscard]] ID GetFrontSector() const {
         const Wall* wall = GetWall();
-        if (wall == nullptr) throw sol::error("Invalid Wall");
+        if (wall == nullptr) throw luau::error("Invalid Wall");
         return wall->frontSector;
     }
 
     [[nodiscard]] ID GetBackSector() const {
         const Wall* wall = GetWall();
-        if (wall == nullptr) throw sol::error("Invalid Wall");
+        if (wall == nullptr) throw luau::error("Invalid Wall");
         return wall->backSector;
     }
 
     [[nodiscard]] Vector2 GetDir() const {
         const Wall* wall = GetWall();
-        if (wall == nullptr) throw sol::error("Invalid Wall");
+        if (wall == nullptr) throw luau::error("Invalid Wall");
         return wall->dir;
     }
 
     [[nodiscard]] Vector2 GetNormal() const {
         const Wall* wall = GetWall();
-        if (wall == nullptr) throw sol::error("Invalid Wall");
+        if (wall == nullptr) throw luau::error("Invalid Wall");
         return wall->normal;
     }
 
     [[nodiscard]] float GetLength() const {
         const Wall* wall = GetWall();
-        if (wall == nullptr) throw sol::error("Invalid Wall");
+        if (wall == nullptr) throw luau::error("Invalid Wall");
         return wall->length;
     }
 
@@ -2949,7 +2948,7 @@ struct ScriptSectorFloor {
 
     [[nodiscard]] SectorFloor& CheckedSectorFloor() const {
         SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         return *floor;
     }
 
@@ -2968,22 +2967,22 @@ struct ScriptSectorFloor {
     // This floor's own tags (the sector's aren't counted: Sector:HasTag).
     [[nodiscard]] bool HasTag(const std::string& tag) const {
         const SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         const auto tagId = TagRegistry::Find(tag);
         return tagId.has_value() && std::ranges::find(floor->tagIds, *tagId) != floor->tagIds.end();
     }
 
     [[nodiscard]] int GetTagCount() const {
         const SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         return static_cast<int>(floor->tagIds.size());
     }
 
     [[nodiscard]] std::string GetTag(const int luaIndex) const {
         const SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         const int index = luaIndex - 1;
-        if (index < 0 || index >= static_cast<int>(floor->tagIds.size())) throw sol::error("SectorFloor tag index out of range");
+        if (index < 0 || index >= static_cast<int>(floor->tagIds.size())) throw luau::error("SectorFloor tag index out of range");
         return TagRegistry::GetName(floor->tagIds[index]).value_or("");
     }
 
@@ -2995,38 +2994,38 @@ struct ScriptSectorFloor {
     // sectors: it's the floor's own, like its tags.
     [[nodiscard]] int GetState() const {
         const SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         return floor->state;
     }
 
     void SetState(const int64_t value) const {
         SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         floor->state = ClampObjectState(value);
     }
 
     // Shader Mask (0-255, clamped) and Draw Only To Mask, the floor's own.
     [[nodiscard]] int GetShaderMask() const {
         const SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         return floor->shaderMask;
     }
 
     void SetShaderMask(const int64_t value) const {
         SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         floor->shaderMask = static_cast<uint8_t>(std::clamp<int64_t>(value, 0, 255));
     }
 
     [[nodiscard]] bool GetMaskOnly() const {
         const SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         return floor->HasFlag(SectorFloor::SectorFloorFlag::MASK_ONLY);
     }
 
     void SetMaskOnly(const bool value) const {
         SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         floor->SetFlag(SectorFloor::SectorFloorFlag::MASK_ONLY, value);
     }
 
@@ -3040,7 +3039,7 @@ struct ScriptSectorFloor {
     template<typename Write>
     void WriteAndPropagate(Write&& write) const {
         Sector* sector = GetSector();
-        if (sector == nullptr || GetSectorFloor() == nullptr) throw sol::error("Invalid SectorFloor");
+        if (sector == nullptr || GetSectorFloor() == nullptr) throw luau::error("Invalid SectorFloor");
 
         if (sector->children.empty()) {
             write();
@@ -3054,7 +3053,7 @@ struct ScriptSectorFloor {
 
     [[nodiscard]] float GetFloorHeight() const {
         const SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         return floor->floor.height;
     }
 
@@ -3062,11 +3061,11 @@ struct ScriptSectorFloor {
         Sector* sector = GetSector();
         SectorFloor* floor = GetSectorFloor();
 
-        if (sector == nullptr || floor == nullptr) throw sol::error("Invalid SectorFloor");
-        if (value >= floor->ceiling.height) throw sol::error("Sector floor height must be below its ceiling");
+        if (sector == nullptr || floor == nullptr) throw luau::error("Invalid SectorFloor");
+        if (value >= floor->ceiling.height) throw luau::error("Sector floor height must be below its ceiling");
         if (floorIndex > 0 &&
             value < sector->floors[floorIndex - 1].ceiling.height) {
-            throw sol::error("Sector floor interval overlaps the previous interval");
+            throw luau::error("Sector floor interval overlaps the previous interval");
         }
 
         WriteAndPropagate([&] { floor->floor.height = value; });
@@ -3074,7 +3073,7 @@ struct ScriptSectorFloor {
 
     [[nodiscard]] float GetCeilingHeight() const {
         const SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         return floor->ceiling.height;
     }
 
@@ -3082,11 +3081,11 @@ struct ScriptSectorFloor {
         Sector* sector = GetSector();
         SectorFloor* floor = GetSectorFloor();
 
-        if (sector == nullptr || floor == nullptr) throw sol::error("Invalid SectorFloor");
-        if (value <= floor->floor.height) throw sol::error("Sector ceiling height must be above its floor");
+        if (sector == nullptr || floor == nullptr) throw luau::error("Invalid SectorFloor");
+        if (value <= floor->floor.height) throw luau::error("Sector ceiling height must be above its floor");
         if (floorIndex + 1 < static_cast<int>(sector->floors.size()) &&
             value > sector->floors[floorIndex + 1].floor.height) {
-            throw sol::error("Sector floor interval overlaps the next interval");
+            throw luau::error("Sector floor interval overlaps the next interval");
         }
 
         WriteAndPropagate([&] { floor->ceiling.height = value; });
@@ -3094,25 +3093,25 @@ struct ScriptSectorFloor {
 
     [[nodiscard]] Vector4 GetFloorColor() const {
         const SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         return floor->floor.texture.ShownColor();
     }
 
     void SetFloorColor(const Vector4& value) const {
         SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         WriteAndPropagate([&] { floor->floor.texture.SetColor(value); });
     }
 
     [[nodiscard]] Vector4 GetCeilingColor() const {
         const SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         return floor->ceiling.texture.ShownColor();
     }
 
     void SetCeilingColor(const Vector4& value) const {
         SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         WriteAndPropagate([&] { floor->ceiling.texture.SetColor(value); });
     }
 
@@ -3147,13 +3146,13 @@ struct ScriptSectorFloor {
     // animation mode and scroll speed stay).
     [[nodiscard]] std::string GetFloorTexture() const {
         const SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         return floor->floor.texture.Current();
     }
 
     void SetFloorTexture(const std::string& value) const {
         SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         WriteAndPropagate([&] { floor->floor.texture.Set(value); });
     }
 
@@ -3163,13 +3162,13 @@ struct ScriptSectorFloor {
 
     [[nodiscard]] std::string GetCeilingTexture() const {
         const SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         return floor->ceiling.texture.Current();
     }
 
     void SetCeilingTexture(const std::string& value) const {
         SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         WriteAndPropagate([&] { floor->ceiling.texture.Set(value); });
     }
 
@@ -3181,7 +3180,7 @@ struct ScriptSectorFloor {
     // expose them as Floor/Ceiling variants.
     [[nodiscard]] const SurfaceTexture& ReadTexture(const bool ceiling) const {
         const SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         return ceiling ? floor->ceiling.texture : floor->floor.texture;
     }
 
@@ -3189,7 +3188,7 @@ struct ScriptSectorFloor {
     template<typename Write>
     void WriteTexture(const bool ceiling, Write&& write) const {
         SectorFloor* floor = GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         WriteAndPropagate([&] { write(ceiling ? floor->ceiling.texture : floor->floor.texture); });
     }
 
@@ -3230,13 +3229,13 @@ struct ScriptSector {
     // Sector::name itself - no separate Lua-side copy.
     [[nodiscard]] std::string GetName() const {
         const Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
         return sector->name;
     }
 
     void SetName(const std::string& value) const {
         Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
         sector->name = value;
     }
 
@@ -3256,13 +3255,13 @@ struct ScriptSector {
 
     [[nodiscard]] Vector3 GetLight() const {
         const Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
         return sector->light;
     }
 
     void SetLight(const Vector3 &value) const {
         Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
 
         const Vector3 lightBefore = sector->light;
         sector->light = value;
@@ -3276,18 +3275,18 @@ struct ScriptSector {
 
     [[nodiscard]] int GetFloorCount() const {
         const Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
         return static_cast<int>(sector->floors.size());
     }
 
     [[nodiscard]] ScriptSectorFloor GetFloor(const int luaIndex) const {
         const Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
 
         const int index = luaIndex - 1;
 
         if (index < 0 || index >= static_cast<int>(sector->floors.size())) {
-            throw sol::error("Sector floor index out of range");
+            throw luau::error("Sector floor index out of range");
         }
 
         return {
@@ -3302,20 +3301,20 @@ struct ScriptSector {
     // these only validate the Lua arguments and start or query it.
     [[nodiscard]] SectorFloor& GetMovableFloor(const int luaIndex) const {
         SectorFloor* floor = GetFloor(luaIndex).GetSectorFloor();
-        if (floor == nullptr) throw sol::error("Invalid SectorFloor");
+        if (floor == nullptr) throw luau::error("Invalid SectorFloor");
         return *floor;
     }
 
     static void CheckMoveArguments(const float speedOrSeconds, const float gap, const bool isDuration) {
         if (isDuration ? speedOrSeconds < 0.0f : speedOrSeconds <= 0.0f)
-            throw sol::error(isDuration ? "Move time must not be negative" : "Move speed must be above 0");
-        if (gap < 0.0f) throw sol::error("Move gap must not be negative");
+            throw luau::error(isDuration ? "Move time must not be negative" : "Move speed must be above 0");
+        if (gap < 0.0f) throw luau::error("Move gap must not be negative");
     }
 
     // Lua passes a SectorCollision value as a plain integer.
     static SectorCollision CheckCollision(const int collision) {
         if (collision < SECTOR_FORCE_MOVE || collision > SECTOR_DONT_MOVE)
-            throw sol::error("Move collision expects a SectorCollision value, e.g. SectorCollision.Stop");
+            throw luau::error("Move collision expects a SectorCollision value, e.g. SectorCollision.Stop");
         return static_cast<SectorCollision>(collision);
     }
 
@@ -3350,18 +3349,18 @@ struct ScriptSector {
 
     [[nodiscard]] int GetVertexCount() const {
         const Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
         return static_cast<int>(sector->vertices.size());
     }
 
     [[nodiscard]] Vector2 GetVertex(const int luaIndex) const {
         const Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
 
         const int index = luaIndex - 1;
 
         if (index < 0 || index >= static_cast<int>(sector->vertices.size())) {
-            throw sol::error("Sector vertex index out of range");
+            throw luau::error("Sector vertex index out of range");
         }
 
         return sector->vertices[index];
@@ -3369,18 +3368,18 @@ struct ScriptSector {
 
     [[nodiscard]] int GetWallCount() const {
         const Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
         return static_cast<int>(sector->walls.size());
     }
 
     [[nodiscard]] ScriptWall GetWall(const int luaIndex) const {
         const Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
 
         const int index = luaIndex - 1;
 
         if (index < 0 || index >= static_cast<int>(sector->walls.size())) {
-            throw sol::error("Sector wall index out of range");
+            throw luau::error("Sector wall index out of range");
         }
 
         const Wall* wall = sector->walls[index];
@@ -3400,18 +3399,18 @@ struct ScriptSector {
 
     [[nodiscard]] int GetEntityCount() const {
         const Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
         return static_cast<int>(sector->entitiesInside.size());
     }
 
     [[nodiscard]] ScriptEntity GetEntity(const int luaIndex) const {
         const Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
 
         const int index = luaIndex - 1;
 
         if (index < 0 || index >= static_cast<int>(sector->entitiesInside.size())) {
-            throw sol::error("Sector entity index out of range");
+            throw luau::error("Sector entity index out of range");
         }
 
         return {
@@ -3422,18 +3421,18 @@ struct ScriptSector {
 
     [[nodiscard]] int GetNeighborCount() const {
         const Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
         return static_cast<int>(sector->neighbors.size());
     }
 
     [[nodiscard]] ScriptSector GetNeighbor(const int luaIndex) const {
         const Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
 
         const int index = luaIndex - 1;
 
         if (index < 0 || index >= static_cast<int>(sector->neighbors.size())) {
-            throw sol::error("Sector neighbor index out of range");
+            throw luau::error("Sector neighbor index out of range");
         }
 
         const Sector* neighbor = sector->neighbors[index];
@@ -3459,10 +3458,10 @@ struct ScriptSector {
     // floor's when it's left out (0).
     [[nodiscard]] bool HasTag(const std::string& tag, const int luaFloorIndex = 0) const {
         const Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
 
         if (luaFloorIndex != 0 && (luaFloorIndex < 1 || luaFloorIndex > static_cast<int>(sector->floors.size())))
-            throw sol::error("Sector:HasTag: floor index out of range");
+            throw luau::error("Sector:HasTag: floor index out of range");
 
         const auto tagId = TagRegistry::Find(tag);
         if (!tagId.has_value()) return false;
@@ -3476,7 +3475,7 @@ struct ScriptSector {
     // the nearest one.
     [[nodiscard]] int GetFloorIndexAt(const Vector3& position) const {
         const Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
         return MapQueries::FindFloorAtHeight(*sector, {position.x, position.z}, position.y + 0.01f) + 1;
     }
 
@@ -3491,19 +3490,19 @@ struct ScriptSector {
 
     [[nodiscard]] int GetTagCount() const {
         const Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
         return static_cast<int>(AllFloorTags(*sector).size());
     }
 
     [[nodiscard]] std::string GetTag(const int luaIndex) const {
         const Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
 
         const std::vector<uint16_t> tags = AllFloorTags(*sector);
         const int index = luaIndex - 1;
 
         if (index < 0 || index >= static_cast<int>(tags.size()))
-            throw sol::error("Sector tag index out of range");
+            throw luau::error("Sector tag index out of range");
 
         // A tag deleted from the project but still held here reads as "".
         return TagRegistry::GetName(tags[index]).value_or("");
@@ -3515,7 +3514,7 @@ struct ScriptSector {
 
     [[nodiscard]] Sector& RequireSector() const {
         Sector* sector = GetSector();
-        if (sector == nullptr) throw sol::error("Invalid Sector");
+        if (sector == nullptr) throw luau::error("Invalid Sector");
         return *sector;
     }
 
@@ -3605,7 +3604,7 @@ struct ScriptSector {
     // ---- Light fading -----------------------------------------------------
 
     void FadeLight(const Vector3& color, const float seconds) const {
-        if (seconds < 0.0f) throw sol::error("Fade time must not be negative");
+        if (seconds < 0.0f) throw luau::error("Fade time must not be negative");
 
         Sector& sector = RequireSector();
         sector.lightFade = {true, sector.light, color, 0.0f, seconds};
@@ -3663,7 +3662,7 @@ struct ScriptSector {
     // so RandomSeed covers this too.
     [[nodiscard]] Vector2 PointInside(const float pick, float u, float v) const {
         const Sector& sector = RequireSector();
-        if (sector.triangles.empty()) throw sol::error("Sector has no area");
+        if (sector.triangles.empty()) throw luau::error("Sector has no area");
 
         const float totalArea = GetArea();
         float remaining = pick * totalArea;
@@ -3693,7 +3692,7 @@ struct ScriptSector {
 
     [[nodiscard]] float DistanceToSectorSquared(const ScriptEntity& entity) const {
         const ComponentTransform* transform = entity.GetTransform().GetComponent();
-        if (transform == nullptr) throw sol::error("Entity has no Transform");
+        if (transform == nullptr) throw luau::error("Entity has no Transform");
 
         const Sector& sector = RequireSector();
         const Vector2 point{transform->position.x, transform->position.z};

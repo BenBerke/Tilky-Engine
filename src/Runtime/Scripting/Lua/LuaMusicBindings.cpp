@@ -3,7 +3,7 @@
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
 #include "Headers/Runtime/Sound/MusicPlayer.hpp"
 
-#include <sol/sol.hpp>
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 #include <string>
 
@@ -27,10 +27,10 @@ namespace {
     }
 }
 
-void LuaScriptSystem::RegisterMusicBindings(sol::state& lua) {
+void LuaScriptSystem::RegisterMusicBindings(luau::state& lua) {
     RegisterMusicMetadata();
 
-    sol::table music = lua.create_named_table("Music");
+    luau::table music = lua.create_named_table("Music");
 
     music.set_function("Start", [] { MusicPlayer::Start(); });
     music.set_function("Stop", [] { MusicPlayer::Stop(); });
@@ -38,7 +38,7 @@ void LuaScriptSystem::RegisterMusicBindings(sol::state& lua) {
 
     music.set_function("SwitchToIndex", [](const int index) {
         if (!MusicPlayer::SwitchToIndex(index - 1))
-            throw sol::error("Music.SwitchToIndex: there is no track " + std::to_string(index) + " (the level has " +
+            throw luau::error("Music.SwitchToIndex: there is no track " + std::to_string(index) + " (the level has " +
                              std::to_string(MusicPlayer::TrackCount()) + ")");
     });
 

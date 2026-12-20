@@ -3,7 +3,7 @@
 // LuaGameplayComponentBindings.cpp only so each part compiles faster.
 
 #include "../../../../Headers/Runtime/Scripting/Lua/LuaScripting.hpp"
-#include "sol/sol.hpp"
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 #include "Headers/Objects/LuaWrappers.hpp"
 #include "Headers/Objects/Components.hpp"
@@ -15,37 +15,37 @@
 #include <optional>
 #include <tuple>
 
-void LuaScriptSystem::RegisterCharacterComponentBindings(sol::state& lua) {
+void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
     lua.new_usertype<ScriptMonsterAI>(
         "MonsterAI",
 
-        "isValid", sol::property(&ScriptMonsterAI::IsValid),
+        "isValid", luau::property(&ScriptMonsterAI::IsValid),
 
-        "state", sol::property(
+        "state", luau::property(
             [](const ScriptMonsterAI& self) { const auto* c = self.GetComponent(); return static_cast<int>(c != nullptr ? c->state : MonsterAIState::IDLE); }),
-        "target", sol::property(
-            [](const ScriptMonsterAI& self, const sol::this_state state) -> sol::object {
+        "target", luau::property(
+            [](const ScriptMonsterAI& self, const luau::this_state state) -> luau::object {
                 const auto* c = self.GetComponent();
                 if (c == nullptr || c->state != MonsterAIState::CHASING || self.level->GetEntity(c->targetID) == nullptr)
-                    return sol::make_object(state, sol::lua_nil);
-                return sol::make_object(state, ScriptEntity{self.level, c->targetID});
+                    return luau::make_object(state, luau::lua_nil);
+                return luau::make_object(state, ScriptEntity{self.level, c->targetID});
             }),
-        "canSeeTarget", sol::property(
+        "canSeeTarget", luau::property(
             [](const ScriptMonsterAI& self) {
                 const auto* c = self.GetComponent();
                 return c != nullptr && MonsterAISystem::CanSee(*self.level, *c, c->targetID);
             }),
 
 #define TILKY_MONSTER_NUMBER(name) \
-        #name, sol::property( \
+        #name, luau::property( \
             [](const ScriptMonsterAI& self) { const auto* c = self.GetComponent(); return c != nullptr ? c->name : 0.0f; }, \
             [](const ScriptMonsterAI& self, const float value) { if (auto* c = self.GetComponent()) c->name = std::max(value, 0.0f); })
 #define TILKY_MONSTER_TEXT(name) \
-        #name, sol::property( \
+        #name, luau::property( \
             [](const ScriptMonsterAI& self) { const auto* c = self.GetComponent(); return c != nullptr ? c->name : std::string{}; }, \
             [](const ScriptMonsterAI& self, const std::string& value) { if (auto* c = self.GetComponent()) c->name = value; })
 #define TILKY_MONSTER_FLAG(name) \
-        #name, sol::property( \
+        #name, luau::property( \
             [](const ScriptMonsterAI& self) { const auto* c = self.GetComponent(); return c != nullptr && c->name; }, \
             [](const ScriptMonsterAI& self, const bool value) { if (auto* c = self.GetComponent()) c->name = value; })
 
@@ -89,7 +89,7 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(sol::state& lua) {
         "Sleep", [](const ScriptMonsterAI& self) {
             if (auto* c = self.GetComponent()) MonsterAISystem::Sleep(*self.level, *c);
         },
-        "Hurt", [](const ScriptMonsterAI& self, const sol::optional<ScriptEntity> attacker, const sol::optional<float> damage) {
+        "Hurt", [](const ScriptMonsterAI& self, const luau::optional<ScriptEntity> attacker, const luau::optional<float> damage) {
             if (auto* c = self.GetComponent()) MonsterAISystem::Hurt(*self.level, *c, attacker ? attacker->ownerID : INVALID_ID, damage.value_or(0.0f));
         }
     );
@@ -97,36 +97,36 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(sol::state& lua) {
     lua.new_usertype<ScriptCollider>(
         "Collider",
 
-        "offset", sol::property(&ScriptCollider::GetOffset, &ScriptCollider::SetOffset),
+        "offset", luau::property(&ScriptCollider::GetOffset, &ScriptCollider::SetOffset),
 
-        "isValid", sol::property(&ScriptCollider::IsValid),
+        "isValid", luau::property(&ScriptCollider::IsValid),
 
-        "type", sol::property(
+        "type", luau::property(
             &ScriptCollider::GetType,
             &ScriptCollider::SetType
         ),
 
-        "isActive", sol::property(
+        "isActive", luau::property(
             &ScriptCollider::GetIsActive,
             &ScriptCollider::SetIsActive
         ),
 
-        "isTrigger", sol::property(
+        "isTrigger", luau::property(
             &ScriptCollider::GetIsTrigger,
             &ScriptCollider::SetIsTrigger
         ),
 
-        "scale", sol::property(
+        "scale", luau::property(
             &ScriptCollider::GetScale,
             &ScriptCollider::SetScale
         ),
 
-        "stepSize", sol::property(
+        "stepSize", luau::property(
             &ScriptCollider::GetStepSize,
             &ScriptCollider::SetStepSize
         ),
 
-        "maxSlope", sol::property(
+        "maxSlope", luau::property(
             &ScriptCollider::GetMaxSlope,
             &ScriptCollider::SetMaxSlope
         )
@@ -135,157 +135,157 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(sol::state& lua) {
     lua.new_usertype<ScriptPlayerController>(
         "PlayerController",
 
-        "isValid", sol::property(&ScriptPlayerController::IsValid),
+        "isValid", luau::property(&ScriptPlayerController::IsValid),
 
-        "isActive", sol::property(
+        "isActive", luau::property(
             &ScriptPlayerController::GetIsActive,
             &ScriptPlayerController::SetIsActive
         ),
 
-        "speed", sol::property(
+        "speed", luau::property(
             &ScriptPlayerController::GetSpeed,
             &ScriptPlayerController::SetSpeed
         ),
 
-        "runningSpeed", sol::property(
+        "runningSpeed", luau::property(
             &ScriptPlayerController::GetRunningSpeed,
             &ScriptPlayerController::SetRunningSpeed
         ),
 
-        "jumpPower", sol::property(
+        "jumpPower", luau::property(
             &ScriptPlayerController::GetJumpPower,
             &ScriptPlayerController::SetJumpPower
         ),
 
-        "viewBob", sol::property(
+        "viewBob", luau::property(
             &ScriptPlayerController::GetViewBob,
             &ScriptPlayerController::SetViewBob
         ),
 
-        "viewBobAmount", sol::property(
+        "viewBobAmount", luau::property(
             &ScriptPlayerController::GetViewBobAmount,
             &ScriptPlayerController::SetViewBobAmount
         ),
 
-        "viewBobSpeed", sol::property(
+        "viewBobSpeed", luau::property(
             &ScriptPlayerController::GetViewBobSpeed,
             &ScriptPlayerController::SetViewBobSpeed
         ),
 
-        "eyeHeight", sol::property(
+        "eyeHeight", luau::property(
             &ScriptPlayerController::GetEyeHeight,
             &ScriptPlayerController::SetEyeHeight
         ),
 
-        "strafeSpeed", sol::property(
+        "strafeSpeed", luau::property(
             &ScriptPlayerController::GetStrafeSpeed,
             &ScriptPlayerController::SetStrafeSpeed
         ),
 
-        "runningStrafeSpeed", sol::property(
+        "runningStrafeSpeed", luau::property(
             &ScriptPlayerController::GetRunningStrafeSpeed,
             &ScriptPlayerController::SetRunningStrafeSpeed
         ),
 
-        "canOnlyRunForwards", sol::property(
+        "canOnlyRunForwards", luau::property(
             &ScriptPlayerController::GetCanOnlyRunForwards,
             &ScriptPlayerController::SetCanOnlyRunForwards
         ),
 
-        "alwaysRun", sol::property(
+        "alwaysRun", luau::property(
             &ScriptPlayerController::GetAlwaysRun,
             &ScriptPlayerController::SetAlwaysRun
         ),
 
-        "canJump", sol::property(
+        "canJump", luau::property(
             &ScriptPlayerController::GetCanJump,
             &ScriptPlayerController::SetCanJump
         ),
 
-        "friction", sol::property(
+        "friction", luau::property(
             &ScriptPlayerController::GetFriction,
             &ScriptPlayerController::SetFriction
         ),
 
         // Old scripts may still set these: movement is Doom's friction now,
         // so they read 0 and writes are ignored.
-        "acceleration", sol::property(
+        "acceleration", luau::property(
             &ScriptPlayerController::GetRemovedRate,
             &ScriptPlayerController::SetRemovedRate
         ),
 
-        "deceleration", sol::property(
+        "deceleration", luau::property(
             &ScriptPlayerController::GetRemovedRate,
             &ScriptPlayerController::SetRemovedRate
         ),
 
-        "airControl", sol::property(
+        "airControl", luau::property(
             &ScriptPlayerController::GetAirControl,
             &ScriptPlayerController::SetAirControl
         ),
 
-        "sensitivityX", sol::property(
+        "sensitivityX", luau::property(
             &ScriptPlayerController::GetSensitivityX,
             &ScriptPlayerController::SetSensitivityX
         ),
 
-        "sensitivityY", sol::property(
+        "sensitivityY", luau::property(
             &ScriptPlayerController::GetSensitivityY,
             &ScriptPlayerController::SetSensitivityY
         ),
 
-        "velocity", sol::property(&ScriptPlayerController::GetVelocity),
-        "currentSpeed", sol::property(&ScriptPlayerController::GetCurrentSpeed),
-        "currentEyeHeight", sol::property(&ScriptPlayerController::GetCurrentEyeHeight)
+        "velocity", luau::property(&ScriptPlayerController::GetVelocity),
+        "currentSpeed", luau::property(&ScriptPlayerController::GetCurrentSpeed),
+        "currentEyeHeight", luau::property(&ScriptPlayerController::GetCurrentEyeHeight)
     );
 
     lua.new_usertype<ScriptCamera>(
         "Camera",
 
-        "isValid", sol::property(&ScriptCamera::IsValid),
+        "isValid", luau::property(&ScriptCamera::IsValid),
 
-        "isActive", sol::property(
+        "isActive", luau::property(
             &ScriptCamera::GetIsActive,
             &ScriptCamera::SetIsActive
         ),
 
-        "yaw", sol::property(
+        "yaw", luau::property(
             &ScriptCamera::GetYaw,
             &ScriptCamera::SetYaw
         ),
 
-        "pitch", sol::property(
+        "pitch", luau::property(
             &ScriptCamera::GetPitch,
             &ScriptCamera::SetPitch
         ),
 
-        "fov", sol::property(
+        "fov", luau::property(
             &ScriptCamera::GetFov,
             &ScriptCamera::SetFov
         ),
 
-        "aspectRatio", sol::property(
+        "aspectRatio", luau::property(
             &ScriptCamera::GetAspectRatio,
             &ScriptCamera::SetAspectRatio
         ),
 
-        "nearPlane", sol::property(
+        "nearPlane", luau::property(
             &ScriptCamera::GetNearPlane,
             &ScriptCamera::SetNearPlane
         ),
 
-        "farPlane", sol::property(
+        "farPlane", luau::property(
             &ScriptCamera::GetFarPlane,
             &ScriptCamera::SetFarPlane
         ),
 
-        "forward", sol::property(&ScriptCamera::GetForward),
-        "target", sol::property(&ScriptCamera::GetTarget),
+        "forward", luau::property(&ScriptCamera::GetForward),
+        "target", luau::property(&ScriptCamera::GetTarget),
 
-        "Raycast", [](sol::this_state state, const ScriptCamera& self, const sol::optional<float> length,
-                      const sol::optional<bool> requireCollider, const sol::optional<int> rayType) -> sol::object {
+        "Raycast", [](luau::this_state state, const ScriptCamera& self, const luau::optional<float> length,
+                      const luau::optional<bool> requireCollider, const luau::optional<int> rayType) -> luau::object {
             const ComponentCamera* camera = self.GetComponent();
-            if (camera == nullptr) return sol::make_object(state, sol::lua_nil);
+            if (camera == nullptr) return luau::make_object(state, luau::lua_nil);
 
             return LuaRayHit::ToLua(state, *self.level, GameFunctions::Raycast(
                 *self.level,
@@ -300,10 +300,10 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(sol::state& lua) {
 
         "GetEyePosition", &ScriptCamera::GetEyePosition,
 
-        "WorldToScreen", [](sol::this_state state, const ScriptCamera& self, const Vector3& point) -> sol::object {
+        "WorldToScreen", [](luau::this_state state, const ScriptCamera& self, const Vector3& point) -> luau::object {
             const std::optional<Vector2> screen = self.WorldToScreen(point);
-            if (!screen.has_value()) return sol::make_object(state, sol::lua_nil);
-            return sol::make_object(state, *screen);
+            if (!screen.has_value()) return luau::make_object(state, luau::lua_nil);
+            return luau::make_object(state, *screen);
         },
 
         "ScreenToRay", [](const ScriptCamera& self, const float x, const float y) {

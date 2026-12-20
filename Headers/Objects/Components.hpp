@@ -1092,7 +1092,8 @@ struct ComponentStorage {
             if (ownerID >= ownerToIndex.size()) return nullptr;
             const std::uint32_t index = ownerToIndex[ownerID];
             return index == NO_INDEX ? nullptr : &components[index];
-        } else {
+        }
+        else {
             const auto it = ownerToInstances.find(ownerID);
             if (it == ownerToInstances.end() || it->second.empty()) return nullptr;
             return GetInstance(it->second.front());

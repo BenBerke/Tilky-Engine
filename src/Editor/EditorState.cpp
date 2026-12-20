@@ -19,6 +19,14 @@ namespace MapEditorInternal {
     bool mapMouseFree = false;
     ImGuiID mapPanelWindowID = 0;
     EditorPanel keyboardPanel = EditorPanel::Map;
+
+    Vector2 uiPreviewSize = {1920.0f, 1080.0f};
+    Vector2 uiPanelOrigin = {0.0f, 0.0f};
+    Vector2 uiPanelSize = {0.0f, 0.0f};
+    bool uiPanelShown = false;
+    bool uiMouseFree = false;
+    ImGuiID uiPanelWindowID = 0;
+    bool uiPanelMaximized = false;
     ImGuiID mainDockSpaceID = 0;
 
     SDL_Window* window = nullptr;
@@ -52,7 +60,6 @@ namespace MapEditorInternal {
     std::string currentMap;
 
     Mode currentMode = MODE_GEOMETRY;
-    State currentState = STATE_MAP;
 
     TextureViewMode textureViewMode = TextureViewMode::Off;
 
@@ -161,12 +168,10 @@ namespace MapEditorInternal {
     ID selectedUIEntityID = INVALID_ID;
     ID hoveredUIEntityID = INVALID_ID;
 
-    // {0,0} until the first DrawUIEditorUI() call centres it on the actual
-    // current screen (screenWidth/screenHeight aren't known yet at static
-    // init time) - see the one-time centring check at the top of that
-    // function.
+    // Worked out from the panel's size while uiCanvasFit is on.
     Vector2 uiCanvasPan = {0.0f, 0.0f};
     float uiCanvasZoom = 1.0f;
+    bool uiCanvasFit = true;
 
     bool showUIGrid = false;
     bool showUICenterLines = true;
@@ -259,12 +264,14 @@ namespace MapEditorInternal {
     bool editorPanelVisible = true;
     bool worldSettingsVisible = true;
     bool assetBrowserVisible = true;
+    bool uiPanelVisible = true;
     bool historyVisible = false;
     bool tagExplorerVisible = false;
     bool commentsVisible = false;
     EntityMarkerMode entityMarkerMode = EntityMarkerMode::Always;
     GridStyle gridStyle = GridStyle::Dots;
     std::set<std::string> collapsedComponentTypes;
+    std::map<std::string, bool> foldoutStates;
 
     // In EditorKeyBind order.
     const EditorKeyBindInfo KEY_BIND_INFO[KEYBIND_COUNT] = {
@@ -387,6 +394,7 @@ namespace MapEditorInternal {
         {"ui_disable_snap",     "editor.key.ui_disable_snap",     "editor.key_group.ui_editor", KEYSCOPE_UI, {SDL_SCANCODE_LALT, SDL_SCANCODE_RALT}},
         {"ui_add_to_selection", "editor.key.ui_add_to_selection", "editor.key_group.ui_editor", KEYSCOPE_UI, {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_LCTRL}},
         {"ui_keep_aspect",      "editor.key.ui_keep_aspect",      "editor.key_group.ui_editor", KEYSCOPE_UI, {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT}},
+        {"ui_maximize",         "editor.key.ui_maximize",         "editor.key_group.ui_editor", KEYSCOPE_UI, {SDL_SCANCODE_M}},
     };
 
     SDL_Scancode keyBindings[KEYBIND_COUNT][KEYBIND_SLOTS] = {};

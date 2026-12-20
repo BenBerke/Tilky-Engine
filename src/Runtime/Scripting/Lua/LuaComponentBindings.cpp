@@ -3,7 +3,7 @@
 //
 
 #include "../../../../Headers/Runtime/Scripting/Lua/LuaScripting.hpp"
-#include "sol/sol.hpp"
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 #include "Headers/Objects/LuaWrappers.hpp"
 #include "Headers/Objects/Components.hpp"
@@ -389,12 +389,12 @@ namespace {
 namespace {
     Vector3 EntityPosition(const ScriptEntity& entity) {
         const ComponentTransform* transform = entity.GetTransform().GetComponent();
-        if (transform == nullptr) throw sol::error("Entity has no Transform");
+        if (transform == nullptr) throw luau::error("Entity has no Transform");
         return transform->position;
     }
 }
 
-void LuaScriptSystem::RegisterComponentBindings(sol::state& lua) {
+void LuaScriptSystem::RegisterComponentBindings(luau::state& lua) {
     RegisterComponentMetadata();
 
     lua.new_enum( "ColliderType","Sphere", COLLIDERTYPE_SPHERE, "Box", COLLIDERTYPE_BOX, "Capsule", COLLIDERTYPE_CAPSULE);
@@ -420,17 +420,17 @@ void LuaScriptSystem::RegisterComponentBindings(sol::state& lua) {
     lua.new_usertype<ScriptAudioSource>(
         "AudioSource",
 
-        "offset", sol::property(&ScriptAudioSource::GetOffset, &ScriptAudioSource::SetOffset),
+        "offset", luau::property(&ScriptAudioSource::GetOffset, &ScriptAudioSource::SetOffset),
 
-        "isValid", sol::property(
+        "isValid", luau::property(
             &ScriptAudioSource::IsValid
         ),
 
-        "name", sol::property(
+        "name", luau::property(
             &ScriptAudioSource::GetName
         ),
 
-        "soundFileName", sol::property(
+        "soundFileName", luau::property(
             &ScriptAudioSource::GetSoundFileName,
             &ScriptAudioSource::SetSoundFileName
         ),
@@ -438,52 +438,52 @@ void LuaScriptSystem::RegisterComponentBindings(sol::state& lua) {
         "ClearSoundFileName",
         &ScriptAudioSource::ClearSoundFileName,
 
-        "pitch", sol::property(
+        "pitch", luau::property(
             &ScriptAudioSource::GetPitch,
             &ScriptAudioSource::SetPitch
         ),
 
-        "gain", sol::property(
+        "gain", luau::property(
             &ScriptAudioSource::GetGain,
             &ScriptAudioSource::SetGain
         ),
 
-        "looping", sol::property(
+        "looping", luau::property(
             &ScriptAudioSource::GetLooping,
             &ScriptAudioSource::SetLooping
         ),
 
-        "playOnStart", sol::property(
+        "playOnStart", luau::property(
             &ScriptAudioSource::GetPlayOnStart,
             &ScriptAudioSource::SetPlayOnStart
         ),
 
-        "referenceDistance", sol::property(
+        "referenceDistance", luau::property(
             &ScriptAudioSource::GetReferenceDistance,
             &ScriptAudioSource::SetReferenceDistance
         ),
 
-        "maxDistance", sol::property(
+        "maxDistance", luau::property(
             &ScriptAudioSource::GetMaxDistance,
             &ScriptAudioSource::SetMaxDistance
         ),
 
-        "rollOffFactor", sol::property(
+        "rollOffFactor", luau::property(
             &ScriptAudioSource::GetRollOffFactor,
             &ScriptAudioSource::SetRollOffFactor
         ),
 
-        "innerConeAngle", sol::property(
+        "innerConeAngle", luau::property(
             &ScriptAudioSource::GetInnerConeAngle,
             &ScriptAudioSource::SetInnerConeAngle
         ),
 
-        "outerConeAngle", sol::property(
+        "outerConeAngle", luau::property(
             &ScriptAudioSource::GetOuterConeAngle,
             &ScriptAudioSource::SetOuterConeAngle
         ),
 
-        "outerGain", sol::property(
+        "outerGain", luau::property(
             &ScriptAudioSource::GetOuterGain,
             &ScriptAudioSource::SetOuterGain
         ),
@@ -506,83 +506,83 @@ void LuaScriptSystem::RegisterComponentBindings(sol::state& lua) {
     lua.new_usertype<ScriptTransform>(
         "Transform",
 
-        "isValid", sol::property(&ScriptTransform::IsValid),
+        "isValid", luau::property(&ScriptTransform::IsValid),
 
-        "position", sol::property(
+        "position", luau::property(
             &ScriptTransform::GetPosition,
             &ScriptTransform::SetPosition
         ),
 
-        "rotation", sol::property(
+        "rotation", luau::property(
             &ScriptTransform::GetRotation,
             &ScriptTransform::SetRotation
         ),
 
-        "scale", sol::property(
+        "scale", luau::property(
             &ScriptTransform::GetScale,
             &ScriptTransform::SetScale
         ),
 
-        "localPosition", sol::property(
+        "localPosition", luau::property(
             &ScriptTransform::GetLocalPosition,
             &ScriptTransform::SetLocalPosition
         ),
 
-        "localRotation", sol::property(
+        "localRotation", luau::property(
             &ScriptTransform::GetLocalRotation,
             &ScriptTransform::SetLocalRotation
         ),
 
-        "localScale", sol::property(
+        "localScale", luau::property(
             &ScriptTransform::GetLocalScale,
             &ScriptTransform::SetLocalScale
         ),
 
-        "relativeHeight", sol::property(
+        "relativeHeight", luau::property(
             &ScriptTransform::GetRelativeHeight,
             &ScriptTransform::SetRelativeHeight
         ),
 
-        "sectorIndex", sol::property(&ScriptTransform::GetSectorIndex),
+        "sectorIndex", luau::property(&ScriptTransform::GetSectorIndex),
 
-        "heightMode", sol::property(
+        "heightMode", luau::property(
             &ScriptTransform::GetHeightMode,
             &ScriptTransform::SetHeightMode
         ),
 
-        "isDirty", sol::property(
+        "isDirty", luau::property(
             &ScriptTransform::GetIsDirty,
             &ScriptTransform::SetIsDirty
         ),
 
-        "forward", sol::property(&ScriptTransform::GetForward),
-        "right", sol::property(&ScriptTransform::GetRight),
-        "up", sol::property(&ScriptTransform::GetUp),
+        "forward", luau::property(&ScriptTransform::GetForward),
+        "right", luau::property(&ScriptTransform::GetRight),
+        "up", luau::property(&ScriptTransform::GetUp),
 
         "AddPosition", &ScriptTransform::AddPosition,
 
-        "LookAt", [](const ScriptTransform& self, const Vector3& point, const sol::optional<bool> yawOnly) {
+        "LookAt", [](const ScriptTransform& self, const Vector3& point, const luau::optional<bool> yawOnly) {
             self.LookAt(point, yawOnly.value_or(true));
         },
 
-        "LookDirection", [](const ScriptTransform& self, const Vector3& direction, const sol::optional<bool> yawOnly) {
+        "LookDirection", [](const ScriptTransform& self, const Vector3& direction, const luau::optional<bool> yawOnly) {
             self.LookDirection(direction, yawOnly.value_or(true));
         },
 
         // Each takes a point or an Entity (meaning its position).
-        "DistanceTo", sol::overload(
+        "DistanceTo", luau::overload(
             &ScriptTransform::DistanceTo,
             [](const ScriptTransform& self, const ScriptEntity& e) { return self.DistanceTo(EntityPosition(e)); }
         ),
-        "DistanceTo2D", sol::overload(
+        "DistanceTo2D", luau::overload(
             &ScriptTransform::DistanceTo2D,
             [](const ScriptTransform& self, const ScriptEntity& e) { return self.DistanceTo2D(EntityPosition(e)); }
         ),
-        "DirectionTo", sol::overload(
+        "DirectionTo", luau::overload(
             &ScriptTransform::DirectionTo,
             [](const ScriptTransform& self, const ScriptEntity& e) { return self.DirectionTo(EntityPosition(e)); }
         ),
-        "DirectionTo2D", sol::overload(
+        "DirectionTo2D", luau::overload(
             &ScriptTransform::DirectionTo2D,
             [](const ScriptTransform& self, const ScriptEntity& e) { return self.DirectionTo2D(EntityPosition(e)); }
         )
@@ -591,30 +591,30 @@ void LuaScriptSystem::RegisterComponentBindings(sol::state& lua) {
     lua.new_usertype<ScriptSprite>(
         "Sprite",
 
-        "offset", sol::property(&ScriptSprite::GetOffset, &ScriptSprite::SetOffset),
+        "offset", luau::property(&ScriptSprite::GetOffset, &ScriptSprite::SetOffset),
 
         // World width and height as drawn: the picture's size times the
         // Transform's scale (MapQueries::SpriteWorldSize).
-        "size", sol::property([](const ScriptSprite& sprite) -> Vector2 {
+        "size", luau::property([](const ScriptSprite& sprite) -> Vector2 {
             const ComponentSprite* component = sprite.GetComponent();
             const ComponentTransform* transform = component != nullptr ? sprite.level->transforms.Get(component->ownerID) : nullptr;
             if (transform == nullptr) return {0.0f, 0.0f};
             return MapQueries::SpriteWorldSize(*component, *transform);
         }),
 
-        "isValid", sol::property(&ScriptSprite::IsValid),
+        "isValid", luau::property(&ScriptSprite::IsValid),
 
-        "isActive", sol::property(
+        "isActive", luau::property(
             &ScriptSprite::GetIsActive,
             &ScriptSprite::SetIsActive
         ),
 
-        "sideCount", sol::property(
+        "sideCount", luau::property(
             &ScriptSprite::GetSideCount,
             &ScriptSprite::SetSideCount
         ),
 
-        "color", sol::property(
+        "color", luau::property(
             &ScriptSprite::GetColor,
             &ScriptSprite::SetColor
         ),
@@ -631,42 +631,42 @@ void LuaScriptSystem::RegisterComponentBindings(sol::state& lua) {
         "ClearAllTextureFileNames",
         &ScriptSprite::ClearAllTextureFileNames,
 
-        "northTextureFileName", sol::property(
+        "northTextureFileName", luau::property(
             &ScriptSprite::GetNorthTextureFileName,
             &ScriptSprite::SetNorthTextureFileName
         ),
 
-        "northEastTextureFileName", sol::property(
+        "northEastTextureFileName", luau::property(
             &ScriptSprite::GetNorthEastTextureFileName,
             &ScriptSprite::SetNorthEastTextureFileName
         ),
 
-        "eastTextureFileName", sol::property(
+        "eastTextureFileName", luau::property(
             &ScriptSprite::GetEastTextureFileName,
             &ScriptSprite::SetEastTextureFileName
         ),
 
-        "southEastTextureFileName", sol::property(
+        "southEastTextureFileName", luau::property(
             &ScriptSprite::GetSouthEastTextureFileName,
             &ScriptSprite::SetSouthEastTextureFileName
         ),
 
-        "southTextureFileName", sol::property(
+        "southTextureFileName", luau::property(
             &ScriptSprite::GetSouthTextureFileName,
             &ScriptSprite::SetSouthTextureFileName
         ),
 
-        "southWestTextureFileName", sol::property(
+        "southWestTextureFileName", luau::property(
             &ScriptSprite::GetSouthWestTextureFileName,
             &ScriptSprite::SetSouthWestTextureFileName
         ),
 
-        "westTextureFileName", sol::property(
+        "westTextureFileName", luau::property(
             &ScriptSprite::GetWestTextureFileName,
             &ScriptSprite::SetWestTextureFileName
         ),
 
-        "northWestTextureFileName", sol::property(
+        "northWestTextureFileName", luau::property(
             &ScriptSprite::GetNorthWestTextureFileName,
             &ScriptSprite::SetNorthWestTextureFileName
         )

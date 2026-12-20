@@ -296,11 +296,19 @@ namespace MapEditorInternal {
                 MIN_TEXTURE_FIELD_SIZE,
                 MAX_TEXTURE_FIELD_SIZE
             );
+            // Files from before the compact texture fields hold the old
+            // default, 200: those get the new one, a size picked by hand stays.
+            if (!settings.contains("foldouts") && textureFieldSize == 200.0f) textureFieldSize = DEFAULT_TEXTURE_FIELD_SIZE;
 
             hierarchyVisible = settings.value("hierarchyVisible", true);
             editorPanelVisible = settings.value("editorPanelVisible", true);
             worldSettingsVisible = settings.value("worldSettingsVisible", true);
             assetBrowserVisible = settings.value("assetBrowserVisible", true);
+            uiPanelVisible = settings.value("uiPanelVisible", true);
+            uiPreviewSize = {
+                static_cast<float>(std::clamp(settings.value("uiPreviewWidth", 1920), MIN_UI_PREVIEW_SIZE, MAX_UI_PREVIEW_SIZE)),
+                static_cast<float>(std::clamp(settings.value("uiPreviewHeight", 1080), MIN_UI_PREVIEW_SIZE, MAX_UI_PREVIEW_SIZE))
+            };
             historyVisible = settings.value("historyVisible", false);
             tagExplorerVisible = settings.value("tagExplorerVisible", false);
 #ifndef TILKY_STANDALONE
@@ -322,6 +330,11 @@ namespace MapEditorInternal {
             if (settings.contains("collapsedComponents") && settings["collapsedComponents"].is_array())
                 for (const nlohmann::json &key : settings["collapsedComponents"])
                     if (key.is_string()) collapsedComponentTypes.insert(key.get<std::string>());
+
+            foldoutStates.clear();
+            if (settings.contains("foldouts") && settings["foldouts"].is_object())
+                for (const auto &[key, open] : settings["foldouts"].items())
+                    if (open.is_boolean()) foldoutStates[key] = open.get<bool>();
 
             autoSaveInSeconds = std::max(0.0, settings.value("autoSaveInSeconds", autoSaveInSeconds));
             filteredAlpha = settings.value("filteredAlpha", 60);
@@ -636,6 +649,9 @@ namespace MapEditorInternal {
                 {"editorPanelVisible", editorPanelVisible},
                 {"worldSettingsVisible", worldSettingsVisible},
                 {"assetBrowserVisible", assetBrowserVisible},
+                {"uiPanelVisible", uiPanelVisible},
+                {"uiPreviewWidth", static_cast<int>(uiPreviewSize.x)},
+                {"uiPreviewHeight", static_cast<int>(uiPreviewSize.y)},
                 {"historyVisible", historyVisible},
                 {"tagExplorerVisible", tagExplorerVisible},
 #ifndef TILKY_STANDALONE
@@ -645,6 +661,7 @@ namespace MapEditorInternal {
                 {"entityMarkerMode", static_cast<int>(entityMarkerMode)},
                 {"gridStyle", static_cast<int>(gridStyle)},
                 {"collapsedComponents", collapsedComponentTypes},
+                {"foldouts", foldoutStates},
                 {"keyBindings", SerializeKeyBindings()},
                 {"comboBindings", SerializeComboBindings()},
                 {"runtimeSteps", SerializeRuntimeSteps()},

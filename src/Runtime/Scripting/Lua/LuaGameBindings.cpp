@@ -13,7 +13,7 @@
 #include "Headers/Runtime/Sound/SoundManager.hpp"
 #include "Headers/Engine/GameTime.hpp"
 #include "Headers/Engine/InputManager.hpp"
-#include <sol/state.hpp>
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 #include "Headers/Engine/BuildVariant.hpp"
 #include "Headers/Map/LevelManager.hpp"
@@ -71,17 +71,17 @@ namespace {
         const char* name;
         const char* luaType;
         const char* doc;
-        std::function<sol::object(sol::state_view, const Settings&)> get;
-        std::function<void(Settings&, const sol::object&)> set;
+        std::function<luau::object(luau::state_view, const Settings&)> get;
+        std::function<void(Settings&, const luau::object&)> set;
     };
 
     template <typename Settings>
     [[noreturn]] void ThrowPropertyType(const char* property, const std::string& expected) {
-        throw sol::error(std::string(PROPERTY_TABLE<Settings>) + "." + property + " expects " + expected);
+        throw luau::error(std::string(PROPERTY_TABLE<Settings>) + "." + property + " expects " + expected);
     }
 
     template <typename Settings, typename T>
-    T PropertyValue(const sol::object& value, const char* property, const char* expected) {
+    T PropertyValue(const luau::object& value, const char* property, const char* expected) {
         if (!value.is<T>()) ThrowPropertyType<Settings>(property, expected);
         return value.as<T>();
     }
@@ -91,8 +91,8 @@ namespace {
                                          const float minimum = -std::numeric_limits<float>::max()) {
         return {
             name, "number", doc,
-            [field](sol::state_view lua, const Settings& settings) { return sol::make_object(lua, settings.*field); },
-            [name, field, minimum](Settings& settings, const sol::object& value) {
+            [field](luau::state_view lua, const Settings& settings) { return luau::make_object(lua, settings.*field); },
+            [name, field, minimum](Settings& settings, const luau::object& value) {
                 settings.*field = std::max(minimum, PropertyValue<Settings, float>(value, name, "a number"));
             },
         };
@@ -103,8 +103,8 @@ namespace {
                                         T Settings::* field) {
         return {
             name, luaType, doc,
-            [field](sol::state_view lua, const Settings& settings) { return sol::make_object(lua, settings.*field); },
-            [name, expected, field](Settings& settings, const sol::object& value) {
+            [field](luau::state_view lua, const Settings& settings) { return luau::make_object(lua, settings.*field); },
+            [name, expected, field](Settings& settings, const luau::object& value) {
                 settings.*field = PropertyValue<Settings, T>(value, name, expected);
             },
         };
@@ -135,8 +135,8 @@ namespace {
     LuaProperty<Settings> ColorProperty(const char* name, const char* doc, Vector4 Settings::* field) {
         return {
             name, "Vector4", doc,
-            [field](sol::state_view lua, const Settings& settings) { return sol::make_object(lua, (settings.*field) * 255.0f); },
-            [name, field](Settings& settings, const sol::object& value) {
+            [field](luau::state_view lua, const Settings& settings) { return luau::make_object(lua, (settings.*field) * 255.0f); },
+            [name, field](Settings& settings, const luau::object& value) {
                 const Vector4 color = PropertyValue<Settings, Vector4>(value, name, "a Vector4 (0..255 per channel)");
                 settings.*field = {
                     std::clamp(color.x / 255.0f, 0.0f, 1.0f), std::clamp(color.y / 255.0f, 0.0f, 1.0f),
@@ -152,8 +152,8 @@ namespace {
                                        const std::span<const NamedValue> values) {
         return {
             name, luaType, doc,
-            [field](sol::state_view lua, const Settings& settings) { return sol::make_object(lua, static_cast<int>(settings.*field)); },
-            [name, luaType, field, values](Settings& settings, const sol::object& value) {
+            [field](luau::state_view lua, const Settings& settings) { return luau::make_object(lua, static_cast<int>(settings.*field)); },
+            [name, luaType, field, values](Settings& settings, const luau::object& value) {
                 const std::string expected = std::string("a ") + luaType + " value, e.g. " + luaType + "." + values[0].name;
                 if (!value.is<int>()) ThrowPropertyType<Settings>(name, expected);
 
@@ -169,7 +169,7 @@ namespace {
     const LuaProperty<Settings>& FindProperty(const std::vector<LuaProperty<Settings>>& properties, const std::string& name) {
         for (const LuaProperty<Settings>& property : properties)
             if (name == property.name) return property;
-        throw sol::error(std::string(PROPERTY_TABLE<Settings>) + " has no property or function \"" + name + "\"");
+        throw luau::error(std::string(PROPERTY_TABLE<Settings>) + " has no property or function \"" + name + "\"");
     }
 
     template <typename Settings>
@@ -183,18 +183,18 @@ namespace {
     // Reading or writing a name `table` doesn't have goes to `properties`,
     // on whatever `current()` returns then (the current level's settings).
     template <typename Settings>
-    void InstallProperties(sol::state& lua, sol::table& table, const std::vector<LuaProperty<Settings>>& (*properties)(),
+    void InstallProperties(luau::state& lua, luau::table& table, const std::vector<LuaProperty<Settings>>& (*properties)(),
                            Settings& (*current)()) {
-        sol::table meta = lua.create_table();
-        meta[sol::meta_function::index] = [properties, current](const sol::this_state state, const sol::table&,
+        luau::table meta = lua.create_table();
+        meta[luau::meta_function::index] = [properties, current](const luau::this_state state, const luau::table&,
                                                                  const std::string& key) {
-            return FindProperty(properties(), key).get(sol::state_view(state), current());
+            return FindProperty(properties(), key).get(luau::state_view(state), current());
         };
-        meta[sol::meta_function::new_index] = [properties, current](const sol::table&, const std::string& key,
-                                                                     const sol::object& value) {
+        meta[luau::meta_function::new_index] = [properties, current](const luau::table&, const std::string& key,
+                                                                     const luau::object& value) {
             FindProperty(properties(), key).set(current(), value);
         };
-        table[sol::metatable_key] = meta;
+        table[luau::metatable_key] = meta;
     }
 
     // ── Game.MessageBox ─────────────────────────────────────────────────────
@@ -250,8 +250,8 @@ namespace {
                          &MessageStyle::stack),
             {
                 "maxMessages", "integer", "With stacking, the oldest goes once there are more than this. At least 1.",
-                [](sol::state_view lua, const MessageStyle& style) { return sol::make_object(lua, style.maxMessages); },
-                [](MessageStyle& style, const sol::object& value) {
+                [](luau::state_view lua, const MessageStyle& style) { return luau::make_object(lua, style.maxMessages); },
+                [](MessageStyle& style, const luau::object& value) {
                     style.maxMessages = std::max(1, PropertyValue<MessageStyle, int>(value, "maxMessages", "an integer"));
                 },
             },
@@ -294,8 +294,8 @@ namespace {
     LuaProperty<SkySettings> FaceTurnsProperty(const char* name, const char* doc, int SkySettings::* field) {
         return {
             name, "integer", doc,
-            [field](sol::state_view lua, const SkySettings& sky) { return sol::make_object(lua, sky.*field); },
-            [name, field](SkySettings& sky, const sol::object& value) {
+            [field](luau::state_view lua, const SkySettings& sky) { return luau::make_object(lua, sky.*field); },
+            [name, field](SkySettings& sky, const luau::object& value) {
                 if (!value.is<int>()) ThrowPropertyType<SkySettings>(name, "a whole number of quarter turns");
                 sky.*field = value.as<int>() & 3;
             },
@@ -348,7 +348,7 @@ namespace {
     }
 
     SkyFace ToSkyFace(const int value, const char *function) {
-        if (!IsValidSkyFace(value)) throw sol::error(std::string(function) + " expects a SkyFace value, e.g. SkyFace.Up");
+        if (!IsValidSkyFace(value)) throw luau::error(std::string(function) + " expects a SkyFace value, e.g. SkyFace.Up");
         return static_cast<SkyFace>(value);
     }
 
@@ -498,20 +498,20 @@ namespace {
     }
 
     // Audio.PlayAt / Audio.Play2D's sound, gain and pitch.
-    std::string OneShotSound(const sol::object& sound, const char* function) {
-        if (sound.get_type() != sol::type::string)
-            throw sol::error(std::string(function) + ": sound must be a string, e.g. \"Sounds/explosion\"");
+    std::string OneShotSound(const luau::object& sound, const char* function) {
+        if (sound.get_type() != luau::type::string)
+            throw luau::error(std::string(function) + ": sound must be a string, e.g. \"Sounds/explosion\"");
 
         const std::string name = sound.as<std::string>();
         if (!SoundManager::HasSound(name))
-            throw sol::error(std::string(function) + ": there is no sound \"" + name + "\" (a .wav, .mp3, .ogg, .flac, .mid or .midi inside Assets, with its extension)");
+            throw luau::error(std::string(function) + ": there is no sound \"" + name + "\" (a .wav, .mp3, .ogg, .flac, .mid or .midi inside Assets, with its extension)");
 
         return name;
     }
 
-    float OneShotNumber(const sol::object& value, const char* function, const char* name, const float minimum) {
-        if (value.get_type() == sol::type::lua_nil) return 1.0f;
-        if (value.get_type() != sol::type::number) throw sol::error(std::string(function) + ": " + name + " must be a number");
+    float OneShotNumber(const luau::object& value, const char* function, const char* name, const float minimum) {
+        if (value.get_type() == luau::type::lua_nil) return 1.0f;
+        if (value.get_type() != luau::type::number) throw luau::error(std::string(function) + ": " + name + " must be a number");
         return std::max(value.as<float>(), minimum);
     }
 
@@ -528,15 +528,15 @@ static const char *RayHitTypeToString(const RayHitType type) {
     }
 }
 
-void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
+void LuaScriptSystem::RegisterGameBindings(luau::state &lua) {
     RegisterGameMetadata();
 
-    const sol::object existing = lua["Game"];
-    sol::table game;
+    const luau::object existing = lua["Game"];
+    luau::table game;
 
-    if (existing.get_type() == sol::type::table) game = existing.as<sol::table>();
+    if (existing.get_type() == luau::type::table) game = existing.as<luau::table>();
     else {
-        if (existing.get_type() != sol::type::lua_nil)
+        if (existing.get_type() != luau::type::lua_nil)
             spdlog::warn("Replacing Lua global 'Game' because it is not a table");
 
         game = lua.create_named_table("Game");
@@ -544,17 +544,17 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
 
     // Only queues the switch; RuntimeSession does it once this frame is over.
     // The file is checked here so a wrong name is an error at the call.
-    game.set_function("LoadLevel", [](const sol::object& value) {
-        if (value.get_type() != sol::type::string)
-            throw sol::error("Game.LoadLevel expects a level name (string)");
+    game.set_function("LoadLevel", [](const luau::object& value) {
+        if (value.get_type() != luau::type::string)
+            throw luau::error("Game.LoadLevel expects a level name (string)");
 
         const std::string levelName = LevelSerialization::CleanLevelName(value.as<std::string>());
 
-        if (levelName.empty()) throw sol::error("Game.LoadLevel expects a level name, got an empty string");
+        if (levelName.empty()) throw luau::error("Game.LoadLevel expects a level name, got an empty string");
 
         std::string errorMessage;
         if (LevelSerialization::FindLevelPath(levelName, &errorMessage).empty())
-            throw sol::error("Game.LoadLevel: " + errorMessage);
+            throw luau::error("Game.LoadLevel: " + errorMessage);
 
         LevelSystem::RequestLevelLoad(levelName);
     });
@@ -564,18 +564,18 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
 
         std::string errorMessage;
         if (LevelSerialization::FindLevelPath(levelName, &errorMessage).empty())
-            throw sol::error("Game.LoadNextLevel: " + errorMessage);
+            throw luau::error("Game.LoadNextLevel: " + errorMessage);
 
         LevelSystem::RequestLevelLoad(levelName);
     });
 
     // Project Settings > Levels as a fresh list of plain tables, from 1.
-    game.set_function("Levels", [](const sol::this_state state) {
-        sol::state_view lua(state);
+    game.set_function("Levels", [](const luau::this_state state) {
+        luau::state_view lua(state);
         const std::filesystem::path assetsPath = ProjectManager::GetAssetsPath();
         const std::string currentName = LevelManager::HasCurrentLevel() ? LevelManager::CurrentLevel().name : std::string();
 
-        sol::table list = lua.create_table();
+        luau::table list = lua.create_table();
         int index = 0;
 
         for (const LevelManager::OrderedLevel& level : LevelManager::OrderedLevels()) {
@@ -583,17 +583,17 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
             if (relative.empty() || relative.native().starts_with(std::filesystem::path("..").native())) relative = level.file.filename();
             relative.replace_extension();
 
-            sol::table entry = lua.create_table();
+            luau::table entry = lua.create_table();
             entry["name"] = level.name;
             entry["index"] = ++index;
             entry["path"] = relative.generic_string();
             entry["isCurrent"] = level.name == currentName;
 
             // Works as level:Load() and level.Load().
-            entry.set_function("Load", [name = level.name](sol::variadic_args) {
+            entry.set_function("Load", [name = level.name](luau::variadic_args) {
                 std::string errorMessage;
                 if (LevelSerialization::FindLevelPath(name, &errorMessage).empty())
-                    throw sol::error("LevelInfo:Load: " + errorMessage);
+                    throw luau::error("LevelInfo:Load: " + errorMessage);
 
                 LevelSystem::RequestLevelLoad(name);
             });
@@ -605,16 +605,16 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
     });
 
     // Saved games: queued like LoadLevel, done by RuntimeSession after the frame.
-    const auto slotArgument = [](const sol::object& value, const char* function) {
-        if (value.get_type() != sol::type::string) throw sol::error(std::string(function) + " expects a slot name (string)");
+    const auto slotArgument = [](const luau::object& value, const char* function) {
+        if (value.get_type() != luau::type::string) throw luau::error(std::string(function) + " expects a slot name (string)");
         std::string slot = value.as<std::string>();
         if (const std::string problem = GameSaves::SlotProblem(slot); !problem.empty())
-            throw sol::error(std::string(function) + ": " + problem);
+            throw luau::error(std::string(function) + ": " + problem);
         return slot;
     };
 
-    const auto infoTable = [](sol::state_view lua, const GameSaves::Info& info) {
-        sol::table entry = lua.create_table();
+    const auto infoTable = [](luau::state_view lua, const GameSaves::Info& info) {
+        luau::table entry = lua.create_table();
         entry["slot"] = info.slot;
         entry["title"] = info.title;
         entry["level"] = info.level;
@@ -623,34 +623,34 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
         return entry;
     };
 
-    game.set_function("SaveGame", [slotArgument](const sol::object& slot, const sol::optional<std::string>& title) {
+    game.set_function("SaveGame", [slotArgument](const luau::object& slot, const luau::optional<std::string>& title) {
         GameSaves::RequestSave(slotArgument(slot, "Game.SaveGame"), title.value_or(std::string()));
     });
 
-    game.set_function("LoadGame", [slotArgument](const sol::object& slot) {
+    game.set_function("LoadGame", [slotArgument](const luau::object& slot) {
         return GameSaves::RequestLoad(slotArgument(slot, "Game.LoadGame"));
     });
 
-    game.set_function("HasSaveGame", [slotArgument](const sol::object& slot) {
+    game.set_function("HasSaveGame", [slotArgument](const luau::object& slot) {
         return GameSaves::Exists(slotArgument(slot, "Game.HasSaveGame"));
     });
 
-    game.set_function("DeleteSaveGame", [slotArgument](const sol::object& slot) {
+    game.set_function("DeleteSaveGame", [slotArgument](const luau::object& slot) {
         return GameSaves::Delete(slotArgument(slot, "Game.DeleteSaveGame"));
     });
 
-    game.set_function("GetSaveGames", [infoTable](const sol::this_state state) {
-        sol::state_view lua(state);
-        sol::table list = lua.create_table();
+    game.set_function("GetSaveGames", [infoTable](const luau::this_state state) {
+        luau::state_view lua(state);
+        luau::table list = lua.create_table();
         int index = 0;
         for (const GameSaves::Info& info : GameSaves::List()) list[++index] = infoTable(lua, info);
         return list;
     });
 
-    game.set_function("GetSaveGame", [slotArgument, infoTable](const sol::object& slot, const sol::this_state state) -> sol::object {
-        sol::state_view lua(state);
+    game.set_function("GetSaveGame", [slotArgument, infoTable](const luau::object& slot, const luau::this_state state) -> luau::object {
+        luau::state_view lua(state);
         const std::optional<GameSaves::Info> info = GameSaves::GetInfo(slotArgument(slot, "Game.GetSaveGame"));
-        if (!info) return sol::lua_nil;
+        if (!info) return luau::lua_nil;
         return infoTable(lua, *info);
     });
 
@@ -660,7 +660,7 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
 
         std::string errorMessage;
         if (LevelSerialization::FindLevelPath(levelName, &errorMessage).empty())
-            throw sol::error("Game.RestartLevel: " + errorMessage);
+            throw luau::error("Game.RestartLevel: " + errorMessage);
 
         LevelSystem::RequestLevelLoad(levelName);
     });
@@ -679,86 +679,86 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
 
     // Game is a plain table, so levelName is served from its metatable: it
     // always reads the current level, and assigning to it is an error.
-    sol::table gameMeta = lua.create_table();
+    luau::table gameMeta = lua.create_table();
 
-    gameMeta[sol::meta_function::index] = [](const sol::table&, const sol::object& key, const sol::this_state state) -> sol::object {
+    gameMeta[luau::meta_function::index] = [](const luau::table&, const luau::object& key, const luau::this_state state) -> luau::object {
         if (key.is<std::string>() && key.as<std::string>() == "levelName")
-            return sol::make_object(state, LevelManager::CurrentLevel().name);
+            return luau::make_object(state, LevelManager::CurrentLevel().name);
 
         if (key.is<std::string>() && key.as<std::string>() == "nextLevelName")
-            return sol::make_object(state, LevelManager::NextLevelName());
+            return luau::make_object(state, LevelManager::NextLevelName());
 
         if (key.is<std::string>() && key.as<std::string>() == "levelIndex") {
-            if (!LevelManager::HasCurrentLevel()) return sol::make_object(state, sol::lua_nil);
+            if (!LevelManager::HasCurrentLevel()) return luau::make_object(state, luau::lua_nil);
 
             const std::vector<std::string> levels = LevelManager::OrderedLevelNames();
             const auto found = std::ranges::find(levels, LevelManager::CurrentLevel().name);
-            if (found == levels.end()) return sol::make_object(state, sol::lua_nil);
+            if (found == levels.end()) return luau::make_object(state, luau::lua_nil);
 
-            return sol::make_object(state, static_cast<int>(found - levels.begin()) + 1);
+            return luau::make_object(state, static_cast<int>(found - levels.begin()) + 1);
         }
 
         if (key.is<std::string>() && key.as<std::string>() == "isEditor")
-            return sol::make_object(state, !BuildVariant::IsStandalone());
+            return luau::make_object(state, !BuildVariant::IsStandalone());
 
         if (key.is<std::string>() && key.as<std::string>() == "isExported")
-            return sol::make_object(state, BuildVariant::IsStandalone());
+            return luau::make_object(state, BuildVariant::IsStandalone());
 
-        return sol::make_object(state, sol::lua_nil);
+        return luau::make_object(state, luau::lua_nil);
     };
 
-    gameMeta[sol::meta_function::new_index] = [](sol::table self, const sol::object& key, const sol::object& value) {
+    gameMeta[luau::meta_function::new_index] = [](luau::table self, const luau::object& key, const luau::object& value) {
         if (key.is<std::string>() && key.as<std::string>() == "levelName")
-            throw sol::error("Game.levelName is read-only");
+            throw luau::error("Game.levelName is read-only");
 
         if (key.is<std::string>() && key.as<std::string>() == "nextLevelName")
-            throw sol::error("Game.nextLevelName is read-only");
+            throw luau::error("Game.nextLevelName is read-only");
 
         if (key.is<std::string>() && key.as<std::string>() == "levelIndex")
-            throw sol::error("Game.levelIndex is read-only");
+            throw luau::error("Game.levelIndex is read-only");
 
         if (key.is<std::string>() && key.as<std::string>() == "isEditor")
-            throw sol::error("Game.isEditor is read-only");
+            throw luau::error("Game.isEditor is read-only");
 
         if (key.is<std::string>() && key.as<std::string>() == "isExported")
-            throw sol::error("Game.isExported is read-only");
+            throw luau::error("Game.isExported is read-only");
 
         self.raw_set(key, value);
     };
 
-    game[sol::metatable_key] = gameMeta;
+    game[luau::metatable_key] = gameMeta;
 
     // Game.CreateEntity(), Game.CreateEntity(isUIEntity), or
     // Game.CreateEntity(entity): a copy of an entity - a prefab instance
     // when `entity` came from an Entity field holding a prefab. A world
     // entity can also be given a position and a rotation (quaternion), like
     // Unity's Instantiate(original, position, rotation), each optional.
-    game.set_function("CreateEntity", [](sol::this_state state, const sol::object argument,
-                                         const sol::object position, const sol::object rotation) -> sol::object {
+    game.set_function("CreateEntity", [](luau::this_state state, const luau::object argument,
+                                         const luau::object position, const luau::object rotation) -> luau::object {
         Level& level = LevelManager::CurrentLevel();
 
-        if (position.get_type() != sol::type::lua_nil && !position.is<Vector3>())
-            throw sol::error("Game.CreateEntity: position must be a Vector3");
-        if (rotation.get_type() != sol::type::lua_nil && !rotation.is<Vector4>())
-            throw sol::error("Game.CreateEntity: rotation must be a Vector4 quaternion, e.g. mathT.QuaternionFromEuler(0, 90, 0)");
+        if (position.get_type() != luau::type::lua_nil && !position.is<Vector3>())
+            throw luau::error("Game.CreateEntity: position must be a Vector3");
+        if (rotation.get_type() != luau::type::lua_nil && !rotation.is<Vector4>())
+            throw luau::error("Game.CreateEntity: rotation must be a Vector4 quaternion, e.g. mathT.QuaternionFromEuler(0, 90, 0)");
 
-        const bool placed = position.get_type() != sol::type::lua_nil || rotation.get_type() != sol::type::lua_nil;
+        const bool placed = position.get_type() != luau::type::lua_nil || rotation.get_type() != luau::type::lua_nil;
         const auto place = [&](const ID id) {
             if (!placed) return;
 
             const ScriptTransform transform{&level, id};
-            if (position.get_type() != sol::type::lua_nil) transform.SetPosition(position.as<Vector3>());
-            if (rotation.get_type() != sol::type::lua_nil) transform.SetRotation(rotation.as<Vector4>());
+            if (position.get_type() != luau::type::lua_nil) transform.SetPosition(position.as<Vector3>());
+            if (rotation.get_type() != luau::type::lua_nil) transform.SetRotation(rotation.as<Vector4>());
         };
         const auto throwIfUI = [&](const bool isUIEntity) {
             if (placed && isUIEntity)
-                throw sol::error("Game.CreateEntity: a UI entity has no Transform to place - set its uiTransform.position instead");
+                throw luau::error("Game.CreateEntity: a UI entity has no Transform to place - set its uiTransform.position instead");
         };
 
         if (argument.is<ScriptEntity>()) {
             const ScriptEntity source = argument.as<ScriptEntity>();
             Entity* original = source.GetEntity();
-            if (original == nullptr) return sol::make_object(state, sol::lua_nil);
+            if (original == nullptr) return luau::make_object(state, luau::lua_nil);
 
             throwIfUI(source.level->transforms.Get(original->id) == nullptr);
 
@@ -774,7 +774,7 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
                 }
             }
 
-            if (newID == INVALID_ID) return sol::make_object(state, sol::lua_nil);
+            if (newID == INVALID_ID) return luau::make_object(state, luau::lua_nil);
 
             place(newID);
             LuaScriptRuntime::QueueEntityScriptsStart(newID);
@@ -783,7 +783,7 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
             // So its own dispatches can be reached, as with a Spawn Prefab dispatch.
             EventSystem::CreateRegistry(level);
 
-            return sol::make_object(state, ScriptEntity{&level, newID});
+            return luau::make_object(state, ScriptEntity{&level, newID});
         }
 
         const bool isUIEntity = argument.is<bool>() && argument.as<bool>();
@@ -791,29 +791,29 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
 
         const ID newID = level.CreateEntity(isUIEntity);
         place(newID);
-        return sol::make_object(state, ScriptEntity{&level, newID});
+        return luau::make_object(state, ScriptEntity{&level, newID});
     });
 
-    game.set_function("FindEntity", [](sol::this_state state, const std::string& name) -> sol::object {
+    game.set_function("FindEntity", [](luau::this_state state, const std::string& name) -> luau::object {
         Level& level = LevelManager::CurrentLevel();
 
         for (const Entity& candidate : level.entities)
-            if (candidate.name == name) return sol::make_object(state, ScriptEntity{&level, candidate.id});
+            if (candidate.name == name) return luau::make_object(state, ScriptEntity{&level, candidate.id});
 
-        return sol::make_object(state, sol::lua_nil);
+        return luau::make_object(state, luau::lua_nil);
     });
 
-    game.set_function("FindEntities", [](const std::string& name) -> sol::as_table_t<std::vector<ScriptEntity>> {
+    game.set_function("FindEntities", [](const std::string& name) -> luau::as_table_t<std::vector<ScriptEntity>> {
         Level& level = LevelManager::CurrentLevel();
         std::vector<ScriptEntity> result;
 
         for (const Entity& candidate : level.entities)
             if (candidate.name == name) result.push_back({&level, candidate.id});
 
-        return sol::as_table(std::move(result));
+        return luau::as_table(std::move(result));
     });
 
-    game.set_function("FindEntitiesWithTag", [](const std::string& tag) -> sol::as_table_t<std::vector<ScriptEntity>> {
+    game.set_function("FindEntitiesWithTag", [](const std::string& tag) -> luau::as_table_t<std::vector<ScriptEntity>> {
         Level& level = LevelManager::CurrentLevel();
         std::vector<ScriptEntity> result;
 
@@ -822,14 +822,14 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
             if (entity.HasTag(tag)) result.push_back(entity);
         }
 
-        return sol::as_table(std::move(result));
+        return luau::as_table(std::move(result));
     });
 
     // Game.FindNearestWithTag(tag, from, [maxDistance]). `from` is a point,
     // or an Entity: measured from its position and never the answer itself.
     // Like Unity's tag lookups, disabled entities are skipped.
-    game.set_function("FindNearestWithTag", [](sol::this_state state, const std::string& tag, const sol::object from,
-                                               const sol::object maxDistance) -> sol::object {
+    game.set_function("FindNearestWithTag", [](luau::this_state state, const std::string& tag, const luau::object from,
+                                               const luau::object maxDistance) -> luau::object {
         Level& level = LevelManager::CurrentLevel();
 
         Vector3 origin;
@@ -838,20 +838,20 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
         if (from.is<ScriptEntity>()) {
             self = from.as<ScriptEntity>().ownerID;
             const ComponentTransform* transform = level.transforms.Get(self);
-            if (transform == nullptr) return sol::make_object(state, sol::lua_nil); // gone, or a UI entity
+            if (transform == nullptr) return luau::make_object(state, luau::lua_nil); // gone, or a UI entity
             origin = transform->position;
         }
         else if (from.is<Vector3>()) origin = from.as<Vector3>();
-        else throw sol::error("Game.FindNearestWithTag: from must be a Vector3 or an Entity");
+        else throw luau::error("Game.FindNearestWithTag: from must be a Vector3 or an Entity");
 
         float limit = std::numeric_limits<float>::infinity();
-        if (maxDistance.get_type() != sol::type::lua_nil) {
-            if (maxDistance.get_type() != sol::type::number) throw sol::error("Game.FindNearestWithTag: maxDistance must be a number");
+        if (maxDistance.get_type() != luau::type::lua_nil) {
+            if (maxDistance.get_type() != luau::type::number) throw luau::error("Game.FindNearestWithTag: maxDistance must be a number");
             limit = maxDistance.as<float>();
         }
 
         const std::optional<TagId> tagId = TagRegistry::Find(tag);
-        if (!tagId.has_value()) return sol::make_object(state, sol::lua_nil);
+        if (!tagId.has_value()) return luau::make_object(state, luau::lua_nil);
 
         ID nearest = INVALID_ENTITY_ID;
         float nearestSq = limit * limit;
@@ -871,29 +871,29 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
             }
         }
 
-        if (nearest == INVALID_ENTITY_ID) return sol::make_object(state, sol::lua_nil);
-        return sol::make_object(state, ScriptEntity{&level, nearest});
+        if (nearest == INVALID_ENTITY_ID) return luau::make_object(state, luau::lua_nil);
+        return luau::make_object(state, ScriptEntity{&level, nearest});
     });
 
     // Game.OverlapSphere(center, radius, [tag]): like Unity's
     // Physics.OverlapSphere, every entity with an active collider (triggers
     // included) touching the sphere - once each, nearest first. Walls don't
     // block it.
-    game.set_function("OverlapSphere", [](const sol::object center, const sol::object radius, const sol::object tag)
-                                          -> sol::as_table_t<std::vector<ScriptEntity>> {
-        if (!center.is<Vector3>()) throw sol::error("Game.OverlapSphere: center must be a Vector3");
-        if (radius.get_type() != sol::type::number) throw sol::error("Game.OverlapSphere: radius must be a number");
-        if (tag.get_type() != sol::type::lua_nil && tag.get_type() != sol::type::string)
-            throw sol::error("Game.OverlapSphere: tag must be a string");
+    game.set_function("OverlapSphere", [](const luau::object center, const luau::object radius, const luau::object tag)
+                                          -> luau::as_table_t<std::vector<ScriptEntity>> {
+        if (!center.is<Vector3>()) throw luau::error("Game.OverlapSphere: center must be a Vector3");
+        if (radius.get_type() != luau::type::number) throw luau::error("Game.OverlapSphere: radius must be a number");
+        if (tag.get_type() != luau::type::lua_nil && tag.get_type() != luau::type::string)
+            throw luau::error("Game.OverlapSphere: tag must be a string");
 
         Level& level = LevelManager::CurrentLevel();
         const Vector3 point = center.as<Vector3>();
         const float reach = std::max(radius.as<float>(), 0.0f);
 
         std::optional<TagId> tagId;
-        if (tag.get_type() == sol::type::string) {
+        if (tag.get_type() == luau::type::string) {
             tagId = TagRegistry::Find(tag.as<std::string>());
-            if (!tagId.has_value()) return sol::as_table(std::vector<ScriptEntity>{});
+            if (!tagId.has_value()) return luau::as_table(std::vector<ScriptEntity>{});
         }
 
         // Entity -> its distance from the centre, for sorting.
@@ -920,7 +920,7 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
         result.reserve(found.size());
         for (const auto& [distanceSq, id] : found) result.push_back(ScriptEntity{&level, id});
 
-        return sol::as_table(std::move(result));
+        return luau::as_table(std::move(result));
     });
 
     // Event variables, level or global, found by name. Never creates one.
@@ -929,7 +929,7 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
         const std::optional<EventVariableID> id = level.FindEventVariable(name);
         float* value = id ? level.GetEventVariableValue(*id) : nullptr;
 
-        if (!value) throw sol::error(std::string(function) + ": no event variable named \"" + name + "\"");
+        if (!value) throw luau::error(std::string(function) + ": no event variable named \"" + name + "\"");
         return *value;
     };
 
@@ -941,67 +941,67 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
         variableValue(name, "Game.SetVariable") = value;
     });
 
-    game.set_function("GetEntity", [](sol::this_state state, const ID id) -> sol::object {
+    game.set_function("GetEntity", [](luau::this_state state, const ID id) -> luau::object {
         Level& level = LevelManager::CurrentLevel();
 
-        if (level.GetEntity(id) == nullptr) return sol::make_object(state, sol::lua_nil);
+        if (level.GetEntity(id) == nullptr) return luau::make_object(state, luau::lua_nil);
 
-        return sol::make_object(state, ScriptEntity{&level, id});
+        return luau::make_object(state, ScriptEntity{&level, id});
     });
 
-    game.set_function("GetEntities", []() -> sol::as_table_t<std::vector<ScriptEntity>> {
+    game.set_function("GetEntities", []() -> luau::as_table_t<std::vector<ScriptEntity>> {
         Level& level = LevelManager::CurrentLevel();
         std::vector<ScriptEntity> result;
         result.reserve(level.entities.size());
 
         for (const Entity& candidate : level.entities) result.push_back({&level, candidate.id});
 
-        return sol::as_table(std::move(result));
+        return luau::as_table(std::move(result));
     });
 
     // Same lookup that decides which sector an entity is in.
-    const auto sectorAt = [](const sol::this_state state, const Vector2 point) -> sol::object {
+    const auto sectorAt = [](const luau::this_state state, const Vector2 point) -> luau::object {
         Level& level = LevelManager::CurrentLevel();
 
         const int index = MapQueries::FindSectorContainingPoint(level.sectors, point);
-        if (index < 0) return sol::make_object(state, sol::lua_nil);
+        if (index < 0) return luau::make_object(state, luau::lua_nil);
 
-        return sol::make_object(state, ScriptSector{&level, level.sectors[index].id});
+        return luau::make_object(state, ScriptSector{&level, level.sectors[index].id});
     };
 
-    game.set_function("GetSectorAt", sol::overload(
-        [sectorAt](const sol::this_state state, const Vector2& position) { return sectorAt(state, position); },
-        [sectorAt](const sol::this_state state, const Vector3& position) {
+    game.set_function("GetSectorAt", luau::overload(
+        [sectorAt](const luau::this_state state, const Vector2& position) { return sectorAt(state, position); },
+        [sectorAt](const luau::this_state state, const Vector3& position) {
             return sectorAt(state, {position.x, position.z});
         }
     ));
 
     // ---- Sky (Level::sky) ----
-    sol::table skyMode = lua.create_named_table("SkyMode");
+    luau::table skyMode = lua.create_named_table("SkyMode");
     for (const SkyModeInfo& mode : SKY_MODES) skyMode[mode.name] = static_cast<int>(mode.mode);
 
-    sol::table skyFace = lua.create_named_table("SkyFace");
+    luau::table skyFace = lua.create_named_table("SkyFace");
     for (const SkyFaceInfo& face : SKY_FACES) skyFace[face.name] = static_cast<int>(face.face);
 
     // Functions are plain fields (called with `.`); the settings go through
     // the metatable to the current level's SkySettings.
-    sol::table sky = lua.create_table();
+    luau::table sky = lua.create_table();
 
     // One-shot sounds, on the event system's temporary sources (the same as
     // a Play Sound dispatch), so they are cleaned up the same way.
-    sol::table audio = lua.create_named_table("Audio");
+    luau::table audio = lua.create_named_table("Audio");
 
-    audio.set_function("PlayAt", [](const sol::object sound, const sol::object position, const sol::object gain,
-                                    const sol::object pitch) {
+    audio.set_function("PlayAt", [](const luau::object sound, const luau::object position, const luau::object gain,
+                                    const luau::object pitch) {
         const std::string name = OneShotSound(sound, "Audio.PlayAt");
-        if (!position.is<Vector3>()) throw sol::error("Audio.PlayAt: position must be a Vector3");
+        if (!position.is<Vector3>()) throw luau::error("Audio.PlayAt: position must be a Vector3");
 
         // OpenAL takes no pitch of 0 or less.
         EventSystem::PlayOneShot(name, OneShotNumber(gain, "Audio.PlayAt", "gain", 0.0f),
                                  OneShotNumber(pitch, "Audio.PlayAt", "pitch", 0.01f), position.as<Vector3>());
     });
 
-    audio.set_function("Play2D", [](const sol::object sound, const sol::object gain, const sol::object pitch) {
+    audio.set_function("Play2D", [](const luau::object sound, const luau::object gain, const luau::object pitch) {
         const std::string name = OneShotSound(sound, "Audio.Play2D");
         EventSystem::PlayOneShot(name, OneShotNumber(gain, "Audio.Play2D", "gain", 0.0f),
                                  OneShotNumber(pitch, "Audio.Play2D", "pitch", 0.01f), std::nullopt);
@@ -1023,17 +1023,17 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
     InstallProperties(lua, sky, &SkyProperties, &CurrentSky);
     game["Sky"] = sky;
 
-    sol::table rayType = lua.create_named_table("RayType");
+    luau::table rayType = lua.create_named_table("RayType");
     for (const RayTypeInfo& info : RAY_TYPES) rayType[info.name] = static_cast<int>(info.type);
 
     game.set_function("Raycast",
-                      [](sol::this_state state,
+                      [](luau::this_state state,
                          const Vector3 &pos,
                          const Vector3 &dir,
                          const float length,
                          const ID ignoredID,
                          const bool requireCollider,
-                         const sol::optional<int> type) -> sol::object {
+                         const luau::optional<int> type) -> luau::object {
                           Level &level = LevelManager::CurrentLevel();
 
                           return LuaRayHit::ToLua(state, level, GameFunctions::Raycast(
@@ -1049,13 +1049,13 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
     );
 
     game.set_function("Raycast2D",
-                      [](sol::this_state state,
+                      [](luau::this_state state,
                          const Vector3 &pos,
                          const Vector3 &dir,
                          const float length,
                          const ID ignoredID,
                          const bool requireCollider,
-                         const sol::optional<int> type) -> sol::object {
+                         const luau::optional<int> type) -> luau::object {
                           Level &level = LevelManager::CurrentLevel();
 
                           return LuaRayHit::ToLua(state, level, GameFunctions::Raycast2D(
@@ -1070,7 +1070,7 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
                       }
     );
 
-    game.set_function("EmitParticles", [](const sol::object prefab, const Vector3& position, const sol::optional<Vector3> direction, const sol::optional<float> scale) -> int {
+    game.set_function("EmitParticles", [](const luau::object prefab, const Vector3& position, const luau::optional<Vector3> direction, const luau::optional<float> scale) -> int {
         Level& level = LevelManager::CurrentLevel();
 
         const Level* source = nullptr;
@@ -1080,11 +1080,11 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
             source = entity.level;
             owner = entity.ownerID;
         }
-        else if (prefab.get_type() == sol::type::string) {
+        else if (prefab.get_type() == luau::type::string) {
             source = Prefab::Get(prefab.as<std::string>());
             if (source != nullptr) owner = Prefab::RootOf(*source).id;
         }
-        else throw sol::error("Game.EmitParticles: prefab must be an Entity field holding a prefab, or a path");
+        else throw luau::error("Game.EmitParticles: prefab must be an Entity field holding a prefab, or a path");
 
         if (source == nullptr) return 0;
 
@@ -1097,7 +1097,7 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
     });
 
     game.set_function("StainSurface", [](const Vector3& origin, const Vector3& direction, const float length, const std::string& texture, const float size,
-                                         const sol::optional<Vector4> color, const sol::optional<float> lifetime, const sol::optional<std::string> noStainTag) {
+                                         const luau::optional<Vector4> color, const luau::optional<float> lifetime, const luau::optional<std::string> noStainTag) {
         return ParticleSystem::StainSurface(LevelManager::CurrentLevel(), origin, direction, length, texture, size,
                                             color.value_or(Vector4{1.0f, 1.0f, 1.0f, 1.0f}), lifetime.value_or(0.0f),
                                             noStainTag.has_value() ? TagRegistry::Find(*noStainTag).value_or(NO_TAG) : NO_TAG);
@@ -1105,26 +1105,26 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
 
     game.set_function("ClearStains", [] { ParticleSystem::ClearStains(); });
 
-    game.set_function("Signal", [](const std::string& name, const sol::optional<ScriptEntity> instigator) {
+    game.set_function("Signal", [](const std::string& name, const luau::optional<ScriptEntity> instigator) {
         Level& level = LevelManager::CurrentLevel();
         EventSystem::Signal(level, name, instigator ? instigator->ownerID : INVALID_ID);
     });
 
-    sol::table messageAnchor = lua.create_named_table("MessageAnchor");
+    luau::table messageAnchor = lua.create_named_table("MessageAnchor");
     for (const NamedValue& anchor : MESSAGE_ANCHORS) messageAnchor[anchor.name] = anchor.value;
 
-    sol::table textAlign = lua.create_named_table("TextAlign");
+    luau::table textAlign = lua.create_named_table("TextAlign");
     for (const NamedValue& align : TEXT_ALIGNS) textAlign[align.name] = align.value;
 
     // Functions are plain fields (called with `.`); the style properties go
     // through the metatable to the current level's MessageStyle.
-    sol::table messageBox = lua.create_table();
+    luau::table messageBox = lua.create_table();
 
-    messageBox.set_function("SetMessage", [](const std::string& text, const sol::optional<Vector3> color,
-                                             const sol::optional<float> duration) {
+    messageBox.set_function("SetMessage", [](const std::string& text, const luau::optional<Vector3> color,
+                                             const luau::optional<float> duration) {
         const float seconds = duration.value_or(3.0f);
         if (!(seconds > 0.0f))
-            throw sol::error("Game.MessageBox.SetMessage expects a duration above 0, got " + std::to_string(seconds));
+            throw luau::error("Game.MessageBox.SetMessage expects a duration above 0, got " + std::to_string(seconds));
 
         EventSystem::SetMessage(LevelManager::CurrentLevel(), text, color.value_or(Vector3{255.0f, 255.0f, 255.0f}), seconds);
     });
@@ -1132,9 +1132,9 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
     messageBox.set_function("Clear", [] { EventSystem::ClearMessages(); });
     messageBox.set_function("Reset", [] { EventSystem::ResetMessageStyle(LevelManager::CurrentLevel()); });
 
-    messageBox.set_function("GetMessages", [](const sol::this_state state) {
-        sol::state_view view(state);
-        sol::table texts = view.create_table();
+    messageBox.set_function("GetMessages", [](const luau::this_state state) {
+        luau::state_view view(state);
+        luau::table texts = view.create_table();
 
         // Top to bottom: CurrentMessages is oldest first and the newest is drawn at the top.
         const std::vector<EventSystem::Message> messages = EventSystem::CurrentMessages();
@@ -1147,7 +1147,7 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
 
     game["MessageBox"] = messageBox;
 
-    game.set_function("NoiseAlert", [](const ScriptEntity& target, const sol::optional<ScriptEntity> emitter) {
+    game.set_function("NoiseAlert", [](const ScriptEntity& target, const luau::optional<ScriptEntity> emitter) {
         Level& level = LevelManager::CurrentLevel();
         const ComponentTransform* source = level.transforms.Get(emitter ? emitter->ownerID : target.ownerID);
         if (source == nullptr || level.GetEntity(target.ownerID) == nullptr) return;
@@ -1160,19 +1160,19 @@ void LuaScriptSystem::RegisterGameBindings(sol::state &lua) {
     });
 }
 
-RayType LuaRayHit::ToRayType(const sol::optional<int>& value, const char* function) {
+RayType LuaRayHit::ToRayType(const luau::optional<int>& value, const char* function) {
     if (!value) return RayType::GENERAL;
 
     if (*value < 0 || *value >= static_cast<int>(RayType::COUNT))
-        throw sol::error(std::string(function) + " expects a RayType value, e.g. RayType.Interact");
+        throw luau::error(std::string(function) + " expects a RayType value, e.g. RayType.Interact");
 
     return static_cast<RayType>(*value);
 }
 
-sol::object LuaRayHit::ToLua(sol::state_view lua, Level &level, const std::optional<RayHit> &hit) {
-    if (!hit.has_value()) return sol::make_object(lua, sol::lua_nil);
+luau::object LuaRayHit::ToLua(luau::state_view lua, Level &level, const std::optional<RayHit> &hit) {
+    if (!hit.has_value()) return luau::make_object(lua, luau::lua_nil);
 
-    sol::table result = lua.create_table();
+    luau::table result = lua.create_table();
 
     result["type"] = RayHitTypeToString(hit->type);
     result["typeID"] = static_cast<int>(hit->type);
@@ -1203,7 +1203,7 @@ sol::object LuaRayHit::ToLua(sol::state_view lua, Level &level, const std::optio
             .ownerID = hit->entity->id
         };
     }
-    else result["entity"] = sol::lua_nil;
+    else result["entity"] = luau::lua_nil;
 
     if (hit->wall != nullptr) {
         result["wall"] = ScriptWall{
@@ -1211,7 +1211,7 @@ sol::object LuaRayHit::ToLua(sol::state_view lua, Level &level, const std::optio
             .wallID = hit->wall->id
         };
     }
-    else result["wall"] = sol::lua_nil;
+    else result["wall"] = luau::lua_nil;
 
     if (hit->sector != nullptr) {
         result["sector"] = ScriptSector {
@@ -1219,11 +1219,11 @@ sol::object LuaRayHit::ToLua(sol::state_view lua, Level &level, const std::optio
             .sectorID = hit->sector->id
         };
     }
-    else result["sector"] = sol::lua_nil;
+    else result["sector"] = luau::lua_nil;
 
     // Which of the sector's floors (1-based) a floor or ceiling hit is on.
     if (hit->sector != nullptr && hit->sectorFloorIndex >= 0) result["floorIndex"] = hit->sectorFloorIndex + 1;
-    else result["floorIndex"] = sol::lua_nil;
+    else result["floorIndex"] = luau::lua_nil;
 
-    return sol::make_object(lua, result);
+    return luau::make_object(lua, result);
 }

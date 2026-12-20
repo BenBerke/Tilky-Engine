@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <future>
 #include <functional>
 #include <imgui.h>
 #include <memory>
@@ -13,6 +14,7 @@
 #include <TextEditor.h>
 
 #include "Headers/Editor/ScriptIntellisense.hpp"
+#include "Headers/Editor/ScriptTypeCheck.hpp"
 
 #include "Headers/Editor/FlipbookEditor.hpp"
 #include "Headers/Editor/PrefabEditor.hpp"
@@ -639,6 +641,10 @@ private:
         std::vector<ScriptIntellisense::SyntaxError> syntaxErrors;
         double syntaxCheckDueTime = -1.0;
         unsigned syntaxScheduledVersion = 0;
+        // The type checker on its own thread (big scripts take half a second),
+        // and the text version it is looking at.
+        std::future<std::vector<ScriptTypeCheck::Problem>> typeCheck;
+        unsigned typeCheckVersion = 0;
 
         // Find / Replace bar (Ctrl+F / Ctrl+H) above the code. What is
         // searched for is shared by every window (findQuery etc. below).
@@ -740,6 +746,10 @@ private:
     // Listed in the Problems panel under the code (DrawProblemsPanel), which
     // the status bar's error count opens and closes.
     void CheckScriptSyntax();
+    void StartTypeCheck();
+    void TakeTypeCheckResult();
+    // Clamps the problems to the text and marks the errors' lines.
+    void ShowProblemMarkers();
     void DrawProblemsPanel(float height);
     [[nodiscard]] float ProblemsPanelHeight() const;
     void GoToProblem(const ScriptIntellisense::SyntaxError& error);

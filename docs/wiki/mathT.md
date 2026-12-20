@@ -30,7 +30,7 @@ like Lua's `math`. Everything with `Angle` in its name, `Vector2Rotate` /
 | `Sqrt2` | Square root of 2.                                 |
 | `Infinity` / `NegativeInfinity` | Positive and negative infinity.                   |
 | `Epsilon` | `1e-6`, the default tolerance of `Approximately`. |
-| `MaxInteger` / `MinInteger` | Largest and smallest Lua integer.                 |
+| `MaxInteger` / `MinInteger` | Largest and smallest exact whole number: 9007199254740991 and the same below zero. |
 
 ---
 

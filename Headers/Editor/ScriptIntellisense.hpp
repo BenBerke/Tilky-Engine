@@ -138,6 +138,8 @@ namespace ScriptIntellisense {
         // Only the exported game's version of the script has this error
         // (its @export blocks kept, its @editor blocks removed).
         bool exportedBuild = false;
+        // From the type checker (ScriptTypeCheck): the script still runs.
+        bool warning = false;
     };
 
     // Compiles the script the way the engine does (Tilky declarations, then

@@ -52,7 +52,8 @@ namespace {
     constexpr float UI_NUDGE = 1.0f;
     constexpr float UI_BIG_NUDGE = 10.0f;
     constexpr float UI_DUPLICATE_OFFSET = 16.0f;
-    constexpr float UI_FRAME_FILL = 0.6f; // how much of the window F frames the selection to
+    constexpr float UI_FRAME_FILL = 0.6f; // how much of the panel F frames the selection to
+    constexpr float UI_FIT_FILL = 0.96f;  // and the whole screen, so its border shows
 
     constexpr Uint64 NUDGE_REPEAT_DELAY_MS = 400;
     constexpr Uint64 NUDGE_REPEAT_INTERVAL_MS = 40;
@@ -109,8 +110,9 @@ namespace {
     Uint64 uiLastNudgeTicks = 0;
     std::size_t uiLastNudgeUndoSize = 0;
 
-    Vector2 ScreenSize() {
-        return {static_cast<float>(screenWidth), static_cast<float>(screenHeight)};
+    // The game screen the UI is laid out for, in canvas pixels.
+    Vector2 CanvasSize() {
+        return uiPreviewSize;
     }
 
     bool NearScreenPoint(const Vector2& a, const Vector2& b, const float radius) {
@@ -254,7 +256,7 @@ namespace {
     // The `position` that puts the rect's top-left corner at `topLeft` with
     // `size` - UISystem::UpdateTransform() solved the other way round.
     Vector2 PositionForTopLeft(const ComponentUITransform& transform, const Vector2& topLeft, const Vector2& size) {
-        const Vector2 screen = ScreenSize();
+        const Vector2 screen = CanvasSize();
         const Vector2 anchorMinPx = {screen.x * transform.anchorMin.x, screen.y * transform.anchorMin.y};
         const Vector2 anchorMaxPx = {screen.x * transform.anchorMax.x, screen.y * transform.anchorMax.y};
 
@@ -286,7 +288,7 @@ namespace {
     // The canvas lines an edge or centre can snap to on one axis
     // (vertical = lines of constant x).
     std::vector<float> SnapTargets(Level& level, const bool vertical) {
-        const float extent = vertical ? ScreenSize().x : ScreenSize().y;
+        const float extent = vertical ? CanvasSize().x : CanvasSize().y;
 
         std::vector<float> targets = {0.0f, extent * 0.5f, extent};
 
@@ -478,7 +480,7 @@ namespace {
         const char* label = mode == UIDragMode::Move ? "editor.history.ui_move"
                           : mode == UIDragMode::Resize ? "editor.history.ui_resize" : "editor.history.ui_rotate";
         PushEntitiesUndo(std::move(uiDragUndoBefore), label, static_cast<int>(uiDragStartPoses.size()));
-        MarkUIUnsavedChanges();
+        MarkUnsavedChanges();
     }
 
     void CancelDrag(Level& level) {
@@ -737,6 +739,31 @@ namespace {
         }
     }
 
+    // An entity field waiting for a pick (BeginObjectPick) takes a UI entity
+    // clicked here too, as long as it is the level's own UI: a layout's
+    // entities are another file's. True while the click is the pick's, until
+    // the button is up.
+    bool HandleObjectPickOnCanvas() {
+        static bool swallowingClick = false;
+
+        const auto anyButton = [](const auto& test) {
+            return test(InputManager::MouseButton::LEFT) || test(InputManager::MouseButton::RIGHT);
+        };
+
+        if (swallowingClick) {
+            if (anyButton([](const auto button) { return InputManager::GetMouseButton(button) || InputManager::GetMouseButtonUp(button); }))
+                return true;
+            swallowingClick = false;
+        }
+
+        if (!objectPick || objectPick->kind != ObjectPickKind::ENTITY || uiEditedLayout != 0) return false;
+        if (!anyButton([](const auto button) { return InputManager::GetMouseButtonDown(button); })) return false;
+
+        swallowingClick = true;
+        TryFinishObjectPick(hoveredUIEntityID);
+        return true;
+    }
+
     // ---------------------------------------------------------------------
     // View
     // ---------------------------------------------------------------------
@@ -747,18 +774,34 @@ namespace {
         const Vector2 after = ScreenToUICanvas(screenPoint);
         uiCanvasPan.x += before.x - after.x;
         uiCanvasPan.y += before.y - after.y;
+        uiCanvasFit = false;
     }
 
-    // F: the selection (or the whole screen) centred and filling most of the window.
+    // The whole previewed screen in view, whatever the panel's size.
+    void FitCanvas() {
+        if (uiPanelSize.x < 1.0f || uiPanelSize.y < 1.0f) return;
+
+        const Vector2 canvas = CanvasSize();
+        uiCanvasPan = {canvas.x * 0.5f, canvas.y * 0.5f};
+        uiCanvasZoom = std::clamp(std::min(uiPanelSize.x / canvas.x, uiPanelSize.y / canvas.y) * UI_FIT_FILL,
+                                  MIN_UI_CANVAS_ZOOM, MAX_UI_CANVAS_ZOOM);
+    }
+
+    // F: the selection centred and filling most of the panel, or the whole
+    // screen with nothing selected.
     void FrameSelection(Level& level) {
         CanvasRect bounds{};
-        if (!SelectionBounds(level, bounds)) bounds = {0.0f, 0.0f, ScreenSize().x, ScreenSize().y};
+        if (!SelectionBounds(level, bounds)) {
+            uiCanvasFit = true;
+            return;
+        }
+        uiCanvasFit = false;
 
         const float width = std::max(bounds.maxX - bounds.minX, 1.0f);
         const float height = std::max(bounds.maxY - bounds.minY, 1.0f);
 
         uiCanvasPan = {(bounds.minX + bounds.maxX) * 0.5f, (bounds.minY + bounds.maxY) * 0.5f};
-        uiCanvasZoom = std::clamp(std::min(ScreenSize().x * UI_FRAME_FILL / width, ScreenSize().y * UI_FRAME_FILL / height),
+        uiCanvasZoom = std::clamp(std::min(uiPanelSize.x * UI_FRAME_FILL / width, uiPanelSize.y * UI_FRAME_FILL / height),
                                   MIN_UI_CANVAS_ZOOM, MAX_UI_CANVAS_ZOOM);
     }
 
@@ -781,7 +824,7 @@ namespace {
 
         uiLastNudgeTicks = now;
         uiLastNudgeUndoSize = undoSteps.size();
-        MarkUIUnsavedChanges();
+        MarkUnsavedChanges();
     }
 
     void HandleNudgeKeys(Level& level) {
@@ -811,7 +854,8 @@ namespace {
         }
     }
 
-    void DeleteSelection(Level& level) {
+    // Not DeleteSelection: in MapEditorInternal that name is the Map's.
+    void DeleteUISelection(Level& level) {
         if (selectedUIEntities.empty()) return;
 
         PushEntitiesUndo(CaptureEntitiesSnapshot(), "editor.history.ui_delete", static_cast<int>(selectedUIEntities.size()));
@@ -820,7 +864,7 @@ namespace {
         SelectUIEntity(INVALID_ID);
         for (const ID id : toDelete) level.DestroyEntity(id);
 
-        MarkUIUnsavedChanges();
+        MarkUnsavedChanges();
     }
 
     void DuplicateSelection(Level& level) {
@@ -855,7 +899,7 @@ namespace {
 
         selectedUIEntityID = copies.back();
         selectedUIEntities = copies;
-        MarkUIUnsavedChanges();
+        MarkUnsavedChanges();
     }
 
     void SelectAllUIEntities(Level& level) {
@@ -868,14 +912,14 @@ namespace {
 
     void AfterUndoOrRedo(Level& level) {
         CancelDrag(level);
-        MarkUIUnsavedChanges();
+        MarkUnsavedChanges();
     }
 
     void HandleCanvasKeys(Level& level) {
         if (uiDragMode == UIDragMode::None) {
             HandleNudgeKeys(level);
 
-            if (GetKeyBindDown(KEYBIND_UI_DELETE)) DeleteSelection(level);
+            if (GetKeyBindDown(KEYBIND_UI_DELETE)) DeleteUISelection(level);
             if (GetComboDown(COMBO_UI_DUPLICATE)) DuplicateSelection(level);
             if (GetComboDown(COMBO_UI_SELECT_ALL)) SelectAllUIEntities(level);
         }
@@ -886,13 +930,13 @@ namespace {
         if (GetKeyBindDown(KEYBIND_UI_FOCUS_SELECTION)) FrameSelection(level);
         if (GetKeyBindDown(KEYBIND_UI_TOGGLE_SNAP)) uiSnapEnabled = !uiSnapEnabled;
 
-        const Vector2 windowCenter = {ScreenSize().x * 0.5f, ScreenSize().y * 0.5f};
-        if (GetKeyBindDown(KEYBIND_UI_ZOOM_IN)) ZoomAround(windowCenter, 1.15f);
-        if (GetKeyBindDown(KEYBIND_UI_ZOOM_OUT)) ZoomAround(windowCenter, 1.0f / 1.15f);
+        if (GetKeyBindDown(KEYBIND_UI_ZOOM_IN)) ZoomUICanvas(1.15f);
+        if (GetKeyBindDown(KEYBIND_UI_ZOOM_OUT)) ZoomUICanvas(1.0f / 1.15f);
 
         // Escape stays fixed, like everywhere else: cancel a drag, else deselect.
         if (InputManager::GetKeyDown(SDL_SCANCODE_ESCAPE)) {
             if (uiDragMode != UIDragMode::None) CancelDrag(level);
+            else if (objectPick) CancelObjectPick();
             else SelectUIEntity(INVALID_ID);
         }
     }
@@ -1002,7 +1046,7 @@ namespace MapEditorInternal {
             return uiDragPart;
         if (uiDragMode != UIDragMode::None || uiMouseBlockedLastFrame) return UI_GIZMO_NONE;
 
-        return PickUIGizmoPart(MouseInEditorWindow());
+        return PickUIGizmoPart(UIMousePosition());
     }
 
     const std::vector<UISnapGuide>& GetUISnapGuides() {
@@ -1013,7 +1057,7 @@ namespace MapEditorInternal {
         if (uiDragMode != UIDragMode::BoxSelect) return false;
 
         *startScreen = UICanvasToScreen(uiDragStartMouseCanvas);
-        *endScreen = MouseInEditorWindow();
+        *endScreen = UIMousePosition();
         return true;
     }
 
@@ -1025,7 +1069,7 @@ namespace MapEditorInternal {
         Level& level = LevelManager::CurrentLevel();
 
         CanvasRect target{};
-        if (selectedUIEntities.size() == 1) target = {0.0f, 0.0f, ScreenSize().x, ScreenSize().y};
+        if (selectedUIEntities.size() == 1) target = {0.0f, 0.0f, CanvasSize().x, CanvasSize().y};
         else if (!SelectionBounds(level, target)) return;
 
         EntitiesSnapshot before = CaptureEntitiesSnapshot();
@@ -1053,7 +1097,7 @@ namespace MapEditorInternal {
 
         if (moved == 0) return;
         PushEntitiesUndo(std::move(before), "editor.history.ui_align", moved);
-        MarkUIUnsavedChanges();
+        MarkUnsavedChanges();
     }
 
     void DistributeSelectedUIEntities(const bool horizontally) {
@@ -1092,7 +1136,24 @@ namespace MapEditorInternal {
 
         if (moved == 0) return;
         PushEntitiesUndo(std::move(before), "editor.history.ui_distribute", moved);
-        MarkUIUnsavedChanges();
+        MarkUnsavedChanges();
+    }
+
+    void ZoomUICanvas(const float factor) {
+        ZoomAround({uiPanelSize.x * 0.5f, uiPanelSize.y * 0.5f}, factor);
+    }
+
+    void SetUIPreviewSize(const int width, const int height) {
+        uiPreviewSize = {
+            static_cast<float>(std::clamp(width, MIN_UI_PREVIEW_SIZE, MAX_UI_PREVIEW_SIZE)),
+            static_cast<float>(std::clamp(height, MIN_UI_PREVIEW_SIZE, MAX_UI_PREVIEW_SIZE))
+        };
+        uiCanvasFit = true;
+    }
+
+    Vector2 UIMousePosition() {
+        const Vector2 mouse = EditorMousePosition();
+        return {mouse.x - uiPanelOrigin.x, mouse.y - uiPanelOrigin.y};
     }
 
     void FrameUISelection() {
@@ -1100,7 +1161,7 @@ namespace MapEditorInternal {
     }
 
     void DeleteSelectedUIEntities() {
-        DeleteSelection(LevelManager::CurrentLevel());
+        DeleteUISelection(LevelManager::CurrentLevel());
     }
 
     void DuplicateSelectedUIEntities() {
@@ -1121,15 +1182,13 @@ namespace MapEditorInternal {
 
         // Hit testing and handle placement must use the same current layout
         // values as both the editor drawing pass and the runtime renderer.
-        UISystem::UpdateAllTransforms(
-            level,
-            static_cast<float>(screenWidth),
-            static_cast<float>(screenHeight)
-        );
+        UISystem::UpdateAllTransforms(level, CanvasSize().x, CanvasSize().y);
 
         SyncUISelection(level);
 
-        const Vector2 mouseScreen = MouseInEditorWindow();
+        if (uiCanvasFit) FitCanvas();
+
+        const Vector2 mouseScreen = UIMousePosition();
         const Vector2 mouseCanvas = ScreenToUICanvas(mouseScreen);
 
         // A drag keeps going over a panel, so releasing there still ends it.
@@ -1149,8 +1208,9 @@ namespace MapEditorInternal {
                 const Vector2 mouseDelta = InputManager::GetMouseDelta();
                 uiCanvasPan.x -= mouseDelta.x / uiCanvasZoom;
                 uiCanvasPan.y -= mouseDelta.y / uiCanvasZoom;
+                if (mouseDelta.x != 0.0f || mouseDelta.y != 0.0f) uiCanvasFit = false;
             }
-            else HandleCanvasMouse(level, mouseScreen, mouseCanvas);
+            else if (dragging || !HandleObjectPickOnCanvas()) HandleCanvasMouse(level, mouseScreen, mouseCanvas);
 
             if (!mouseBlockedByImGui) {
                 if (InputManager::GetMouseWheelScrollUp()) ZoomAround(mouseScreen, 1.15f);

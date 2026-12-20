@@ -1,5 +1,5 @@
-// The UI editor canvas. It is drawn by the renderer (OpenGL, in the window
-// the game and the runtime editor use) from the Editor2D::Frame that
+// The UI editor canvas. It is drawn by the renderer into the UI panel's
+// target (Editor::Update) from the Editor2D::Frame that
 // UIEditorFrame.cpp builds - the picture follows the game's UI math (see the
 // notes there). This file only reads; it changes no values.
 

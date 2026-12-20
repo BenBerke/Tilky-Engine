@@ -20,7 +20,7 @@ local red = Vector4(1, 0, 0, 1)
 local zero = Vector3()          -- all zeros
 ```
 
-Pass every component or none: `Vector3(1, 2)` is an error.
+Pass every component or none. (`Vector3(1, 2)` gives a `z` of 0; the other two raise an error.)
 
 ---
 
@@ -28,8 +28,8 @@ Pass every component or none: `Vector3(1, 2)` is an error.
 
 | Name | Vector2 | Vector3 | Vector4 | |
 |---|:---:|:---:|:---:|---|
-| `x`, `y` | ✓ | ✓ | ✓ | read/write |
-| `z` | | ✓ | ✓ | read/write |
+| `x`, `y` | ✓ | ✓ | ✓ | read/write, but read-only on a `Vector3` in a variable ([why](#vectors-in-variables)) |
+| `z` | | ✓ | ✓ | the same |
 | `w` | | | ✓ | read/write |
 | `length` | ✓ | ✓ | | read-only. Length of the vector. |
 | `lengthSquared` | ✓ | ✓ | | read-only. Cheaper than `length`; fine for comparing distances. |
@@ -51,7 +51,7 @@ end
 | `a + b`, `a - b` | Added or subtracted per component. |
 | `a * b`, `a / b` | Multiplied or divided per component. |
 | `v * 2`, `2 * v` | Every component times a number. |
-| `v / 2` | Every component divided by a number. (`2 / v` is not supported.) |
+| `v / 2` | Every component divided by a number. `2 / v` only works with a `Vector3`. |
 | `-v` | Every component negated. |
 | `a == b` | `true` if every component is exactly equal. |
 | `tostring(v)` | Text like `Vector3(1, 2, 3)`. `Debug.Print(v)` does this for you. |
@@ -76,22 +76,23 @@ entity.sprite.color.w = 0.5             -- half transparent
 The same goes for colours, velocities and every other writable vector property. Read-only ones
 such as `camera.forward` raise an error instead.
 
-## Vectors in variables are copies
+## Vectors in variables
 
-A vector you put in a variable or a table is your own **copy**. Changing it changes nothing else:
+A `Vector3` is a **value**, like a number. That makes it very fast, and it means one in a variable
+can't be changed one component at a time. Make a new one:
 
 ```lua
 local start = entity.transform.position
-start.y = 50                            -- only changes `start`
+start = Vector3(start.x, 50, start.z)   -- `start.y = 50` is an error
 entity.transform.position = start       -- now the entity moves
 ```
 
-The other way round is safe too: after `entity.transform.position = p`, changing `p` doesn't
-move the entity again.
+A vector inside a table or a component can be changed directly: `points[1].y = 50` and
+`entity.transform.position.y += 10` both work. The engine rewrites `<something>.<name>.x = value`
+when it loads your script, so that it puts a whole new vector there.
 
-This works because the engine rewrites `<something>.<property>.x = value` when it loads your
-script, so only a direct `a.b.position.y = ...` assignment writes through. Going through a
-variable (`local p = a.b.position; p.y = ...`) always changes the copy.
+`Vector2` and `Vector4` in a variable can be changed (`size.x = 10`). What you get from a component
+is your own copy, so that changes nothing else until you assign it back.
 
 ---
 

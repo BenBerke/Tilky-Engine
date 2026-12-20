@@ -18,9 +18,12 @@
 #include <vector>
 
 #include "src/Runtime/RuntimeSession.cpp"
+#include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 #include "Headers/Editor/Editor.hpp"
 #include "Headers/Editor/ImGuiDrawFunctions.hpp"
+#include "Headers/Editor/ScriptIntellisense.hpp"
+#include "Headers/Editor/ScriptTypeCheck.hpp"
 #include "Headers/Engine/InputManager.hpp"
 #include "Headers/Engine/Local/Local.hpp"
 #include "Headers/Map/LevelManager.hpp"
@@ -34,6 +37,11 @@
 #include "Headers/TagRegistry.hpp"
 
 namespace fs = std::filesystem;
+
+// Used instead of the engine's (this file is linked first): tests replace
+// engine functions with their own (Game.Signal, math.random) to see the calls,
+// so the engine's tables stay open, and names are looked up every time.
+void luau::state::sandbox(const luau::table&) const { lua_setsafeenv(L, LUA_GLOBALSINDEX, false); }
 
 Uint64 HarnessCounter() {
     static Uint64 counter = 0;
@@ -615,7 +623,49 @@ static int CheckCarry() {
     return failures;
 }
 
+// --check-scripts: what the script editor's checks say about every script of
+// the project, one line each. The kit's scripts have to come out clean.
+static int CheckScripts(const fs::path& assets, const fs::path& definitions) {
+    LevelSystem::EnsureScriptingInitialized();
+    std::ofstream(definitions) << ScriptTypeCheck::EngineDefinitions();
+
+    std::vector<std::pair<std::string, ScriptIntellisense::Analysis>> scripts;
+    std::vector<std::string> classes;
+    for (const auto& entry : fs::recursive_directory_iterator(assets)) {
+        if (entry.path().extension() != ".lua") continue;
+        std::ifstream file(entry.path(), std::ios::binary);
+        std::string text((std::istreambuf_iterator<char>(file)), {});
+        std::erase(text, '\r');
+        scripts.emplace_back(fs::relative(entry.path(), assets).generic_string(), ScriptIntellisense::Analyze(std::move(text)));
+        for (const auto& info : scripts.back().second.compiled.classes) classes.push_back(info.name);
+    }
+
+    int problems = 0;
+    double slowest = 0, total = 0;
+    for (const auto& [name, analysis] : scripts) {
+        const auto errors = ScriptIntellisense::CheckSyntax(analysis);
+        for (const auto& error : errors) std::printf("CHECK %s:%d: error: %s\n", name.c_str(), error.line, error.message.c_str());
+        problems += static_cast<int>(errors.size());
+        if (!errors.empty()) continue;
+
+        const auto start = std::chrono::steady_clock::now();
+        const auto found = ScriptTypeCheck::Check(analysis.compiled, classes);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        slowest = std::max(slowest, ms);
+        total += ms;
+        for (const auto& problem : found) std::printf("CHECK %s:%d: %s\n", name.c_str(), problem.line, problem.message.c_str());
+        problems += static_cast<int>(found.size());
+    }
+    std::printf("CHECK done: %zu scripts, %d problems, %.0f ms on average, %.0f ms at most\n", scripts.size(), problems,
+                total / std::max<std::size_t>(1, scripts.size()), slowest);
+    return problems == 0 ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
+    if (argc == 4 && std::strcmp(argv[2], "--check-scripts") == 0) {
+        if (!ProjectManager::LoadProjectMetaData(argv[1])) return 2;
+        return CheckScripts(ProjectManager::GetAssetsPath(), argv[3]);
+    }
     if (argc == 3 && std::strcmp(argv[2], "--roundtrip") == 0) {
         if (!ProjectManager::LoadProjectMetaData(argv[1])) return 2;
         const fs::path settings = fs::path(argv[1]).parent_path() / "ProjectSettings.json";

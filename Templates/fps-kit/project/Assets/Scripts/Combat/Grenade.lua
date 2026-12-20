@@ -100,8 +100,7 @@ function Update()
             if position.y > floor + 2 then
                 resting = false
             else
-                position.y = floor
-                entity.transform.position = position
+                entity.transform.position.y = floor
             end
         end
         return

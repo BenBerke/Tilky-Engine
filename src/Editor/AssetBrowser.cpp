@@ -1578,6 +1578,7 @@ void AssetBrowser::DrawScriptDocument(ScriptDocument& document, ImFont* scriptEd
             doc->syntaxCheckDueTime = -1.0;
             CheckScriptSyntax();
         }
+        TakeTypeCheckResult();
     }
 
     if (windowFocused && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) saveRequested = true;
@@ -1600,12 +1601,16 @@ void AssetBrowser::DrawScriptDocument(ScriptDocument& document, ImFont* scriptEd
     if (openFileIsCode && !doc->syntaxErrors.empty()) {
         // The error count opens and closes the Problems panel.
         ImGui::SameLine();
+        // Either all errors or all warnings: types are only checked without errors.
         const int count = static_cast<int>(doc->syntaxErrors.size());
-        const std::string label = std::string(ICON_FA_CIRCLE_XMARK " ") +
-            (count == 1 ? Loc("editor.script_editor.problems_one") : LocFmt("editor.script_editor.problems_many", {std::to_string(count)})) +
+        const bool warnings = doc->syntaxErrors.front().warning;
+        const std::string label = std::string(warnings ? ICON_FA_TRIANGLE_EXCLAMATION " " : ICON_FA_CIRCLE_XMARK " ") +
+            (count == 1 ? Loc(warnings ? "editor.script_editor.warnings_one" : "editor.script_editor.problems_one")
+                        : LocFmt(warnings ? "editor.script_editor.warnings_many" : "editor.script_editor.problems_many", {std::to_string(count)})) +
             " " + (doc->problemsPanelOpen ? ICON_FA_CHEVRON_DOWN : ICON_FA_CHEVRON_UP) + "###ProblemsToggle";
 
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.42f, 0.42f, 1.0f));
+        const ImVec4 color = warnings ? ImVec4(1.0f, 0.78f, 0.35f, 1.0f) : ImVec4(1.0f, 0.42f, 0.42f, 1.0f);
+        ImGui::PushStyleColor(ImGuiCol_Text, color);
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
         if (ImGui::Button(label.c_str())) doc->problemsPanelOpen = !doc->problemsPanelOpen;
         ImGui::PopStyleColor(2);
@@ -1618,7 +1623,7 @@ void AssetBrowser::DrawScriptDocument(ScriptDocument& document, ImFont* scriptEd
             char error[512];
             std::snprintf(error, sizeof(error), Localisation::Get("editor.script_editor.error_status").c_str(),
                           doc->syntaxErrors.front().line, doc->syntaxErrors.front().message.c_str());
-            ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "%s", error);
+            ImGui::TextColored(color, "%s", error);
             if (ImGui::IsItemHovered()) {
                 ImGui::BeginTooltip();
                 ImGui::PushTextWrapPos(ImGui::GetFontSize() * 40.0f);
@@ -2183,17 +2188,59 @@ void AssetBrowser::CheckScriptSyntax() {
             doc->syntaxErrors.push_back({std::max(1, diagnostic.line), diagnostic.message, diagnostic.column});
     }
     else {
-        doc->syntaxErrors = ScriptIntellisense::CheckSyntax(CurrentScriptAnalysis());
+        std::vector<ScriptIntellisense::SyntaxError> errors = ScriptIntellisense::CheckSyntax(CurrentScriptAnalysis());
+        if (errors.empty()) {
+            // The last warnings stay until the new ones are there, so the list doesn't blink.
+            std::erase_if(doc->syntaxErrors, [](const ScriptIntellisense::SyntaxError& error) { return !error.warning; });
+            StartTypeCheck();
+        }
+        else doc->syntaxErrors = std::move(errors);
         for (ScriptIntellisense::SyntaxError& error : doc->syntaxErrors)
             if (error.exportedBuild) error.message = LocFmt("editor.script_editor.exported_build_error", {error.message});
     }
 
+    ShowProblemMarkers();
+}
+
+void AssetBrowser::StartTypeCheck() {
+    if (doc->typeCheck.valid()) return; // TakeTypeCheckResult starts the next one
+
+    std::vector<std::string> classes;
+    for (const std::string& name : ProjectNames(ScriptIntellisense::StringKind::Script))
+        if (const ScriptIntellisense::Analysis* script = FindOtherScript(name))
+            for (const LuaScriptCompiler::ClassInfo& info : script->compiled.classes) classes.push_back(info.name);
+
+    doc->typeCheckVersion = doc->scriptEditor.GetTextVersion();
+    doc->typeCheck = std::async(std::launch::async, [script = CurrentScriptAnalysis().compiled, classes = std::move(classes)] {
+        return ScriptTypeCheck::Check(script, classes);
+    });
+}
+
+void AssetBrowser::TakeTypeCheckResult() {
+    if (!doc->typeCheck.valid() || doc->typeCheck.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    const std::vector<ScriptTypeCheck::Problem> problems = doc->typeCheck.get();
+
+    // Typed on since: what it says is about an older text.
+    if (doc->typeCheckVersion != doc->scriptEditor.GetTextVersion()) {
+        if (doc->syntaxCheckDueTime < 0.0) CheckScriptSyntax();
+        return;
+    }
+    if (std::ranges::any_of(doc->syntaxErrors, [](const ScriptIntellisense::SyntaxError& error) { return !error.warning; })) return;
+
+    doc->syntaxErrors.clear();
+    for (const ScriptTypeCheck::Problem& problem : problems)
+        doc->syntaxErrors.push_back({.line = problem.line, .message = problem.message, .warning = true});
+    ShowProblemMarkers();
+}
+
+void AssetBrowser::ShowProblemMarkers() {
     // Keep every marker on a line the editor has.
     for (ScriptIntellisense::SyntaxError& error : doc->syntaxErrors) error.line = std::clamp(error.line, 1, std::max(1, doc->scriptEditor.GetTotalLines()));
 
     // Several errors on one line share its marker.
     TextEditor::ErrorMarkers markers;
     for (const ScriptIntellisense::SyntaxError& error : doc->syntaxErrors) {
+        if (error.warning) continue;
         auto [it, inserted] = markers.emplace(error.line, error.message);
         if (!inserted) it->second += "\n" + error.message;
     }
@@ -2209,6 +2256,14 @@ namespace {
     }
 
     constexpr float kProblemLocationPad = 16.0f;
+
+    const char* ProblemIcon(const ScriptIntellisense::SyntaxError& error) {
+        return error.warning ? ICON_FA_TRIANGLE_EXCLAMATION " " : ICON_FA_CIRCLE_XMARK " ";
+    }
+
+    ImVec4 ProblemColor(const ScriptIntellisense::SyntaxError& error) {
+        return error.warning ? ImVec4(1.0f, 0.78f, 0.35f, 1.0f) : ImVec4(1.0f, 0.42f, 0.42f, 1.0f);
+    }
 }
 
 float AssetBrowser::ProblemsPanelHeight() const {
@@ -2245,7 +2300,6 @@ void AssetBrowser::DrawProblemsPanel(const float height) {
         ImGui::TableSetupColumn("##Where", ImGuiTableColumnFlags_WidthFixed, locationWidth + kProblemLocationPad);
         ImGui::TableSetupColumn("##What", ImGuiTableColumnFlags_WidthStretch);
 
-        const ImVec4 errorColor(1.0f, 0.42f, 0.42f, 1.0f);
         const ScriptIntellisense::SyntaxError* clicked = nullptr;
 
         for (int i = 0; i < static_cast<int>(doc->syntaxErrors.size()); ++i) {
@@ -2262,8 +2316,8 @@ void AssetBrowser::DrawProblemsPanel(const float height) {
 
             // The whole row is one button: it goes to the error.
             ImGui::TableSetColumnIndex(0);
-            const std::string location = std::string(ICON_FA_CIRCLE_XMARK " ") + ProblemLocation(error);
-            ImGui::PushStyleColor(ImGuiCol_Text, errorColor);
+            const std::string location = ProblemIcon(error) + ProblemLocation(error);
+            ImGui::PushStyleColor(ImGuiCol_Text, ProblemColor(error));
             if (ImGui::Selectable(location.c_str(), false, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap,
                                   ImVec2(0.0f, rowHeight)))
                 clicked = &error;

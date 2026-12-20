@@ -181,6 +181,7 @@ public:
     enum class PanelTarget {
         Scene,
         Map,
+        UI,
         Count
     };
 

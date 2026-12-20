@@ -36,7 +36,7 @@ namespace MapEditorInternal {
         Canvas canvas;
 
         Vector2 ScreenResolution() {
-            return {static_cast<float>(screenWidth), static_cast<float>(screenHeight)};
+            return uiPreviewSize;
         }
 
         Vector4 Rgba01(const Vector3& color, const float alpha = 1.0f) {
@@ -146,8 +146,8 @@ namespace MapEditorInternal {
         // rotation turns the rect about its own centre, never about `pivot`.
         // `pivot` only decided which point of the element lands on the anchor
         // when UISystem resolved the position; here it is a marker. There is no
-        // separate design resolution: the canvas is the screen size the game
-        // sends as uScreenSize.
+        // separate design resolution: the canvas (uiPreviewSize) stands for the
+        // screen size the game sends as uScreenSize.
         struct ScreenQuad {
             Vector2 corners[4];
             Vector2 pivotMarkerScreen;
@@ -177,7 +177,7 @@ namespace MapEditorInternal {
         void TextEntity(Frame& frame, const ComponentUIText& text, const std::string& shown, const ComponentUITransform& transform) {
             if (shown.empty() || text.color.w <= 0.0f) return;
 
-            const float windowScale = static_cast<float>(screenHeight) / std::max(1.0f, ProjectManager::GetUIReferenceHeight());
+            const float windowScale = uiPreviewSize.y / std::max(1.0f, ProjectManager::GetUIReferenceHeight());
             const float pixelSize = text.fontSize * windowScale * uiCanvasZoom;
             if (!(pixelSize >= 0.5f)) return;
 
@@ -338,11 +338,11 @@ namespace MapEditorInternal {
             for (const UISnapGuide& guide : GetUISnapGuides()) {
                 if (guide.vertical) {
                     const float x = UICanvasToScreen({guide.canvasValue, 0.0f}).x;
-                    canvas.Line({x, 0.0f}, {x, static_cast<float>(screenHeight)});
+                    canvas.Line({x, 0.0f}, {x, uiPanelSize.y});
                 }
                 else {
                     const float y = UICanvasToScreen({0.0f, guide.canvasValue}).y;
-                    canvas.Line({0.0f, y}, {static_cast<float>(screenWidth), y});
+                    canvas.Line({0.0f, y}, {uiPanelSize.x, y});
                 }
             }
 
@@ -363,14 +363,17 @@ namespace MapEditorInternal {
             canvas.SetBlend(false);
         }
 
+        // Small enough to fit above an element in the panel without covering it.
+        constexpr float TAG_FONT_SIZE = 18.0f;
+
         void Tag(Frame& frame, const std::string& text, const Vector2 screenPos) {
             if (text.empty()) return;
-            frame.labels.push_back({text, screenPos, {235.0f / 255.0f, 235.0f / 255.0f, 240.0f / 255.0f, 1.0f}, UI_FONT_SIZE, Editor2D::LabelStyle::Tag});
+            frame.labels.push_back({text, screenPos, {235.0f / 255.0f, 235.0f / 255.0f, 240.0f / 255.0f, 1.0f}, TAG_FONT_SIZE, Editor2D::LabelStyle::Tag});
         }
 
         void CanvasLabels(Frame& frame, Level& level, const std::unordered_map<ID, const ComponentUITransform*>& transformsByOwner) {
             if (const std::string& readout = GetUIDragReadout(); !readout.empty()) {
-                const Vector2 mouse = MouseInEditorWindow();
+                const Vector2 mouse = UIMousePosition();
                 Tag(frame, readout, {mouse.x + 16.0f, mouse.y + 16.0f});
                 return;
             }
@@ -396,7 +399,7 @@ namespace MapEditorInternal {
         using namespace UICanvasFrame;
 
         frame.Clear();
-        frame.view = {{0.0f, 0.0f}, 1.0f, screenWidth, screenHeight};
+        frame.view = {{0.0f, 0.0f}, 1.0f, static_cast<int>(uiPanelSize.x), static_cast<int>(uiPanelSize.y)};
         frame.style = {};
         frame.style.clearColor = Rgba01(backgroundColor);
 
@@ -408,8 +411,8 @@ namespace MapEditorInternal {
         Level& level = editedLayout != nullptr ? *editedLayout : EditorLevel();
         LevelManager::ScopedCurrentLevel editedScope(level);
 
-        // Resolved against the screen size the game sends to uScreenSize.
-        UISystem::UpdateAllTransforms(level, static_cast<float>(screenWidth), static_cast<float>(screenHeight));
+        // Resolved against the previewed screen, as the game does with its own.
+        UISystem::UpdateAllTransforms(level, uiPreviewSize.x, uiPreviewSize.y);
 
         canvas.layer = Layer::Background;
         Checkerboard();
