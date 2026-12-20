@@ -117,6 +117,9 @@ namespace {
             script.publicValues.clear();
             script.schemaHash = 0;
         }
+        else if constexpr (std::is_same_v<T, ComponentUIText> || std::is_same_v<T, ComponentUIButton>) {
+            if (T *component = entity.AddComponent<T>()) DefaultAssets::ApplyTo(*component);
+        }
         else if (!IsSingleComponent<T> || !entity.HasComponent<T>()) entity.AddComponent<T>();
     }
 
@@ -173,7 +176,7 @@ namespace {
         switch (componentType) {
     #define ADD_EDITOR_COMPONENT_CASE(Type, Bit, Storage, LabelKey) \
     case Bit: AddEditorComponent<Type>(entity); break;
-            TILKY_NORMAL_COMPONENTS(ADD_EDITOR_COMPONENT_CASE)
+            TILKY_COMPONENTS(ADD_EDITOR_COMPONENT_CASE)
     #undef ADD_EDITOR_COMPONENT_CASE
             default: break;
         }
@@ -6706,6 +6709,11 @@ namespace ImGuiDrawFunctions {
                 Tooltip(Get("editor.tooltip.entity.take_from_level_copy").c_str());
             }
 
+            if (header.drawMenuItems) {
+                ImGui::Separator();
+                header.drawMenuItems();
+            }
+
             ImGui::Separator();
             if (ImGui::MenuItem(Get("entity.component_menu.remove").c_str(), nullptr, false, header.canRemove))
                 result.removeRequested = true;
@@ -6782,6 +6790,10 @@ namespace ImGuiDrawFunctions {
         particlePreviewAllowed = state.allowParticlePreview;
         bool deleteRequested = false;
 
+        // UI entities have no place in the world: nothing that snaps to or
+        // stands on it, and only the components UI uses.
+        const bool uiEntity = entity.HasComponent<ComponentUITransform>();
+
         ImGui::SetNextWindowSize(ImVec2(340, 0), ImGuiCond_FirstUseEver);
         const std::string entityWindowTitle = state.windowTitle.empty() ? Get("entity.title") : state.windowTitle;
 
@@ -6817,7 +6829,7 @@ namespace ImGuiDrawFunctions {
 
         if (state.allowDelete) {
             // Not the Delete key while typing: it deletes text there.
-            bool deletePressed = !ImGui::GetIO().WantTextInput && InputManager::GetKeyDown(SDL_SCANCODE_DELETE);
+            bool deletePressed = state.allowDeleteKey && !ImGui::GetIO().WantTextInput && InputManager::GetKeyDown(SDL_SCANCODE_DELETE);
 
             if (ImGui::BeginPopup("entity_menu")) {
                 if (DangerMenuAction(Get("common.delete"), "editor.tooltip.entity.common.delete")) deletePressed = true;
@@ -6834,7 +6846,7 @@ namespace ImGuiDrawFunctions {
         DrawPersistenceFields(entity);
 
         // ── Snap to Wall / Snap to Floor, under Persist Between Levels ───────
-        if (state.allowSnapToWall || state.allowSnapToFloor) {
+        if (!uiEntity && (state.allowSnapToWall || state.allowSnapToFloor)) {
             ImGui::PushID("snap_buttons");
 
             using WallSnapStatus = EntityInspectorState::WallSnapStatus;
@@ -6927,7 +6939,7 @@ namespace ImGuiDrawFunctions {
         // A Transform field, drawn here rather than in its foldout. Prefab
         // marks are the Transform's; the component foldouts below start
         // their own.
-        if (ComponentTransform *transform = entity.GetComponent<ComponentTransform>()) {
+        if (ComponentTransform *transform = uiEntity ? nullptr : entity.GetComponent<ComponentTransform>()) {
             ImGui::PushID("height_mode");
             BeginPrefabFields(entity, CMP_TRANSFORM, transform->instanceID);
 
@@ -6966,7 +6978,7 @@ namespace ImGuiDrawFunctions {
 
         // ── Components ───────────────────────────────────────────────────────
         // One foldout per component instance, Unity style. An entity can have
-        // several of every type except Transform; headers of the same type
+        // several of every type except the Transforms; headers of the same type
         // can be dragged onto each other to reorder them - the first one is
         // what entity.<component> returns in Lua. Removing and moving wait
         // until every section is drawn: they shift components around in
@@ -6997,12 +7009,14 @@ namespace ImGuiDrawFunctions {
         ) {
             BeginPrefabFields(entity, componentType, instanceID);
 
+            const bool movable = componentType != CMP_TRANSFORM && componentType != CMP_UI_TRANSFORM;
+
             ComponentHeader header;
             header.label = PrefabCardLabel(entity, componentType, instanceID, label);
             header.componentType = componentType;
             header.instanceID = instanceID;
-            header.canMoveUp = componentType != CMP_TRANSFORM && indexInType > 0;
-            header.canMoveDown = componentType != CMP_TRANSFORM && indexInType + 1 < countInType;
+            header.canMoveUp = movable && indexInType > 0;
+            header.canMoveDown = movable && indexInType + 1 < countInType;
 
             bool enabled = true;
             const std::string enabledTooltip = Get("editor.tooltip.entity.component_enabled");
@@ -7033,10 +7047,29 @@ namespace ImGuiDrawFunctions {
                 case CMP_PARTICLE_EMITTER:
                     if (const auto *c = entity.GetComponentInstance<ComponentParticleEmitter>(instanceID)) { enabled = c->isActive; header.enabled = &enabled; }
                     break;
+                case CMP_UI_SPRITE:
+                    if (const auto *c = entity.GetComponentInstance<ComponentUISprite>(instanceID)) { enabled = c->isActive; header.enabled = &enabled; }
+                    break;
                 default: break;
             }
 
-            if (componentType != CMP_TRANSFORM) {
+            if (componentType == CMP_UI_TRANSFORM) {
+                header.drawMenuItems = [&entity] {
+                    if (!ImGui::MenuItem(Get("editor.ui.transform.reset_all").c_str())) return;
+
+                    if (auto *c = entity.GetComponent<ComponentUITransform>()) {
+                        const ComponentUITransform defaults;
+                        c->position = defaults.position;
+                        c->rotation = defaults.rotation;
+                        c->scale = defaults.scale;
+                        c->anchorMin = defaults.anchorMin;
+                        c->anchorMax = defaults.anchorMax;
+                        c->pivot = defaults.pivot;
+                    }
+                };
+            }
+
+            if (movable) {
                 header.onHeaderItem = [&] {
                     if (ImGui::BeginDragDropSource()) {
                         const ComponentDragPayload payload{componentType, instanceID};
@@ -7077,6 +7110,14 @@ namespace ImGuiDrawFunctions {
                             case CMP_FLIPBOOK:
                                 if (const auto reference = acceptAsset(AssetKind::Flipbook))
                                     if (auto *c = entity.GetComponentInstance<ComponentFlipbook>(instanceID)) c->flipbookFileName = *reference;
+                                break;
+                            case CMP_UI_SPRITE:
+                                if (const auto reference = acceptAsset(AssetKind::Texture))
+                                    if (auto *c = entity.GetComponentInstance<ComponentUISprite>(instanceID)) c->texture = *reference;
+                                break;
+                            case CMP_UI_TEXT:
+                                if (const auto reference = acceptAsset(AssetKind::Font))
+                                    if (auto *c = entity.GetComponentInstance<ComponentUIText>(instanceID)) c->font = *reference;
                                 break;
                             default: break;
                         }
@@ -7123,6 +7164,9 @@ namespace ImGuiDrawFunctions {
                     case CMP_MONSTER_AI:
                         if (auto *c = entity.GetComponentInstance<ComponentMonsterAI>(instanceID)) c->isActive = enabled;
                         break;
+                    case CMP_UI_SPRITE:
+                        if (auto *c = entity.GetComponentInstance<ComponentUISprite>(instanceID)) c->isActive = enabled;
+                        break;
                     default: break;
                 }
             }
@@ -7154,6 +7198,7 @@ namespace ImGuiDrawFunctions {
 #define DRAW_ENTITY_COMPONENT_FOLDOUTS(Type, Bit, Storage, LabelKey) \
         if constexpr (Bit != CMP_SCRIPT) DrawComponentFoldouts(Bit, Get(LabelKey), ComponentInstancesOf<Type>(entity));
 
+        TILKY_UI_COMPONENTS(DRAW_ENTITY_COMPONENT_FOLDOUTS)
         TILKY_NORMAL_COMPONENTS(DRAW_ENTITY_COMPONENT_FOLDOUTS)
 
 #undef DRAW_ENTITY_COMPONENT_FOLDOUTS
@@ -7194,7 +7239,14 @@ namespace ImGuiDrawFunctions {
 
 #define FILL_COMPONENT_NAME(Type, Bit, Storage, LabelKey) \
             componentNames[Bit] = Get(LabelKey);
-            TILKY_NORMAL_COMPONENTS(FILL_COMPONENT_NAME)
+            if (uiEntity) {
+                TILKY_UI_COMPONENTS(FILL_COMPONENT_NAME)
+                // The two others UI uses; a Flipbook plays on its Images.
+                for (const int type : {CMP_SCRIPT, CMP_FLIPBOOK}) componentNames[type] = GetComponentDisplayName(type);
+            }
+            else {
+                TILKY_NORMAL_COMPONENTS(FILL_COMPONENT_NAME)
+            }
 #undef FILL_COMPONENT_NAME
 
             ImGui::Spacing();
@@ -7219,7 +7271,7 @@ namespace ImGuiDrawFunctions {
 
             if (addOpen) {
                 for (int i = 0; i < CMP_COUNT; i++) {
-                    if (i == CMP_TRANSFORM || componentNames[i].empty()) continue;
+                    if (i == CMP_TRANSFORM || i == CMP_UI_TRANSFORM || componentNames[i].empty()) continue;
                     if (SearchCombo::Item(componentNames[i].c_str())) AddEditorComponentByType(entity, i);
                 }
                 SearchCombo::End();
@@ -7246,10 +7298,9 @@ namespace ImGuiDrawFunctions {
             {
                 // A UI entity only reaches the mask while it's drawn under the
                 // post shaders.
-                const bool isUI = entity.componentsMask.test(static_cast<size_t>(CMP_UI_TRANSFORM));
                 PrefabField prefabField("shaderMask");
                 DrawShaderMaskField(entity, Entity::EntityFlag::MASK_ONLY,
-                                    !isUI || entity.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS));
+                                    !uiEntity || entity.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS));
             }
             ImGui::PopID();
         }
@@ -7277,6 +7328,356 @@ namespace ImGuiDrawFunctions {
 
         ImGui::End();
         return deleteRequested;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    //  UI component fields
+    // ─────────────────────────────────────────────────────────────────────────
+
+    // Float3Row for two fields, limited to min..max (both 0: no limit).
+    static Float3RowResult Float2Row(const std::string &label, const char *id, float *v, const float speed,
+                                     const float min, const float max, const char *format, const char *tooltipKey) {
+        Float3RowResult result;
+        RowLabel(label.c_str());
+
+        ImGui::SetNextItemWidth(WidthBeforeReset());
+        result.changed = ImGui::DragFloat2(id, v, speed, min, max, format);
+        Tooltip(Get(tooltipKey).c_str());
+
+        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+        result.reset = ResetIconButton(id);
+        return result;
+    }
+
+    // A UI colour: RGBA 0..1, filling the value column.
+    static void UIColorRow(const std::string &label, Vector4 &color, const char *tooltipKey) {
+        RowLabel(label.c_str());
+        ImGui::ColorEdit4(("##" + label).c_str(), &color.x,
+                          ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf | ImGuiColorEditFlags_Float |
+                          CompactColorFlags(ImGui::GetContentRegionAvail().x, 4));
+        Tooltip(Get(tooltipKey).c_str());
+    }
+
+    struct UIAnchorPreset {
+        const char *labelKey;
+        Vector2 min;
+        Vector2 max;
+    };
+
+    // The first nine, where min and max meet, are the pivot's presets too.
+    static constexpr int UI_POINT_PRESET_COUNT = 9;
+    static const UIAnchorPreset UI_ANCHOR_PRESETS[] = {
+        {"editor.ui.anchor.top_left",           {0.0f, 0.0f}, {0.0f, 0.0f}},
+        {"editor.ui.anchor.top_center",         {0.5f, 0.0f}, {0.5f, 0.0f}},
+        {"editor.ui.anchor.top_right",          {1.0f, 0.0f}, {1.0f, 0.0f}},
+        {"editor.ui.anchor.middle_left",        {0.0f, 0.5f}, {0.0f, 0.5f}},
+        {"editor.ui.anchor.center",             {0.5f, 0.5f}, {0.5f, 0.5f}},
+        {"editor.ui.anchor.middle_right",       {1.0f, 0.5f}, {1.0f, 0.5f}},
+        {"editor.ui.anchor.bottom_left",        {0.0f, 1.0f}, {0.0f, 1.0f}},
+        {"editor.ui.anchor.bottom_center",      {0.5f, 1.0f}, {0.5f, 1.0f}},
+        {"editor.ui.anchor.bottom_right",       {1.0f, 1.0f}, {1.0f, 1.0f}},
+        {"editor.ui.anchor.horizontal_stretch", {0.0f, 0.5f}, {1.0f, 0.5f}},
+        {"editor.ui.anchor.vertical_stretch",   {0.5f, 0.0f}, {0.5f, 1.0f}},
+        {"editor.ui.anchor.full_stretch",       {0.0f, 0.0f}, {1.0f, 1.0f}},
+    };
+
+    // A dropdown of the first `count` presets as little pictures, three a row.
+    // Its preview names the preset min and max are at. `drawBelow` adds to the
+    // open list. Returns the one clicked, or null.
+    static const UIAnchorPreset *UIAnchorPresetRow(const std::string &label, const int count, const Vector2 &min, const Vector2 &max,
+                                                   const std::function<void()> &drawBelow = {}) {
+        const UIAnchorPreset *picked = nullptr;
+        const auto same = [](const Vector2 &a, const Vector2 &b) { return a.x == b.x && a.y == b.y; };
+
+        const char *currentKey = "editor.ui.anchor.custom";
+        for (int i = 0; i < count; ++i)
+            if (same(UI_ANCHOR_PRESETS[i].min, min) && same(UI_ANCHOR_PRESETS[i].max, max)) currentKey = UI_ANCHOR_PRESETS[i].labelKey;
+
+        if (!ImGui::BeginCombo(LabelRow(label).c_str(), Get(currentKey).c_str(), ImGuiComboFlags_HeightLargest)) return nullptr;
+
+        constexpr float buttonSize = 34.0f;
+        constexpr float iconSize = 24.0f;
+        constexpr ImU32 markColor = IM_COL32(95, 175, 255, 255);
+
+        for (int i = 0; i < count; ++i) {
+            const UIAnchorPreset &preset = UI_ANCHOR_PRESETS[i];
+
+            if (i == UI_POINT_PRESET_COUNT) ImGui::Separator();
+            if (i % 3 != 0) ImGui::SameLine();
+
+            ImGui::PushID(i);
+            if (ImGui::Button("##preset", ImVec2(buttonSize, buttonSize))) {
+                picked = &preset;
+                ImGui::CloseCurrentPopup();
+            }
+            Tooltip(Get(preset.labelKey).c_str());
+
+            const ImVec2 itemMin = ImGui::GetItemRectMin();
+            const ImVec2 boxMin(itemMin.x + (buttonSize - iconSize) * 0.5f, itemMin.y + (buttonSize - iconSize) * 0.5f);
+            const ImVec2 markMin(boxMin.x + preset.min.x * iconSize, boxMin.y + preset.min.y * iconSize);
+            const ImVec2 markMax(boxMin.x + preset.max.x * iconSize, boxMin.y + preset.max.y * iconSize);
+
+            ImDrawList *drawList = ImGui::GetWindowDrawList();
+            drawList->AddRect(boxMin, ImVec2(boxMin.x + iconSize, boxMin.y + iconSize), ImGui::GetColorU32(ImGuiCol_TextDisabled));
+            if (same(preset.min, preset.max)) drawList->AddCircleFilled(markMin, 3.0f, markColor);
+            else {
+                drawList->AddRectFilled(markMin, markMax, IM_COL32(95, 175, 255, 110));
+                drawList->AddRect(markMin, markMax, markColor);
+            }
+            ImGui::PopID();
+        }
+
+        if (drawBelow) drawBelow();
+
+        ImGui::EndCombo();
+        return picked;
+    }
+
+    // The element's own box, with a dot to drag for the pivot.
+    static void DrawUIPivotDiagram(Vector2 &pivot) {
+        constexpr float size = 110.0f;
+
+        ImGui::Separator();
+        ImGui::InvisibleButton("##UIPivotDiagram", ImVec2(size, size));
+        const ImVec2 boxMin = ImGui::GetItemRectMin();
+        const ImVec2 boxMax = ImGui::GetItemRectMax();
+
+        if (ImGui::IsItemActive()) {
+            const ImVec2 mouse = ImGui::GetMousePos();
+            pivot = {std::clamp((mouse.x - boxMin.x) / size, 0.0f, 1.0f), std::clamp((mouse.y - boxMin.y) / size, 0.0f, 1.0f)};
+        }
+        Tooltip(Get("editor.ui.transform.pivot_diagram_hint").c_str());
+
+        const ImU32 lineColor = ImGui::GetColorU32(ImGuiCol_Border);
+        const ImVec2 middle((boxMin.x + boxMax.x) * 0.5f, (boxMin.y + boxMax.y) * 0.5f);
+        const ImVec2 dot(boxMin.x + pivot.x * size, boxMin.y + pivot.y * size);
+
+        ImDrawList *drawList = ImGui::GetWindowDrawList();
+        drawList->AddRectFilled(boxMin, boxMax, ImGui::GetColorU32(ImGuiCol_FrameBg));
+        drawList->AddLine(ImVec2(middle.x, boxMin.y), ImVec2(middle.x, boxMax.y), lineColor);
+        drawList->AddLine(ImVec2(boxMin.x, middle.y), ImVec2(boxMax.x, middle.y), lineColor);
+        drawList->AddRect(boxMin, boxMax, ImGui::GetColorU32(ImGuiCol_TextDisabled));
+        drawList->AddCircleFilled(dot, 5.0f, IM_COL32(90, 220, 255, 255));
+        drawList->AddCircle(dot, 5.0f, IM_COL32(20, 20, 20, 255), 0, 1.5f);
+    }
+
+    static void DrawUITransformFields(ComponentUITransform &transform) {
+        // Position and rotation belong to each instance, never a prefab field.
+        if (Float2Row(Get("editor.ui.transform.position"), "##UIPosition", &transform.position.x, 1.0f, 0.0f, 0.0f, "%.1f",
+                      "editor.ui.transform.tooltip_position").reset) transform.position = {0.0f, 0.0f};
+
+        RowLabel(Get("editor.ui.transform.rotation").c_str());
+        ImGui::SetNextItemWidth(WidthBeforeReset());
+        ImGui::DragFloat("##UIRotation", &transform.rotation, 1.0f, 0.0f, 0.0f, "%.2f deg");
+        Tooltip(Get("editor.ui.transform.tooltip_rotation").c_str());
+        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+        if (ResetIconButton("##UIRotation")) transform.rotation = 0.0f;
+
+        {
+            // No limits: a negative scale flips the element. In pixels, so whole steps.
+            PrefabField prefabField("scale");
+            if (Float2Row(Get("editor.ui.transform.scale"), "##UIScale", &transform.scale.x, 1.0f, 0.0f, 0.0f, "%.1f",
+                          "editor.ui.transform.tooltip_scale").reset) transform.scale = {1.0f, 1.0f};
+        }
+        {
+            PrefabField prefabField("anchorMin");
+            if (Float2Row(Get("editor.ui.transform.anchor_min"), "##UIAnchorMin", &transform.anchorMin.x, 0.001f, 0.0f, 1.0f, "%.3f",
+                          "editor.ui.transform.tooltip_anchor_min").reset) transform.anchorMin = {0.5f, 0.5f};
+        }
+        {
+            PrefabField prefabField("anchorMax");
+            if (Float2Row(Get("editor.ui.transform.anchor_max"), "##UIAnchorMax", &transform.anchorMax.x, 0.001f, 0.0f, 1.0f, "%.3f",
+                          "editor.ui.transform.tooltip_anchor_max").reset) transform.anchorMax = {0.5f, 0.5f};
+        }
+
+        if (const UIAnchorPreset *preset = UIAnchorPresetRow(Get("editor.ui.transform.anchor_presets"),
+                                                             static_cast<int>(std::size(UI_ANCHOR_PRESETS)),
+                                                             transform.anchorMin, transform.anchorMax)) {
+            transform.anchorMin = preset->min;
+            transform.anchorMax = preset->max;
+        }
+
+        // Typed values can be out of range, and Max may not be before Min.
+        transform.anchorMin.x = std::clamp(transform.anchorMin.x, 0.0f, 1.0f);
+        transform.anchorMin.y = std::clamp(transform.anchorMin.y, 0.0f, 1.0f);
+        transform.anchorMax.x = std::clamp(transform.anchorMax.x, transform.anchorMin.x, 1.0f);
+        transform.anchorMax.y = std::clamp(transform.anchorMax.y, transform.anchorMin.y, 1.0f);
+
+        {
+            PrefabField prefabField("pivot");
+            if (Float2Row(Get("editor.ui.transform.pivot"), "##UIPivot", &transform.pivot.x, 0.001f, 0.0f, 1.0f, "%.3f",
+                          "editor.ui.transform.tooltip_pivot").reset) transform.pivot = {0.5f, 0.5f};
+        }
+
+        if (const UIAnchorPreset *preset = UIAnchorPresetRow(Get("editor.ui.transform.pivot_presets"), UI_POINT_PRESET_COUNT,
+                                                             transform.pivot, transform.pivot,
+                                                             [&transform] { DrawUIPivotDiagram(transform.pivot); }))
+            transform.pivot = preset->min;
+
+        transform.pivot.x = std::clamp(transform.pivot.x, 0.0f, 1.0f);
+        transform.pivot.y = std::clamp(transform.pivot.y, 0.0f, 1.0f);
+
+        BeginSection(Get("editor.ui.transform.resolved").c_str());
+        RowLabel(Get("editor.ui.transform.resolved_position").c_str());
+        ImGui::TextDisabled("%.3f, %.3f", transform.resolvedPosition.x, transform.resolvedPosition.y);
+        Tooltip(Get("editor.ui.transform.tooltip_resolved").c_str());
+        RowLabel(Get("editor.ui.transform.resolved_size").c_str());
+        ImGui::TextDisabled("%.3f, %.3f", transform.resolvedSize.x, transform.resolvedSize.y);
+        Tooltip(Get("editor.ui.transform.tooltip_resolved").c_str());
+        EndSection();
+    }
+
+    // `transform` is the owner's, for Set Native Size; may be null.
+    static void DrawUISpriteFields(ComponentUISprite &sprite, ComponentUITransform *transform) {
+        {
+            PrefabField prefabField("texture");
+            RowLabel(Get("inspector.texture").c_str());
+            MapEditorInternal::DrawTextureThumbnailField(sprite.texture, MapEditorInternal::textureFieldSize, nullptr, [&] {
+                const auto *texture = sprite.texture.empty() ? nullptr : MapEditorInternal::GetEditorTexture(sprite.texture);
+                if (texture == nullptr || transform == nullptr || texture->width <= 0 || texture->height <= 0) {
+                    ImGui::NewLine(); // ends the line Clear left open
+                    return;
+                }
+
+                const bool stretched = transform->anchorMin.x != transform->anchorMax.x || transform->anchorMin.y != transform->anchorMax.y;
+                ImGui::BeginDisabled(stretched);
+                if (ImGui::SmallButton(Get("editor.ui.sprite.native_size").c_str()))
+                    transform->scale = {static_cast<float>(texture->width), static_cast<float>(texture->height)};
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
+                    ShowWrappedTooltip(Get(stretched ? "editor.tooltip.ui.sprite.native_size_stretched" : "editor.tooltip.ui.sprite.native_size").c_str());
+            });
+        }
+
+        if (sprite.texture.empty()) {
+            ImGui::PushTextWrapPos(0.0f);
+            SmallMetaText("%s", Get(sprite.fillWhenEmpty ? "editor.ui.sprite.no_texture" : "editor.ui.sprite.no_texture_no_fill").c_str());
+            ImGui::PopTextWrapPos();
+        }
+        else if (MapEditorInternal::GetEditorTexture(sprite.texture) == nullptr) WarningText(Get("editor.ui.sprite.missing_texture").c_str());
+
+        {
+            PrefabField prefabField("color");
+            UIColorRow(Get("editor.ui.sprite.color"), sprite.color, "editor.tooltip.ui.sprite.color");
+        }
+        {
+            PrefabField prefabField("fillWhenEmpty");
+            CheckboxRow(Get("editor.ui.sprite.fill_when_empty").c_str(), &sprite.fillWhenEmpty);
+            Tooltip(Get("editor.tooltip.ui.sprite.fill_when_empty").c_str());
+        }
+        {
+            PrefabField prefabField("drawOrder");
+            ImGui::DragInt(LabelRow(Get("editor.ui.sprite.draw_order")).c_str(), &sprite.drawOrder, 0.1f);
+            Tooltip(Get("editor.tooltip.ui.sprite.draw_order").c_str());
+        }
+    }
+
+    static void DrawUITextFields(ComponentUIText &text) {
+        {
+            PrefabField prefabField("text");
+            const ImVec2 editorMin = ImGui::GetCursorScreenPos();
+            ImGui::InputTextMultiline("##UITextEditor", &text.text, ImVec2(-FLT_MIN, ImGui::GetTextLineHeightWithSpacing() * 5.0f),
+                                      ImGuiInputTextFlags_AllowTabInput);
+
+            if (text.text.empty() && !ImGui::IsItemActive()) {
+                const ImVec2 padding = ImGui::GetStyle().FramePadding;
+                ImGui::GetWindowDrawList()->AddText(ImVec2(editorMin.x + padding.x, editorMin.y + padding.y),
+                                                    ImGui::GetColorU32(ImGuiCol_TextDisabled), Get("editor.ui.text.hint").c_str());
+            }
+        }
+        {
+            PrefabField prefabField("font");
+            MapEditorInternal::DrawAssetField(Get("editor.ui.text.font").c_str(), text.font, AssetKind::Font);
+            if (text.font.empty()) SmallMetaText("%s", Get("editor.ui.text.default_font").c_str());
+        }
+        {
+            PrefabField prefabField("fontSize");
+            if (ImGui::DragFloat(LabelRow(Get("editor.ui.text.font_size")).c_str(), &text.fontSize, 0.25f, 0.0f, 1000.0f, "%.1f"))
+                text.fontSize = std::max(0.0f, text.fontSize);
+            Tooltip(Get("editor.tooltip.ui.text.font_size").c_str());
+        }
+        {
+            PrefabField prefabField("color");
+            UIColorRow(Get("editor.ui.text.color"), text.color, "editor.tooltip.ui.text.color");
+        }
+
+        // Instead of the text above: prefix + a variable's value + suffix.
+        BeginSection(Get("editor.ui.text.variable_section").c_str());
+        {
+            PrefabField prefabField("variable");
+            RowLabel(Get("editor.ui.text.variable").c_str());
+            DrawEventVariablePicker("##Variable", text.variable, -FLT_MIN);
+            Tooltip(Get("editor.ui.text.tooltip.variable").c_str());
+        }
+
+        ImGui::BeginDisabled(text.variable == 0);
+        {
+            PrefabField prefabField("prefix");
+            ImGui::InputText(LabelRow(Get("editor.ui.text.prefix")).c_str(), &text.prefix);
+            Tooltip(Get("editor.ui.text.tooltip.prefix").c_str());
+        }
+        {
+            PrefabField prefabField("suffix");
+            ImGui::InputText(LabelRow(Get("editor.ui.text.suffix")).c_str(), &text.suffix);
+            Tooltip(Get("editor.ui.text.tooltip.suffix").c_str());
+        }
+        ImGui::EndDisabled();
+
+        if (text.variable != 0)
+            SmallMetaText("%s %s", Get("editor.ui.text.shows").c_str(), LevelManager::CurrentLevel().ShownUIText(text).c_str());
+        EndSection();
+    }
+
+    // One state's tint and texture.
+    static void DrawUIButtonState(const char *labelKey, const char *tooltipKey, const char *colorField, Vector4 &color,
+                                  const char *textureField, std::string &texture) {
+        ImGui::PushID(colorField);
+        BeginSection(Get(labelKey).c_str());
+        {
+            PrefabField prefabField(colorField);
+            UIColorRow(Get("editor.ui.button.tint"), color, tooltipKey);
+        }
+        {
+            PrefabField prefabField(textureField);
+            RowLabel(Get("editor.ui.button.texture").c_str());
+            MapEditorInternal::DrawTextureThumbnailField(texture, MapEditorInternal::textureFieldSize,
+                                                         Get("editor.tooltip.ui.button.texture").c_str());
+        }
+        EndSection();
+        ImGui::PopID();
+    }
+
+    static void DrawUIButtonFields(Entity &entity, ComponentUIButton &button) {
+        if (LevelManager::CurrentLevel().ui_buttons.Get(entity.id) != &button) WarningText(Get("editor.ui.button.not_first").c_str());
+        else if (!entity.HasComponent<ComponentUISprite>()) WarningText(Get("editor.ui.button.no_sprite").c_str());
+
+        {
+            PrefabField prefabField("interactable");
+            CheckboxRow(Get("editor.ui.button.interactable").c_str(), &button.interactable);
+            Tooltip(Get("editor.tooltip.ui.button.interactable").c_str());
+        }
+
+        DrawUIButtonState("editor.ui.button.normal", "editor.tooltip.ui.button.normal",
+                          "normalColor", button.normalColor, "normalTexture", button.normalTexture);
+        DrawUIButtonState("editor.ui.button.hover", "editor.tooltip.ui.button.hover",
+                          "hoverColor", button.hoverColor, "hoverTexture", button.hoverTexture);
+        DrawUIButtonState("editor.ui.button.pressed", "editor.tooltip.ui.button.pressed",
+                          "pressedColor", button.pressedColor, "pressedTexture", button.pressedTexture);
+        DrawUIButtonState("editor.ui.button.disabled", "editor.tooltip.ui.button.disabled",
+                          "disabledColor", button.disabledColor, "disabledTexture", button.disabledTexture);
+
+        BeginSection(Get("editor.ui.button.sounds").c_str());
+        {
+            PrefabField prefabField("hoverSound");
+            MapEditorInternal::DrawAssetField(Get("editor.ui.button.hover_sound").c_str(), button.hoverSound, AssetKind::Sound);
+            Tooltip(Get("editor.tooltip.ui.button.hover_sound").c_str());
+        }
+        {
+            PrefabField prefabField("clickSound");
+            MapEditorInternal::DrawAssetField(Get("editor.ui.button.click_sound").c_str(), button.clickSound, AssetKind::Sound);
+            Tooltip(Get("editor.tooltip.ui.button.click_sound").c_str());
+        }
+        EndSection();
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -7342,6 +7743,23 @@ namespace ImGuiDrawFunctions {
                 }
             }
             else ImGui::TextDisabled("Transform component missing");
+        }
+
+        // ════════════════════════════════════════════════════════════════════
+        //  UI components
+        // ════════════════════════════════════════════════════════════════════
+        else if (componentType == CMP_UI_TRANSFORM) {
+            if (auto *c = entity.GetComponent<ComponentUITransform>()) DrawUITransformFields(*c);
+        }
+        else if (componentType == CMP_UI_SPRITE) {
+            if (auto *c = entity.GetComponentInstance<ComponentUISprite>(instanceID))
+                DrawUISpriteFields(*c, entity.GetComponent<ComponentUITransform>());
+        }
+        else if (componentType == CMP_UI_TEXT) {
+            if (auto *c = entity.GetComponentInstance<ComponentUIText>(instanceID)) DrawUITextFields(*c);
+        }
+        else if (componentType == CMP_UI_BUTTON) {
+            if (auto *c = entity.GetComponentInstance<ComponentUIButton>(instanceID)) DrawUIButtonFields(entity, *c);
         }
 
         // ════════════════════════════════════════════════════════════════════
@@ -7911,8 +8329,7 @@ namespace ImGuiDrawFunctions {
         else if (componentType == CMP_FLIPBOOK) {
             auto *c = entity.GetComponentInstance<ComponentFlipbook>(instanceID);
             if (c) {
-                // On a UI entity (the UI editor opens this same inspector) it
-                // drives a UI Sprite, which only ever shows slot 0.
+                // On a UI entity it drives a UI Sprite, which only ever shows slot 0.
                 const bool uiEntity = entity.HasComponent<ComponentUITransform>();
 
                 std::vector<ComponentInstanceID> sprites;
@@ -7939,7 +8356,7 @@ namespace ImGuiDrawFunctions {
                 const auto spriteLabel = [&](const int index) {
                     return index < 0
                         ? Get("component.flipbook.first_sprite")
-                        : Get(uiEntity ? "editor.ui.sprite.title" : "component.sprite") + " " + std::to_string(index + 1);
+                        : Get(uiEntity ? "component.ui_sprite" : "component.sprite") + " " + std::to_string(index + 1);
                 };
 
                 {

@@ -854,7 +854,8 @@ namespace {
         }
     }
 
-    void DeleteSelection(Level& level) {
+    // Not DeleteSelection: in MapEditorInternal that name is the Map's.
+    void DeleteUISelection(Level& level) {
         if (selectedUIEntities.empty()) return;
 
         PushEntitiesUndo(CaptureEntitiesSnapshot(), "editor.history.ui_delete", static_cast<int>(selectedUIEntities.size()));
@@ -918,7 +919,7 @@ namespace {
         if (uiDragMode == UIDragMode::None) {
             HandleNudgeKeys(level);
 
-            if (GetKeyBindDown(KEYBIND_UI_DELETE)) DeleteSelection(level);
+            if (GetKeyBindDown(KEYBIND_UI_DELETE)) DeleteUISelection(level);
             if (GetComboDown(COMBO_UI_DUPLICATE)) DuplicateSelection(level);
             if (GetComboDown(COMBO_UI_SELECT_ALL)) SelectAllUIEntities(level);
         }
@@ -1160,7 +1161,7 @@ namespace MapEditorInternal {
     }
 
     void DeleteSelectedUIEntities() {
-        DeleteSelection(LevelManager::CurrentLevel());
+        DeleteUISelection(LevelManager::CurrentLevel());
     }
 
     void DuplicateSelectedUIEntities() {

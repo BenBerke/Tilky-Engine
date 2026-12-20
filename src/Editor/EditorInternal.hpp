@@ -1249,12 +1249,6 @@ namespace MapEditorInternal {
     // every selected wall, sector or sprite in the current mode, like a drop
     // on a selected item. Other kinds are ignored. False if nothing took it.
     bool AssignAssetToCanvasSelection(AssetKind kind, const std::string& reference);
-    // The UI entity inspector (entity window plus its component windows) for
-    // an entity the UI editor doesn't have selected - the prefab editor's.
-    // idSuffix keeps its windows (and their state) apart from the UI
-    // editor's own; *open goes false when the user closes it.
-    void DrawUIEntityInspectorFor(Entity& entity, const std::string& windowTitle, const std::string& idSuffix, bool* open,
-                                  const std::function<void()>& drawExtras);
     void HandleUIEditorInput(bool mouseBlockedByImGui, bool keyboardBlockedByImgui);
 
     // ---- UI layouts in the UI editor (UIEditorUI.cpp) ---------------------

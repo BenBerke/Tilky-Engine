@@ -93,7 +93,6 @@ std::string PrefabEditor::ReferenceOf(const Document& document) {
 }
 
 void PrefabEditor::DrawDocument(Document& document) {
-    const std::string idSuffix = "##Prefab" + std::to_string(document.id);
     const std::string title = Get("prefab_editor.title") + ": " + document.path.filename().string() +
                               (IsDirty(document) ? "*" : "") + "###PrefabEditor" + std::to_string(document.id);
 
@@ -123,22 +122,15 @@ void PrefabEditor::DrawDocument(Document& document) {
         LevelManager::ScopedCurrentLevel prefabScope(document.prefab);
         Entity& root = document.prefab.entities.front();
 
-        const auto drawExtras = [this, &document] { DrawExtras(document); };
+        ImGuiDrawFunctions::EntityInspectorState& inspector = document.inspector;
+        inspector.windowTitle = title;
+        inspector.allowDelete = false;
+        inspector.allowSnapToFloor = false;
+        inspector.allowSnapToWall = false;
+        inspector.drawExtras = [this, &document] { DrawExtras(document); };
 
-        if (document.prefab.ui_transforms.Has(root.id)) {
-            MapEditorInternal::DrawUIEntityInspectorFor(root, title, idSuffix, &windowOpen, drawExtras);
-        }
-        else {
-            ImGuiDrawFunctions::EntityInspectorState& inspector = document.inspector;
-            inspector.windowTitle = title;
-            inspector.allowDelete = false;
-            inspector.allowSnapToFloor = false;
-            inspector.allowSnapToWall = false;
-            inspector.drawExtras = drawExtras;
-
-            constexpr bool draggable = true;
-            ImGuiDrawFunctions::DrawEntityEditor(root, inspector, &windowOpen, draggable);
-        }
+        constexpr bool draggable = true;
+        ImGuiDrawFunctions::DrawEntityEditor(root, inspector, &windowOpen, draggable);
     }
 
     if (document.saveRequested) {

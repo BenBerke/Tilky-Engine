@@ -76,7 +76,8 @@ goes back). **+ Add** in its toolbar makes one:
 | **Empty** | Only the UI Transform, 100 × 100. |
 
 The entities are listed under **UI Entities** in the Hierarchy and edited in the Inspector, like
-everything else. Double-click one in the Hierarchy to frame it.
+everything else: the same Inspector as a level entity's, without what only makes sense in the world
+(**Snap to Wall**, **Height Mode**, **Parent**...). Double-click one in the Hierarchy to frame it.
 
 The canvas is a game screen of the size picked in the toolbar (1920 × 1080 at first, or any custom
 size). The panel's own size never changes the layout, only how large you see it, so try a few
@@ -88,13 +89,15 @@ An entity field of a script on the level's own UI can point at something in the 
 
 | Field | Lua | Default | Notes |
 |---|---|---|---|
-| **Anchor Min** | `anchorMin` | `0.5, 0.5` | Fractions of the screen. **Presets** sets both anchors at once: corners, edges, centre, and horizontal, vertical or full stretch. |
+| **Anchor Min** | `anchorMin` | `0.5, 0.5` | Fractions of the screen. **Anchor Preset** sets both anchors at once: corners, edges, centre, and horizontal, vertical or full stretch. |
 | **Anchor Max** | `anchorMax` | `0.5, 0.5` | |
-| **Pivot X/Y** | `pivot` | `0.5, 0.5` | Fraction of the element. Drag inside the diagram, or use the presets. |
+| **Pivot** | `pivot` | `0.5, 0.5` | Fraction of the element. **Pivot Preset** has the corners, edges and centre, and a box to drag the pivot in. |
 | **Position** | `position` | `0, 0` | Pixels from the anchor. |
 | **Scale** | `scale` | `1, 1` | **Size in pixels**. The default is a 1 × 1 pixel dot, so set a real size. |
 | **Rotation** | `rotation` | `0` | Degrees. |
 | **Resolved Layout** | `resolvedPosition`, `resolvedSize` | | The computed result, read-only. |
+
+**Reset Transform**, in the component's **⋮** menu, puts every field back to its default.
 
 ### On the canvas
 

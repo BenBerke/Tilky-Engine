@@ -28,6 +28,8 @@ namespace ImGuiDrawFunctions {
         // entity window's title (with its own "###id") and no Delete.
         std::string windowTitle;
         bool allowDelete = true;
+        // The Delete key deletes too. Off for the UI editor, which has its own key.
+        bool allowDeleteKey = true;
         // A Snap to Floor toggle button, for inspectors of a level's
         // entities. The caller fills in snapToFloorOn (and snapToFloorBlocked:
         // a Height Mode other than Free wins) before drawing; a click only
@@ -190,7 +192,9 @@ namespace ImGuiDrawFunctions {
     // An entity's Events and Dispatches sections, each list one prefab
     // field. Call between BeginPrefabFields(entity, -1, 0) and EndPrefabFields.
     void DrawEntityEventSections(Entity &entity, bool draggable);
-    // The entity window: every component is a foldout section in it.
+    // The entity window: every component is a foldout section in it. UI
+    // entities (with a UI Transform) use it too, without the world-only parts:
+    // the snap buttons, Height Mode, Parent.
     bool DrawEntityEditor(Entity &entity, EntityInspectorState &state, bool *open, bool draggable);
 
     // The fields of one component (`instanceID` is a ScriptInstanceID for
@@ -214,6 +218,8 @@ namespace ImGuiDrawFunctions {
         bool canRemove = true;
         // Runs right after the header item, for drag and drop onto it.
         std::function<void()> onHeaderItem;
+        // Adds items to the menu, above Remove.
+        std::function<void()> drawMenuItems;
     };
 
     struct ComponentHeaderResult {
@@ -227,7 +233,7 @@ namespace ImGuiDrawFunctions {
     ComponentHeaderResult DrawComponentHeader(const Entity &entity, const ComponentHeader &header);
 
     // The Persist Between Levels checkbox and, while it's ticked, the
-    // persistence key. Both inspectors; call between BeginPrefabFields(entity,
+    // persistence key. Call between BeginPrefabFields(entity,
     // -1, 0) and the components.
     void DrawPersistenceFields(Entity &entity);
     void SmallMetaText(const char* fmt, ...);
