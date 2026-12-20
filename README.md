@@ -578,12 +578,6 @@ These are the defaults. Every key can be rebound in the editor.
 * [ ] **Modular Networking Architecture:** Implement a customizable low-latency networking framework.
 * [ ] **LAN Multiplayer Support:** Add local network discovery, matchmaking, and direct-IP connections.
 * [ ] **Steam P2P Integration:** Add Steam peer-to-peer networking without requiring dedicated servers.
-
-### 🚀 Production and Distribution
-
-* [ ] **Steamworks Core API Integration:** Add native Steam SDK support for achievements, cloud saves, and overlay hooks.
-* [ ] **Steam Workshop Content Pipeline:** Allow users to package and distribute custom maps and Lua script packs through Steam Workshop.
-
 ---
 
 ## 🤝 Contributing and Credits
