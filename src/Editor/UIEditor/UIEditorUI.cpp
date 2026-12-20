@@ -24,6 +24,7 @@
 #include "Headers/Objects/Prefab.hpp"
 #include "Headers/Objects/UILayouts.hpp"
 #include "Headers/Project/ProjectManager.hpp"
+#include "Headers/Runtime/Renderer/IRenderer.hpp"
 // ASSUMPTION: wherever ComponentUIText / ComponentUISprite / ComponentUITransform
 // actually live in your project (e.g. Components.hpp). Adjust this path -
 // it wasn't part of the files provided as reference.
@@ -37,6 +38,8 @@
 #include <filesystem>
 #include <string>
 #include <functional>
+#include <optional>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -57,23 +60,6 @@ namespace {
     // ImGuiDrawFunctions:: instead of these.
     // ---------------------------------------------------------------------
 
-    void SectionHeader(const char* label) {
-        // A short accent bar in front of the label, in the theme's accent colour.
-        const ImVec2 start = ImGui::GetCursorScreenPos();
-        const float height = ImGui::GetTextLineHeight();
-
-        ImGui::GetWindowDrawList()->AddRectFilled(
-            ImVec2(start.x, start.y + 1.0f),
-            ImVec2(start.x + 3.0f, start.y + height - 1.0f),
-            ImGui::GetColorU32(ImGuiCol_CheckMark),
-            1.5f
-        );
-
-        ImGui::Indent(10.0f);
-        ImGui::TextUnformatted(label);
-        ImGui::Unindent(10.0f);
-    }
-
     void HoverTooltip(const char* text) {
         if (text == nullptr || text[0] == '\0') return;
 
@@ -89,21 +75,6 @@ namespace {
     bool FullWidthButton(const char* label) {
         return ImGui::Button(label, ImVec2(ImGui::GetContentRegionAvail().x, 0.0f));
     }
-
-    // Local "dirty" flag, scoped to the UI Editor. MapEditorUI.cpp's own
-    // hasUnsavedChanges is anonymous-namespace-local to that file (and it is
-    // reference material we must not touch), so there is no shared/global
-    // dirty-state symbol this file can reach.
-    bool uiHasUnsavedChanges = false;
-
-    // Centres the canvas pan on the actual current screen once, the first
-    // time the UI Editor is opened - screenWidth/screenHeight aren't known
-    // at static init time. After that, pan is fully user-controlled (drag
-    // to pan, "Center" button to reset).
-    bool uiCanvasCentered = false;
-
-    // Hierarchy search filter (mirrors hierarchySearchBuf in MapEditorUI.cpp).
-    char uiHierarchySearchBuf[64] = "";
 
     // ---------------------------------------------------------------------
     // UI component identity - the small, fixed set (Transform always
@@ -152,6 +123,7 @@ namespace {
         // Same as ImGuiDrawFunctions::EntityInspectorState's: for the prefab editor.
         std::string windowTitle;
         bool allowDelete = true;
+        bool closeButton = true; // off in the editor's one Inspector, which always stays open
         std::function<void()> drawExtras;
     };
 
@@ -419,7 +391,7 @@ namespace {
     // group (matching how the real DrawComponentFields breaks
     // Transform into separate "Position"/"Rotation"/"Scale" sections rather
     // than one big block), FieldWidth() before fields, and Tooltip() for
-    // hints - not this file's own SectionHeader/HoverTooltip, which are for
+    // hints - not this file's own HoverTooltip, which is for
     // the non-entity panels only (see the file comment at the top).
     // ---------------------------------------------------------------------
 
@@ -549,7 +521,7 @@ namespace {
         ImGuiDrawFunctions::Tooltip(Get("editor.ui.transform.tooltip_resolved").c_str());
         ImGuiDrawFunctions::EndSection();
 
-        if (changed) uiHasUnsavedChanges = true;
+        if (changed) MarkUnsavedChanges();
     }
 
     // Characters, not bytes: a UTF-8 continuation byte doesn't start one.
@@ -659,7 +631,7 @@ namespace {
 
         ImGuiDrawFunctions::EndSection();
 
-        if (changed) uiHasUnsavedChanges = true;
+        if (changed) MarkUnsavedChanges();
     }
 
     // `transform` is the owner's, for Set Native Size; may be null.
@@ -794,7 +766,7 @@ namespace {
 
         ImGuiDrawFunctions::EndSection();
 
-        if (changed) uiHasUnsavedChanges = true;
+        if (changed) MarkUnsavedChanges();
     }
 
     // One state's tint and texture.
@@ -867,7 +839,7 @@ namespace {
         }
         ImGuiDrawFunctions::EndSection();
 
-        if (changed) uiHasUnsavedChanges = true;
+        if (changed) MarkUnsavedChanges();
     }
 
     // ---------------------------------------------------------------------
@@ -979,7 +951,7 @@ namespace {
                 }
                 else if (auto* script = entity.GetScript(instanceID)) script->enabled = enabled;
 
-                uiHasUnsavedChanges = true;
+                MarkUnsavedChanges();
             }
 
             if (result.removeRequested) pendingChange = {PendingChange::Kind::Remove, componentType, instanceID};
@@ -1056,11 +1028,11 @@ namespace {
         switch (pendingChange.kind) {
             case PendingChange::Kind::Remove:
                 RemoveUIComponent(entity, pendingChange.componentType, pendingChange.instanceID);
-                uiHasUnsavedChanges = true;
+                MarkUnsavedChanges();
                 break;
             case PendingChange::Kind::Move:
                 MoveUIComponent(pendingChange.componentType, pendingChange.instanceID, pendingChange.newIndex);
-                uiHasUnsavedChanges = true;
+                MarkUnsavedChanges();
                 break;
             case PendingChange::Kind::None: break;
         }
@@ -1110,7 +1082,7 @@ namespace {
                 else if (addable[state.componentToAdd] == UIComponentType::Flipbook) entity.AddComponent<ComponentFlipbook>();
                 state.addingComponent = false;
                 state.componentToAdd = 0;
-                uiHasUnsavedChanges = true;
+                MarkUnsavedChanges();
             }
 
             ImGui::PopID();
@@ -1131,11 +1103,9 @@ namespace {
         bool deleteRequested = false;
 
         ImGui::SetNextWindowSize(ImVec2(340, 0), ImGuiCond_FirstUseEver);
-        // ASSUMPTION: kInspectorFlags (used for both entity/component windows
-        // in your real code) is file-local to ImGuiDrawFunctions.cpp and not
-        // reachable here - using default flags (none) as the safe fallback.
         const std::string entityWindowTitle = state.windowTitle.empty() ? Get("editor.ui.entity.title") : state.windowTitle;
-        if (!ImGui::Begin(entityWindowTitle.c_str(), open)) {
+        // The flags every inspector has (kInspectorFlags in ImGuiDrawFunctions.cpp).
+        if (!ImGui::Begin(entityWindowTitle.c_str(), state.closeButton ? open : nullptr, ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoCollapse)) {
             ImGui::End();
             return false;
         }
@@ -1151,6 +1121,13 @@ namespace {
                           entity.name.empty() ? "unnamed" : entity.name.c_str(),
                           static_cast<unsigned>(entity.id));
             ImGuiDrawFunctions::DrawInspectorHeader("Entity", hdr);
+        }
+
+        {
+            ImGuiDrawFunctions::PrefabField prefabField("enabled");
+            bool enabled = entity.HasFlag(Entity::EntityFlag::ENABLED);
+            if (ImGui::Checkbox(Get("editor.ui.entity.enabled").c_str(), &enabled)) entity.SetFlag(Entity::EntityFlag::ENABLED, enabled);
+            ImGuiDrawFunctions::Tooltip(Get("editor.tooltip.entity.enabled").c_str());
         }
 
         ImGuiDrawFunctions::BeginSection("Identity");
@@ -1194,120 +1171,150 @@ namespace {
     }
 
     // ---------------------------------------------------------------------
-    // Gate function - called inline from the main panel (mirrors
-    // DrawSelectedEntityInspector()'s call site exactly: resolve the live
-    // Entity* and hand off to the entity editor). Draws nothing itself.
+    // The UI panel's toolbar
     // ---------------------------------------------------------------------
 
-    void DrawSelectedUIEntityInspector(Level& level) {
-        if (selectedUIEntityID == INVALID_ID) return;
-
-        Entity* entity = level.GetEntity(selectedUIEntityID);
-        if (entity == nullptr) {
-            selectedUIEntityID = INVALID_ID;
-            ResetUIInspectorState();
-            return;
-        }
-
-        BeginInspectorEdit(level, uiInspectorEdit, entity->id);
-
-        bool windowOpen = true;
-        const bool deleteRequested = DrawUIEntityEditor(*entity, uiEntityInspectorState, &windowOpen);
-
-        if (deleteRequested) {
-            const ID idToDelete = entity->id;
-            PushEntitiesUndo(CaptureEntitiesSnapshot(), "editor.history.ui_delete");
-            ToggleUIEntitySelection(idToDelete);
-            ResetUIInspectorState();
-            level.DestroyEntity(idToDelete);
-            uiHasUnsavedChanges = true;
-            return;
-        }
-
-        if (!windowOpen) {
-            RecordInspectorEdit(level, uiInspectorEdit);
-            selectedUIEntityID = INVALID_ID;
-            ResetUIInspectorState();
-            return;
-        }
-
-        RecordInspectorEdit(level, uiInspectorEdit);
+    // Puts the next item, `width` wide, on the same line if it still fits:
+    // the toolbar wraps in a narrow panel.
+    void ToolbarSameLine(const float width) {
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const float rowRight = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - style.WindowPadding.x;
+        if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <= rowRight) ImGui::SameLine();
     }
 
-    // ---------------------------------------------------------------------
-    // Canvas view controls - an inline toolbar section in the main panel
-    // (same role as DrawMode()'s block in DrawEditorUI()), not a separate
-    // window. Actual canvas content (checkerboard/grid/entities/gizmos)
-    // is rendered full-screen by UIEditorDraw(), the same way
-    // DrawGrid()/DrawWalls()/DrawEntities() render the Map Editor's view.
-    // ---------------------------------------------------------------------
+    float ButtonWidth(const std::string& label) {
+        return ImGui::CalcTextSize(label.c_str(), nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    }
 
-    void DrawUICanvasViewControls() {
-        if (ImGui::Button("-##UICanvasZoomOut"))
-            uiCanvasZoom = std::clamp(uiCanvasZoom / 1.15f, MIN_UI_CANVAS_ZOOM, MAX_UI_CANVAS_ZOOM);
-        ImGui::SameLine();
-        ImGui::Text("%d%%", static_cast<int>(uiCanvasZoom * 100.0f + 0.5f));
-        ImGui::SameLine();
-        if (ImGui::Button("+##UICanvasZoomIn"))
-            uiCanvasZoom = std::clamp(uiCanvasZoom * 1.15f, MIN_UI_CANVAS_ZOOM, MAX_UI_CANVAS_ZOOM);
+    ImVec2 toolbarPopupPos{};
 
-        ImGui::SameLine(0.0f, 12.0f);
-        if (ImGui::Button(Get("editor.ui.canvas.center").c_str())) {
-            uiCanvasPan = {static_cast<float>(screenWidth) * 0.5f, static_cast<float>(screenHeight) * 0.5f};
-            uiCanvasZoom = 1.0f;
+    // A button with a Font Awesome glyph (`fallback` without the icon font).
+    bool IconButton(const char* id, const char* icon, const char* fallback, const std::string& tooltip) {
+        const float size = ImGui::GetFrameHeight();
+
+        ImGui::PushID(id);
+        if (editorIconFont != nullptr) ImGui::PushFont(editorIconFont, 0.0f);
+        const bool pressed = ImGui::Button(editorIconFont != nullptr ? icon : fallback, ImVec2(size, size));
+        if (editorIconFont != nullptr) ImGui::PopFont();
+        ImGui::PopID();
+
+        HoverTooltip(tooltip.c_str());
+        return pressed;
+    }
+
+    // Opens `popup` under the toolbar button drawn last when it was `pressed`.
+    void OpenToolbarPopup(const bool pressed, const char* popup) {
+        if (!pressed) return;
+
+        toolbarPopupPos = ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + 2.0f);
+        ImGui::OpenPopup(popup);
+    }
+
+    bool BeginToolbarPopup(const char* popup) {
+        ImGui::SetNextWindowPos(toolbarPopupPos, ImGuiCond_Appearing);
+        return ImGui::BeginPopup(popup);
+    }
+
+    struct PreviewPreset {
+        int width, height;
+        const char* ratio;
+    };
+
+    constexpr PreviewPreset PREVIEW_PRESETS[] = {
+        {1280, 720, "16:9"}, {1920, 1080, "16:9"}, {2560, 1440, "16:9"}, {3840, 2160, "16:9"},
+        {1280, 800, "16:10"}, {1920, 1200, "16:10"},
+        {2560, 1080, "21:9"}, {3440, 1440, "21:9"},
+        {800, 600, "4:3"}, {1024, 768, "4:3"}, {1600, 1200, "4:3"},
+    };
+
+    // The game screen the canvas stands for.
+    void DrawPreviewSizePicker() {
+        const int width = static_cast<int>(uiPreviewSize.x);
+        const int height = static_cast<int>(uiPreviewSize.y);
+        const std::string shown = std::to_string(width) + " x " + std::to_string(height);
+
+        OpenToolbarPopup(ImGui::Button((shown + "###UIPreviewSize").c_str()), "##UIPreviewSizePopup");
+        HoverTooltip(Get("editor.ui.preview.tooltip").c_str());
+
+        if (!BeginToolbarPopup("##UIPreviewSizePopup")) return;
+
+        std::string_view lastRatio;
+        for (const PreviewPreset& preset : PREVIEW_PRESETS) {
+            if (lastRatio != preset.ratio) {
+                ImGui::SeparatorText(preset.ratio);
+                lastRatio = preset.ratio;
+            }
+
+            const std::string label = std::to_string(preset.width) + " x " + std::to_string(preset.height);
+            if (ImGui::MenuItem(label.c_str(), nullptr, preset.width == width && preset.height == height))
+                SetUIPreviewSize(preset.width, preset.height);
         }
-        HoverTooltip(Get("editor.ui.canvas.tooltip_center").c_str());
 
-        Spacing();
+        ImGui::SeparatorText(Get("editor.ui.preview.custom").c_str());
 
-        ImGui::SameLine();
-        if (ImGui::Button(Get("editor.ui.canvas.frame").c_str())) FrameUISelection();
-        HoverTooltip(FormatKeyBinds(Get("editor.ui.canvas.tooltip_frame")).c_str());
+        // Applied when the typing ends, not at every digit.
+        static int custom[2] = {};
+        if (ImGui::IsWindowAppearing()) {
+            custom[0] = width;
+            custom[1] = height;
+        }
+        ImGui::SetNextItemWidth(160.0f);
+        ImGui::InputInt2("##UICustomPreviewSize", custom);
+        if (ImGui::IsItemDeactivatedAfterEdit()) {
+            SetUIPreviewSize(custom[0], custom[1]);
+            custom[0] = static_cast<int>(uiPreviewSize.x);
+            custom[1] = static_cast<int>(uiPreviewSize.y);
+        }
 
-        Spacing();
+        ImGui::EndPopup();
+    }
+
+    void DrawCanvasViewMenu() {
+        OpenToolbarPopup(ImGui::Button((Get("editor.ui.view") + "###UIView").c_str()), "##UIViewPopup");
+        if (!BeginToolbarPopup("##UIViewPopup")) return;
 
         ImGui::Checkbox(Get("editor.ui.canvas.grid").c_str(), &showUIGrid);
-        ImGui::SameLine();
         ImGui::Checkbox(Get("editor.ui.canvas.center_lines").c_str(), &showUICenterLines);
-        ImGui::SameLine();
         ImGui::Checkbox(Get("editor.ui.canvas.safe_area").c_str(), &showUISafeArea);
+
+        ImGui::Separator();
 
         ImGui::Checkbox(Get("editor.ui.canvas.snap").c_str(), &uiSnapEnabled);
         HoverTooltip(FormatKeyBinds(Get("editor.ui.canvas.tooltip_snap")).c_str());
-        ImGui::SameLine();
+
         ImGui::BeginDisabled(!uiSnapEnabled);
         ImGui::Checkbox(Get("editor.ui.canvas.snap_elements").c_str(), &uiSnapToElements);
         ImGui::EndDisabled();
         HoverTooltip(Get("editor.ui.canvas.tooltip_snap_elements").c_str());
 
-        // Not user-editable: UI_vs.glsl resolves uPosition/uSize straight
-        // against uScreenSize (the actual current screen), with no separate
-        // design/reference resolution - so the canvas always previews at
-        // whatever the real screen size is, read-only here.
-        ImGuiDrawFunctions::SmallMetaText("%s: %d x %d", Get("editor.ui.canvas.previewing_at").c_str(),
-                                           screenWidth, screenHeight);
+        ImGui::Separator();
 
         if (ImGui::TreeNode(Get("editor.ui.canvas.controls").c_str())) {
-            ImGui::PushTextWrapPos(0.0f);
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26.0f);
             ImGuiDrawFunctions::SmallMetaText("%s", FormatKeyBinds(Get("editor.ui.canvas.controls_text")).c_str());
             ImGui::PopTextWrapPos();
             ImGui::TreePop();
         }
+
+        ImGui::EndPopup();
     }
 
-    // Align/distribute buttons for the selection, and how many are selected.
-    void DrawUIArrangeControls() {
-        if (selectedUIEntities.empty()) return;
+    // Align/distribute for the selection, and what it aligns to.
+    void DrawArrangeMenu() {
+        ImGui::BeginDisabled(selectedUIEntities.empty());
+        OpenToolbarPopup(ImGui::Button((Get("editor.ui.arrange") + "###UIArrange").c_str()), "##UIArrangePopup");
+        ImGui::EndDisabled();
 
-        SectionHeader(Get("editor.ui.arrange").c_str());
-        Spacing();
+        if (!BeginToolbarPopup("##UIArrangePopup")) return;
 
         if (selectedUIEntities.size() > 1)
             ImGuiDrawFunctions::SmallMetaText(Get("editor.ui.arrange.selected_count").c_str(), static_cast<int>(selectedUIEntities.size()));
         else ImGuiDrawFunctions::SmallMetaText("%s", Get("editor.ui.arrange.to_screen").c_str());
 
-        const auto alignButton = [](const char* labelKey, const UIAlignment alignment) {
-            if (ImGui::Button(Get(labelKey).c_str())) AlignSelectedUIEntities(alignment);
+        // Buttons, not menu items, so it stays open: aligning usually takes two.
+        const ImVec2 size(std::max(90.0f, ImGui::GetFontSize() * 5.5f), 0.0f);
+        const auto alignButton = [&size](const char* labelKey, const UIAlignment alignment) {
+            if (ImGui::Button(Get(labelKey).c_str(), size)) AlignSelectedUIEntities(alignment);
         };
 
         alignButton("editor.ui.arrange.left", UI_ALIGN_LEFT);
@@ -1324,306 +1331,25 @@ namespace {
 
         ImGui::BeginDisabled(selectedUIEntities.size() < 3);
         if (ImGui::Button(Get("editor.ui.arrange.distribute_x").c_str())) DistributeSelectedUIEntities(true);
+        HoverTooltip(Get("editor.ui.arrange.tooltip_distribute").c_str());
         ImGui::SameLine();
         if (ImGui::Button(Get("editor.ui.arrange.distribute_y").c_str())) DistributeSelectedUIEntities(false);
-        ImGui::EndDisabled();
         HoverTooltip(Get("editor.ui.arrange.tooltip_distribute").c_str());
+        ImGui::EndDisabled();
 
-        Spacing();
-        ImGui::Separator();
-        Spacing();
+        ImGui::EndPopup();
     }
 
     // ---------------------------------------------------------------------
-    // Hierarchy panel - its own window, matching DrawHierarchyPanel()'s
-    // treatment exactly (search filter included).
+    // Creating UI entities
     // ---------------------------------------------------------------------
 
-    void DrawUIHierarchyPanel(Level& level) {
-        // A window of its own, not the Map's Hierarchy (same title): drawn
-        // here while the map's dock space isn't, that one would be pulled
-        // out of the map's layout. First shown inside the editor window: sized
-        // to its contents it would be taller than the window, and stick out
-        // into a window of its own.
-        {
-            const ImGuiViewport* viewport = ImGui::GetMainViewport();
-            ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + 10.0f, viewport->WorkPos.y + 50.0f), ImGuiCond_FirstUseEver);
-            ImGui::SetNextWindowSize(ImVec2(280.0f, viewport->WorkSize.y * 0.5f), ImGuiCond_FirstUseEver);
-        }
-        ImGui::Begin((Get("editor.ui.hierarchy") + "###UIHierarchy").c_str());
-
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - 4.0f);
-        ImGui::InputText("##UIHierarchySearch", uiHierarchySearchBuf, sizeof(uiHierarchySearchBuf));
-        HoverTooltip(Get("editor.ui.hierarchy.tooltip_filter").c_str());
-
-        ImGui::SameLine(0.0f, 4.0f);
-        if (ClearSearchButton("ClearUIHierarchySearch")) uiHierarchySearchBuf[0] = '\0';
-        HoverTooltip(Get("editor.ui.hierarchy.tooltip_clear_filter").c_str());
-
-        const std::string searchLower = [&] {
-            std::string s = uiHierarchySearchBuf;
-            std::ranges::transform(s, s.begin(), [](const unsigned char c) {
-                return static_cast<char>(std::tolower(c));
-            });
-            return s;
-        }();
-        const bool filtering = !searchLower.empty();
-
-        auto matches = [&](const std::string& label) -> bool {
-            if (!filtering) return true;
-            std::string lower = label;
-            std::transform(lower.begin(), lower.end(), lower.begin(), [](const unsigned char c) {
-                return static_cast<char>(std::tolower(c));
-            });
-            return lower.find(searchLower) != std::string::npos;
-        };
-
-        Spacing();
-        ImGui::Separator();
-        Spacing();
-
-        ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, 12.0f);
-
-        // ---- UI Entities ----
-        {
-            int uiEntityCount = 0;
-            for (Entity& entity : level.entities) if (entity.HasComponent<ComponentUITransform>()) ++uiEntityCount;
-
-            const bool open = ImGui::CollapsingHeader(Get("editor.hierarchy.ui_entities").c_str(),
-                                                      ImGuiTreeNodeFlags_DefaultOpen);
-            DrawCountBadge(uiEntityCount);
-
-            if (open) {
-                ImGui::Indent();
-
-                if (uiEntityCount == 0) {
-                    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
-                    ImGui::TextWrapped("%s", Get("editor.ui.hierarchy.empty").c_str());
-                    ImGui::PopStyleColor();
-                }
-
-                ID entityPendingDelete = INVALID_ID;
-
-                for (Entity& entity : level.entities) {
-                    if (!entity.HasComponent<ComponentUITransform>()) continue;
-
-                    const std::string label = entity.name.empty()
-                    ? (Get("editor.ui.hierarchy.unnamed") + " #" + std::to_string(entity.id)) : entity.name;
-                    if (!matches(label)) continue;
-
-                    ImGui::PushID(static_cast<int>(entity.id));
-
-                    const auto* entityText = entity.GetComponent<ComponentUIText>();
-                    const auto* entitySprite = entity.GetComponent<ComponentUISprite>();
-                    const bool hasText = entityText != nullptr && !entityText->text.empty();
-                    const bool hasSprite = entitySprite != nullptr && !entitySprite->texture.empty();
-
-                    DrawHierarchyTypeIcon(
-                        hasText && hasSprite ? ICON_FA_LAYER_GROUP : hasText ? ICON_FA_FONT : hasSprite ? ICON_FA_IMAGE : ICON_FA_SQUARE,
-                        hasText && hasSprite ? "[T+S]" : hasText ? "[T]" : hasSprite ? "[S]" : "[.]",
-                        ImVec4(0.70f, 0.85f, 1.00f, 1.00f)
-                    );
-                    ImGui::SameLine(0.0f, 6.0f);
-
-                    const bool selected = IsUIEntitySelected(entity.id);
-                    if (ImGui::Selectable(label.c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick)) {
-                        if (GetKeyBind(KEYBIND_UI_ADD_TO_SELECTION)) ToggleUIEntitySelection(entity.id);
-                        else SelectUIEntity(entity.id);
-
-                        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) FrameUISelection();
-                    }
-                    HoverTooltip(FormatKeyBinds(Get("editor.ui.hierarchy.tooltip_entity")).c_str());
-
-                    HierarchyRowDragSource(ENTITY_REF_PAYLOAD, entity.id, label);
-
-                    if (ImGui::BeginPopupContextItem()) {
-                        if (ImGui::MenuItem(Get("editor.delete").c_str())) entityPendingDelete = entity.id;
-                        ImGui::EndPopup();
-                    }
-
-                    ImGui::PopID();
-                }
-
-                ImGui::Unindent();
-
-                if (entityPendingDelete != INVALID_ID) {
-                    PushEntitiesUndo(CaptureEntitiesSnapshot(), "editor.history.ui_delete");
-                    if (IsUIEntitySelected(entityPendingDelete)) ToggleUIEntitySelection(entityPendingDelete);
-                    level.DestroyEntity(entityPendingDelete);
-                    uiHasUnsavedChanges = true;
-                }
-            }
-        }
-
-        // ---- Level objects (sectors, walls, non-UI entities) ----
-        // Listed so they can be dragged onto Entity/Wall/Sector fields from
-        // here too. They're edited in the Map Editor, so clicking one
-        // switches there and selects it - the same as a plain click on it in
-        // the Map Editor's own hierarchy.
-        {
-            const bool open = ImGui::CollapsingHeader(Get("editor.hierarchy.sectors").c_str());
-            DrawCountBadge(static_cast<int>(level.sectors.size()));
-
-            if (open) {
-                ImGui::Indent();
-
-                for (const Sector& sector : level.sectors) {
-                    const std::string label = SectorHierarchyLabel(sector);
-                    if (!matches(label)) continue;
-
-                    ImGui::PushID(static_cast<int>(sector.id));
-
-                    DrawHierarchyTypeIcon(ICON_FA_DRAW_POLYGON, "[S]", ImVec4(0.70f, 0.85f, 1.00f, 1.00f));
-                    ImGui::SameLine(0.0f, 6.0f);
-
-                    const bool selected = std::ranges::find(selectedSectors, sector.id) != selectedSectors.end();
-                    if (ImGui::Selectable(label.c_str(), selected)) {
-                        currentState = STATE_MAP;
-                        ClearSelectionsExcept(EventOwnerKind::SECTOR);
-                        SelectSector(sector.id);
-                        editingSector = selectedSectorID != INVALID_ID;
-                    }
-
-
-                    ImGui::PopID();
-                }
-
-                ImGui::Unindent();
-            }
-        }
-
-        {
-            const bool open = ImGui::CollapsingHeader("Walls");
-            DrawCountBadge(static_cast<int>(level.walls.size()));
-
-            if (open) {
-                ImGui::Indent();
-
-                for (const Wall& wall : level.walls) {
-                    const std::string label = WallHierarchyLabel(wall);
-                    if (!matches(label)) continue;
-
-                    ImGui::PushID(static_cast<int>(wall.id));
-
-                    DrawHierarchyTypeIcon(ICON_FA_GRIP_LINES_VERTICAL, "[W]", ImVec4(1.00f, 0.65f, 0.65f, 1.00f));
-                    ImGui::SameLine(0.0f, 6.0f);
-
-                    const bool selected = std::ranges::find(selectedWalls, wall.id) != selectedWalls.end();
-                    if (ImGui::Selectable(label.c_str(), selected)) {
-                        currentState = STATE_MAP;
-                        ClearSelectionsExcept(EventOwnerKind::LINE);
-                        SelectWall(wall.id);
-                    }
-
-
-                    ImGui::PopID();
-                }
-
-                ImGui::Unindent();
-            }
-        }
-
-        {
-            int entityCount = 0;
-            for (Entity& entity : level.entities) if (!entity.HasComponent<ComponentUITransform>()) ++entityCount;
-
-            const bool open = ImGui::CollapsingHeader(Get("editor.hierarchy.entities").c_str());
-            DrawCountBadge(entityCount);
-
-            if (open) {
-                ImGui::Indent();
-
-                for (Entity& entity : level.entities) {
-                    if (entity.HasComponent<ComponentUITransform>()) continue;
-
-                    const std::string label = entity.name + "  (#" + std::to_string(entity.id) + ")";
-                    if (!matches(label)) continue;
-
-                    ImGui::PushID(static_cast<int>(entity.id));
-
-                    DrawHierarchyTypeIcon(ICON_FA_CUBE, "[E]", ImVec4(0.70f, 1.00f, 0.70f, 1.00f));
-                    ImGui::SameLine(0.0f, 6.0f);
-
-                    const bool selected = std::ranges::find(selectedEntities, entity.id) != selectedEntities.end();
-                    if (ImGui::Selectable(label.c_str(), selected)) {
-                        currentState = STATE_MAP;
-                        ClearSelectionsExcept(EventOwnerKind::ENTITY);
-                        SelectEntity(entity.id);
-                        editingEntity = !selectedEntities.empty();
-                    }
-
-                    HierarchyRowDragSource(ENTITY_REF_PAYLOAD, entity.id, label);
-
-                    ImGui::PopID();
-                }
-
-                ImGui::Unindent();
-            }
-        }
-
-        ImGui::PopStyleVar();
-        ImGui::End();
-    }
-
-    // ---------------------------------------------------------------------
-    // Asset Browser panel - MapEditorUI.cpp's own DrawAssetBrowserPanel()
-    // is anonymous-namespace-local there and only ever gets called from
-    // DrawEditorUI(), so it never renders while in the UI Editor. This
-    // mirrors that function's body closely enough to behave the same,
-    // using the same window title and the SAME shared
-    // `assetBrowser`/`assetBrowserInitialized` externs. Its window is the
-    // UI editor's own (###UIAssetBrowser): drawn here while the map's dock
-    // space isn't, the map's one would be pulled out of the map's layout.
-    // ---------------------------------------------------------------------
-
-    void DrawUIAssetBrowserPanel() {
-        if (!assetBrowserInitialized) {
-            assetBrowser.SetRootDirectory(ProjectManager::GetAssetsPath());
-            assetBrowserInitialized = true;
-        }
-
-        // First shown inside the editor window, along its bottom left (sized
-        // to its contents it would stick out, into a window of its own).
-        {
-            const ImGuiViewport* viewport = ImGui::GetMainViewport();
-            ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + 10.0f, viewport->WorkPos.y + viewport->WorkSize.y * 0.58f), ImGuiCond_FirstUseEver);
-            ImGui::SetNextWindowSize(ImVec2(viewport->WorkSize.x * 0.45f, viewport->WorkSize.y * 0.4f), ImGuiCond_FirstUseEver);
-        }
-        ImGui::Begin((Get("editor.asset_browser") + "###UIAssetBrowser").c_str());
-
-        if (ImGui::Button(Get("editor.asset_browser.refresh").c_str()))
-            assetBrowser.Refresh();
-        HoverTooltip(Get("editor.tooltip.asset_browser_refresh").c_str());
-
-        ImGui::SameLine();
-        ImGui::TextDisabled("%s", Get("editor.asset_browser.hint").c_str());
-
-        ImGui::SameLine();
-        assetBrowser.DrawPinFolderButton();
-
-        Spacing();
-
-        assetBrowser.Draw([](const std::string& textureFileName) -> ImTextureID {
-            const EditorTextureCache::Texture* texture = GetEditorTexture(textureFileName);
-            return texture != nullptr ? texture->imguiID : ImTextureID{};
-        });
-
-        ImGui::End();
-
-        assetBrowser.DrawTextEditorWindow(scriptEditorFont);
-        assetBrowser.DrawFlipbookEditorWindows();
-        assetBrowser.DrawPrefabEditorWindows();
-    }
-
-    // ---------------------------------------------------------------------
-    // Dockspace
-    // ---------------------------------------------------------------------
     // The `position` that puts the pivot of an element with `transform`'s
     // anchors on `canvasPoint`: position is measured from the anchor point
     // (see UISystem::UpdateTransform), and the pivot sits on anchor point + position.
     Vector2 PositionAtCanvasPoint(const ComponentUITransform& transform, const Vector2 canvasPoint) {
-        const float width = static_cast<float>(screenWidth);
-        const float height = static_cast<float>(screenHeight);
+        const float width = uiPreviewSize.x;
+        const float height = uiPreviewSize.y;
         const Vector2 anchorPoint = {
             (transform.anchorMin.x + transform.anchorMax.x) * 0.5f * width,
             (transform.anchorMin.y + transform.anchorMax.y) * 0.5f * height
@@ -1631,23 +1357,111 @@ namespace {
         return {canvasPoint.x - anchorPoint.x, canvasPoint.y - anchorPoint.y};
     }
 
-    const Vector2 NEW_UI_ENTITY_SIZE = {100.0f, 100.0f};
+    enum class NewUIElement { Image, Text, Button, Empty };
 
-    // A new empty UI entity centred on `canvasPoint`, selected.
-    void CreateUIEntityAt(const Vector2 canvasPoint) {
+    // A new UI entity centred on `canvasPoint`, with what its kind needs to
+    // show up at once, selected. One undo step. `texture` and `size` are for
+    // an Image made from a dropped texture.
+    void CreateUIEntityAt(const NewUIElement kind, const Vector2 canvasPoint, const std::string& texture = {},
+                          const std::optional<Vector2> size = std::nullopt) {
         Level& level = LevelManager::CurrentLevel();
 
         EntitiesSnapshot before = CaptureEntitiesSnapshot();
         const ID id = level.CreateEntity(true);
 
+        Vector2 newSize = {100.0f, 100.0f};
+
+        if (Entity* entity = level.GetEntity(id)) {
+            const auto addText = [entity](const std::string& shown) {
+                if (ComponentUIText* text = entity->AddComponent<ComponentUIText>()) {
+                    DefaultAssets::ApplyTo(*text);
+                    text->text = shown;
+                }
+            };
+
+            switch (kind) {
+                case NewUIElement::Image:
+                    entity->name = texture.empty() ? "Image" : std::filesystem::path(texture).stem().string();
+                    if (ComponentUISprite* sprite = entity->AddComponent<ComponentUISprite>()) sprite->texture = texture;
+                    break;
+                case NewUIElement::Text:
+                    entity->name = "Text";
+                    newSize = {200.0f, 80.0f};
+                    addText("Text");
+                    break;
+                case NewUIElement::Button:
+                    entity->name = "Button";
+                    // Text has no alignment, it starts at the top-left corner:
+                    // the size that puts this label in the middle.
+                    newSize = {170.0f, 85.0f};
+                    // Dark enough for the white label to be read on. The
+                    // button's state colours multiply it.
+                    if (ComponentUISprite* sprite = entity->AddComponent<ComponentUISprite>()) sprite->color = {0.20f, 0.38f, 0.62f, 1.0f};
+                    if (ComponentUIButton* button = entity->AddComponent<ComponentUIButton>()) DefaultAssets::ApplyTo(*button);
+                    addText("Button");
+                    break;
+                case NewUIElement::Empty:
+                    entity->name = "UI Entity";
+                    break;
+            }
+        }
+
         if (ComponentUITransform* transform = level.ui_transforms.Get(id)) {
-            transform->scale = NEW_UI_ENTITY_SIZE;
+            transform->scale = size.value_or(newSize);
             transform->position = PositionAtCanvasPoint(*transform, canvasPoint);
         }
 
         PushEntitiesUndo(std::move(before), "editor.history.ui_add");
         SelectUIEntity(id);
-        uiHasUnsavedChanges = true;
+    }
+
+    // An Image of the texture's own size, made smaller to fit the screen.
+    void CreateUIImageFromTexture(const std::string& texture, const Vector2 canvasPoint) {
+        std::optional<Vector2> size;
+
+        if (const EditorTextureCache::Texture* loaded = GetEditorTexture(texture); loaded != nullptr && loaded->width > 0 && loaded->height > 0) {
+            const float width = static_cast<float>(loaded->width);
+            const float height = static_cast<float>(loaded->height);
+            const float fit = std::min({1.0f, uiPreviewSize.x / width, uiPreviewSize.y / height});
+            size = Vector2{width * fit, height * fit};
+        }
+
+        CreateUIEntityAt(NewUIElement::Image, canvasPoint, texture, size);
+    }
+
+    // The kinds, in the + Add menu and the canvas's right-click menu.
+    void DrawCreateMenuItems(const Vector2 canvasPoint) {
+        struct Kind {
+            const char* labelKey;
+            const char* tooltipKey;
+            NewUIElement element;
+        };
+        constexpr Kind kinds[] = {
+            {"editor.ui.create.image", "editor.ui.create.tooltip.image", NewUIElement::Image},
+            {"editor.ui.create.text", "editor.ui.create.tooltip.text", NewUIElement::Text},
+            {"editor.ui.create.button", "editor.ui.create.tooltip.button", NewUIElement::Button},
+            {"editor.ui.create.empty", "editor.ui.create.tooltip.empty", NewUIElement::Empty},
+        };
+
+        for (const Kind& kind : kinds) {
+            if (ImGui::MenuItem(Get(kind.labelKey).c_str())) CreateUIEntityAt(kind.element, canvasPoint);
+            HoverTooltip(Get(kind.tooltipKey).c_str());
+        }
+    }
+
+    // The middle of what the panel shows, kept on the game screen.
+    Vector2 NewElementPoint() {
+        return {std::clamp(uiCanvasPan.x, 0.0f, uiPreviewSize.x), std::clamp(uiCanvasPan.y, 0.0f, uiPreviewSize.y)};
+    }
+
+    void DrawAddMenu() {
+        OpenToolbarPopup(ImGui::Button((Get("editor.ui.create") + "###UIAdd").c_str()), "##UIAddPopup");
+        HoverTooltip(Get("editor.ui.create.tooltip").c_str());
+
+        if (BeginToolbarPopup("##UIAddPopup")) {
+            DrawCreateMenuItems(NewElementPoint());
+            ImGui::EndPopup();
+        }
     }
 
     // Right click on the canvas: create here, and for the element clicked
@@ -1661,7 +1475,8 @@ namespace {
 
         if (!ImGui::BeginPopup("##UICanvasContextMenu")) return;
 
-        if (ImGui::MenuItem(Get("editor.ui.context.create_entity").c_str())) CreateUIEntityAt(menuCanvasPoint);
+        ImGui::SeparatorText(Get("editor.ui.context.create").c_str());
+        DrawCreateMenuItems(menuCanvasPoint);
 
         if (menuOnElement && !selectedUIEntities.empty()) {
             ImGui::Separator();
@@ -1683,7 +1498,7 @@ namespace {
         if (prefab == nullptr) return;
 
         if (!prefab->ui_transforms.Has(Prefab::RootOf(*prefab).id)) {
-            spdlog::warn("{} is a world prefab - drop it on the map instead", reference);
+            ImGuiDrawFunctions::ShowNotification(Get("editor.ui.world_prefab").c_str(), true);
             return;
         }
 
@@ -1696,7 +1511,7 @@ namespace {
             transform->position = PositionAtCanvasPoint(*transform, canvasPoint);
 
         SelectUIEntity(id);
-        uiHasUnsavedChanges = true;
+        MarkUnsavedChanges();
     }
 
     // ---------------------------------------------------------------------
@@ -1706,12 +1521,16 @@ namespace {
     // New layouts go here, under Assets.
     constexpr const char* NEW_UI_LAYOUT_FOLDER = "UI Layouts";
 
+    constexpr float LAYOUT_PICKER_WIDTH = 170.0f;
+
     char newLayoutName[64] = "";
     std::string newLayoutError;
 
     // Paste UI waits for the next frame: the panel that asks for it is drawn
     // while the layout is the current level.
     std::uint64_t pendingLayoutPaste = 0;
+    // So does switching to another layout (0 = the level's own UI).
+    std::optional<std::uint64_t> pendingEditedLayout;
 
     std::string LayoutLabel(const std::uint64_t id) {
         const UILayouts::Info* info = UILayouts::Find(id);
@@ -1741,7 +1560,7 @@ namespace {
         for (const Entity& source : bundle.entities) selectedUIEntities.push_back(map.entities.at(source.id));
         selectedUIEntityID = selectedUIEntities.empty() ? INVALID_ID : selectedUIEntities.front();
 
-        uiHasUnsavedChanges = true;
+        MarkUnsavedChanges();
         ImGuiDrawFunctions::ShowNotification(Get("editor.ui.layout.pasted").c_str());
     }
 
@@ -1781,7 +1600,7 @@ namespace {
                 std::string error;
 
                 if (UILayouts::Create(path, &id, &error)) {
-                    SetUIEditedLayout(id);
+                    pendingEditedLayout = id;
                     assetBrowser.Refresh();
                     ImGui::CloseCurrentPopup();
                 }
@@ -1795,24 +1614,18 @@ namespace {
         ImGui::EndPopup();
     }
 
-    // The top of the panel: the level's own UI or one of the project's UI
-    // layouts, and what can be done with the layout.
+    // What the canvas edits - the level's own UI or one of the project's UI
+    // layouts - and a menu with what can be done with it.
     void DrawUILayoutControls() {
         Level& level = EditorLevel();
-
-        SectionHeader(Get("editor.ui.layout.editing").c_str());
-        Spacing();
 
         const std::uint64_t edited = uiEditedLayout;
         std::string preview = edited == 0 ? Get("editor.ui.layout.level_ui") : LayoutLabel(edited);
         if (edited != 0 && UILayouts::IsDirty(edited)) preview += "  *";
 
-        const std::string newLabel = Get("editor.ui.layout.new");
-        const float newWidth = ImGui::CalcTextSize(newLabel.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f;
-        ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - newWidth - ImGui::GetStyle().ItemSpacing.x));
-
+        ImGui::SetNextItemWidth(LAYOUT_PICKER_WIDTH);
         if (SearchCombo::Begin("##UIEditedLayout", preview.c_str())) {
-            if (SearchCombo::Item(Get("editor.ui.layout.level_ui").c_str(), edited == 0)) SetUIEditedLayout(0);
+            if (SearchCombo::Item(Get("editor.ui.layout.level_ui").c_str(), edited == 0)) pendingEditedLayout = 0;
 
             const std::vector<UILayouts::Info>& layouts = UILayouts::List();
             if (!layouts.empty()) SearchCombo::Separator();
@@ -1822,7 +1635,7 @@ namespace {
 
                 std::string label = info.name;
                 if (LevelUsesLayout(level, info.id)) label += "  " + Get("editor.ui.layout.used_marker");
-                if (SearchCombo::Item(label.c_str(), info.id == edited)) SetUIEditedLayout(info.id);
+                if (SearchCombo::Item(label.c_str(), info.id == edited)) pendingEditedLayout = info.id;
 
                 ImGui::PopID();
             }
@@ -1831,84 +1644,153 @@ namespace {
         }
         HoverTooltip(Get("editor.tooltip.ui.layout.editing").c_str());
 
-        ImGui::SameLine();
-        if (ImGui::Button(newLabel.c_str())) {
+        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+        OpenToolbarPopup(IconButton("UILayoutMenuButton", ICON_FA_ELLIPSIS_VERTICAL, ":", Get("editor.tooltip.ui.layout.menu")), "##UILayoutMenu");
+
+        // Opened outside the menu, whose popup closes with the click.
+        bool newLayoutRequested = false;
+
+        if (BeginToolbarPopup("##UILayoutMenu")) {
+            if (ImGui::MenuItem(Get("editor.ui.layout.new").c_str())) newLayoutRequested = true;
+            HoverTooltip(Get("editor.tooltip.ui.layout.new").c_str());
+
+            if (edited != 0) {
+                ImGui::Separator();
+
+                bool used = LevelUsesLayout(level, edited);
+                if (ImGui::MenuItem(Get("editor.ui.layout.use_in_level").c_str(), nullptr, &used)) {
+                    std::vector<std::uint64_t>& list = level.worldSettings.uiLayouts;
+                    if (used) list.push_back(edited);
+                    else std::erase(list, edited);
+
+                    LevelManager::ScopedCurrentLevel levelScope(level);
+                    MarkUnsavedChanges();
+                }
+                HoverTooltip(Get("editor.tooltip.ui.layout.use_in_level").c_str());
+
+                if (ImGui::MenuItem(Get("editor.ui.layout.save").c_str())) {
+                    if (std::string error; UILayouts::Save(edited, &error))
+                        ImGuiDrawFunctions::ShowNotification(Get("editor.ui.layout.saved").c_str());
+                    else ImGuiDrawFunctions::ShowNotification((Get("editor.ui.layout.save_failed") + " " + error).c_str(), true);
+                }
+                HoverTooltip(Get("editor.tooltip.ui.layout.save").c_str());
+
+                if (ImGui::MenuItem(Get("editor.ui.layout.paste").c_str())) pendingLayoutPaste = edited;
+                HoverTooltip(Get("editor.tooltip.ui.layout.paste").c_str());
+
+                ImGui::Separator();
+                ImGui::TextDisabled("%s", Get("editor.ui.layout.links_hint").c_str());
+            }
+
+            ImGui::EndPopup();
+        }
+
+        if (newLayoutRequested) {
             newLayoutName[0] = '\0';
             newLayoutError.clear();
             ImGui::OpenPopup("##NewUILayout");
         }
-        HoverTooltip(Get("editor.tooltip.ui.layout.new").c_str());
         DrawNewLayoutPopup();
-
-        if (edited != 0) {
-            bool used = LevelUsesLayout(level, edited);
-            if (ImGui::Checkbox(Get("editor.ui.layout.use_in_level").c_str(), &used)) {
-                std::vector<std::uint64_t>& list = level.worldSettings.uiLayouts;
-                if (used) list.push_back(edited);
-                else std::erase(list, edited);
-
-                LevelManager::ScopedCurrentLevel levelScope(level);
-                MarkUnsavedChanges();
-            }
-            HoverTooltip(Get("editor.tooltip.ui.layout.use_in_level").c_str());
-
-            if (ImGui::Button(Get("editor.ui.layout.save").c_str())) {
-                if (std::string error; UILayouts::Save(edited, &error))
-                    ImGuiDrawFunctions::ShowNotification(Get("editor.ui.layout.saved").c_str());
-                else ImGuiDrawFunctions::ShowNotification((Get("editor.ui.layout.save_failed") + " " + error).c_str(), true);
-            }
-            HoverTooltip(Get("editor.tooltip.ui.layout.save").c_str());
-
-            ImGui::SameLine();
-            if (ImGui::Button(Get("editor.ui.layout.paste").c_str())) pendingLayoutPaste = edited;
-            HoverTooltip(Get("editor.tooltip.ui.layout.paste").c_str());
-
-            ImGui::TextDisabled("%s", Get("editor.ui.layout.links_hint").c_str());
-        }
-
-        Spacing();
-        ImGui::Separator();
-        Spacing();
     }
 
-    void DrawUIEditorDockSpace() {
-        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    // A strip along the top of the panel, as many rows as the panel's width
+    // needs.
+    void DrawUIToolbar() {
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 4.0f));
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
+        const bool open = ImGui::BeginChild("##UIToolbar", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding,
+                                            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav);
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar();
 
-        ImGui::SetNextWindowPos(viewport->WorkPos);
-        ImGui::SetNextWindowSize(viewport->WorkSize);
-        ImGui::SetNextWindowViewport(viewport->ID);
+        if (open) {
+            const float iconWidth = ImGui::GetFrameHeight();
+            const float innerSpacing = ImGui::GetStyle().ItemInnerSpacing.x;
 
-        constexpr ImGuiWindowFlags flags =
-                ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
-                ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus |
-                ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoBackground;
+            DrawAddMenu();
 
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+            ToolbarSameLine(LAYOUT_PICKER_WIDTH + innerSpacing + iconWidth);
+            DrawUILayoutControls();
 
-        ImGui::Begin("##UIEditorDockspaceHost", nullptr, flags);
-        ImGui::PopStyleVar(3);
+            ToolbarSameLine(ButtonWidth("0000 x 0000"));
+            DrawPreviewSizePicker();
 
-        const ImGuiID dockspaceID = ImGui::GetID("UIEditorDockspace");
-        ImGui::DockSpace(dockspaceID, ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_PassthruCentralNode);
+            // One group, so it wraps whole.
+            const std::string zoom = std::to_string(static_cast<int>(uiCanvasZoom * 100.0f + 0.5f)) + "%";
+            const std::string fitLabel = Get("editor.ui.canvas.fit");
+            const float zoomWidth = ButtonWidth("000%");
+            ToolbarSameLine(iconWidth * 2.0f + zoomWidth + ButtonWidth(fitLabel) + innerSpacing * 3.0f);
 
-        // A UI prefab dropped on the canvas: a new instance with its pivot
-        // under the cursor.
-        std::string droppedPrefab;
-        if (AcceptCanvasAssetDrop(dockspaceID, AssetKind::Prefab, droppedPrefab))
-            PlaceUIPrefab(droppedPrefab, ScreenToUICanvas(MouseInEditorWindow()));
+            ImGui::BeginGroup();
+            if (ImGui::Button("-##UIZoomOut", ImVec2(iconWidth, 0.0f))) ZoomUICanvas(1.0f / 1.15f);
+            ImGui::SameLine(0.0f, innerSpacing);
+            if (ImGui::Button((zoom + "###UIZoomReset").c_str(), ImVec2(zoomWidth, 0.0f))) ZoomUICanvas(1.0f / uiCanvasZoom);
+            HoverTooltip(Get("editor.ui.canvas.tooltip_actual_size").c_str());
+            ImGui::SameLine(0.0f, innerSpacing);
+            if (ImGui::Button("+##UIZoomIn", ImVec2(iconWidth, 0.0f))) ZoomUICanvas(1.15f);
+            ImGui::SameLine(0.0f, innerSpacing);
 
-        ImGui::End();
+            const bool fitted = uiCanvasFit;
+            if (fitted) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+            if (ImGui::Button(fitLabel.c_str())) uiCanvasFit = true;
+            if (fitted) ImGui::PopStyleColor();
+            HoverTooltip(Get("editor.ui.canvas.tooltip_fit").c_str());
+            ImGui::EndGroup();
+
+            ToolbarSameLine(ButtonWidth(Get("editor.ui.view")));
+            DrawCanvasViewMenu();
+
+            ToolbarSameLine(ButtonWidth(Get("editor.ui.arrange")));
+            DrawArrangeMenu();
+
+            ToolbarSameLine(iconWidth);
+            if (IconButton("UIMaximize", uiPanelMaximized ? ICON_FA_COMPRESS : ICON_FA_EXPAND, "[]",
+                           FormatKeyBinds(Get(uiPanelMaximized ? "editor.ui.tooltip.restore" : "editor.ui.tooltip.maximize"))))
+                uiPanelMaximized = !uiPanelMaximized;
+        }
+
+        ImGui::EndChild();
+    }
+
+    // The canvas, which Editor::Update drew into the renderer's UI target,
+    // and what can be dropped on it.
+    void DrawUICanvas() {
+        const ImVec2 min = ImGui::GetCursorScreenPos();
+        const ImVec2 available = ImGui::GetContentRegionAvail();
+        const ImVec2 size = {std::max(std::floor(available.x), 1.0f), std::max(std::floor(available.y), 1.0f)};
+
+        // At the size it was drawn at (last frame's), so a resize never
+        // stretches it. Nothing yet on the frame the tab comes to the front.
+        if (uiPanelShown && canvasRenderer != nullptr) {
+            if (const IRenderer::PanelImage image = canvasRenderer->GetPanelImage(IRenderer::PanelTarget::UI); image.texture != ImTextureID{})
+                ImGui::GetWindowDrawList()->AddImage(image.texture, min, ImVec2(min.x + uiPanelSize.x, min.y + uiPanelSize.y), image.uv0, image.uv1);
+        }
+
+        uiPanelOrigin = {min.x, min.y};
+        uiPanelSize = {size.x, size.y};
+
+        // Takes every button, so clicks reach the canvas instead of dragging
+        // the window around.
+        ImGui::InvisibleButton("##UICanvas", size,
+                               ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
+        uiMouseFree = ImGui::IsItemHovered() || ImGui::IsItemActive();
+
+        if (ImGui::BeginDragDropTarget()) {
+            const Vector2 point = ScreenToUICanvas(UIMousePosition());
+
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::Prefab)))
+                PlaceUIPrefab(AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::Prefab), point);
+
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::Texture)))
+                CreateUIImageFromTexture(AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), AssetKind::Texture), point);
+
+            ImGui::EndDragDropTarget();
+        }
     }
 }
 
 namespace MapEditorInternal {
     using namespace Localisation;
-
-    void MarkUIUnsavedChanges() {
-        uiHasUnsavedChanges = true;
-    }
 
     std::uint64_t uiEditedLayout = 0;
 
@@ -1940,7 +1822,7 @@ namespace MapEditorInternal {
 
     void OpenUILayoutInEditor(const std::uint64_t layoutID) {
         SetUIEditedLayout(layoutID);
-        currentState = STATE_UI;
+        ShowUIPanel();
     }
 
     UIEditedLevelScope::UIEditedLevelScope() {
@@ -1950,11 +1832,11 @@ namespace MapEditorInternal {
     void HandleUIEditorShortcuts(const bool keyboardBlockedByImgui) {
         if (keyboardBlockedByImgui) return;
 
-        if (GetComboDown(COMBO_SAVE)) SaveLevel();
         if (GetComboDown(COMBO_COMMAND_PALETTE)) CommandPalette::Open();
+        if (GetKeyBindDown(KEYBIND_UI_MAXIMIZE)) uiPanelMaximized = !uiPanelMaximized;
 
-        // The same mode keys as the map editor.
-        if (GetKeyBindDown(KEYBIND_TOGGLE_UI_EDITOR)) currentState = STATE_MAP;
+        // The same keys as the Map's.
+        if (GetKeyBindDown(KEYBIND_TOGGLE_UI_EDITOR)) FocusEditorPanel(EditorPanel::Map);
         else if (GetKeyBindDown(KEYBIND_SAVE_AND_PLAY)) SaveAndPlay();
     }
 
@@ -1972,102 +1854,222 @@ namespace MapEditorInternal {
         if (open != nullptr && !*open) statesBySuffix.erase(idSuffix);
     }
 
-    // uiCanvasPan is the canvas-space point at the centre of the screen,
-    // exactly like cameraPos is for WorldToScreen/ScreenToWorld - the UI
-    // canvas is a full-screen view, not a bounded child panel.
+    // uiCanvasPan is the canvas-space point at the centre of the panel,
+    // exactly like cameraPos is for WorldToScreen/ScreenToWorld.
     Vector2 UICanvasToScreen(const Vector2& canvasPos) {
         return {
-            (canvasPos.x - uiCanvasPan.x) * uiCanvasZoom + static_cast<float>(screenWidth) * 0.5f,
-            (canvasPos.y - uiCanvasPan.y) * uiCanvasZoom + static_cast<float>(screenHeight) * 0.5f
+            (canvasPos.x - uiCanvasPan.x) * uiCanvasZoom + uiPanelSize.x * 0.5f,
+            (canvasPos.y - uiCanvasPan.y) * uiCanvasZoom + uiPanelSize.y * 0.5f
         };
     }
 
     Vector2 ScreenToUICanvas(const Vector2& screenPos) {
         return {
-            (screenPos.x - static_cast<float>(screenWidth) * 0.5f) / uiCanvasZoom + uiCanvasPan.x,
-            (screenPos.y - static_cast<float>(screenHeight) * 0.5f) / uiCanvasZoom + uiCanvasPan.y
+            (screenPos.x - uiPanelSize.x * 0.5f) / uiCanvasZoom + uiCanvasPan.x,
+            (screenPos.y - uiPanelSize.y * 0.5f) / uiCanvasZoom + uiCanvasPan.y
         };
     }
 
-    void ClearUIUnsavedChanges() {
-        uiHasUnsavedChanges = false;
+    void ForgetLevelUISelection() {
+        if (uiEditedLayout != 0) return; // a layout's entities stay what they are
+
+        SelectUIEntity(INVALID_ID);
+        hoveredUIEntityID = INVALID_ID;
+        ResetUIInspectorState();
+        uiInspectorEdit = {};
     }
 
-    void DrawUIEditorUI() {
-        if (const std::uint64_t paste = std::exchange(pendingLayoutPaste, 0); paste != 0) PasteLayoutIntoLevelUI(paste);
-
-        // Before the dock space, which fills the work area below it.
-        DrawEditorMenuBar();
-
-        // From here on the edited UI layout (if any) is the current level;
-        // the toolbar, the command palette and the Asset Browser still act
-        // on the level.
+    void DrawUISelectionInspector(const std::string& windowTitle) {
         UIEditedLevelScope editedScope;
-
-        DrawUIEditorDockSpace();
-        {
-            LevelManager::ScopedCurrentLevel levelScope(EditorLevel());
-            DrawEditorToolbar();
-        }
-        DrawUICanvasContextMenu();
-
-        {
-            LevelManager::ScopedCurrentLevel levelScope(EditorLevel());
-            CommandPalette::Draw(KEYSCOPE_UI, [](const KeyBindScope scope) {
-                currentState = STATE_MAP;
-                if (scope == KEYSCOPE_RUNTIME) OpenRuntimeEditor();
-            });
-        }
-
         Level& level = LevelManager::CurrentLevel();
 
-        if (!uiCanvasCentered && screenWidth > 0 && screenHeight > 0) {
-            uiCanvasPan = {static_cast<float>(screenWidth) * 0.5f, static_cast<float>(screenHeight) * 0.5f};
-            uiCanvasCentered = true;
+        Entity* entity = level.GetEntity(selectedUIEntityID);
+        if (entity == nullptr) {
+            SelectUIEntity(INVALID_ID);
+            ResetUIInspectorState();
+            return;
         }
 
-        // Reset component-editor state on any selection change, regardless
-        // of which file caused it (hierarchy click here, canvas click in
-        // UIEditorInput.cpp, creation, deletion).
+        // Whatever changed the selection: a click in the hierarchy or on the
+        // canvas, a new entity, undo.
         if (selectedUIEntityID != lastKnownSelectedUIEntityID) {
             ResetUIInspectorState();
             lastKnownSelectedUIEntityID = selectedUIEntityID;
         }
 
-        std::string panelTitle = Get("editor.ui.title");
-        if (uiEditedLayout != 0 ? UILayouts::IsDirty(uiEditedLayout) : uiHasUnsavedChanges) panelTitle += "  *";
+        uiEntityInspectorState.windowTitle = windowTitle;
+        uiEntityInspectorState.closeButton = false;
 
-        ImGui::Begin(panelTitle.c_str());
+        BeginInspectorEdit(level, uiInspectorEdit, entity->id);
 
-        DrawUILayoutControls();
-
-        // ---- Canvas view (mirrors the "Mode" toolbar section) ----
-        SectionHeader(Get("editor.ui.canvas_view").c_str());
-        Spacing();
-        DrawUICanvasViewControls();
-
-        Spacing();
-        ImGui::Separator();
-        Spacing();
-
-        DrawUIArrangeControls();
-
-        // ---- Inspector (mirrors DrawEditorUI()'s own inline call exactly -
-        // no header, just separator/spacing around it either side) ----
-        DrawSelectedUIEntityInspector(level);
-
-        ImGui::End();
-
-        // ---- Other panels ----
-        DrawUIHierarchyPanel(level);
-        {
-            LevelManager::ScopedCurrentLevel levelScope(EditorLevel());
-            DrawUIAssetBrowserPanel();
+        bool windowOpen = true;
+        if (DrawUIEntityEditor(*entity, uiEntityInspectorState, &windowOpen)) {
+            const ID idToDelete = entity->id;
+            PushEntitiesUndo(CaptureEntitiesSnapshot(), "editor.history.ui_delete");
+            ToggleUIEntitySelection(idToDelete);
+            ResetUIInspectorState();
+            level.DestroyEntity(idToDelete);
+            return;
         }
 
-        // Saved / export messages.
-        ImGuiDrawFunctions::DrawNotification(std::min(ImGui::GetIO().DeltaTime, 0.1f));
+        RecordInspectorEdit(level, uiInspectorEdit);
+
+        if (!windowOpen) {
+            SelectUIEntity(INVALID_ID);
+            ResetUIInspectorState();
+        }
+    }
+
+    void DrawUIHierarchySection(const std::function<bool(const std::string&)>& matches) {
+        UIEditedLevelScope editedScope;
+        Level& level = LevelManager::CurrentLevel();
+
+        int count = 0;
+        for (Entity& entity : level.entities) if (entity.HasComponent<ComponentUITransform>()) ++count;
+
+        // Which UI the rows are from: the one open in the UI panel.
+        const std::string title = Get("editor.hierarchy.ui_entities") + ": " +
+                                  (uiEditedLayout == 0 ? Get("editor.ui.layout.level_ui") : LayoutLabel(uiEditedLayout));
+
+        const bool open = ImGui::CollapsingHeader((title + "###HierarchyUIEntities").c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+        DrawCountBadge(count);
+        if (!open) return;
+
+        ImGui::Indent();
+
+        if (count == 0) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+            ImGui::TextWrapped("%s", Get("editor.ui.hierarchy.empty").c_str());
+            ImGui::PopStyleColor();
+        }
+
+        ID entityPendingDelete = INVALID_ID;
+
+        for (Entity& entity : level.entities) {
+            if (!entity.HasComponent<ComponentUITransform>()) continue;
+
+            const std::string label = (entity.name.empty() ? Get("editor.ui.hierarchy.unnamed") : entity.name) +
+                                      "  (#" + std::to_string(entity.id) + ")";
+            if (!matches(label)) continue;
+
+            ImGui::PushID(static_cast<int>(entity.id));
+
+            const bool hasText = entity.HasComponent<ComponentUIText>();
+            const bool hasSprite = entity.HasComponent<ComponentUISprite>();
+
+            DrawHierarchyTypeIcon(
+                hasText && hasSprite ? ICON_FA_LAYER_GROUP : hasText ? ICON_FA_FONT : hasSprite ? ICON_FA_IMAGE : ICON_FA_SQUARE,
+                hasText && hasSprite ? "[T+S]" : hasText ? "[T]" : hasSprite ? "[S]" : "[UI]",
+                ImVec4(0.95f, 0.80f, 1.00f, 1.00f)
+            );
+            ImGui::SameLine(0.0f, 6.0f);
+
+            if (ImGui::Selectable(label.c_str(), IsUIEntitySelected(entity.id), ImGuiSelectableFlags_AllowDoubleClick)) {
+                if (GetKeyBind(KEYBIND_UI_ADD_TO_SELECTION)) ToggleUIEntitySelection(entity.id);
+                else SelectUIEntity(entity.id);
+
+                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                    ShowUIPanel();
+                    FrameUISelection();
+                }
+            }
+            HoverTooltip(FormatKeyBinds(Get("editor.ui.hierarchy.tooltip_entity")).c_str());
+
+            // Dropped on the Asset Browser it becomes a prefab, which looks
+            // the entity up in the open level.
+            if (uiEditedLayout == 0) HierarchyRowDragSource(ENTITY_REF_PAYLOAD, entity.id, label);
+
+            if (ImGui::BeginPopupContextItem()) {
+                if (ImGui::MenuItem(Get("editor.delete").c_str())) entityPendingDelete = entity.id;
+
+                ImGui::Separator();
+
+                if (ImGui::MenuItem(Get("common.copy_id").c_str())) {
+                    ImGui::SetClipboardText(std::to_string(entity.id).c_str());
+                    ImGuiDrawFunctions::ShowNotification(Get("editor.notification.entity_id_copied").c_str());
+                }
+
+                ImGui::EndPopup();
+            }
+
+            ImGui::PopID();
+        }
+
+        ImGui::Unindent();
+
+        if (entityPendingDelete != INVALID_ID) {
+            PushEntitiesUndo(CaptureEntitiesSnapshot(), "editor.history.ui_delete");
+            if (IsUIEntitySelected(entityPendingDelete)) ToggleUIEntitySelection(entityPendingDelete);
+            level.DestroyEntityAndChildren(entityPendingDelete); // children go with their parent
+        }
+    }
+
+    void DrawUIPanel(const ImGuiID defaultDockID) {
+        // Both change what the panel's scope below is for, so they wait for it.
+        if (const std::uint64_t paste = std::exchange(pendingLayoutPaste, 0); paste != 0) PasteLayoutIntoLevelUI(paste);
+        if (pendingEditedLayout.has_value()) {
+            SetUIEditedLayout(*pendingEditedLayout);
+            pendingEditedLayout.reset();
+        }
+
+        // From here on the edited UI layout (if any) is the current level.
+        UIEditedLevelScope editedScope;
+
+        // As the Map panel's: no scrolling (the wheel zooms), and no keyboard
+        // navigation, so the arrow keys stay the canvas's.
+        constexpr ImGuiWindowFlags panelFlags =
+            ImGuiWindowFlags_NoScrollbar |
+            ImGuiWindowFlags_NoScrollWithMouse |
+            ImGuiWindowFlags_NoCollapse |
+            ImGuiWindowFlags_NoNavInputs;
+
+        const auto drawContents = [](const bool shown) {
+            if (shown) {
+                uiPanelWindowID = ImGui::GetCurrentWindow()->ID;
+                DrawUIToolbar();
+                DrawUICanvas();
+                DrawUICanvasContextMenu();
+            }
+            else uiMouseFree = false;
+            uiPanelShown = shown;
+        };
+
+        std::string title = Get("editor.ui.title");
+        if (uiEditedLayout != 0) title += " - " + LayoutLabel(uiEditedLayout) + (UILayouts::IsDirty(uiEditedLayout) ? " *" : "");
+
+        // Kept for this frame: the toolbar's button changes it half way.
+        const bool maximized = uiPanelMaximized;
+
+        // Drawn while maximized too, empty, so it keeps its place in the dock space.
+        ImGui::SetNextWindowDockID(defaultDockID, ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(900.0f, 600.0f), ImGuiCond_FirstUseEver);
+
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+        const bool open = ImGui::Begin((title + UI_PANEL_WINDOW_NAME).c_str(), &uiPanelVisible, panelFlags | ImGuiWindowFlags_NoBringToFrontOnFocus);
+        ImGui::PopStyleVar();
+        if (!maximized) drawContents(open);
+        ImGui::End();
+
+        static bool wasMaximized = false;
+
+        if (maximized) {
+            const ImGuiViewport* viewport = ImGui::GetMainViewport();
+            ImGui::SetNextWindowPos(viewport->WorkPos);
+            ImGui::SetNextWindowSize(viewport->WorkSize);
+            ImGui::SetNextWindowViewport(viewport->ID);
+            if (!wasMaximized) ImGui::SetNextWindowFocus(); // above the docked panels
+
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+            const bool shown = ImGui::Begin("###UIEditorMaximized", nullptr,
+                                            panelFlags | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                                            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+            ImGui::PopStyleVar(3);
+            drawContents(shown);
+            ImGui::End();
+        }
+
+        wasMaximized = maximized;
     }
 }
-
-// namespace Editor

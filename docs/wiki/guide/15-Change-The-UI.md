@@ -3,7 +3,8 @@
 [Page 10](10-Finish-Your-Game.md) showed what the layouts are. This page shows how they're wired up, so you
 can add to them.
 
-Double-click **UI Layouts/HUD** to follow along. Click things in the UI Editor and look at their inspectors.
+Double-click **UI Layouts/HUD** to follow along. It opens in the UI panel. Click things there and look at them in
+the Inspector.
 
 ## What things draw on top of
 

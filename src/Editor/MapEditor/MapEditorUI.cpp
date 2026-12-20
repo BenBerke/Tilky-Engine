@@ -1059,8 +1059,13 @@ namespace {
     // Window > Reset Layout: the default layout on the next frame.
     bool resetLayoutRequested = false;
 
+    // The UI panel starts as a tab beside Scene, and ImGui brings a tab it
+    // hasn't seen to the front: for this many frames Scene is put back there.
+    constexpr int KEEP_SCENE_TAB_FRAMES = 4;
+    int keepSceneTabFrames = 0;
+
     // The default layout: the Map and Scene panels side by side in the
-    // middle, the inspector and the level's panels as tabs on the right, the
+    // middle with the UI panel as a tab beside Scene, the inspector and the level's panels as tabs on the right, the
     // Asset Browser and the other shared panels as tabs along the bottom.
     // Windows not open now go there when opened.
     void BuildDefaultLayout(const ImGuiID dockspaceID) {
@@ -1079,6 +1084,8 @@ namespace {
 
         ImGui::DockBuilderDockWindow(MAP_PANEL_WINDOW_NAME, map);
         ImGui::DockBuilderDockWindow(SCENE_PANEL_WINDOW_NAME, scene);
+        ImGui::DockBuilderDockWindow(UI_PANEL_WINDOW_NAME, scene);
+        keepSceneTabFrames = KEEP_SCENE_TAB_FRAMES;
 
         // Window names as each panel's Begin() gives them.
         ImGui::DockBuilderDockWindow("###MapInspector", right);
@@ -1280,6 +1287,34 @@ namespace {
         drawList->PopClipRect();
 
         ImGui::End();
+    }
+
+    // The UI panel, the first time ever as a tab behind Scene.
+    void DrawDockedUIPanel(const ImGuiID dockSpaceID) {
+        if (uiPanelVisible) {
+            const ImGuiID windowID = ImHashStr(UI_PANEL_WINDOW_NAME);
+            const bool neverShown = ImGui::FindWindowByID(windowID) == nullptr && ImGui::FindWindowSettingsByID(windowID) == nullptr;
+            // Asked for with its key or button, it is the one to show.
+            if (neverShown && keyboardPanel != EditorPanel::UI) keepSceneTabFrames = KEEP_SCENE_TAB_FRAMES;
+
+            const ImGuiID sceneDock = DockIdOfWindow(ImHashStr(SCENE_PANEL_WINDOW_NAME));
+            DrawUIPanel(sceneDock != 0 ? sceneDock : dockSpaceID);
+        }
+
+        // Closed with its tab's X or from the Window menu.
+        if (!uiPanelVisible) {
+            uiPanelMaximized = false;
+            uiPanelShown = false;
+            uiMouseFree = false;
+        }
+
+        if (keepSceneTabFrames > 0) {
+            --keepSceneTabFrames;
+
+            const ImGuiWindow* scene = ImGui::FindWindowByName(SCENE_PANEL_WINDOW_NAME);
+            if (scene != nullptr && scene->DockNode != nullptr && scene->DockNode->TabBar != nullptr)
+                scene->DockNode->TabBar->NextSelectedTabId = scene->TabId;
+        }
     }
 
     // =========================================================================
@@ -4451,7 +4486,6 @@ namespace {
     void SaveLevelFromEditor() {
         if (Save(Editor::currentMap)) {
             hasUnsavedChanges = false;
-            ClearUIUnsavedChanges();
             ShowNotification(Get("levels.notification.saved").c_str());
         } else ShowNotification(Get("levels.notification.save_failed_check_logs").c_str(), /*isError=*/true);
     }
@@ -4459,7 +4493,6 @@ namespace {
     void SaveAndPlayFromEditor() {
         if (Save(Editor::currentMap)) {
             hasUnsavedChanges = false;
-            ClearUIUnsavedChanges();
             SDL_Log("%s", Editor::currentMap.c_str());
             CancelActiveDrawing(); // don't leave a half-drawn shape pending while playing
 
@@ -4508,11 +4541,10 @@ namespace {
     // front and gives it the keys. The level is no longer saved first -
     // nothing is left for it.
     void OpenRuntimeEditorFromEditor() {
-        // In the UI Editor the mouse isn't over the map.
-        if (!rememberCameraPosition && currentState == STATE_MAP && RuntimeSession::EditorViewRunning())
+        // From the UI panel the mouse isn't over the map.
+        if (!rememberCameraPosition && keyboardPanel != EditorPanel::UI && RuntimeSession::EditorViewRunning())
             MoveRuntimeCameraToMouse();
 
-        currentState = STATE_MAP;
         FocusEditorPanel(EditorPanel::Scene);
     }
 
@@ -4982,7 +5014,6 @@ namespace {
                 // Saved first, so the new editor opens what this one had.
                 if (Save(Editor::currentMap)) {
                     hasUnsavedChanges = false;
-                    ClearUIUnsavedChanges();
                     CancelActiveDrawing();
 
                     if (LaunchEditorAgain()) {
@@ -5165,6 +5196,7 @@ namespace {
                 ImGui::MenuItem(Get("editor.layout_menu.world_settings_visible").c_str(), nullptr, &worldSettingsVisible);
                 ImGui::MenuItem(Get("editor.layout_menu.editor_panel_visible").c_str(), nullptr, &editorPanelVisible);
                 ImGui::MenuItem(Get("editor.layout_menu.asset_browser_visible").c_str(), nullptr, &assetBrowserVisible);
+                ImGui::MenuItem(Get("editor.ui.title").c_str(), nullptr, &uiPanelVisible);
                 ImGui::MenuItem(Get("editor.layout_menu.history_visible").c_str(), nullptr, &historyVisible);
                 ImGui::MenuItem(Get("editor.layout_menu.tag_explorer_visible").c_str(), nullptr, &tagExplorerVisible);
                 ImGui::MenuItem(Get("editor.layout_menu.comments_visible").c_str(), nullptr, &commentsVisible);
@@ -5177,6 +5209,7 @@ namespace {
                     worldSettingsVisible = true;
                     editorPanelVisible = true;
                     assetBrowserVisible = true;
+                    uiPanelVisible = true;
                     resetLayoutRequested = true;
                 }
                 HoverTooltip(Get("editor.tooltip.menu.window.reset_layout").c_str());
@@ -5242,7 +5275,15 @@ namespace {
                 char coordinates[64];
                 std::snprintf(coordinates, sizeof(coordinates), "X:%.2f Y:%.2f", mouseWorld.x, mouseWorld.y);
 
-                const std::string text = Get(modeKey) + " - " + coordinates;
+                std::string text = Get(modeKey) + " - " + coordinates;
+
+                // The mouse's place on the previewed game screen instead.
+                if (keyboardPanel == EditorPanel::UI) {
+                    const Vector2 mouseCanvas = ScreenToUICanvas(UIMousePosition());
+                    std::snprintf(coordinates, sizeof(coordinates), "X:%.0f Y:%.0f", mouseCanvas.x, mouseCanvas.y);
+                    text = Get("editor.ui.title") + " - " + coordinates;
+                }
+
                 ImGui::TextUnformatted(text.c_str());
 
                 ImGui::EndMenuBar();
@@ -5275,33 +5316,26 @@ namespace {
         return pressed;
     }
 
-    // The toolbar's buttons: in a strip along the top of the Map panel, or
-    // floating over the UI editor's canvas.
+    // The toolbar's buttons, in a strip along the top of the Map panel.
     void DrawToolbarButtons() {
         if (ToolbarButton("save", ICON_FA_FLOPPY_DISK, "S", Get("editor.save"), Get("editor.tooltip.save")))
             SaveLevelFromEditor();
 
         ImGui::SameLine();
 
-        // The one history both editors share; greyed out when there's nothing to do.
-        const bool uiState = currentState == STATE_UI;
-
+        // The one history every panel shares; greyed out when there's nothing to do.
         ImGui::BeginDisabled(undoSteps.empty());
         if (ToolbarButton("undo", ICON_FA_ROTATE_LEFT, "<-", Get("editor.combo.undo"),
-                          FormatKeyBinds(Get(uiState ? "editor.tooltip.toolbar.ui_undo" : "editor.tooltip.toolbar.undo")))) {
-            if (uiState) UIEditorUndo();
-            else UndoLastAction();
-        }
+                          FormatKeyBinds(Get("editor.tooltip.toolbar.undo"))))
+            UndoLastAction();
         ImGui::EndDisabled();
 
         ImGui::SameLine();
 
         ImGui::BeginDisabled(redoSteps.empty());
         if (ToolbarButton("redo", ICON_FA_ROTATE_RIGHT, "->", Get("editor.combo.redo"),
-                          FormatKeyBinds(Get(uiState ? "editor.tooltip.toolbar.ui_redo" : "editor.tooltip.toolbar.redo")))) {
-            if (uiState) UIEditorRedo();
-            else RedoLastAction();
-        }
+                          FormatKeyBinds(Get("editor.tooltip.toolbar.redo"))))
+            RedoLastAction();
         ImGui::EndDisabled();
 
         ImGui::SameLine();
@@ -5314,31 +5348,22 @@ namespace {
 
         ImGui::SameLine();
 
-        // Lit in the UI Editor, where it goes back to the map editor.
-        const bool inUIEditor = currentState == STATE_UI;
-        if (inUIEditor) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        const bool uiPressed = inUIEditor
-            ? ToolbarButton("edit_ui", ICON_FA_DISPLAY, "UI", Get("editor.ui.back_to_map_editor"), Get("editor.tooltip.back_to_map_editor"))
-            : ToolbarButton("edit_ui", ICON_FA_DISPLAY, "UI", Get("editor.switch_to_ui"), Get("editor.tooltip.switch_to_ui"));
-        if (inUIEditor) ImGui::PopStyleColor();
-        if (uiPressed) currentState = inUIEditor ? STATE_MAP : STATE_UI;
+        if (ToolbarButton("edit_ui", ICON_FA_DISPLAY, "UI", Get("editor.switch_to_ui"), FormatKeyBinds(Get("editor.tooltip.switch_to_ui"))))
+            ShowUIPanel();
 
-        // The paint selection brush is a map editor tool, lit while on; its
-        // radius beside it.
-        if (!inUIEditor) {
+        ImGui::SameLine();
+
+        // The paint selection brush, lit while on; its radius beside it.
+        const bool paintWasOn = paintSelectTool;
+        if (paintWasOn) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        if (ToolbarButton("paint_select", ICON_FA_PAINTBRUSH, "PS", Get("editor.paint_select"), FormatKeyBinds(Get("editor.tooltip.paint_select"))))
+            paintSelectTool = !paintSelectTool;
+        if (paintWasOn) ImGui::PopStyleColor();
+
+        if (paintSelectTool) {
             ImGui::SameLine();
-
-            const bool paintWasOn = paintSelectTool;
-            if (paintWasOn) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-            if (ToolbarButton("paint_select", ICON_FA_PAINTBRUSH, "PS", Get("editor.paint_select"), FormatKeyBinds(Get("editor.tooltip.paint_select"))))
-                paintSelectTool = !paintSelectTool;
-            if (paintWasOn) ImGui::PopStyleColor();
-
-            if (paintSelectTool) {
-                ImGui::SameLine();
-                ImGui::SetNextItemWidth(110.0f);
-                ImGui::SliderFloat("##PaintSelectRadius", &paintSelectRadius, MIN_PAINT_SELECT_RADIUS, MAX_PAINT_SELECT_RADIUS, Get("editor.paint_select.radius").c_str());
-            }
+            ImGui::SetNextItemWidth(110.0f);
+            ImGui::SliderFloat("##PaintSelectRadius", &paintSelectRadius, MIN_PAINT_SELECT_RADIUS, MAX_PAINT_SELECT_RADIUS, Get("editor.paint_select.radius").c_str());
         }
 
         ImGui::SameLine();
@@ -5377,42 +5402,9 @@ namespace {
 
         ImGui::SetCursorScreenPos(ImVec2(start.x, start.y + height));
     }
-
-    // The UI editor's canvas fills the window, so there the toolbar floats
-    // over its top middle.
-    void DrawToolbarOverlay() {
-        const ImGuiViewport *viewport = ImGui::GetMainViewport();
-        constexpr float margin = 6.0f;
-
-        // WorkPos is already below the main menu bar.
-        ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + margin),
-                                ImGuiCond_Always, ImVec2(0.5f, 0.0f));
-
-        ImGui::SetNextWindowBgAlpha(0.0f);
-
-        constexpr ImGuiWindowFlags overlayFlags =
-                ImGuiWindowFlags_NoDecoration |
-                ImGuiWindowFlags_NoMove |
-                ImGuiWindowFlags_NoSavedSettings |
-                ImGuiWindowFlags_NoFocusOnAppearing |
-                ImGuiWindowFlags_NoDocking |
-                ImGuiWindowFlags_AlwaysAutoResize;
-
-        ImGui::Begin("##EditorToolbarOverlay", nullptr, overlayFlags);
-        DrawToolbarButtons();
-        ImGui::End();
-    }
 } // anonymous namespace
 
 namespace MapEditorInternal {
-    void OpenRuntimeEditor() {
-        OpenRuntimeEditorFromEditor();
-    }
-
-    void DrawEditorToolbar() {
-        DrawToolbarOverlay();
-    }
-
     void DrawEditorMenuBar() {
         PollGameExport();
         DrawMainMenuBar();
@@ -5449,8 +5441,7 @@ namespace MapEditorInternal {
     }
 
     // Asks what to do when the window's close button is pressed: Save & Quit
-    // and Shutdown do what the Project menu's items do. Drawn in both the
-    // 2D and the UI editor.
+    // and Shutdown do what the Project menu's items do.
     void DrawCloseRequestModal() {
         if (InputManager::WindowCloseRequested()) closeRequestOpen = true;
 
@@ -5507,7 +5498,7 @@ namespace MapEditorInternal {
             textureViewMode = static_cast<TextureViewMode>(
                 (static_cast<int>(textureViewMode) + 1) % static_cast<int>(TextureViewMode::Count));
 
-        if (GetKeyBindDown(KEYBIND_TOGGLE_UI_EDITOR)) currentState = STATE_UI;
+        if (GetKeyBindDown(KEYBIND_TOGGLE_UI_EDITOR)) ShowUIPanel();
         else if (GetKeyBindDown(KEYBIND_SAVE_AND_PLAY)) SaveAndPlayFromEditor(); // same as the toolbar's Save & Play
     }
 } // namespace MapEditorInternal
@@ -5592,6 +5583,11 @@ namespace {
         }
 
         ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, 12.0f);
+
+        // First while the UI panel is up, else last: a level's walls would
+        // keep it far out of sight.
+        const bool uiFirst = uiPanelShown;
+        if (uiFirst) DrawUIHierarchySection(matches);
 
         // ---- Sectors ------------------------------------------------------
         {
@@ -5798,19 +5794,15 @@ namespace {
             }
         }
 
-        // ---- Entities / UI Entities --------------------------------------
-        // Both live in level.entities; an entity carrying a UI transform is
-        // what the UI Editor edits, so it gets its own section here. Clicking
-        // one still opens the regular entity inspector - a UI entity is a
-        // normal entity (scripts, tags, ...), the UI Editor just owns its
-        // on-screen layout.
-        auto drawEntitySection = [&](const std::string &header, const bool uiEntities,
-                                     const char *icon, const char *tag, const ImVec4 &tagColor) {
+        // ---- Entities -----------------------------------------------------
+        // Without the UI entities, which also live in level.entities: they
+        // have a section of their own, with the UI open in the UI panel.
+        {
             int count = 0;
             for (Entity &entity: level.entities)
-                if (entity.HasComponent<ComponentUITransform>() == uiEntities) ++count;
+                if (!entity.HasComponent<ComponentUITransform>()) ++count;
 
-            const bool open = ImGui::CollapsingHeader(header.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+            const bool open = ImGui::CollapsingHeader(Get("editor.hierarchy.entities").c_str(), ImGuiTreeNodeFlags_DefaultOpen);
             DrawCountBadge(count);
 
             if (open) {
@@ -5819,14 +5811,14 @@ namespace {
                 ID entityPendingDelete = INVALID_ID;
 
                 for (Entity &entity: level.entities) {
-                    if (entity.HasComponent<ComponentUITransform>() != uiEntities) continue;
+                    if (entity.HasComponent<ComponentUITransform>()) continue;
 
                     const std::string label = entity.name + "  (#" + std::to_string(entity.id) + ")";
                     if (!matches(label)) continue;
 
                     ImGui::PushID(static_cast<int>(entity.id));
 
-                    DrawHierarchyTypeIcon(icon, tag, tagColor);
+                    DrawHierarchyTypeIcon(ICON_FA_CUBE, "[E]", ImVec4(0.70f, 1.00f, 0.70f, 1.00f));
 
                     ImGui::SameLine(0.0f, 6.0f);
 
@@ -5875,17 +5867,15 @@ namespace {
                         editingEntity = false;
                         ResetInspectorState();
                     }
-                    if (selectedUIEntityID == entityPendingDelete) selectedUIEntityID = INVALID_ID;
                     EntitiesSnapshot before = CaptureEntitiesSnapshot();
                     level.DestroyEntityAndChildren(entityPendingDelete); // children go with their parent
                     PushEntitiesUndo(std::move(before), "editor.history.delete_entities");
                     hasUnsavedChanges = true;
                 }
             }
-        };
+        }
 
-        drawEntitySection(Get("editor.hierarchy.entities"), false, ICON_FA_CUBE, "[E]", ImVec4(0.70f, 1.00f, 0.70f, 1.00f));
-        drawEntitySection(Get("editor.hierarchy.ui_entities"), true, ICON_FA_DISPLAY, "[UI]", ImVec4(0.95f, 0.80f, 1.00f, 1.00f));
+        if (!uiFirst) DrawUIHierarchySection(matches);
 
         // Dots deliberately have no hierarchy section: they are internal
         // snap anchors, not user-facing objects (see EditorInternal.hpp).
@@ -6766,19 +6756,37 @@ namespace {
     // others, a flag that turned on since last frame wins here and the rest
     // are switched off.
     void DrawSelectionInspectors(Level &level) {
-        enum InspectorKind { INSPECT_NONE, INSPECT_SECTOR, INSPECT_ENTITY, INSPECT_WALL, INSPECT_LINEDEF };
+        enum InspectorKind { INSPECT_NONE, INSPECT_SECTOR, INSPECT_ENTITY, INSPECT_WALL, INSPECT_LINEDEF, INSPECT_UI };
 
         static InspectorKind shown = INSPECT_NONE;
-        static bool wasOpen[5] = {};
+        static bool wasOpen[6] = {};
 
-        bool *const flags[5] = {nullptr, &editingSector, &editingEntity, &editingWall, &editingLinedef};
+        // A selected UI entity is always inspected, so its flag is its
+        // selection. UI and the level's own objects are never selected
+        // together: picking one drops the other.
+        static ID inspectedUIEntity = INVALID_ID;
+
+        if (selectedUIEntityID != INVALID_ID && selectedUIEntityID != inspectedUIEntity) {
+            wasOpen[INSPECT_UI] = false; // just picked: the one to show
+
+            ClearWallSelection();
+            ClearSectorSelection();
+            ClearLinedefSelection();
+            ClearEntitySelection();
+        }
+        else if (!selectedWalls.empty() || !selectedSectors.empty() || !selectedLinedefs.empty() || !selectedEntities.empty())
+            SelectUIEntity(INVALID_ID);
+
+        bool editingUI = selectedUIEntityID != INVALID_ID;
+
+        bool *const flags[6] = {nullptr, &editingSector, &editingEntity, &editingWall, &editingLinedef, &editingUI};
 
         // Docked as a tab beside other panels, a newly opened inspector is
         // the tab shown, as it was a window of its own on top before (a few
         // frames' tries: its tab exists once the dock node updated).
         static int selectTabTries = 0;
 
-        for (int kind = INSPECT_SECTOR; kind <= INSPECT_LINEDEF; ++kind)
+        for (int kind = INSPECT_SECTOR; kind <= INSPECT_UI; ++kind)
             if (*flags[kind] && !wasOpen[kind]) {
                 shown = static_cast<InspectorKind>(kind);
                 selectTabTries = 3;
@@ -6798,27 +6806,33 @@ namespace {
         if (shown == INSPECT_NONE || !*flags[shown]) {
             shown = INSPECT_NONE;
 
-            for (int kind = INSPECT_SECTOR; kind <= INSPECT_LINEDEF; ++kind)
+            for (int kind = INSPECT_SECTOR; kind <= INSPECT_UI; ++kind)
                 if (*flags[kind]) {
                     shown = static_cast<InspectorKind>(kind);
                     break;
                 }
         }
 
-        for (int kind = INSPECT_SECTOR; kind <= INSPECT_LINEDEF; ++kind)
+        for (int kind = INSPECT_SECTOR; kind <= INSPECT_UI; ++kind)
             if (kind != shown) *flags[kind] = false;
+
+        if (!editingUI) SelectUIEntity(INVALID_ID);
 
         switch (shown) {
             case INSPECT_SECTOR: DrawSelectedSectorInspector(level); break;
             case INSPECT_ENTITY: DrawSelectedEntityInspector(level); break;
             case INSPECT_WALL: DrawSelectedWallInspector(level); break;
             case INSPECT_LINEDEF: DrawSelectedLinedefInspector(level); break;
+            case INSPECT_UI:
+                DrawUISelectionInspector(Get("editor.inspector") + "###" + MAP_INSPECTOR_WINDOW_ID);
+                editingUI = selectedUIEntityID != INVALID_ID;
+                break;
             default: break;
         }
 
         // Unity style, the panel always stays open: with nothing to show (or
         // what it showed just went away), it says how to fill it.
-        if (!editingSector && !editingEntity && !editingWall && !editingLinedef) {
+        if (!editingSector && !editingEntity && !editingWall && !editingLinedef && !editingUI) {
             ImGui::SetNextWindowSize(ImVec2(320.0f, 0.0f), ImGuiCond_FirstUseEver);
             if (ImGui::Begin((Get("editor.inspector") + "###" + MAP_INSPECTOR_WINDOW_ID).c_str(), nullptr,
                              ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoCollapse)) {
@@ -6830,7 +6844,8 @@ namespace {
             ImGui::End();
         }
 
-        for (int kind = INSPECT_SECTOR; kind <= INSPECT_LINEDEF; ++kind) wasOpen[kind] = *flags[kind];
+        for (int kind = INSPECT_SECTOR; kind <= INSPECT_UI; ++kind) wasOpen[kind] = *flags[kind];
+        inspectedUIEntity = selectedUIEntityID;
     }
 
     // =========================================================================
@@ -7023,24 +7038,6 @@ namespace MapEditorInternal {
         return changed;
     }
 
-    bool AcceptCanvasAssetDrop(const ImGuiID dockspaceID, const AssetKind kind, std::string& outReference) {
-        // The canvas is the dockspace's passthrough middle, so no ImGui
-        // window is hovered there and BeginDragDropTarget(Custom) never
-        // accepts. Instead: the drag being released this frame over the
-        // central node, with no window under the cursor.
-        const ImGuiPayload* payload = ImGui::GetDragDropPayload();
-        if (payload == nullptr || !payload->IsDataType(AssetBrowser::DragDropPayloadTypeFor(kind))) return false;
-        if (!ImGui::IsMouseReleased(ImGuiMouseButton_Left) || GImGui->HoveredWindow != nullptr) return false;
-
-        const ImGuiDockNode* canvas = ImGui::DockBuilderGetCentralNode(dockspaceID);
-        if (canvas == nullptr) return false;
-        if (!ImGui::IsMouseHoveringRect(canvas->Pos, ImVec2(canvas->Pos.x + canvas->Size.x, canvas->Pos.y + canvas->Size.y), false))
-            return false;
-
-        outReference = AssetBrowser::ToAssetReference(static_cast<const char*>(payload->Data), kind);
-        return true;
-    }
-
     bool DrawTextureThumbnailField(std::string &value, const float previewSize, const char *tooltip,
                                    const std::function<void()> &drawButtons) {
         bool changed = false;
@@ -7079,6 +7076,12 @@ namespace MapEditorInternal {
         else HoverTooltip(value.c_str());
 
         if (!value.empty()) {
+            // The image's size in pixels. The line is kept while it loads, so
+            // the buttons don't jump.
+            const EditorTextureCache::Texture *texture = GetEditorTexture(value);
+            if (texture != nullptr) ImGui::TextDisabled("%d x %d", texture->width, texture->height);
+            else ImGui::TextUnformatted("");
+
             if (ImGui::SmallButton(Get("editor.asset_field.clear").c_str())) {
                 value.clear();
                 changed = true;
@@ -7227,6 +7230,7 @@ namespace MapEditorInternal {
         ClearLinedefSelection();
         ClearSectorSelection();
         ClearEntitySelection();
+        ForgetLevelUISelection();
 
         hasUnsavedChanges = false;
 
@@ -8293,7 +8297,10 @@ namespace MapEditorInternal {
 
     void DrawDrawingToolsPanel() {
         if (PanelSection("editor.draw.title", "draw_tools")) DrawDrawingTools();
+    }
 
+    // At the very bottom of Sector Mode's panel.
+    void DrawDrawingShortcuts() {
         if (!PanelSection("editor.shortcuts", "draw_shortcuts", false)) return;
 
         HintText(FormatKeyBinds(Get("editor.draw.shortcuts.general")).c_str());
@@ -8391,9 +8398,6 @@ namespace MapEditorInternal {
 
         ImGui::Begin(panelTitle.c_str());
 
-        // ---- Mode ---------------------------------------------------------
-        DrawMode();
-
         // ---- View: what the map shows, and what the mouse can reach on it ----
         if (PanelSection("editor.view", "view")) {
             {
@@ -8439,6 +8443,11 @@ namespace MapEditorInternal {
         // read GRID_SIZE/gridSnapEnabled/vertexSnapEnabled) -----------------
         DrawGridSnappingSection();
 
+        // ---- Mode: below what every mode shares, above its own sections ----
+        ImGui::Spacing();
+        DrawMode();
+        ImGui::Spacing();
+
         // ---- Geometry Mode hints (only visible in Geometry mode) ---------
         if (currentMode == MODE_GEOMETRY) DrawGeometryModePanel();
 
@@ -8450,6 +8459,7 @@ namespace MapEditorInternal {
             DrawDrawingToolsPanel();
 
             if (PanelSection("editor.new_sector_properties", "new_sector")) DrawNewSectorFields();
+            DrawDrawingShortcuts();
 
             // What the tools create with, whether or not the fields are shown.
             pendingSectorParams.wallTopTexture = wallTopTexture;
@@ -8545,11 +8555,6 @@ namespace MapEditorInternal {
         return {mouse.x - origin.x, mouse.y - origin.y};
     }
 
-    Vector2 MouseInEditorWindow() {
-        // Window ID 0: the main viewport, the editor window.
-        return MouseInPanelWindow(0);
-    }
-
     ImGuiID ScenePanelWindowID() {
         static const ImGuiID id = ImHashStr(SCENE_PANEL_WINDOW_NAME);
         return id;
@@ -8559,13 +8564,19 @@ namespace MapEditorInternal {
         // A FocusEditorPanel request, applied on the next ImGui frame.
         std::optional<EditorPanel> pendingPanelFocus;
 
-        // The panel the mouse was over (0: neither) when no button was down.
+        // The panel the mouse was over (0: none) when no button was down.
         ImGuiID lastHoveredPanel = 0;
     }
 
     void FocusEditorPanel(const EditorPanel panel) {
         keyboardPanel = panel;
         pendingPanelFocus = panel;
+        if (panel != EditorPanel::UI) uiPanelMaximized = false;
+    }
+
+    void ShowUIPanel() {
+        uiPanelVisible = true;
+        FocusEditorPanel(EditorPanel::UI);
     }
 
     namespace {
@@ -8616,16 +8627,25 @@ namespace MapEditorInternal {
     }
 
     void UpdateKeyboardPanel(const bool sceneRunning) {
-        if (!sceneRunning) {
-            keyboardPanel = EditorPanel::Map;
-            pendingPanelFocus.reset();
-            return;
-        }
+        const auto available = [sceneRunning](const EditorPanel panel) {
+            return panel == EditorPanel::Map || (panel == EditorPanel::Scene ? sceneRunning : uiPanelVisible);
+        };
+        const auto windowIDOf = [](const EditorPanel panel) {
+            return panel == EditorPanel::Scene ? ScenePanelWindowID() : panel == EditorPanel::UI ? uiPanelWindowID : mapPanelWindowID;
+        };
+
+        if (!available(keyboardPanel)) keyboardPanel = EditorPanel::Map;
+        if (pendingPanelFocus.has_value() && !available(*pendingPanelFocus)) pendingPanelFocus.reset();
 
         if (pendingPanelFocus.has_value()) {
-            const ImGuiID windowID = *pendingPanelFocus == EditorPanel::Scene ? ScenePanelWindowID() : mapPanelWindowID;
-            if (ImGuiWindow* window = ImGui::FindWindowByID(windowID)) ImGui::FocusWindow(window);
-            pendingPanelFocus.reset();
+            // By name: the UI panel may never have had its tab in front yet.
+            // Closed until now, it has to be drawn once first.
+            ImGuiWindow* window = *pendingPanelFocus == EditorPanel::UI && !uiPanelMaximized ? ImGui::FindWindowByName(UI_PANEL_WINDOW_NAME)
+                                                                                             : ImGui::FindWindowByID(windowIDOf(*pendingPanelFocus));
+            if (window == nullptr || window->WasActive || *pendingPanelFocus != EditorPanel::UI) {
+                if (window != nullptr) ImGui::FocusWindow(window);
+                if (window != nullptr || *pendingPanelFocus != EditorPanel::UI) pendingPanelFocus.reset();
+            }
         }
 
         // Not mid-drag: a drag that started over one panel keeps the keys
@@ -8635,13 +8655,19 @@ namespace MapEditorInternal {
         // Hovering the toolbar over a panel isn't the panel.
         const ImGuiWindow* hovered = GImGui->HoveredWindow;
         const ImGuiID hoveredID = hovered != nullptr ? hovered->ID : 0;
-        const ImGuiID hoveredPanel = hoveredID == mapPanelWindowID || hoveredID == ScenePanelWindowID() ? hoveredID : 0;
+
+        ImGuiID hoveredPanel = 0;
+        EditorPanel panelUnderMouse = EditorPanel::Map;
+        for (const EditorPanel panel : {EditorPanel::Map, EditorPanel::Scene, EditorPanel::UI}) {
+            if (hoveredID == 0 || !available(panel) || hoveredID != windowIDOf(panel)) continue;
+            hoveredPanel = hoveredID;
+            panelUnderMouse = panel;
+        }
 
         // Only on entering a panel, so the Runtime Editor button (or palette
         // command) used with the mouse over the map hands the keys to the 3D view until the mouse moves there
         // or back.
-        if (hoveredPanel != 0 && hoveredPanel != lastHoveredPanel)
-            keyboardPanel = hoveredPanel == ScenePanelWindowID() ? EditorPanel::Scene : EditorPanel::Map;
+        if (hoveredPanel != 0 && hoveredPanel != lastHoveredPanel) keyboardPanel = panelUnderMouse;
 
         lastHoveredPanel = hoveredPanel;
     }
@@ -8653,6 +8679,7 @@ namespace MapEditorInternal {
         DrawStatusBar();
         const ImGuiID dockSpaceID = DrawDockSpaceHost();
         DrawMapPanel(dockSpaceID);
+        DrawDockedUIPanel(dockSpaceID);
         SubmitCanvasEntityDragSource();
         DrawCanvasPickUI();
 
@@ -8710,12 +8737,14 @@ namespace MapEditorInternal {
         }();
         (void)paletteCommandsRegistered;
 
-        // Also the 3D view's: it runs the commands of whichever panel has
-        // the keys, and switching hands them to the other.
-        CommandPalette::Draw(keyboardPanel == EditorPanel::Scene ? KEYSCOPE_RUNTIME : KEYSCOPE_MAP, [](const KeyBindScope scope) {
+        // Every canvas panel's: it runs the commands of whichever panel has
+        // the keys, and switching hands them to another.
+        const KeyBindScope paletteScope = keyboardPanel == EditorPanel::Scene ? KEYSCOPE_RUNTIME
+                                        : keyboardPanel == EditorPanel::UI ? KEYSCOPE_UI : KEYSCOPE_MAP;
+        CommandPalette::Draw(paletteScope, [](const KeyBindScope scope) {
             if (scope == KEYSCOPE_RUNTIME) FocusEditorPanel(EditorPanel::Scene);
             else if (scope == KEYSCOPE_MAP) FocusEditorPanel(EditorPanel::Map);
-            else if (scope == KEYSCOPE_UI) currentState = STATE_UI;
+            else if (scope == KEYSCOPE_UI) ShowUIPanel();
         });
 
         if (tagExplorerVisible)

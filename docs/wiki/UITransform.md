@@ -65,8 +65,26 @@ Those results are readable as `resolvedPosition` (top-left corner) and `resolved
 
 ## In the editor
 
-UI entities are edited in the **UI Editor** (right-click the canvas and pick **Create UI Entity**). The
-canvas previews the layout at a target resolution.
+UI entities are edited in the **UI** panel, a tab beside the Scene (**U** over the Map shows it, **U** again
+goes back). **+ Add** in its toolbar makes one:
+
+| Kind | What you get |
+|---|---|
+| **Image** | A white 100 × 100 rectangle. Give it a texture in the Inspector. |
+| **Text** | A line of text. |
+| **Button** | A dark rectangle with a label and a [UI Button](UIButton.md). |
+| **Empty** | Only the UI Transform, 100 × 100. |
+
+The entities are listed under **UI Entities** in the Hierarchy and edited in the Inspector, like
+everything else. Double-click one in the Hierarchy to frame it.
+
+The canvas is a game screen of the size picked in the toolbar (1920 × 1080 at first, or any custom
+size). The panel's own size never changes the layout, only how large you see it, so try a few
+sizes to check the UI on other screens. It is only a preview: it doesn't set the game's resolution.
+**Fit** keeps the whole screen in view, and **M** fills the editor window with the panel.
+
+An entity field of a script on the level's own UI can point at something in the level: press
+**Pick**, then click it on the Map. UI layouts are shared between levels, so theirs can't.
 
 | Field | Lua | Default | Notes |
 |---|---|---|---|
@@ -82,7 +100,9 @@ canvas previews the layout at a target resolution.
 
 | Do this | To |
 |---|---|
-| Right-click | **Create UI Entity** (100 × 100, centred on the cursor); on an element also Duplicate, Frame and Delete. |
+| Right-click | The same kinds as **+ Add**, centred on the cursor; on an element also Duplicate, Frame and Delete. |
+| Drop a texture from the Asset Browser | Make an image of it, at the texture's own size (smaller if it wouldn't fit the screen). |
+| Drop a UI prefab from the Asset Browser | Place it at the cursor. |
 | Click | Select the topmost element under the cursor. Click the same spot again to select the one underneath. |
 | Shift/Ctrl + click | Add the element to the selection, or take it out. |
 | Drag on empty canvas | Box select every element the box touches. |

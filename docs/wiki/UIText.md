@@ -62,8 +62,8 @@ very different window sizes can move text relative to its rectangle's other edge
 
 A Font Size of `0` hides the text. The largest drawn size is 512 pixels.
 
-The UI Editor's canvas previews each Text in its own Font and Font Size, at the editor window's
-height.
+The UI panel's canvas previews each Text in its own Font and Font Size, at the height of the
+screen size picked in its toolbar.
 
 ## In the editor
 

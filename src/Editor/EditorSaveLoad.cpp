@@ -304,6 +304,11 @@ namespace MapEditorInternal {
             editorPanelVisible = settings.value("editorPanelVisible", true);
             worldSettingsVisible = settings.value("worldSettingsVisible", true);
             assetBrowserVisible = settings.value("assetBrowserVisible", true);
+            uiPanelVisible = settings.value("uiPanelVisible", true);
+            uiPreviewSize = {
+                static_cast<float>(std::clamp(settings.value("uiPreviewWidth", 1920), MIN_UI_PREVIEW_SIZE, MAX_UI_PREVIEW_SIZE)),
+                static_cast<float>(std::clamp(settings.value("uiPreviewHeight", 1080), MIN_UI_PREVIEW_SIZE, MAX_UI_PREVIEW_SIZE))
+            };
             historyVisible = settings.value("historyVisible", false);
             tagExplorerVisible = settings.value("tagExplorerVisible", false);
 #ifndef TILKY_STANDALONE
@@ -644,6 +649,9 @@ namespace MapEditorInternal {
                 {"editorPanelVisible", editorPanelVisible},
                 {"worldSettingsVisible", worldSettingsVisible},
                 {"assetBrowserVisible", assetBrowserVisible},
+                {"uiPanelVisible", uiPanelVisible},
+                {"uiPreviewWidth", static_cast<int>(uiPreviewSize.x)},
+                {"uiPreviewHeight", static_cast<int>(uiPreviewSize.y)},
                 {"historyVisible", historyVisible},
                 {"tagExplorerVisible", tagExplorerVisible},
 #ifndef TILKY_STANDALONE

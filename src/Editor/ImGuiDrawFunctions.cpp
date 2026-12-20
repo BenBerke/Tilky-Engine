@@ -979,26 +979,13 @@ namespace ImGuiDrawFunctions {
         return pressed;
     }
 
-    // True while a section's own sub-sections are drawn: their headers have
-    // no bar, so they read as parts of it.
-    static bool nestedFoldouts = false;
-
-    struct NestedFoldouts {
-        NestedFoldouts() : previous(nestedFoldouts) { nestedFoldouts = true; }
-        ~NestedFoldouts() { nestedFoldouts = previous; }
-        NestedFoldouts(const NestedFoldouts&) = delete;
-        NestedFoldouts& operator=(const NestedFoldouts&) = delete;
-    private:
-        bool previous;
-    };
-
-    void PushFoldoutStyle() {
-        ImGui::PushStyleColor(ImGuiCol_Header, nestedFoldouts ? ImVec4(0.0f, 0.0f, 0.0f, 0.0f) : ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+    void PushQuietHeaderStyle() {
+        ImGui::PushStyleColor(ImGuiCol_Header, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
         ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive));
     }
 
-    void PopFoldoutStyle() { ImGui::PopStyleColor(3); }
+    void PopQuietHeaderStyle() { ImGui::PopStyleColor(3); }
 
     bool FoldoutSection(const std::string &title, const std::string &key, const int count, const bool defaultOpen,
                         bool *menuPressed, const std::function<void()> &onHeaderItem) {
@@ -1026,9 +1013,7 @@ namespace ImGuiDrawFunctions {
         label += "###" + key;
 
         ImGui::SetNextItemOpen(open, ImGuiCond_Always);
-        PushFoldoutStyle();
         const bool shown = ImGui::CollapsingHeader(label.c_str(), menuPressed != nullptr ? ImGuiTreeNodeFlags_AllowOverlap : 0);
-        PopFoldoutStyle();
 
         if (shown != open) {
             if (shown == defaultOpen) states.erase(key);
@@ -1223,9 +1208,9 @@ namespace ImGuiDrawFunctions {
         constexpr ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_SpanAvailWidth |
                                              ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_FramePadding;
 
-        PushFoldoutStyle();
+        PushQuietHeaderStyle();
         const bool open = ImGui::TreeNodeEx("##frame", flags);
-        PopFoldoutStyle();
+        PopQuietHeaderStyle();
 
         const ImVec2 headerMin = ImGui::GetItemRectMin();
         const ImVec2 headerMax = ImGui::GetItemRectMax();
@@ -5556,7 +5541,6 @@ namespace ImGuiDrawFunctions {
             // ── This floor's information (tags, state), events and dispatches ─
             {
                 const InspectorScope floorScope("sector/" + floorKey);
-                const NestedFoldouts nested;
                 const ID ownerID = FloorOwnerID(sector.id, floorTarget);
                 const auto layerTooltip = [] { Tooltip(Get("editor.tooltip.sector.floor_layer").c_str()); };
 
@@ -6651,9 +6635,9 @@ namespace ImGuiDrawFunctions {
 
         // Only the arrow and the hit area: the checkbox, the label and the
         // menu button are drawn over it below.
-        PushFoldoutStyle();
+        PushQuietHeaderStyle();
         result.open = ImGui::CollapsingHeader("##component_header", ImGuiTreeNodeFlags_AllowOverlap);
-        PopFoldoutStyle();
+        PopQuietHeaderStyle();
 
         const ImVec2 headerMin = ImGui::GetItemRectMin();
         const ImVec2 headerMax = ImGui::GetItemRectMax();
@@ -7214,10 +7198,26 @@ namespace ImGuiDrawFunctions {
 #undef FILL_COMPONENT_NAME
 
             ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
+
+            // A searchable dropdown drawn as a full-width button, like the
+            // sector inspector's Add Script.
+            const std::string addLabel = Get("entity.add_component");
+            const ImVec2 buttonPos = ImGui::GetCursorScreenPos();
+            const ImVec2 buttonSize(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight());
+            ImDrawList *drawList = ImGui::GetWindowDrawList();
+
+            ImGui::PushStyleColor(ImGuiCol_FrameBg, ImGui::GetStyleColorVec4(ImGuiCol_Button));
+            ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImGui::GetStyleColorVec4(ImGuiCol_ButtonHovered));
             FieldWidth(-FLT_MIN);
-            if (SearchCombo::Begin("##AddComponent", Get("entity.add_component_placeholder").c_str())) {
+            const bool addOpen = SearchCombo::Begin("##AddComponent", "", ImGuiComboFlags_NoArrowButton);
+            ImGui::PopStyleColor(2);
+
+            // Into the inspector's own list: the open dropdown is another window.
+            const ImVec2 labelSize = ImGui::CalcTextSize(addLabel.c_str());
+            drawList->AddText(ImVec2(buttonPos.x + (buttonSize.x - labelSize.x) * 0.5f, buttonPos.y + (buttonSize.y - labelSize.y) * 0.5f),
+                              ImGui::GetColorU32(ImGuiCol_Text), addLabel.c_str());
+
+            if (addOpen) {
                 for (int i = 0; i < CMP_COUNT; i++) {
                     if (i == CMP_TRANSFORM || componentNames[i].empty()) continue;
                     if (SearchCombo::Item(componentNames[i].c_str())) AddEditorComponentByType(entity, i);

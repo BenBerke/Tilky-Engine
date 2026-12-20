@@ -94,9 +94,10 @@ namespace ImGuiDrawFunctions {
     bool FoldoutSection(const std::string &title, const std::string &key, int count = -1, bool defaultOpen = true,
                         bool *menuPressed = nullptr, const std::function<void()> &onHeaderItem = {});
 
-    // Quiet header colours for foldouts; the accent stays for selections.
-    void PushFoldoutStyle();
-    void PopFoldoutStyle();
+    // Grey header colours, for component headers and texture frames; sections
+    // keep the theme's accent, as in World Settings.
+    void PushQuietHeaderStyle();
+    void PopQuietHeaderStyle();
 
     // ── Inspector windows ─────────────────────────────────────────────────────
     // Returns true when the caller should delete the object.

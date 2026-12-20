@@ -11,7 +11,6 @@
 #include <SDL3_image/SDL_image.h>
 #include <spdlog/spdlog.h>
 
-#include "Headers/UISystem.hpp"
 #include "Headers/Editor/EditorStyle.hpp"
 #include "Headers/Editor/EditorTextureCache.hpp"
 #include "Headers/Editor/TagIdsInUse.hpp"
@@ -446,8 +445,8 @@ namespace Editor {
         SDL_GetWindowSize(window, &windowWidth, &windowHeight);
 
         // The map canvas is the Map panel's size as last drawn (the
-        // window's before that); the UI editor's canvas is the window.
-        if (currentState == STATE_MAP && mapPanelSize.x >= 1.0f && mapPanelSize.y >= 1.0f) {
+        // window's before that).
+        if (mapPanelSize.x >= 1.0f && mapPanelSize.y >= 1.0f) {
             screenWidth = static_cast<int>(mapPanelSize.x);
             screenHeight = static_cast<int>(mapPanelSize.y);
         }
@@ -456,13 +455,7 @@ namespace Editor {
             screenHeight = windowHeight;
         }
 
-        // Only the Map panel, drawn in the map editor, says the mouse is on
-        // the canvas; a value left from before a switch must not linger.
-        if (currentState != STATE_MAP) mapMouseFree = false;
-
-        // The 3D view (Scene panel) is drawn with the map, not in the UI
-        // editor, which fills the window.
-        const bool sceneRunning = currentState == STATE_MAP && RuntimeSession::EditorViewRunning();
+        const bool sceneRunning = RuntimeSession::EditorViewRunning();
 
         if (ProcessPendingLevelLoad()) [[unlikely]] {
 #ifndef TILKY_STANDALONE
@@ -496,8 +489,8 @@ namespace Editor {
 
         // The map canvas is an ImGui panel (Map), so ImGui always wants the
         // mouse over it; whether the canvas itself has the mouse is asked
-        // there. The UI editor's canvas is still the window's middle.
-        const bool mouseBlockedByImGui = currentState == STATE_MAP ? !mapMouseFree : io.WantCaptureMouse;
+        // there.
+        const bool mouseBlockedByImGui = !mapMouseFree;
         // Only a text field being typed into blocks the shortcuts.
         // WantCaptureKeyboard is true whenever any ImGui window has focus
         // (keyboard nav is on), so clicking a panel used to lock every
@@ -507,85 +500,83 @@ namespace Editor {
 
         // Hold to Pan pans like a middle-drag while the map has the keys and
         // the mouse is on the canvas; once started it lasts until let go.
-        mapKeyPanning = currentState == STATE_MAP && !keyboardBlockedByImgui && keyboardPanel == EditorPanel::Map &&
+        mapKeyPanning = !keyboardBlockedByImgui && keyboardPanel == EditorPanel::Map &&
                         GetKeyBind(KEYBIND_PAN_HOLD) && (mapKeyPanning || !mouseBlockedByImGui);
 
         // Held from the frame the middle button (or Hold to Pan) pans the map
-        // (the canvas has the mouse) until it goes up; off in the UI editor.
-        SetPanCursorLocked(currentState == STATE_MAP &&
-                           (InputManager::GetMouseButton(InputManager::MouseButton::MIDDLE) || mapKeyPanning) &&
+        // (the canvas has the mouse) until it goes up.
+        SetPanCursorLocked((InputManager::GetMouseButton(InputManager::MouseButton::MIDDLE) || mapKeyPanning) &&
                            (panCursorLocked || !mouseBlockedByImGui));
 
-        if (currentState == STATE_MAP) {
-            // The keys are the Map panel's or the 3D view's, never both.
-            const bool mapKeyboardBlocked = keyboardBlockedByImgui || keyboardPanel != EditorPanel::Map;
+        // The keys are the Map panel's, the 3D view's or the UI panel's, never two's.
+        // Both asked now: a key that moves them on (U) counts once.
+        const bool mapKeyboardBlocked = keyboardBlockedByImgui || keyboardPanel != EditorPanel::Map;
+        const bool uiKeyboardBlocked = keyboardBlockedByImgui || keyboardPanel != EditorPanel::UI;
 
-            // ImGui only drops window focus on a left-click on empty space,
-            // but the canvas picks with right-click too. A panel left focused
-            // (the asset browser) would keep Ctrl+C/V from the canvas.
-            if (!mouseBlockedByImGui && (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Middle)))
-                ImGui::SetWindowFocus(nullptr);
+        // ImGui only drops window focus on a left-click on empty space,
+        // but the canvas picks with right-click too. A panel left focused
+        // (the asset browser) would keep Ctrl+C/V from the canvas.
+        if (!mouseBlockedByImGui && (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Middle)))
+            ImGui::SetWindowFocus(nullptr);
 
-            const bool teleporterPickTookMouse = HandleTeleporterPick(mouseBlockedByImGui, mapKeyboardBlocked);
-            const bool objectPickTookMouse = HandleObjectPick(mouseBlockedByImGui, mapKeyboardBlocked);
-            HandleEditorInput(mouseBlockedByImGui || teleporterPickTookMouse || objectPickTookMouse,
-                              mapKeyboardBlocked);
-            HandleEditorShortcuts(mapKeyboardBlocked);
-            // Ctrl+S from the Scene panel too, not just the Map panel.
-            if (!keyboardBlockedByImgui && GetComboDown(COMBO_SAVE)) SaveLevel();
+        const bool teleporterPickTookMouse = HandleTeleporterPick(mouseBlockedByImGui, mapKeyboardBlocked);
+        const bool objectPickTookMouse = HandleObjectPick(mouseBlockedByImGui, mapKeyboardBlocked);
+        HandleEditorInput(mouseBlockedByImGui || teleporterPickTookMouse || objectPickTookMouse,
+                          mapKeyboardBlocked);
+        HandleEditorShortcuts(mapKeyboardBlocked);
 
-            // Whichever panel has the keys (Map, Scene, or a clicked
-            // inspector); it changes neither.
-            if (!keyboardBlockedByImgui && GetKeyBindDown(KEYBIND_SHOW_EDITOR_PANEL)) ShowEditorPanel();
-            if (!keyboardBlockedByImgui && GetKeyBindDown(KEYBIND_SHOW_INSPECTOR)) ShowInspector();
-
-            // Children follow their parents, after everything that moves
-            // entities and before the snaps below, which have the last word.
-            LevelManager::CurrentLevel().UpdateEntityParenting(true);
-
-            // After everything that moves entities, so a snapped one is
-            // drawn back on its wall.
-            if (WallSnap::Enforce(LevelManager::CurrentLevel())) MarkUnsavedChanges();
-
-            // Height Mode, live: after the wall snap, which may move it
-            // along the wall, and after anything that changes a floor.
-            if (MapQueries::ApplyHeightModes(LevelManager::CurrentLevel())) MarkUnsavedChanges();
-
-            // The Snap to Floor toggle, editor only, after the same.
-            if (MapQueries::ApplyEditorFloorSnaps(LevelManager::CurrentLevel())) MarkUnsavedChanges();
-
-            // After the input, so what it changed is drawn this frame: into
-            // the Map panel's texture, which DrawEditorUI shows with the
-            // legend and comment icons on top.
-            canvasRenderer->BeginPanelTarget(IRenderer::PanelTarget::Map, screenWidth, screenHeight);
-            DrawMapCanvas();
-            canvasRenderer->EndPanelTarget();
-            ClearWindowBehindPanels();
-
-            DrawEditorUI();
-
-            // After the 2D panels, into the same dock space: the Scene panel,
-            // its toolbar and the runtime editor's inspectors.
-            if (sceneRunning) RuntimeSession::DrawEditorUI();
+        {
+            // The UI panel edits the UI layout it has open, if any. Every
+            // frame, so a drag ends even with its tab hidden.
+            UIEditedLevelScope editedScope;
+            HandleUIEditorInput(!uiMouseFree, uiKeyboardBlocked || !uiPanelShown);
         }
-        else if (currentState == STATE_UI) {
-            HandleUIEditorShortcuts(keyboardBlockedByImgui);
+        HandleUIEditorShortcuts(uiKeyboardBlocked);
 
-            {
-                // The canvas edits the UI layout the editor has open, if any.
-                UIEditedLevelScope editedScope;
-                HandleUIEditorInput(mouseBlockedByImGui, keyboardBlockedByImgui);
+        // Ctrl+S from any panel, not just the Map panel.
+        if (!keyboardBlockedByImgui && GetComboDown(COMBO_SAVE)) SaveLevel();
 
-                // Again after the input, so a drag made this frame is drawn where
-                // it now is.
-                Level& level = LevelManager::CurrentLevel();
-                UISystem::UpdateAllTransforms(level, screenWidth, screenHeight);
-            }
+        // Whichever panel has the keys (Map, Scene, or a clicked
+        // inspector); it changes neither.
+        if (!keyboardBlockedByImgui && GetKeyBindDown(KEYBIND_SHOW_EDITOR_PANEL)) ShowEditorPanel();
+        if (!keyboardBlockedByImgui && GetKeyBindDown(KEYBIND_SHOW_INSPECTOR)) ShowInspector();
 
-            // Both pick the edited layout themselves.
-            DrawUIEditorUI();
+        // Children follow their parents, after everything that moves
+        // entities and before the snaps below, which have the last word.
+        LevelManager::CurrentLevel().UpdateEntityParenting(true);
+
+        // After everything that moves entities, so a snapped one is
+        // drawn back on its wall.
+        if (WallSnap::Enforce(LevelManager::CurrentLevel())) MarkUnsavedChanges();
+
+        // Height Mode, live: after the wall snap, which may move it
+        // along the wall, and after anything that changes a floor.
+        if (MapQueries::ApplyHeightModes(LevelManager::CurrentLevel())) MarkUnsavedChanges();
+
+        // The Snap to Floor toggle, editor only, after the same.
+        if (MapQueries::ApplyEditorFloorSnaps(LevelManager::CurrentLevel())) MarkUnsavedChanges();
+
+        // After the input, so what it changed is drawn this frame: into
+        // the Map panel's texture, which DrawEditorUI shows with the
+        // legend and comment icons on top.
+        canvasRenderer->BeginPanelTarget(IRenderer::PanelTarget::Map, screenWidth, screenHeight);
+        DrawMapCanvas();
+        canvasRenderer->EndPanelTarget();
+
+        // The UI canvas the same way, only while its tab is in front.
+        if (uiPanelShown && uiPanelSize.x >= 1.0f && uiPanelSize.y >= 1.0f) {
+            canvasRenderer->BeginPanelTarget(IRenderer::PanelTarget::UI, static_cast<int>(uiPanelSize.x), static_cast<int>(uiPanelSize.y));
             UIEditorDraw();
+            canvasRenderer->EndPanelTarget();
         }
+
+        ClearWindowBehindPanels();
+
+        DrawEditorUI();
+
+        // After the 2D panels, into the same dock space: the Scene panel,
+        // its toolbar and the runtime editor's inspectors.
+        if (sceneRunning) RuntimeSession::DrawEditorUI();
 
         DrawCloseRequestModal();
 
