@@ -1761,8 +1761,13 @@ namespace MapEditorInternal {
         event.payload = ray;
         event.tagId = link;
 
-        for (Wall* wall : sector->walls)
-            if (wall != nullptr) wall->events.push_back(event);
+        // Only the door itself (walls with a sector behind them) is used. The
+        // one-sided track walls keep their texture still while the door slides.
+        for (Wall* wall : sector->walls) {
+            if (wall == nullptr) continue;
+            if (wall->IsPortal()) wall->events.push_back(event);
+            else if (wall->gatewayTarget == INVALID_ID) wall->top.anchor = WallTextureAnchor::World;
+        }
 
         // A door starts shut.
         if (floorIndex >= 0 && floorIndex < static_cast<int>(sector->floors.size())) {

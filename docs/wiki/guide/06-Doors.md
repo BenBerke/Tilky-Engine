@@ -24,7 +24,7 @@ press **E** on it, the ceiling rises.
 3. **Right-click the new sector.**
 4. In the inspector, find the **Name** field and call it `My Door`. A name makes it easy to find later.
 5. Set its **Floor Height** to match the rooms on both sides.
-6. Click **Make Door...**
+6. Click the **⋮** at the right end of the **Floor 1** header and choose **Make Door...**
 7. A small window asks for two numbers and four textures:
    - **Lip**: how far below the rooms' ceilings the door stops when it opens. `8` looks right.
    - **Wait**: how many seconds it stays open. `3` is the usual choice.

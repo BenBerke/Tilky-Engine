@@ -296,6 +296,9 @@ namespace MapEditorInternal {
                 MIN_TEXTURE_FIELD_SIZE,
                 MAX_TEXTURE_FIELD_SIZE
             );
+            // Files from before the compact texture fields hold the old
+            // default, 200: those get the new one, a size picked by hand stays.
+            if (!settings.contains("foldouts") && textureFieldSize == 200.0f) textureFieldSize = DEFAULT_TEXTURE_FIELD_SIZE;
 
             hierarchyVisible = settings.value("hierarchyVisible", true);
             editorPanelVisible = settings.value("editorPanelVisible", true);
@@ -322,6 +325,11 @@ namespace MapEditorInternal {
             if (settings.contains("collapsedComponents") && settings["collapsedComponents"].is_array())
                 for (const nlohmann::json &key : settings["collapsedComponents"])
                     if (key.is_string()) collapsedComponentTypes.insert(key.get<std::string>());
+
+            foldoutStates.clear();
+            if (settings.contains("foldouts") && settings["foldouts"].is_object())
+                for (const auto &[key, open] : settings["foldouts"].items())
+                    if (open.is_boolean()) foldoutStates[key] = open.get<bool>();
 
             autoSaveInSeconds = std::max(0.0, settings.value("autoSaveInSeconds", autoSaveInSeconds));
             filteredAlpha = settings.value("filteredAlpha", 60);
@@ -645,6 +653,7 @@ namespace MapEditorInternal {
                 {"entityMarkerMode", static_cast<int>(entityMarkerMode)},
                 {"gridStyle", static_cast<int>(gridStyle)},
                 {"collapsedComponents", collapsedComponentTypes},
+                {"foldouts", foldoutStates},
                 {"keyBindings", SerializeKeyBindings()},
                 {"comboBindings", SerializeComboBindings()},
                 {"runtimeSteps", SerializeRuntimeSteps()},

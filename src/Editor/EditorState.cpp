@@ -265,6 +265,7 @@ namespace MapEditorInternal {
     EntityMarkerMode entityMarkerMode = EntityMarkerMode::Always;
     GridStyle gridStyle = GridStyle::Dots;
     std::set<std::string> collapsedComponentTypes;
+    std::map<std::string, bool> foldoutStates;
 
     // In EditorKeyBind order.
     const EditorKeyBindInfo KEY_BIND_INFO[KEYBIND_COUNT] = {

@@ -32,7 +32,7 @@ without the lift.
 4. Draw a rectangle in the gap, 128 wide and 128 deep. It must touch both rooms.
 5. **Right-click it.** Name it `My Lift`, set its **Floor Height** to `160` and **Ceiling Height** to `384`.
    That's the same as the ledge: the lift starts at the top.
-6. Click **Make Lift...**
+6. Click the **⋮** at the right end of the **Floor 1** header and choose **Make Lift...**
 7. Choose how it moves, under **Motion**:
    - **Down, Wait, Up** is the classic Doom lift. Choose this one.
 8. Choose what sets it off:
@@ -71,8 +71,8 @@ ledge sends it down too.
 
 ## Finer control
 
-Make Lift creates ordinary settings that you can change later. Right-click the sector and open its
-**Lift** dispatch to change the speed, how long it waits and how far it goes. **Goes Down To** decides
+Make Lift creates ordinary settings that you can change later. Right-click the sector, open
+**Dispatches** under its floor and then the **Lift** dispatch to change the speed, how long it waits and how far it goes. **Goes Down To** decides
 where it stops: by default, the lowest floor next to it.
 
 ## If something goes wrong

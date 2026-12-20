@@ -67,6 +67,37 @@ namespace ImGuiDrawFunctions {
     // ── Spacing utility ───────────────────────────────────────────────────────
     void PutSpace(int n);
 
+    // ── Rows and foldouts shared by the inspectors and the Editor panel ───────
+    // Every row has its label on the left and its field in one value column,
+    // the same column the property tables use, so fields line up everywhere.
+
+    // The width labels get at the cursor's indentation.
+    float LabelColumnWidth();
+    // Where the value column starts, from the cursor.
+    float ValueColumnOffset();
+    // Draws `label` and moves to the value column; the next item fills it.
+    void RowLabel(const char *label);
+    // The same, returning "##label" for the widget's own (hidden) label:
+    // ImGui::DragFloat(LabelRow(Get("...")).c_str(), &value).
+    std::string LabelRow(const std::string &label);
+    // A checkbox in the value column with its label on its right. A label too
+    // long for the column starts at the left edge instead.
+    bool CheckboxRow(const char *label, bool *value);
+    // A small "back to default" icon button.
+    bool ResetIconButton(const char *id);
+
+    // A collapsible section. Its open state is kept in the user settings under
+    // `key`, so `key` must tell sections apart that should open on their own.
+    // `count` > 0 is shown after the title. A non-null `menuPressed` adds a ⋮
+    // button at the right end (also on right-click). `onHeaderItem` runs right
+    // after the header item, for a tooltip or a drop target on it.
+    bool FoldoutSection(const std::string &title, const std::string &key, int count = -1, bool defaultOpen = true,
+                        bool *menuPressed = nullptr, const std::function<void()> &onHeaderItem = {});
+
+    // Quiet header colours for foldouts; the accent stays for selections.
+    void PushFoldoutStyle();
+    void PopFoldoutStyle();
+
     // ── Inspector windows ─────────────────────────────────────────────────────
     // Returns true when the caller should delete the object.
     // `open`      – pointer to the bool controlling window visibility (may be null)

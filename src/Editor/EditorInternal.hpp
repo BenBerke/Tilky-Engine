@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <map>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -576,7 +577,7 @@ namespace MapEditorInternal {
     constexpr int MIN_MIDDLE_SCROLL_GRACE_MS = 0;
     constexpr int MAX_MIDDLE_SCROLL_GRACE_MS = 1000;
 
-    constexpr float DEFAULT_TEXTURE_FIELD_SIZE = 200.0f;
+    constexpr float DEFAULT_TEXTURE_FIELD_SIZE = 64.0f;
     constexpr float MIN_TEXTURE_FIELD_SIZE = 32.0f;
 
     constexpr float DEFAULT_EVENT_LINK_THICKNESS = 2.0f;
@@ -865,6 +866,10 @@ namespace MapEditorInternal {
     // Component foldouts the user collapsed in the entity / UI inspectors,
     // by Prefab::ComponentKey. Every other type starts open.
     extern std::set<std::string> collapsedComponentTypes;
+
+    // Inspector and Editor panel sections whose open state differs from
+    // their default, by the key given to ImGuiDrawFunctions::FoldoutSection.
+    extern std::map<std::string, bool> foldoutStates;
 
     // How opaque a wall or entity hidden by a panel filter is drawn.
     extern int filteredAlpha;
@@ -1441,8 +1446,9 @@ namespace MapEditorInternal {
     // The sector inspector's Make Door, as one undo step: a new event tag
     // "Door <sector name>" (numbered when taken), a Receive Ray event
     // (Interact rays from entities tagged Player) on every wall of the
-    // sector, and a Door dispatch on the sector for `floorIndex`, all linked
-    // by that tag. `textures` (null: none) retextures the door: its
+    // sector with another sector behind it, and a Door dispatch on the
+    // sector for `floorIndex`, all linked by that tag. One-sided walls (the
+    // track) get their Top texture anchored to the World. `textures` (null: none) retextures the door: its
     // two-sided walls, one-sided walls (the track), and that floor's ceiling
     // and floor; an empty one leaves that part alone. Returns the tag's
     // name, empty when the sector is gone.
@@ -2549,6 +2555,11 @@ namespace MapEditorInternal {
     // double-clicking a matching asset there. Returns true the frame
     // `value` changes.
     bool DrawAssetField(const char* label, std::string& value, AssetKind kind, float previewSize = 0.0f);
+
+    // A texture field for inspectors: the thumbnail with the file name and
+    // Clear beside it rather than below. `drawButtons` adds buttons after Clear.
+    bool DrawTextureThumbnailField(std::string& value, float previewSize, const char* tooltip = nullptr,
+                                   const std::function<void()>& drawButtons = {});
 
     // Drag-and-drop of an entity onto the Asset Browser, which makes a
     // prefab of it. Sources are the hierarchy rows and the canvas: a left
