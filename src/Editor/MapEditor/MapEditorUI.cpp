@@ -6959,8 +6959,11 @@ namespace {
         ImGui::SameLine();
         ImGui::TextDisabled("%s", Get("editor.asset_browser.hint").c_str());
 
+        // Pin button, then the tile size slider at the far right (like Unity's).
         ImGui::SameLine();
-        assetBrowser.DrawPinFolderButton();
+        assetBrowser.DrawPinFolderButton(AssetBrowser::TileSizeSliderWidth() + ImGui::GetStyle().ItemSpacing.x);
+        ImGui::SameLine();
+        assetBrowser.DrawTileSizeSlider();
 
         ImGui::Spacing();
 

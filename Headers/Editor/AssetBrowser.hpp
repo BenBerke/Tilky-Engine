@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <filesystem>
 #include <future>
 #include <functional>
@@ -422,6 +423,23 @@ public:
         const char* labelKey;
     };
     [[nodiscard]] static std::span<const ScriptEditorOptionInfo> ScriptEditorOptionList();
+    // Width and height of one tile's picture in the asset grid, set by the
+    // size slider in the panel's top row (like Unity's Project window) and
+    // saved with the user settings. The slider's far left end,
+    // LIST_VIEW_SIZE, shows the entries as a list, one per row; the grid
+    // starts at MIN_GRID_TILE_SIZE, and values between snap to the nearer.
+    static constexpr float LIST_VIEW_SIZE = 40.0f;
+    static constexpr float MIN_GRID_TILE_SIZE = 56.0f;
+    static constexpr float MAX_TILE_SIZE = 200.0f;
+    static constexpr float DEFAULT_TILE_SIZE = 84.0f;
+    [[nodiscard]] float GetTileSize() const { return tileSize; }
+    void SetTileSize(float size);
+    [[nodiscard]] bool IsListView() const { return tileSize <= LIST_VIEW_SIZE; }
+    // The slider, its list and grid icons on either side; drawn right-aligned
+    // on the current line by the host panel.
+    void DrawTileSizeSlider();
+    [[nodiscard]] static float TileSizeSliderWidth();
+
     [[nodiscard]] const ScriptEditorOptions& GetScriptEditorOptions() const { return scriptOptions; }
     void SetScriptEditorOptions(const ScriptEditorOptions& options);
 
@@ -489,7 +507,8 @@ public:
     // right of the breadcrumbs and a star on their tile; the list is kept in
     // PinnedFolders.txt beside the Assets folder and follows the browser's
     // own renames, moves and deletes.
-    void DrawPinFolderButton();
+    // Right-aligned, leaving `rightMargin` pixels free after it.
+    void DrawPinFolderButton(float rightMargin = 0.0f);
 
     // The folder being shown (the Assets folder until navigated; empty
     // before SetRootDirectory).
@@ -688,6 +707,8 @@ private:
     TextEditor::Palette scriptPalette = DefaultScriptEditorPalette();
     ScriptEditorOptions scriptOptions;
     bool scriptEditorOptionsChanged = false;
+    float tileSize = DEFAULT_TILE_SIZE;
+    float lastGridTileSize = DEFAULT_TILE_SIZE; // the grid icon goes back to it from the list
     void ApplyScriptEditorOptions(ScriptDocument& document) const;
     void DrawViewMenu();
 
@@ -796,6 +817,9 @@ private:
     void DrawSearchBar();
     void DrawEntries(const ThumbnailProvider& thumbnailProvider);
     void DrawEntryTile(AssetEntry& entry, float tileSize, const ThumbnailProvider& thumbnailProvider);
+    // List view: the entry's small picture or icon and its name in one row.
+    void DrawEntryRowContents(const AssetEntry& entry, ImVec2 rowMin, ImVec2 rowMax, ImTextureID texture,
+                              const std::string& assetPath, bool isDropHighlighted);
 
     // Shared by DrawEntryTile() (folder tiles) and DrawBreadcrumbs() (the
     // "^ Up" button and each breadcrumb segment): call right after this

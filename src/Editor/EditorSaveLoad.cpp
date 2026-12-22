@@ -283,6 +283,8 @@ namespace MapEditorInternal {
                 }
                 assetBrowser.SetScriptEditorOptions(options);
             }
+
+            assetBrowser.SetTileSize(settings.value("assetTileSize", AssetBrowser::DEFAULT_TILE_SIZE));
 #endif
 
             cameraSpeed = settings.value("cameraSpeed", 1.0f);
@@ -709,6 +711,7 @@ namespace MapEditorInternal {
             settings["vsync"] = RuntimeSession::GetVSyncMode();
             settings["scriptEditorColors"] = SerializeScriptEditorColors();
             settings["scriptEditorOptions"] = SerializeScriptEditorOptions();
+            settings["assetTileSize"] = assetBrowser.GetTileSize();
 #endif
 
             spdlog::info("Saving user settings to: '{}'", settingsPath.string());

@@ -3481,7 +3481,7 @@ namespace {
     }
 }
 
-void AssetBrowser::DrawPinFolderButton() {
+void AssetBrowser::DrawPinFolderButton(const float rightMargin) {
     if (rootDirectory.empty()) return;
 
     // A selected (highlighted) folder tile is pinned instead of the folder being shown.
@@ -3492,7 +3492,7 @@ void AssetBrowser::DrawPinFolderButton() {
     const std::string label = Localisation::Get(pinned ? "editor.asset_browser.unpin_folder" : "editor.asset_browser.pin_folder");
     const float width = ImGui::CalcTextSize(label.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f;
 
-    const float avail = ImGui::GetContentRegionAvail().x;
+    const float avail = ImGui::GetContentRegionAvail().x - rightMargin;
     if (avail > width) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail - width);
 
     if (ImGui::Button((label + "##PinFolder").c_str())) SetPinned(rootDirectory, PinKey(rootDirectory, target), !pinned);
@@ -3886,17 +3886,20 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
     const bool isDirectory = entry.GetType() == AssetEntryType::Directory;
     const bool isSelected = !selectedFile.empty() && selectedFile == entry.GetPath();
     const float labelHeight = ImGui::GetTextLineHeight() + 6.0f;
+    const bool listView = IsListView();
 
     ImGui::BeginGroup();
 
     const ImVec2 topLeft = ImGui::GetCursorScreenPos();
 
+    // A list row spans the width; a grid tile is the picture plus its name.
     const bool clicked = ImGui::Selectable(
         "##EntryTile",
         isSelected,
         ImGuiSelectableFlags_AllowDoubleClick,
-        ImVec2(tileSize, tileSize + labelHeight)
+        listView ? ImVec2(0.0f, ImGui::GetTextLineHeight() + 6.0f) : ImVec2(tileSize, tileSize + labelHeight)
     );
+    const ImVec2 itemMax = ImGui::GetItemRectMax();
 
     if (isSelected && scrollToSelected) {
         ImGui::SetScrollHereY(0.5f);
@@ -3993,6 +3996,12 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
 
     if (!isDirectory && thumbnailProvider)
         if (const std::optional<std::string> reference = entry.GetThumbnailReference()) texture = thumbnailProvider(*reference);
+
+    if (listView) {
+        DrawEntryRowContents(entry, topLeft, itemMax, texture, assetPath, isDropHighlighted);
+        ImGui::EndGroup();
+        return;
+    }
 
     // A big icon centred in the tile, `caption` under it (if any).
     const auto drawTileIcon = [&](const char* icon, const ImU32 color, const char* caption) {
@@ -4145,6 +4154,57 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
     ImGui::EndGroup();
 }
 
+void AssetBrowser::DrawEntryRowContents(const AssetEntry& entry, const ImVec2 rowMin, const ImVec2 rowMax, const ImTextureID texture,
+                                        const std::string& assetPath, const bool isDropHighlighted) {
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const bool isDirectory = entry.GetType() == AssetEntryType::Directory;
+    const float rowHeight = rowMax.y - rowMin.y;
+    const float side = rowHeight - 4.0f;
+    const ImVec2 iconMin = {rowMin.x + 4.0f, rowMin.y + 2.0f};
+    const ImVec2 iconMax = {iconMin.x + side, iconMin.y + side};
+
+    if (texture != ImTextureID{}) {
+        const AssetKind kind = entry.GetAssetKind();
+        if (kind == AssetKind::Prefab || kind == AssetKind::SectorPreset || kind == AssetKind::Model)
+            drawList->AddRectFilled(iconMin, iconMax, EntryTileTint(entry), 2.0f);
+        drawList->AddImage(texture, iconMin, iconMax);
+    }
+    else if (iconFont != nullptr) {
+        const char* glyph = isDirectory ? ICON_FA_FOLDER : EntryIcon(entry);
+        const float fontSize = side * 0.8f;
+        const ImVec2 size = iconFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, glyph);
+        drawList->AddText(iconFont, fontSize, {iconMin.x + (side - size.x) * 0.5f, iconMin.y + (side - size.y) * 0.5f},
+                          isDirectory ? IM_COL32(232, 188, 84, 255) : IM_COL32(225, 225, 225, 255), glyph);
+    }
+    else drawList->AddRectFilled(iconMin, iconMax, isDirectory ? IM_COL32(90, 78, 45, 255) : EntryTileTint(entry), 2.0f);
+
+    // Always Loaded pin and pinned-folder star after the name, as on the tiles.
+    const bool alwaysLoaded = iconFont != nullptr && !assetPath.empty() && AssetSets::IsAlwaysLoaded(assetPath);
+    const bool pinnedFolder = iconFont != nullptr && isDirectory && IsPinned(rootDirectory, entry.GetPath());
+    const float badgeSize = ImGui::GetFontSize() * 0.75f;
+    const float badgesWidth = (alwaysLoaded ? badgeSize + 6.0f : 0.0f) + (pinnedFolder ? badgeSize + 6.0f : 0.0f);
+
+    const float nameX = iconMax.x + 6.0f;
+    const float textY = rowMin.y + (rowHeight - ImGui::GetTextLineHeight()) * 0.5f;
+    const std::string name = TruncateToWidth(entry.GetDisplayName(), std::max(0.0f, rowMax.x - nameX - badgesWidth - 4.0f));
+    drawList->AddText({nameX, textY}, ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
+
+    float badgeX = nameX + ImGui::CalcTextSize(name.c_str()).x + 6.0f;
+    const float badgeY = rowMin.y + (rowHeight - badgeSize) * 0.5f;
+    if (alwaysLoaded) {
+        const bool listed = AssetSets::IsListedAlwaysLoaded(assetPath);
+        drawList->AddText(iconFont, badgeSize, {badgeX, badgeY}, listed ? IM_COL32(230, 160, 40, 255) : IM_COL32(150, 110, 50, 220), ICON_FA_THUMBTACK);
+        badgeX += badgeSize + 6.0f;
+    }
+    if (pinnedFolder) drawList->AddText(iconFont, badgeSize, {badgeX, badgeY}, IM_COL32(255, 210, 60, 255), ICON_FA_STAR);
+
+    // Faded until the Paste that moves it.
+    if (clipboard.has_value() && clipboard->cut && clipboard->source == entry.GetPath())
+        drawList->AddRectFilled(rowMin, rowMax, IM_COL32(0, 0, 0, 130), 2.0f);
+
+    if (isDropHighlighted) drawList->AddRect(rowMin, rowMax, IM_COL32(120, 220, 120, 255), 2.0f, 0, 2.0f);
+}
+
 void AssetBrowser::DrawEmptySpaceContextMenu() {
     // ImGuiPopupFlags_NoOpenOverItems is what keeps this from firing when
     // the right-click actually landed on a tile (which opens its own
@@ -4178,8 +4238,6 @@ void AssetBrowser::DrawEntries(const ThumbnailProvider& thumbnailProvider) {
     const std::string searchLower = LowerCopy(searchBuffer);
     const bool filtering = !searchLower.empty();
 
-    constexpr float tileSize = 84.0f;
-
     const ImVec2 gridOrigin = ImGui::GetCursorScreenPos();
     const float rightEdge = gridOrigin.x + ImGui::GetContentRegionAvail().x;
 
@@ -4200,7 +4258,7 @@ void AssetBrowser::DrawEntries(const ThumbnailProvider& thumbnailProvider) {
         const float lastTileRight = ImGui::GetItemRectMax().x;
         const float nextTileRight = lastTileRight + ImGui::GetStyle().ItemSpacing.x + tileSize;
 
-        isFirstInRow = (nextTileRight > rightEdge);
+        isFirstInRow = IsListView() || nextTileRight > rightEdge;
     }
 
     if (entries.empty()) ImGui::TextDisabled("%s", Loc("editor.asset_browser.folder_empty").c_str());
@@ -4553,6 +4611,107 @@ void AssetBrowser::HandleKeyboardShortcuts() {
         RequestDelete(selectedEntry->GetPath(), selectedEntry->GetType() == AssetEntryType::Directory);
     else if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter))
         selectedEntry->OnDoubleClick(*this);
+}
+
+void AssetBrowser::SetTileSize(const float size) {
+    const float clamped = std::clamp(size, LIST_VIEW_SIZE, MAX_TILE_SIZE);
+    tileSize = clamped < (LIST_VIEW_SIZE + MIN_GRID_TILE_SIZE) * 0.5f ? LIST_VIEW_SIZE : std::max(clamped, MIN_GRID_TILE_SIZE);
+    if (!IsListView()) lastGridTileSize = tileSize;
+}
+
+namespace {
+    constexpr float kTileSliderTrackWidth = 110.0f;
+    constexpr float kTileSliderGap = 4.0f;
+}
+
+float AssetBrowser::TileSizeSliderWidth() {
+    return ImGui::GetFrameHeight() * 2.0f + kTileSliderGap * 2.0f + kTileSliderTrackWidth;
+}
+
+// Unity's Project window size slider: a list icon, a thin track with a round
+// knob, and a grid icon. The far left end shows a list; the icons jump to the
+// list or back to the last grid size. Saved when a change ends.
+void AssetBrowser::DrawTileSizeSlider() {
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float height = ImGui::GetFrameHeight();
+    const float totalWidth = TileSizeSliderWidth();
+
+    const float avail = ImGui::GetContentRegionAvail().x;
+    if (avail > totalWidth) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail - totalWidth);
+
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const ImU32 accent = ImGui::GetColorU32(ImGuiCol_CheckMark);
+    const ImU32 iconIdle = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+    const ImU32 iconHover = ImGui::GetColorU32(ImGuiCol_Text);
+    const float iconFontSize = ImGui::GetFontSize() * 0.8f;
+    bool save = false;
+
+    const auto iconButton = [&](const char* id, const char* glyph, const char* fallback, const bool lit, const char* tooltipKey) {
+        const ImVec2 min = ImGui::GetCursorScreenPos();
+        const bool pressed = ImGui::InvisibleButton(id, ImVec2(height, height));
+        const bool hovered = ImGui::IsItemHovered();
+        if (hovered) {
+            drawList->AddRectFilled(min, ImVec2(min.x + height, min.y + height), ImGui::GetColorU32(ImGuiCol_ButtonHovered), style.FrameRounding);
+            ImGui::SetTooltip("%s", Loc(tooltipKey).c_str());
+        }
+
+        ImFont* font = iconFont != nullptr ? iconFont : ImGui::GetFont();
+        const char* text = iconFont != nullptr ? glyph : fallback;
+        const ImVec2 size = font->CalcTextSizeA(iconFontSize, FLT_MAX, 0.0f, text);
+        drawList->AddText(font, iconFontSize, ImVec2(min.x + (height - size.x) * 0.5f, min.y + (height - size.y) * 0.5f),
+                          lit ? accent : hovered ? iconHover : iconIdle, text);
+        return pressed;
+    };
+
+    if (iconButton("##AssetListView", ICON_FA_LIST, "=", IsListView(), "editor.tooltip.asset_browser_list_view")) {
+        SetTileSize(LIST_VIEW_SIZE);
+        save = true;
+    }
+
+    // The track: drag or click anywhere on it, or scroll the wheel over it.
+    ImGui::SameLine(0.0f, kTileSliderGap);
+    const ImVec2 trackMin = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##AssetTileSize", ImVec2(kTileSliderTrackWidth, height));
+    const bool hovered = ImGui::IsItemHovered();
+    const bool active = ImGui::IsItemActive();
+
+    const float knobRadius = std::max(4.0f, height * 0.26f);
+    const float left = trackMin.x + knobRadius + 1.0f;
+    const float right = trackMin.x + kTileSliderTrackWidth - knobRadius - 1.0f;
+
+    if (active && right > left) {
+        const float t = std::clamp((ImGui::GetIO().MousePos.x - left) / (right - left), 0.0f, 1.0f);
+        SetTileSize(LIST_VIEW_SIZE + t * (MAX_TILE_SIZE - LIST_VIEW_SIZE));
+    }
+    if (ImGui::IsItemDeactivated()) save = true;
+    if (hovered && !active && ImGui::GetIO().MouseWheel != 0.0f) {
+        SetTileSize(tileSize + ImGui::GetIO().MouseWheel * 8.0f);
+        save = true;
+    }
+    if (hovered && !active) ImGui::SetTooltip("%s", Loc("editor.tooltip.asset_browser_tile_size").c_str());
+
+    const float t = (tileSize - LIST_VIEW_SIZE) / (MAX_TILE_SIZE - LIST_VIEW_SIZE);
+    const float centreY = trackMin.y + height * 0.5f;
+    const float knobX = left + t * (right - left);
+    constexpr float halfThickness = 2.0f;
+
+    drawList->AddRectFilled(ImVec2(left, centreY - halfThickness), ImVec2(right, centreY + halfThickness),
+                            ImGui::GetColorU32(ImGuiCol_FrameBgActive), halfThickness);
+    if (knobX > left)
+        drawList->AddRectFilled(ImVec2(left, centreY - halfThickness), ImVec2(knobX, centreY + halfThickness), accent, halfThickness);
+
+    const float radius = knobRadius + (hovered || active ? 1.0f : 0.0f);
+    drawList->AddCircleFilled(ImVec2(knobX, centreY + 1.0f), radius, IM_COL32(0, 0, 0, 70)); // soft shadow
+    drawList->AddCircleFilled(ImVec2(knobX, centreY), radius, active ? accent : IM_COL32(235, 235, 235, 255));
+    drawList->AddCircle(ImVec2(knobX, centreY), radius, accent, 0, 1.5f);
+
+    ImGui::SameLine(0.0f, kTileSliderGap);
+    if (iconButton("##AssetGridView", ICON_FA_TABLE_CELLS_LARGE, "#", !IsListView(), "editor.tooltip.asset_browser_grid_view")) {
+        SetTileSize(lastGridTileSize);
+        save = true;
+    }
+
+    if (save) MapEditorInternal::SaveUserSettings();
 }
 
 void AssetBrowser::Draw(const ThumbnailProvider& thumbnailProvider, const AssignHandler& assignHandler) {
