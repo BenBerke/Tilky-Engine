@@ -261,14 +261,27 @@ namespace MapEditorInternal {
                     if (it == scriptIt->end() || !it->is_array() || it->size() < 4) continue;
                     if (!std::ranges::all_of(*it, [](const nlohmann::json& value) { return value.is_number(); })) continue;
 
-                    palette[static_cast<std::size_t>(info.index)] = IM_COL32(
+                    const ImU32 color = IM_COL32(
                         std::clamp((*it)[0].get<int>(), 0, 255),
                         std::clamp((*it)[1].get<int>(), 0, 255),
                         std::clamp((*it)[2].get<int>(), 0, 255),
                         std::clamp((*it)[3].get<int>(), 0, 255));
+                    // The old editor saved every color: one still at its old default was never picked.
+                    if (AssetBrowser::IsOldDefaultScriptColor(info.saveName, color)) continue;
+                    palette[static_cast<std::size_t>(info.index)] = color;
                 }
 
                 assetBrowser.SetScriptEditorPalette(palette);
+            }
+
+            // The script editor's View menu; a missing option keeps its default.
+            if (const auto optionsIt = settings.find("scriptEditorOptions"); optionsIt != settings.end() && optionsIt->is_object()) {
+                AssetBrowser::ScriptEditorOptions options = assetBrowser.GetScriptEditorOptions();
+                for (const AssetBrowser::ScriptEditorOptionInfo& info : AssetBrowser::ScriptEditorOptionList()) {
+                    const auto it = optionsIt->find(info.saveName);
+                    if (it != optionsIt->end() && it->is_boolean()) options.*info.member = it->get<bool>();
+                }
+                assetBrowser.SetScriptEditorOptions(options);
             }
 #endif
 
@@ -503,13 +516,16 @@ namespace MapEditorInternal {
     }
 
 #ifndef TILKY_STANDALONE
-    // {"keyword": [86, 156, 214, 255], ...} - RGBA 0-255.
+    // {"keyword": [86, 156, 214, 255], ...} - RGBA 0-255. Only the colors
+    // changed from the default, so a new default shows where none was picked.
     nlohmann::json SerializeScriptEditorColors() {
         nlohmann::json colors = nlohmann::json::object();
         const TextEditor::Palette& palette = assetBrowser.GetScriptEditorPalette();
+        const TextEditor::Palette& defaults = AssetBrowser::DefaultScriptEditorPalette();
 
         for (const AssetBrowser::ScriptEditorColorInfo& info : AssetBrowser::ScriptEditorColors()) {
             const ImU32 color = palette[static_cast<std::size_t>(info.index)];
+            if (color == defaults[static_cast<std::size_t>(info.index)]) continue;
             colors[info.saveName] = {
                 (color >> IM_COL32_R_SHIFT) & 0xFF,
                 (color >> IM_COL32_G_SHIFT) & 0xFF,
@@ -519,6 +535,15 @@ namespace MapEditorInternal {
         }
 
         return colors;
+    }
+
+    // {"lineFolding": true, ...}
+    nlohmann::json SerializeScriptEditorOptions() {
+        nlohmann::json options = nlohmann::json::object();
+        const AssetBrowser::ScriptEditorOptions& current = assetBrowser.GetScriptEditorOptions();
+        for (const AssetBrowser::ScriptEditorOptionInfo& info : AssetBrowser::ScriptEditorOptionList())
+            options[info.saveName] = current.*info.member;
+        return options;
     }
 #endif
 
@@ -683,6 +708,7 @@ namespace MapEditorInternal {
 #ifndef TILKY_STANDALONE
             settings["vsync"] = RuntimeSession::GetVSyncMode();
             settings["scriptEditorColors"] = SerializeScriptEditorColors();
+            settings["scriptEditorOptions"] = SerializeScriptEditorOptions();
 #endif
 
             spdlog::info("Saving user settings to: '{}'", settingsPath.string());

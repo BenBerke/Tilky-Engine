@@ -1045,6 +1045,7 @@ namespace {
     // =========================================================================
 
     void DrawToolbarStrip();
+    void DrawPlayControls();
 
     constexpr const char* MAP_PANEL_WINDOW_NAME = "###MapEditorMap";
     constexpr const char* SCENE_PANEL_WINDOW_NAME = "###RuntimeEditorScene";
@@ -1215,7 +1216,8 @@ namespace {
             return;
         }
 
-        DrawToolbarStrip();
+        // No toolbar strip any more: Play, Undo and Redo sit in the main menu
+        // bar (DrawPlayControls). DrawToolbarStrip is kept for later use.
 
         const ImVec2 min = ImGui::GetCursorScreenPos();
         const ImVec2 available = ImGui::GetContentRegionAvail();
@@ -5234,6 +5236,8 @@ namespace {
                 DrawBackgroundLoadBar(GameExportBarWidth());
             }
 
+            DrawPlayControls();
+
             ImGui::EndMainMenuBar();
         }
 
@@ -5301,8 +5305,7 @@ namespace {
     // font loaded, otherwise `fallback`; the full name and what it does go
     // in the tooltip.
     bool ToolbarButton(const char *id, const char *icon, const char *fallback, const std::string &name,
-                       const std::string &tooltip) {
-        constexpr float BUTTON_SIZE = 32.0f;
+                       const std::string &tooltip, const float BUTTON_SIZE = 32.0f) {
 
         ImGui::PushID(id);
 
@@ -5380,8 +5383,9 @@ namespace {
     }
 
     // A strip along the top of the Map panel, above the canvas, so the
-    // windows around the panel never cover it.
-    void DrawToolbarStrip() {
+    // windows around the panel never cover it. Not drawn any more (the Map
+    // panel has no toolbar); kept in case it comes back.
+    [[maybe_unused]] void DrawToolbarStrip() {
         constexpr float PADDING = 4.0f;
         constexpr float BUTTON_SIZE = 32.0f;
 
@@ -5401,6 +5405,75 @@ namespace {
         buttonsWidth = ImGui::GetItemRectSize().x;
 
         ImGui::SetCursorScreenPos(ImVec2(start.x, start.y + height));
+    }
+
+    // An icon button with no frame until hovered; the icon in `iconColor`.
+    bool FlatIconButton(const char *id, const char *icon, const char *fallback, const std::string &tooltip,
+                        const ImVec2 size, const ImVec4 iconColor) {
+        ImGui::PushID(id);
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_Text, iconColor);
+        if (editorIconFont != nullptr) ImGui::PushFont(editorIconFont, 0.0f);
+        const bool pressed = ImGui::Button(editorIconFont != nullptr ? icon : fallback, size);
+        if (editorIconFont != nullptr) ImGui::PopFont();
+        ImGui::PopStyleColor(2);
+        HoverTooltip(tooltip.c_str());
+        ImGui::PopID();
+        return pressed;
+    }
+
+    // Undo, Play and Redo in the middle of the main menu bar, Play exactly
+    // centred on the window: one box split into three cells by thin lines.
+    // When the menus reach past the middle (narrow window) they follow the
+    // menus instead.
+    void DrawPlayControls() {
+        constexpr float ROUNDING = 4.0f;
+
+        const float h = ImGui::GetFrameHeight();
+        const float w = std::floor(h * 1.5f);
+
+        const float playX = (ImGui::GetWindowWidth() - w) * 0.5f;
+        const float startX = std::max(playX - w, ImGui::GetCursorPosX() + ImGui::GetStyle().ItemSpacing.x);
+
+        ImGui::SetCursorPosX(startX);
+        const ImVec2 min = ImGui::GetCursorScreenPos();
+
+        ImDrawList *drawList = ImGui::GetWindowDrawList();
+        drawList->AddRectFilled(ImVec2(min.x, min.y + 1.0f), ImVec2(min.x + w * 3.0f, min.y + h - 1.0f),
+                                ImGui::GetColorU32(ImGuiCol_Button), ROUNDING);
+        const ImU32 line = ImGui::GetColorU32(ImGuiCol_Separator);
+        for (int i = 1; i <= 2; ++i)
+            drawList->AddLine(ImVec2(min.x + w * i, min.y + 5.0f), ImVec2(min.x + w * i, min.y + h - 5.0f), line);
+
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ROUNDING);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
+
+        const ImVec4 text = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+
+        // The one history every panel shares; greyed out when there's nothing to do.
+        ImGui::BeginDisabled(undoSteps.empty());
+        if (FlatIconButton("menu_undo", ICON_FA_ROTATE_LEFT, "<-",
+                           Get("editor.combo.undo") + "\n" + FormatKeyBinds(Get("editor.tooltip.toolbar.undo")), ImVec2(w, h), text))
+            UndoLastAction();
+        ImGui::EndDisabled();
+
+        ImGui::SameLine();
+
+        if (FlatIconButton("menu_save_and_play", ICON_FA_PLAY, ">",
+                           Get("editor.save_and_play") + "\n" + FormatKeyBinds(Get("editor.tooltip.save_and_play")),
+                           ImVec2(w, h), ImVec4(0.35f, 0.85f, 0.45f, 1.0f)))
+            SaveAndPlayFromEditor();
+
+        ImGui::SameLine();
+
+        ImGui::BeginDisabled(redoSteps.empty());
+        if (FlatIconButton("menu_redo", ICON_FA_ROTATE_RIGHT, "->",
+                           Get("editor.combo.redo") + "\n" + FormatKeyBinds(Get("editor.tooltip.toolbar.redo")), ImVec2(w, h), text))
+            RedoLastAction();
+        ImGui::EndDisabled();
+
+        ImGui::PopStyleVar(3);
     }
 } // anonymous namespace
 
@@ -8717,7 +8790,9 @@ namespace MapEditorInternal {
             CommandPalette::Register("command_palette.command.toggle_tag_explorer", KEYSCOPE_MAP, [] { tagExplorerVisible = !tagExplorerVisible; });
             CommandPalette::Register("command_palette.command.toggle_comments", KEYSCOPE_MAP, [] { commentsVisible = !commentsVisible; });
             CommandPalette::Register("command_palette.command.toggle_history", KEYSCOPE_MAP, [] { historyVisible = !historyVisible; });
-            CommandPalette::Register("command_palette.command.toggle_paint_select", KEYSCOPE_MAP, [] { paintSelectTool = !paintSelectTool; });
+            // The paint select brush has no way in any more (its toolbar
+            // button went with the Map strip); kept for when it comes back.
+            // CommandPalette::Register("command_palette.command.toggle_paint_select", KEYSCOPE_MAP, [] { paintSelectTool = !paintSelectTool; });
 
             static constexpr const char* VIEW_MODE_COMMANDS[] = {
                 "command_palette.command.view_off",

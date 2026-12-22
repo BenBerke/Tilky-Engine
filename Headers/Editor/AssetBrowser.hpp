@@ -391,16 +391,39 @@ public:
     // `saveName` is its key in UserSettings.bson. Add a row to
     // ScriptEditorColors() (AssetBrowser.cpp) to expose another palette slot.
     struct ScriptEditorColorInfo {
-        TextEditor::PaletteIndex index;
+        TextEditor::Color index;
         const char* saveName;
         const char* labelKey;
     };
     [[nodiscard]] static std::span<const ScriptEditorColorInfo> ScriptEditorColors();
 
     // The script editor's colors, saved with the user settings. Defaults
-    // to TextEditor::GetDarkPalette().
+    // to DefaultScriptEditorPalette().
     [[nodiscard]] const TextEditor::Palette& GetScriptEditorPalette() const { return scriptPalette; }
     void SetScriptEditorPalette(const TextEditor::Palette& palette);
+    [[nodiscard]] static const TextEditor::Palette& DefaultScriptEditorPalette();
+    // A color saved before 2026-12-22 that is still the old editor's
+    // default for that slot: loading skips it, so the new default shows.
+    [[nodiscard]] static bool IsOldDefaultScriptColor(std::string_view saveName, ImU32 color);
+
+    // The script editor's View menu, saved with the user settings.
+    struct ScriptEditorOptions {
+        bool matchingBrackets = true; // bracket colors + the pair under the cursor
+        bool closePairs = true;       // typing ( [ { " ' adds the closer
+        bool currentLine = true;      // highlight the cursor's line
+        bool autoIndent = true;       // Enter keeps the indentation, Lua blocks indent one more
+        bool lineFolding = true;
+        bool miniMap = false;
+        bool whitespace = true;       // dots for spaces, arrows for tabs
+    };
+    struct ScriptEditorOptionInfo {
+        bool ScriptEditorOptions::* member;
+        const char* saveName;
+        const char* labelKey;
+    };
+    [[nodiscard]] static std::span<const ScriptEditorOptionInfo> ScriptEditorOptionList();
+    [[nodiscard]] const ScriptEditorOptions& GetScriptEditorOptions() const { return scriptOptions; }
+    void SetScriptEditorOptions(const ScriptEditorOptions& options);
 
     // Opens a .fpk in its own flipbook editor window (or focuses the one
     // already showing it). Every editor that hosts this browser draws the
@@ -603,11 +626,21 @@ private:
         // The open file's text: the Lua analysis's, or a shader's own copy
         // (GlslIntellisense works on the text alone). See CurrentCodeText().
         std::string shaderText;
-        unsigned shaderTextVersion = 0;
+        std::size_t shaderTextVersion = 0;
         bool shaderTextValid = false;
         ScriptIntellisense::Analysis scriptAnalysis;
         std::vector<int> scriptLineStarts;
-        unsigned analyzedTextVersion = 0;
+        std::size_t analyzedTextVersion = 0;
+
+        // The text version and cursor at the end of the last frame: what
+        // changed during this one.
+        std::size_t seenTextVersion = 0;
+        TextEditor::DocPos seenCursor;
+
+        // The known name under the resting mouse (see DrawCodeHover()).
+        TextEditor::DocPos hoverWordStart;
+        double hoverSince = 0.0;
+        bool hoverWordValid = false;
         bool scriptAnalysisValid = false;
 
         std::vector<ScriptIntellisense::CompletionItem> autocompleteItems;
@@ -615,6 +648,7 @@ private:
         int autocompleteSelectedIndex = 0;
         int autocompleteFirstVisible = 0;
         bool autocompleteScrollToSelection = false; // set by the arrow keys
+        bool autocompleteNavigated = false;         // the arrow keys moved the selection since the list was built
         bool autocompleteActive = false;
         bool autocompleteManual = false;
         // Set by Escape and by accepting a suggestion: keeps the popup closed until the text or cursor
@@ -637,37 +671,25 @@ private:
         bool signatureHelpOpen = false;
 
         bool problemsPanelOpen = true;
-        bool focusCodeNextFrame = false;
         std::vector<ScriptIntellisense::SyntaxError> syntaxErrors;
         double syntaxCheckDueTime = -1.0;
-        unsigned syntaxScheduledVersion = 0;
+        std::size_t syntaxScheduledVersion = 0;
         // The type checker on its own thread (big scripts take half a second),
         // and the text version it is looking at.
         std::future<std::vector<ScriptTypeCheck::Problem>> typeCheck;
-        unsigned typeCheckVersion = 0;
+        std::size_t typeCheckVersion = 0;
 
-        // Find / Replace bar (Ctrl+F / Ctrl+H) above the code. What is
-        // searched for is shared by every window (findQuery etc. below).
-        bool findOpen = false;
-        bool findShowReplace = false;
-        bool findFocusQuery = false;  // put the keyboard in the Find field next frame
-        bool findFieldActive = false; // a Find/Replace field had the keyboard last frame
-        bool replaceFieldActive = false; // the Replace field had it
-        // Matches as byte offsets into the text, rebuilt when the text or the search changes.
-        struct FindMatch { int begin; int end; };
-        std::vector<FindMatch> findMatches;
-        unsigned findTextVersion = 0;
-        unsigned findSearchVersion = 0;
-        bool findMatchesValid = false;
-        std::string findText;          // the text the matches were found in
-        std::vector<int> findLineStarts;
     };
 
     std::vector<std::unique_ptr<ScriptDocument>> scriptDocuments;
     ScriptDocument* doc = nullptr;              // the document being drawn
     ScriptDocument* lastFocusedDocument = nullptr; // where newly opened files dock
-    // Every document's colors (the Colors menu), saved with the user settings.
-    TextEditor::Palette scriptPalette = TextEditor::GetDarkPalette();
+    // Every document's colors (the Colors menu) and View options, saved with the user settings.
+    TextEditor::Palette scriptPalette = DefaultScriptEditorPalette();
+    ScriptEditorOptions scriptOptions;
+    bool scriptEditorOptionsChanged = false;
+    void ApplyScriptEditorOptions(ScriptDocument& document) const;
+    void DrawViewMenu();
 
     void DrawScriptDocument(ScriptDocument& document, ImFont* scriptEditorFont);
     void OpenScriptDocument(const std::filesystem::path& absolutePath, bool dockBesideLast);
@@ -679,26 +701,6 @@ private:
     void SaveOpenScriptList() const;
     void RestoreOpenScripts();
     std::filesystem::path openScriptsFile;
-
-    // Find / Replace (see ScriptDocument). Shared by every window.
-    void DrawFindBar();
-    void UpdateFindMatches();
-    // Selects the next (or previous) match after the selection, wrapping
-    // around; `includeCurrent` starts at the selection's start instead, so
-    // typing in the Find field keeps a match that still fits.
-    void FindNext(bool backwards, bool includeCurrent = false);
-    void SelectFindMatch(int index);
-    void ReplaceCurrentMatch();
-    void ReplaceAllMatches();
-    void OpenFind(bool showReplace);
-    void CloseFind();
-    [[nodiscard]] int CurrentFindMatch() const; // index of the selected match, or -1
-    TextEditor::Coordinates FindCoordinatesOf(int offset) const;
-    std::string findQuery;
-    std::string findReplacement;
-    bool findMatchCase = false;
-    bool findWholeWord = false;
-    unsigned findSearchVersion = 1; // bumped whenever the query or an option changes
 
     FlipbookEditor flipbookEditor;
     PrefabEditor prefabEditor;
@@ -713,7 +715,15 @@ private:
     const std::string& CurrentCodeText();
     // The cursor as a byte offset into CurrentCodeText(), and back.
     int ScriptCursorOffset();
-    TextEditor::Coordinates ScriptCoordinatesOf(int offset);
+    TextEditor::DocPos ScriptCoordinatesOf(int offset);
+    // Colors the document's glyphs from its analysis (the editor's color overlay).
+    void ApplyScriptColors(ScriptDocument& document);
+    // Where popups below the caret start: its line's bottom left, in screen space.
+    [[nodiscard]] ImVec2 CaretScreenPosBelow() const;
+    // Docs of the known name the mouse rests on, as a tooltip.
+    void DrawCodeHover(bool codeHovered);
+    // Lua: moves a just-typed end/else/elseif/until back to its block's indentation.
+    void DedentTypedLuaCloser();
 
     // Other scripts, for GetScript("Name") members, and the project's names
     // for string arguments (tags, scripts, levels, sounds). Rescanned at most
@@ -738,6 +748,10 @@ private:
     void UpdateAutocomplete(bool manual);
     void DrawAutocompletePopup();
     void AcceptAutocomplete(int index);
+    // What's typed of the word the suggestions are for.
+    std::string TypedAutocompleteWord();
+    // Enter after a keyword typed in full makes a new line (see DrawScriptDocument()).
+    bool EnterEndsTypedKeyword();
 
     void UpdateSignatureHelp();
     void DrawSignatureHelp();
@@ -754,9 +768,7 @@ private:
     [[nodiscard]] float ProblemsPanelHeight() const;
     void GoToProblem(const ScriptIntellisense::SyntaxError& error);
 
-    // IDE QoL commands - see DrawTextEditorWindow() in AssetBrowser.cpp for
-    // the keybindings that trigger these (Ctrl+/, Ctrl+D, ...).
-    void ToggleLineComment();
+    // Ctrl+D (the editor's own Ctrl+D is turned off for it).
     void DuplicateCurrentLine();
 
     // The menu bar's Colors menu. A change is saved to the user settings

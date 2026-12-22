@@ -9,6 +9,7 @@
 #include <cstring>
 #include <fstream>
 #include <initializer_list>
+#include <map>
 #include <string_view>
 #include <system_error>
 #include <tuple>
@@ -91,81 +92,84 @@ namespace {
         return wrapped;
     }
 
-    // Lua highlighting plus Tilky's declaration keywords (`public`) as
-    // keywords, and as known identifiers (hover tooltip + their own color)
-    // its field types plus every callback, script global, script function and type
-    // registered with LuaBindingMetadata.
-    const TextEditor::LanguageDefinition& ScriptLanguageDefinition() {
+    // A language for the script editor plus what hovering a name it knows
+    // shows (its signature and docs).
+    struct CodeLanguage {
+        TextEditor::Language language;
+        std::unordered_map<std::string, std::string> hover;
+    };
+
+    // Luau scripts: the editor's Lua rules give folding and brackets before
+    // ScriptIntellisense recolors the text (see ApplyScriptColors). Hovering
+    // shows Tilky's field types and every callback, script global, script
+    // function and type registered with LuaBindingMetadata.
+    const CodeLanguage& ScriptLanguage() {
         LevelSystem::EnsureScriptingInitialized();
 
-        static const TextEditor::LanguageDefinition definition = [] {
-            TextEditor::LanguageDefinition lua = TextEditor::LanguageDefinition::Lua();
-            // Coloring comes from ScriptIntellisense (see RequestOpenScript),
-            // so the regexes would only cost time to compile.
-            lua.mTokenRegexStrings.clear();
+        static const CodeLanguage language = [] {
+            CodeLanguage result;
+            result.language = *TextEditor::LookupLanguage("Lua");
+            result.language.name = "Luau";
 
             for (const std::string& keyword : LuaScriptCompiler::DeclarationKeywordNames())
-                lua.mKeywords.insert(keyword);
+                result.language.keywords.insert(keyword);
+            result.language.keywords.insert("continue");
 
-            const auto addIdentifier = [&](const std::string& name, const std::string& declaration) {
-                TextEditor::Identifier identifier;
-                identifier.mDeclaration = declaration;
-                lua.mIdentifiers.insert_or_assign(name, identifier);
+            const auto addHover = [&](const std::string& name, const std::string& text) {
+                result.hover.insert_or_assign(name, text);
             };
 
             const std::vector<std::string> fieldTypes = LuaScriptCompiler::FieldTypeNames();
-            for (const std::string& type : fieldTypes) addIdentifier(type, Loc("editor.asset_browser.script.field_type"));
+            for (const std::string& type : fieldTypes) addHover(type, Loc("editor.asset_browser.script.field_type"));
 
             for (const LuaBindingMetadata::TypeDoc& type : LuaBindingMetadata::AllTypes()) {
-                std::string declaration = WrapText(type.doc.empty() ? Loc("editor.asset_browser.script.engine_type") : type.doc);
-                if (std::ranges::find(fieldTypes, type.name) != fieldTypes.end()) declaration = Loc("editor.asset_browser.script.field_type") + "\n" + declaration;
-                addIdentifier(type.name, declaration);
+                std::string text = WrapText(type.doc.empty() ? Loc("editor.asset_browser.script.engine_type") : type.doc);
+                if (std::ranges::find(fieldTypes, type.name) != fieldTypes.end()) text = Loc("editor.asset_browser.script.field_type") + "\n" + text;
+                addHover(type.name, text);
             }
 
             for (const LuaBindingMetadata::PropertyDoc& global : LuaBindingMetadata::AllScriptGlobals())
-                addIdentifier(global.name, global.name + ": " + global.luaType + "\n" + WrapText(global.doc));
+                addHover(global.name, global.name + ": " + global.luaType + "\n" + WrapText(global.doc));
 
             for (const LuaBindingMetadata::MethodDoc& function : LuaBindingMetadata::AllScriptFunctions())
-                addIdentifier(function.name, LuaBindingMetadata::FunctionSignature(function) + "\n" + WrapText(function.doc));
+                addHover(function.name, LuaBindingMetadata::FunctionSignature(function) + "\n" + WrapText(function.doc));
 
             for (const LuaBindingMetadata::CallbackDoc& callback : LuaBindingMetadata::AllCallbacks()) {
-                addIdentifier(callback.name, LuaBindingMetadata::CallbackSignature(callback) + "\n" +
+                addHover(callback.name, LuaBindingMetadata::CallbackSignature(callback) + "\n" +
                     WrapText(LuaBindingMetadata::CallbackOwnerNote(callback.owner) + callback.doc));
             }
 
-            return lua;
+            return result;
         }();
 
-        return definition;
+        return language;
     }
 
-    // Post shaders: TextEditor's GLSL definition is really C's (C keywords,
-    // C library functions), so only its coloring rules are kept. Keywords and
-    // types color as keywords; GLSL's functions and the engine's built-ins
-    // as known names, with their signature and docs on hover.
-    const TextEditor::LanguageDefinition& ShaderLanguageDefinition() {
-        static const TextEditor::LanguageDefinition definition = [] {
-            TextEditor::LanguageDefinition glsl = TextEditor::LanguageDefinition::GLSL();
-            glsl.mName = "GLSL";
-            glsl.mKeywords.clear();
-            glsl.mIdentifiers.clear();
-            glsl.mPreprocIdentifiers.clear();
+    // Shaders: the editor's GLSL rules with GlslIntellisense's names. Keywords
+    // and types color as keywords; GLSL's functions and the engine's
+    // built-ins as known names, with their signature and docs on hover.
+    const CodeLanguage& ShaderLanguage() {
+        static const CodeLanguage language = [] {
+            CodeLanguage result;
+            result.language = *TextEditor::LookupLanguage("GLSL");
+            result.language.keywords.clear();
+            result.language.declarations.clear();
+            result.language.identifiers.clear();
 
-            for (const GlslIntellisense::KnownName& keyword : GlslIntellisense::Keywords()) glsl.mKeywords.insert(keyword.name);
+            for (const GlslIntellisense::KnownName& keyword : GlslIntellisense::Keywords()) result.language.keywords.insert(keyword.name);
 
-            const auto addIdentifier = [&](const GlslIntellisense::KnownName& known) {
-                TextEditor::Identifier identifier;
-                identifier.mDeclaration = known.detail + "\n" + WrapText(known.doc);
-                glsl.mIdentifiers.insert_or_assign(known.name, identifier);
+            const auto addKnown = [&](const GlslIntellisense::KnownName& known) {
+                result.language.declarations.insert(known.name);
+                result.hover.insert_or_assign(known.name, known.detail + "\n" + WrapText(known.doc));
             };
-            for (const GlslIntellisense::KnownName& function : GlslIntellisense::BuiltInFunctions()) addIdentifier(function);
-            for (const GlslIntellisense::KnownName& name : GlslIntellisense::EngineNames()) addIdentifier(name);
-            for (const GlslIntellisense::KnownName& name : GlslIntellisense::VertexEngineNames()) addIdentifier(name);
+            for (const GlslIntellisense::KnownName& function : GlslIntellisense::BuiltInFunctions()) addKnown(function);
+            for (const GlslIntellisense::KnownName& name : GlslIntellisense::EngineNames()) addKnown(name);
+            for (const GlslIntellisense::KnownName& name : GlslIntellisense::VertexEngineNames()) addKnown(name);
 
-            return glsl;
+            return result;
         }();
 
-        return definition;
+        return language;
     }
 
     std::string LowerCopy(std::string text) {
@@ -941,25 +945,38 @@ namespace {
     // How often the project's files are rescanned for script/level/sound names.
     constexpr double kProjectScanInterval = 3.0;
     constexpr int kAutocompleteRows = 12;
+    // How long the mouse rests on a known name before its docs show.
+    constexpr double kHoverDelay = 0.4;
+    // Indentation of a new file, and of a file with none yet.
+    constexpr std::size_t kIndentSpaces = 4;
 
-    TextEditor::PaletteIndex PaletteIndexOf(const ScriptIntellisense::ColorRole role) {
+    // The palette's free slots the script editor colors with.
+    constexpr TextEditor::Color kLocalColor = TextEditor::Color::customColor1;
+    constexpr TextEditor::Color kParameterColor = TextEditor::Color::customColor2;
+    constexpr TextEditor::Color kFunctionColor = TextEditor::Color::customColor3;
+    constexpr TextEditor::Color kFieldColor = TextEditor::Color::customColor4;
+    constexpr TextEditor::Color kMultiLineCommentColor = TextEditor::Color::customColor5;
+    constexpr TextEditor::Color kErrorColor = TextEditor::Color::customColor6;   // squiggles and line-number marks
+    constexpr TextEditor::Color kWarningColor = TextEditor::Color::customColor7;
+
+    TextEditor::Color ColorOf(const ScriptIntellisense::ColorRole role) {
         using R = ScriptIntellisense::ColorRole;
-        using P = TextEditor::PaletteIndex;
+        using C = TextEditor::Color;
         switch (role) {
-            case R::Keyword: return P::Keyword;
-            case R::Number: return P::Number;
-            case R::String: return P::String;
-            case R::Punctuation: return P::Punctuation;
-            case R::Identifier: return P::Identifier;
-            case R::KnownIdentifier: return P::KnownIdentifier;
-            case R::Comment: return P::Comment;
-            case R::MultiLineComment: return P::MultiLineComment;
-            case R::Local: return P::Local;
-            case R::Parameter: return P::Parameter;
-            case R::Function: return P::Function;
-            case R::Field: return P::Field;
-            case R::Directive: return P::Preprocessor;
-            default: return P::Default;
+            case R::Keyword: return C::keyword;
+            case R::Number: return C::number;
+            case R::String: return C::string;
+            case R::Punctuation: return C::punctuation;
+            case R::Identifier: return C::identifier;
+            case R::KnownIdentifier: return C::declaration;
+            case R::Comment: return C::comment;
+            case R::MultiLineComment: return kMultiLineCommentColor;
+            case R::Local: return kLocalColor;
+            case R::Parameter: return kParameterColor;
+            case R::Function: return kFunctionColor;
+            case R::Field: return kFieldColor;
+            case R::Directive: return C::preprocessor;
+            default: return C::text;
         }
     }
 
@@ -997,6 +1014,128 @@ namespace {
             default: return "";
         }
     }
+
+    // Bytes in the UTF-8 sequence that starts with `lead`. The editor keeps
+    // one glyph per code point, the analysis one color per byte.
+    int Utf8Length(const unsigned char lead) {
+        if (lead < 0x80) return 1;
+        if ((lead >> 5) == 0x6) return 2;
+        if ((lead >> 4) == 0xE) return 3;
+        if ((lead >> 3) == 0x1E) return 4;
+        return 1;
+    }
+
+    // Byte offset in `line` of glyph `glyph` (the line's size past its end).
+    std::size_t ByteOfGlyph(const std::string_view line, const std::size_t glyph) {
+        std::size_t byte = 0;
+        for (std::size_t i = 0; i < glyph && byte < line.size(); ++i) byte += Utf8Length(static_cast<unsigned char>(line[byte]));
+        return std::min(byte, line.size());
+    }
+
+    // Glyph index in `line` of byte offset `byte`.
+    std::size_t GlyphOfByte(const std::string_view line, const std::size_t byte) {
+        std::size_t glyph = 0;
+        for (std::size_t at = 0; at < byte && at < line.size(); at += Utf8Length(static_cast<unsigned char>(line[at]))) ++glyph;
+        return glyph;
+    }
+
+    std::string_view LeadingWhitespace(const std::string_view line) {
+        return line.substr(0, std::min(line.size(), line.find_first_not_of(" \t")));
+    }
+
+    // Lua blocks a line opens, outside strings and comments: function, then,
+    // do, repeat, an `else` that starts the line, '{' and '('. Closers (end,
+    // until, '}' and ')') before the first opener belong to blocks of earlier
+    // lines and don't count. Returns opened minus closed.
+    int LuaBlocksOpened(const std::string_view line) {
+        int opened = 0;
+        bool firstWord = true;
+        bool sawOpener = false;
+
+        for (std::size_t i = 0; i < line.size();) {
+            const char c = line[i];
+
+            if (c == '-' && i + 1 < line.size() && line[i + 1] == '-') break; // a comment to the end
+            if (c == '"' || c == '\'' || c == '`') {
+                for (++i; i < line.size() && line[i] != c; ++i)
+                    if (line[i] == '\\') ++i;
+                ++i;
+                firstWord = false;
+                continue;
+            }
+            if (c == '[' && i + 1 < line.size() && (line[i + 1] == '[' || line[i + 1] == '=')) {
+                // A long string [[...]] / [==[...]==]: skip to its end on this line.
+                std::size_t level = 0, j = i + 1;
+                while (j < line.size() && line[j] == '=') { ++level; ++j; }
+                if (j < line.size() && line[j] == '[') {
+                    const std::string close = "]" + std::string(level, '=') + "]";
+                    const std::size_t end = line.find(close, j + 1);
+                    i = end == std::string_view::npos ? line.size() : end + close.size();
+                    firstWord = false;
+                    continue;
+                }
+            }
+
+            if (std::isalpha(static_cast<unsigned char>(c)) || c == '_') {
+                std::size_t end = i;
+                while (end < line.size() && (std::isalnum(static_cast<unsigned char>(line[end])) || line[end] == '_')) ++end;
+                const std::string_view word = line.substr(i, end - i);
+
+                if (word == "function" || word == "then" || word == "do" || word == "repeat" || (word == "else" && firstWord)) {
+                    ++opened;
+                    sawOpener = true;
+                } else if ((word == "end" || word == "until") && sawOpener) {
+                    --opened;
+                }
+                firstWord = false;
+                i = end;
+                continue;
+            }
+
+            if (c == '{' || c == '(') {
+                ++opened;
+                sawOpener = true;
+            } else if ((c == '}' || c == ')') && sawOpener) {
+                --opened;
+            }
+            if (!std::isspace(static_cast<unsigned char>(c))) firstWord = false;
+            ++i;
+        }
+
+        return opened;
+    }
+
+    // A line that is only a block closer the user just finished typing ("end",
+    // "else", "elseif", "until"): the keyword, or empty.
+    std::string_view TypedLuaCloser(const std::string_view lineBeforeCursor, const std::string_view lineAfterCursor) {
+        const std::string_view word = lineBeforeCursor.substr(LeadingWhitespace(lineBeforeCursor).size());
+        if (word != "end" && word != "else" && word != "elseif" && word != "until") return {};
+        // Only when nothing that continues the word follows ("end)" counts, "ending" doesn't).
+        if (!lineAfterCursor.empty() && (std::isalnum(static_cast<unsigned char>(lineAfterCursor.front())) || lineAfterCursor.front() == '_')) return {};
+        return word;
+    }
+
+    // Width of an indentation in columns (a tab to the next tab stop).
+    std::size_t IndentWidth(const std::string_view indent, const std::size_t tabSize) {
+        std::size_t width = 0;
+        for (const char c : indent) width = c == '\t' ? (width / tabSize + 1) * tabSize : width + 1;
+        return width;
+    }
+
+    // Does the file indent with spaces? More space-indented lines than tab-
+    // indented ones; a file with neither gets spaces, like the kit's scripts.
+    bool IndentsWithSpaces(const std::string_view text) {
+        int spaces = 0, tabs = 0;
+        bool lineStart = true;
+        for (const char c : text) {
+            if (lineStart) {
+                if (c == ' ') ++spaces;
+                else if (c == '\t') ++tabs;
+            }
+            lineStart = c == '\n';
+        }
+        return spaces >= tabs;
+    }
 }
 
 bool AssetBrowser::IsPlainTextFile(const std::filesystem::path& path) {
@@ -1006,6 +1145,40 @@ bool AssetBrowser::IsPlainTextFile(const std::filesystem::path& path) {
 
 void AssetBrowser::RequestOpenScript(const std::filesystem::path& absolutePath) {
     OpenScriptDocument(absolutePath, true);
+}
+
+std::span<const AssetBrowser::ScriptEditorOptionInfo> AssetBrowser::ScriptEditorOptionList() {
+    static constexpr ScriptEditorOptionInfo kOptions[] = {
+        {&ScriptEditorOptions::matchingBrackets, "matchingBrackets", "editor.script_editor.view.matching_brackets"},
+        {&ScriptEditorOptions::closePairs, "closePairs", "editor.script_editor.view.close_pairs"},
+        {&ScriptEditorOptions::currentLine, "currentLine", "editor.script_editor.view.current_line"},
+        {&ScriptEditorOptions::autoIndent, "autoIndent", "editor.script_editor.view.auto_indent"},
+        {&ScriptEditorOptions::lineFolding, "lineFolding", "editor.script_editor.view.line_folding"},
+        {&ScriptEditorOptions::miniMap, "miniMap", "editor.script_editor.view.mini_map"},
+        {&ScriptEditorOptions::whitespace, "whitespace", "editor.script_editor.view.whitespace"},
+    };
+    return kOptions;
+}
+
+void AssetBrowser::SetScriptEditorOptions(const ScriptEditorOptions& options) {
+    scriptOptions = options;
+    for (const std::unique_ptr<ScriptDocument>& open : scriptDocuments) ApplyScriptEditorOptions(*open);
+}
+
+void AssetBrowser::ApplyScriptEditorOptions(ScriptDocument& document) const {
+    TextEditor& editor = document.scriptEditor;
+    const bool code = document.openFileIsLua || document.openFileIsShader;
+
+    // Plain text gets no pairing (an apostrophe in "don't" would get a
+    // closing quote) and no folding; brackets still match.
+    editor.SetShowMatchingBrackets(scriptOptions.matchingBrackets);
+    editor.SetCompletePairedGlyphs(code && scriptOptions.closePairs);
+    editor.SetShowCurrentLineHighlightEnabled(scriptOptions.currentLine);
+    editor.SetAutoIndentEnabled(scriptOptions.autoIndent);
+    editor.SetLineFoldingEnabled(code && scriptOptions.lineFolding);
+    if (!(code && scriptOptions.lineFolding)) editor.SetShowMatchingBrackets(scriptOptions.matchingBrackets); // folding turns it on
+    editor.SetShowMiniMapEnabled(scriptOptions.miniMap);
+    editor.SetShowWhitespacesEnabled(scriptOptions.whitespace);
 }
 
 void AssetBrowser::OpenScriptDocument(const std::filesystem::path& absolutePath, const bool dockBesideLast) {
@@ -1046,28 +1219,7 @@ void AssetBrowser::OpenScriptDocument(const std::filesystem::path& absolutePath,
 
     auto created = std::make_unique<ScriptDocument>();
     ScriptDocument& document = *created;
-    document.scriptEditor.SetPalette(scriptPalette);
-
-    // Scripts are colored from their ScriptIntellisense analysis (the
-    // language definition only supplies the hover tooltips), plain text not
-    // at all. The colorizer runs inside Render(), but points `doc` at its own
-    // document anyway.
-    if (isLua) {
-        document.scriptEditor.SetLanguageDefinition(ScriptLanguageDefinition());
-        document.scriptEditor.SetExternalColorizer([this, target = &document] {
-            ScriptDocument* const previous = doc;
-            doc = target;
-            CurrentScriptAnalysis();
-            doc = previous;
-        });
-    } else if (isShader) {
-        document.scriptEditor.SetLanguageDefinition(ShaderLanguageDefinition());
-        document.scriptEditor.SetExternalColorizer({});
-    } else {
-        document.scriptEditor.SetLanguageDefinition(TextEditor::LanguageDefinition());
-        document.scriptEditor.SetExternalColorizer({});
-    }
-    document.scriptEditor.SetColorizerEnable(isLua || isShader);
+    TextEditor& editor = document.scriptEditor;
 
     document.openFileIsLua = isLua;
     document.openFileIsShader = isShader;
@@ -1076,10 +1228,51 @@ void AssetBrowser::OpenScriptDocument(const std::filesystem::path& absolutePath,
     document.dockBesideLast = dockBesideLast;
     document.focusWindow = dockBesideLast;
 
-    document.scriptEditor.SetText(contents);
-    document.scriptEditor.SetErrorMarkers({});
+    editor.SetPalette(scriptPalette);
+    ApplyScriptEditorOptions(document);
 
-    document.syntaxScheduledVersion = document.scriptEditor.GetTextVersion();
+    // Scripts are colored from their ScriptIntellisense analysis on top of
+    // the editor's own Lua rules (which give folding and bracket matching),
+    // plain text not at all. The overlay runs inside Render, but points
+    // `doc` at its own document anyway.
+    if (isLua) {
+        editor.SetLanguage(&ScriptLanguage().language);
+        editor.SetColorOverlay([this, target = &document] { ApplyScriptColors(*target); });
+        // Enter after a line that opens a block (then, do, function, ...) indents one more.
+        editor.SetAutoIndentCallback([target = &document](const TextEditor::DocPos pos) {
+            const std::string line = target->scriptEditor.GetLineText(pos.line);
+            return LuaBlocksOpened(std::string_view(line).substr(0, ByteOfGlyph(line, pos.index))) > 0 ? 1 : 0;
+        });
+    } else if (isShader) {
+        editor.SetLanguage(&ShaderLanguage().language);
+    } else {
+        editor.SetLanguage(nullptr);
+    }
+
+    // Keys: Ctrl+D stays Duplicate Line (Ctrl+Alt+D adds a cursor at the
+    // next match), Ctrl+Space is this browser's own suggestion list and
+    // Ctrl+H opens Find/Replace like Ctrl+F.
+    TextEditor::KeyMappings keys = editor.GetKeyMappings();
+    keys.deleteMapping(ImGuiMod_Ctrl | ImGuiKey_D);
+    keys.deleteMapping(ImGuiMod_Ctrl | ImGuiKey_Space);
+    keys.insertMapping(ImGuiMod_Ctrl | ImGuiKey_H, false, TextEditor::Function::openFindReplace);
+    editor.SetKeyMappings(keys);
+
+    editor.SetFindButtonLabel(Loc("editor.script_editor.find_window.find"));
+    editor.SetFindAllButtonLabel(Loc("editor.script_editor.find_window.find_all"));
+    editor.SetReplaceButtonLabel(Loc("editor.script_editor.find_window.replace"));
+    editor.SetReplaceAllButtonLabel(Loc("editor.script_editor.find_window.replace_all"));
+    editor.SetFindCapsButtonLabel(Loc("editor.script_editor.find_window.match_case"));
+    editor.SetFindWholeWordButtonLabel(Loc("editor.script_editor.find_window.whole_word"));
+    editor.SetFindCloseButtonLabel(Loc("editor.script_editor.find_window.close"));
+
+    editor.SetText(contents);
+    // After SetText, which would otherwise turn the file's tabs into spaces.
+    editor.SetTabSize(kIndentSpaces);
+    editor.SetInsertSpacesOnTabs(IndentsWithSpaces(contents));
+
+    document.seenTextVersion = editor.GetTextVersion();
+    document.syntaxScheduledVersion = editor.GetTextVersion();
     document.syntaxCheckDueTime = isLua || isShader ? 0.0 : -1.0; // check a script right away
 
     scriptDocuments.push_back(std::move(created));
@@ -1089,7 +1282,13 @@ void AssetBrowser::OpenScriptDocument(const std::filesystem::path& absolutePath,
 
 void AssetBrowser::SetScriptEditorPalette(const TextEditor::Palette& palette) {
     scriptPalette = palette;
-    for (const std::unique_ptr<ScriptDocument>& open : scriptDocuments) open->scriptEditor.SetPalette(palette);
+    for (const std::unique_ptr<ScriptDocument>& open : scriptDocuments) {
+        open->scriptEditor.SetPalette(palette);
+        ScriptDocument* const previous = doc;
+        doc = open.get();
+        ShowProblemMarkers(); // their colors
+        doc = previous;
+    }
 }
 
 void AssetBrowser::CloseScriptDocument(ScriptDocument& document) {
@@ -1169,6 +1368,7 @@ void AssetBrowser::DrawTextEditorWindow(ImFont* scriptEditorFont) {
 
 void AssetBrowser::DrawScriptDocument(ScriptDocument& document, ImFont* scriptEditorFont) {
     doc = &document;
+    TextEditor& editor = doc->scriptEditor;
 
     std::string title = doc->openScriptPath.filename().string();
 
@@ -1237,6 +1437,8 @@ void AssetBrowser::DrawScriptDocument(ScriptDocument& document, ImFont* scriptEd
     if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || lastFocusedDocument == nullptr) lastFocusedDocument = doc;
 
     bool saveRequested = false;
+    const bool openFileIsCode = doc->openFileIsLua || doc->openFileIsShader;
+    const bool readOnly = editor.IsReadOnlyEnabled();
 
     if (ImGui::BeginMenuBar()) {
         if (ImGui::BeginMenu(Loc("editor.asset_browser.script.menu.file").c_str())) {
@@ -1246,15 +1448,22 @@ void AssetBrowser::DrawScriptDocument(ScriptDocument& document, ImFont* scriptEd
         }
 
         if (ImGui::BeginMenu(Loc("editor.asset_browser.script.menu.edit").c_str())) {
-            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.toggle_comment").c_str(), "Ctrl+/", false, doc->openFileIsLua || doc->openFileIsShader)) ToggleLineComment();
-            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.duplicate_line").c_str(), "Ctrl+D")) DuplicateCurrentLine();
+            if (ImGui::MenuItem(Loc("editor.script_editor.menu.undo").c_str(), "Ctrl+Z", false, editor.CanUndo())) editor.Undo();
+            if (ImGui::MenuItem(Loc("editor.script_editor.menu.redo").c_str(), "Ctrl+Y", false, editor.CanRedo())) editor.Redo();
             ImGui::Separator();
-            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.find").c_str(), "Ctrl+F")) OpenFind(false);
-            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.replace").c_str(), "Ctrl+H", false, !doc->scriptEditor.IsReadOnly())) OpenFind(true);
+            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.toggle_comment").c_str(), "Ctrl+/", false, openFileIsCode && !readOnly)) editor.ToggleComments();
+            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.duplicate_line").c_str(), "Ctrl+D", false, !readOnly)) DuplicateCurrentLine();
+            if (ImGui::MenuItem(Loc("editor.script_editor.menu.move_lines_up").c_str(), "Alt+Up", false, !readOnly)) editor.MoveUpLines();
+            if (ImGui::MenuItem(Loc("editor.script_editor.menu.move_lines_down").c_str(), "Alt+Down", false, !readOnly)) editor.MoveDownLines();
+            if (ImGui::MenuItem(Loc("editor.script_editor.menu.next_occurrence").c_str(), "Ctrl+Alt+D")) editor.AddNextOccurrence(true);
+            ImGui::Separator();
+            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.find").c_str(), "Ctrl+F")) editor.OpenFindReplaceWindow();
+            if (ImGui::MenuItem(Loc("editor.asset_browser.script.menu.replace").c_str(), "Ctrl+H", false, !readOnly)) editor.OpenFindReplaceWindow();
 
             ImGui::EndMenu();
         }
 
+        DrawViewMenu();
         DrawColorsMenu();
 
         ImGui::EndMenuBar();
@@ -1263,8 +1472,10 @@ void AssetBrowser::DrawScriptDocument(ScriptDocument& document, ImFont* scriptEd
     const bool windowFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     ImGuiIO& io = ImGui::GetIO();
 
-    // Keys meant for the code, not for the Find bar's fields.
-    const bool codeFocused = windowFocused && !doc->findFieldActive;
+    // Keys meant for the code, not for a text field (the Find window's).
+    const ImGuiID activeId = ImGui::GetActiveID();
+    const bool textFieldActive = activeId != 0 && ImGui::GetInputTextState(activeId) != nullptr;
+    const bool codeFocused = windowFocused && !textFieldActive;
 
     // Another window has the keyboard: this one's popups close, so they
     // can't take its Enter, Tab or Escape.
@@ -1272,16 +1483,6 @@ void AssetBrowser::DrawScriptDocument(ScriptDocument& document, ImFont* scriptEd
         doc->autocompleteActive = false;
         doc->autocompleteManual = false;
         doc->signatureHelpOpen = false;
-    }
-
-    // Find (Ctrl+F), Replace (Ctrl+H), next / previous match (F3 / Shift+F3).
-    if (windowFocused && io.KeyCtrl && !io.KeyAlt && !io.KeyShift) {
-        if (ImGui::IsKeyPressed(ImGuiKey_F, false)) OpenFind(false);
-        else if (ImGui::IsKeyPressed(ImGuiKey_H, false) && !doc->scriptEditor.IsReadOnly()) OpenFind(true);
-    }
-    if (windowFocused && !io.KeyCtrl && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_F3)) {
-        UpdateFindMatches();
-        FindNext(io.KeyShift);
     }
 
     // While the autocomplete popup is up, Tab/Enter/Up/Down/Escape are
@@ -1301,8 +1502,6 @@ void AssetBrowser::DrawScriptDocument(ScriptDocument& document, ImFont* scriptEd
     bool manualSuggestions = false;
     bool manualHints = false;
 
-    const bool openFileIsCode = doc->openFileIsLua || doc->openFileIsShader;
-
     if (openFileIsCode && codeFocused && io.KeyCtrl && !io.KeyAlt) {
         if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) (io.KeyShift ? manualHints : manualSuggestions) = true;
         // The space can arrive a frame apart from the key press.
@@ -1312,18 +1511,25 @@ void AssetBrowser::DrawScriptDocument(ScriptDocument& document, ImFont* scriptEd
 
     // Escape closes the suggestion list first, then the parameter hints.
     if (!doc->autocompleteActive && doc->signatureHelpOpen && codeFocused && ImGui::IsKeyPressed(ImGuiKey_Escape)) doc->signatureHelpOpen = false;
-    // Then the Find bar.
-    else if (!doc->autocompleteActive && doc->findOpen && codeFocused && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) CloseFind();
 
     if (doc->autocompleteActive) {
+        const bool enter = ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
         if (ImGui::IsKeyPressed(ImGuiKey_Escape)) autocompleteDismiss = true;
-        else if (ImGui::IsKeyPressed(ImGuiKey_Tab) || ImGui::IsKeyPressed(ImGuiKey_Enter) ||
-                 ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)) autocompleteAccept = true;
+        // A keyword typed in full ("else", "do"): Enter is a new line, not a
+        // longer suggestion ("elseif"), unless one was picked with the arrows.
+        else if (enter && EnterEndsTypedKeyword()) {
+            doc->autocompleteActive = false;
+            doc->autocompleteManual = false;
+        }
+        else if (ImGui::IsKeyPressed(ImGuiKey_Tab) || enter) autocompleteAccept = true;
         else if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) autocompleteNavDelta = 1;
         else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) autocompleteNavDelta = -1;
 
-        if (autocompleteAccept || autocompleteDismiss || autocompleteNavDelta != 0)
-            doc->scriptEditor.SetHandleKeyboardInputs(false);
+        if (autocompleteAccept || autocompleteDismiss || autocompleteNavDelta != 0) {
+            editor.SetHandleKeyboardInputs(false);
+            // The typed Enter / Tab character must not reach the code either.
+            io.InputQueueCharacters.resize(0);
+        }
 
         // Keyboard navigation would otherwise scroll the code view with
         // Up/Down (ImGui's fallback scroll for a window with no navigable
@@ -1339,31 +1545,32 @@ void AssetBrowser::DrawScriptDocument(ScriptDocument& document, ImFont* scriptEd
     // Same idea for the mouse: a click landing inside where the popup was
     // last drawn (see DrawAutocompletePopup(), which sets
     // autocompletePopupMin/Max) must not ALSO be treated by the editor as
-    // "click to move the cursor here" - TextEditor::HandleMouseInputs() has
-    // no awareness of the popup at all (it's drawn on the foreground draw
-    // list, not a window, precisely so it can't fight the editor for
-    // keyboard focus/Z-order - see DrawAutocompletePopup()'s comment), so
-    // without this it would reposition the cursor to wherever the popup
-    // visually sits and then AcceptAutocomplete() would insert the
-    // suggestion at that wrong location instead of the word being typed.
-    // Using LAST frame's rect is a one-frame-stale approximation (the
-    // popup's exact position for THIS frame isn't known until after
-    // Render(), since it follows the caret) - close enough in practice,
-    // since the popup barely moves between two consecutive frames.
+    // "click to move the cursor here" - the editor has no awareness of the
+    // popup at all (it's drawn on the foreground draw list, not a window,
+    // precisely so it can't fight the editor for keyboard focus/Z-order -
+    // see DrawAutocompletePopup()'s comment), so without this it would
+    // reposition the cursor to wherever the popup visually sits and then
+    // AcceptAutocomplete() would insert the suggestion at that wrong
+    // location instead of the word being typed. Using LAST frame's rect is
+    // a one-frame-stale approximation (the popup's exact position for THIS
+    // frame isn't known until after Render(), since it follows the caret) -
+    // close enough in practice, since the popup barely moves between two
+    // consecutive frames.
     // The mouse wheel over the suggestion list scrolls the list. Owning the
     // wheel keeps ImGui from also scrolling the code behind it; ImGui reads
     // the owner at the start of the next frame and then drops it, so it has
     // to be taken again every frame the mouse is over the list.
     const ImGuiID wheelOwner = ImGui::GetID("##AutocompleteWheel");
+    bool mouseInsidePopup = false;
 
     if (doc->autocompleteActive) {
         const ImVec2 mousePos = io.MousePos;
-        const bool mouseInsidePopup =
+        mouseInsidePopup =
             mousePos.x >= doc->autocompletePopupMin.x && mousePos.x <= doc->autocompletePopupMax.x &&
             mousePos.y >= doc->autocompletePopupMin.y && mousePos.y <= doc->autocompletePopupMax.y;
 
         if (mouseInsidePopup) {
-            doc->scriptEditor.SetHandleMouseInputs(false);
+            editor.SetHandleMouseInputs(false);
 
             ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, wheelOwner);
             if (io.MouseWheel != 0.0f) {
@@ -1385,55 +1592,12 @@ void AssetBrowser::DrawScriptDocument(ScriptDocument& document, ImFont* scriptEd
         }
     }
 
-    // Auto-close bracket/quote pairs, part 1: "type over" an existing
-    // matching closer instead of inserting a duplicate one right next to
-    // it. Checked (and, if it applies, swallowed) BEFORE Render() sees the
-    // keystroke, since fixing it up afterward would leave a real duplicate
-    // character sitting in the undo history for a moment.
-    // `typedChars` is a copy of this frame's raw input, taken before
-    // Render() consumes and clears the real queue - part 2 (auto-inserting
-    // a closer for a freshly-typed opener) reads it again after Render().
+    // A copy of this frame's typed characters, taken before Render() consumes
+    // them: parameter hints and the Lua closer de-indent read them after it.
     const std::vector<ImWchar> typedChars(io.InputQueueCharacters.begin(), io.InputQueueCharacters.end());
-    bool autoCloseHandled = false;
 
-    // Bracket/quote pairing is for code only: in prose an apostrophe
-    // ("don't") would get a stray closing quote.
-    if (openFileIsCode && codeFocused && typedChars.size() == 1 && !doc->scriptEditor.IsReadOnly() && !doc->scriptEditor.HasSelection()) {
-        static const std::unordered_set<ImWchar> kClosers = {')', ']', '}', '"', '\''};
-        // GLSL has no strings: quotes there are left alone.
-        const bool isQuote = typedChars[0] == '"' || typedChars[0] == '\'';
-
-        if (kClosers.contains(typedChars[0]) && !(isQuote && doc->openFileIsShader)) {
-            const TextEditor::Coordinates cursor = doc->scriptEditor.GetCursorPosition();
-            const std::string line = doc->scriptEditor.GetCurrentLineText();
-            const int col = std::clamp(cursor.mColumn, 0, static_cast<int>(line.size()));
-
-            if (col < static_cast<int>(line.size()) && line[col] == static_cast<char>(typedChars[0])) {
-                io.InputQueueCharacters.resize(0); // don't let Render() also insert this keystroke
-                doc->scriptEditor.MoveRight(1, false, false);
-                autoCloseHandled = true;
-            }
-        }
-    }
-
-    // Ctrl+Backspace / Ctrl+Delete: delete a whole word instead of one
-    // character. The editor's own keyboard handling only fires Backspace/
-    // Delete when Ctrl is NOT held, so this can't double up with it.
-    // MoveLeft/MoveRight's word-boundary mode is the same logic Ctrl+Left/
-    // Ctrl+Right already use to jump by word.
-    bool deleteWordLeft = false;
-    bool deleteWordRight = false;
-
-    if (codeFocused && !doc->scriptEditor.IsReadOnly() && io.KeyCtrl && !io.KeyShift && !io.KeyAlt) {
-        deleteWordLeft = ImGui::IsKeyPressed(ImGuiKey_Backspace);
-        deleteWordRight = ImGui::IsKeyPressed(ImGuiKey_Delete);
-
-        if (ImGui::IsKeyPressed(ImGuiKey_Slash)) { if (openFileIsCode) ToggleLineComment(); }
-        else if (ImGui::IsKeyPressed(ImGuiKey_D)) DuplicateCurrentLine();
-    }
-
-    // The Find bar sits above the code.
-    DrawFindBar();
+    // Ctrl+D duplicates the line (the editor's own Ctrl+D is turned off).
+    if (codeFocused && !readOnly && io.KeyCtrl && !io.KeyShift && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_D)) DuplicateCurrentLine();
 
     if (scriptEditorFont != nullptr) [[likely]] ImGui::PushFont(scriptEditorFont);
 
@@ -1444,86 +1608,37 @@ void AssetBrowser::DrawScriptDocument(ScriptDocument& document, ImFont* scriptEd
     const ImVec2 editorSize(ImGui::GetContentRegionAvail().x,
                             std::max(ImGui::GetTextLineHeight() * 3.0f, ImGui::GetContentRegionAvail().y - statusBarHeight - problemsHeight));
 
-    // A Problems entry was clicked: the code takes the keyboard again.
-    if (doc->focusCodeNextFrame) {
-        ImGui::SetNextWindowFocus();
-        doc->focusCodeNextFrame = false;
-    }
-
-    // Every match of the Find bar is highlighted, the selected one brighter.
-    std::vector<TextEditor::Highlight> highlights;
-    if (doc->findOpen) {
-        UpdateFindMatches();
-        const int current = CurrentFindMatch();
-        highlights.reserve(doc->findMatches.size());
-        for (int i = 0; i < static_cast<int>(doc->findMatches.size()); ++i) {
-            const ScriptDocument::FindMatch& match = doc->findMatches[i];
-            highlights.push_back({FindCoordinatesOf(match.begin), FindCoordinatesOf(match.end),
-                                  i == current ? IM_COL32(255, 190, 60, 150) : IM_COL32(255, 190, 60, 70)});
-        }
-    }
-    doc->scriptEditor.SetHighlights(std::move(highlights));
-
-    doc->scriptEditor.Render("##LuaCodeEditor", editorSize, false);
+    // No keyboard navigation inside the code: ImGui's fallback would scroll
+    // the view with the arrow keys while the cursor moves.
+    editor.Render("##LuaCodeEditor", editorSize, ImGuiChildFlags_None,
+                  ImGuiWindowFlags_NoMove | ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoNavInputs);
+    const bool codeHovered = ImGui::IsItemHovered();
     if (scriptEditorFont != nullptr) [[likely]] ImGui::PopFont();
 
-    doc->scriptEditor.SetHandleKeyboardInputs(true);
-    doc->scriptEditor.SetHandleMouseInputs(true);
+    editor.SetHandleKeyboardInputs(true);
+    editor.SetHandleMouseInputs(true);
 
-    if (doc->scriptEditor.IsTextChanged()) doc->scriptEditorDirty = true;
+    const bool textChanged = editor.GetTextVersion() != doc->seenTextVersion;
+    doc->seenTextVersion = editor.GetTextVersion();
+    const TextEditor::DocPos cursorNow = editor.GetMainCursorPosition();
+    const bool cursorMoved = cursorNow != doc->seenCursor;
+    doc->seenCursor = cursorNow;
 
-    // Auto-close bracket/quote pairs, part 2: a freshly-typed opener gets
-    // its closer inserted right after it, with the cursor left sitting
-    // between the pair - unless part 1 above already fully handled this
-    // exact keystroke as a type-over (relevant for quotes, which are their
-    // own opener AND closer).
-    if (openFileIsCode && !autoCloseHandled && codeFocused && typedChars.size() == 1 && !doc->scriptEditor.IsReadOnly()) {
-        static const std::unordered_map<ImWchar, char> kOpenToClose = {
-            {'(', ')'}, {'[', ']'}, {'{', '}'}, {'"', '"'}, {'\'', '\''},
-        };
-        const bool typedQuote = typedChars[0] == '"' || typedChars[0] == '\'';
+    if (textChanged) doc->scriptEditorDirty = true;
 
-        if (const auto it = kOpenToClose.find(typedChars[0]); it != kOpenToClose.end() && !(typedQuote && doc->openFileIsShader)) {
-            const TextEditor::Coordinates cursor = doc->scriptEditor.GetCursorPosition();
-            const std::string line = doc->scriptEditor.GetCurrentLineText();
-            const int col = std::clamp(cursor.mColumn, 0, static_cast<int>(line.size()));
-            const char nextChar = col < static_cast<int>(line.size()) ? line[col] : '\0';
-
-            // Don't auto-close a quote immediately before an identifier
-            // character - most likely an apostrophe/quote inside existing
-            // text rather than the start of a new string literal.
-            const bool isQuote = typedChars[0] == '"' || typedChars[0] == '\'';
-            const bool nextIsWordChar = std::isalnum(static_cast<unsigned char>(nextChar)) != 0 || nextChar == '_';
-
-            if (!(isQuote && nextIsWordChar)) {
-                doc->scriptEditor.InsertText(std::string(1, it->second));
-                doc->scriptEditor.MoveLeft(1, false, false);
-                doc->scriptEditorDirty = true;
-            }
-        }
-    }
-
-    if (deleteWordLeft) {
-        // Backspace() is private on TextEditor; Delete() is public and,
-        // like Backspace(), just removes whatever's currently selected -
-        // equivalent once MoveLeft has already made the word the selection.
-        if (!doc->scriptEditor.HasSelection()) doc->scriptEditor.MoveLeft(1, true, true);
-        doc->scriptEditor.Delete();
-        doc->scriptEditorDirty = true;
-    } else if (deleteWordRight) {
-        if (!doc->scriptEditor.HasSelection()) doc->scriptEditor.MoveRight(1, true, true);
-        doc->scriptEditor.Delete();
-        doc->scriptEditorDirty = true;
-    }
+    // Lua: a typed "end", "else", "elseif" or "until" that starts its line
+    // moves back to its block's indentation.
+    if (doc->openFileIsLua && textChanged && codeFocused && !typedChars.empty() && scriptOptions.autoIndent) DedentTypedLuaCloser();
 
     if (autocompleteNavDelta != 0 && !doc->autocompleteItems.empty()) {
         const int count = static_cast<int>(doc->autocompleteItems.size());
         doc->autocompleteSelectedIndex = (doc->autocompleteSelectedIndex + autocompleteNavDelta + count) % count;
         doc->autocompleteScrollToSelection = true;
+        doc->autocompleteNavigated = true;
     }
 
     // Typing or moving the cursor ends an Escape dismissal.
-    if (doc->scriptEditor.IsTextChanged() || doc->scriptEditor.IsCursorPositionChanged()) doc->autocompleteSuppressed = false;
+    if (textChanged || cursorMoved) doc->autocompleteSuppressed = false;
 
     if (autocompleteDismiss) {
         doc->autocompleteActive = false;
@@ -1535,8 +1650,8 @@ void AssetBrowser::DrawScriptDocument(ScriptDocument& document, ImFont* scriptEd
         doc->autocompleteSuppressed = false;
         UpdateAutocomplete(true);
         doc->autocompleteManual = doc->autocompleteActive;
-    } else if (openFileIsCode && autocompleteNavDelta == 0 && !autocompleteClickPending &&
-               ((!doc->autocompleteActive && !doc->autocompleteSuppressed) || doc->scriptEditor.IsTextChanged() || doc->scriptEditor.IsCursorPositionChanged())) {
+    } else if (openFileIsCode && codeFocused && autocompleteNavDelta == 0 && !autocompleteClickPending &&
+               ((!doc->autocompleteActive && !doc->autocompleteSuppressed) || textChanged || cursorMoved)) {
         // Only re-derive suggestions from the buffer when something that
         // should actually invalidate the current list happened: the text
         // changed, the cursor moved for a reason other than interacting
@@ -1567,11 +1682,12 @@ void AssetBrowser::DrawScriptDocument(ScriptDocument& document, ImFont* scriptEd
 
     if (doc->autocompleteActive) DrawAutocompletePopup();
     if (doc->signatureHelpOpen) DrawSignatureHelp();
+    if (openFileIsCode) DrawCodeHover(codeHovered && !mouseInsidePopup);
 
     // Syntax check once typing has paused for a moment.
-    if (doc->openFileIsLua || doc->openFileIsShader) {
-        if (doc->scriptEditor.GetTextVersion() != doc->syntaxScheduledVersion) {
-            doc->syntaxScheduledVersion = doc->scriptEditor.GetTextVersion();
+    if (openFileIsCode) {
+        if (editor.GetTextVersion() != doc->syntaxScheduledVersion) {
+            doc->syntaxScheduledVersion = editor.GetTextVersion();
             doc->syntaxCheckDueTime = ImGui::GetTime() + kSyntaxCheckDelay;
         }
         if (doc->syntaxCheckDueTime >= 0.0 && ImGui::GetTime() >= doc->syntaxCheckDueTime) {
@@ -1588,13 +1704,14 @@ void AssetBrowser::DrawScriptDocument(ScriptDocument& document, ImFont* scriptEd
     if (showProblems && !doc->syntaxErrors.empty()) DrawProblemsPanel(problemsHeight);
     else ImGui::Separator();
 
-    const TextEditor::Coordinates statusCursor = doc->scriptEditor.GetCursorPosition();
+    // Ln / Col as the editor shows them (a tab counts as its width).
+    const TextEditor::DocPos statusCursor = editor.GetMainCursorPosition();
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled(
         Loc("editor.asset_browser.script.status").c_str(),
-        statusCursor.mLine + 1,
-        statusCursor.mColumn + 1,
-        doc->scriptEditor.GetTotalLines(),
+        static_cast<int>(statusCursor.line) + 1,
+        static_cast<int>(editor.DocPos2VisPos(statusCursor).column) + 1,
+        static_cast<int>(editor.GetLineCount()),
         Loc(doc->scriptEditorDirty ? "editor.asset_browser.script.unsaved" : "editor.asset_browser.script.saved").c_str()
     );
 
@@ -1667,33 +1784,158 @@ void AssetBrowser::DrawScriptDocument(ScriptDocument& document, ImFont* scriptEd
     doc = nullptr;
 }
 
-std::span<const AssetBrowser::ScriptEditorColorInfo> AssetBrowser::ScriptEditorColors() {
-    using PI = TextEditor::PaletteIndex;
+void AssetBrowser::DedentTypedLuaCloser() {
+    TextEditor& editor = doc->scriptEditor;
+    if (editor.GetNumberOfCursors() != 1 || editor.MainCursorHasSelection()) return;
 
-    // Only the slots Lua, GLSL and plain text actually use (no breakpoints).
+    const TextEditor::DocPos cursor = editor.GetMainCursorPosition();
+    const std::string line = editor.GetLineText(cursor.line);
+    const std::size_t cursorByte = ByteOfGlyph(line, cursor.index);
+    const std::string_view before = std::string_view(line).substr(0, cursorByte);
+    const std::string_view closer = TypedLuaCloser(before, std::string_view(line).substr(cursorByte));
+    if (closer.empty()) return;
+
+    // The previous non-blank line: a block opened there closes here at its
+    // indentation, otherwise this line goes one level back from it.
+    std::size_t previous = cursor.line;
+    std::string previousLine;
+    while (previous > 0) {
+        previousLine = editor.GetLineText(--previous);
+        if (previousLine.find_first_not_of(" \t") != std::string::npos) break;
+        previousLine.clear();
+    }
+    if (previousLine.empty()) return;
+
+    std::string target(LeadingWhitespace(previousLine));
+    if (LuaBlocksOpened(previousLine) <= 0) {
+        // One level less: a tab, or up to a tab stop's worth of spaces.
+        if (!target.empty() && target.back() == '\t') target.pop_back();
+        else for (std::size_t removed = 0; removed < editor.GetTabSize() && !target.empty() && target.back() == ' '; ++removed) target.pop_back();
+    }
+
+    const std::string_view current = LeadingWhitespace(line);
+    const std::size_t tabSize = editor.GetTabSize();
+    if (IndentWidth(target, tabSize) >= IndentWidth(current, tabSize)) return; // only ever moves left
+
+    const std::size_t currentGlyphs = GlyphOfByte(line, current.size());
+    editor.ReplaceSectionText(TextEditor::DocPos(cursor.line, 0), TextEditor::DocPos(cursor.line, currentGlyphs), target);
+    editor.SetCursor(TextEditor::DocPos(cursor.line, GlyphOfByte(target, target.size()) + (cursor.index - currentGlyphs)));
+}
+
+void AssetBrowser::DrawCodeHover(const bool codeHovered) {
+    TextEditor& editor = doc->scriptEditor;
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+
+    if (!codeHovered || ImGui::IsAnyMouseDown() || doc->autocompleteActive || !editor.IsMousePosOverGlyph(mouse)) {
+        doc->hoverWordValid = false;
+        return;
+    }
+
+    const TextEditor::DocPos start = editor.FindWordStart(editor.GetDocPosAtMousePos(mouse));
+    if (!doc->hoverWordValid || start != doc->hoverWordStart) {
+        doc->hoverWordValid = true;
+        doc->hoverWordStart = start;
+        doc->hoverSince = ImGui::GetTime();
+    }
+    if (ImGui::GetTime() - doc->hoverSince < kHoverDelay) return;
+
+    const std::unordered_map<std::string, std::string>& known = doc->openFileIsShader ? ShaderLanguage().hover : ScriptLanguage().hover;
+    const auto it = known.find(editor.GetWordAtMousePos(mouse));
+    if (it == known.end()) return;
+
+    ImGui::BeginTooltip();
+    ImGui::TextUnformatted(it->second.c_str());
+    ImGui::EndTooltip();
+}
+
+void AssetBrowser::DrawViewMenu() {
+    if (!ImGui::BeginMenu(Loc("editor.script_editor.menu.view").c_str())) {
+        if (scriptEditorOptionsChanged) {
+            scriptEditorOptionsChanged = false;
+            MapEditorInternal::SaveUserSettings();
+        }
+        return;
+    }
+
+    ScriptEditorOptions options = scriptOptions;
+    bool changed = false;
+    for (const ScriptEditorOptionInfo& info : ScriptEditorOptionList())
+        if (ImGui::MenuItem(Loc(info.labelKey).c_str(), nullptr, &(options.*info.member))) changed = true;
+
+    if (changed) {
+        SetScriptEditorOptions(options); // every open window
+        scriptEditorOptionsChanged = true;
+    }
+
+    ImGui::EndMenu();
+}
+
+const TextEditor::Palette& AssetBrowser::DefaultScriptEditorPalette() {
+    static const TextEditor::Palette palette = [] {
+        TextEditor::Palette result = TextEditor::GetDarkPalette();
+        const auto set = [&](const TextEditor::Color color, const ImU32 value) { result[static_cast<std::size_t>(color)] = value; };
+        set(kLocalColor, IM_COL32(156, 220, 254, 255));
+        set(kParameterColor, IM_COL32(127, 209, 199, 255));
+        set(kFunctionColor, IM_COL32(220, 220, 170, 255));
+        set(kFieldColor, IM_COL32(230, 168, 110, 255));
+        set(kMultiLineCommentColor, result.get(TextEditor::Color::comment));
+        set(kErrorColor, IM_COL32(244, 71, 71, 255));
+        set(kWarningColor, IM_COL32(204, 167, 0, 255));
+        return result;
+    }();
+    return palette;
+}
+
+bool AssetBrowser::IsOldDefaultScriptColor(const std::string_view saveName, const ImU32 color) {
+    // The colors the old editor widget started with (before 2026-12-22). A
+    // saved color still equal to one was never changed by the user, so it
+    // gives way to the new default instead of keeping the old look.
+    static const std::unordered_map<std::string_view, ImU32> kOldDefaults = {
+        {"default", 0xff7f7f7f}, {"keyword", 0xffd69c56}, {"number", 0xff00ff00}, {"string", 0xff7070e0},
+        {"punctuation", 0xffffffff}, {"preprocessor", 0xff408080}, {"identifier", 0xffaaaaaa},
+        {"knownIdentifier", 0xff9bc64d}, {"comment", 0xff206020}, {"multiLineComment", 0xff406020},
+        {"background", 0xff101010}, {"cursor", 0xffe0e0e0}, {"selection", 0x80a06020}, {"errorMarker", 0x800020ff},
+        {"lineNumber", 0xff707000}, {"currentLineFill", 0x40000000}, {"currentLineEdge", 0x40a0a0a0},
+        {"local", 0xfffedc9c}, {"parameter", 0xffc7d17f}, {"function", 0xffaadcdc}, {"field", 0xff6ea8e6},
+    };
+    const auto it = kOldDefaults.find(saveName);
+    return it != kOldDefaults.end() && it->second == color;
+}
+
+std::span<const AssetBrowser::ScriptEditorColorInfo> AssetBrowser::ScriptEditorColors() {
+    using C = TextEditor::Color;
+
+    // The save names stay those of the old widget's slots, so colors saved
+    // before 2026-12-22 still load.
     static constexpr ScriptEditorColorInfo kColors[] = {
-        {PI::Default, "default", "editor.script_editor.color.default"},
-        {PI::Keyword, "keyword", "editor.script_editor.color.keyword"},
-        {PI::Number, "number", "editor.script_editor.color.number"},
-        {PI::String, "string", "editor.script_editor.color.string"},
-        {PI::Punctuation, "punctuation", "editor.script_editor.color.punctuation"},
-        {PI::Identifier, "identifier", "editor.script_editor.color.identifier"},
-        {PI::KnownIdentifier, "knownIdentifier", "editor.script_editor.color.known_identifier"},
-        {PI::Comment, "comment", "editor.script_editor.color.comment"},
-        {PI::MultiLineComment, "multiLineComment", "editor.script_editor.color.multi_line_comment"},
-        {PI::Preprocessor, "preprocessor", "editor.script_editor.color.preprocessor"},
-        {PI::Background, "background", "editor.script_editor.color.background"},
-        {PI::Cursor, "cursor", "editor.script_editor.color.cursor"},
-        {PI::Selection, "selection", "editor.script_editor.color.selection"},
-        {PI::LineNumber, "lineNumber", "editor.script_editor.color.line_number"},
-        {PI::CurrentLineFill, "currentLineFill", "editor.script_editor.color.current_line_fill"},
-        {PI::CurrentLineFillInactive, "currentLineFillInactive", "editor.script_editor.color.current_line_fill_inactive"},
-        {PI::CurrentLineEdge, "currentLineEdge", "editor.script_editor.color.current_line_edge"},
-        {PI::ErrorMarker, "errorMarker", "editor.script_editor.color.error_marker"},
-        {PI::Local, "local", "editor.script_editor.color.local"},
-        {PI::Parameter, "parameter", "editor.script_editor.color.parameter"},
-        {PI::Function, "function", "editor.script_editor.color.function"},
-        {PI::Field, "field", "editor.script_editor.color.field"},
+        {C::text, "default", "editor.script_editor.color.default"},
+        {C::keyword, "keyword", "editor.script_editor.color.keyword"},
+        {C::number, "number", "editor.script_editor.color.number"},
+        {C::string, "string", "editor.script_editor.color.string"},
+        {C::punctuation, "punctuation", "editor.script_editor.color.punctuation"},
+        {C::identifier, "identifier", "editor.script_editor.color.identifier"},
+        {C::declaration, "knownIdentifier", "editor.script_editor.color.known_identifier"},
+        {C::comment, "comment", "editor.script_editor.color.comment"},
+        {kMultiLineCommentColor, "multiLineComment", "editor.script_editor.color.multi_line_comment"},
+        {C::preprocessor, "preprocessor", "editor.script_editor.color.preprocessor"},
+        {kLocalColor, "local", "editor.script_editor.color.local"},
+        {kParameterColor, "parameter", "editor.script_editor.color.parameter"},
+        {kFunctionColor, "function", "editor.script_editor.color.function"},
+        {kFieldColor, "field", "editor.script_editor.color.field"},
+        {C::background, "background", "editor.script_editor.color.background"},
+        {C::cursor, "cursor", "editor.script_editor.color.cursor"},
+        {C::selection, "selection", "editor.script_editor.color.selection"},
+        {C::whitespace, "whitespace", "editor.script_editor.color.whitespace"},
+        {C::lineNumber, "lineNumber", "editor.script_editor.color.line_number"},
+        {C::currentLineNumber, "currentLineNumber", "editor.script_editor.color.current_line_number"},
+        {C::currentLineHighlight, "currentLineFill", "editor.script_editor.color.current_line_fill"},
+        {C::currentLineHighlightBorder, "currentLineEdge", "editor.script_editor.color.current_line_edge"},
+        {C::matchingBracketActive, "matchingBracket", "editor.script_editor.color.matching_bracket"},
+        {C::matchingBracketLevel1, "bracketLevel1", "editor.script_editor.color.bracket_level_1"},
+        {C::matchingBracketLevel2, "bracketLevel2", "editor.script_editor.color.bracket_level_2"},
+        {C::matchingBracketLevel3, "bracketLevel3", "editor.script_editor.color.bracket_level_3"},
+        {kErrorColor, "errorMarker", "editor.script_editor.color.error_marker"},
+        {kWarningColor, "warningMarker", "editor.script_editor.color.warning_marker"},
     };
 
     return kColors;
@@ -1715,7 +1957,7 @@ void AssetBrowser::DrawColorsMenu() {
             ImGuiColorEditFlags_AlphaBar |
             ImGuiColorEditFlags_AlphaPreviewHalf;
 
-    const TextEditor::Palette& defaults = TextEditor::GetDarkPalette();
+    const TextEditor::Palette& defaults = DefaultScriptEditorPalette();
     TextEditor::Palette palette = scriptPalette;
     bool changed = false;
 
@@ -1767,7 +2009,7 @@ void AssetBrowser::DrawColorsMenu() {
 }
 
 const ScriptIntellisense::Analysis& AssetBrowser::CurrentScriptAnalysis() {
-    const unsigned version = doc->scriptEditor.GetTextVersion();
+    const std::size_t version = doc->scriptEditor.GetTextVersion();
     if (doc->scriptAnalysisValid && version == doc->analyzedTextVersion) return doc->scriptAnalysis;
 
     LevelSystem::EnsureScriptingInitialized();
@@ -1780,11 +2022,29 @@ const ScriptIntellisense::Analysis& AssetBrowser::CurrentScriptAnalysis() {
     for (int i = 0; i < static_cast<int>(doc->scriptAnalysis.text.size()); ++i)
         if (doc->scriptAnalysis.text[i] == '\n') doc->scriptLineStarts.push_back(i + 1);
 
-    std::vector<TextEditor::PaletteIndex> colors(doc->scriptAnalysis.colors.size());
-    std::ranges::transform(doc->scriptAnalysis.colors, colors.begin(), PaletteIndexOf);
-    doc->scriptEditor.SetColors(colors);
-
     return doc->scriptAnalysis;
+}
+
+void AssetBrowser::ApplyScriptColors(ScriptDocument& document) {
+    ScriptDocument* const previous = doc;
+    doc = &document;
+    const ScriptIntellisense::Analysis& analysis = CurrentScriptAnalysis();
+    doc = previous;
+
+    // One color per byte in the analysis, one per glyph in the editor.
+    const std::string& text = analysis.text;
+    std::vector<TextEditor::Color> colors;
+    std::size_t line = 0;
+    for (std::size_t at = 0;; ++line) {
+        colors.clear();
+        while (at < text.size() && text[at] != '\n') {
+            colors.push_back(at < analysis.colors.size() ? ColorOf(analysis.colors[at]) : TextEditor::Color::text);
+            at += Utf8Length(static_cast<unsigned char>(text[at]));
+        }
+        document.scriptEditor.SetGlyphColors(line, colors.data(), colors.size());
+        if (at >= text.size()) break;
+        ++at; // the '\n'
+    }
 }
 
 const ScriptIntellisense::Context& AssetBrowser::ScriptContext() {
@@ -1800,7 +2060,7 @@ const std::string& AssetBrowser::CurrentCodeText() {
     if (!doc->openFileIsShader) return CurrentScriptAnalysis().text;
 
     // A shader has no analysis to keep: only its text and line starts.
-    const unsigned version = doc->scriptEditor.GetTextVersion();
+    const std::size_t version = doc->scriptEditor.GetTextVersion();
     if (doc->shaderTextValid && version == doc->shaderTextVersion) return doc->shaderText;
 
     doc->shaderText = doc->scriptEditor.GetText();
@@ -1815,18 +2075,23 @@ const std::string& AssetBrowser::CurrentCodeText() {
 
 int AssetBrowser::ScriptCursorOffset() {
     const std::string& text = CurrentCodeText();
-    const TextEditor::Coordinates cursor = doc->scriptEditor.GetCursorPosition();
-    if (cursor.mLine < 0 || cursor.mLine >= static_cast<int>(doc->scriptLineStarts.size())) return static_cast<int>(text.size());
+    const TextEditor::DocPos cursor = doc->scriptEditor.GetMainCursorPosition();
+    if (cursor.line >= doc->scriptLineStarts.size()) return static_cast<int>(text.size());
 
-    const int index = std::max(0, doc->scriptEditor.GetCharacterIndexOf(cursor));
-    return std::min(doc->scriptLineStarts[cursor.mLine] + index, static_cast<int>(text.size()));
+    const std::size_t lineStart = static_cast<std::size_t>(doc->scriptLineStarts[cursor.line]);
+    const std::size_t lineEnd = std::min(text.size(), text.find('\n', lineStart));
+    const std::string_view line = std::string_view(text).substr(lineStart, lineEnd - lineStart);
+    return static_cast<int>(lineStart + ByteOfGlyph(line, cursor.index));
 }
 
-TextEditor::Coordinates AssetBrowser::ScriptCoordinatesOf(const int offset) {
-    CurrentCodeText();
+TextEditor::DocPos AssetBrowser::ScriptCoordinatesOf(const int offset) {
+    const std::string& text = CurrentCodeText();
     const auto it = std::ranges::upper_bound(doc->scriptLineStarts, offset);
-    const int line = std::max(0, static_cast<int>(it - doc->scriptLineStarts.begin()) - 1);
-    return doc->scriptEditor.CoordinatesOfCharacter(line, offset - doc->scriptLineStarts[line]);
+    const std::size_t line = static_cast<std::size_t>(std::max(0, static_cast<int>(it - doc->scriptLineStarts.begin()) - 1));
+    const std::size_t lineStart = static_cast<std::size_t>(doc->scriptLineStarts[line]);
+    const std::size_t lineEnd = std::min(text.size(), text.find('\n', lineStart));
+    const std::string_view lineText = std::string_view(text).substr(lineStart, lineEnd - lineStart);
+    return TextEditor::DocPos(line, GlyphOfByte(lineText, static_cast<std::size_t>(std::max(0, offset)) - lineStart));
 }
 
 void AssetBrowser::RescanProjectFiles() {
@@ -1901,7 +2166,7 @@ const ScriptIntellisense::Analysis* AssetBrowser::FindOtherScript(const std::str
 }
 
 void AssetBrowser::UpdateAutocomplete(const bool manual) {
-    if (!doc->scriptEditorOpen || doc->scriptEditor.IsReadOnly() ||
+    if (!doc->scriptEditorOpen || doc->scriptEditor.IsReadOnlyEnabled() ||
         !ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
         doc->autocompleteActive = false;
         return;
@@ -1916,6 +2181,7 @@ void AssetBrowser::UpdateAutocomplete(const bool manual) {
 
     doc->autocompleteItems = std::move(completion.items);
     doc->autocompleteReplaceBegin = completion.replaceBegin;
+    doc->autocompleteNavigated = false;
     doc->autocompleteSelectedIndex = 0;
     doc->autocompleteFirstVisible = 0;
     doc->autocompleteActive = !doc->autocompleteItems.empty();
@@ -1962,11 +2228,10 @@ void AssetBrowser::DrawAutocompletePopup() {
         std::min(hostWindowMin.y + hostWindowSize.y, viewport->WorkPos.y + viewport->WorkSize.y)
     );
 
-    // GetCursorScreenPos() already returns a point just below the caret's
-    // line; flip to just above it instead when there isn't enough room
-    // below, mirroring how a normal IDE's suggestion list behaves near the
-    // bottom of the window.
-    ImVec2 anchor = doc->scriptEditor.GetCursorScreenPos();
+    // Just below the caret's line; flipped to just above it instead when
+    // there isn't enough room below, mirroring how a normal IDE's
+    // suggestion list behaves near the bottom of the window.
+    ImVec2 anchor = CaretScreenPosBelow();
 
     if (anchor.y + popupHeight > clampMax.y && anchor.y - itemHeight - popupHeight >= clampMin.y)
         anchor.y -= itemHeight + popupHeight;
@@ -2078,17 +2343,11 @@ void AssetBrowser::AcceptAutocomplete(const int index) {
     const std::string text = doc->autocompleteItems[index].text;
 
     // Replace what was typed of the word (matching is case-insensitive, so
-    // the typed part may not share the suggestion's casing). Guarded on a
-    // non-empty range: TextEditor::Delete() with an empty selection would
-    // eat the character after the cursor instead.
-    const TextEditor::Coordinates cursor = doc->scriptEditor.GetCursorPosition();
-    const TextEditor::Coordinates start = ScriptCoordinatesOf(doc->autocompleteReplaceBegin);
-    if (start < cursor) {
-        doc->scriptEditor.SetSelection(start, cursor);
-        doc->scriptEditor.Delete();
-    }
-
-    doc->scriptEditor.InsertText(text);
+    // the typed part may not share the suggestion's casing). One undo step;
+    // the cursor ends after the suggestion.
+    const TextEditor::DocPos cursor = doc->scriptEditor.GetMainCursorPosition();
+    const TextEditor::DocPos start = ScriptCoordinatesOf(doc->autocompleteReplaceBegin);
+    doc->scriptEditor.ReplaceSectionText(start < cursor ? start : cursor, cursor, text);
 
     doc->scriptEditorDirty = true;
     doc->autocompleteActive = false;
@@ -2096,6 +2355,25 @@ void AssetBrowser::AcceptAutocomplete(const int index) {
     // Stay closed until the next keystroke or cursor move: rebuilding the
     // list for the word just accepted would reopen it straight away.
     doc->autocompleteSuppressed = true;
+}
+
+std::string AssetBrowser::TypedAutocompleteWord() {
+    const std::string& text = CurrentCodeText();
+    const int end = ScriptCursorOffset();
+    const int begin = std::clamp(doc->autocompleteReplaceBegin, 0, end);
+    return text.substr(static_cast<std::size_t>(begin), static_cast<std::size_t>(end - begin));
+}
+
+bool AssetBrowser::EnterEndsTypedKeyword() {
+    if (doc->autocompleteNavigated) return false;
+    const std::unordered_set<std::string>& keywords = (doc->openFileIsShader ? ShaderLanguage() : ScriptLanguage()).language.keywords;
+    return keywords.contains(TypedAutocompleteWord());
+}
+
+ImVec2 AssetBrowser::CaretScreenPosBelow() const {
+    const TextEditor& editor = doc->scriptEditor;
+    const ImVec2 caret = editor.DocPos2ScreenPos(editor.GetMainCursorPosition());
+    return ImVec2(caret.x, caret.y + editor.GetLineHeight());
 }
 
 void AssetBrowser::UpdateSignatureHelp() {
@@ -2132,7 +2410,7 @@ void AssetBrowser::DrawSignatureHelp() {
 
     // Above the caret's line, so it never covers the suggestion list below
     // it; below everything when there's no room above.
-    const ImVec2 caret = doc->scriptEditor.GetCursorScreenPos(); // just below the caret's line
+    const ImVec2 caret = CaretScreenPosBelow();
     float y = caret.y - lineHeight - height - 2.0f;
     if (y < clampMin.y) y = (doc->autocompleteActive ? std::max(caret.y, doc->autocompletePopupMax.y) : caret.y) + 2.0f;
 
@@ -2146,7 +2424,7 @@ void AssetBrowser::DrawSignatureHelp() {
 
     const ImU32 textColor = ImGui::GetColorU32(ImGuiCol_Text);
     const ImU32 dimColor = ImGui::GetColorU32(ImGuiCol_TextDisabled);
-    const ImU32 activeColor = doc->scriptEditor.GetPalette()[static_cast<std::size_t>(TextEditor::PaletteIndex::Parameter)] | IM_COL32_A_MASK;
+    const ImU32 activeColor = scriptPalette.get(kParameterColor) | IM_COL32_A_MASK;
 
     // The label in pieces: the active parameter in its own color, underlined.
     int activeBegin = -1, activeEnd = -1;
@@ -2234,17 +2512,48 @@ void AssetBrowser::TakeTypeCheckResult() {
 }
 
 void AssetBrowser::ShowProblemMarkers() {
-    // Keep every marker on a line the editor has.
-    for (ScriptIntellisense::SyntaxError& error : doc->syntaxErrors) error.line = std::clamp(error.line, 1, std::max(1, doc->scriptEditor.GetTotalLines()));
+    TextEditor& editor = doc->scriptEditor;
+    const int lineCount = static_cast<int>(editor.GetLineCount());
 
-    // Several errors on one line share its marker.
-    TextEditor::ErrorMarkers markers;
+    // Keep every mark on a line the editor has.
+    for (ScriptIntellisense::SyntaxError& error : doc->syntaxErrors) error.line = std::clamp(error.line, 1, std::max(1, lineCount));
+
+    editor.ClearMarkers();
+    editor.ClearSquiggles();
+
+    // A wavy line under the code each problem is about, the message on
+    // hover; the line's number is marked too. Several problems on one line
+    // share its mark.
+    std::map<int, std::pair<std::string, bool>> lines; // line -> messages, any error
     for (const ScriptIntellisense::SyntaxError& error : doc->syntaxErrors) {
-        if (error.warning) continue;
-        auto [it, inserted] = markers.emplace(error.line, error.message);
-        if (!inserted) it->second += "\n" + error.message;
+        const std::size_t line = static_cast<std::size_t>(error.line - 1);
+        const std::string text = editor.GetLineText(line);
+        const std::size_t glyphs = GlyphOfByte(text, text.size());
+        const std::size_t firstCode = GlyphOfByte(text, LeadingWhitespace(text).size());
+        const std::size_t lastCode = GlyphOfByte(text, text.find_last_not_of(" \t") == std::string::npos ? 0 : text.find_last_not_of(" \t") + 1);
+
+        // Known column: the word there (or one character); otherwise the whole line.
+        std::size_t start = firstCode, end = lastCode;
+        if (error.column > 0 && glyphs > 0) {
+            start = std::min(static_cast<std::size_t>(error.column - 1), glyphs - 1);
+            end = std::max(start + 1, editor.FindWordEnd(TextEditor::DocPos(line, start)).index);
+        }
+
+        const ImU32 color = scriptPalette.get(error.warning ? kWarningColor : kErrorColor);
+        const std::string message = WrapText(error.message);
+        if (end > start) editor.AddSquiggle(TextEditor::DocPos(line, start), TextEditor::DocPos(line, end), 0, color, message);
+
+        auto& [messages, anyError] = lines[error.line];
+        messages += (messages.empty() ? "" : "\n") + message;
+        anyError = anyError || !error.warning;
     }
-    doc->scriptEditor.SetErrorMarkers(markers);
+
+    for (const auto& [line, entry] : lines) {
+        const ImU32 color = scriptPalette.get(entry.second ? kErrorColor : kWarningColor);
+        // The line number on a faint version of the color.
+        const ImU32 faint = (color & ~IM_COL32_A_MASK) | (static_cast<ImU32>(0x70) << IM_COL32_A_SHIFT);
+        editor.AddMarker(static_cast<std::size_t>(line - 1), faint, 0, entry.first, {});
+    }
 }
 
 namespace {
@@ -2335,408 +2644,24 @@ void AssetBrowser::DrawProblemsPanel(const float height) {
 }
 
 void AssetBrowser::GoToProblem(const ScriptIntellisense::SyntaxError& error) {
-    const int line = std::clamp(error.line - 1, 0, std::max(0, doc->scriptEditor.GetTotalLines() - 1));
-    // glslang counts characters; the editor's columns count tabs as their width.
-    const TextEditor::Coordinates where = error.column > 0 ? doc->scriptEditor.CoordinatesOfCharacter(line, error.column - 1)
-                                                           : TextEditor::Coordinates(line, 0);
-    doc->scriptEditor.SetSelection(where, where);
-    doc->scriptEditor.SetCursorPosition(where);
-    doc->focusCodeNextFrame = true;
-}
-
-void AssetBrowser::ToggleLineComment() {
-    if (doc->scriptEditor.IsReadOnly()) return;
-
-    // Lua's "--" or GLSL's "//".
-    const std::string_view marker = doc->openFileIsShader ? "//" : "--";
-
-    const bool hadSelection = doc->scriptEditor.HasSelection();
-    const TextEditor::Coordinates rangeStart = hadSelection ? doc->scriptEditor.GetSelectionStart() : doc->scriptEditor.GetCursorPosition();
-    const TextEditor::Coordinates rangeEnd = hadSelection ? doc->scriptEditor.GetSelectionEnd() : doc->scriptEditor.GetCursorPosition();
-
-    const int firstLine = rangeStart.mLine;
-    int lastLine = rangeEnd.mLine;
-
-    // A selection ending exactly at column 0 of a line doesn't really
-    // "include" that line - matches the usual Ctrl+/ behavior in other
-    // editors for a selection that ends right at a line start.
-    if (hadSelection && rangeEnd.mColumn == 0 && lastLine > firstLine) --lastLine;
-
-    // Uncomment only if EVERY non-blank line in range is already commented;
-    // otherwise comment every line (including already-commented ones,
-    // which just end up double-commented - consistent with most editors).
-    bool allCommented = true;
-
-    for (int lineIndex = firstLine; lineIndex <= lastLine; ++lineIndex) {
-        doc->scriptEditor.SetCursorPosition({lineIndex, 0});
-        const std::string text = doc->scriptEditor.GetCurrentLineText();
-        const std::size_t firstNonSpace = text.find_first_not_of(" \t");
-
-        if (firstNonSpace != std::string::npos && text.compare(firstNonSpace, 2, marker) != 0) {
-            allCommented = false;
-            break;
-        }
-    }
-
-    for (int lineIndex = firstLine; lineIndex <= lastLine; ++lineIndex) {
-        doc->scriptEditor.SetCursorPosition({lineIndex, 0});
-
-        const std::string line = doc->scriptEditor.GetCurrentLineText();
-        if (line.empty()) continue;
-
-        if (allCommented) {
-            const std::size_t dashPos = line.find(marker);
-            if (dashPos == std::string::npos) continue;
-
-            std::size_t removeLen = 2;
-            if (dashPos + 2 < line.size() && line[dashPos + 2] == ' ') removeLen = 3;
-
-            doc->scriptEditor.SetSelection({lineIndex, static_cast<int>(dashPos)}, {lineIndex, static_cast<int>(dashPos + removeLen)});
-            doc->scriptEditor.Delete();
-        } else {
-            std::size_t firstNonSpace = line.find_first_not_of(" \t");
-            if (firstNonSpace == std::string::npos) firstNonSpace = 0;
-
-            doc->scriptEditor.SetCursorPosition({lineIndex, static_cast<int>(firstNonSpace)});
-            doc->scriptEditor.InsertText(std::string(marker) + " ");
-        }
-    }
-
-    doc->scriptEditor.SetCursorPosition({firstLine, 0});
-    doc->scriptEditorDirty = true;
+    TextEditor& editor = doc->scriptEditor;
+    const std::size_t line = static_cast<std::size_t>(std::clamp(error.line - 1, 0, std::max(0, static_cast<int>(editor.GetLineCount()) - 1)));
+    // The column counts characters, as the editor does.
+    editor.SetCursor(TextEditor::DocPos(line, error.column > 0 ? static_cast<std::size_t>(error.column - 1) : 0));
+    editor.SetFocus();
 }
 
 void AssetBrowser::DuplicateCurrentLine() {
-    if (doc->scriptEditor.IsReadOnly()) return;
-
-    const TextEditor::Coordinates original = doc->scriptEditor.GetCursorPosition();
-    const std::string line = doc->scriptEditor.GetCurrentLineText();
-
-    doc->scriptEditor.SetCursorPosition({original.mLine, 0});
-    doc->scriptEditor.MoveEnd(false);
-    doc->scriptEditor.InsertText("\n" + line);
-    doc->scriptEditor.SetCursorPosition({original.mLine + 1, original.mColumn});
-
-    doc->scriptEditorDirty = true;
-}
-
-// ============================================================================
-// Find / Replace
-// ============================================================================
-
-namespace {
-    bool IsFindWordChar(const char c) {
-        return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
-    }
-
-    std::string FoldCase(std::string text) {
-        std::ranges::transform(text, text.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return text;
-    }
-}
-
-void AssetBrowser::OpenFind(const bool showReplace) {
-    doc->findOpen = true;
-    doc->findShowReplace = showReplace && !doc->scriptEditor.IsReadOnly();
-    doc->findFocusQuery = true;
-    doc->autocompleteActive = false;
-    doc->autocompleteManual = false;
-    doc->signatureHelpOpen = false;
-
-    // A selection on one line becomes what to find.
     TextEditor& editor = doc->scriptEditor;
-    if (editor.HasSelection() && editor.GetSelectionStart().mLine == editor.GetSelectionEnd().mLine) {
-        std::string selected = editor.GetSelectedText();
-        if (!selected.empty() && selected != findQuery) {
-            findQuery = std::move(selected);
-            ++findSearchVersion;
-        }
-    }
-}
+    if (editor.IsReadOnlyEnabled()) return;
 
-void AssetBrowser::CloseFind() {
-    doc->findOpen = false;
-    doc->findFieldActive = false;
-    doc->replaceFieldActive = false;
-    doc->scriptEditor.SetHighlights({});
-    doc->focusCodeNextFrame = true;
-}
+    // The line goes in again below itself; the cursor moves down with it.
+    const TextEditor::DocPos cursor = editor.GetMainCursorPosition();
+    const std::string line = editor.GetLineText(cursor.line);
+    editor.InsertSectionText(TextEditor::DocPos(cursor.line, GlyphOfByte(line, line.size())), "\n" + line);
+    editor.SetCursor(TextEditor::DocPos(cursor.line + 1, cursor.index));
 
-void AssetBrowser::UpdateFindMatches() {
-    const unsigned version = doc->scriptEditor.GetTextVersion();
-    if (doc->findMatchesValid && doc->findTextVersion == version && doc->findSearchVersion == findSearchVersion) return;
-
-    doc->findMatchesValid = true;
-    doc->findTextVersion = version;
-    doc->findSearchVersion = findSearchVersion;
-    doc->findText = doc->scriptEditor.GetText();
-    doc->findMatches.clear();
-
-    doc->findLineStarts.assign(1, 0);
-    for (int i = 0; i < static_cast<int>(doc->findText.size()); ++i)
-        if (doc->findText[i] == '\n') doc->findLineStarts.push_back(i + 1);
-
-    if (findQuery.empty()) return;
-
-    const std::string haystack = findMatchCase ? doc->findText : FoldCase(doc->findText);
-    const std::string needle = findMatchCase ? findQuery : FoldCase(findQuery);
-    const std::size_t length = needle.size();
-
-    // Matches don't overlap: "aa" in "aaa" is found once.
-    for (std::size_t at = haystack.find(needle); at != std::string::npos;) {
-        const bool wordStart = at == 0 || !IsFindWordChar(haystack[at - 1]);
-        const bool wordEnd = at + length >= haystack.size() || !IsFindWordChar(haystack[at + length]);
-        if (!findWholeWord || (wordStart && wordEnd)) {
-            doc->findMatches.push_back({static_cast<int>(at), static_cast<int>(at + length)});
-            at = haystack.find(needle, at + length);
-        } else {
-            at = haystack.find(needle, at + 1);
-        }
-    }
-}
-
-TextEditor::Coordinates AssetBrowser::FindCoordinatesOf(const int offset) const {
-    const std::vector<int>& starts = doc->findLineStarts;
-    const auto it = std::ranges::upper_bound(starts, offset);
-    const int line = std::max(0, static_cast<int>(it - starts.begin()) - 1);
-    return doc->scriptEditor.CoordinatesOfCharacter(line, offset - starts[line]);
-}
-
-int AssetBrowser::CurrentFindMatch() const {
-    const TextEditor& editor = doc->scriptEditor;
-    if (!editor.HasSelection() || doc->findMatches.empty()) return -1;
-
-    const auto offsetOf = [&](const TextEditor::Coordinates& where) {
-        const int line = std::clamp(where.mLine, 0, static_cast<int>(doc->findLineStarts.size()) - 1);
-        return doc->findLineStarts[line] + editor.GetCharacterIndexOf(where);
-    };
-    const int begin = offsetOf(editor.GetSelectionStart());
-    const int end = offsetOf(editor.GetSelectionEnd());
-
-    const auto it = std::ranges::lower_bound(doc->findMatches, begin, {}, &ScriptDocument::FindMatch::begin);
-    if (it != doc->findMatches.end() && it->begin == begin && it->end == end)
-        return static_cast<int>(it - doc->findMatches.begin());
-    return -1;
-}
-
-void AssetBrowser::SelectFindMatch(const int index) {
-    if (index < 0 || index >= static_cast<int>(doc->findMatches.size())) return;
-    const ScriptDocument::FindMatch& match = doc->findMatches[index];
-    const TextEditor::Coordinates start = FindCoordinatesOf(match.begin);
-    const TextEditor::Coordinates end = FindCoordinatesOf(match.end);
-    doc->scriptEditor.SetSelection(start, end);
-    doc->scriptEditor.SetCursorPosition(end); // scrolls it into view
-}
-
-void AssetBrowser::FindNext(const bool backwards, const bool includeCurrent) {
-    UpdateFindMatches();
-    const std::vector<ScriptDocument::FindMatch>& matches = doc->findMatches;
-    if (matches.empty()) return;
-
-    const TextEditor& editor = doc->scriptEditor;
-    const auto offsetOf = [&](const TextEditor::Coordinates& where) {
-        const int line = std::clamp(where.mLine, 0, static_cast<int>(doc->findLineStarts.size()) - 1);
-        return doc->findLineStarts[line] + editor.GetCharacterIndexOf(where);
-    };
-    const bool hasSelection = editor.HasSelection();
-    const int selectionStart = offsetOf(hasSelection ? editor.GetSelectionStart() : editor.GetCursorPosition());
-    const int selectionEnd = offsetOf(hasSelection ? editor.GetSelectionEnd() : editor.GetCursorPosition());
-
-    const int count = static_cast<int>(matches.size());
-    int index;
-    if (backwards) {
-        // The last match starting before the selection.
-        const auto it = std::ranges::lower_bound(matches, selectionStart, {}, &ScriptDocument::FindMatch::begin);
-        index = it == matches.begin() ? count - 1 : static_cast<int>(it - matches.begin()) - 1;
-    } else {
-        // The first match from the selection's end (or start), wrapping to the top.
-        const int from = includeCurrent ? selectionStart : selectionEnd;
-        const auto it = std::ranges::lower_bound(matches, from, {}, &ScriptDocument::FindMatch::begin);
-        index = it == matches.end() ? 0 : static_cast<int>(it - matches.begin());
-    }
-    SelectFindMatch(index);
-}
-
-void AssetBrowser::ReplaceCurrentMatch() {
-    if (doc->scriptEditor.IsReadOnly()) return;
-    UpdateFindMatches();
-
-    // Nothing selected yet: the first press only goes to the next match.
-    const int current = CurrentFindMatch();
-    if (current < 0) {
-        FindNext(false);
-        return;
-    }
-
-    const ScriptDocument::FindMatch match = doc->findMatches[current];
-    doc->scriptEditor.ReplaceRange(FindCoordinatesOf(match.begin), FindCoordinatesOf(match.end), findReplacement);
     doc->scriptEditorDirty = true;
-
-    // The cursor sits after the new text: on to the next match from there.
-    FindNext(false);
-}
-
-void AssetBrowser::ReplaceAllMatches() {
-    if (doc->scriptEditor.IsReadOnly()) return;
-    UpdateFindMatches();
-    if (doc->findMatches.empty()) return;
-
-    // One replacement from the first match to the last, so a single Undo takes it all back.
-    const int first = doc->findMatches.front().begin;
-    const int last = doc->findMatches.back().end;
-    std::string replaced;
-    int at = first;
-    for (const ScriptDocument::FindMatch& match : doc->findMatches) {
-        replaced.append(doc->findText, at, match.begin - at);
-        replaced += findReplacement;
-        at = match.end;
-    }
-
-    doc->scriptEditor.ReplaceRange(FindCoordinatesOf(first), FindCoordinatesOf(last), replaced);
-    doc->scriptEditorDirty = true;
-}
-
-void AssetBrowser::DrawFindBar() {
-    if (!doc->findOpen) return;
-
-    // Escape in a field closes the bar. Taken before the field sees it,
-    // which would otherwise put back the text it had when clicked.
-    if (doc->findFieldActive && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
-        ImGui::ClearActiveID();
-        CloseFind();
-        return;
-    }
-
-    UpdateFindMatches();
-    const bool readOnly = doc->scriptEditor.IsReadOnly();
-    bool fieldActive = false;
-
-    // While a field has the keyboard, Down / Up go to the next / previous
-    // match and Enter in the Replace field replaces. These keys are read
-    // here, then locked for the rest of the frame so neither the field, ImGui's
-    // keyboard navigation nor the code sees them: Enter would make the field
-    // let go of the keyboard, and navigation then hands the next Enter to the
-    // code as a new line.
-    int arrowStep = 0;
-    bool enterPressed = false;
-    if (doc->findFieldActive) {
-        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) arrowStep = 1;
-        else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) arrowStep = -1;
-        enterPressed = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
-        const ImGuiID keyOwner = ImGui::GetID("##FindBarKeys");
-        for (const ImGuiKey key : {ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_Enter, ImGuiKey_KeypadEnter})
-            ImGui::SetKeyOwner(key, keyOwner, ImGuiInputFlags_LockThisFrame);
-    }
-    if (arrowStep != 0) FindNext(arrowStep < 0);
-    if (enterPressed && doc->replaceFieldActive && !readOnly) ReplaceCurrentMatch();
-
-    // History callbacks make a field claim Up / Down, so keyboard navigation
-    // doesn't move away from it on them; the keys themselves are handled above.
-    const ImGuiInputTextCallback keepArrows = [](ImGuiInputTextCallbackData*) { return 0; };
-
-    ImGui::PushID("##FindBar");
-
-    // Shows or hides the Replace row.
-    ImGui::BeginDisabled(readOnly);
-    if (ImGui::ArrowButton("##ToggleReplace", doc->findShowReplace ? ImGuiDir_Down : ImGuiDir_Right))
-        doc->findShowReplace = !doc->findShowReplace;
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("%s", Loc("editor.script_editor.find.toggle_replace").c_str());
-    ImGui::SameLine();
-
-    const float fieldX = ImGui::GetCursorPosX();
-    const float fieldWidth = std::clamp(ImGui::GetContentRegionAvail().x * 0.4f, 140.0f, 360.0f);
-
-    // What to find. Typing selects the first match from where the selection is.
-    char queryBuffer[512];
-    std::snprintf(queryBuffer, sizeof(queryBuffer), "%s", findQuery.c_str());
-    if (doc->findFocusQuery) {
-        ImGui::SetKeyboardFocusHere();
-        doc->findFocusQuery = false;
-    }
-    ImGui::SetNextItemWidth(fieldWidth);
-    ImGui::InputTextWithHint("##Find", Loc("editor.script_editor.find.hint").c_str(), queryBuffer, sizeof(queryBuffer),
-                             ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_CallbackHistory, keepArrows);
-    fieldActive |= ImGui::IsItemActive();
-    if (findQuery != queryBuffer) {
-        findQuery = queryBuffer;
-        ++findSearchVersion;
-        FindNext(false, true);
-    }
-
-    // Match Case and Whole Word.
-    const auto toggle = [this](const char* label, const char* tooltipKey, bool& value) {
-        ImGui::SameLine();
-        if (value) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        const bool pressed = ImGui::Button(label);
-        if (value) ImGui::PopStyleColor();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Loc(tooltipKey).c_str());
-        if (pressed) {
-            value = !value;
-            ++findSearchVersion;
-        }
-    };
-    toggle("Aa", "editor.script_editor.find.match_case", findMatchCase);
-    toggle("W##WholeWord", "editor.script_editor.find.whole_word", findWholeWord);
-    UpdateFindMatches();
-
-    // Where we are: "3 of 12", or that there's nothing.
-    ImGui::SameLine();
-    ImGui::AlignTextToFramePadding();
-    const int matchCount = static_cast<int>(doc->findMatches.size());
-    const int current = CurrentFindMatch();
-    if (findQuery.empty()) {
-        ImGui::TextDisabled(" ");
-    } else if (matchCount == 0) {
-        ImGui::TextColored(ImVec4(1.0f, 0.42f, 0.42f, 1.0f), "%s", Loc("editor.script_editor.find.no_results").c_str());
-    } else if (current >= 0) {
-        ImGui::TextDisabled("%s", LocFmt("editor.script_editor.find.count", {std::to_string(current + 1), std::to_string(matchCount)}).c_str());
-    } else {
-        ImGui::TextDisabled("%s", LocFmt("editor.script_editor.find.matches", {std::to_string(matchCount)}).c_str());
-    }
-
-    ImGui::SameLine();
-    ImGui::BeginDisabled(matchCount == 0);
-    if (ImGui::ArrowButton("##Previous", ImGuiDir_Up)) FindNext(true);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", Loc("editor.script_editor.find.previous").c_str());
-    ImGui::SameLine();
-    if (ImGui::ArrowButton("##Next", ImGuiDir_Down)) FindNext(false);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", Loc("editor.script_editor.find.next").c_str());
-    ImGui::EndDisabled();
-
-    ImGui::SameLine();
-    bool closeRequested = ImGui::Button(ICON_FA_XMARK "##CloseFind");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Loc("editor.script_editor.find.close").c_str());
-
-    // What to put in its place.
-    bool replaceActive = false;
-    if (doc->findShowReplace && !readOnly) {
-        ImGui::SetCursorPosX(fieldX);
-        char replaceBuffer[512];
-        std::snprintf(replaceBuffer, sizeof(replaceBuffer), "%s", findReplacement.c_str());
-        ImGui::SetNextItemWidth(fieldWidth);
-        ImGui::InputTextWithHint("##Replace", Loc("editor.script_editor.find.replace_hint").c_str(), replaceBuffer,
-                                 sizeof(replaceBuffer), ImGuiInputTextFlags_CallbackHistory, keepArrows);
-        replaceActive = ImGui::IsItemActive();
-        fieldActive |= replaceActive;
-        findReplacement = replaceBuffer;
-
-        ImGui::SameLine();
-        ImGui::BeginDisabled(matchCount == 0);
-        if (ImGui::Button(Loc("editor.script_editor.find.replace").c_str())) ReplaceCurrentMatch();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", Loc("editor.script_editor.find.replace_tooltip").c_str());
-        ImGui::SameLine();
-        if (ImGui::Button(Loc("editor.script_editor.find.replace_all").c_str())) ReplaceAllMatches();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", Loc("editor.script_editor.find.replace_all_tooltip").c_str());
-        ImGui::EndDisabled();
-    }
-
-    ImGui::PopID();
-    doc->findFieldActive = fieldActive;
-    doc->replaceFieldActive = replaceActive;
-
-    if (closeRequested) CloseFind();
 }
 
 // ============================================================================
