@@ -1,3 +1,4 @@
+<img width="256" height="256" alt="steam icon" src="https://github.com/user-attachments/assets/712b2dc8-b5e8-4345-8be3-c95e1a98ca54" />
 # 🛠️ Tilky Engine 
 
 **Tilky Engine** is a custom **sector-based 3D game engine, editor, and project toolchain** built in C++20.
