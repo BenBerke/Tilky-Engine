@@ -1,4 +1,3 @@
-<img width="1917" height="1198" alt="Screenshot 2026-12-22 234239" src="https://github.com/user-attachments/assets/a96028e7-898c-4b81-bb97-ebb025eccac3" />
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.png">
