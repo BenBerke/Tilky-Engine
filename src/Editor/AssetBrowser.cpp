@@ -3888,16 +3888,37 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
     const float labelHeight = ImGui::GetTextLineHeight() + 6.0f;
     const bool listView = IsListView();
 
+    // The entry's path in Assets, for Always Loaded (empty outside Assets).
+    std::string assetPath;
+    {
+        const fs::path relative = entry.GetPath().lexically_normal().lexically_relative(ProjectManager::GetAssetsPath().lexically_normal());
+        if (!relative.empty() && *relative.begin() != ".." && relative != ".") assetPath = relative.generic_string();
+    }
+
+    // A list row is only as wide as its icon, name and badges, so the
+    // space to its right stays empty: right-clicking there opens the
+    // folder's Create menu (DrawEmptySpaceContextMenu).
+    const float listRowHeight = ImGui::GetTextLineHeight() + 6.0f;
+    float listRowWidth = 0.0f;
+    if (listView) {
+        const float badgeSize = ImGui::GetFontSize() * 0.75f;
+        float badges = 0.0f;
+        if (iconFont != nullptr && !assetPath.empty() && AssetSets::IsAlwaysLoaded(assetPath)) badges += badgeSize + 6.0f;
+        if (iconFont != nullptr && isDirectory && IsPinned(rootDirectory, entry.GetPath())) badges += badgeSize + 6.0f;
+        listRowWidth = 4.0f + (listRowHeight - 4.0f) + 6.0f + ImGui::CalcTextSize(entry.GetDisplayName().c_str()).x + badges + 8.0f;
+        listRowWidth = std::min(listRowWidth, std::max(1.0f, ImGui::GetContentRegionAvail().x));
+    }
+
     ImGui::BeginGroup();
 
     const ImVec2 topLeft = ImGui::GetCursorScreenPos();
 
-    // A list row spans the width; a grid tile is the picture plus its name.
+    // A grid tile is the picture plus its name.
     const bool clicked = ImGui::Selectable(
         "##EntryTile",
         isSelected,
         ImGuiSelectableFlags_AllowDoubleClick,
-        listView ? ImVec2(0.0f, ImGui::GetTextLineHeight() + 6.0f) : ImVec2(tileSize, tileSize + labelHeight)
+        listView ? ImVec2(listRowWidth, listRowHeight) : ImVec2(tileSize, tileSize + labelHeight)
     );
     const ImVec2 itemMax = ImGui::GetItemRectMax();
 
@@ -3958,13 +3979,6 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
     // A folder being dragged is never a target for its own drag - ImGui's
     // BeginDragDropTarget() already excludes the payload's own source item.
     const bool isDropHighlighted = isDirectory && DrawMoveDropTarget(entry.GetPath());
-
-    // The entry's path in Assets, for Always Loaded (empty outside Assets).
-    std::string assetPath;
-    {
-        const fs::path relative = entry.GetPath().lexically_normal().lexically_relative(ProjectManager::GetAssetsPath().lexically_normal());
-        if (!relative.empty() && *relative.begin() != ".." && relative != ".") assetPath = relative.generic_string();
-    }
 
     if (ImGui::BeginPopupContextItem()) {
         entry.DrawContextMenu(*this);
