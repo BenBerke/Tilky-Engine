@@ -7,6 +7,7 @@
 #include <fstream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 #include <nlohmann/json.hpp>
 #include <SDL3/SDL_log.h>
@@ -28,6 +29,11 @@ namespace fs = std::filesystem;
 namespace {
     std::unordered_map<std::string, std::string> strings;
     std::unordered_map<std::string, std::string> englishStrings;
+
+    // Keys already reported as missing for the current language. Get() runs
+    // every frame for every label, so logging each miss each time (the log
+    // flushes on every line) made non-English languages very slow.
+    std::unordered_set<std::string> reportedMissingKeys;
 
     std::string currentLanguage = "en";
     const std::string missingString = "<missing>";
@@ -93,6 +99,7 @@ namespace Localisation {
 
 
         currentLanguage = languageCode;
+        reportedMissingKeys.clear();
         return true;
     }
 
@@ -102,13 +109,16 @@ namespace Localisation {
         if (translatedIt != strings.end()) return translatedIt->second;
 
 
-        spdlog::error("Localisation key '{}' is missing from language '{}'. Using English.", key,currentLanguage);
+        const bool firstReport = reportedMissingKeys.insert(key).second;
         const auto englishIt = englishStrings.find(key);
 
-        if (englishIt != englishStrings.end()) return englishIt->second;
+        if (englishIt != englishStrings.end()) {
+            if (firstReport) spdlog::error("Localisation key '{}' is missing from language '{}'. Using English.", key,currentLanguage);
+            return englishIt->second;
+        }
 
         // Critical because missing localization key means the ImGUI button will not function
-        spdlog::critical("Localisation key '{}' is also missing from English.",key);
+        if (firstReport) spdlog::critical("Localisation key '{}' is also missing from English.",key);
 
         return missingString;
     }

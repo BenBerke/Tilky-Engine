@@ -1,367 +1,235 @@
-<img width="256" height="256" alt="steam icon" src="https://github.com/user-attachments/assets/712b2dc8-b5e8-4345-8be3-c95e1a98ca54" />
-# 🛠️ Tilky Engine 
-
-**Tilky Engine** is a custom **sector-based 3D game engine, editor, and project toolchain** built in C++20.
-
-Inspired by classic 90s engines such as *Doom* and *Build Engine*, Tilky Engine uses a specialized 3D rendering pipeline where maps are constructed from topological sectors, textured walls, floors, ceilings, slopes, sprites, and entities.
-
-Tilky Engine is designed as a complete development environment rather than only a rendering library. It includes a project launcher, visual level editor, asset browser, embedded Lua and shader editors, Doom WAD import, OpenGL and Vulk****an renderers, custom physics, OpenAL audio, engine version management, automated releases, localization tooling, profiling, and standalone project exporting.
-
-The engine runs on **Windows**, **Linux**, and **macOS** (Apple Silicon), and games can be exported for all three from any of them.
-
-## 🤝 Help the Engine Grow
-If you want to help the engine grow without writing code, you can make one-time donations or even do a monthly subscription! Either from Github Sponsors or Ko-Fi, the choice is yours!
-
-* [Github Sponsors](https://github.com/sponsors/BenBerke) 
-* [Ko-Fi](https://ko-fi.com/benberke)
-
-If you can not make a donation, that is completely fine! The easiest and the best way to support the engine it to use it! Join our Discord and share your opinions with the developers!
-
-[Our Discord](https://discord.gg/NQa8uFPWaz)
-
-
-## 🚀 Download Tilky Engine
-
-The recommended way to install and use Tilky Engine is through **Tilky Engine** on Steam. The launcher handles project creation, engine installation, version switching, and opening projects with the correct engine version. No manual compilation is required! Engine releases are built for Windows (x64), Linux (x64), and macOS (arm64). Alternatively, you can install from our GitHub repository.
-
-[**Install Tilky Engine on Steam →**](https://store.steampowered.com/app/4956400/Tilky_Engine/?beta=0)
-
-[**Download the Tilky Launcher from GitHub Releases →**](https://github.com/BenBerke/Tilky-Engine-Launcher/releases)
-
-The source build instructions below are intended for contributors and developers modifying the engine itself.
-
-## 🕹️ Editor & Engine Workflow
-
-This minute long walkthrough demonstrates the UI layout, texture and sector workflows, asset pipeline, and real-time editor-to-runtime testing.
-
 <p align="center">
-  <a href="https://youtu.be/OqpXPMo6RJ4">
-    <img src="https://img.youtube.com/vi/SaR1wiwHZIg/maxresdefault.jpg" alt="Editor Workflow" width="700">
-  </a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.png">
+    <img src="docs/images/logo.png" alt="Tilky Engine" width="320">
+  </picture>
 </p>
 
-## 🔬 Example Project Showcase
-
-Doom's first level (E1M1) remade from scratch in Tilky Engine
-
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=4jTljLHOTcw">
-    <img src="https://img.youtube.com/vi/4jTljLHOTcw/maxresdefault.jpg" alt="But can it run DOOM?" width="700">
-  </a>
+  <b>A sector-based 3D game engine and editor for making Doom-style games.</b><br>
+  Built in C++20 for Windows, Linux, and macOS.
 </p>
 
-Showcase levels that can be installed directly through the launcher
-
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=sqfCeQslgs4">
-    <img src="https://img.youtube.com/vi/sqfCeQslgs4/maxresdefault.jpg" alt="Showcase Project" width="700">
-  </a>
+  <a href="https://store.steampowered.com/app/4956400/Tilky_Engine/"><img src="https://img.shields.io/badge/Steam-Tilky%20Engine-1b2838?logo=steam&logoColor=white" alt="Steam"></a>
+  <a href="https://github.com/BenBerke/Tilky-Engine/wiki"><img src="https://img.shields.io/badge/Wiki-Docs%20%26%20Guide-2ea44f?logo=github&logoColor=white" alt="Wiki"></a>
+  <a href="https://discord.gg/NQa8uFPWaz"><img src="https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
+  <a href="https://github.com/BenBerke/Tilky-Engine/releases"><img src="https://img.shields.io/github/v/release/BenBerke/Tilky-Engine?label=Release" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue" alt="License"></a>
 </p>
 
-<img width="1917" height="1171" alt="Screenshot 2026-10-11 214935" src="https://github.com/user-attachments/assets/d7a204d7-ad88-45d4-8078-8e2dfb74de77" />
+<p align="center">
+  <a href="#-get-tilky-engine">Download</a> ·
+  <a href="#-learn-tilky-engine">Learn</a> ·
+  <a href="#-features">Features</a> ·
+  <a href="#-luau-scripting">Scripting</a> ·
+  <a href="#-classic-fps-kit">FPS Kit</a> ·
+  <a href="#-building-from-source">Build</a> ·
+  <a href="#-support-the-engine">Support</a>
+</p>
 
 ---
 
-## 🏗️ Core Architecture
+**Tilky Engine** is a complete game-making environment inspired by classic 90s engines such as *Doom* and *Build Engine*. You build levels from connected sectors (rooms with walls, floors, ceilings, and slopes), fill them with sprites, models, and entities, and add behaviour with no-code events or Luau scripts.
 
-### Sector-Based 3D Rendering
+Everything you need comes in one package: a project launcher, a docked visual level editor with 2D map and 3D scene views, an asset browser, built-in script and shader editors, Doom WAD import, OpenGL and Vulkan renderers, custom physics, positional audio, and a one-click exporter. Games can be exported for Windows, Linux, and macOS from any of them.
 
-Unlike conventional triangle-mesh engines, Tilky Engine builds levels from connected sectors. Each sector can contain multiple independent floor and ceiling pairs, allowing stacked spaces, vertical level design, and room-based environments.
+## 🚀 Get Tilky Engine
 
-The sector architecture supports:
+The recommended way to get Tilky Engine is **on Steam**. The launcher creates and opens projects, installs and switches engine versions, and always opens a project with the right one. No compiling needed.
 
-* **Sector-Based Worlds:** Maps are built from connected sectors, walls, surfaces, sprites, and entities.
-* **True-Room-Over-Room:** A single sector can contain multiple rooms stacked vertically in full 3D space. No trickery!
-* **Sloped Surfaces:** Floors and ceilings support configurable slope directions and strengths.
-* **True 3D Perspective:** Walls, floors, ceilings, sprites, and entities are rendered inside a complete 3D scene.
-* **RGBA Surface Colors:** Walls, floors, ceilings, and sprites support color tinting and alpha transparency.
-* **Upper and Lower Wall Textures:** Walls between sectors of different heights get separate top and bottom textures, each with its own scale, offset, and flipping.
-* **Animated Surfaces:** Walls, floors, and ceilings can play texture animations, with Loop, Ping-Pong, and Once modes and per-frame timing and offsets.
-* **Particles and Stains:** Particle emitters can throw hundreds of small images and leave stains on walls, floors, and ceilings. Stains ride along on doors and lifts.
-* **Sector Lighting:** Every sector carries a light color that scripts can fade and flicker at runtime.
-* **Sector Hierarchy:** Sectors can be organized into parent and child groups.
-* **Gateways:** Link two walls into a see-through opening that teleports whatever walks through it, one-way or two-way. Rays pass through too, and the recursion depth is set in World Settings.
-* **Skyboxes:** Each level can have a cubemap, panoramic, or classic DOOM-style cylinder sky.
-* **3D Models:** `.glb`, `.gltf`, `.obj`, `.fbx`, `.dae`, `.3ds`, `.ply`, and `.stl` models load through Assimp, with embedded or external textures and backface culling.
-* **OpenGL and Vulkan:** Each project picks its renderer (Project > Switch Renderer). Both draw the same scene from SSBO-backed data, and Vulkan falls back to OpenGL if it cannot start. macOS uses Vulkan through MoltenVK.
-* **Embedded Shaders:** Shaders are built into the executables, so no shader files ship with a game.
-* **Custom Shaders:** Post-processing shader stacks on OpenGL and Vulkan, a vertex shader hook for bending walls, floors, and sprites, and a 0-255 Shader Mask so a shader affects only the surfaces and entities you choose.
-* **GPU Wall Building:** Walls are built on the GPU, and walls that didn't change are skipped.
-* **Wall Piece Colours:** Top, bottom, and middle wall pieces each have their own colour.
-* **Texture Sampling:** Pick a sampling preset per level, or set every filtering option yourself with Custom.
-* **Automap:** A Doom-style automap, set up in Project Settings, that fills in as the player explores, with secret and hidden lines.
+<p align="center">
+  <a href="https://store.steampowered.com/app/4956400/Tilky_Engine/"><b>Get Tilky Engine on Steam →</b></a>
+</p>
 
-### Entity Component System
+You can also download the launcher from [GitHub Releases](https://github.com/BenBerke/Tilky-Engine-Launcher/releases). Engine builds are made for Windows (x64), Linux (x64), and macOS (Apple Silicon).
 
-Tilky Engine uses a data-oriented entity component architecture based on entity IDs and type-specific component arrays.
+## 📚 Learn Tilky Engine
 
-Available systems include:
+* **[Tilky Engine Wiki](https://github.com/BenBerke/Tilky-Engine/wiki):** the full documentation, from level building to the scripting reference.
+* **[Beginner's Guide: Make a Doom-Style Game](https://github.com/BenBerke/Tilky-Engine/wiki/Beginners-Guide):** 19 short chapters that take you from a new project to an exported game with the Classic FPS Kit. No programming needed.
+* **In-editor Guide:** open the **Guide** window from the editor's menu bar for help with every part of the editor, without leaving it.
+* **[Getting Started with Scripting](https://github.com/BenBerke/Tilky-Engine/wiki/Getting-Started-with-Scripting)** and the **[Scripting API](https://github.com/BenBerke/Tilky-Engine/wiki/Lua-API-Documentation)** for writing your own gameplay code.
+* **[Example scripts](docs/scripts/README.md)** ready to drop into a project.
+* **[Discord](https://discord.gg/NQa8uFPWaz):** ask questions, share what you make, and talk with the developers.
 
-* Transform components with position, scale, and quaternion rotation.
-* Sprite, Model, and Flipbook (frame animation) rendering components.
-* Rigidbody and collision components.
-* Camera and Player Controller components, with acceleration-based movement.
-* Audio related components.
-* Lua script components.
-* Particle Emitter, with looping, stains, and Play and Stop preview in the runtime editor.
-* Pathfinder and Monster AI components for Doom-style chasing, attacking, and infighting, with no baked navigation data.
-* UI components: UI Transform, UI Sprite, UI Text with custom fonts and colors, and UI Button.
-* Multiple components of the same type on one entity.
-* Prefabs with per-field overrides on each placed copy.
-* Entities that can be disabled, and that can persist between levels.
-* Project-wide tags on entities, walls, sectors, and floors.
-* Object State on walls, floors, entities, and linedefs, with an option to save it permanently.
-* Height Mode on Transform: keep an entity free, on the floor, or on the ceiling.
-* Component serialization and project loading.
-* Fast component lookup through entity ownership IDs.
+## 🎬 See It in Action
 
-### Physics and Collision
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="https://youtu.be/OqpXPMo6RJ4"><img src="https://img.youtube.com/vi/SaR1wiwHZIg/maxresdefault.jpg" alt="Editor walkthrough"></a><br>
+      <b>Editor walkthrough</b><br>Sectors, textures, assets, and testing in one minute.
+    </td>
+    <td align="center" width="50%">
+      <a href="https://www.youtube.com/watch?v=4jTljLHOTcw"><img src="https://img.youtube.com/vi/4jTljLHOTcw/maxresdefault.jpg" alt="But can it run DOOM?"></a><br>
+      <b>But can it run DOOM?</b><br>Doom's E1M1 remade from scratch in Tilky Engine.
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <a href="https://www.youtube.com/watch?v=sqfCeQslgs4"><img src="https://img.youtube.com/vi/sqfCeQslgs4/maxresdefault.jpg" alt="Showcase project" width="60%"></a><br>
+      <b>Showcase levels</b>, which can be installed straight from the launcher.
+    </td>
+  </tr>
+</table>
 
-The engine includes a custom lightweight physics and collision implementation designed specifically for sector-based environments.
+<p align="center">
+  <img width="900" alt="The Tilky Engine editor" src="https://github.com/user-attachments/assets/d7a204d7-ad88-45d4-8078-8e2dfb74de77" />
+</p>
 
-Features include:
+---
 
-* Gravity and configurable gravity scaling.
-* Velocity-based movement.
-* Friction and air resistance.
-* Static and dynamic rigidbodies.
-* Box and capsule colliders that scale with the entity's Transform.
-* Steep slopes that act as walls, and swept wall collision that stops fast objects tunnelling through.
-* Ground detection and ground-normal calculation.
-* Sector floor and ceiling collision.
-* Multi-floor sector selection.
-* A Doom-style blockmap, so large maps with many moving bodies stay fast.
-* Doom-style smooth stepping up and down stairs.
+## ✨ Features
+
+### 🧱 Sector-Based Worlds
+
+Instead of large triangle meshes, levels are built from connected sectors. Each sector can hold several floor and ceiling pairs, so rooms can be stacked on top of each other.
+
+* **True Room-Over-Room:** several rooms stacked inside one sector, in full 3D. No tricks.
+* **Sloped floors and ceilings**, with any direction and strength.
+* **Upper, lower, and middle wall textures**, each with its own scale, offset, flipping, and colour.
+* **Animated surfaces** with Loop, Ping-Pong, and Once modes and per-frame timing.
+* **Particles and stains:** emitters throw hundreds of small images and leave stains that ride along on doors and lifts.
+* **Sector lighting** that scripts and light effects can fade and flicker.
+* **Gateways:** link two walls into a see-through opening that teleports whatever walks through it. Sound and rays pass through too.
+* **Skies:** cubemap, panoramic, or classic Doom-style cylinder skies, and any surface can be marked as sky.
+* **3D models** (`.glb`, `.gltf`, `.obj`, `.fbx`, `.dae`, `.3ds`, `.ply`, `.stl`) through Assimp.
+* **Automap:** a Doom-style map that fills in as the player explores, with secret and hidden lines.
+* **Sector hierarchy**, sector scripts, and project-wide tags.
+
+### 🎨 Rendering
+
+* **OpenGL and Vulkan:** each project picks its renderer. Vulkan falls back to OpenGL if it can't start, and macOS uses Vulkan through MoltenVK.
+* **Custom shaders:** post-processing shader stacks, a vertex shader hook for bending walls, floors, and sprites, and a Shader Mask so a shader only touches the surfaces you choose.
+* **GPU wall building** that skips walls that didn't change.
+* **Texture sampling presets** per level, or full control with Custom.
+* **Embedded shaders:** no shader files ship with a game.
+
+### 🧩 Entities and Components
+
+* Transform, Sprite, Model, and Flipbook (frame animation) components.
+* Rigidbody, box and capsule colliders, Camera, and a Player Controller with Doom-style movement.
+* Audio Source, Script, and Particle Emitter components.
+* Pathfinder and Monster AI for Doom-style chasing, attacking, and infighting, with no baked navigation data.
+* UI Transform, UI Sprite, UI Text (with custom fonts), and UI Button.
+* Several components of the same type on one entity, and entity parenting.
+* **Prefabs** with per-field overrides on each placed copy.
+* Entities that can be disabled, or kept between levels.
+* Object State on walls, floors, entities, and linedefs.
+* Height Mode: keep an entity free, on the floor, or on the ceiling.
+
+### 🏃 Physics
+
+A custom, lightweight physics system made for sector-based worlds.
+
+* Gravity, friction, and air resistance, with static and dynamic rigidbodies and mass.
+* Box and capsule colliders that scale with the entity.
+* Steep slopes that act as walls, and swept collision so fast objects don't tunnel through walls.
+* Doom-style smooth stepping on stairs, and a Doom-style blockmap so big maps stay fast.
 * Linedefs that block by tag, block rays, or let everything through.
-* Correct handling of entities above ceilings and between vertical sector levels.
-* SIMD-accelerated mathematical and collision operations.
-* Tracy profiling instrumentation for collision and physics workloads.
+* SIMD-accelerated maths and collision.
 
-### Events and Dispatches
+### ⚡ Events and Dispatches (No Code)
 
 Much of a level's behaviour can be built in the inspector without writing a script. An **event** is something that happens, and a **dispatch** is what it does in response.
 
-* Doors with five types, split floor and ceiling movement, and locks that check the instigator's tags.
-* Lifts, Doom-style stairs, teleporters, crushers, sector light effects, and one-click **Make Door**-style tools.
-* **Sector Presets:** save a sector's look and behaviour as a `.sectorpreset` and reuse it, with per-field overrides on each copy.
-* Dispatches that call a script's public Lua function, teleport entities, and check tags in flow control.
+* Doors (five types, split floor and ceiling movement, locks), lifts, Doom-style stairs, teleporters, crushers, and light effects.
+* One-click tools such as **Make Door**.
+* **Sector Presets:** save a sector's look and behaviour as a `.sectorpreset` and reuse it.
 * Events from collisions, triggers, rays, timers, key presses, buttons, and level start, with chance and trigger limits.
-* Dispatches that change variables, set component fields, play sounds, show messages, emit particles, and load levels.
-* Flow control: chain dispatches with targets, conditions, and waits.
-* Level and global event variables, shown directly on the HUD by UI Text.
-* Linedefs: invisible lines on the map that can fire events, with no collision and without splitting sectors.
-* Event tags and named dispatches for connecting switches to what they control.
+* Dispatches that set variables and component fields, play sounds, show messages, emit particles, load levels, and call Luau functions.
+* Flow control with targets, conditions, and waits.
+* Level and global variables that UI Text can show on the HUD.
+* Linedefs: invisible lines that fire events without splitting sectors.
 
-### Doom WAD Import
+### 👹 Doom WAD Import
 
 Drag a `.wad` file into the Asset Browser to bring a Doom game's content into your project.
 
-* Walls, flats, sprites, menu and HUD pictures, sounds, and music are extracted into `Assets/WAD/<name>`.
-* Doom-format maps are converted into Tilky levels, with doors, lifts, switches, teleporters, exits, secrets, damage floors, and light effects wired up with the Classic FPS Kit's prefabs.
-* PWADs (player-made WADs) are stacked on an IWAD you already imported. UMAPINFO sets level order, music, skies, end screens, and boss actions.
-* In a Classic FPS Kit project, one checkbox swaps the kit's Freedoom art for the WAD's, resizing prefabs so hitboxes stay the same.
-* Art from a commercial WAD is never packed into an exported game. The game rebuilds it at startup from the player's own copy of the WAD, so such a game cannot be sold or ship the WAD. A free WAD such as Freedoom is packed like any other asset.
+* Walls, flats, sprites, HUD pictures, sounds, and music are extracted into `Assets/WAD/<name>`.
+* Doom-format maps are converted into Tilky levels, with doors, lifts, switches, teleporters, exits, secrets, and light effects wired up with the Classic FPS Kit's prefabs.
+* PWADs stack on an IWAD you already imported, and UMAPINFO sets level order, music, skies, and end screens.
+* In a Classic FPS Kit project, one checkbox swaps the kit's Freedoom art for the WAD's.
+* Art from a commercial WAD is never packed into an exported game. The game rebuilds it at startup from the player's own copy, so such a game can't be sold or ship the WAD. Free WADs such as Freedoom are packed like any other asset.
 
-### Audio and Music
+### 🔊 Audio and Music
 
-* OpenAL positional audio, with WAV, MP3, OGG, FLAC, and MIDI support (OPL FM or SoundFont synth).
-* Per-level music playlists in World Settings with Once, Loop, Ping-Pong, and Shuffle modes, volume, fades, and gaps.
-* Tracks that keep playing across levels that share a playlist.
+* OpenAL positional audio with WAV, MP3, OGG, FLAC, and MIDI (OPL FM or SoundFont synth).
+* Per-level music playlists with Once, Loop, Ping-Pong, and Shuffle modes, fades, and gaps.
+* Music that keeps playing across levels that share a playlist.
 
 ---
 
-## 🧰 Integrated Toolchain
+## 🧰 The Toolchain
 
-Tilky Engine provides the applications and workflows required to create, test, version, and export a project.
+### Launcher
 
-### Tilky Launcher
+* Create and open `.tilky` projects, and pick where they go.
+* Install, switch, and update engine versions. Each project remembers its version.
+* Start from a template such as the **Classic FPS Kit**. Templates are downloaded online, so they update without a new engine release, with bundled copies as an offline fallback.
+* Download sample and showcase projects to learn from.
 
-The launcher acts as the entry point for the toolchain.
+### Editor
 
-* Create and open `.tilky` projects.
-* Validate project files and directory structures.
-* Manage project assets and settings.
-* Associate projects with specific engine versions.
-* Download and install engine versions directly from GitHub Releases.
-* Start new projects from a template, including the **Classic FPS Kit**. Templates are downloaded online, so they can be updated without a new engine release, with bundled copies as an offline fallback.
-* Download sample projects to learn from.
-* Switch projects between installed engine versions.
-* Launch projects using the correct editor build.
-* Access releases without requiring users to manually browse or download files from GitHub.
-
-### Visual Level Editor
-
-The Dear ImGui-powered editor provides dedicated editing modes for sectors, walls, entities, and project content.
-
-* A docked workspace with the 2D **Map** panel and the live 3D **Scene** panel side by side, one shared selection, and one Inspector.
-* Edits on the map show up in the 3D view immediately.
-* Panels can be rearranged from the Window menu or pulled out into their own OS windows.
-
-* Draw walls and construct sectors visually with freehand, rectangle, regular polygon, circle, curve, and staircase tools.
-* Multi-select and move vertices, walls, sectors, and entities.
-* Name, tag, and attach scripts to sectors and walls.
-* Add multiple floor and ceiling levels to sectors.
-* Configure floor and ceiling heights.
-* Create sloped floors and ceilings.
-* Place and edit entities.
-* Add and modify entity components.
-* Edit position, scale, and unrestricted quaternion-based rotation.
-* Configure sprite direction modes and static rotation.
-* Edit RGBA colors and transparency.
-* Assign textures, scripts, and audio assets, or drag and drop textures straight onto walls and surfaces.
-* Edit texture scale, offsets, and flipping for walls, floors, and ceilings.
-* Browse level and UI entities in the hierarchy.
-* Build sprite animations in the Flipbook Editor.
-* Per-user editor settings that persist between sessions.
-* Test the current project directly inside the runtime.
-* Edit the level in 3D in the Scene panel with gizmos and a free camera.
-* Undo and redo with one shared history across the 2D and runtime editors, kept when you press Play.
-* Rebind every editor key and shortcut.
-* Search every editor action with the Command Palette.
-* Edit prefabs in the Prefab Editor, and build reusable HUDs and menus as UI layouts.
-* Snap entities to walls, save selection groups, and paint selections with a brush.
-* Scale entities with a Scale gizmo in the Scene panel and scale handles on the map.
-* Turn Snap to Floor off for any entity.
-* Delete a sector and leave a hole in its place (`Ctrl + Delete`).
-* Set the sounds, font, and textures that new doors, lifts, teleporters, sectors, and UI start with in Project Settings > Default Assets.
+* A docked workspace with the 2D **Map** panel, the live 3D **Scene** panel, and the **UI** panel side by side, with one hierarchy, one selection, and one inspector. Panels can be pulled out into their own windows.
+* **Undo, Play, and Redo** in the middle of the menu bar, with one undo history shared by every panel and kept when you press Play.
+* Sector drawing tools: freehand, rectangle, polygon, circle, curve, and staircase.
+* Edit in 3D in the Scene panel with move, rotate, and scale gizmos and a free camera.
+* Drag and drop textures, scripts, sounds, and models straight onto walls, surfaces, and entities.
+* Build HUDs and menus in the UI panel with a game-screen size picker, and save them as reusable UI layouts.
+* Prefab Editor, Flipbook Editor, Tag Explorer, and comments pinned to the map.
+* Brightness and height view modes, a grid that can scale with zoom, and snapping to walls and floors.
+* **Command Palette** for searching every editor action, and every key can be rebound.
 * Search inside every long dropdown.
-* Read the built-in **Guide** window for help with every part of the editor.
-* Use three-key shortcuts, and a grid that can scale with zoom.
-* Check levels with brightness and height view modes, the Tag Explorer, and comments pinned to the map.
-* Copy textures between surfaces, and export levels to OBJ.
+* Default sounds, fonts, and textures for new doors, lifts, sectors, and UI in Project Settings.
+* The built-in **Guide** window.
 
 ### Asset Browser
 
-The integrated asset browser provides project-level file management without leaving the editor.
+* Create, rename, delete, copy, cut, paste, and duplicate files and folders.
+* Preview images, 3D models, and sounds.
+* Drop a Doom `.wad` to import it.
+* Stays fast in projects with thousands of files.
 
-* Navigate project directories.
-* Create files and folders.
-* Rename, delete, copy, cut, paste, and duplicate assets.
-* Use file and folder context menus.
-* Preview supported image assets (PNG, JPG, and more) and play audio files.
-* Drag and drop assets into compatible editor fields, pick them with the Pick button, or drop Lua scripts straight onto sectors, floors, and entities.
-* Drop a Doom `.wad` file to import its content.
-* Stay fast in projects with thousands of files.
-* Open Lua scripts directly inside the editor.
-* Validate asset paths against the project root.
+### Script and Shader Editors
 
-### Embedded Lua Editor
-
-Lua scripts can be edited directly inside Tilky Engine.
-
-* Syntax highlighting with separate colors for locals, parameters, your own functions, and public fields.
-* Autocomplete for the full engine API and your own script, opened automatically or with `Ctrl + Space`, with a docs panel beside the list.
-* Type inference for locals, call chains, callback parameters, loops, and other scripts' public members through `GetScript`.
-* Parameter hints while typing a call.
+* A VS Code-like editor for Luau scripts and GLSL shaders, built into the engine.
+* Autocomplete for the whole engine API and your own code, with a docs panel, parameter hints, and hover info.
+* Type checking as you type, with errors underlined in the code and listed in a Problems panel.
+* Bracket matching, auto-closing pairs, auto-indent, line folding, multiple cursors, and find and replace.
 * Project names (tags, scripts, levels, sounds) suggested inside string arguments.
-* Live syntax errors marked on the line as you type, and compile errors shown in the inspector before you press play.
-* Shortcuts such as `Ctrl + S`, `Ctrl + /` (toggle comment), and `Ctrl + D` (duplicate line).
-* Script loading and saving.
-* Unsaved-change tracking.
-* Keyboard focus and text input handling.
-* Asset-browser integration.
-* Project-root path protection.
-* Direct editing of entity gameplay scripts.
 
-### Shader Editor
+### Exporting
 
-GLSL shaders are edited in the same editor, with completion, hover information, parameter hints, a Problems panel, and readable compile errors.
+* Export in the background and keep working.
+* Export for Windows, Linux, and macOS in one go, from any platform. macOS games are `.app` bundles.
+* Choose OpenGL or Vulkan for the exported game, and set its window title and icon.
+* Pack every asset into one encrypted `Data.pak`. Each level loads only the assets it uses, with an optional loading screen.
+* Strip assets no level uses, and read an export report afterwards.
 
-### Runtime
+### Localization and Profiling
 
-The runtime loads exported project data and executes the complete game simulation.
-
-* OpenGL or Vulkan rendering.
-* Lua gameplay scripting.
-* Entity and component updates.
-* Custom physics and collision.
-* OpenAL positional audio.
-* Input processing.
-* Project asset loading, with each level loading only the assets it uses and an optional loading screen between levels.
-* Runtime logging and error reporting.
-* Optional runtime editor and free-camera controls.
-
-### Standalone Exporting
-
-Projects can be packaged into standalone builds using the integrated export pipeline.
-
-* Export in the background and keep working, with a progress bar in the editor.
-* Export for Windows, Linux, and macOS in one go, from any platform. macOS games are exported as `.app` bundles, and Linux and macOS exports also get a `.zip` that keeps the executable permission.
-* Choose OpenGL or Vulkan for the exported game.
-* Pack every asset into one encrypted `Data.pak`, so no loose asset files ship with the game.
-* Work out which assets each level uses, so levels load only what they need. Assets can be marked Always Loaded in the Asset Browser.
-* Strip assets that no level uses (on by default for new projects), and read an export report afterwards.
-* Leave art from commercial Doom WADs out of the package, and rebuild it from the player's own WAD when the game starts.
-* Precompile Lua scripts to bytecode.
-* Copy required runtime libraries and generate a distributable project directory.
-* Launch exported projects independently from the editor.
-
-### Engine Releases and Version Management
-
-Tilky Engine includes an automated engine distribution workflow.
-
-* GitHub Actions builds release-ready engine packages for Windows, Linux, and macOS from the same tag.
-* Every engine package carries the standalone runtimes for all three platforms, so any editor can export to any platform offline.
-* Engine executables, libraries, and required files are packaged into versioned archives.
-* Release archives are uploaded to GitHub Releases.
-* Launcher-readable version metadata is generated automatically.
-* Users can install and switch engine versions from the launcher.
-* Projects retain their selected engine version.
-
-### Localization Tooling
-
-Tilky Engine includes localization support for both the editor and projects.
-
-* JSON-based translation files.
-* Runtime language lookup.
-* Editor and launcher localization.
-* External translation-generation tooling.
-* Support for adding community translations.
-* Available languages: English, Turkish, Spanish, Russian, Kazakh, Polish, and Bulgarian.
-
-### Performance Profiling
-
-Tracy is integrated throughout the engine for source-level performance analysis.
-
-Instrumented systems include:
-
-* Frame processing.
-* Rendering.
-* Physics.
-* Collision detection.
-* Lua scripting.
-* Sector operations.
-* Runtime and editor workloads.
+* The editor and launcher are available in English, Turkish, Spanish, Russian, Kazakh, Polish, and Bulgarian, and community translations are welcome (see the [localization guide](docs/localization_guide.md)).
+* [Tracy](https://github.com/wolfpld/tracy) profiling throughout rendering, physics, collision, and scripting.
 
 ---
 
-## 📜 Lua Scripting
+## 📜 Luau Scripting
 
-Gameplay logic can be attached to entities and sectors using Luau scripts.
+Gameplay code is written in [Luau](https://luau.org/) and attached to entities and sectors.
 
-The scripting environment supports:
-
-* Entity scripts and sector scripts (doors, lifts, traps, flickering lights).
 * Lifecycle callbacks: `Start`, `Update`, `FixedUpdate`, `OnEnable`, `OnDisable`, and `OnDestroy`.
-* Collision, trigger, sector-change, and sector-occupancy callbacks.
-* `public` fields that appear in the inspector, including entity, asset, and enum types.
-* Vector, quaternion, and `mathT` math helpers.
-* Keyboard and mouse input.
-* Component property access, raycasts, and entity lookup by name or tag.
-* Sector API for moving floors and ceilings, fading lights, and changing textures.
-* `public function` for calling one script from another.
-* `Invoke`, `InvokeReal`, `InvokeFrame`, and `InvokeRepeating` for delayed and repeating calls, and `GameTime.timeScale` for slow motion and pausing.
-* `Saving` for values that stay when the game closes, such as progress and options.
-* `Music` for controlling the level's playlist.
-* Adding components and scripts, tags, and new entities from prefabs at runtime.
-* `Game.Levels()` and `Game.levelIndex` for listing and loading the project's levels.
-* `SetFlag` and `HasFlag` on entities, walls, and floors.
-* A preprocessor with `@editor`, `@export`, `@end`, and `@define`.
-* Fast component access and calls, with cached wrappers.
-* Logging to the in-game console and the engine log.
-* Runtime Lua error reporting.
-
-Example:
+* Collision, trigger, and sector callbacks.
+* `public` fields that show up in the inspector, including entity, asset, and enum types.
+* `public function` for calling one script from another, and `class`, `inherits`, and `super` for objects.
+* Optional strict type checking with `--!strict`, and native code with `--!native`.
+* Vector, quaternion, and `mathT` helpers, input, raycasts, and entity lookup by name or tag.
+* A Sector API for moving floors and ceilings, fading lights, and changing textures.
+* `Invoke` and `InvokeRepeating` for delayed calls, and `GameTime.timeScale` for slow motion and pausing.
+* `Saving` for progress and options, `Music` for the level's playlist, and `Game.Levels()` for level lists.
+* Create entities from prefabs, and add components, scripts, and tags at runtime.
+* `@editor`, `@export`, and `@define` preprocessor directives.
 
 ```lua
 public number jumpStrength = 300
@@ -388,27 +256,25 @@ function OnTriggerEnter(other)
 end
 ```
 
-The full scripting reference lives in [`docs/wiki`](docs/wiki/README.md), starting with [Getting Started](docs/wiki/GettingStarted.md). Ready-to-use example scripts are in [`docs/scripts`](docs/scripts/README.md).
+The full reference is on the [wiki](https://github.com/BenBerke/Tilky-Engine/wiki/Lua-API-Documentation), and its source lives in [`docs/wiki`](docs/wiki/README.md).
 
 ---
 
 ## 🎯 Classic FPS Kit
 
-The **Classic FPS Kit** is a project template for making a Doom-style game by dragging prefabs onto a map. Choose it when you create a project in the launcher.
+The **Classic FPS Kit** is a project template for making a Doom-style game by dragging prefabs onto a map. Pick it when you create a project in the launcher.
 
 * 20 enemies, 9 weapons, pickups, keys, switches, menus, and a HUD.
-* Doom's own monster logic, running at Doom's 35 tics per second, with Doom's movement, weapon bob, and weapon switching.
-* Skill levels (Easy, Normal, Hard, and Nightmare), a level picker, secrets, crushers, power-ups, and Doom cheat codes.
-* Feel values such as speeds and bob strength exposed as public fields, with Doom's values as defaults.
+* Doom's own monster logic at Doom's 35 tics per second, with Doom's movement, weapon bob, and weapon switching.
+* Skill levels (including Nightmare), a level picker, secrets, crushers, power-ups, save slots, and Doom cheat codes.
+* Feel values exposed as public fields, with Doom's values as defaults.
 * Kicking and grenades that work with any weapon, and can each be turned off.
-* Blood stains, liquid splashes, gibs, and blood on the screen, with a gore setting in the Options menu.
-* Four example levels, a blank starting level, a gallery of every prefab, and a gateway showcase.
-* A loading screen between levels.
+* Blood stains, gibs, and screen blood, with a gore setting in the Options menu.
+* Example levels, a blank starting level, a gallery of every prefab, and a gateway showcase.
 * Art, sound, and MIDI music from [Freedoom](https://freedoom.github.io/) under a BSD licence.
-* Works in Doom units, so Doom's numbers can be used as they are.
-* Drop in a Doom WAD to swap the kit's art for Doom's.
+* Works in Doom units, so Doom's numbers work as they are. Drop in a Doom WAD to swap the art for Doom's.
 
-New to the engine? [**Make a Doom-Style Game**](docs/wiki/guide/README.md) is a beginner's guide that uses the kit and needs no programming.
+New to the engine? Start with the **[Beginner's Guide](https://github.com/BenBerke/Tilky-Engine/wiki/Beginners-Guide)**.
 
 ---
 
@@ -418,34 +284,30 @@ New to the engine? [**Make a Doom-Style Game**](docs/wiki/guide/README.md) is a 
 | :---------------------------- | :------------------------------------ |
 | **Language**                  | C++20                                 |
 | **Graphics**                  | OpenGL 4.5, GLAD, Vulkan, volk, VMA, vk-bootstrap, glslang, MoltenVK (macOS) |
-| **Framework**                 | SDL3                                  |
-| **UI**                        | Dear ImGui                            |
+| **Windowing and Input**       | SDL3                                  |
+| **UI**                        | Dear ImGui, ImGuiColorTextEdit        |
 | **Audio**                     | OpenAL, dr_libs, stb_vorbis, ymfm, TinySoundFont |
 | **Scripting**                 | Luau                                  |
-| **Profiling**                 | Tracy                                 |
-| **Serialization**             | nlohmann/json                         |
-| **Logging**                   | spdlog                                |
 | **Assets**                    | SDL3_image, FreeType, Assimp          |
+| **Serialization and Logging** | nlohmann/json, spdlog                 |
 | **Downloads and Archives**    | cpr, minizip-ng                       |
-| **Build System**              | CMake, Ninja                          |
-| **Dependency Management**     | vcpkg                                 |
-| **Exporter and Helper Tools** | C++20                                 |
-| **Platforms**                 | Windows, Linux, macOS (Apple Silicon) |
-| **Release Automation**        | GitHub Actions, GitHub Releases       |
-| **Math**                      | Custom headers with SIMD intrinsics   |
-| **Physics and Collision**     | Custom, lightweight, SIMD-accelerated |
+| **Profiling**                 | Tracy                                 |
+| **Maths and Physics**         | Custom, SIMD-accelerated              |
+| **Build**                     | CMake, Ninja, vcpkg                   |
+| **Releases**                  | GitHub Actions, GitHub Releases, Steam |
 
 ---
 
-## 🚀 Build Instructions
+## 🔧 Building from Source
+
+You only need this if you want to work on the engine itself. To make games, [get it on Steam](https://store.steampowered.com/app/4956400/Tilky_Engine/).
 
 ### Prerequisites
 
-* A **C++20-compatible compiler** (MSVC, GCC, or Clang) on Windows, Linux, or macOS.
-* **CMake**.
-* **vcpkg** for dependency management. Dependencies are listed in `vcpkg.json` and installed automatically during configuration.
+* A **C++20 compiler** (MSVC, GCC, or Clang) on Windows, Linux, or macOS.
+* **CMake** and **vcpkg**. Dependencies are listed in `vcpkg.json` and installed during configuration.
 * A Vulkan driver is optional: Vulkan is loaded at runtime, and the engine falls back to OpenGL without one. On macOS, CMake finds or downloads MoltenVK.
-* Bundled in `External/`: `glad` and `ImGuiColorTextEdit` are part of the repository, while `imgui`, `tracy` and `luau` are Git submodules.
+* `glad` and `ImGuiColorTextEdit` are part of the repository in `External/`, while `imgui`, `tracy`, and `luau` are Git submodules.
 
 ### Building
 
@@ -454,7 +316,7 @@ New to the engine? [**Make a Doom-Style Game**](docs/wiki/guide/README.md) is a 
 git clone --recursive https://github.com/BenBerke/Tilky-Engine.git
 cd Tilky-Engine
 
-# Generate and build
+# Configure and build
 cmake -B build -S . -DCMAKE_TOOLCHAIN_FILE=<path-to-vcpkg>/scripts/buildsystems/vcpkg.cmake -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --target Tilky_All
 ```
@@ -466,140 +328,90 @@ Pass `-DTILKY_ENABLE_TRACY=OFF` to build without the Tracy profiler.
 | Target             | Description                                             |
 | :----------------- | :------------------------------------------------------ |
 | `Tilky_Launcher`   | Creates, opens, versions, and launches Tilky projects.  |
-| `Tilky_Engine`     | Main visual editor and development runtime.             |
-| `Tilky_Standalone` | Standalone runtime used by exported projects.           |
+| `Tilky_Engine`     | The editor and development runtime.                     |
+| `Tilky_Standalone` | The runtime used by exported games.                     |
 | `Tilky_All`        | Builds the editor and the standalone runtime.           |
-
----
-
-## 🎮 Editor Workflow
-
-1. **Launch:** Open `Tilky_Launcher`.
-2. **Create or Open:** Create a new `.tilky` project or select an existing project.
-3. **Select an Engine Version:** Install or choose the engine version used by the project.
-4. **Design:** Draw walls, construct sectors, add vertical levels, and place entities.
-5. **Customize:** Assign textures, colors, slopes, components, scripts, and audio.
-6. **Manage Assets:** Import, preview, rename, organize, and edit project files through the asset browser.
-7. **Script:** Write Lua gameplay logic using the embedded script editor.
-8. **Test:** Use **Save & Play** to launch the project immediately in the runtime.
-9. **Profile:** Connect Tracy to inspect frame times and system bottlenecks.
-10. **Export:** Package the project into a standalone distributable build.
-
-### Hotkeys
-
-| Key                        | Action                                                        |
-| :------------------------- | :------------------------------------------------------------ |
-| `Q`                        | Cycle editor modes                                            |
-| `G` / `R`                  | Geometry Mode (again for Linedef Mode) / Sector Mode          |
-| `T`                        | Entity Mode                                                   |
-| `U` / `V`                  | UI Editor / Scene panel (3D editing)                          |
-| `P`                        | Save & Play                                                   |
-| `M`                        | Cycle texture view                                            |
-| `B` + drag                 | Paint a selection (`Ctrl` removes)                            |
-| `LMB`                      | Draw, select or move objects                                  |
-| `Ctrl + LMB`               | Add to or remove from the selection                           |
-| `Shift + LMB`              | Range select                                                  |
-| `RMB`                      | Edit objects, or cancel the last vertex while drawing         |
-| `E`                        | Create an entity at the cursor (Entity Mode)                  |
-| `F`                        | Focus the camera on the selection                             |
-| `WASD` / Arrow keys        | Move or step the editor camera                                |
-| `MMB`                      | Pan the editor camera                                         |
-| `Scroll` / `+` / `-`       | Zoom in or out                                                |
-| `1` – `6`                  | Freehand, rectangle, polygon, circle, curve, staircase tool (Sector Mode) |
-| `Enter` / `Space`          | Finish the current shape (Sector Mode)                        |
-| `Backspace`                | Remove the last drawn point (Sector Mode)                     |
-| `[` / `]`                  | Fewer or more polygon sides (Sector Mode)                     |
-| `Alt`                      | Flip which end of a staircase is the bottom (Sector Mode)     |
-| `Escape`                   | Cancel drawing (Sector Mode), or release the mouse in the runtime |
-| `Ctrl + Z` / `Ctrl + Y` or `Ctrl + Shift + Z` | Undo / redo                                      |
-| `Ctrl + C` / `Ctrl + V`    | Copy / paste entities                                         |
-| `Ctrl + D`                 | Duplicate                                                     |
-| `Ctrl + S`                 | Save                                                          |
-| `Ctrl + Shift + P`         | Command Palette                                               |
-
-These are the defaults. Every key can be rebound in the editor.
 
 ---
 
 ## 🗺 Roadmap
 
-### 🏁 Completed Milestones
+<details>
+<summary><b>🏁 Completed milestones</b></summary>
 
-* [x] **Sector-Based 3D Renderer:** Implemented textured sector walls, floors, ceilings, sprites, and entities using an OpenGL shader pipeline.
-* [x] **Multi-Level Sectors:** Added multiple independent floor and ceiling pairs inside a single sector.
-* [x] **Sloped Surfaces:** Added directional floor and ceiling slopes with configurable strength.
-* [x] **RGBA Rendering:** Added color tinting and functional alpha transparency for surfaces and sprites.
-* [x] **Quaternion Transform Rotation:** Added unrestricted quaternion-based entity rotation.
-* [x] **Lua Scripting Integration:** Embedded a custom gameplay scripting runtime using Luau.
-* [x] **Embedded Lua Editor:** Added in-editor script editing, syntax highlighting, saving, focus handling, and asset-browser integration.
-* [x] **Visual UI Editor:** Added in-engine canvas tools for creating and editing HUDs, menus, and text elements.
-* [x] **Integrated Asset Browser:** Added asset navigation, previews, drag and drop, creation, renaming, and deletion.
-* [x] **Custom Physics and Collision:** Added rigidbodies, gravity, friction, grounding, sector clamping, and multi-floor collision.
-* [x] **Standalone Export Execution:** Implemented a pipeline for packaging game assets and runtime binaries into standalone builds.
-* [x] **Engine Version Management:** Added launcher-based installation, project version selection, and engine version switching.
-* [x] **Automated Release Pipeline:** Added GitHub Actions packaging, GitHub Release uploads, and launcher-readable version metadata.
-* [x] **Localization Toolchain:** Developed a pipeline for generating and loading translator-friendly JSON localization assets.
-* [x] **Tracy Profiler Instrumentation:** Integrated source-level profiling across rendering, physics, collision, and scripting systems.
-* [x] **3D Model Support:** Added Assimp-based model loading for glTF, OBJ, FBX, and other common formats.
-* [x] **Flipbook Animation:** Added `.fpk` flipbook assets, a Flipbook Editor, and animated sprites and UI sprites.
-* [x] **Skyboxes:** Added cubemap, panoramic, and cylinder sky modes.
-* [x] **Upper and Lower Wall Textures:** Added separate top and bottom textures for walls between sectors.
-* [x] **Sector Scripting and Tags:** Added sector scripts, occupancy callbacks, the Sector API, and project-wide tags.
-* [x] **Lua Autocomplete:** Added engine-API autocomplete to the embedded Lua editor.
-* [x] **Advanced Drawing Tools:** Added rectangle, polygon, circle, curve, and staircase sector tools.
-* [x] **Scripting Wiki:** Wrote a full scripting reference and a library of example scripts in `docs/`.
-* [x] **Events and Dispatches:** Added no-code events, dispatches, flow control, variables, doors, lifts, stairs, teleporters, and linedefs.
-* [x] **Prefabs:** Added `.prefab` assets, the Prefab Editor, and per-field overrides.
-* [x] **Particle Emitter:** Added particles and surface stains, with a preview in the runtime editor.
-* [x] **Pathfinding and Monster AI:** Added Doom-style chasing, attacking, and infighting.
-* [x] **UI Layouts and Buttons:** Added reusable `.uilayout` assets and clickable UI.
-* [x] **Saving and Music:** Added the `Saving` API, level playlists, and MP3, OGG, and FLAC audio.
-* [x] **Project Templates:** Added launcher templates and the Classic FPS Kit, with a beginner's guide.
-* [x] **Editor Workflow:** Added shared undo history, rebindable keys, the Command Palette, and the Tag Explorer.
-* [x] **Gateways:** Added see-through, teleporting wall links.
-* [x] **Vulkan Renderer:** Added a Vulkan backend alongside OpenGL, with MoltenVK on macOS.
-* [x] **Docked Editor Workspace:** Merged the 2D map editor and the 3D editor into side-by-side Map and Scene panels that can be pulled out into their own windows.
-* [x] **Linux and macOS:** Added Linux and macOS engine builds and cross-platform game export.
-* [x] **Asset Packing:** Added an encrypted `Data.pak`, per-level asset loading, loading screens, and unused-asset stripping.
-* [x] **Script Editor Intellisense:** Added type inference, parameter hints, and live syntax errors to the Lua editor.
-* [x] **Online Templates:** Project templates are downloaded online and update without a new engine release.
-* [x] **Doom WAD Import:** Added IWAD and PWAD import of art, sounds, music, and maps, with copyright-aware export.
-* [x] **Custom Shaders:** Added post-processing shaders, a vertex shader hook, Shader Mask, and a GLSL editor.
-* [x] **MIDI Music:** Added MIDI playback through a SoundFont or an OPL FM synth.
-* [x] **Automap:** Added a Doom-style automap.
-* [x] **GPU Walls and Blockmap:** Moved wall building to the GPU and added a blockmap for physics.
-* [x] **Doom-Accurate FPS Kit:** Rebuilt the kit's monsters, movement, and weapons to match Doom.
-* [x] **Editor Guide:** Added a built-in guide window.
-* [x] **Advanced Editor Workspace:** Add docking presets, multiple 3D views, additional scene inspection tools, and further workflow improvements.
+* [x] **Sector-Based 3D Renderer** with textured walls, floors, ceilings, sprites, and entities.
+* [x] **Multi-Level Sectors** with several floor and ceiling pairs in one sector.
+* [x] **Sloped Surfaces** and **RGBA Rendering** with transparency.
+* [x] **Quaternion Transform Rotation.**
+* [x] **Luau Scripting**, with an embedded script editor, autocomplete, and type checking.
+* [x] **Visual UI Editor**, UI layouts, and clickable UI buttons.
+* [x] **Integrated Asset Browser.**
+* [x] **Custom Physics and Collision**, with a Doom-style blockmap.
+* [x] **Standalone Export**, with an encrypted `Data.pak` and per-level asset loading.
+* [x] **Engine Version Management** and an **Automated Release Pipeline**.
+* [x] **Localization Toolchain** and **Tracy Profiler Instrumentation.**
+* [x] **3D Model Support** through Assimp.
+* [x] **Flipbook Animation** with a Flipbook Editor.
+* [x] **Skyboxes** and **Upper and Lower Wall Textures.**
+* [x] **Sector Scripting and Tags.**
+* [x] **Advanced Drawing Tools** for sectors.
+* [x] **Wiki and Beginner's Guide**, plus an in-editor Guide window.
+* [x] **Events and Dispatches**, with doors, lifts, stairs, teleporters, and linedefs.
+* [x] **Prefabs** with per-field overrides.
+* [x] **Particle Emitter** with surface stains.
+* [x] **Pathfinding and Monster AI.**
+* [x] **Saving and Music** APIs, and MP3, OGG, FLAC, and MIDI audio.
+* [x] **Project Templates** and the **Classic FPS Kit**, downloaded online.
+* [x] **Gateways.**
+* [x] **Vulkan Renderer**, with MoltenVK on macOS.
+* [x] **Docked Editor Workspace** with Map, Scene, and UI panels.
+* [x] **Linux and macOS** builds and cross-platform export.
+* [x] **Doom WAD Import** of art, sounds, music, and maps.
+* [x] **Custom Shaders** with a GLSL editor.
+* [x] **Automap.**
+* [x] **GPU Wall Building.**
+* [x] **Doom-Accurate FPS Kit.**
+* [x] **Steam Release.**
 
-## 🔨 Future Milestones
+</details>
 
-### 🌐 Networking and Multiplayer
+### 🔨 Coming Next: Networking and Multiplayer
 
-* [ ] **Modular Networking Architecture:** Implement a customizable low-latency networking framework.
-* [ ] **LAN Multiplayer Support:** Add local network discovery, matchmaking, and direct-IP connections.
-* [ ] **Steam P2P Integration:** Add Steam peer-to-peer networking without requiring dedicated servers.
+* [ ] **Modular networking architecture** for low-latency games.
+* [ ] **LAN multiplayer**, with local discovery, matchmaking, and direct-IP connections.
+* [ ] **Steam P2P** networking without dedicated servers.
+
 ---
+
+## 💛 Support the Engine
+
+If you'd like to help Tilky Engine grow without writing code, you can make a one-time donation or a monthly subscription:
+
+<p>
+  <a href="https://github.com/sponsors/BenBerke"><img src="https://img.shields.io/badge/GitHub%20Sponsors-Support-ea4aaa?logo=githubsponsors&logoColor=white" alt="GitHub Sponsors"></a>
+  <a href="https://ko-fi.com/benberke"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?logo=kofi&logoColor=white" alt="Ko-fi"></a>
+</p>
+
+Can't donate? That's completely fine! The best way to support the engine is to use it. Make something, leave a review on [Steam](https://store.steampowered.com/app/4956400/Tilky_Engine/), and share your thoughts on [Discord](https://discord.gg/NQa8uFPWaz).
+
+### Sponsors
+
+* RagnarRandom ($25)
 
 ## 🤝 Contributing and Credits
 
-Contributions are welcome. Bug reports, feature requests, documentation improvements, translations, and code contributions are appreciated.
+Contributions are welcome: bug reports, feature requests, documentation, translations, and code.
 
 **Author:** Berke Memioğlu
 
-### Assets
+**Logo:** Çağla Çıralı
 
-* **Çağla Çıralı** — Logo
+**Translations:**
 
-### Translations
+* **Ilya Brezhnev:** Russian and Kazakh
+* **ThatGuyMiki:** Polish
+* **ZainX38:** Spanish
 
-* **Ilya Brezhnev** — Russian and Kazakh
-* **ThatGuyMiki** — Polish
-* **ZainX38** - Spanish
-
-## 🤝 Sponsors 
-
-RagnarRandom - 25$
 ## 📄 License
 
-Distributed under the Apache License 2.0. See `LICENSE` for details.
+Distributed under the Apache License 2.0. See [`LICENSE`](LICENSE) for details.
