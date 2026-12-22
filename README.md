@@ -1,3 +1,4 @@
+<img width="1917" height="1198" alt="Screenshot 2026-12-22 234239" src="https://github.com/user-attachments/assets/a96028e7-898c-4b81-bb97-ebb025eccac3" />
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.png">
@@ -75,7 +76,8 @@ You can also download the launcher from [GitHub Releases](https://github.com/Ben
 </table>
 
 <p align="center">
-  <img width="900" alt="The Tilky Engine editor" src="https://github.com/user-attachments/assets/d7a204d7-ad88-45d4-8078-8e2dfb74de77" />
+  <img width="900" alt="The Tilky Engine editor"src="https://github.com/user-attachments/assets/29832a7e-a1a2-47d4-8155-df29eca3fc57" />
+ />
 </p>
 
 ---
