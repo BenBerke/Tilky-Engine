@@ -2971,9 +2971,15 @@ namespace RuntimeEditorUi {
 
             // Closes on a click anywhere else. A dropdown open from the menu
             // (its list is a window of its own) closes first on such a click.
+            // Clicks in the Asset Browser don't count, so a shader can be
+            // dragged from there onto the preview dropdowns.
             const bool anyClick = ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right) ||
                                   ImGui::IsMouseClicked(ImGuiMouseButton_Middle);
-            if (anyClick && !moreButtonHovered && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) &&
+            const ImGuiWindow* hoveredWindow = ImGui::GetCurrentContext()->HoveredWindow;
+            const ImGuiWindow* assetBrowserWindow = ImGui::FindWindowByName(Localisation::Get("editor.asset_browser").c_str());
+            const bool assetBrowserHovered = hoveredWindow != nullptr && assetBrowserWindow != nullptr &&
+                                             hoveredWindow->RootWindow == assetBrowserWindow;
+            if (anyClick && !moreButtonHovered && !assetBrowserHovered && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) &&
                 !ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByPopup))
                 moreMenuOpen = false;
 
