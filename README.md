@@ -75,7 +75,8 @@ You can also download the launcher from [GitHub Releases](https://github.com/Ben
 </table>
 
 <p align="center">
-  <img width="900" alt="The Tilky Engine editor" src="https://github.com/user-attachments/assets/d7a204d7-ad88-45d4-8078-8e2dfb74de77" />
+  <img width="900" alt="The Tilky Engine editor"src="https://github.com/user-attachments/assets/29832a7e-a1a2-47d4-8155-df29eca3fc57" />
+ />
 </p>
 
 ---
