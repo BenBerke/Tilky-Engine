@@ -1,153 +1,104 @@
 # 10. Finish Your Game
 
-You can build rooms, doors and lifts, and fill them with enemies and weapons. Here's how to turn that
-into a game someone else can play.
+## Put your levels in the game
 
-## Put your level in the game
+The game plays the levels listed in **Project Settings > Levels**, from top to bottom.
 
-The game plays levels in a list that you control.
+1. Drag your level from the Asset Browser into the list. New levels aren't added by themselves.
+2. Drag the rows into the order you want. Keep **Main Menu** at the top, with your first level right under it.
 
-1. Open **Project Settings** and find **Levels**. A new level isn't listed until you add it: drag it here
-   from the **Asset Browser**.
-2. Drag the list into the order you want.
+**New Game** starts the level below the menu, and each exit goes to the next level down. The example levels can stay at the
+bottom while you work. **Remove** takes a level off the list without deleting its file.
 
-The top level opens first, so keep **Main Menu** there. **New Game** and every exit switch go to the next
-level down, so put your first level straight under the menu.
+Check these things in every level:
 
-The examples can stay below your last level. Its **End Game Switch** ends the game, so the player never
-reaches them, and they'll be handy to look at later. When you want them gone, click **Remove** next to a
-level. That only takes it off the list. To delete the file too, do it in the **Asset Browser**.
+- It has one **Player**.
+- It has an exit. The last level uses **End Game Switch**.
+- There's enough ammo for the enemies in it.
+- The player can reach each key before the door it opens.
 
-The main menu's **Select Level** screen reads this list too, so a level you add shows up there by itself: one
-name at a time, with arrows (or the Left and Right keys) to go through them. It leaves out **Main Menu** and
-the three examples. To change which levels it hides, edit **Hidden Levels** on the **LevelSelect** script of
-**Level Choice**, in the **Main Menu** layout.
+Weapons, ammo, health and armor carry over to the next level. Keys and powerups don't.
 
-**A good checklist for each level:**
+### Secret exits
 
-- One **Player**, from `Prefabs/Player`
-- An **Exit Switch** or **Exit Trigger**, or the **End Game Switch** in your last level
-- Enough ammo for the enemies you placed
-- A chance to get a key before each door it locks
+By default, exits go to the next level in the list. To send the player somewhere else, right-click the exit and type a level's name in
+the **Level** field of its **LevelExit** script. The **Secret Exit Switch** and **Secret Exit Trigger** prefabs are meant for this. In the
+secret level itself, set the exit's **Level** to wherever the player should come back.
 
-## Health and weapons between levels
+### Story text
 
-Weapons, ammo, health and armor carry over to the next level automatically, just as in Doom. Keys don't,
-and neither do powerups. A player who died and pressed **Try Again** restarts the level with a pistol.
+To show text between two levels, as Doom does between episodes:
 
-## Darkness in the distance
+1. Make a new level with a camera in it, and add **Text Screen** in its **World Settings > UI Layouts**.
+2. Drag in the **Text Screen** prefab, and fill in **Text**, **Background** and **Level** on its script.
+3. Put the level in the list, or point an exit at it.
 
-Far-off walls and monsters fade into the dark, which does a lot to make a level feel like Doom. To change it for a
-level, open **World Settings > Rendering**:
+## Set the mood
 
-| Setting | What it does |
-|---|---|
-| **Distance Light Start** | How far away things start to get darker |
-| **Distance Light End** | How far away they reach their darkest |
-| **Distance Light Darkest** | How dark that is: 0 is black, and 1 turns the fade off |
+These are in **World Settings**, so each level can be different.
 
-This kit's levels already have these set. A level you make with **Create Level** starts with the engine's gentler
-fade, so copy the numbers from a kit level to match: Start 32, End 380 and Darkest 0.2 indoors.
+**Darkness in the distance.** Under **Rendering**, far-away walls and monsters fade into the dark:
 
-## The menus and HUD
+| Setting | What it does | Kit's indoor levels | Level 3, outdoors |
+|---|---|---:|---:|
+| **Distance Light Start** | Where the fade begins | 128 | 384 |
+| **Distance Light End** | Where it's darkest | 1520 | 2080 |
+| **Distance Light Darkest** | How dark it gets: 0 is black, 1 is no fade | 0.2 | 0.4 |
 
-The HUD and menus are **UI layouts**, in the **UI Layouts** folder. A layout is a screen that's saved once
-and shown in many levels, so changing the HUD once changes it everywhere.
+**Sky.** Pick a picture from `Textures/Sky`. It shows through every ceiling whose colour has an alpha of 0.
 
-| Layout | What it is |
-|---|---|
-| **HUD** | The status bar at the bottom of the screen |
-| **Pause Menu** | What Esc opens, with Save Game and Load Game |
-| **Death Screen** | YOU DIED, Try Again and Main Menu |
-| **Intermission** | The screen between levels, with kills, items, secrets and time |
-| **Victory** | What the End Game Switch shows |
-| **Main Menu** | The title screen, with Load Game |
+**Music.** Add one or more tracks, and choose how they play.
 
-**To change one,** double-click it in the Asset Browser. It opens in the UI Editor. Click the text or picture
-you want to change and edit it in the inspector.
+## Use your own art and sound
 
-Most of what you see on these screens is a **picture**, as it was in Doom:
+Copy files into the project's `Assets` folder, or drop them on the Asset Browser.
 
-- **Menu words** like NEW GAME are in `UI/Words`. To add a menu row, duplicate a button and pick another
-  picture. You can draw your own in any paint program. For plain text, use **UI Text** with the font
-  `Fonts/Classic HUD`, which has the same letters.
-- **Status bar numbers** are in `UI/Digits`. Each digit is its own small picture, and the `PictureNumber`
-  script on the "... Number" entity picks which ones to show.
-- **The face** is in `UI/Faces`, and the `Face` script picks one.
-- **The skull beside a menu** is the `MenuCursor` script. It moves by itself to the selected button, and lets
-  players use the Up, Down and Enter keys.
+- **Textures** can go in any folder inside `Textures`.
+- **Sounds** can be `.wav`, `.mp3`, `.ogg`, `.flac` or `.mid`.
+- **Music** uses the same formats.
+- **The title picture** is `UI/Pictures/TITLEPIC`. Replace it with your own.
 
-A level that you copied from **Blank Base Level** already shows these, except the Main Menu. If you create a level from
-scratch with **Create Level**, add them yourself in **World Settings > UI Layouts**: HUD, Pause Menu, Death
-Screen, Intermission and Victory.
+If you own Doom, you can also drop `DOOM.WAD` or `DOOM2.WAD` on the Asset Browser. The editor extracts its art and sound, and
+offers to use them in place of the kit's and to turn its maps into levels. You can't sell a game that uses
+them, and players need the same WAD to run it.
 
-**To change the title screen,** edit the **Main Menu** layout. Its background is `UI/Pictures/TITLEPIC`:
-replace that picture with your own.
+## Change the menus
 
-## Saving and loading
+The HUD and menus are in the **UI Layouts** folder. Double-click one to open it in the **UI** panel, then click anything to edit it in
+the inspector. A layout is shared by every level that uses it, so you only change it once.
+[Page 15](15-Change-The-UI.md) explains how they work.
 
-Your game can already be saved and loaded, as Doom's can:
+A copy of **Blank Base Level** already uses the right layouts. If you start from an empty level instead, add these in **World
+Settings > UI Layouts**: **HUD**, **Pause Menu**, **Death Screen**, **Intermission** and **Victory**.
 
-- **Save Game** on the pause menu lists six slots. Each shows the level and when it was saved, or EMPTY SLOT.
-  Picking a filled one asks "Overwrite this saved game?" first: press Y or N.
-- **Load Game**, on the pause menu and the main menu, lists the same six plus the **Autosave**.
-- Every level start is saved into the Autosave by itself, so a player who dies can always go back to the
-  start of the level.
-- **F6** saves into the slot used last (asking first), and **F9** loads it. Before anything was saved, F6 and
-  F9 open the lists instead.
-- **Delete** in either list deletes the save the skull points at.
+The menu's **Select Level** screen fills itself from your level list. To keep a level out of it, add its name to **Hidden Levels** on
+the **LevelSelect** script, on **Level Choice** in the **Main Menu** layout.
 
-A saved game keeps everything: the player's health, armor, ammo and weapons, where everyone is, which monsters
-are dead, which doors are open and what your own scripts were doing. Loading carries on from that moment.
+## Saving
 
-This is the `SaveSlot` script on each row of the lists and the `SaveGames` script on **Save Control** in the
-Pause Menu layout. Untick **Autosave** on Save Control to turn the autosave off. While testing, the saves are in
-the project's `Saves` folder; **Project Settings > Saves > Clear Saves** deletes them. See
-[Saving and Loading](../SavingAndLoading.md#saved-games) for how it works.
+Players can already save. The pause menu has six slots, **F6** and **F9** quick save and quick load, and the game saves by itself
+at the start of each level. A save keeps everything, down to which doors are open.
 
-## Using your own art and sound
+The saves you make while testing are in the project's `Saves` folder. **Project Settings > Saves > Clear Saves** deletes them.
 
-Drop files into the project's `Assets` folder, using the Asset Browser or your computer's file manager:
+## Export the game
 
-- **Walls and floors:** add pictures to any folder in `Textures` (`Doors`, `Wood`, `Technology`, `Floors`...), or make a new folder. They then appear with the rest.
-- **Sounds:** add `.wav`, `.mp3`, `.ogg`, `.flac`, `.mid` or `.midi` files to `Sounds`. Dispatches can then play them. MIDI files play through the synth picked in Project Settings > MIDI.
-- **Music:** the kit comes with a track for the menu and each example level, in the `Music` folder. To change
-  a level's music, add your own `.mp3` or `.ogg` file to the project, then pick it in **World Settings > Music**.
-  A copy of **Blank Base Level** starts with the Level 1 track. Long tracks make your project slower to open,
-  because the whole file is loaded at the start.
-- **Enemy sprites:** a duplicated enemy needs a new `Frames` flipbook in `Animations`. Open one to see how it's
-  put together. It's a list of frames named by picture letter, each with the picture for each angle.
+1. Choose **Project > Export Game...** in the menu bar.
+2. Pick the platforms: Windows, Linux or macOS (Apple Silicon).
+3. Pick a renderer. Vulkan switches to OpenGL by itself on computers that can't run it.
+4. Click **Choose Folder...** and pick an empty folder.
 
-## Testing
+You can keep working while it exports. The finished folder has everything players need, so zip it up and share it. They don't
+need the engine.
 
-Press **P** often. A quick test after each room saves you from finding ten problems at the end.
+If your game uses the kit's art, sound or music, keep the **Freedoom** folder in the project so the licence is included.
+`Music/CREDITS.txt` lists who wrote the songs.
 
-Have someone else play it too. You know where everything is, and they don't. Watching them get lost shows
-you exactly where the level needs a light, a sign or a hint.
+## Before you share it
 
-## Export your game
-
-1. Open **Project Settings**, and go to the **Build** section.
-2. Click **Export Game...**
-3. Pick an empty folder.
-
-The folder now holds your game, ready to zip up and share. Whoever receives it runs the program inside, and
-doesn't need the engine.
-
-Keep the `Freedoom` folder in your project if you're using its art, sound or music, so its licence goes with your
-game. `Music/CREDITS.txt` says who wrote the songs.
-
-## Where to go from here
-
-- Open the example levels and read their comment pins. Copy whatever you like.
-- Try the other drawing tools: **Polygon**, **Circle** and **Curve** make interesting rooms.
-- [Sector](../Sector.md), [Monster AI](../MonsterAI.md) and [Pathfinder](../Pathfinder.md) explain every
-  setting in detail.
-- When you want something the kit can't do yet, [Getting Started with Scripting](../GettingStarted.md) is
-  your next step.
-
-That's everything you need to make your game. Go and make something horrible.
+Ask someone else to play it, and watch without helping. You'll soon see where the level needs a light, a sign or more
+ammo.
 
 ---
 
-Next, when you want to change how the game plays: [How the kit works](11-How-The-Kit-Works.md)
+You've made a game. When you want to change how it plays, go on to [How the kit works](11-How-The-Kit-Works.md).

@@ -1,191 +1,131 @@
 # 11. How the Kit Works
 
-Until now you've used the kit by dragging things into levels. The next few pages open it up, so you can
-change how the game itself plays.
+The rules of the kit's game aren't built into the engine. They're in prefabs, variables and scripts that you can open and
+change. This page is the overview, and the next ones go through each part.
 
-Nothing in the kit is hidden or built into the engine. Every rule of the game is something you can open
-and edit. This page gives you the map, and the pages after it go through each part.
+## Parts talk through variables
 
-## The one big idea
-
-The kit's parts don't talk to each other much. Nearly everything goes through **variables**, which are
-named numbers such as `Health` and `Bullets` that every level can read.
+Most of the kit's parts don't know about each other. They read and change shared **variables** instead.
 
 ```
-   A medikit                          The HUD
-   "add 25 to Health"                 "show the value of Health"
+   A Medikit                             The HUD
+   "add 25 to Health"                    "show Health"
           |                                  ^
-          v                                  |
-          +-------->   Health = 75   --------+
-                            ^
-                            |
-   A monster's bite: "take away some Health"
+          +------->  Health = 75  -----------+
+                         ^
+                         |
+   A monster's bite: "take away 12"
 ```
 
-The medikit doesn't know the HUD exists. It changes a number, and the HUD shows whatever the number says.
-This is why you can replace one part without breaking the others.
-
-## Where everything lives
-
-Everything is in your project's `Assets` folder.
-
-| Folder | What's in it |
-|---|---|
-| `Levels` | The menu, the Prefab Gallery, Blank Base Level, the Gateway Showcase and the four example levels |
-| `Prefabs/Player` | The player. Most of the game's rules are in here. |
-| `Prefabs/Enemies` | One prefab for each enemy |
-| `Prefabs/Projectiles` | Fireballs, rockets, plasma and grenades |
-| `Prefabs/Effects` | Explosions, plus the particle effects: blood, gibs, bullet puffs, casings, debris and splashes |
-| `Prefabs/Weapons/In Hand` | The weapons you hold, which do the shooting |
-| `Prefabs/Weapons/Pickups` | The weapons lying on the floor, which give you the one in your hands |
-| `Prefabs/Pickups` | Ammo, health, armor, keys and powerups |
-| `Prefabs/Decorations` | Torches, pillars, trees, lamps, gore and other scenery |
-| `Prefabs/Level Logic` | Switches, triggers and teleporters |
-| `Presets` | Floor presets: Toxic Floor, Nukage, Lava, and Secret. Sector preset: Crusher |
-| `UI Layouts` | The HUD and all the menu screens |
-| `Scripts` | The kit's Lua scripts, for the few jobs dispatches can't do |
-| `Animations` | Flipbooks: the animation frames for enemies and weapons |
-| `Textures` | Wall and floor pictures, sorted by kind: `Doors`, `Switches`, `Lights`, `Technology`, `Metal`, `Wood`, `Crates`, `Brick`, `Stone`, `Nature`, `Hell`, `Liquids`, `Steps`, `Floors`, `Ceilings`, `Teleporters`, `Sky` |
-| `Sprites`, `Sounds`, `Music`, `UI`, `Fonts` | Art and audio |
-| `Freedoom` | The licence for the art, which must stay with your game if you use that art |
-
-Pickups, weapon pickups and decorations stay on the floor by themselves: their Transform's
-**Height Mode** (under the Snap to Wall button) is **Floor**. They ride lifts, follow a floor you
-raise or lower, and land on the floor when an enemy drops them. The **Hanging** decorations
-use **Ceiling** instead, so they hang from the ceiling above them. Decorations have no Rigidbody,
-because a Rigidbody would decide their height instead; the solid ones still block you with their
-Collider. See [Transform](../Transform.md#height-mode).
-
-## The variables
-
-You'll find all of these in **Project Settings > Global Event Variables**. "Global" means they keep their
-value from one level to the next.
-
-| Variables | What they mean |
-|---|---|
-| `Health`, `Armor` | Just what they say |
-| `ArmorType` | 0 is none, 1 is green, and 2 is blue. Blue armor absorbs more of each hit. |
-| `Bullets`, `Shells`, `Rockets`, `Cells`, `Grenades` | Ammo you have |
-| `MaxBullets`, `MaxShells`, `MaxRockets`, `MaxCells`, `MaxGrenades` | The most ammo you can carry |
-| `HasFist`, `HasPistol`, `HasShotgun`... | 1 if you own that weapon, 0 if not |
-| `HasBackpack` | 1 if you found a backpack, which doubles the ammo you can carry |
-| `GoreLevel` | The Options menu's Gore setting: 0 is off, 1 is normal, and 2 is extra |
-| `HasRedKey`, `HasBlueKey`, `HasYellowKey` | 1 if you hold that key. The HUD uses these for its icons. |
-| `Berserk`, `Invulnerable`, `RadSuit`, `Invisible`, `LightAmp` | 1 while you have that powerup (`LightAmp` is the Vision Goggles) |
-| `Kills`, `Items`, `Secrets` | What you've done on this level |
-| `TotalKills`, `TotalItems`, `TotalSecrets` | How many this level has. Each one counts itself in when the level starts. |
-| `Time` | Seconds spent on this level |
-| `CurrentAmmo` | The ammo of the weapon in your hands, for the HUD |
-| `IncomingDamage` | A hit waiting to be applied. See "How damage works" below. |
-| `MenuState` | 0 is no menu, 1 is the pause menu, and 2 is another screen that Esc must not interrupt |
-| `PistolStart` | 1 when the next level start must give a Pistol Start. Restart Level sets it. |
-| `Tally...` | Used by the Intermission screen while it counts up |
-
-## The tags
-
-Tags are labels on entities. You'll find them in **Project Settings > Tags**.
-
-| Tag | Who has it | What it's for |
-|---|---|---|
-| `Player` | The player | Pickups and triggers only react to this tag |
-| `Enemy` | Every enemy | Marks it as a monster, for your own events and scripts |
-| `Bleeds` | Enemies with blood | A bullet makes blood instead of a puff, and big enough hits burst it into pieces |
-| `Kickable` | The Explosive Barrel | A kick shoves it instead of hurting it. It needs a Rigidbody. |
-| `Liquid`, with `Water`, `Nukage` or `Lava` | Sectors, or one floor of a sector | Makes it splash, and keeps blood and burn marks off it |
-| `Pickup` | Every pickup | Marks it as something you can collect |
-| `RedKey`, `BlueKey`, `YellowKey` | The player, after finding a key | Locked doors check for these |
-| `HUD`, `Pause Menu`, `Options Menu`, `Save Menu`, `Load Menu`, `Overwrite Question`, `Death Screen`, `Intermission`, `Victory` | Everything on that screen | Lets one call reach a whole screen at once |
-
-**Event Tags** are different, and they're listed separately in **Project Settings > Event Tags**. They connect
-a thing that happens to a thing that reacts, as you saw on [page 9](09-Events-And-Dispatches.md). The
-kit uses `Switch 1` and `Trigger 1` for its general-purpose switch and trigger.
-
-## How a pickup works
-
-Pickups are a good first example, because they use every idea in small amounts. This is the Medikit:
-
-```
-   Event: Collide                    Only the Player can set it off.
-     |                               The Max Triggers setting of 1 means once.
-     +--> calls its own "Pick Up"
-     +--> calls "Pickup Flash" on everything tagged HUD
-
-   Dispatches called "Pick Up":
-     Change Variable   Health + 25
-       then, if Health > 100:  calls "Cap Health 100" on whoever touched it
-     Play Sound        the pickup sound
-     Show Message      "Picked up a medikit."
-     Destroy           after a tiny delay
-```
-
-Its **Collide** event also has a **Condition**, `Health < 100`, so you can't waste a medikit at full health.
-
-Several dispatches can share one name, and calling that name runs all of them. Almost all of the kit is built
-this way.
-
-## How damage works
-
-Damage has one rule: **everything goes through the `PlayerHealth` script on the player.** That way armor,
-invulnerability, the pain sound and the HUD's red flash all work no matter what hurt you.
-
-An event can't hand a number to a dispatch, so damage from dispatches takes two steps:
-
-```
-   1. Change Variable:  IncomingDamage = 15       "here's how much"
-   2. Call on the Player:  "Take Damage"          "apply it now"
-          |
-          v
-      PlayerHealth script
-          takes off armor first, according to ArmorType
-          takes off Health
-          plays the pain sound
-          sends the Lua Signal "PlayerHurt"  --> the HUD flashes red, the face reacts
-```
-
-Monsters' bites and toxic floors both work this way. Scripts can skip the variable, as explained at the
-end of [page 12](12-Inside-The-Player.md).
-
-Damage to **monsters** works in a different way. It goes to the enemy's **DoomMonster** script, which rolls
-Doom's pain chance and decides whether to turn on whoever hurt it, then takes the damage off the **Health** of
-its **Monster AI** component.
-
-## How the game flows from level to level
-
-```
-   Level starts
-     |
-     +-- Player's On Start  --> "New Level": clears Kills, Time, keys and powerups
-     +-- if Health <= 0     --> "Pistol Start": full health and a pistol
-     +-- if PistolStart = 1 --> "Pistol Start" too (Restart Level sets it)
-     |
-   You play
-     |
-     +-- You die      --> "Die", and the Death Screen shows
-     |                       Try Again keeps Health at 0, so the restart gives a Pistol Start
-     |
-     +-- Exit Switch  --> the Intermission shows, then Load Level goes to the next one
-```
-
-The **New Game** and **Select Level** buttons set `Health` to 0 before they load a level. That's how they get you a
-fresh pistol and 50 bullets: to the player, it looks just like coming back from the dead.
-
-**Restart Level** on the pause menu can't do the same. The player is still in the level when you click it, so
-`Health` 0 would set off **Die** and the death screen. It sets `PistolStart` to 1 instead, and Pistol Start sets it
-back to 0.
-
-Pressing **P** in the editor skips those buttons. The game then uses the starting values in **Project Settings > Global
-Event Variables**, where `Health` is 100, so Pistol Start doesn't run.
+That's why you can replace one part, such as the whole HUD, without breaking the rest.
 
 ## Before you change anything
 
-Three habits will save you trouble:
+1. **Duplicate first,** if you're making something new. If you're changing the original, keep a copy of your project.
+2. **Edit the prefab file,** not a copy in a level, when you want the change everywhere. Save with **Ctrl + S**.
+3. **Change one thing at a time** and press **P** to see what it did.
 
-1. **Duplicate first.** Right-click a prefab and choose **Duplicate**, then change the copy. If you break it,
-   the original is still there.
-2. **Test the smallest change you can.** Change one number, press **P**, and see what it did.
-3. **Change a prefab, not a copy.** If you want every Zombie to change, double-click the prefab file and press
-   **Ctrl + S** when done. See [page 5](05-Prefabs.md).
+## Where things are
+
+Everything is in the project's `Assets` folder.
+
+| Folder | What's in it |
+|---|---|
+| `Prefabs/Player` | The player, with most of the game's rules |
+| `Prefabs/Enemies`, `Prefabs/Projectiles` | Enemies, and what they and your weapons fire |
+| `Prefabs/Weapons/In Hand` | The weapons you hold |
+| `Prefabs/Weapons/Pickups` | The weapons on the floor that give you those |
+| `Prefabs/Pickups`, `Prefabs/Decorations`, `Prefabs/Hazards`, `Prefabs/Level Logic` | Things you place in levels |
+| `Prefabs/Effects` | Explosions, blood, bullet puffs, casings and splashes |
+| `Presets` | Sector and floor presets |
+| `UI Layouts` | The HUD and menus |
+| `Animations` | Flipbooks for enemies and weapons |
+| `Scripts`, `Shaders` | The code. Each file starts with a comment that explains it. |
+
+## Variables
+
+These are in **Project Settings > Global Event Variables**. "Global" means they last from level to level.
+
+| Variable | What it holds |
+|---|---|
+| `Health`, `Armor` | The player's health and armor |
+| `ArmorType` | 0 is none, 1 is green, 2 is blue |
+| `Bullets`, `Shells`, `Rockets`, `Cells`, `Grenades` | Ammo |
+| `MaxBullets` and so on | The most ammo the player can carry |
+| `CurrentAmmo` | The ammo of the weapon in hand, for the HUD |
+| `HasPistol`, `HasShotgun` and so on | 1 if the player owns that weapon |
+| `HasBackpack` | 1 if the player found a Backpack |
+| `HasRedKey`, `HasBlueKey`, `HasYellowKey` | 1 if the player has that key |
+| `Berserk`, `Invulnerable`, `RadSuit`, `Invisible`, `LightAmp` | 1 while that powerup is on. `LightAmp` is the Vision Goggles. |
+| `Kills`, `Items`, `Secrets`, `Time` | The player's score for this level |
+| `TotalKills`, `TotalItems`, `TotalSecrets` | How many there are in this level |
+| `Skill` | 1 to 5, from the skill menu |
+| `GoreLevel` | The Gore option: 0 is off, 1 is normal, 2 is extra |
+| `IncomingDamage` | A hit that's about to be applied, [below](#how-the-player-gets-hurt) |
+| `MenuState` | 0 is no menu, 1 is the pause menu, 2 is a screen that Esc can't interrupt |
+| `PistolStart` | 1 when the next level should give a fresh start |
+
+## Tags
+
+Tags are labels on entities and floors. They're in **Project Settings > Tags**.
+
+| Tag | What it's for |
+|---|---|
+| `Player` | Pickups, triggers and doors only react to this |
+| `Enemy` | On every enemy, for your own events and scripts |
+| `Bleeds` | Shots draw blood instead of a puff |
+| `Kickable` | A kick pushes it instead of hurting it, like the Explosive Barrel |
+| `Pickup` | On every pickup |
+| `Easy`, `Normal`, `Hard` | [Skill levels](05-Prefabs.md#skill-levels) |
+| `Hurts`, `Liquid`, `Water`, `Nukage`, `Lava`, `Secret` | On floors. The presets add them. |
+| `RedKey`, `BlueKey`, `YellowKey` | The player gets one with each key. Locked doors look for it. |
+| `HUD`, `Pause Menu`, `Death Screen` and so on | On everything belonging to that screen, so one call can show it all |
+
+**Event tags** are a separate list, in **Project Settings > Event Tags**. They connect events to dispatches, as on
+[page 9](09-Events-And-Dispatches.md#connecting-two-things).
+
+## How the player gets hurt
+
+All damage to the player goes through the **PlayerHealth** script on the player prefab. It takes off armor, then health, plays the pain
+sound, and tells the HUD to flash. Nothing should lower `Health` directly, or armor and invulnerability won't count.
+
+A dispatch does it in two steps:
+
+1. **Set Variable:** `IncomingDamage` to 15.
+2. **Next dispatch:** call **Take Damage** on the player.
+
+A script can do it in one:
+
+```lua
+Global.ApplyDamage(target, 20, entity)   -- who, how much, and who did it
+```
+
+That works on enemies too. An enemy's **DoomMonster** script takes the hit, decides whether it flinches and whether to turn on
+its attacker, and lowers the **Health** on its **Monster AI**.
+
+## How a level starts and ends
+
+```
+   The level starts
+     |-- the player runs "New Level":     clears the score, keys and powerups
+     |-- if Health is 0, or PistolStart is 1:
+     |       runs "Pistol Start":         full health, a pistol and 50 bullets
+     |
+   The player reaches an exit
+     |-- the Intermission shows the score
+     |-- the next level loads
+     |
+   The player dies
+     |-- the Death Screen shows
+     |-- Try Again restarts the level, with Health still at 0, so it's a Pistol Start
+```
+
+**New Game** and **Select Level** set `Health` to 0 before loading, for the same reason. **Restart Level** sets `PistolStart` instead,
+because setting `Health` to 0 would kill the player.
+
+When you press **P** in the editor, none of those buttons were used. The level starts with the values in **Global Event
+Variables**, so change them there to test with other weapons or ammo.
 
 ---
 
-Next: [Inside the player](12-Inside-The-Player.md)
+Next: [The player](12-Inside-The-Player.md)

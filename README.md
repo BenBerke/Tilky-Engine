@@ -47,7 +47,7 @@ You can also download the launcher from [GitHub Releases](https://github.com/Ben
 ## 📚 Learn Tilky Engine
 
 * **[Tilky Engine Wiki](https://github.com/BenBerke/Tilky-Engine/wiki):** the full documentation, from level building to the scripting reference.
-* **[Beginner's Guide: Make a Doom-Style Game](https://github.com/BenBerke/Tilky-Engine/wiki/Beginners-Guide):** 19 short chapters that take you from a new project to an exported game with the Classic FPS Kit. No programming needed.
+* **[Beginner's Guide: Make a Doom-Style Game](https://github.com/BenBerke/Tilky-Engine/wiki/Beginners-Guide):** 18 short chapters that take you from a new project to an exported game with the Classic FPS Kit. No programming needed.
 * **In-editor Guide:** open the **Guide** window from the editor's menu bar for help with every part of the editor, without leaving it.
 * **[Getting Started with Scripting](https://github.com/BenBerke/Tilky-Engine/wiki/Getting-Started-with-Scripting)** and the **[Scripting API](https://github.com/BenBerke/Tilky-Engine/wiki/Lua-API-Documentation)** for writing your own gameplay code.
 * **[Example scripts](docs/scripts/README.md)** ready to drop into a project.

@@ -1,180 +1,149 @@
-# 13. Change the Enemies
+# 13. Enemies
 
-Every enemy in the kit is built the same way. Once you can read one, you can read them all. Double-click
-**Prefabs/Enemies/Zombie** to follow along.
-
-## What an enemy is made of
+All the kit's enemies are built the same way. Double-click **Prefabs/Enemies/Zombie** to follow along.
 
 | Component | Its job |
 |---|---|
-| **Sprite** | The picture, with 8 sides so it looks right from every angle |
-| **Flipbook** | Holds every picture of the monster, one frame per letter (`A`, `B`, `C`...) |
-| **Collider** and **Rigidbody** | Make it solid and let it stand on floors |
-| **Pathfinder** | Walks around, the way Doom's monsters do |
-| **Monster AI** | Its health, and its eyes and ears: it notices you |
-| **DoomMonster** script | The brain: everything it does once it has noticed you |
-| **Corpse** script | Leaves the body behind after it dies |
+| **Monster AI** | The enemy's health, and its eyes and ears |
+| **DoomMonster** script | The brain: walking, attacking, flinching and dying |
+| **Pathfinder** | Finds the way around obstacles |
+| **Sprite** and **Flipbook** | Its pictures, one frame per letter |
+| **Collider** and **Rigidbody** | Its body |
+| **Corpse** script | The body it leaves behind |
 
-Flying enemies have **Air Entity** on, in **Pathfinder**, and **Gravity Scale** 0, in **Rigidbody**.
+The **DoomMonster** script copies Doom's monsters closely. Its **Kind** field says which one, such as `Zombieman` or `Imp`. It holds
+Doom's own numbers for each kind in a table called `KINDS`, near the top of `Scripts/Enemies/DoomMonster.lua`.
 
-## The brain thinks like Doom
+## What to change, and where
 
-Doom thinks 35 times a second. Each of those steps is called a *tic*. The kit's project does the same:
-**Project Settings > Scripting > Fixed Update Rate** is 35 Hz, so the **DoomMonster** script's `FixedUpdate`
-runs once per Doom tic.
-
-The **Kind** field on the script says which Doom monster it copies, for example `Zombieman`, `Imp` or `ArchVile`.
-The script holds Doom's tables for each kind:
-
-- which picture each moment shows, and for how many tics;
-- what it does at that moment, such as fire, bite, or turn to face you;
-- how fast it walks, how often it flinches, and how its damage is rolled;
-- how far its bullets spread, how often it keeps firing, and which monsters fight each other.
-
-So every kit enemy moves through its animation, attacks, flinches and dies at the same moments as its Doom
-counterpart. Monsters of one kind don't hurt each other with their missiles. Barons and Hell Knights count as
-one kind. A monster hurt by another monster turns on it, unless they are the same kind.
-
-The Monster AI component only does two jobs now. It holds the **Health**, and it notices you, by sight and by
-**Noise Alert**. Its attack, pain and infighting settings are switched off on every kit enemy, because the
-script decides those.
-
-## Quick changes
-
-| I want it to... | Change this |
+| To change | Edit |
 |---|---|
-| Take more hits | **Monster AI > Health** |
-| Behave like a different Doom monster | **DoomMonster > Kind**. Its pictures must have the letters that monster uses. |
-| See further | **Monster AI > Sight Range** |
-| See all around it, not just ahead | **Monster AI > Field Of View** |
-| Ignore noise unless you're in sight | **Monster AI > Ambush** |
-| Be awake from the start | **Monster AI > Start Awake** |
-| Fire something else | **DoomMonster > Projectile Prefab** |
-| Play its sounds from another folder | **DoomMonster > Sound Prefix**: `MyMod/` plays `MyMod/Sounds/...` instead of `Sounds/...` |
-| Stay dead when a Necromancer passes | Clear **DoomMonster > Raise Prefab** |
-| Not count on the Intermission screen | Delete its **Count Me** dispatch and the `Kills` row of its **Die** |
-| Change how high a drop hops | **DoomMonster > Drop Height** (16), **Drop Toss Up** (5), **Drop Toss Up Random** (4), **Drop Toss Sideways** (1). See [Tune the feel](18-Tune-The-Feel.md#dropped-items). |
-| Drop something when it dies | **DoomMonster > Drop Prefab**. It hops up and falls back down, as dropped items do in Doom source ports such as ZDoom. A **Spawn Prefab** dispatch named **Die** also works, without the hop. |
-| Be see-through | **Sprite**'s color alpha. |
-| Be a dark shimmer, like the Stealth Worm | **Shader Mask** 7 and **Draw Only To Mask**, under **Information**. The `Shaders/Fuzz.glsl` post shader draws everything with mask 7 that way. See [More engine features](16-More-Engine-Features.md#post-shaders). |
+| Health | **Monster AI > Health** |
+| What it fires | **DoomMonster > Projectile Prefab** |
+| How much its missiles hurt | The **Projectile** script on that projectile, [below](#projectiles) |
+| Speed, bullets, bites, flinching | Its kind in the `KINDS` table |
+| How far it sees | **Monster AI > Sight Range** and **Field Of View** |
+| Whether noise wakes it | **Monster AI > Ambush**: it then waits until it sees you |
+| Whether it starts awake | **Monster AI > Start Awake** |
+| What it drops | **DoomMonster > Drop Prefab** |
+| What a Necromancer brings back | **DoomMonster > Raise Prefab**. Clear it, and the enemy stays dead. |
+| What comes back on skill 5 | **DoomMonster > Respawn Prefab** |
+| Its size | **Transform > Scale** |
 
-Speed, pain chance and attacks are Doom's, and they live in the `KINDS` table at the top of
-`Scripts/Enemies/DoomMonster.lua`. The brain sets **Pathfinder > Speed** itself when the level starts, so
-changing that field does nothing. To change a monster's speed, pain chance or attack, edit its kind in that
-table. To make a new kind, copy a kind in the table and give the copy a new name.
+Some fields do nothing on the kit's enemies, because the brain decides those things itself. **Pathfinder > Speed** is one, and so are
+Monster AI's attack, pain and **Infights** settings. They're for enemies you build without the **DoomMonster** script.
 
-Here's every enemy. **Speed** is Doom's, in units per walking step. **Pain** is out of 256, as in Doom.
+## Every enemy's numbers
+
+**Speed** is in units per walking step. **Pain** is the chance to flinch when hit, out of 256.
 
 | Enemy | Kind | Health | Speed | Pain | Attack |
 |---|---|---:|---:|---:|---|
 | Zombie | Zombieman | 20 | 8 | 200 | Bullet, 3 to 15. Drops a Clip. |
 | Shotgun Zombie | ShotgunGuy | 30 | 8 | 170 | 3 pellets, 3 to 15 each. Drops a Shotgun. |
-| Minigun Zombie | Chaingunner | 70 | 8 | 170 | Bullets, 3 to 15, keeps firing. Drops a Minigun. |
 | Sailor | WolfensteinSS | 50 | 8 | 170 | Bullets, 3 to 15, keeps firing. Drops a Clip. |
-| Serpentipede | Imp | 60 | 8 | 200 | Claw 3 to 24, Fireball |
+| Serpentipede | Imp | 60 | 8 | 200 | Claw 3 to 24, or a Fireball |
+| Minigun Zombie | Chaingunner | 70 | 8 | 170 | Bullets, 3 to 15, keeps firing. Drops a Minigun. |
+| Deadflare | LostSoul | 100 | 8 | 256 | Flies and charges, 3 to 24 |
 | Flesh Worm | Demon | 150 | 10 | 180 | Bite 4 to 40 |
-| Stealth Worm | Spectre | 150 | 10 | 180 | Bite 4 to 40. Hard to aim at. |
-| Deadflare | LostSoul | 100 | 8 | 256 | Flies, charges: 3 to 24 |
-| Trilobite | Cacodemon | 400 | 8 | 128 | Flies, bite 10 to 60, Red Ball |
-| Hangman | Revenant | 300 | 10 | 100 | Punch 6 to 60, homing Tracer |
-| Combat Slug | Mancubus | 600 | 8 | 80 | 6 Slug Balls in 3 pairs |
+| Stealth Worm | Spectre | 150 | 10 | 180 | Bite 4 to 40 |
+| Hangman | Revenant | 300 | 10 | 100 | Punch 6 to 60, or a Tracer |
+| Trilobite | Cacodemon | 400 | 8 | 128 | Flies. Bite 10 to 60, or a Red Ball. |
+| Matribite | PainElemental | 400 | 8 | 128 | Flies. Spits Deadflares, up to 20 in the level, and 3 more when it dies. |
 | Technospider | Arachnotron | 500 | 12 | 128 | Spider Plasma, keeps firing |
-| Matribite | PainElemental | 400 | 8 | 128 | Flies, spits Deadflares (at most 20 in the level). Spits 3 more when it dies. |
-| Pain Bringer | HellKnight | 500 | 8 | 50 | Claw 10 to 80, Green Ball |
-| Pain Lord | BaronOfHell | 1000 | 8 | 50 | Claw 10 to 80, Green Ball |
-| Necromancer | ArchVile | 700 | 15 | 10 | Fire on the target, then 20 and a blast of up to 70 nearby. Raises the dead. |
-| Assault Tripod | Cyberdemon | 4000 | 16 | 20 | 3 Rockets |
+| Pain Bringer | HellKnight | 500 | 8 | 50 | Claw 10 to 80, or a Green Ball |
+| Combat Slug | Mancubus | 600 | 8 | 80 | 6 Slug Balls, in 3 pairs |
+| Necromancer | ArchVile | 700 | 15 | 10 | 20 from its fire, and up to 70 from the blast |
+| Pain Lord | BaronOfHell | 1000 | 8 | 50 | Claw 10 to 80, or a Green Ball |
 | Large Technospider | SpiderMastermind | 3000 | 12 | 40 | 3 pellets, 3 to 15 each, keeps firing |
+| Assault Tripod | Cyberdemon | 4000 | 16 | 20 | 3 Rockets |
 | Captive Pod | CommanderKeen | 100 | 0 | 256 | None |
-| Boss Brain | | 250 | 0 | 255 | None |
+| Boss Brain | none | 250 | 0 | 255 | None |
 
-The Necromancer raises any dead enemy whose **DoomMonster** has a **Raise Prefab**: it walks up to the body,
-and the body gets up as a new copy of that prefab. The Captive Pod, the Boss Brain and the Boss Spitter are their
-own small scripts in `Scripts/Enemies`, each with its numbers as public fields you can change in the inspector.
-
-## The events and what they call
-
-The brain plays the sounds and does the damage itself. An enemy only has events for the score and the body:
-
-| Event | When it fires | Dispatch it calls |
-|---|---|---|
-| **On Start** | The level begins | **Count Me**: adds 1 to `TotalKills` |
-| **Died** | Health ran out | **Die**: adds 1 to `Kills` and calls `BecomeCorpse` |
-
-The Monster AI still fires its other events, such as **Target Spotted** and **Pain**, so you can add your own
-reactions to them.
+An enemy that's hurt by another one attacks it back, but its missiles never hurt its own kind.
 
 ## Projectiles
 
-The damage is on the projectile, in its **Projectile** script:
+Projectiles are in `Prefabs/Projectiles`, and their numbers are on the **Projectile** script.
 
 | Projectile | Speed | Damage |
-|---|---:|---:|
+|---|---:|---|
 | Fireball | 350 | 3 to 24 |
 | Red Ball | 350 | 5 to 40 |
-| Tracer | 350 | 10 to 80, homing |
+| Tracer | 350 | 10 to 80, follows its target |
 | Green Ball | 525 | 8 to 64 |
 | Slug Ball | 700 | 8 to 64 |
-| Rocket | 700 | 20 to 160 |
+| Rocket | 700 | 20 to 160, plus the explosion |
 | Spider Plasma | 875 | 5 to 40 |
 | Plasma | 872 | 5 to 40 |
-| SKAG Ball | 875 | 100 to 800, in hundreds |
+| SKAG Ball | 875 | 100 to 800, plus its spray |
 
-Its **Impact Prefab** is what appears when it hits. For explosions, that prefab has an **Explosion** script with
-a **Radius** and **Damage**. A rocket's reach is 128 and its damage 128.
+| Field | What it does |
+|---|---|
+| **Speed**, **Damage Min**, **Damage Max** | The numbers above |
+| **Damage Multiple Of** | Rolls only multiples of this. At 3, a Fireball does 3, 6, 9 and so on. |
+| **Radius** | How big it is when it checks for hits |
+| **Homing** | How many degrees a second it turns toward its target. 0 flies straight. |
+| **Lifetime** | Seconds until it disappears |
+| **Impact Prefab** | What appears where it hits, such as an explosion |
 
-Two more settings copy Doom's missiles. **Damage Multiple Of** only rolls multiples of it: a Fireball's 3 gives
-3, 6 ... 24, and the SKAG Ball's 100 gives 100, 200 ... 800, like Doom's BFG. **Radius** makes the projectile a
-ball that size: it bursts as soon as its edge touches a wall or a monster, so it can't slip past one's side.
-The Tracer's **Tracer Tics** makes it home in the way a Revenant's missile does, turning a little every 4 tics.
+An explosion has its own **Radius** and **Damage**, on the **Explosion** script of its prefab in `Prefabs/Effects`. A Rocket's are both 128.
 
-The **SKAG Explosion** is different, because it works like Doom's BFG: the ball has no splash. Its
-**SkagSpray** script waits a moment after the ball bursts, then fans 40 tracers across 90 degrees **from the
-player**, the way the ball was flying. Every monster a tracer reaches takes 15 rolls of 1 to 8 damage, once
-per tracer, so big monsters up close take the most. **Tracers**, **Arc**, **Reach** and **Rolls** change it.
+The SKAG's ball doesn't explode. When it hits, the **SkagSpray** script on `Prefabs/Effects/SKAG Explosion` sends 40 invisible tracers out from
+the player, in the direction the ball flew. Each one hurts the first monster it reaches.
 
-## Monster AI's settings
+**To make a new projectile,** duplicate one, change its numbers and its sprite, and pick it as an enemy's or a weapon's **Projectile
+Prefab**.
 
-Every setting has a tooltip when you hover over it. On the kit's enemies, these are the ones that matter:
+## Recipe: a new enemy
 
-- **Health.**
-- **Senses:** how it notices you. **Target Tags** is who it hates. **Hearing** lets a **Noise Alert** wake it.
-  **Sight Range**, **Field Of View**, **Ambush** and **Start Awake** work as their tooltips say.
+This makes a **Fire Lord**: a Serpentipede that's much tougher and throws a Pain Lord's fireballs.
 
-[Monster AI](../MonsterAI.md) and [Pathfinder](../Pathfinder.md) explain every one in full. The other settings
-are for your own enemies that don't use the **DoomMonster** script.
+1. Right-click **Prefabs/Enemies/Serpentipede** and choose **Duplicate**. Name it **Fire Lord** and open it.
+2. Set **Monster AI > Health** to 200.
+3. On **DoomMonster**, set **Projectile Prefab** to **Green Ball**.
+4. Set **Raise Prefab** and **Respawn Prefab** to the Fire Lord itself, so it doesn't come back as a Serpentipede.
+5. Give its **Sprite** a red colour, so players can tell them apart.
+6. Press **Ctrl + S**, then drag it into a level.
 
-## Recipe: a tougher enemy
+**For your own pictures,** make a flipbook with one frame for each letter that kind uses. `Animations/Enemies/Serpentipede/Frames.fpk`
+shows how the letters and the 8 viewing angles are laid out.
 
-Let's make a **Fire Lord**, a Serpentipede that takes many more hits.
+**For new behaviour,** copy a kind in the `KINDS` table, give it a new name, and type that name in **Kind**.
 
-1. Right-click **Prefabs/Enemies/Serpentipede** and choose **Duplicate**. Name the copy **Fire Lord**.
-2. Double-click it, and set **Monster AI > Health** to 200.
-3. Set **Projectile Prefab**, in **DoomMonster**, to `Prefabs/Projectiles/Green Ball`, so it throws a Baron's
-   fireballs.
-4. Set **Raise Prefab** to the Fire Lord itself, so that a Necromancer brings back a Fire Lord and not a
-   Serpentipede.
-5. Give the **Sprite** a red tint, so you can tell them apart.
-6. Save with **Ctrl + S**, drag it into a level and press **P**.
+## Recipe: a door that opens when the boss dies
 
-To use your own art, make a flipbook in `Animations` with one frame per picture letter. Open
-`Animations/Enemies/Serpentipede/Frames.fpk` to see how the frames and their 8 sides are laid out.
+**One boss.** This is how Level 4 does it.
 
-## Recipe: an enemy that spawns helpers
+1. Add an event tag `Boss Dead` in **Project Settings**.
+2. Add a **Door** dispatch to the exit's sector, with **Door Type** on **Open and Stay** and **Tag** on `Boss Dead`.
+3. Right-click the boss in your level, not the prefab, and set the **Tag** of its **Died** event to `Boss Dead`.
 
-The Matribite shows how. Its **DoomMonster** has a **Skull Prefab**: the Deadflare it spits. Put any enemy prefab
-there, and it spits that instead. It still stops at 20 of them in the level.
+**Every enemy of one kind.** Use the **Boss Death** prefab.
 
-## Recipe: a boss door
+1. Drag **Boss Death** from `Prefabs/Level Logic` anywhere into the level.
+2. In its **Enemy** field, type the enemy's name, such as `Pain Lord`.
+3. On the door's sector, add a **Lua Signal** event with the **Signal Name** `Boss Death`, and have it call the **Door** dispatch.
 
-When an enemy dies, open a door. This is how Level 4 works:
+To finish the level instead, set **Signal** on the Boss Death prefab to `Exit Level`.
 
-1. On the door's sector, add a **Door** dispatch that listens on the event tag `Boss Dead`, with **Door Type** set to
-   stay open. See [page 9](09-Events-And-Dispatches.md).
-2. Right-click the boss on the map. On its **Died** event, set **Tag** to `Boss Dead`.
+## Recipe: stop monsters fighting each other
 
-Change this on the one boss in the level, not on the prefab. Otherwise every enemy of that kind would open the door.
+This needs one small edit to the code. In `Scripts/Enemies/DoomMonster.lua`, find this line:
+
+```lua
+if (threshold == 0 or def.isVile) and source ~= nil and source.isValid and source.id ~= entity.id
+```
+
+Add `and source:HasTag("Player")` to the end of it. Monsters can still hurt each other by accident, but they only ever
+attack the player.
+
+## The kill count
+
+Each enemy adds itself to the level's total when the level starts (**Count Me**), and to the player's kills when it dies (**Die**). To leave
+an enemy out of the score, delete its **Count Me** dispatch and the **Die** dispatch that adds to `Kills`. Keep the other **Die**
+dispatch, which leaves the body.
 
 ---
 
-Next: [Change the weapons and pickups](14-Change-Weapons-And-Pickups.md)
+Next: [Weapons and pickups](14-Change-Weapons-And-Pickups.md)

@@ -1,238 +1,158 @@
-# Tune the feel
+# 18. Tune the Feel
 
-Every number that decides how the kit *feels* is a field you can change in the inspector, with no code:
-screen shake, view bob, weapon sway, screen blood, gore, the status bar face, dropped items and more. This
-page lists them all: which script has each field, where that script sits, and what the field does.
+This page lists the settings for how the game looks and feels: shake, blood, weapon sway and more. All of them are fields in the
+inspector.
 
-## How to change a field
+Where Doom has the same thing, the kit starts with Doom's number. The rest are extras, marked *extra* below, and you can turn each of them off.
 
-1. Find the prefab or UI layout from the **Where** line of the section (for example
-   `Prefabs/Player/Player.prefab`) in the Asset Browser, and open it.
-2. In the inspector, open the script's foldout (for example **ViewFeel**). Its fields are listed there.
-3. Change the number. Every copy of the prefab in every level follows, unless that copy has its own override
-   (see [Prefabs](05-Prefabs.md)).
+## Turn things off
 
-To change one level only, click the copy in that level instead. Its change becomes an override.
+| To remove | Do this | Where |
+|---|---|---|
+| Screen shake | **Shake Degrees** to 0 | Player, **ViewFeel** |
+| The walking bob | Untick **View Bob** | Player, **Player Controller** |
+| The weapon's sway | **Bob Amount** to 0 | Each weapon, **Weapon** |
+| Light from shots | **Flash Light** to 0 | Each weapon, **Weapon** |
+| Shell casings | Clear **Casing Prefab** | Each weapon, **Weapon** |
+| Blood on the screen | **Most Shown** to 0 | HUD, **Screen Blood Control** |
+| Bullet holes | **Hole Size** to 0 | Player, **Fx** |
+| Blood stains | **Gib Stain Size** and **Pool Stain Size** to 0 | Player, **Fx** |
+| Burn marks | **Scorch Size** to 0 | Player, **Fx** |
+| The hop of dropped items | **Drop Toss Up**, **Drop Toss Up Random** and **Drop Toss Sideways** to 0 | Each enemy, **DoomMonster** |
+| Kicks and grenades | Untick **Can Kick** or **Can Throw Grenades** | Player, **QuickActions** |
+| The crosshair | Untick **Enabled** | HUD, **Crosshair** |
+| All gore | `GoreLevel` to 0 | **Project Settings > Global Event Variables** |
 
-## What the defaults are
+The player is `Prefabs/Player/Player`, weapons are in `Prefabs/Weapons/In Hand`, enemies are in `Prefabs/Enemies`, and the HUD is
+`UI Layouts/HUD`.
 
-- **Doom's.** Where Doom has the same thing, the default is Doom's number, and the table says so. Doom counts
-  time in *tics*, 35 a second, so 1 tic is 0.0286 seconds.
-- **Not in Doom.** Doom has no screen shake, recoil, screen blood, bullet holes, blood stains, splashes,
-  muzzle light, shell casings, kicks or grenades. These are the kit's own extras. The tables mark them
-  *not in Doom*. Set their strength to 0 to play without them.
+With `GoreLevel` at 0, there's no blood and nothing bursts, but bullet holes and burn marks stay. Players can still change it in the Options menu,
+and anyone who already has keeps their own choice.
 
-## Walking view bob
+## Walking
 
-**Where:** `Prefabs/Player/Player.prefab`, the **Player Controller** component. This is an engine component, not
-a script. Its full description is on the [Player Controller](../PlayerController.md#view-bob) page.
+**Where:** the player's **Player Controller** and **ViewFeel**.
 
 | Field | Default | What it does |
-|---|---|---|
-| **View Bob** | on | The camera rises and falls while you walk |
-| **View Bob Amount** | 8 | Units up and down at full speed. Doom's. |
-| **View Bob Speed** | 1.75 | Bobs a second. Doom's. |
+|---|---:|---|
+| **View Bob Amount** | 8 | How far the view moves up and down as you walk |
+| **View Bob Speed** | 1.75 | Bobs per second |
+| **Hard Landing Speed** | 280 | Landing at least this fast makes the player grunt |
 
-The weapon's own sway is a different thing, on the weapon ([below](#weapon-sway-raise-and-kick)).
+How smoothly the view goes up stairs is **Smoothing Speed** on the player's **Camera**. See [Camera](../Camera.md#smooth-stepping).
 
-## Screen shake and recoil
+## Shake and recoil
 
-**Where:** `Prefabs/Player/Player.prefab`, the **ViewFeel** script. *Not in Doom.*
-
-Other scripts ask for a shake or a kick. ViewFeel decides how it looks.
+*Extra.* **Where:** the player's **ViewFeel**. It decides how every shake and recoil in the game looks.
 
 | Field | Default | What it does |
-|---|---|---|
-| **Shake Degrees** | 1.4 | How far a shake of strength 1 moves the view, in degrees |
-| **Shake Fade** | 2.6 | How much strength a shake loses each second. Higher stops sooner. |
-| **Max Shake** | 2 | Shakes that come at once never add up past this strength |
-| **Shake Up Down** | 0.7 | How much of the shake is up and down. 1 is as much as side to side, 0 is only side to side. |
-| **Kick Recovery** | 7 | How fast a recoil kick settles back down. Higher is faster. |
-| **Max Kick** | 8 | Kicks that come quickly never lift the view more than this many degrees |
+|---|---:|---|
+| **Shake Degrees** | 1.4 | How far a shake of strength 1 moves the view |
+| **Shake Fade** | 2.6 | How quickly shakes stop. Higher is quicker. |
+| **Max Shake** | 2 | The most that several shakes can add up to |
+| **Shake Up Down** | 0.7 | How much of it is up and down. 0 is only side to side. |
+| **Max Kick** | 8 | The most degrees recoil can lift the view |
+| **Kick Recovery** | 7 | How quickly the view settles after recoil |
 
-What asks for a shake or a kick, and how hard:
+By default, only big blasts and your kick shake the view:
 
-| What | Field | Where |
-|---|---|---|
-| Each shot of a weapon | **Recoil** (degrees) and **Shake** (strength) | The **Weapon** script on each prefab in `Prefabs/Weapons/In Hand` |
-| An explosion | **Shake Strength** (1) up close, felt out to **Shake Reach** (4) times its radius | The **Explosion** script on each prefab in `Prefabs/Effects` that ends in *Explosion* |
-| Your kick landing | **Kick Recoil** (0.7) and **Kick Shake** (0.5) | The **QuickActions** script on the Player prefab |
+- **Explosions:** **Shake Strength** (1) and **Shake Reach** (4 times the radius), on the **Explosion** script of each explosion in `Prefabs/Effects`
+- **The SKAG's blast:** **Shake Strength** (0.8), on the **SkagSpray** script of `Prefabs/Effects/SKAG Explosion`
+- **Your kick:** **Kick Shake** (0.5) and **Kick Recoil** (0.7), on the player's **QuickActions**
 
-To turn shaking off everywhere, set **Shake Degrees** to 0. To turn recoil off everywhere, set **Max Kick** to 0.
+Weapons can too, but they start at 0. See the next section.
 
-## Landing and jumping
+## Weapons
 
-**Where:** `Prefabs/Player/Player.prefab`, the **ViewFeel** script.
+**Where:** the **Weapon** script on each prefab in `Prefabs/Weapons/In Hand`. Each weapon has its own values.
 
 | Field | Default | What it does |
-|---|---|---|
-| **Hard Landing Speed** | 280 | Landing while falling at least this fast (units a second) plays the grunt. Doom's: 8 units a tic. |
-| **Land Sound** | `oof.wav` | The grunt |
-| **Jump Sound** | `jump.wav` | Played when you jump. *Doom has no jumping.* |
-| **Jump Sound Speed** | 4 | Leaving the ground faster than this, upward, counts as a jump. Lower makes small hops play it too. |
-
-The view's dip when you land hard, and its smooth climb up steps, are the Player prefab's **Camera** component
-(**Smoothing Speed**, 1 is Doom's). See [Smooth stepping](../Camera.md#smooth-stepping).
-
-## Weapon sway, raise and kick
-
-**Where:** each prefab in `Prefabs/Weapons/In Hand`, the **Weapon** script. Each weapon has its own numbers, so
-change every weapon you want to feel different. The other Weapon fields (damage, ammo, sounds) are on
-[Change the weapons](14-Change-Weapons-And-Pickups.md).
-
-| Field | Default | What it does |
-|---|---|---|
-| **Bob Amount** | 0.08 | How far the weapon swings and dips while you walk, as a share of the picture's height. Doom's: 16 of its 200 pixels. |
-| **Bob Speed** | 3.44 | How fast it swings, in radians a second. Doom's: one swing every 64 tics. |
-| **Full Bob At Speed** | 280 | Moving this fast (units a second) sways the full amount. Slower sways less. Doom's: 8 units a tic. |
-| **Raise Time** | 0.457 | Seconds to come up or go down. Doom's: 16 tics. |
-| **Lower Distance** | 0.48 | How far it sinks while swapping, as a share of its height. Doom's: 96 of 200 pixels. |
-| **Sprite Kick** | 0 to 0.1 | How far the picture jumps down with each shot, as a share of its height. *Not in Doom.* |
-| **Sprite Kick Recovery** | 7 | How fast the picture comes back up after a Sprite Kick. *Not in Doom.* |
-| **Flash Light** | 0 to 120 | How much brighter the room gets with each shot. *Not in Doom* (Doom brightens only your own view). |
-| **Casing Prefab** | Shell Casing on the guns | What flies out with each shot. Clear it for none. *Not in Doom.* |
-| **Casing Offset** | 10, -10, 20 | Where casings come out: units to the right, up and forward of your eye |
-| **Vertical Spread** | 0 | Share of **Spread** that also scatters shots up and down. Doom's bullets only scatter sideways (0), except the Super Shotgun's (0.63). |
-| **Projectile Start Ahead** | 24 | How far in front of your eye a rocket or plasma shot starts, in units |
-
-How long the muzzle light takes to fade is on the **Fx** script ([below](#gore-marks-and-splashes)).
+|---|---:|---|
+| **Bob Amount** | 0.08 | How far the weapon swings as you walk, as a share of its height |
+| **Bob Speed** | 3.44 | How fast it swings |
+| **Raise Time** | 0.457 | Seconds to raise or lower it |
+| **Lower Distance** | 0.48 | How far it drops while swapping, as a share of its height |
+| **Recoil** | 0 | *Extra.* Degrees the view jumps with each shot. Try 1. |
+| **Shake** | 0 | *Extra.* How hard each shot shakes the view. Try 0.3. |
+| **Sprite Kick** | 0 | *Extra.* How far the picture jumps with each shot, as a share of its height. Try 0.05. |
+| **Flash Light** | 30 to 120 | *Extra.* How much each shot lights up the room |
+| **Casing Prefab** | on some guns | *Extra.* The shell that flies out |
 
 ## Screen blood
 
-**Where:** `UI Layouts/HUD.uilayout`, the **Screen Blood Control** entity, the **ScreenBlood** script.
-*Not in Doom* (Doom tints the whole screen red instead).
+*Extra.* **Where:** the HUD layout, **Screen Blood Control**, the **ScreenBlood** script.
 
 | Field | Default | What it does |
-|---|---|---|
-| **Picture Name** | `Screen Blood` | The HUD images it uses are this name plus 1, 2, 3 and 4 |
-| **Picture Count** | 4 | How many of those images there are |
-| **Fade Per Second** | 0.3 | How fast the blood clears, as a share of solid each second |
-| **Full At Damage** | 40 | One hit this big shows as much as **Most Shown** |
-| **Least Shown** | 0.2 | Even a scratch shows this much |
-| **Most Shown** | 0.5 | However bad it gets, it is never more solid than this, so you can still see |
+|---|---:|---|
+| **Least Shown** | 0.2 | How strong it is after a scratch |
+| **Most Shown** | 0.5 | How strong it can get |
+| **Full At Damage** | 40 | A single hit of this much shows it at its strongest |
+| **Fade Per Second** | 0.3 | How quickly it clears |
 
-Being hurt adds blood as big as the hit. Bursting a monster close by adds some too, from the **Fx** script:
+## Blood and marks
 
-| Field | Default | What it does |
-|---|---|---|
-| **Gib Screen Blood Reach** | 160 | A monster bursting closer than this puts blood on your screen |
-| **Gib Screen Blood Damage** | 50 | As much as a hit this big would |
-
-With **Gore** set to Off in the Options menu, there is no screen blood.
-
-## Gore, marks and splashes
-
-**Where:** `Prefabs/Player/Player.prefab`, the **Fx** script. *Not in Doom.* The particles themselves are prefabs in
-`Prefabs/Effects`, so open those to change how many drops fly or how fast.
+*Extra.* **Where:** the player's **Fx** script. The sizes with a multiplier are compared to the monster's width or the explosion's radius.
 
 | Field | Default | What it does |
-|---|---|---|
-| **Gore Variable** | `GoreLevel` | The variable the Options menu sets: 0 Off, 1 Normal, 2 Extra |
-| **Extra Gore Scale** | 2 | How much more blood Extra throws than Normal |
-| **Hole Picture** | `Bullet Hole.png` | The mark a bullet leaves on a wall, floor or ceiling |
-| **Hole Size** | 6 | How big that mark is, in units |
-| **Gib Stain Size** | 1.6 | The stain a burst monster leaves, times its width |
-| **Pool Stain Size** | 0.9 | The pool of blood under a body, times its width |
-| **Scorch Size** | 0.7 | An explosion's burn marks, times its radius |
-| **Big Splash Size** | 48 | The ripple when something lands in a liquid, in units |
-| **Small Splash Size** | 24 | The ripple when something wades through it |
-| **Small Splash Share** | 0.35 | A wading splash's particles, as a share of a landing's |
-| **Small Splash Volume** | 0.45 | A wading splash's sound volume, as a share of a landing's |
-| **Flash Seconds** | 0.14 | How long a weapon's room light takes to fade |
-| **Flash Blue Share** | 0.8 | A flash adds this much blue for each bit of red and green, so the light is warm. 1 is white. |
-| **Gib Sound**, **Water Sound**, **Nukage Sound**, **Lava Sound** | | The sounds of bursting and splashing |
+|---|---:|---|
+| **Extra Gore Scale** | 2 | How much more blood the Extra setting has |
+| **Hole Size** | 6 | Bullet holes, in units |
+| **Gib Stain Size** | 1.6 × | The stain when a monster bursts |
+| **Pool Stain Size** | 0.9 × | The pool under a body |
+| **Scorch Size** | 0.7 × | An explosion's burn mark |
+| **Big Splash Size**, **Small Splash Size** | 48, 24 | Ripples from landing in a liquid and wading through it |
+| **Flash Seconds** | 0.14 | How long a shot's light takes to fade |
 
-When a monster bursts into pieces is on the **DamageRules** script, also on the Player prefab:
+The particles are prefabs in `Prefabs/Effects`, such as `Blood` and `Puff`. Open one to change how many there are and how they fly.
 
-| Field | Default | What it does |
-|---|---|---|
-| **Gib Overkill** | 1 | A killing blow bursts a monster if it takes it below minus this many times its starting health. Doom's: 1. Lower bursts more easily. |
+A monster bursts when a hit takes its health far enough below zero. **Gib Overkill** (1) on the player's **DamageRules** script says how
+far, compared to its starting health. Lower it for more bursting.
 
-How often things in liquids splash is on the **LiquidSplashes** script on the Player prefab: **Watch Radius**
-(1680), **Checks Per Second** (10), **Wade Speed** (100), **Wade Gap** (0.35 seconds) and **Surface Reach** (6).
-
-## The status bar face
-
-**Where:** `UI Layouts/HUD.uilayout`, the **Face** entity, the **Face** script. All defaults are Doom's.
-
-| Field | Default | What it does |
-|---|---|---|
-| **Look Seconds** | 0.5 | How long the face looks one way before it looks again |
-| **Flinch Seconds** | 1 | How long it looks to one side after a small hit |
-| **Ouch Seconds** | 1 | How long it shows the "ouch" face after a big hit |
-| **Ouch Damage** | 20 | Losing more than this in one hit is a big hit |
-| **Grin Seconds** | 2 | How long it grins after you pick up a new weapon |
-| **Snarl After** | 2 | Seconds of holding the trigger before it snarls |
+**Max Stains** in **World Settings > Rendering** limits how many marks a level can have. The oldest disappear first.
 
 ## Dropped items
 
-**Where:** each enemy prefab in `Prefabs/Enemies`, the **DoomMonster** script. A Zombie's clip, for example, hops
-up and falls back down, as it does in source ports such as ZDoom. The original Doom just puts it on the floor.
+**Where:** **DoomMonster**, on each enemy.
 
 | Field | Default | What it does |
-|---|---|---|
-| **Drop Prefab** | | What it drops when it dies. Empty for nothing. |
-| **Drop Height** | 16 | How far above its feet the drop appears. ZDoom's is 32. |
-| **Drop Toss Up** | 5 | Units a tic the drop starts upward, at least. ZDoom's. |
-| **Drop Toss Up Random** | 4 | Plus up to this much more, at random. ZDoom's. Set both to 0 to drop it without a hop. |
-| **Drop Toss Sideways** | 1 | Up to this many units a tic sideways, either way. ZDoom's. 0 throws it straight up. |
-
-The drop then flies with Doom's physics, from the **DroppedItem** script (`Scripts/World/DroppedItem.lua`). The
-enemy adds that script to the drop for you, so change these numbers in the script file itself:
-**Gravity** (1 unit a tic, each tic), **Friction** (0.90625), **Stop Speed** (1/16) and **Max Step** (24). All Doom's.
-
-## Corpses
-
-**Where:** each enemy prefab in `Prefabs/Enemies`, the **Corpse** script.
-
-| Field | Default | What it does |
-|---|---|---|
-| **Fall Acceleration** | 1225 | How fast a body falls to the floor, in units a second, each second. Doom's gravity: 1 unit a tic, each tic. |
+|---|---:|---|
+| **Drop Height** | 16 | How high above the enemy's feet the item appears |
+| **Drop Toss Up**, **Drop Toss Up Random** | 5, 4 | How hard it hops, plus a random extra |
+| **Drop Toss Sideways** | 1 | How far it can go to the side |
 
 ## Grenades and explosions
 
-*Not in Doom*, except the explosions' damage. The grenade's flight is on the **Grenade** script of
-`Prefabs/Projectiles/Grenade.prefab`: **Fuse** (2.5 seconds), **Gravity** (1040), **Bounciness** (0.45),
-**Roll Friction** (0.7) and **Stop Speed** (64). Throwing it is on the **QuickActions** script of the Player:
-**Throw Speed** (680) and **Throw Lift** (160).
+**Where:** `Prefabs/Projectiles/Grenade`, the **Grenade** script, and the explosions in `Prefabs/Effects`.
 
-To play without grenades or kicks, untick **Can Throw Grenades** or **Can Kick** on the same QuickActions script.
+| Field | Default | What it does |
+|---|---:|---|
+| **Fuse** | 2.5 | Seconds until the grenade goes off |
+| **Bounciness** | 0.45 | How much speed it keeps when it bounces |
+| **Roll Friction** | 0.7 | How quickly it stops rolling |
+| **Radius**, **Damage** | 128, 128 | An explosion's size and damage. The grenade's are 176 and 120. |
+| **Knockback**, **Lift** | 340, 0.45 | How hard an explosion throws things, and how much of that is upward |
 
-Each explosion is on the **Explosion** script of its prefab in `Prefabs/Effects`: **Radius** (128), **Damage**
-(128, Doom's), **Knockback** (340), **Lift** (0.45), and the shake fields [above](#screen-shake-and-recoil).
-**Wait For Frame Event** makes it go off when its flipbook reaches a frame whose **Event Function** is `Explode`,
-instead of the moment it appears. The Barrel Explosion has it on: as in Doom, the barrel swells for 15 tics
-(frames A, B and C, 5 tics each, with the boom on B) and the blast lands with the big fireball (frame D).
+## The face
+
+**Where:** the HUD layout, **Face**, the **Face** script.
+
+| Field | Default | What it does |
+|---|---:|---|
+| **Look Seconds** | 0.5 | How often it looks around |
+| **Ouch Damage** | 20 | Losing more than this at once shows the "ouch" face |
+| **Flinch Seconds**, **Ouch Seconds** | 1, 1 | How long it reacts to a small hit and a big one |
+| **Grin Seconds** | 2 | How long it grins at a new weapon |
+| **Snarl After** | 2 | Seconds of firing before it snarls |
 
 ## Menus and the score screen
 
-The blinking skull in the menus is the **MenuCursor** script, on each *Cursor* entity in
-`UI Layouts/Main Menu.uilayout` and `UI Layouts/Death Screen.uilayout`:
+| Field | Default | What it does | Where |
+|---|---:|---|---|
+| **Blink Seconds** | 0.229 | How fast the menu's skull blinks | **MenuCursor**, on the menus' cursors |
+| **Percent Per Second** | 70 | How fast kills, items and secrets count up | **IntermissionTally**, on **Tally** in the Intermission |
+| **Seconds Per Second** | 105 | How fast the time counts up | The same |
+| **Pause Between Lines** | 1 | Seconds between one line and the next | The same |
 
-| Field | Default | What it does |
-|---|---|---|
-| **Blink Seconds** | 0.229 | How long each of the skull's two pictures shows. Doom's: 8 tics. |
-| **Gap** | 0.008 | Space between the skull and the button, as a share of the screen |
+---
 
-The score counting up between levels is the **IntermissionTally** script, on the **Tally** entity in
-`UI Layouts/Intermission.uilayout`. All defaults are Doom's.
-
-| Field | Default | What it does |
-|---|---|---|
-| **Percent Per Second** | 70 | How fast kills, items and secrets count up (2 a tic) |
-| **Seconds Per Second** | 105 | How fast the time counts up (3 seconds a tic) |
-| **Tick Seconds** | 0.114 | Seconds between the rattling shots while it counts (4 tics) |
-| **Pause Between Lines** | 1 | Seconds between one line finishing and the next starting |
-
-## Other kit numbers
-
-These pages list the rest:
-
-- Movement, jumping, the Use key, health and armor: [Inside the player](12-Inside-The-Player.md).
-- Enemy speed, health, pain and attacks: [Change the enemies](13-Change-Enemies.md).
-- Weapon damage, ammo and pickups: [Change the weapons and pickups](14-Change-Weapons-And-Pickups.md).
-
-To turn the kit's extras off one by one (grenades, the kick, shake, screen blood and more), see
-[Common changes](19-Common-Changes.md).
-
-Next: back to the [guide's contents](README.md)
+Back to the [guide's contents](README.md).

@@ -1,249 +1,149 @@
 # 16. More Engine Features
 
-This page is a tour of what the engine can do beyond what the kit uses every day. Skim it now, and come back
-when you need something.
+This page is a reference. Skim it to see what's possible, and come back when you need something.
 
 ## Every event
 
-An event belongs to an entity, a sector, a wall, a linedef or the level.
+**Any object** can have **On Start**, **Receive Ray**, **Condition Met**, **Timer**, **Lua Signal**, **Key Press** and **Key Release**.
 
-**On an entity:**
-
-| Event | Fires when |
+| Event | When it happens |
 |---|---|
-| **On Start** | The level starts |
-| **Collide** | Something touches it. On a trigger, this means walking into it. |
-| **Change Sector** | It moves into another sector |
-| **Grounded In Sector** | It lands on a sector's floor |
-| **Enabled**, **Disabled**, **Destroyed** | That's just happened to it |
-| **Receive Ray** | A ray hits it. The player's Use key and bullets are both rays. |
-| **Condition Met** | Its **Condition** has just become true |
-| **Timer** | Every so often. Set **Interval** and **First Delay**. |
-| **Lua Signal** | A script sent a signal with this **Signal Name** |
-| **Key Press**, **Key Release** | The player used a key |
-| **Button Click**, **Button Release**, **Button Hover Enter**, **Button Hover Exit** | Used with the UI Button component |
-| **Pathfinder Arrived**, **Blocked**, **Stuck**, **Started Moving**, **Stopped Moving** | Used with the Pathfinder component |
-| **Target Spotted**, **Target Lost**, **Melee Ready**, **Missile Ready**, **Pain**, **Died**, **Active** | Used with the Monster AI component |
+| **On Start** | The level starts, or the entity is spawned |
+| **Receive Ray** | A ray hits it. The Use key sends one, and so do bullets. **Ray Type** says which to react to. |
+| **Condition Met** | Its condition becomes true. It can happen again only after the condition has been false. |
+| **Timer** | Every **Interval** seconds, after a **First Delay** |
+| **Lua Signal** | A script sends a signal with this name |
 
-**On a sector:** **Entity Enter**, **Entity Exit**, **Entity Stays In Sector**, **Entity Grounded** and **Move Finished**.
+**Entities** also have:
 
-**On a wall:** **Entity Collide** and **Entity Crossover**.
+| Event | When it happens |
+|---|---|
+| **Collide** | Something touches it, or walks into it if it's a trigger |
+| **Change Sector**, **Grounded In Sector** | It enters a sector, or stands on one's floor |
+| **Enabled**, **Disabled**, **Destroyed** | That happens to it |
+| **Target Spotted**, **Target Lost**, **Melee Ready**, **Missile Ready**, **Pain**, **Active**, **Died** | Its **Monster AI** does something |
+| **Pathfinder Arrived**, **Blocked**, **Stuck**, **Started Moving**, **Stopped Moving** | Its **Pathfinder** does something |
+| **Button Click**, **Button Release**, **Button Hover Enter**, **Button Hover Exit** | For UI buttons |
+
+**Sector floors** have **Entity Enter**, **Entity Exit**, **Entity Stays In Sector**, **Entity Grounded** and **Move Finished**.
+
+**Walls and linedefs** have **Entity Collide** and **Entity Crossover**.
+
+### Settings on events
+
+| Setting | What it does |
+|---|---|
+| **Filter Tags** | Only entities with these tags count |
+| **Condition** | It only happens if a variable has a certain value |
+| **Chance** | The percentage of times it works |
+| **Max Triggers** | How many times it can happen. 0 means no limit. |
 
 ## Every dispatch
 
 | Group | Dispatches |
 |---|---|
-| **Sector and wall** | Set Color, Set Texture, Set Collision, Set Light, Light Effect, Enable / Disable Linedef |
-| **Moving floors** | Move floor to ceiling, Move ceiling to floor, Move to Height, Door, Lift, Raise Stairs, Stop Movement |
-| **Entities** | Add / Remove Tag, Destroy, Disable, Enable, Change Velocity, Move To, Teleport, Spawn Prefab, Emit Particles, Enable / Disable Component |
-| **Fields** | Set Field, Set Sprite, Set UI Text |
-| **Enemies** | Pathfinder, Monster AI, Noise Alert |
-| **Sound** | Play Sound, Music |
-| **Game** | Load Level, Save Game, Load Game, Pause Game, Resume Game, Quit Game, Show Message |
-| **Logic** | Change Variable, Relay, Reset Events, Call Function |
+| **Sectors** | Door, Lift, Raise Stairs, Move to Height, Move floor to ceiling, Move ceiling to floor, Stop Movement, Set Light, Light Effect, Set Texture, Teleport Entities Inside |
+| **Walls and linedefs** | Set Color, Set Texture, Set Collision, Enable / Disable Linedef, Teleport Entity |
+| **Entities** | Enable, Disable, Destroy, Teleport, Move To, Change Velocity, Add / Remove Tag, Enable / Disable Component, Set Sprite, Set Field, Pathfinder, Monster AI |
+| **UI** | Set UI Text, Show Message |
+| **Making things** | Spawn Prefab, Emit Particles, Play Sound, Music, Noise Alert |
+| **The game** | Load Level, Save Game, Load Game, Clear Saved States, Pause Game, Resume Game, Quit Game |
+| **Logic** | Set Variable, Relay, Reset Events, Call Function, Call Lua Function |
 
-Hover over a setting in the editor to see its tooltip.
+A few need explaining:
 
-## Settings every event has
+- **Set Field** changes almost any setting on a component while the game runs, such as a camera's **FOV**. **Over Time** changes it
+  gradually, at the **Speed** you set, and **Revert** changes it back afterwards.
+- **Move to Height** moves a floor or ceiling anywhere. Its **Move Finished** event tells you when it arrives.
+- **Raise Stairs** turns a row of sectors into stairs, one step at a time.
+- **Noise Alert** wakes enemies, as a gunshot does.
+- **Relay** runs other dispatches and does nothing else. It's useful for starting several things from one place.
+- **Reset Events** lets an event that has used up its **Max Triggers** happen again.
 
-| Setting | What it does |
-|---|---|
-| **Filter Tags** | Only react to entities with these tags |
-| **Max Triggers** | How many times it can ever fire. 1 means once, and 0 means forever. |
-| **Chance** | Percent chance of firing each time |
-| **Condition** | Only fire if a variable matches. You can use variables like `Health <= 0`. |
-
-## Settings every dispatch has
+### Settings on dispatches
 
 | Setting | What it does |
 |---|---|
-| **Name** | What events call it by. Several can share a name. |
-| **Delay** | Seconds to wait before running |
+| **Name** | What events call it by |
+| **Delay** | Seconds to wait first |
 | **Cooldown** | Seconds before it can run again |
-| **Cooldown Triggers** | How many calls it takes to start the cooldown. 1 starts it on every call. |
+| **+ Add Next Dispatch** | What to run after it. See [page 9](09-Events-And-Dispatches.md#doing-things-in-order). |
 
-## Chains: + Add Next Dispatch
+## Gateways
 
-Rather than making everything happen at once, a dispatch can call another when it's done. Click
-**+ Add Next Dispatch**, and you get:
+A gateway is a wall that leads to another wall somewhere else in the level. You can see, walk and shoot through it, so you can
+build a hut that's bigger inside than outside, or a corridor that never ends. Monsters can't walk through one yet.
 
-- **Who:** this entity, the instigator, or a tagged group
-- **Which** dispatch, by name
-- **Wait:** the seconds to wait first. 0 means the next frame.
-- **Go On If:** **Always**, **Variable** to check one, or **Chance** to go on at random
+1. Right-click a wall and open **Gateway** in the inspector.
+2. Next to **Leads To**, click **Pick**, then click the other wall on the map.
+3. Tick **Two-way** if the other wall should lead back.
 
-You can stack several. This lets you write small programs with no code. For example, a spawner that sends a wave
-every 10 seconds, three times, then opens a door:
-
-```
-   Spawn Wave:  Spawn Prefab  (a Zombie)
-                Change Variable WavesLeft, Subtract 1
-     Next:      Self "Spawn Wave", Wait 10, Go On If WavesLeft > 0
-     Next:      Self "Open Door",            Go On If WavesLeft = 0
-```
-
-**Using Relay.** A **Relay** does nothing but run other dispatches: every dispatch on an event tag, or the named dispatches of one target. It's useful as a junction.
-
-**Using Reset Events.** This lets a **Max Triggers** event fire again, such as a one-shot trap you want to rearm.
-
-## Set Field: change any setting while playing
-
-**Set Field** changes a component's setting while the game runs, and the kit uses it a lot. Pick the entity, the
-component, the field and the value.
-
-- **Over Time** with a **Speed** makes it change smoothly instead of jumping.
-- **Revert** puts it back after a while, for flashes and temporary effects.
-
-That's how the player's Eye Height sinks when dying. It works for Fields like a Camera's **FOV**, for a zoom, or
-Rigidbody **Gravity Scale**, for low gravity.
-
-## Sector presets
-
-A sector preset is part of a sector saved as a file, so one click gives another sector the same thing. The kit's
-**Toxic Floor**, **Nukage** and **Lava** are presets ([page 12](12-Inside-The-Player.md#a-floor-that-hurts)), and so is the
-**Crusher** ([page 12](12-Inside-The-Player.md#a-crushing-ceiling)).
-
-- **Save as Preset...** saves events and dispatches, tags, floor or ceiling look, light or scripts. You tick which. The
-  file goes in `Presets`. The one in the **⋮** menu beside the sector's name saves from the whole sector (its tags, events and dispatches
-  are floor 1's); the one in each floor's **⋮** menu saves that floor's tags, events and dispatches and its
-  look (a floor has no light or scripts).
-- **Apply Preset**, in the same menus, applies one, to the whole sector or to that floor, of every selected sector. So does dragging the file
-  onto a sector: a preset with only floor parts lands on the floor under the cursor.
-- A linked sector or floor shows a **Preset** bar (at the top of the inspector, or of the floor): **Open**,
-  **Revert All**, **Apply All** and **Unlink**, and a list of what you changed there.
-- Tags, events and dispatches belong to a floor, not to the whole sector, and only count what's on that floor.
-  That's how a bridge crosses a lava pool without turning into lava: the lava is the bottom floor's.
-- References to other things in the level, like a call to one particular door, are left out of the preset. Calls to
-  **Self** and the **Instigator** stay.
-- **Secret Walls (Automap)** isn't a value but a stamp: applying the preset ticks **Secret (Automap)** on every wall
-  around the sector. Unlinking leaves them ticked. See [Automap](#automap).
-
-## Automap
-
-Tab opens the automap, as in Doom: the level from above, with only the walls you've seen. The arrow keys move it
-around. Change it in Project Settings > **Automap**: the keys, which walls show, colours, a see-through background, floor textures and entities. A
-secret room's walls can stay off the map until found; see [Wall](../Wall.md#automap).
-
-## Lighting
-
-**Set Light** changes a sector's brightness. **Light Effect** makes it keep changing, and is how the kit's
-corridors flicker.
-
-**World Settings > Rendering** has the sky and the fade into the distance, which you met on [page 10](10-Finish-Your-Game.md).
-Every setting there is on [Rendering Settings](../RenderingSettings.md).
-
-The **Lamp** decorations don't give off light by themselves. Sectors do. To fake a lamp's glow, draw a small brighter sector around it.
-
-## Post shaders
-
-A post shader changes the picture after the world is drawn and before the HUD goes on top. It's a `.glsl` file in
-`Shaders/`, written in GLSL. The kit has three, each explaining itself at the top:
-
-| Shader | What it does | Who turns it on |
-|---|---|---|
-| `Fuzz.glsl` | The Stealth Worm's dark shimmer | Always on: **Project Settings > Default Assets > Post Shaders** |
-| `Invulnerability.glsl` | The inverted grey of the Invulnerability power-up | The Player's **Powerups** script |
-| `Partial Invisibility.glsl` | The shimmering weapon of Partial Invisibility | The Player's **Powerups** script |
-
-A post shader can change only some things. Give them a **Shader Mask** number (under **Information** in the
-inspector: walls, floors, entities), and the shader asks `SurfaceMask(vUV)` which number is under each pixel.
-Tick **Draw Only To Mask** as well and the object isn't drawn at all, only its shape goes into the mask. That's how
-the Stealth Worm shows the room behind it. Without a post shader reading its number, such an object can't be seen
-in the game.
-
-To make your own, right-click in the Asset Browser and choose **Create File > Shader > Fragment (Post) Shader**. The new file lists
-everything the engine gives you. Lua can switch shaders while playing with `Renderer.AddPostShader`,
-`Renderer.RemovePostShader` and `Renderer.SetShaderParam`.
-
-Shaders are an advanced feature written in GLSL. The [Shaders](../Shaders.md) page explains them in full,
-and [Shader Examples](../ShaderExamples.md) has ready-made ones to copy.
-
-## Moving more than doors and lifts
-
-- **Raise Stairs** makes a staircase rise, one step at a time, out of neighbouring sectors.
-- **Move to Height** sends a floor or ceiling to any height, and fires **Move Finished** on arrival.
-- **Teleport** moves an entity to **Coordinates**, an **Entity** or a **Sector**. **Facing** sets which way it
-  looks, and **Stop Velocity** stops it moving. On a sector, **Teleport Entities Inside** moves everything standing in it.
-
-## Snap to Wall
-
-Flat things, such as switches and signs, can stick to walls. Select one and click **Snap to Wall** in its inspector, then
-right-click the wall. It stays flat against the wall, and you can drag it along.
-
-This only helps in the editor. If a wall moves during play, what's snapped to it stays where it was.
+The **Gateway Showcase** level has examples of each kind.
 
 ## Linedefs
 
-A linedef is a line on the map that isn't a wall. You can walk through it, but it can fire events when something crosses.
-That makes it a clean way to make a trigger with no invisible box.
+A linedef is an invisible line on the map. Things can walk over it, and it can have events, so it's a good trigger for a doorway. In Geometry
+Mode, press **G** again to turn on **Linedef Mode**, then draw one.
 
-In Geometry Mode (**G**), turn on **Linedef Mode**, and draw one. **Blocks Pathfinders** stops monsters walking through it,
-which is great for keeping them in their area.
+- **Blocks Pathfinders** keeps monsters on one side of it.
+- **Collision Filter** makes it solid for some things. By default it blocks only entities with the tags you list, and it starts with none.
+- **Blocks Rays** stops scripts' raycasts and line of sight.
 
-A linedef can also be solid. Its **Collision Filter** picks who it blocks, at every height:
+Walls have a **Collision Filter** too, which starts by blocking everything.
 
-- **Only Collide With Tags** (the default): blocks only entities with one of the listed tags. With no tags it blocks nothing.
-- **Ignore Collisions With Tags**: blocks every entity except those with one of the listed tags. With no tags it blocks everything.
+## Light
 
-Pathfinders follow the filter too. **Blocks Rays** stops script raycasts and line of sight at the linedef, at every height.
-Particles and the editors pass through it.
+Sectors give off light, and entities don't. To light the area around a lamp, draw a small sector around it and make it brighter.
+The **Light Effect** dispatch makes a sector flicker, pulse or strobe.
 
-Walls have the same **Collision Filter**, with **Ignore Collisions With Tags** and no tags as the default, so they block
-everything. Letting an entity through a one-sided wall takes it off the map, so use it on two-sided walls.
+## Automap
+
+**Tab** shows the parts of the level the player has seen, and the arrow keys move the view. **Project Settings > Automap** has its keys, colours and what it
+shows.
 
 ## Sound
 
-**World Settings > Listener Settings** decides how sound fades with distance, for each level. The kit's levels use
-a reference distance of 160 and a maximum of 1400, which matches Doom's feel. A new level uses the engine's defaults, so copy these numbers.
+**World Settings > Listener Settings** decides how sounds fade with distance. The kit's levels set **One-Shot Reference Distance**
+to 160 and **One-Shot Max Distance** to 1400, so copy those if you start from an empty level.
 
-An **Audio Source** component plays a sound from where its entity stands. Turn on **Looping** for machines or
-torches, and it keeps going with no dispatches needed.
+For a sound that never stops, such as a machine's hum, put an **Audio Source** on an entity and tick **Looping**.
+See [Audio Source](../AudioSource.md).
 
-**World Settings > Music** holds a list of tracks, played **Once**, on **Loop**, **Ping-pong** or **Shuffle**. Levels with the
-same list carry on playing with no interruption. See [Audio](../Audio.md) and [AudioSource](../AudioSource.md).
+## Shaders
 
-## Physics
+A **post shader** changes the finished picture before the HUD is drawn on it. The kit has three, in the `Shaders` folder: the Stealth Worm's
+shimmer, the grey of Invulnerability, and the shimmering weapon of Partial Invisibility.
 
-**World Settings > Physics** has **Gravity** and **Max Physics Sub-steps**. Sub-steps stop very fast things passing
-through walls, at some cost in speed. Each entity's **Rigidbody** has **Mass**, **Friction** and **Gravity Scale**.
+An object's **Shader Mask** number, under **Information**, lets a shader affect only that object. With **Draw Only To Mask** ticked, the object isn't
+drawn at all, and only the shader decides what shows there. That's how the Stealth Worm works.
 
-A collider's **Step Height** is how high a step it can climb, and its **Max Slope** how steep a floor it can walk on.
-[Collider](../Collider.md) and [Rigidbody](../Rigidbody.md) go into detail.
+To make one, right-click in the Asset Browser and choose **Create File > Shader > Fragment (Post) Shader**. See [Shaders](../Shaders.md) and the
+[Shader Examples](../ShaderExamples.md).
 
-## Editing in 3D
+## Scripts
 
-Press **V** to open the **Runtime Editor**. It lets you fly through the level in 3D and adjust things while seeing the
-result, which is often easier than switching between the map and the game. See [page 2](02-Tour-Of-The-Editor.md).
+Scripts can do what dispatches can't. They're written in Luau, a kind of Lua. Start with
+[Getting Started with Scripting](../GettingStarted.md).
 
-## Writing your own scripts
-
-Eventually you'll want something dispatches can't do. Scripts use the **Luau** language, a version of Lua, and aren't as hard as you'd
-expect. Start with [Getting Started with Scripting](../GettingStarted.md).
-
-The kit's scripts are a good place to learn, since each one has one job and explains itself at the top:
+The kit's scripts are good to learn from, because each one does a single job and explains itself at the top:
 
 | To learn about | Read |
 |---|---|
-| A small, whole script | `Scripts/Level Logic/Teleporter.lua` |
+| A short, complete script | `Scripts/Level Logic/Teleporter.lua` |
 | Rays and damage | `Scripts/Weapons/Weapon.lua` |
-| Moving something yourself | `Scripts/Combat/Projectile.lua` |
+| Moving things | `Scripts/Combat/Projectile.lua` |
 | Hurting everything in an area | `Scripts/Combat/Explosion.lua` |
-| Bouncing something yourself | `Scripts/Combat/Grenade.lua` |
-| Particles and marks | `Scripts/Combat/Fx.lua` |
-| Reacting to a Monster AI decision | `Scripts/Enemies/FireProjectile.lua` |
-| A brain that runs 35 times a second, in `FixedUpdate` | `Scripts/Enemies/DoomMonster.lua` |
+| Changing a sector | `Scripts/World/Crusher.lua` |
 
-A script's `public` values appear in the inspector, which is how the kit's scripts get their settings.
-A script can also talk to dispatches: it can read and set variables, and **Lua Signal** events catch what it sends with
-`Game.Signal`.
+A script's `public` values show up in the inspector. **Call Lua Function** runs a script's function from an event, and
+`Game.Signal` sets off **Lua Signal** events from a script.
 
-Saving the whole game works both ways: the **Save Game** and **Load Game** dispatches, or `Game.SaveGame` and
-`Game.LoadGame` in a script. Keeping single values, like options or unlocked levels, needs a script. See
-[Saving and Loading](../SavingAndLoading.md).
+## Read more
 
-The reference pages are [Entity](../Entity.md), [Game](../Game.md), [Input](../Input.md),
-[Callback Functions](../CallbackFunctions.md) and [Invoke](../Invoke.md).
+The reference pages describe every setting: [Sector](../Sector.md), [Wall](../Wall.md), [Transform](../Transform.md),
+[Collider](../Collider.md), [Rigidbody](../Rigidbody.md), [Monster AI](../MonsterAI.md), [Pathfinder](../Pathfinder.md),
+[Particle Emitter](../ParticleEmitter.md) and [Rendering Settings](../RenderingSettings.md).
 
 ---
 
-Next: [When something goes wrong](17-Troubleshooting.md)
+Next: [Troubleshooting](17-Troubleshooting.md)

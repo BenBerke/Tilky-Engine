@@ -1,167 +1,134 @@
-# 14. Change the Weapons and Pickups
+# 14. Weapons and Pickups
 
 ## How a weapon works
 
-Each weapon is two prefabs, which never touch each other. They're connected by a variable.
+Each weapon is two prefabs, connected by a variable.
 
 ```
-   Prefabs/Weapons/Pickups/Shotgun          Prefabs/Weapons/In Hand/Shotgun
-   (lying on the floor)                     (always there, inside the Player)
+   Prefabs/Weapons/Pickups/Shotgun         Prefabs/Weapons/In Hand/Shotgun
+   (lies on the floor)                     (the one you fire)
 
-   Collide: HasShotgun = 1  ---------->     Weapon script: Owned Variable = HasShotgun
-            Shells + 8                      "Now that this is 1, I can be used."
+   Sets HasShotgun to 1   ------------>    Owned Variable: HasShotgun
+   Adds 8 to Shells                        "It's 1, so the player can use me."
 ```
 
-The `WeaponHolder` script on the player holds a list of all the in-hand weapons. It handles switching, and it picks up
-the new weapon when an **Owned Variable** becomes non-zero.
+The **WeaponHolder** script on the player has the list of in-hand weapons, and switches between them.
 
-In-hand prefabs hold no picture. The weapon that's up plays its flipbooks on the HUD's **Weapon View**, so every weapon
-appears in the same place. To move them all, move Weapon View in the UI Editor ([page 15](15-Change-The-UI.md)).
+## Every weapon's numbers
 
-## Changing a weapon
+| Weapon | Key | Ammo | Per shot | Damage | Spread | Seconds between shots |
+|---|---:|---|---:|---|---:|---:|
+| Fist | 1 | | | 2 to 20 | 0 | 0.63 |
+| Chainsaw | 1 | | | 2 to 20 | 5 | 0.23 |
+| Pistol | 2 | Bullets | 1 | 5 to 15 | 2.8 | 0.43 |
+| Shotgun | 3 | Shells | 1 | 7 pellets, 5 to 15 each | 5.6 | 1.06 |
+| Super Shotgun | 3 | Shells | 2 | 20 pellets, 5 to 15 each | 11.2 | 1.63 |
+| Minigun | 4 | Bullets | 1 | 5 to 15 | 5.6 | 0.11 |
+| Rocket Launcher | 5 | Rockets | 1 | A Rocket | | 0.57 |
+| Plasma Rifle | 6 | Cells | 1 | A Plasma | | 0.11 |
+| SKAG 1337 | 7 | Cells | 40 | A SKAG Ball | | 1.71 |
 
-Double-click a prefab in `Prefabs/Weapons/In Hand` and look at its **Weapon** script.
+What the last three fire is on [page 13](13-Change-Enemies.md#projectiles).
+
+## Change a weapon
+
+Open a prefab in `Prefabs/Weapons/In Hand` and look at its **Weapon** script.
 
 | Field | What it does |
 |---|---|
 | **Attack Type** | `Bullets`, `Melee` or `Projectile` |
-| **Slot** | Which number key selects it. Press the key again to cycle through weapons in that slot. |
-| **Owned Variable** | The variable that says you have it |
-| **Ammo Variable** | Which ammo it uses. Blank means none. |
-| **Ammo Per Shot** | How much each shot uses |
-| **Use As Fallback** | If it's on, the game can switch to this weapon when you run out of ammo. Off for dangerous ones like the Rocket Launcher. |
-| **Shot Delay** | Seconds before the shot leaves, to match the animation |
+| **Slot** | Which number key selects it. Press the key again for the next weapon in the slot. |
+| **Owned Variable** | The variable that says the player has it |
+| **Ammo Variable**, **Ammo Per Shot** | What it uses, and how much |
+| **Use As Fallback** | The game may switch to it when you run out of ammo. Off for the Rocket Launcher and the SKAG. |
 | **Fire Time** | Seconds between shots. Lower is faster. |
-| **Pellets** | Bullets per shot. The Shotgun has 7. |
-| **Spread** | How far they scatter sideways, in degrees |
-| **Vertical Spread** | Share of **Spread** that also scatters them up and down. 0 for Doom's guns, 0.63 for the Super Shotgun, as in Doom. |
-| **Damage Min**, **Damage Max** | Damage of each pellet, picked at random in between |
+| **Shot Delay** | Seconds from pressing the button to the shot, to match the animation |
+| **Pellets** | Bullets per shot |
+| **Spread** | How far shots scatter sideways, in degrees |
+| **Vertical Spread** | How much of that also goes up and down. 0 is Doom's, except the Super Shotgun's 0.63. |
+| **Damage Min**, **Damage Max** | Damage of each pellet |
 | **Range** | How far it reaches |
-| **Berserk Multiplier** | Extra damage with the Berserk powerup. The Fist has 10. |
-| **Recoil** | Degrees the view jumps up with each shot |
-| **Shake** | How hard the view shakes. 1 is a good thump. |
-| **Sprite Kick** | How far the weapon's picture jumps down, as a share of its height. **Sprite Kick Recovery** (7) is how fast it comes back. |
-| **Flash Light** | How much brighter the room gets for a moment |
-| **Casing Prefab** | What's thrown out to the right with each shot, like `Prefabs/Effects/Shell Casing`. **Casing Offset** is where it comes out. |
-| **Projectile Prefab** | What it fires, for the `Projectile` type. **Projectile Start Ahead** (24) is how far in front of your eye it starts. |
+| **Berserk Multiplier** | Extra damage with Berserk. The Fist has 10. |
+| **Projectile Prefab** | What it fires, if it's a `Projectile` weapon |
 | **Ready Flipbook**, **Fire Flipbook** | Its animations |
 | **Trigger Sound**, **Fire Sound**, **Hit Sound** | Its sounds |
-| **Raise Time** | Seconds to go down or come up. The default 0.457 is Doom's, so a whole swap takes about 0.9 seconds. Like in Doom, a weapon waits for its shot to finish before it goes down, but drops at once when you die. |
-| **Lower Distance** | How far it sinks while swapping, as a share of the picture's height. The default 0.48 is Doom's 96 of 200 pixels. |
-| **Bob Amount**, **Bob Speed**, **Full Bob At Speed** | How much and how fast it sways as you walk. All Doom's; see [Tune the feel](18-Tune-The-Feel.md#weapon-sway-raise-and-kick). |
 
-Here are the starting numbers:
+Recoil, shake, sway and shell casings are on [page 18](18-Tune-The-Feel.md#weapons).
 
-| Weapon | Slot | Ammo | Per shot | Pellets | Spread | Damage |
-|---|---:|---|---:|---:|---:|---|
-| Fist | 1 | None | | | | 2 to 20, range 64 |
-| Chainsaw | 1 | None | | | | 2 to 20, range 64 |
-| Pistol | 2 | Bullets | 1 | 1 | 2.8 | 5 to 15 |
-| Shotgun | 3 | Shells | 1 | 7 | 5.6 | 5 to 15 each |
-| Super Shotgun | 3 | Shells | 2 | 20 | 11.2 | 5 to 15 each |
-| Minigun | 4 | Bullets | 1 | 1 | 5.6 | 5 to 15 |
-| Rocket Launcher | 5 | Rockets | 1 | | | Rocket |
-| Plasma Rifle | 6 | Cells | 1 | | | Plasma |
-| SKAG 1337 | 7 | Cells | 40 | | | SKAG Ball |
+Try it: open **Pistol**, set **Pellets** to 3 and halve its **Fire Time**.
 
-**Try it:** open **In Hand/Pistol** and set **Pellets** to 3 and **Fire Time** to half what it was. Press **P**.
-
-For projectile weapons, the damage is on the projectile. The table is on [page 13](13-Change-Enemies.md).
-
-## The weapon list
-
-On the player, the **WeaponHolder** script has twelve **Weapon** fields, numbered 1 to 12. Nine are used,
-in this order, which leaves 10, 11 and 12 free:
-
-Fist, Chainsaw, Pistol, Shotgun, Super Shotgun, Minigun, Rocket Launcher, Plasma Rifle, SKAG 1337.
-
-The order matters. When you run out of ammo, the game switches to the last weapon in the list that has ammo and
-**Use As Fallback** on. So stronger weapons go lower down.
-
-Its **Alternate Fire Key** is a second fire button, Left Ctrl by default. **Auto Aim** and **Auto Aim Range**
-(off by default) aim shots up and down at monsters, as in Doom. See [Common changes](19-Common-Changes.md#turn-on-autoaim).
+**To aim up and down automatically, as Doom does,** tick **Auto Aim** on the player's **WeaponHolder** script. **Auto Aim Range** (1024) is how far it
+looks for a target.
 
 ## Recipe: a new weapon
 
-Let's make an auto-shotgun.
+This makes an auto-shotgun on key 8.
 
-1. **Add a variable.** In **Project Settings > Global Event Variables**, add `HasAutoShotgun`.
-2. **Reset it.** On the player, add a **Pistol Start** dispatch: **Change Variable**, `HasAutoShotgun`, Set, 0. If
-   you skip this, the player keeps the weapon after dying.
-3. **Make the weapon.** Duplicate `In Hand/Shotgun` and name it **Auto Shotgun**. Set its **Owned Variable** to
-   `HasAutoShotgun`, its **Fire Time** lower, and its **Slot** to 8.
-4. **Give it to the player.** In **WeaponHolder**, drag it into **Weapon** field 10.
-5. **Make the pickup.** Duplicate `Pickups/Shotgun` and name it **Auto Shotgun**. In its dispatches, change
-   `HasShotgun` to `HasAutoShotgun`. Give it a new sprite if you have one.
-6. Save both with **Ctrl + S**, drag the pickup into a level and press **P**. Pressing **8** selects it.
+1. In **Project Settings > Global Event Variables**, add `HasAutoShotgun`.
+2. Duplicate **In Hand/Shotgun** and name it **Auto Shotgun**. Set **Owned Variable** to `HasAutoShotgun`, **Slot** to 8, and lower its
+   **Fire Time**.
+3. On the player, drag it into **Weapon 10** on the **WeaponHolder** script. The kit uses 1 to 9.
+4. Still on the player, add a **Pistol Start** dispatch that sets `HasAutoShotgun` to 0. Without it, the player keeps the
+   weapon after dying.
+5. Duplicate **Pickups/Shotgun** and name it **Auto Shotgun**. In its dispatches, change `HasShotgun` to `HasAutoShotgun`.
+6. Save everything with **Ctrl + S**, and drag the pickup into a level.
 
-The HUD only has **Arm** boxes for slots 2 to 7, so a new slot won't show there. See [page 15](15-Change-The-UI.md).
+The order in **WeaponHolder** matters. When you run out of ammo, the game picks the weapon furthest down the list that has ammo and **Use
+As Fallback** on.
 
 ## Recipe: a new kind of ammo
 
-1. Add two variables: `Darts`, starting at 0, and `MaxDarts`, starting at 100. The starting value is what pressing
-   **P** in the editor uses.
-2. On the player, add **Pistol Start** rows: `Darts` 0 and `MaxDarts` 100.
-3. Add a dispatch **Cap Darts** that sets `Darts` to 100. Add a **Condition Met** event, `Darts > MaxDarts`, that calls it.
+1. Add the variables `Darts` (0) and `MaxDarts` (100).
+2. On the player, add **Pistol Start** dispatches that set `Darts` to 0 and `MaxDarts` to 100.
+3. Add a dispatch named **Cap Darts** that sets `Darts` to 100, and a **Condition Met** event for `Darts` greater than `MaxDarts` that calls
+   it.
 4. Set your weapon's **Ammo Variable** to `Darts`.
-5. Duplicate `Pickups/Ammo/Clip` and make it add to `Darts`. Also change its **Collide** event's **Condition** to
-   `Darts < MaxDarts`, so it's only picked up when there's room.
+5. Duplicate **Pickups/Ammo/Clip**. Change `Bullets` to `Darts` in both its **Pick Up** and its **Double Bullets** dispatch (skills 1 and
+   5 use that one), and change its condition to `Darts` less than `MaxDarts`.
 
-The ammo number in the HUD will work without anything else, because `WeaponHolder` copies the ammo of the
-current weapon to `CurrentAmmo`.
+The big ammo number on the HUD works by itself.
 
-## Recipe: a new projectile
+## Pickups
 
-1. Duplicate `Prefabs/Projectiles/Fireball`.
-2. In its **Projectile** script, set **Speed**, **Damage Min** and **Damage Max**. **Homing** is how many degrees per
-   second it turns toward its target, and 0 flies straight. **Lifetime** is how long it lasts.
-3. Set **Impact Prefab** to what appears when it hits.
-4. Pick it in an enemy's **DoomMonster** script or a weapon's **Projectile Prefab**.
+Every pickup has a **Collide** event for the player that works once, and a few dispatches named **Pick Up**.
+[Page 9](09-Events-And-Dispatches.md#events-and-dispatches-what-a-thing-does) goes through the Medikit.
 
-## Changing pickups
-
-Each pickup has the same structure: a **Collide** event that only the player can set off, once, and some **Pick Up** dispatches.
-
-| Pickup | What it does |
+| Pickup | What it gives |
 |---|---|
-| Stimpack | Health +10, cap 100 |
-| Medikit | Health +25, cap 100 |
-| Health Bonus | Health +1, cap 200 |
-| Soul Sphere | Health +100, cap 200 |
-| Mega Sphere | Health 200, armor 200, blue armor |
-| Green Armor | Armor 100, type 1 |
-| Blue Armor | Armor 200, type 2 |
-| Armor Bonus | Armor +1 |
-| Clip | Bullets +10 |
-| Ammo Box | Bullets +50 |
-| Shells, Shell Box | Shells +4, +20 |
-| Rocket, Rocket Box | Rockets +1, +5 |
-| Cell, Cell Pack | Cells +20, +100 |
-| Grenade, Grenade Box | Grenades +1, +5 |
-| Backpack | Sets `HasBackpack`, doubles every `Max`, adds 10 bullets, 4 shells, 1 rocket, 20 cells and 1 grenade |
-| Berserk | Sets `Berserk` to 1 and Health to 100 |
+| Stimpack, Medikit | 10 or 25 health, up to 100 |
+| Health Bonus | 1 health, up to 200 |
+| Soul Sphere | 100 health, up to 200 |
+| Mega Sphere | 200 health and 200 blue armor |
+| Green Armor | 100 armor |
+| Blue Armor | 200 armor, which absorbs more |
+| Armor Bonus | 1 armor, up to 200 |
+| Clip, Ammo Box | 10 or 50 bullets |
+| Shells, Shell Box | 4 or 20 shells |
+| Rocket, Rocket Box | 1 or 5 rockets |
+| Cell, Cell Pack | 20 or 100 cells |
+| Grenade, Grenade Box | 1 or 5 grenades |
+| Backpack | Doubles what you can carry, and gives a little of everything |
+| Berserk | Fills health to 100, and makes punches and kicks much stronger |
 
-**Make a Medikit heal more:** double-click it, find the **Change Variable** dispatch named **Pick Up**, and change 25.
+Weapon pickups come with ammo: 8 shells, 20 bullets, 2 rockets or 40 cells.
 
-**Have it only pick up when needed:** the Medikit's **Collide** event has a **Condition** of `Health < 100`.
-Without one, the player would use it up at full health. If you add a new healing pickup, keep that condition.
+**To change how much one gives,** open it, find the **Set Variable** dispatch named **Pick Up**, and change the number. The message is in
+its **Show Message** dispatch.
 
-**Pickups that count as items** have an **On Start** event calling **Count Me**, and a `Items` +1 row in **Pick Up**.
-They're what the Intermission's item count uses. Remove all three and the pickup doesn't count.
+**To make a new one,** duplicate the closest pickup. A pickup can run any dispatch, so it can do almost anything. This one wakes every monster and
+gives rockets:
 
-**Changing the message:** the text comes from the **Show Message** dispatch. How it looks is in
-**World Settings > Message Box**, for each level.
+1. Duplicate **Medikit** and change its sprite.
+2. Change its health dispatch to add 10 to `Rockets`, and remove the next dispatch that caps health.
+3. Remove the condition on its **Collide** event, so it also works at full health.
+4. Add a **Noise Alert** dispatch, also named **Pick Up**.
 
-## Recipe: a pickup that does something unusual
+**Items on the score screen.** Pickups that count have an **On Start** event that calls **Count Me**, and a **Pick Up** dispatch that adds 1 to
+`Items`. Delete both and the pickup no longer counts.
 
-Because a pickup's dispatches can do anything, you've already got everything you need. For example, a "panic
-button" that wakes every monster and gives you rockets:
-
-1. Duplicate **Medikit** and change its **Sprite**.
-2. Change its first **Pick Up** to add 10 to `Rockets`.
-3. Add a **Noise Alert** dispatch named **Pick Up**, which wakes up monsters as gunfire does.
-4. Change the sound and message, then try it out.
+Pickups stay on the floor because **Height Mode** on their **Transform** is **Floor**. Don't add a Rigidbody to one: triggers fall through
+floors.
 
 ---
 
-Next: [Change the UI](15-Change-The-UI.md)
+Next: [The HUD and menus](15-Change-The-UI.md)

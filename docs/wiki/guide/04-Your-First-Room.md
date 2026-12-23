@@ -1,80 +1,71 @@
 # 4. Build Your First Room
 
-Time to build. You'll start from a copy of the blank level, because it already has a player, the HUD
-and the menus.
+## Start a level
 
-## Make your own level
+Copy the blank level, because it already has a player, a HUD and the menus.
 
-1. In the Asset Browser, open the **Levels** folder.
-2. Right-click **Blank Base Level** and choose **Duplicate**.
-3. Rename the copy `My Level`, then double-click it to open it.
-
-You'll see one small room with a player inside it and a comment pin.
-
-Press **P** to try it. You can walk around the empty room. Press **Shift + F1** to come back to the editor.
+1. In the Asset Browser, open **Levels**, right-click **Blank Base Level** and choose **Duplicate**.
+2. Rename the copy to `My Level` and double-click it to open it.
+3. Press **P** to walk around the empty room, then **Shift + F1** to come back.
 
 ## Change the room
 
-1. **Right-click the room.** Its settings open in the inspector.
-2. Find **Ceiling Height** and change it to `320`.
-3. In the Asset Browser, open **Textures > Flats**. Drag any picture onto **Floor Texture**.
-4. Press **P** to see the difference.
+1. Right-click the room on the map. Its settings open in the inspector, under **Floor 1**.
+2. Set **Ceiling Height** to `320`.
+3. In the Asset Browser, open **Textures > Floors** and drag a picture onto the texture box in the **Floor** tab.
+4. Do the same in the **Ceiling** tab, with a picture from **Textures > Ceilings**.
+5. To make the room darker or brighter, change the **Color** under **Lighting**.
+
+Look at the **Scene** panel to see each change as you make it.
 
 ## Draw a second room
 
-1. Press **R** for Sector Mode.
-2. Press **2** for the **Rectangle Tool**.
-3. Click on the top edge of your room, near one end. This is the first corner.
-4. Move the mouse up and across, and click again for the opposite corner. The room appears.
+1. Press **R** for Sector Mode, then **2** for the Rectangle tool.
+2. Click on the top edge of your room to place the first corner.
+3. Click again, further up and to the side, to place the opposite corner.
 
-The new room shares part of an edge with the first one, so that part becomes an opening. If you
-draw it with a gap between the rooms, they won't connect. Press **Ctrl + Z** and try again.
+Corners snap to the grid, so the two rooms line up. The part of the edge they share is now an opening. If you
+left a gap, press **Ctrl + Z** and try again.
 
-The grid helps here: corners snap to it, so edges line up exactly. **Shortcuts**, at the
-bottom of the Editor Panel, lists the keys for the tool you're using. Hold **Shift** to draw a perfect square.
-
-**Right-click the new room** and give it a floor, a ceiling and a texture, the same way as before.
+The other drawing tools are on **1** to **6**, and the Editor Panel lists the keys for the one you're using.
 
 ## Texture the walls
 
-1. **Right-click a wall.** Its settings open in the inspector.
-2. In the Asset Browser, open **Textures > Walls** and drag a picture onto the wall's texture field.
+1. Right-click a wall.
+2. Under **Textures** in the inspector, drag a picture onto the texture box. `Textures/Brick`, `Stone`, `Metal` and
+   `Technology` are good places to start.
 
-To do many walls at once, hold **Ctrl** and right-click each one.
+A solid wall has one texture. A wall between two sectors has three tabs: **Top** for the piece above the opening,
+**Bottom** for the piece below it, and **Middle** for something in the opening itself, like bars. Top and Bottom only show
+where the two rooms' heights differ.
 
-A wall between two rooms has separate **top** and **bottom** textures, for the piece above an
-opening and the piece below it. Those only show when the two rooms have different heights.
+For several walls at once, hold **Ctrl** and right-click each one, then **Ctrl + click** a texture in the Asset
+Browser.
 
 ## Make a staircase
 
-Doing this once will make sectors click.
+1. Draw a thin rectangle, 32 deep, along one edge of your room.
+2. Right-click it and set **Floor Height** to `16`.
+3. Draw two more beyond it, with floors at `32` and `48`, then a room at `64`.
+4. Make sure every ceiling is at least 80 above its floor, so the player fits.
 
-1. Draw a thin rectangle, 32 deep, touching your room.
-2. **Right-click it** and set **Floor Height** to `16`.
-3. Draw another thin one touching it, and set its floor to `32`.
-4. Draw a third at `48`, then a room beyond it at `64`.
-5. Make each ceiling high enough to walk under: at least 80 above that sector's floor.
-
-The **Staircase Tool** (**6**) can draw a whole staircase in one go, but it's worth doing it by hand
-the first time so you see how it works.
+Once you understand how it works, the **Staircase** tool (**6**) draws the whole flight in one go.
 
 ## Move the player
 
-1. Press **E** for Entity Mode.
-2. Click the player and drag it wherever you'd like the level to start.
+Press **E** for Entity Mode and drag the player to where the level should start. Every level needs exactly one.
 
-Every level needs exactly one player.
+Press **P** and walk up your stairs.
 
 ## If something goes wrong
 
 | What you see | What to check |
 |---|---|
-| You can't walk between two rooms | Check they really touch. Zoom in: they should share an edge, with no gap. |
-| You can't climb a step | The step is taller than 24. |
-| You bump your head and can't get through | The opening is too low. Raise the ceiling. |
-| You fall into nothing or see no floor | The player was placed outside any sector. Drag it inside. |
-| A wall is plain white or a flat colour | It has no texture yet. |
+| You can't walk between two rooms | Zoom in. They have to share an edge, with no gap. |
+| You can't climb a step | It's more than 24 high |
+| You can't fit through an opening | It's less than 56 high or 32 wide |
+| You see no floor when you play | The player is outside every sector. Drag it into a room. |
 
 ---
 
-Next: [Prefabs: drag and drop your game](05-Prefabs.md)
+Next: [Prefabs: fill your level](05-Prefabs.md)

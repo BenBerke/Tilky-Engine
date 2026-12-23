@@ -1,121 +1,130 @@
-# 9. Events and Dispatches: Making Things Happen
+# 9. Components, Events and Dispatches
 
-This is how you make your level do things without writing code.
+This page shows what's inside the things you've been placing, and how to connect them to each other without code.
+
+## Components: what a thing is
+
+An entity is a list of **components**, and each component gives it one ability.
+
+| Component | What it adds |
+|---|---|
+| **Transform** | A position, rotation and scale |
+| **Sprite** | A picture |
+| **Flipbook** | Animation for that picture |
+| **Collider** | A body that takes up space |
+| **Rigidbody** | Gravity and movement |
+| **Monster AI** | Health, and senses that notice the player |
+| **Pathfinder** | Walking around obstacles |
+| **Player Controller** | Keyboard and mouse control |
+| **Camera** | The view the game is seen through |
+| **Custom Script** | A piece of code |
+
+Double-click **Prefabs/Enemies/Zombie** to see one. A candle is only a Transform and a Sprite. A Zombie has more
+components, but it's the same kind of thing.
+
+**Add Component** at the bottom of the inspector adds one, and the **⋮** on a component removes it.
+
+The **Is Trigger** setting on a Collider is worth knowing. When it's off, things bump into the entity. When it's on, they
+pass through, but the entity notices. Pickups and walk-over triggers have it on.
+
+## Events and dispatches: what a thing does
 
 **An event is something that happens. A dispatch is something to do about it.**
 
 ```
-   EVENT                                DISPATCH
-   The player touched me        --->    Add 10 to Health
-   The player pressed Use on me --->    Open this door
-   The boss died                --->    Open the exit gate
+   EVENT                             DISPATCH
+   The player touched me      --->   Add 10 to Health
+   The player pressed Use     --->   Open this door
+   The boss died              --->   Open the exit gate
 ```
 
-Entities, sectors and walls can all have events and dispatches. They're in the inspector.
+Entities, walls, linedefs, sector floors and the level itself can have both. You'll find them in the inspector.
 
-## See a real one
+Open **Prefabs/Pickups/Health/Medikit** to see how they fit together. It has a **Collide** event:
 
-Double-click **Prefabs/Pickups/Health/Medikit** and look at its events and dispatches:
+| Setting | Value | Meaning |
+|---|---|---|
+| **Filter Tags** | `Player` | Only the player sets it off |
+| **Condition** | `Health` less than 100 | Nothing happens at full health |
+| **Max Triggers** | 1 | It only works once |
+| **Call** | **Pick Up** on this entity | Run the dispatches named Pick Up |
 
-- **Event: Collide**, so it reacts when something touches it.
-  - It has a **filter** so that only things tagged `Player` count.
-  - It has a **condition**: `Health` is less than 100. That's why you don't waste a medikit at full
-    health.
-  - It has **Max Triggers** of 1, so it only happens once.
-  - It calls a dispatch named **Pick Up**.
-- **Dispatches named Pick Up:** add 25 to `Health`, play a sound, show a message, and destroy the
-  medikit.
+Below it are the dispatches named **Pick Up**. They add 25 to `Health`, play a sound, show a message and destroy the
+medikit. Several dispatches can share a name, and calling the name runs them all.
 
-That's the whole medikit, and there's no code in it. Now you could build one yourself.
+## Connecting two things
 
-## Connecting things with an event tag
+An event can reach a dispatch in two ways.
 
-An event on one thing often needs to set off a dispatch on something else, like a switch that opens a
-door across the room. An **event tag** is the wire between them.
+**By name.** The event calls a dispatch on a target you choose: this entity, the **instigator** (whoever set the event off), one
+particular thing in the level, or everything with a certain tag. The Medikit works this way. Use **+ Add Direct Call**.
 
-Think of it as a radio channel: the switch sends on channel "Switch 1", and anything listening to
-"Switch 1" reacts. The two don't need to know about each other.
+**By event tag.** The event sends on a tag, such as `Switch 1`, and every dispatch with that tag runs, wherever it is. It works
+like a radio channel. Use this to connect things across a level.
 
-## Build it: a switch that opens a door
+You make new event tags in **Project Settings > Event Tags**.
 
-1. **Place the switch.** Drag **Prefabs/Level Logic/Switch** next to a wall. In its inspector, click
-   **Snap to Wall**, then right-click the wall. It lies flat on the wall now, and it already sends on the
-   event tag `Switch 1` when you press it.
-2. **Draw a door.** Draw a thin sector between two rooms, as on [page 6](06-Doors.md), but don't click
-   Make Door. Instead:
-3. **Shut it.** Right-click the sector and set its **Ceiling Height** equal to its **Floor Height**.
-4. **Add the dispatch.** Under the sector's **Floor 1**, in **Tags, Events and Dispatches**, add a **Door** dispatch
-   to its **Dispatches**. Set **Door Type** to
-   **Open and Stay**.
-5. **Tune it in.** Set the dispatch's event tag to `Switch 1`.
+## Try it: a switch that opens a door
 
-Press **P** and press the switch. The door opens.
+1. Drag **Prefabs/Level Logic/Switch** into a room. Click **Snap to Wall** in its inspector and right-click a wall. It already
+   sends on the tag `Switch 1` when the player presses it.
+2. Draw a thin sector between two rooms, as on [page 6](06-Doors.md), but don't use Make Door.
+3. Set its **Ceiling Height** to the same value as its **Floor Height**, so it starts shut.
+4. Under **Floor 1**, open **Dispatches** and add a **Door**.
+5. Set **Door Type** to **Open and Stay**, and **Tag** to `Switch 1`.
 
-For a second, separate switch, make a new event tag in **Project Settings > Event Tags**. Each pair of
-switch and door gets its own channel.
+Press **P** and use the switch. For a second switch and door, make a new event tag and set it on both.
 
-The walk-over trigger works the same way, on the tag `Trigger 1`. **Level 3's** trap uses this: taking
-the key walks you over a trigger, and three doors listening on the tag `Trap` open at once.
+## Try it: a monster that appears
 
-## Calling a dispatch directly
+1. Place an enemy, right-click it and untick **Enabled** at the top of the inspector. It's now missing from the game until
+   something enables it.
+2. Add an **Enable** dispatch to it, with its **Tag** set to `Trigger 1`.
+3. Drag a **Walk Over Trigger** from **Prefabs/Level Logic** into a doorway. It sends on `Trigger 1`.
 
-There's a second way to connect things. An event can call a dispatch **by name** on a chosen target,
-such as **Self** (this thing), **Instigator** (whoever set it off) or everything with a certain tag. The
-medikit uses that to call its own **Pick Up**.
+Walk through the doorway and the monster appears. The trap in Level 3 uses a trigger to open three doors at once.
 
-Use whichever reads better. Event tags are good for one thing setting off another across the level.
-Names are good inside a single prefab.
+## Recipe: start a crusher with a switch
 
-## Variables: the game's memory
+1. Put the **Crusher** preset on a sector, and leave **Start On Level Start** off.
+2. Under **Floor 1 > Dispatches**, find **Start Crusher** and set its **Tag** to `Switch 1`.
+3. Place a **Switch**.
 
-A **variable** is a named number the game remembers. All the kit's values are global variables, so they
-last from level to level:
-
-| Variable | What it holds |
-|---|---|
-| `Health`, `Armor` | The player's health and armor |
-| `Bullets`, `Shells`, `Rockets`, `Cells` | Ammo |
-| `HasRedKey`, `HasBlueKey`, `HasYellowKey` | 1 when the player has that key |
-| `Kills`, `Items`, `Secrets` | What the screen between levels counts |
-
-Any event can check one in its condition, and a **Change Variable** dispatch can change one.
-
-UI Text can display a variable too: that's how the HUD works.
-
-## Some useful events
-
-| Event | When it happens |
-|---|---|
-| **On Start** | When the level starts or the thing appears |
-| **Collide** | Something touches this entity |
-| **Receive Ray** | The player pressed Use on this, or shot it |
-| **Entity Enter** | Something walks into this sector |
-| **Died** | This enemy died |
-| **Timer** | Time has passed |
-| **Condition Met** | A variable reached a value |
-
-## Some useful dispatches
+The preset has more dispatches you can use in the same way:
 
 | Dispatch | What it does |
 |---|---|
-| **Change Variable** | Set or add to a variable |
-| **Door**, **Lift**, **Raise Stairs** | Move sectors |
-| **Play Sound**, **Show Message** | Tell the player something |
-| **Spawn Prefab** | Create something: a monster, an explosion |
-| **Destroy**, **Enable**, **Disable** | Remove, hide or show something |
-| **Teleport** | Move something somewhere else |
-| **Load Level** | Go to a level |
+| **Start Crusher** | Goes down and up until it's stopped |
+| **Stop Crusher** | Stops where it is |
+| **Crush Once** | One trip down and back up |
+| **Lower And Crush** | Goes down and stays there |
+| **Raise Crusher** | Goes back up and stays there |
+| **Raise Floor And Crush** | Raises the floor towards the ceiling instead |
 
-Hover over any field in the inspector to see what it does.
+## Variables
 
-## Build it: a monster that appears
+A **variable** is a number with a name. The kit keeps `Health`, `Bullets`, `HasRedKey` and everything like them in variables
+that last from level to level. You'll find them in **Project Settings > Global Event Variables**.
 
-1. Place an enemy in your level, then right-click it and untick **Enabled** at the top of the inspector.
-   It won't exist in the game until something enables it.
-2. Give it an **Enable** dispatch on the event tag `Trigger 1`.
-3. Drag a **Walk Over Trigger** into a doorway.
+- An event's **Condition** can check one.
+- A **Set Variable** dispatch can set one, or add to it.
+- A UI text can show one on the screen.
 
-Press **P**. Walk through the doorway, and the monster appears.
+## Doing things in order
+
+Click **+ Add Next Dispatch** on a dispatch to run another one after it. You choose what to call, how long to wait and when to go on:
+**Always**, only if a **Variable** has a certain value, by **Chance**, or only if something **Has Tag**.
+
+Here's a spawner that sends a Zombie every 10 seconds until `WavesLeft` runs out, then opens a door:
+
+```
+   Spawn Wave:   Spawn Prefab (Zombie)
+   Spawn Wave:   Set Variable, WavesLeft, subtract 1
+                   next: "Spawn Wave" after 10 seconds, if WavesLeft > 0
+                   next: "Open Door",                   if WavesLeft = 0
+```
+
+[Page 16](16-More-Engine-Features.md) lists every event and dispatch.
 
 ---
 
