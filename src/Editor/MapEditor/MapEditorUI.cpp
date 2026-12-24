@@ -708,6 +708,9 @@ static bool RunExporter(const fs::path& exportFolder, const std::string& rendere
 // =============================================================================
 
 namespace MapEditorInternal {
+    // The Map panel's toolbar, defined with the panels far below.
+    void DrawMapToolbar();
+
     // Small rounded count badge rendered inline (SameLine after the header).
     void DrawCountBadge(const int count) {
         if (count <= 0) return;
@@ -1044,7 +1047,6 @@ namespace {
     //  DrawDockSpaceHost
     // =========================================================================
 
-    void DrawToolbarStrip();
     void DrawPlayControls();
 
     constexpr const char* MAP_PANEL_WINDOW_NAME = "###MapEditorMap";
@@ -1216,8 +1218,8 @@ namespace {
             return;
         }
 
-        // No toolbar strip any more: Play, Undo and Redo sit in the main menu
-        // bar (DrawPlayControls). DrawToolbarStrip is kept for later use.
+        // Play, Undo and Redo sit in the main menu bar (DrawPlayControls).
+        MapEditorInternal::DrawMapToolbar();
 
         const ImVec2 min = ImGui::GetCursorScreenPos();
         const ImVec2 available = ImGui::GetContentRegionAvail();
@@ -5383,8 +5385,8 @@ namespace {
     }
 
     // A strip along the top of the Map panel, above the canvas, so the
-    // windows around the panel never cover it. Not drawn any more (the Map
-    // panel has no toolbar); kept in case it comes back.
+    // windows around the panel never cover it. Not drawn any more
+    // (DrawMapToolbar took its place); kept in case its buttons come back.
     [[maybe_unused]] void DrawToolbarStrip() {
         constexpr float PADDING = 4.0f;
         constexpr float BUTTON_SIZE = 32.0f;
@@ -7322,7 +7324,7 @@ namespace MapEditorInternal {
     }
 
     // =========================================================================
-    //  Grid & Snapping / Drawing Tools panels
+    //  Map toolbar / Drawing Tools panels
     // =========================================================================
     //
     // All labels go through Get()/Localisation as everything else in this
@@ -7337,10 +7339,6 @@ namespace MapEditorInternal {
     // One of the panel's foldouts. Its open state is remembered under `id`.
     bool PanelSection(const char* titleKey, const std::string& id, const bool defaultOpen = true, const int count = -1) {
         return ImGuiDrawFunctions::FoldoutSection(Get(titleKey), "panel/" + id, count, defaultOpen);
-    }
-
-    float WidthBeforeResetIcon() {
-        return std::max(40.0f, ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemInnerSpacing.x);
     }
 
     // For a colour field filling the value column: only the swatch when the
@@ -7377,113 +7375,299 @@ namespace MapEditorInternal {
         return changed;
     }
 
-    void DrawGridFields() {
+    // =========================================================================
+    //  Map toolbar: what the map shows and how drawing snaps, in every mode
+    // =========================================================================
+
+    constexpr float MAP_TOOLBAR_BUTTON_SIZE = 32.0f;
+    constexpr float MAP_TOOLBAR_PADDING = 4.0f;
+
+    // The toolbar's menus, at most one open at a time.
+    enum class MapToolbarMenu { None, Layers, Grid, Background };
+    MapToolbarMenu openMapToolbarMenu = MapToolbarMenu::None;
+
+    // A toolbar button drawn pressed while `active`.
+    bool MapToolbarToggle(const char* id, const char* icon, const char* fallback, const std::string& name,
+                          const std::string& tooltip, const bool active) {
+        if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        const bool pressed = ToolbarButton(id, icon, fallback, name, tooltip, MAP_TOOLBAR_BUTTON_SIZE);
+        if (active) ImGui::PopStyleColor();
+        return pressed;
+    }
+
+    // A button and the menu it opens below itself, `drawFields` inside. The
+    // menu is a window rather than a popup, so an asset can be dragged (or
+    // clicked) from the Asset Browser onto its fields; a click anywhere else
+    // closes it.
+    void MapToolbarMenuButton(const MapToolbarMenu menu, const char* id, const char* icon, const char* fallback,
+                              const std::string& name, const std::string& tooltip, void (*drawFields)()) {
+        if (MapToolbarToggle(id, icon, fallback, name, tooltip, openMapToolbarMenu == menu))
+            openMapToolbarMenu = openMapToolbarMenu == menu ? MapToolbarMenu::None : menu;
+
+        if (openMapToolbarMenu != menu) return;
+
+        // Its own button toggles it, so a click on that isn't "elsewhere".
+        const bool buttonHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup);
+        const ImVec2 buttonMin = ImGui::GetItemRectMin();
+        const ImVec2 buttonMax = ImGui::GetItemRectMax();
+
+        // A set width (the fields fill it), as tall as its fields.
+        ImGui::SetNextWindowPos(ImVec2(buttonMin.x, buttonMax.y + ImGui::GetStyle().ItemSpacing.y));
+        ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 19.0f, 0.0f));
+
+        constexpr ImGuiWindowFlags menuFlags =
+            ImGuiWindowFlags_NoTitleBar |
+            ImGuiWindowFlags_NoMove |
+            ImGuiWindowFlags_NoResize |
+            ImGuiWindowFlags_NoScrollbar |
+            ImGuiWindowFlags_NoSavedSettings |
+            ImGuiWindowFlags_NoDocking;
+
+        if (ImGui::Begin((std::string("##MapToolbarMenu_") + id).c_str(), nullptr, menuFlags)) {
+            // A dropdown open from the menu closes first on a click outside.
+            const bool anyClick = ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right) ||
+                                  ImGui::IsMouseClicked(ImGuiMouseButton_Middle);
+            const ImGuiWindow* hovered = ImGui::GetCurrentContext()->HoveredWindow;
+            const ImGuiWindow* browser = ImGui::FindWindowByName(Get("editor.asset_browser").c_str());
+            const bool browserHovered = hovered != nullptr && browser != nullptr && hovered->RootWindow == browser;
+
+            if (anyClick && !buttonHovered && !browserHovered && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) &&
+                !ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByPopup))
+                openMapToolbarMenu = MapToolbarMenu::None;
+
+            ImGui::TextUnformatted(name.c_str());
+            ImGui::Separator();
+            drawFields();
+        }
+        ImGui::End();
+    }
+
+    // What the map fills sectors with. `showName` puts the field's name before
+    // its value.
+    void DrawViewModeCombo(const float width, const bool showName) {
+        // Same order as TextureViewMode.
+        static constexpr const char* labelKeys[] = {
+            "editor.texture_view_mode.off",
+            "editor.texture_view_mode.floor",
+            "editor.texture_view_mode.ceiling",
+            "editor.texture_view_mode.brightness",
+            "editor.texture_view_mode.floor_height",
+            "editor.texture_view_mode.ceiling_height",
+            "editor.texture_view_mode.room_height",
+        };
+        static_assert(std::size(labelKeys) == static_cast<size_t>(TextureViewMode::Count));
+
+        const int current = static_cast<int>(textureViewMode);
+        const std::string preview = (showName ? Get("editor.texture_view_mode") + ": " : std::string()) + Get(labelKeys[current]);
+
+        ImGui::SetNextItemWidth(width);
+        if (SearchCombo::Begin("##MapViewMode", preview.c_str())) {
+            for (int mode = 0; mode < static_cast<int>(TextureViewMode::Count); ++mode) {
+                const bool selected = mode == current;
+                if (SearchCombo::Item(Get(labelKeys[mode]).c_str(), selected))
+                    textureViewMode = static_cast<TextureViewMode>(mode);
+            }
+            SearchCombo::End();
+        }
+        HoverTooltip(FormatKeyBinds(Get("editor.tooltip.texture_view_mode")).c_str());
+    }
+
+    // What the mouse can reach on the canvas.
+    void DrawCanvasLayerFields() {
+        CheckboxGrid({
+            {"editor.canvas_layers.entities", &canvasLayerEntities, "editor.tooltip.canvas_layers"},
+            {"editor.canvas_layers.walls", &canvasLayerWalls, "editor.tooltip.canvas_layers"},
+            {"editor.canvas_layers.linedefs", &canvasLayerLinedefs, "editor.tooltip.canvas_layers"},
+            {"editor.canvas_layers.sectors", &canvasLayerSectors, "editor.tooltip.canvas_layers"},
+        });
+    }
+
+    void DrawGridSizeField(const float width, const bool showName) {
+        const std::string label = showName ? Get("editor.grid.size") + ": " : std::string();
+        ImGui::SetNextItemWidth(width);
+
         if (gridScalesWithZoom) {
             // Read-only: the zoom decides the size (User Settings > Grid Scales With Zoom).
             double zoomSize = ZoomGridSize();
             ImGui::BeginDisabled();
-            ImGui::DragScalar(LabelRow(Get("editor.grid.size")).c_str(), ImGuiDataType_Double,
-                              &zoomSize, 1.0f, nullptr, nullptr, "%g");
+            ImGui::DragScalar("##EditorGridSize", ImGuiDataType_Double, &zoomSize, 1.0f, nullptr, nullptr, (label + "%g").c_str());
             ImGui::EndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                 ImGui::SetTooltip("%s", Get("editor.tooltip.grid.size_follows_zoom").c_str());
+            return;
         }
-        else {
-            RowLabel(Get("editor.grid.size").c_str());
-            ImGui::SetNextItemWidth(WidthBeforeResetIcon());
-            if (ImGui::DragScalar(
-                "##EditorGridSize", ImGuiDataType_Double,
-                &GRID_SIZE, 1.0f, nullptr, nullptr, "%.1f"))
-                GRID_SIZE = std::max(GRID_SIZE, MIN_GRID_SIZE);
 
-            HoverTooltip(FormatKeyBinds(Get("editor.tooltip.grid.size")).c_str());
+        if (ImGui::DragScalar("##EditorGridSize", ImGuiDataType_Double, &GRID_SIZE, 1.0f, nullptr, nullptr, (label + "%.1f").c_str()))
+            GRID_SIZE = std::max(GRID_SIZE, MIN_GRID_SIZE);
+        HoverTooltip(FormatKeyBinds(Get("editor.tooltip.grid.size")).c_str());
+    }
 
-            ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+    // How the grid is drawn, where its origin is and how it's turned.
+    void DrawGridMenuFields() {
+        // Same order as GridStyle.
+        static constexpr const char* labelKeys[] = {
+            "editor.grid.style.dots",
+            "editor.grid.style.lines",
+        };
+        static_assert(std::size(labelKeys) == static_cast<size_t>(GridStyle::Count));
+
+        const int current = static_cast<int>(gridStyle);
+
+        if (SearchCombo::Begin(LabelRow(Get("editor.grid.style")).c_str(), Get(labelKeys[current]).c_str())) {
+            for (int style = 0; style < static_cast<int>(GridStyle::Count); ++style) {
+                const bool selected = style == current;
+                if (SearchCombo::Item(Get(labelKeys[style]).c_str(), selected)) {
+                    gridStyle = static_cast<GridStyle>(style);
+                    SaveUserSettings();
+                }
+            }
+            SearchCombo::End();
+        }
+        HoverTooltip(Get("editor.tooltip.grid.style").c_str());
+
+        EditorGridTransform& grid = LevelManager::CurrentLevel().gridTransform;
+
+        if (ImGui::DragFloat2(LabelRow(Get("editor.grid.origin")).c_str(), &grid.origin.x, 0.25f, 0.0f, 0.0f, "%.2f"))
+            MarkUnsavedChanges();
+        HoverTooltip(FormatKeyBinds(Get("editor.tooltip.grid.origin")).c_str());
+
+        if (ImGui::DragFloat(LabelRow(Get("editor.grid.angle")).c_str(), &grid.angle, 0.25f, -360.0f, 360.0f, "%.2f"))
+            MarkUnsavedChanges();
+        HoverTooltip(Get("editor.tooltip.grid.angle").c_str());
+
+        ImGui::BeginDisabled(selectedWallID == INVALID_ID);
+        if (ImGui::Button((Get("editor.grid.align_to_wall") + "##EditorGridAlign").c_str())) AlignGridToWall(selectedWallID);
+        ImGui::EndDisabled();
+        HoverTooltip(FormatKeyBinds(Get("editor.tooltip.grid.align_to_wall")).c_str());
+
+        ImGui::SameLine();
+        ImGui::BeginDisabled(grid.IsDefault());
+        if (ImGui::Button((Get("editor.grid.reset") + "##EditorGridReset").c_str())) ResetGridTransform();
+        ImGui::EndDisabled();
+        HoverTooltip(FormatKeyBinds(Get("editor.tooltip.grid.reset")).c_str());
+    }
+
+    // The background image to trace over.
+    void DrawBackgroundImageFields() {
+        EditorBackgroundImage& image = LevelManager::CurrentLevel().backgroundImage;
+
+        RowLabel(Get("editor.grid.background_image.texture").c_str());
+        if (DrawTextureThumbnailField(image.texture, 48.0f))
+            MarkUnsavedChanges();
+
+        if (CheckboxRow((Get("editor.grid.background_image.visible") + "##EditorBackgroundVisible").c_str(), &image.visible))
+            MarkUnsavedChanges();
+
+        if (ImGui::DragFloat(LabelRow(Get("editor.grid.background_image.scale")).c_str(), &image.scale, 0.005f, 0.001f, 1000.0f, "%.3f")) {
+            image.scale = std::max(image.scale, 0.001f);
+            MarkUnsavedChanges();
+        }
+        HoverTooltip(Get("editor.tooltip.grid.background_image.scale").c_str());
+
+        if (ImGui::SliderFloat(LabelRow(Get("editor.grid.background_image.opacity")).c_str(), &image.opacity, 0.0f, 1.0f, "%.2f"))
+            MarkUnsavedChanges();
+    }
+
+    // The toolbar's row, `available` wide at most: its two fields shrink in a
+    // narrow panel, the buttons keep their size.
+    void DrawMapToolbarItems(const float available) {
+        constexpr float VIEW_MODE_WIDTH = 210.0f;
+        constexpr float GRID_SIZE_WIDTH = 140.0f;
+        constexpr float MIN_FIELD_SCALE = 0.3f;
+        constexpr float MIN_NAMED_FIELD_SCALE = 0.8f; // narrower fields show only their value
+        constexpr float SEPARATOR_WIDTH = 5.0f;
+        constexpr int BUTTON_COUNT = 5;
+        constexpr int SEPARATOR_COUNT = 2;
+
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const bool showReset = !gridScalesWithZoom;
+        const int itemCount = BUTTON_COUNT + SEPARATOR_COUNT + 2 + (showReset ? 1 : 0);
+        const float fixedWidth = MAP_TOOLBAR_BUTTON_SIZE * BUTTON_COUNT + SEPARATOR_WIDTH * SEPARATOR_COUNT +
+                                 (showReset ? ImGui::GetFrameHeight() : 0.0f) + style.ItemSpacing.x * static_cast<float>(itemCount - 1);
+        const float fieldScale = std::clamp((available - fixedWidth) / (VIEW_MODE_WIDTH + GRID_SIZE_WIDTH), MIN_FIELD_SCALE, 1.0f);
+        const bool showNames = fieldScale >= MIN_NAMED_FIELD_SCALE;
+
+        // Everything is centred on the buttons' height.
+        const float rowY = ImGui::GetCursorScreenPos().y;
+        const auto centre = [rowY](const float height) {
+            ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, rowY + std::floor((MAP_TOOLBAR_BUTTON_SIZE - height) * 0.5f)));
+        };
+        const auto next = [&centre](const float height) {
+            ImGui::SameLine();
+            centre(height);
+        };
+        const auto separator = [&next] {
+            constexpr float HEIGHT = 20.0f;
+            next(HEIGHT);
+            const ImVec2 min = ImGui::GetCursorScreenPos();
+            const float x = std::floor(min.x + SEPARATOR_WIDTH * 0.5f);
+            ImGui::GetWindowDrawList()->AddLine(ImVec2(x, min.y), ImVec2(x, min.y + HEIGHT), ImGui::GetColorU32(ImGuiCol_Separator));
+            ImGui::Dummy(ImVec2(SEPARATOR_WIDTH, HEIGHT));
+        };
+
+        // ---- View: what the map shows, and what the mouse can reach on it
+        centre(ImGui::GetFrameHeight());
+        DrawViewModeCombo(std::floor(VIEW_MODE_WIDTH * fieldScale), showNames);
+
+        next(MAP_TOOLBAR_BUTTON_SIZE);
+        MapToolbarMenuButton(MapToolbarMenu::Layers, "layers", ICON_FA_ARROW_POINTER, "Cl", Get("editor.canvas_layers"),
+                             Get("editor.tooltip.canvas_layers"), &DrawCanvasLayerFields);
+
+        separator();
+
+        // ---- Grid & snapping
+        next(ImGui::GetFrameHeight());
+        DrawGridSizeField(std::floor(GRID_SIZE_WIDTH * fieldScale), showNames);
+
+        if (showReset) {
+            next(ImGui::GetFrameHeight());
             ImGui::BeginDisabled(GRID_SIZE == DEFAULT_GRID_SIZE);
             if (ImGuiDrawFunctions::ResetIconButton("##EditorGridSizeDefault")) GRID_SIZE = DEFAULT_GRID_SIZE;
             ImGui::EndDisabled();
         }
 
-        {
-            // Same order as GridStyle.
-            static constexpr const char* labelKeys[] = {
-                "editor.grid.style.dots",
-                "editor.grid.style.lines",
-            };
-            static_assert(std::size(labelKeys) == static_cast<size_t>(GridStyle::Count));
+        next(MAP_TOOLBAR_BUTTON_SIZE);
+        if (MapToolbarToggle("snap_grid", ICON_FA_MAGNET, "SG", Get("editor.grid.snap_to_grid"),
+                             FormatKeyBinds(Get("editor.tooltip.grid.snap_to_grid")), gridSnapEnabled))
+            gridSnapEnabled = !gridSnapEnabled;
 
-            const int current = static_cast<int>(gridStyle);
+        next(MAP_TOOLBAR_BUTTON_SIZE);
+        if (MapToolbarToggle("snap_points", ICON_FA_DRAW_POLYGON, "SP", Get("editor.grid.snap_to_points"),
+                             FormatKeyBinds(Get("editor.tooltip.grid.snap_to_points")), vertexSnapEnabled))
+            vertexSnapEnabled = !vertexSnapEnabled;
 
-            if (SearchCombo::Begin(LabelRow(Get("editor.grid.style")).c_str(), Get(labelKeys[current]).c_str())) {
-                for (int style = 0; style < static_cast<int>(GridStyle::Count); ++style) {
-                    const bool selected = style == current;
-                    if (SearchCombo::Item(Get(labelKeys[style]).c_str(), selected)) {
-                        gridStyle = static_cast<GridStyle>(style);
-                        SaveUserSettings();
-                    }
-                }
-                SearchCombo::End();
-            }
-            HoverTooltip(Get("editor.tooltip.grid.style").c_str());
-        }
+        next(MAP_TOOLBAR_BUTTON_SIZE);
+        MapToolbarMenuButton(MapToolbarMenu::Grid, "grid", ICON_FA_BORDER_ALL, "Gr", Get("editor.grid.menu"),
+                             Get("editor.tooltip.grid.menu"), &DrawGridMenuFields);
 
-        RowLabel(Get("editor.grid.snap").c_str());
-        CheckboxGrid({
-            {"editor.grid.snap.grid", &gridSnapEnabled, "editor.tooltip.grid.snap_to_grid"},
-            {"editor.grid.snap.points", &vertexSnapEnabled, "editor.tooltip.grid.snap_to_points"},
-        });
+        separator();
+
+        // ---- Background texture
+        next(MAP_TOOLBAR_BUTTON_SIZE);
+        MapToolbarMenuButton(MapToolbarMenu::Background, "background", ICON_FA_IMAGE, "Bg", Get("editor.grid.background_image"),
+                             Get("editor.tooltip.grid.background_image"), &DrawBackgroundImageFields);
     }
 
-    // Grid & Snapping, then the grid's transform and the background texture.
-    void DrawGridSnappingSection() {
-        if (PanelSection("editor.grid.title", "grid")) DrawGridFields();
+    // A strip along the top of the Map panel, above the canvas, so the
+    // windows around the panel never cover it.
+    void DrawMapToolbar() {
+        const ImVec2 start = ImGui::GetCursorScreenPos();
+        const float width = ImGui::GetContentRegionAvail().x;
+        const float height = MAP_TOOLBAR_BUTTON_SIZE + MAP_TOOLBAR_PADDING * 2.0f;
 
-        Level& level = LevelManager::CurrentLevel();
+        ImGui::GetWindowDrawList()->AddRectFilled(start, ImVec2(start.x + width, start.y + height), ImGui::GetColorU32(ImGuiCol_MenuBarBg));
 
-        // ---- Grid transform: where the grid's origin is and how it's turned.
-        if (PanelSection("editor.grid.transform", "grid_transform", false)) {
-            EditorGridTransform& grid = level.gridTransform;
+        // Centred, by last frame's width.
+        static float itemsWidth = 0.0f;
+        ImGui::SetCursorScreenPos(ImVec2(start.x + std::floor(std::max(MAP_TOOLBAR_PADDING, (width - itemsWidth) * 0.5f)),
+                                         start.y + MAP_TOOLBAR_PADDING));
 
-            if (ImGui::DragFloat2(LabelRow(Get("editor.grid.origin")).c_str(), &grid.origin.x, 0.25f, 0.0f, 0.0f, "%.2f"))
-                MarkUnsavedChanges();
-            HoverTooltip(FormatKeyBinds(Get("editor.tooltip.grid.origin")).c_str());
+        ImGui::BeginGroup();
+        DrawMapToolbarItems(width - MAP_TOOLBAR_PADDING * 2.0f);
+        ImGui::EndGroup();
+        itemsWidth = ImGui::GetItemRectSize().x;
 
-            if (ImGui::DragFloat(LabelRow(Get("editor.grid.angle")).c_str(), &grid.angle, 0.25f, -360.0f, 360.0f, "%.2f"))
-                MarkUnsavedChanges();
-            HoverTooltip(Get("editor.tooltip.grid.angle").c_str());
-
-            ImGui::BeginDisabled(selectedWallID == INVALID_ID);
-            if (ImGui::Button((Get("editor.grid.align_to_wall") + "##EditorGridAlign").c_str())) AlignGridToWall(selectedWallID);
-            ImGui::EndDisabled();
-            HoverTooltip(FormatKeyBinds(Get("editor.tooltip.grid.align_to_wall")).c_str());
-
-            ImGui::SameLine();
-            ImGui::BeginDisabled(grid.IsDefault());
-            if (ImGui::Button((Get("editor.grid.reset") + "##EditorGridReset").c_str())) ResetGridTransform();
-            ImGui::EndDisabled();
-            HoverTooltip(FormatKeyBinds(Get("editor.tooltip.grid.reset")).c_str());
-        }
-
-        // ---- Background image to trace over.
-        if (PanelSection("editor.grid.background_image", "background_texture", false)) {
-            EditorBackgroundImage& image = level.backgroundImage;
-
-            RowLabel(Get("editor.grid.background_image.texture").c_str());
-            if (DrawTextureThumbnailField(image.texture, 48.0f))
-                MarkUnsavedChanges();
-
-            if (CheckboxRow((Get("editor.grid.background_image.visible") + "##EditorBackgroundVisible").c_str(), &image.visible))
-                MarkUnsavedChanges();
-
-            if (ImGui::DragFloat(LabelRow(Get("editor.grid.background_image.scale")).c_str(), &image.scale, 0.005f, 0.001f, 1000.0f, "%.3f")) {
-                image.scale = std::max(image.scale, 0.001f);
-                MarkUnsavedChanges();
-            }
-            HoverTooltip(Get("editor.tooltip.grid.background_image.scale").c_str());
-
-            if (ImGui::SliderFloat(LabelRow(Get("editor.grid.background_image.opacity")).c_str(), &image.opacity, 0.0f, 1.0f, "%.2f"))
-                MarkUnsavedChanges();
-        }
+        ImGui::SetCursorScreenPos(ImVec2(start.x, start.y + height));
     }
 
     // A localised format string with one %d filled in.
@@ -8479,53 +8663,10 @@ namespace MapEditorInternal {
 
         ImGui::Begin(panelTitle.c_str());
 
-        // ---- View: what the map shows, and what the mouse can reach on it ----
-        if (PanelSection("editor.view", "view")) {
-            {
-                // Same order as TextureViewMode.
-                static constexpr const char* labelKeys[] = {
-                    "editor.texture_view_mode.off",
-                    "editor.texture_view_mode.floor",
-                    "editor.texture_view_mode.ceiling",
-                    "editor.texture_view_mode.brightness",
-                    "editor.texture_view_mode.floor_height",
-                    "editor.texture_view_mode.ceiling_height",
-                    "editor.texture_view_mode.room_height",
-                };
-                static_assert(std::size(labelKeys) == static_cast<size_t>(TextureViewMode::Count));
+        // What every mode shares (view, grid, background texture) is on the Map
+        // panel's toolbar (DrawMapToolbar).
 
-                const int current = static_cast<int>(textureViewMode);
-
-                if (SearchCombo::Begin(LabelRow(Get("editor.texture_view_mode")).c_str(), Get(labelKeys[current]).c_str())) {
-                    for (int mode = 0; mode < static_cast<int>(TextureViewMode::Count); ++mode) {
-                        const bool selected = mode == current;
-                        if (SearchCombo::Item(Get(labelKeys[mode]).c_str(), selected))
-                            textureViewMode = static_cast<TextureViewMode>(mode);
-                    }
-                    SearchCombo::End();
-                }
-                HoverTooltip(FormatKeyBinds(Get("editor.tooltip.texture_view_mode")).c_str());
-            }
-
-            // ---- Layers: what the mouse can reach on the canvas ---------------
-            {
-                RowLabel(Get("editor.canvas_layers").c_str());
-                CheckboxGrid({
-                    {"editor.canvas_layers.entities", &canvasLayerEntities, "editor.tooltip.canvas_layers"},
-                    {"editor.canvas_layers.walls", &canvasLayerWalls, "editor.tooltip.canvas_layers"},
-                    {"editor.canvas_layers.linedefs", &canvasLayerLinedefs, "editor.tooltip.canvas_layers"},
-                    {"editor.canvas_layers.sectors", &canvasLayerSectors, "editor.tooltip.canvas_layers"},
-                });
-            }
-        }
-
-        // ---- Grid & snapping (visible in every mode - Geometry Mode's
-        // wall/endpoint dragging and every Sector drawing tool both
-        // read GRID_SIZE/gridSnapEnabled/vertexSnapEnabled) -----------------
-        DrawGridSnappingSection();
-
-        // ---- Mode: below what every mode shares, above its own sections ----
-        ImGui::Spacing();
+        // ---- Mode: above its own sections ----
         DrawMode();
         ImGui::Spacing();
 
