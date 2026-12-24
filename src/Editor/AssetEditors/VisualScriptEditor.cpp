@@ -97,7 +97,7 @@ namespace {
             {"Input", "input"}, {"Cursor", "input"}, {"Audio", "audio"}, {"Music", "audio"}, {"Renderer", "rendering"}, {"Game.Sky", "rendering"},
             {"Game", "game"}, {"GameTime", "game"}, {"LevelInfo", "game"}, {"SaveGameInfo", "game"}, {"Saving", "game"}, {"Debug", "game"},
         };
-        if (def.key.starts_with("global.")) return "entity"; // this entity, this sector
+        if (def.key.starts_with("global.")) return "entity";
         if (def.category == "mathT") return def.group.starts_with("Vector") || def.group == "quaternion" ? "vector" : "math";
         const auto found = sections.find(def.category);
         return found == sections.end() ? "other" : found->second;
@@ -124,6 +124,9 @@ namespace {
         }
     };
 
+    // This entity and this sector: at the top of the Variables tab instead.
+    constexpr const char* THIS_BLOCKS[] = {"global.entity", "global.sector"};
+
     // Types with this many blocks get Get, Set and Actions headers.
     constexpr std::size_t SPLIT_TYPE_AT = 10;
 
@@ -141,6 +144,7 @@ namespace {
         for (const BlockDef& def : defs) ++counts[def.category];
 
         for (const BlockDef& def : defs) {
+            if (std::ranges::find(THIS_BLOCKS, def.key) != std::end(THIS_BLOCKS)) continue;
             Folder* folder = &*std::ranges::find(folders, SectionOf(def), &Folder::name);
             const std::string prefix = def.key.substr(0, def.key.find('.'));
             const bool ofType = prefix == "get" || prefix == "set" || (prefix == "call" && def.category != "flow");
@@ -669,14 +673,7 @@ void VisualScriptEditor::DrawPalette(Document& document) {
             }
             else for (const Folder& folder : PaletteFolders()) DrawFolder(folder, true, row);
 
-            if (pulled) StartNewBlock(document, picked);
-            else if (!picked.empty()) {
-                // Clicked: into the middle of the canvas.
-                const ImVec2 middle((document.canvasMin.x + document.canvasMax.x) * 0.5f, (document.canvasMin.y + document.canvasMax.y) * 0.4f);
-                document.selected = CreateFromPalette(document.graph, picked, {(middle.x - document.canvasMin.x) / document.zoom - document.pan.x,
-                                                                        (middle.y - document.canvasMin.y) / document.zoom - document.pan.y});
-                document.touched = true;
-            }
+            TakeBlock(document, picked, pulled);
         }
         ImGui::EndChild();
         ImGui::EndTabItem();
@@ -691,6 +688,16 @@ void VisualScriptEditor::DrawPalette(Document& document) {
 }
 
 void VisualScriptEditor::DrawVariables(Document& document) {
+    for (const char* key : THIS_BLOCKS) {
+        const BlockDef* def = VS::FindBlockDef(key);
+        if (!def) continue;
+        bool dragged = false;
+        const bool clicked = BlockRow(*def, nullptr, dragged);
+        const bool pulled = dragged && document.action == Action::None;
+        if (clicked || pulled) TakeBlock(document, def->key, pulled);
+    }
+    ImGui::Separator();
+
     if (ImGui::Button(Get("editor.vs.ui.add_variable").c_str(), ImVec2(-FLT_MIN, 0.0f))) {
         std::string name = "value";
         for (int i = 2; std::ranges::find(document.graph.variables, name, &VS::Variable::name) != document.graph.variables.end(); ++i) name = "value" + std::to_string(i);
@@ -1273,6 +1280,20 @@ void VisualScriptEditor::StartBlockDrag(Document& document, const BlockId id, co
     document.grab = grab;
     document.selected = id;
     document.action = Action::Blocks;
+    document.touched = true;
+}
+
+void VisualScriptEditor::TakeBlock(Document& document, const std::string& paletteKey, const bool pulled) {
+    if (paletteKey.empty()) return;
+    if (pulled) {
+        StartNewBlock(document, paletteKey);
+        return;
+    }
+
+    // Clicked: into the middle of the canvas.
+    const ImVec2 middle((document.canvasMin.x + document.canvasMax.x) * 0.5f, (document.canvasMin.y + document.canvasMax.y) * 0.4f);
+    document.selected = CreateFromPalette(document.graph, paletteKey, {(middle.x - document.canvasMin.x) / document.zoom - document.pan.x,
+                                                                       (middle.y - document.canvasMin.y) / document.zoom - document.pan.y});
     document.touched = true;
 }
 

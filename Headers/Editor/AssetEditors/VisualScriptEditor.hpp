@@ -160,6 +160,8 @@ private:
     void HandleMouse(Document& document, bool hovered, bool leftClicked);
     void HandleKeys(Document& document);
     void StartBlockDrag(Document& document, VS::BlockId id, ImVec2 grab);
+    // A block clicked in the lists, or pulled out of them.
+    void TakeBlock(Document& document, const std::string& paletteKey, bool pulled);
     void StartNewBlock(Document& document, const std::string& def);
     void DropBlocks(Document& document);
     void DropValue(Document& document);

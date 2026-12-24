@@ -3843,6 +3843,8 @@
   "editor.vs.block.logic.not": "NOT {0}",
   "editor.vs.block.logic.exists": "{0} != nil",
   "editor.vs.block.logic.select": "if {0} then {1} else {2}",
+  "editor.vs.block.global.entity": "this entity",
+  "editor.vs.block.global.sector": "this sector",
   "editor.vs.block.text.join": "concat {0} {1}",
   "editor.vs.block.vector.vector2": "Vector2 x {0} y {1}",
   "editor.vs.block.vector.vector3": "Vector3 x {0} y {1} z {2}",
