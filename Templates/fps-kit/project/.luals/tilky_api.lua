@@ -981,13 +981,42 @@ local Collider = {}
 ---@field viewBob boolean @Doom's view bob: the camera rises and falls while walking on the ground.
 ---@field viewBobAmount number @How far the view bob moves the camera up and down, in world units. Doom: 8.
 ---@field viewBobSpeed number @View bobs a second. Doom: 1.75.
+---@field airJumps number @How many more times the player can jump before landing. 1 = double jump.
+---@field airJumpPower number @Upward speed of a jump made in the air.
+---@field variableJumpHeight boolean @When true, letting go of the jump key early makes a shorter jump.
+---@field shortJumpMultiplier number @What the upward speed is multiplied by when the jump key is let go early.
+---@field canCrouch boolean @When true, the crouch key lowers the view and the collider.
+---@field toggleCrouch boolean @When true, one press crouches and the next stands up.
+---@field crouchHeight number @Height while crouched, as a share of the standing height (eyes and colliders).
+---@field crouchSpeed number @Movement speeds are multiplied by this while crouched.
+---@field crouchTime number @Seconds to go all the way down or up.
+---@field strafeTilt boolean @The view leans to the side the player is moving to.
+---@field strafeTiltAmount number @Degrees of lean at strafeSpeed. Negative leans the other way.
+---@field turnTilt boolean @The view leans into turns made with the mouse.
+---@field turnTiltAmount number @Degrees of lean when turning a full circle a second or faster.
+---@field tiltSpeed number @How quickly the strafe, turn and fall tilts follow the movement.
+---@field sideBob boolean @The view also swings left and right while walking.
+---@field sideBobAmount number @How far the view swings to each side at full speed, in world units.
+---@field fallTilt boolean @The view tips up while rising and down while falling.
+---@field fallTiltAmount number @Degrees of tip at fullFallSpeed. Negative tips the other way.
+---@field fallSway boolean @The view wobbles while falling, more the faster the fall.
+---@field fallSwayAmount number @Degrees of wobble at fullFallSpeed.
+---@field fallSwaySpeed number @Wobbles a second.
+---@field landingKick boolean @The view nods down when landing, more after a faster fall.
+---@field landingKickAmount number @Degrees of nod when landing at fullFallSpeed or faster.
+---@field landingKickSpeed number @How quickly the nod plays.
+---@field fullFallSpeed number @The falling speed where the falling and landing effects reach their full amounts.
+---@field runFov boolean @The view widens while running. camera.fov itself doesn't change.
+---@field runFovAmount number @Degrees added to the camera's fov at full running speed.
+---@field runFovSpeed number @How quickly the view widens and narrows.
+---@field isCrouching boolean @Down, or on the way down or up.
 ---@field friction number @Per second: how quickly the horizontal velocity closes in on the velocity the keys ask for. Each second the gap shrinks to e^-friction of itself. Doom: 3.445.
 ---@field airControl number @Multiplies friction while airborne. 1 = full control, 0 = none (Doom).
 ---@field sensitivityX number
 ---@field sensitivityY number
 ---@field velocity Vector3
 ---@field currentSpeed number
----@field currentEyeHeight number @eyeHeight plus this frame's view bob: where the camera is drawn from.
+---@field currentEyeHeight number @eyeHeight, lowered while crouching, plus this frame's view bob: where the camera is drawn from.
 local PlayerController = {}
 
 ---Perspective camera component.

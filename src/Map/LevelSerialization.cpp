@@ -2232,6 +2232,35 @@ namespace LevelSerialization {
             {"viewBob", c.viewBob},
             {"viewBobAmount", c.viewBobAmount},
             {"viewBobSpeed", c.viewBobSpeed},
+            {"coyoteTimeMs", c.coyoteTimeMs},
+            {"airJumps", c.airJumps},
+            {"airJumpPower", c.airJumpPower},
+            {"variableJumpHeight", c.variableJumpHeight},
+            {"shortJumpMultiplier", c.shortJumpMultiplier},
+            {"canCrouch", c.canCrouch},
+            {"toggleCrouch", c.toggleCrouch},
+            {"crouchHeight", c.crouchHeight},
+            {"crouchSpeed", c.crouchSpeed},
+            {"crouchTime", c.crouchTime},
+            {"strafeTilt", c.strafeTilt},
+            {"strafeTiltAmount", c.strafeTiltAmount},
+            {"turnTilt", c.turnTilt},
+            {"turnTiltAmount", c.turnTiltAmount},
+            {"tiltSpeed", c.tiltSpeed},
+            {"sideBob", c.sideBob},
+            {"sideBobAmount", c.sideBobAmount},
+            {"fallTilt", c.fallTilt},
+            {"fallTiltAmount", c.fallTiltAmount},
+            {"fallSway", c.fallSway},
+            {"fallSwayAmount", c.fallSwayAmount},
+            {"fallSwaySpeed", c.fallSwaySpeed},
+            {"landingKick", c.landingKick},
+            {"landingKickAmount", c.landingKickAmount},
+            {"landingKickSpeed", c.landingKickSpeed},
+            {"fullFallSpeed", c.fullFallSpeed},
+            {"runFov", c.runFov},
+            {"runFovAmount", c.runFovAmount},
+            {"runFovSpeed", c.runFovSpeed},
             {"sensitivityX", c.sensitivityX},
             {"sensitivityY", c.sensitivityY},
             {"minPitch", c.minPitch},
@@ -2248,6 +2277,7 @@ namespace LevelSerialization {
             {"rightKey", static_cast<int>(c.right)},
             {"jumpKey", static_cast<int>(c.jump)},
             {"runKey", static_cast<int>(c.run)},
+            {"crouchKey", static_cast<int>(c.crouch)},
             {"useReach", c.useReach},
             {"useRayType", static_cast<int>(c.useRayType)}
         };
@@ -2273,6 +2303,37 @@ namespace LevelSerialization {
         c.viewBob = j.value("viewBob", false);
         c.viewBobAmount = j.value("viewBobAmount", 8.0f);
         c.viewBobSpeed = j.value("viewBobSpeed", 1.75f);
+        // Files from before these have none of them, and their defaults are
+        // off, so they play and look the same.
+        c.coyoteTimeMs = j.value("coyoteTimeMs", c.coyoteTimeMs);
+        c.airJumps = j.value("airJumps", c.airJumps);
+        c.airJumpPower = j.value("airJumpPower", c.airJumpPower);
+        c.variableJumpHeight = j.value("variableJumpHeight", c.variableJumpHeight);
+        c.shortJumpMultiplier = j.value("shortJumpMultiplier", c.shortJumpMultiplier);
+        c.canCrouch = j.value("canCrouch", c.canCrouch);
+        c.toggleCrouch = j.value("toggleCrouch", c.toggleCrouch);
+        c.crouchHeight = j.value("crouchHeight", c.crouchHeight);
+        c.crouchSpeed = j.value("crouchSpeed", c.crouchSpeed);
+        c.crouchTime = j.value("crouchTime", c.crouchTime);
+        c.strafeTilt = j.value("strafeTilt", c.strafeTilt);
+        c.strafeTiltAmount = j.value("strafeTiltAmount", c.strafeTiltAmount);
+        c.turnTilt = j.value("turnTilt", c.turnTilt);
+        c.turnTiltAmount = j.value("turnTiltAmount", c.turnTiltAmount);
+        c.tiltSpeed = j.value("tiltSpeed", c.tiltSpeed);
+        c.sideBob = j.value("sideBob", c.sideBob);
+        c.sideBobAmount = j.value("sideBobAmount", c.sideBobAmount);
+        c.fallTilt = j.value("fallTilt", c.fallTilt);
+        c.fallTiltAmount = j.value("fallTiltAmount", c.fallTiltAmount);
+        c.fallSway = j.value("fallSway", c.fallSway);
+        c.fallSwayAmount = j.value("fallSwayAmount", c.fallSwayAmount);
+        c.fallSwaySpeed = j.value("fallSwaySpeed", c.fallSwaySpeed);
+        c.landingKick = j.value("landingKick", c.landingKick);
+        c.landingKickAmount = j.value("landingKickAmount", c.landingKickAmount);
+        c.landingKickSpeed = j.value("landingKickSpeed", c.landingKickSpeed);
+        c.fullFallSpeed = j.value("fullFallSpeed", c.fullFallSpeed);
+        c.runFov = j.value("runFov", c.runFov);
+        c.runFovAmount = j.value("runFovAmount", c.runFovAmount);
+        c.runFovSpeed = j.value("runFovSpeed", c.runFovSpeed);
         c.sensitivityX = j.value("sensitivityX", 0.5f);
         c.sensitivityY = j.value("sensitivityY", 0.5f);
         c.maxPitch = j.value("maxPitch", 89.0f);
@@ -2291,6 +2352,7 @@ namespace LevelSerialization {
         c.right = static_cast<SDL_Scancode>(j.value("rightKey", static_cast<int>(SDL_SCANCODE_D)));
         c.jump = static_cast<SDL_Scancode>(j.value("jumpKey", static_cast<int>(SDL_SCANCODE_SPACE)));
         c.run = static_cast<SDL_Scancode>(j.value("runKey", static_cast<int>(SDL_SCANCODE_LSHIFT)));
+        c.crouch = static_cast<SDL_Scancode>(j.value("crouchKey", static_cast<int>(SDL_SCANCODE_LCTRL)));
         c.useReach = j.value("useReach", 16.0f);
         c.useRayType = static_cast<RayType>(std::clamp(j.value("useRayType", static_cast<int>(RayType::INTERACT)),
                                                        0, static_cast<int>(RayType::COUNT) - 1));

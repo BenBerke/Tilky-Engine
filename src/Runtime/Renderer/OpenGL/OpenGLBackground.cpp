@@ -1,4 +1,5 @@
 #include "Headers/Runtime/Renderer/OpenGL/OpenGL.hpp"
+#include "Headers/Runtime/Gameplay/CameraSystem.hpp"
 
 #include <array>
 #include <cmath>
@@ -52,10 +53,11 @@ void OpenGL::DrawBackground(const ComponentCamera& camera, const SkySettings& sk
         if (textureIDs[0] == 0) mode = SKY_NONE;
     }
 
-    // Same basis as Matrix4::LookAt, so the sky lines up with the world.
-    const Vector3 forward = Vector3Math::Normalized(camera.forward);
-    const Vector3 right = Vector3Math::Normalized(Vector3Math::Cross(forward, {0.0f, 1.0f, 0.0f}));
-    const Vector3 up = Vector3Math::Cross(right, forward);
+    // The view matrix's own axes, so the sky lines up with the world however
+    // the view leans.
+    const Vector3 forward = CameraSystem::ViewForward(camera.view);
+    const Vector3 right = CameraSystem::ViewRight(camera.view);
+    const Vector3 up = CameraSystem::ViewUp(camera.view);
 
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
@@ -68,7 +70,7 @@ void OpenGL::DrawBackground(const ComponentCamera& camera, const SkySettings& sk
     glUniform3f(glGetUniformLocation(program, "cameraForward"), forward.x, forward.y, forward.z);
     glUniform3f(glGetUniformLocation(program, "cameraRight"), right.x, right.y, right.z);
     glUniform3f(glGetUniformLocation(program, "cameraUp"), up.x, up.y, up.z);
-    glUniform1f(glGetUniformLocation(program, "tanHalfFovY"), std::tan(camera.fov * Constants::DegToRad * 0.5f));
+    glUniform1f(glGetUniformLocation(program, "tanHalfFovY"), std::tan(CameraSystem::DrawnFov(camera) * Constants::DegToRad * 0.5f));
     glUniform1f(glGetUniformLocation(program, "aspect"), camera.aspectRatio);
     glUniform1f(glGetUniformLocation(program, "rotation"), (sky.rotation + sky.spin) * Constants::DegToRad);
     glUniform1f(glGetUniformLocation(program, "horizonOffset"), sky.horizonOffset * Constants::DegToRad);

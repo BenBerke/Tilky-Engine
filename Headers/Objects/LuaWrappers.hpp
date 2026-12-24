@@ -1703,7 +1703,7 @@ struct ScriptCamera {
         Vector3 eye = transform->position;
 
         for (const ComponentPlayerController* controller : level->playerControllers.GetAll(ownerID))
-            if (controller->isActive) eye.y += controller->eyeHeight;
+            if (controller->isActive) eye.y += controller->EyeHeight();
 
         return eye;
     }
@@ -1730,7 +1730,7 @@ struct ScriptCamera {
         const float depth = Vector3Math::Dot(delta, forward);
         if (depth <= Constants::Epsilon) return std::nullopt;
 
-        const float tanHalfFov = std::tan(camera->fov * 0.5f * Constants::DegToRad);
+        const float tanHalfFov = std::tan(CameraSystem::DrawnFov(*camera) * 0.5f * Constants::DegToRad);
         const float ndcX = Vector3Math::Dot(delta, right) / (depth * tanHalfFov * camera->aspectRatio);
         const float ndcY = Vector3Math::Dot(delta, up) / (depth * tanHalfFov);
 
@@ -1746,7 +1746,7 @@ struct ScriptCamera {
         Vector3 forward, right, up;
         GetViewBasis(*camera, forward, right, up);
 
-        const float tanHalfFov = std::tan(camera->fov * 0.5f * Constants::DegToRad);
+        const float tanHalfFov = std::tan(CameraSystem::DrawnFov(*camera) * 0.5f * Constants::DegToRad);
         const float ndcX = x * 2.0f - 1.0f;
         const float ndcY = 1.0f - y * 2.0f;
 
@@ -1756,15 +1756,10 @@ struct ScriptCamera {
     }
 
 private:
-    // Same axes as Matrix4::LookAt. Right comes from yaw alone so it stays
-    // defined when looking straight up or down.
+    // The drawn view's axes, the player's view effects included, so screen
+    // points match the picture.
     static void GetViewBasis(const ComponentCamera& camera, Vector3& forward, Vector3& right, Vector3& up) {
-        forward = CameraSystem::GetCameraForwardEngineSpace(camera.yaw, camera.pitch);
-
-        const float yawRadians = camera.yaw * Constants::DegToRad;
-        right = {-std::cos(yawRadians), 0.0f, std::sin(yawRadians)};
-
-        up = Vector3Math::Cross(right, forward);
+        CameraSystem::DrawnBasis(camera, forward, right, up);
     }
 
 public:

@@ -74,7 +74,7 @@ void OpenGL::SetSceneCamera(const ComponentCamera& camera, const Vector3& eye) c
     glUniform3f(cameraWorldPosUniform, eye.x, eye.y, eye.z);
 
     // Sky surfaces' Cylinder rows follow the field of view, as the background's.
-    glUniform1f(tanHalfFovYUniform, std::tan(camera.fov * Constants::DegToRad * 0.5f));
+    glUniform1f(tanHalfFovYUniform, std::tan(CameraSystem::DrawnFov(camera) * Constants::DegToRad * 0.5f));
 }
 
 void OpenGL::SetupSceneShader(const Level& level, const ComponentCamera& camera, const Vector3& eye) {

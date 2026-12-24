@@ -190,7 +190,7 @@ void Vulkan::SetSceneCamera(const ComponentCamera& camera, const Vector3& eye) {
     SetVec3("uCameraWorldPos", eye.x, eye.y, eye.z);
 
     // Sky surfaces' Cylinder rows follow the field of view, as the background's.
-    SetFloat("uTanHalfFovY", std::tan(camera.fov * Constants::DegToRad * 0.5f));
+    SetFloat("uTanHalfFovY", std::tan(CameraSystem::DrawnFov(camera) * Constants::DegToRad * 0.5f));
 }
 
 void Vulkan::SetupSceneShader(const Level& level, const ComponentCamera& camera, const Vector3& eye) {
@@ -969,10 +969,11 @@ void Vulkan::DrawBackground(const ComponentCamera& camera, const SkySettings& sk
     // Equirectangular clamps at the poles; DOOM's cylinder repeats both ways.
     const uint32_t flatSampler = sky.mode == SkyMode::Cylinder ? SAMPLER_STANDALONE : SAMPLER_STANDALONE_REPEAT_CLAMP;
 
-    // Same basis as Matrix4::LookAt, so the sky lines up with the world.
-    const Vector3 forward = Vector3Math::Normalized(camera.forward);
-    const Vector3 right = Vector3Math::Normalized(Vector3Math::Cross(forward, {0.0f, 1.0f, 0.0f}));
-    const Vector3 up = Vector3Math::Cross(right, forward);
+    // The view matrix's own axes, so the sky lines up with the world however
+    // the view leans.
+    const Vector3 forward = CameraSystem::ViewForward(camera.view);
+    const Vector3 right = CameraSystem::ViewRight(camera.view);
+    const Vector3 up = CameraSystem::ViewUp(camera.view);
 
     state.depthTest = false;
     state.depthWrite = false;
@@ -985,7 +986,7 @@ void Vulkan::DrawBackground(const ComponentCamera& camera, const SkySettings& sk
     SetVec3("cameraForward", forward.x, forward.y, forward.z);
     SetVec3("cameraRight", right.x, right.y, right.z);
     SetVec3("cameraUp", up.x, up.y, up.z);
-    SetFloat("tanHalfFovY", std::tan(camera.fov * Constants::DegToRad * 0.5f));
+    SetFloat("tanHalfFovY", std::tan(CameraSystem::DrawnFov(camera) * Constants::DegToRad * 0.5f));
     SetFloat("aspect", camera.aspectRatio);
     SetFloat("rotation", (sky.rotation + sky.spin) * Constants::DegToRad);
     SetFloat("horizonOffset", sky.horizonOffset * Constants::DegToRad);

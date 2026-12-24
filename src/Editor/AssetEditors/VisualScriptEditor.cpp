@@ -18,6 +18,7 @@
 
 #include "EditorInternal.hpp"
 #include "Headers/Editor/AssetBrowser/AssetBrowser.hpp"
+#include "Headers/Editor/CodeEditor/ScriptIntellisense.hpp"
 #include "Headers/Editor/VS/VSFile.hpp"
 #include "Headers/Editor/Widgets/EditorStyle.hpp"
 #include "Headers/Editor/Widgets/ImGuiDrawFunctions.hpp"
@@ -25,6 +26,7 @@
 #include "Headers/Engine/Local/Local.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaScriptCompiler.hpp"
+#include "Headers/TagRegistry.hpp"
 #include "External/tracy/profiler/src/profiler/IconsFontAwesome6.h"
 
 namespace fs = std::filesystem;
@@ -253,22 +255,32 @@ namespace {
         return buffer;
     }
 
+    // At most 40 characters, with "..." for the rest.
+    std::string Shorten(std::string text) {
+        if (text.size() <= 40) return text;
+        std::size_t end = 37;
+        while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) --end; // not inside a UTF-8 character
+        text.resize(end);
+        return text + "...";
+    }
+
     // What a slot shows when no block is plugged in. Empty: nothing is there.
     std::string InputText(const VS::Graph& graph, const SlotDef* slot, const VS::Input& input) {
         if (const double* number = std::get_if<double>(&input)) return NumberText(*number);
         if (const bool* value = std::get_if<bool>(&input)) return Get(*value ? "editor.vs.ui.true" : "editor.vs.ui.false");
         if (const VS::EnumValue* value = std::get_if<VS::EnumValue>(&input)) return value->value;
         if (const VS::LocalRef* local = std::get_if<VS::LocalRef>(&input)) return ParameterName(local->name);
+        if (const VS::TextList* list = std::get_if<VS::TextList>(&input)) {
+            std::string all;
+            for (const std::string& text : list->texts) all += (all.empty() ? "" : ", ") + text;
+            return Shorten(std::move(all));
+        }
 
         if (const std::string* text = std::get_if<std::string>(&input)) {
             if (slot && slot->kind == SlotKind::Name) return *text;
-            std::string line = text->substr(0, text->find('\n'));
-            if (line.size() > 40) {
-                std::size_t end = 37;
-                while (end > 0 && (static_cast<unsigned char>(line[end]) & 0xC0) == 0x80) --end; // not inside a UTF-8 character
-                line.resize(end);
-            }
-            return "\"" + line + (line.size() < text->size() ? "..." : "") + "\"";
+            const std::string line = text->substr(0, text->find('\n'));
+            const std::string shown = Shorten(line);
+            return "\"" + shown + (shown == line && line.size() < text->size() ? "..." : "") + "\"";
         }
         if (const VS::VariableRef* ref = std::get_if<VS::VariableRef>(&input)) {
             const VS::Variable* variable = graph.FindVariable(ref->id);
@@ -369,6 +381,48 @@ namespace {
             SearchCombo::End();
         }
         return changed;
+    }
+
+    // Whether a slot is a list of tag names: a string[] called "requiredTags".
+    bool IsTagList(const SlotDef& slot) {
+        return VS::TypesFit("string[]", slot.type) && slot.type != "any" && slot.name.ends_with('s')
+            && ScriptIntellisense::StringKindOfParam({}, slot.name.substr(0, slot.name.size() - 1)) == ScriptIntellisense::StringKind::Tag;
+    }
+
+    // The picked tags, each with a button that takes it out, and a dropdown
+    // with the project's other tags. True if it changed.
+    bool EditTagList(VS::Input& input) {
+        const VS::TextList* picked = std::get_if<VS::TextList>(&input);
+        std::vector<std::string> tags = picked ? picked->texts : std::vector<std::string>();
+        const std::size_t before = tags.size();
+
+        // Also those the project doesn't have (any more), or they couldn't be removed.
+        std::size_t removed = tags.size();
+        for (std::size_t i = 0; i < tags.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            if (ImGui::SmallButton("x")) removed = i;
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", Get("editor.tooltip.tag_delete").c_str());
+            ImGui::SameLine();
+            ImGui::TextUnformatted(tags[i].c_str());
+            ImGui::PopID();
+        }
+        if (removed < tags.size()) tags.erase(tags.begin() + static_cast<std::ptrdiff_t>(removed));
+
+        std::vector<std::string> others;
+        for (const auto& [name, id] : TagRegistry::GetAllOfKind(TagRegistry::TagKind::NORMAL))
+            if (std::ranges::find(tags, name) == tags.end()) others.push_back(name);
+
+        ImGui::SetNextItemWidth(220.0f);
+        ImGui::BeginDisabled(others.empty());
+        if (SearchCombo::Begin("##tags", Get(others.empty() ? "tags.none_available" : "tags.add_placeholder").c_str())) {
+            for (const std::string& name : others) if (SearchCombo::Item(name)) tags.push_back(name);
+            SearchCombo::End();
+        }
+        ImGui::EndDisabled();
+
+        if (tags.size() == before) return false;
+        input = tags.empty() ? VS::Input() : VS::Input(VS::TextList{std::move(tags)});
+        return true;
     }
 
     // The types a slot takes, one by one: "Entity|Vector3" -> Entity, Vector3.
@@ -1801,7 +1855,10 @@ void VisualScriptEditor::DrawSlotPopup(Document& document) {
         if (const std::string type = VS::InputType(document.graph, block->inputs[slot->sameTypeAs]); !type.empty()) wanted = type;
     ImGui::TextDisabled("%s: %s", ParameterName(slot->name).c_str(), wanted.c_str());
 
-    if (slot->kind == SlotKind::Value) {
+    if (slot->kind == SlotKind::Value && IsTagList(*slot)) {
+        if (EditTagList(input)) document.touched = true;
+    }
+    else if (slot->kind == SlotKind::Value) {
         // A value typed in, of each kind the slot takes.
         const std::vector<std::string> types = SplitTypes(wanted);
         struct Literal { const char* type; const char* label; VS::Input start; };

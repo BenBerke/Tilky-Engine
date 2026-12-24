@@ -22,13 +22,13 @@ Vector3 ComponentTransform::LocalToWorld(const Vector3& offset) const {
 }
 
 Vector3 ComponentCollider::Base(const ComponentTransform& transform) const {
-    return transform.LocalToWorld({offset.x * transform.scale.x, offset.y * transform.scale.y, offset.z * transform.scale.z});
+    return transform.LocalToWorld({offset.x * transform.scale.x, offset.y * heightScale * transform.scale.y, offset.z * transform.scale.z});
 }
 
 Vector3 ComponentCollider::WorldSize(const ComponentTransform& transform) const {
     return {
         std::max(0.0f, scale.x * std::abs(transform.scale.x)),
-        std::max(0.0f, scale.y * std::abs(transform.scale.y)),
+        std::max(0.0f, scale.y * heightScale * std::abs(transform.scale.y)),
         std::max(0.0f, scale.z * std::abs(transform.scale.z))
     };
 }
@@ -38,7 +38,7 @@ float ComponentCollider::Radius(const ComponentTransform& transform) const {
 }
 
 float ComponentCollider::Height(const ComponentTransform& transform) const {
-    if (type == COLLIDERTYPE_CAPSULE) return std::max(scale.y * std::abs(transform.scale.y), Radius(transform) * 2.0f);
+    if (type == COLLIDERTYPE_CAPSULE) return std::max(scale.y * heightScale * std::abs(transform.scale.y), Radius(transform) * 2.0f);
     if (type == COLLIDERTYPE_SPHERE) return Radius(transform) * 2.0f;
     return WorldSize(transform).y;
 }

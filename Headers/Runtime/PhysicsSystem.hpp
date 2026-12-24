@@ -68,6 +68,11 @@ namespace PhysicsSystem {
     // down between sectors. Null when the entity has none.
     const ComponentCollider* FindBaseCollider(const Level& level, ID ownerID);
 
+    // Could the entity's solid colliders take this ComponentCollider::heightScale
+    // where they are? False when growing to it would push one into a ceiling,
+    // a wall or another body it isn't touching now. Walls are as of the last Run.
+    [[nodiscard]] bool HasRoomForHeight(const Level& level, ID ownerID, float heightScale);
+
     // True when the collider's shape, as physics sees it, touches or overlaps
     // the sphere. Its active and trigger flags aren't checked.
     [[nodiscard]] bool ColliderOverlapsSphere(const ComponentTransform& transform, const ComponentCollider& collider,

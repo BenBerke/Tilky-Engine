@@ -383,7 +383,9 @@ namespace GameSaves {
         });
         components["playerControllers"] = StorageToJson(level.playerControllers.components, [](const ComponentPlayerController& c) -> json {
             return {{"currentSpeed", c.currentSpeed}, {"viewBobTime", c.viewBobTime}, {"viewBobCurrent", c.viewBobCurrent},
-                    {"viewBobOffset", c.viewBobOffset}, {"currentEyeHeight", c.currentEyeHeight}};
+                    {"viewBobOffset", c.viewBobOffset}, {"currentEyeHeight", c.currentEyeHeight},
+                    {"airJumpsUsed", c.airJumpsUsed}, {"crouchAmount", c.crouchAmount},
+                    {"crouchToggled", c.crouchToggled}, {"crouchScale", c.crouchScale}};
         });
         components["cameras"] = StorageToJson(level.cameras.components, [](const ComponentCamera& c) -> json {
             return {{"stepOffsetY", c.stepOffsetY}, {"stepOffsetSpeed", c.stepOffsetSpeed},
@@ -488,6 +490,10 @@ namespace GameSaves {
             ReadField(j, "viewBobCurrent", c.viewBobCurrent);
             ReadField(j, "viewBobOffset", c.viewBobOffset);
             ReadField(j, "currentEyeHeight", c.currentEyeHeight);
+            ReadField(j, "airJumpsUsed", c.airJumpsUsed);
+            ReadField(j, "crouchAmount", c.crouchAmount);
+            ReadField(j, "crouchToggled", c.crouchToggled);
+            ReadField(j, "crouchScale", c.crouchScale);
         });
         StorageFromJson(components, "cameras", level.cameras, [](const json& j, ComponentCamera& c) {
             ReadField(j, "stepOffsetY", c.stepOffsetY);

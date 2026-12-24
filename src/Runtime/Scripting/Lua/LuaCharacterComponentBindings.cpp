@@ -234,6 +234,46 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
             &ScriptPlayerController::SetSensitivityY
         ),
 
+#define TILKY_PLAYER_FIELD(type, name) \
+        #name, luau::property( \
+            [](const ScriptPlayerController& self) { const auto* c = self.GetComponent(); return c != nullptr ? c->name : type{}; }, \
+            [](const ScriptPlayerController& self, const type value) { if (auto* c = self.GetComponent()) c->name = value; })
+
+        TILKY_PLAYER_FIELD(int, airJumps),
+        TILKY_PLAYER_FIELD(float, airJumpPower),
+        TILKY_PLAYER_FIELD(bool, variableJumpHeight),
+        TILKY_PLAYER_FIELD(float, shortJumpMultiplier),
+        TILKY_PLAYER_FIELD(bool, canCrouch),
+        TILKY_PLAYER_FIELD(bool, toggleCrouch),
+        TILKY_PLAYER_FIELD(float, crouchHeight),
+        TILKY_PLAYER_FIELD(float, crouchSpeed),
+        TILKY_PLAYER_FIELD(float, crouchTime),
+        TILKY_PLAYER_FIELD(bool, strafeTilt),
+        TILKY_PLAYER_FIELD(float, strafeTiltAmount),
+        TILKY_PLAYER_FIELD(bool, turnTilt),
+        TILKY_PLAYER_FIELD(float, turnTiltAmount),
+        TILKY_PLAYER_FIELD(float, tiltSpeed),
+        TILKY_PLAYER_FIELD(bool, sideBob),
+        TILKY_PLAYER_FIELD(float, sideBobAmount),
+        TILKY_PLAYER_FIELD(bool, fallTilt),
+        TILKY_PLAYER_FIELD(float, fallTiltAmount),
+        TILKY_PLAYER_FIELD(bool, fallSway),
+        TILKY_PLAYER_FIELD(float, fallSwayAmount),
+        TILKY_PLAYER_FIELD(float, fallSwaySpeed),
+        TILKY_PLAYER_FIELD(bool, landingKick),
+        TILKY_PLAYER_FIELD(float, landingKickAmount),
+        TILKY_PLAYER_FIELD(float, landingKickSpeed),
+        TILKY_PLAYER_FIELD(float, fullFallSpeed),
+        TILKY_PLAYER_FIELD(bool, runFov),
+        TILKY_PLAYER_FIELD(float, runFovAmount),
+        TILKY_PLAYER_FIELD(float, runFovSpeed),
+#undef TILKY_PLAYER_FIELD
+
+        "isCrouching", luau::property([](const ScriptPlayerController& self) {
+            const auto* c = self.GetComponent();
+            return c != nullptr && c->crouchAmount > 0.0f;
+        }),
+
         "velocity", luau::property(&ScriptPlayerController::GetVelocity),
         "currentSpeed", luau::property(&ScriptPlayerController::GetCurrentSpeed),
         "currentEyeHeight", luau::property(&ScriptPlayerController::GetCurrentEyeHeight)

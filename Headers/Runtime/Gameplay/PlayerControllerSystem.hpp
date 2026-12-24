@@ -12,6 +12,8 @@
 
 #include "Headers/Math/Vector/Vector2.hpp"
 
+struct Level;
+
 namespace PlayerControllerSystem {
     inline Vector2 GetPlanarPosition(const ComponentTransform& transform) {
         return {transform.position.x,transform.position.z};
@@ -30,6 +32,10 @@ namespace PlayerControllerSystem {
         rigidbody.velocity.x = planarVelocity.x;
         rigidbody.velocity.z = planarVelocity.y;
     }
+
+    // Moves the controller toward crouching or standing as its keys ask, and
+    // scales the entity's colliders with it. Before Update, every frame.
+    void UpdateCrouch(Level& level, ComponentPlayerController& controller, float deltaTime);
 
     // ownCamera is the camera on the controller's entity (may be null). The
     // mouse only turns it while it is the active camera. Movement follows

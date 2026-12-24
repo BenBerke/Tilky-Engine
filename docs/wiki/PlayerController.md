@@ -84,6 +84,28 @@ How high a jump goes depends on Jump Strength and gravity. Gravity is the level'
 setting × the Rigidbody's **Gravity Scale**, 1225 units/s² with the defaults. With the default
 Jump Strength of 280, a jump peaks at roughly `280² / (2 × 1225) = 32` units.
 
+**Coyote Time**, **Air Jumps** and **Variable Jump Height** add to this. All three are off by default:
+
+- **Coyote Time Milliseconds**: a jump still works this long after walking off an edge.
+- **Air Jumps**: how many more times the player can jump before landing, each at **Air Jump
+  Strength**. `1` is a double jump. A Coyote Time jump doesn't use one up.
+- **Variable Jump Height**: letting go of the jump key while rising multiplies the upward speed by
+  **Short Jump Multiplier**, once per jump. A jump pad's faster throw is never cut short.
+
+### Crouching
+
+With **Can Crouch** ticked, holding the crouch key (Left Ctrl) lowers the player to **Crouch
+Height**, a share of their standing height. That goes for the eyes and for every Collider on the
+entity, so a crouched player fits under lower ceilings and shots pass over them. The feet stay where
+they are. `collider.scale` and `eyeHeight` keep their standing values.
+
+- A Capsule is never shorter than twice its radius: the default one (radius 16) goes down to 32.
+- Movement speeds are multiplied by **Crouch Speed Multiplier**, and going all the way down or up
+  takes **Crouch Time** seconds.
+- With **Toggle Crouch** ticked, one press goes down and the next stands up.
+- Letting go under a low ceiling, a door frame or another body leaves the player as high as they fit.
+  They stand up once there is room.
+
 ### View bob
 
 With **View Bob** ticked, the camera rises and falls while the player walks on the ground, like
@@ -94,6 +116,28 @@ every 20 tics). Only the drawn view moves: the use ray and the sound listener st
 `currentEyeHeight` gives the height the camera is drawn from this frame.
 
 Levels saved before View Bob existed load with it off.
+
+### View effects
+
+These move the **drawn view only**, and all of them are off by default. The camera's `yaw`, `pitch`,
+`fov` and `forward`, `camera:Raycast`, `GetEyePosition()`, the use ray and the sound listener don't
+see them, so they never move the player's aim. While the view is tipped up or down, the middle of the
+screen is therefore a little off from where a shot goes. `camera:WorldToScreen` and
+`camera:ScreenToRay` do follow the picture.
+
+- **Strafe Tilt** leans the view to the side the player is moving to, and **Turn Tilt** leans it into
+  mouse turns (full at 360° a second). **Tilt Speed** is how quickly they follow.
+- **Side Bob** swings the view left and right while walking, one swing for every two view bobs. It
+  works with View Bob on or off.
+- **Fall Tilt** tips the view up while rising and down while falling. **Fall Sway** makes it wobble,
+  growing with the square of the falling speed.
+- **Landing Kick** nods the view down on landing, also growing with the square of the falling speed.
+  The Camera's **Smooth Stepping** already lowers the view on hard landings; the two add up.
+- **Full Fall Speed** is the falling speed where those three reach their full amounts.
+- **Run FOV** widens the view while running, on top of the Camera's own Field of View, so a script
+  that zooms with `camera.fov` still works. With **Always Run** on, running is the normal state.
+
+Negative tilt amounts lean the other way.
 
 ### Looking
 
@@ -130,6 +174,36 @@ the player's eye position, facing where they look.
 | **View Bob** | `viewBob` | on | The camera bobs while walking. See [View bob](#view-bob). |
 | **View Bob Amount** | `viewBobAmount` | `8` | Units up and down at full speed. Doom's. |
 | **View Bob Speed** | `viewBobSpeed` | `1.75` | Bobs a second. Doom's. |
+| **Coyote Time Milliseconds** |  | `0` | How long after walking off an edge a jump still works. 0 = off. Editor only. |
+| **Air Jumps** | `airJumps` | `0` | How many more times the player can jump before landing. 1 = double jump, 0 = off. |
+| **Air Jump Strength** | `airJumpPower` | `280` | Upward speed of a jump made in the air. |
+| **Variable Jump Height** | `variableJumpHeight` | off | When on, letting go of the jump key early makes a shorter jump. |
+| **Short Jump Multiplier** | `shortJumpMultiplier` | `0.5` | What the upward speed is multiplied by when the jump key is let go early. 0 stops the rise at once, 1 changes nothing. |
+| **Can Crouch** | `canCrouch` | off | When on, the crouch key lowers the view and the collider. The player stays down where there is no room to stand. |
+| **Toggle Crouch** | `toggleCrouch` | off | When on, one press of the crouch key crouches and the next one stands up. When off, the key has to be held. |
+| **Crouch Height** | `crouchHeight` | `0.5` | Height while crouched, as a share of the standing height, for both the eyes and the colliders. A capsule is never shorter than twice its radius. |
+| **Crouch Speed Multiplier** | `crouchSpeed` | `0.5` | Movement speeds are multiplied by this while crouched. |
+| **Crouch Time** | `crouchTime` | `0.17` | Seconds to go all the way down or up. 0 = at once. |
+| **Strafe Tilt** | `strafeTilt` | off | When on, the view leans to the side the player is moving to. |
+| **Strafe Tilt Amount** | `strafeTiltAmount` | `2` | Degrees of lean at Strafe Speed. Negative leans the other way. |
+| **Turn Tilt** | `turnTilt` | off | When on, the view leans into turns made with the mouse. |
+| **Turn Tilt Amount** | `turnTiltAmount` | `1.5` | Degrees of lean when turning a full circle a second or faster. Negative leans the other way. |
+| **Tilt Speed** | `tiltSpeed` | `8` | How quickly Strafe, Turn and Fall Tilt follow the movement. Higher is snappier. |
+| **Side Bob** | `sideBob` | off | When on, the view also swings left and right while walking, once for every two view bobs. |
+| **Side Bob Amount** | `sideBobAmount` | `3` | How far the view swings to each side at full speed, in world units. Keep it below the collider's radius, or the view can poke into walls. |
+| **Fall Tilt** | `fallTilt` | off | When on, the view tips up while rising and down while falling. |
+| **Fall Tilt Amount** | `fallTiltAmount` | `4` | Degrees of tip at Full Fall Speed. Negative tips the other way. |
+| **Fall Sway** | `fallSway` | off | When on, the view wobbles while falling, more the faster the fall. |
+| **Fall Sway Amount** | `fallSwayAmount` | `2` | Degrees of wobble at Full Fall Speed. |
+| **Fall Sway Speed** | `fallSwaySpeed` | `1.5` | Wobbles a second. |
+| **Landing Kick** | `landingKick` | off | When on, the view nods down when landing, more after a faster fall. The camera's Smooth Stepping also lowers the view on hard landings. |
+| **Landing Kick Amount** | `landingKickAmount` | `6` | Degrees of nod when landing at Full Fall Speed or faster. |
+| **Landing Kick Speed** | `landingKickSpeed` | `12` | How quickly the nod plays. Higher is shorter and sharper. |
+| **Full Fall Speed** | `fullFallSpeed` | `600` | The falling speed, in units a second, where the falling and landing effects reach their full amounts. |
+| **Run FOV** | `runFov` | off | When on, the view widens while running. The camera's own Field of View doesn't change. With Always Run on, running is the normal state. |
+| **Run FOV Amount** | `runFovAmount` | `10` | Degrees added to the camera's Field of View at full running speed. Negative narrows it. |
+| **Run FOV Speed** | `runFovSpeed` | `8` | How quickly the view widens and narrows. Higher is snappier. |
+| **Crouch** (Keybinds) | | Left Ctrl | Editor only. |
 | **Air Control** | `airControl` | `0.3` | Multiplies Friction while airborne. `1` = full control, `0` = none (Doom). |
 | **Sensitivity X** / **Y** | `sensitivityX` / `sensitivityY` | `0.5` | Degrees per mouse unit. |
 | **Min Pitch** / **Max Pitch** | | `-89` / `89` | Editor only. |
@@ -153,6 +227,35 @@ the player's eye position, facing where they look.
 | `canOnlyRunForwards` | boolean | read/write | |
 | `alwaysRun` | boolean | read/write | `true` runs without the run key; holding it walks. |
 | `canJump` | boolean | read/write | `false` makes the jump key do nothing. |
+| `airJumps` | number | read/write | How many more times the player can jump before landing. 1 = double jump. |
+| `airJumpPower` | number | read/write | Upward speed of a jump made in the air. |
+| `variableJumpHeight` | boolean | read/write | When true, letting go of the jump key early makes a shorter jump. |
+| `shortJumpMultiplier` | number | read/write | What the upward speed is multiplied by when the jump key is let go early. |
+| `canCrouch` | boolean | read/write | When true, the crouch key lowers the view and the collider. |
+| `toggleCrouch` | boolean | read/write | When true, one press crouches and the next stands up. |
+| `crouchHeight` | number | read/write | Height while crouched, as a share of the standing height (eyes and colliders). |
+| `crouchSpeed` | number | read/write | Movement speeds are multiplied by this while crouched. |
+| `crouchTime` | number | read/write | Seconds to go all the way down or up. |
+| `strafeTilt` | boolean | read/write | The view leans to the side the player is moving to. |
+| `strafeTiltAmount` | number | read/write | Degrees of lean at strafeSpeed. Negative leans the other way. |
+| `turnTilt` | boolean | read/write | The view leans into turns made with the mouse. |
+| `turnTiltAmount` | number | read/write | Degrees of lean when turning a full circle a second or faster. |
+| `tiltSpeed` | number | read/write | How quickly the strafe, turn and fall tilts follow the movement. |
+| `sideBob` | boolean | read/write | The view also swings left and right while walking. |
+| `sideBobAmount` | number | read/write | How far the view swings to each side at full speed, in world units. |
+| `fallTilt` | boolean | read/write | The view tips up while rising and down while falling. |
+| `fallTiltAmount` | number | read/write | Degrees of tip at fullFallSpeed. Negative tips the other way. |
+| `fallSway` | boolean | read/write | The view wobbles while falling, more the faster the fall. |
+| `fallSwayAmount` | number | read/write | Degrees of wobble at fullFallSpeed. |
+| `fallSwaySpeed` | number | read/write | Wobbles a second. |
+| `landingKick` | boolean | read/write | The view nods down when landing, more after a faster fall. |
+| `landingKickAmount` | number | read/write | Degrees of nod when landing at fullFallSpeed or faster. |
+| `landingKickSpeed` | number | read/write | How quickly the nod plays. |
+| `fullFallSpeed` | number | read/write | The falling speed where the falling and landing effects reach their full amounts. |
+| `runFov` | boolean | read/write | The view widens while running. camera.fov itself doesn't change. |
+| `runFovAmount` | number | read/write | Degrees added to the camera's fov at full running speed. |
+| `runFovSpeed` | number | read/write | How quickly the view widens and narrows. |
+| `isCrouching` | boolean | read-only | `true` while down, or on the way down or up. |
 | `friction` | number | read/write | Per second. |
 | `airControl` | number | read/write | Multiplier while airborne. |
 | `sensitivityX` | number | read/write | |
@@ -160,14 +263,17 @@ the player's eye position, facing where they look.
 | `currentSpeed` | number | read-only | `speed` or `runningSpeed`, whichever was used this frame. |
 | `acceleration`, `deceleration` | number | | Removed: movement uses `friction` now. Kept so old scripts still run; they read `0` and writing does nothing. |
 | `velocity` | Vector3 | read-only | Always `0,0,0`. Read `entity.rigidbody.velocity` for the real velocity. |
-| `currentEyeHeight` | number | read-only | `eyeHeight` plus this frame's view bob. |
+| `currentEyeHeight` | number | read-only | `eyeHeight`, lowered while crouching, plus this frame's view bob. |
 
 Whatever you aim "from the player's eyes" (raycasts, projectiles) should start at
-`transform.position.y + playerController.eyeHeight`, not at the Transform position.
+`camera:GetEyePosition()`, not at the Transform position. It includes crouching.
 
 ## Examples
 
 ### Crouch
+
+The controller's own **Can Crouch** does this and more (see [Crouching](#crouching)). This shows how to
+change the height and speed yourself.
 
 ```lua
 -- Scripts/Player/Crouch.lua (on the player)
@@ -192,6 +298,8 @@ end
 ```
 
 ### Double jump
+
+Same as setting **Air Jumps** to `1`, done from a script.
 
 ```lua
 -- Scripts/Player/DoubleJump.lua (on the player)

@@ -940,7 +940,7 @@ void RendererCore::BuildGpuEditorGizmos(
         for (const ComponentPlayerController& controller : level.playerControllers.components) {
             if (controller.ownerID != camera.ownerID || !controller.isActive) continue;
 
-            eye.y += controller.eyeHeight;
+            eye.y += controller.EyeHeight();
             break;
         }
 
@@ -1068,14 +1068,24 @@ ComponentTransform RendererCore::ComputeRenderCameraTransform(Level& level, Comp
     if (!useEditorCamera) {
         float eyeHeight = 0.0f;
         float restingEyeHeight = 0.0f; // without the bob; 0 = no active controller
+        float side = 0.0f;             // Side Bob, positive to the right
+
+        camera->viewRoll = 0.0f;
+        camera->viewPitch = 0.0f;
+        camera->viewFov = 0.0f;
 
         for (const ComponentPlayerController &controller:
              level.playerControllers.components) {
             if (!controller.isActive) continue;
 
             if (controller.ownerID == camera->ownerID) {
-                eyeHeight = controller.eyeHeight + (controller.viewBob ? controller.viewBobOffset : 0.0f);
-                restingEyeHeight = controller.eyeHeight;
+                eyeHeight = controller.EyeHeight() + (controller.viewBob ? controller.viewBobOffset : 0.0f);
+                restingEyeHeight = controller.EyeHeight();
+                side = controller.viewEffects.side;
+
+                camera->viewRoll = controller.viewEffects.roll;
+                camera->viewPitch = controller.viewEffects.pitch;
+                camera->viewFov = controller.viewEffects.fov;
                 break;
             }
         }
@@ -1085,6 +1095,26 @@ ComponentTransform RendererCore::ComputeRenderCameraTransform(Level& level, Comp
         const float stepOffset = camera->smoothStep ? camera->stepOffsetY : 0.0f;
 
         renderCameraTransform.position.y = cameraTransform->position.y + stepOffset + eyeHeight;
+
+        if (side != 0.0f) {
+            const float yawRadians = camera->yaw * Constants::DegToRad;
+            const Vector3 feet = cameraTransform->position;
+            Vector3 move = {-std::cos(yawRadians) * side, 0.0f, std::sin(yawRadians) * side};
+
+            // The body goes through a gateway when its middle does: an eye
+            // swinging through first would see the void behind the opening.
+            if (Gateways::AnyLinked(level)) {
+                std::vector<Gateways::Opening> openings;
+                Gateways::Collect(level, openings);
+
+                const Gateways::Opening* crossed = nullptr;
+                float moveT = 0.0f;
+                if (Gateways::FindCrossing(openings, feet, feet + move, crossed, moveT)) move = move * (moveT * 0.95f);
+            }
+
+            renderCameraTransform.position.x += move.x;
+            renderCameraTransform.position.z += move.z;
+        }
 
         // Doom's P_CalcHeight: the view stays 4 units under the ceiling, so a
         // crusher or a closing door squeezing the player doesn't show the

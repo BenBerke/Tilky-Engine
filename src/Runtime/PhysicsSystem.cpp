@@ -1347,6 +1347,79 @@ namespace PhysicsSystem {
         return Vector3Math::LengthSquared(center - axisPoint) <= reach * reach;
     }
 
+    bool HasRoomForHeight(const Level& level, const ID ownerID, const float heightScale) {
+        const ComponentTransform* transform = level.transforms.Get(ownerID);
+        if (transform == nullptr) return true;
+
+        static const std::vector<TagId> NO_TAGS;
+        const Entity* entity = level.GetEntity(ownerID);
+        const std::vector<TagId>& tags = entity != nullptr ? entity->tagIds : NO_TAGS;
+
+        SectorBoundsCache boundsCache;
+
+        for (const ComponentInstanceID instanceID : level.colliders.InstancesOf(ownerID)) {
+            const ComponentCollider* collider = level.colliders.GetInstance(instanceID);
+            if (!collider->InPhysics() || collider->isTrigger) continue;
+
+            ComponentCollider grownCollider = *collider;
+            grownCollider.heightScale = heightScale;
+
+            const Body now = MakeBody(*transform, *collider);
+            Body grown = MakeBody(*transform, grownCollider);
+            if (grown.Top() <= now.Top()) continue;
+
+            // Resting against a wall isn't being under it.
+            constexpr float SKIN = 0.1f;
+            grown.radius = std::max(0.0f, grown.radius - SKIN);
+            grown.halfX = std::max(0.0f, grown.halfX - SKIN);
+            grown.halfZ = std::max(0.0f, grown.halfZ - SKIN);
+
+            const Vector2 point = {now.base.x, now.base.z};
+            const int sectorIndex = MapQueries::FindSectorContainingPoint(level.sectors, point, transform->sectorIndex);
+
+            if (sectorIndex >= 0) {
+                const Sector& sector = level.sectors[sectorIndex];
+                const SectorBounds& bounds = boundsCache.Get(&sector);
+                const int floorIndex = FindBestSectorFloor(sector, bounds, point, now.Bottom(), now.Top(), now);
+
+                if (floorIndex >= 0 &&
+                    grown.Top() > RestingCeilingHeight(sector.floors[floorIndex].ceiling, bounds, point, now) + PENETRATION_SLOP)
+                    return false;
+            }
+
+            const auto hits = [](const Wall& wall, const WallSpan& span, const Body& body) {
+                WallHit hit;
+                return body.isBox ? FindBoxWallHit(wall, span, body, hit) : FindRoundWallHit(wall, span, body, hit);
+            };
+
+            // The wall above an opening's top, which the ceiling over the
+            // body's middle says nothing about.
+            const size_t wallCount = wallSpanCache.spans.size() == level.walls.size() ? level.walls.size() : 0;
+
+            for (size_t index = 0; index < wallCount; ++index) {
+                const Wall& wall = level.walls[index];
+                if (!wall.collisionFilter.BlocksEverything() && !wall.collisionFilter.Blocks(tags)) continue;
+
+                for (const WallSpan& span : wallSpanCache.spans[index])
+                    if (hits(wall, span, grown) && !hits(wall, span, now)) return false;
+            }
+
+            for (const ComponentCollider& other : level.colliders.ActiveColliders()) {
+                if (other.ownerID == ownerID || other.isTrigger) continue;
+
+                const ComponentTransform* otherTransform = level.transforms.Get(other.ownerID);
+                if (otherTransform == nullptr) continue;
+
+                const Body otherBody = MakeBody(*otherTransform, other);
+                Vector3 direction;
+                float depth;
+                if (FindBodyOverlap(grown, otherBody, direction, depth) && !FindBodyOverlap(now, otherBody, direction, depth)) return false;
+            }
+        }
+
+        return true;
+    }
+
     int SubstepCount(const Level& level, const float deltaTime, const int maxSubsteps) {
         if (maxSubsteps <= 1 || deltaTime <= 0.0f) return 1;
 

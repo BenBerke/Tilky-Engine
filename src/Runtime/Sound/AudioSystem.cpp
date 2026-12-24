@@ -168,7 +168,7 @@ namespace {
         Vector3 position = transform->position;
 
         const ComponentPlayerController* controller = level.playerControllers.Get(camera->ownerID);
-        if (controller != nullptr && controller->isActive) position.y += controller->eyeHeight;
+        if (controller != nullptr && controller->isActive) position.y += controller->EyeHeight();
 
         const ComponentRigidbody* rigidbody = level.rigidbodies.Get(camera->ownerID);
 

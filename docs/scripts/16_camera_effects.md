@@ -16,7 +16,8 @@ These scripts go on the Entity that holds the `Camera` component, which is norma
 ## Sprint FOV kick and zoom
 
 Widens the view slightly while sprinting and narrows it while the right mouse button is held.
-The change eases in and out instead of snapping.
+The change eases in and out instead of snapping. For the sprint part alone, tick **Run FOV** on the
+Player Controller instead.
 
 ```lua
 -- Scripts/Camera/FovEffects.lua (entity script)
@@ -59,7 +60,8 @@ end
 
 ## Head bob
 
-Adds a gentle vertical sway while walking on the ground.
+Adds a gentle vertical sway while walking on the ground. The Player Controller has this built in
+(**View Bob** and **Side Bob**), along with tilt, fall and landing effects.
 
 ```lua
 -- Scripts/Camera/HeadBob.lua (entity script)

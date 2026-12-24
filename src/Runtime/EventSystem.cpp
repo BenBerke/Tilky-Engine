@@ -2679,6 +2679,11 @@ namespace {
         if (write) field = write->number.x;
     }
 
+    void Access(int& field, FieldValue* read, const FieldValue* write) {
+        if (read) read->number = {static_cast<float>(field), 0.0f, 0.0f, 0.0f};
+        if (write) field = static_cast<int>(write->number.x);
+    }
+
     void Access(bool& field, FieldValue* read, const FieldValue* write) {
         if (read) read->flag = field;
         if (write) field = write->flag;
@@ -2784,6 +2789,34 @@ namespace {
                 if (field == "sensitivityX") { Access(c->sensitivityX, read, write); return true; }
                 if (field == "sensitivityY") { Access(c->sensitivityY, read, write); return true; }
                 if (field == "useReach") { Access(c->useReach, read, write); return true; }
+                if (field == "airJumps") { Access(c->airJumps, read, write); return true; }
+                if (field == "airJumpPower") { Access(c->airJumpPower, read, write); return true; }
+                if (field == "variableJumpHeight") { Access(c->variableJumpHeight, read, write); return true; }
+                if (field == "shortJumpMultiplier") { Access(c->shortJumpMultiplier, read, write); return true; }
+                if (field == "canCrouch") { Access(c->canCrouch, read, write); return true; }
+                if (field == "toggleCrouch") { Access(c->toggleCrouch, read, write); return true; }
+                if (field == "crouchHeight") { Access(c->crouchHeight, read, write); return true; }
+                if (field == "crouchSpeed") { Access(c->crouchSpeed, read, write); return true; }
+                if (field == "crouchTime") { Access(c->crouchTime, read, write); return true; }
+                if (field == "strafeTilt") { Access(c->strafeTilt, read, write); return true; }
+                if (field == "strafeTiltAmount") { Access(c->strafeTiltAmount, read, write); return true; }
+                if (field == "turnTilt") { Access(c->turnTilt, read, write); return true; }
+                if (field == "turnTiltAmount") { Access(c->turnTiltAmount, read, write); return true; }
+                if (field == "tiltSpeed") { Access(c->tiltSpeed, read, write); return true; }
+                if (field == "sideBob") { Access(c->sideBob, read, write); return true; }
+                if (field == "sideBobAmount") { Access(c->sideBobAmount, read, write); return true; }
+                if (field == "fallTilt") { Access(c->fallTilt, read, write); return true; }
+                if (field == "fallTiltAmount") { Access(c->fallTiltAmount, read, write); return true; }
+                if (field == "fallSway") { Access(c->fallSway, read, write); return true; }
+                if (field == "fallSwayAmount") { Access(c->fallSwayAmount, read, write); return true; }
+                if (field == "fallSwaySpeed") { Access(c->fallSwaySpeed, read, write); return true; }
+                if (field == "landingKick") { Access(c->landingKick, read, write); return true; }
+                if (field == "landingKickAmount") { Access(c->landingKickAmount, read, write); return true; }
+                if (field == "landingKickSpeed") { Access(c->landingKickSpeed, read, write); return true; }
+                if (field == "fullFallSpeed") { Access(c->fullFallSpeed, read, write); return true; }
+                if (field == "runFov") { Access(c->runFov, read, write); return true; }
+                if (field == "runFovAmount") { Access(c->runFovAmount, read, write); return true; }
+                if (field == "runFovSpeed") { Access(c->runFovSpeed, read, write); return true; }
                 return false;
             }
             case FieldComponent::CAMERA: {

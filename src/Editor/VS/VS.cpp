@@ -344,6 +344,7 @@ namespace VS {
             return std::visit([]<typename T>(const T& value) -> json {
                 if constexpr (std::is_same_v<T, std::monostate>) return nullptr;
                 else if constexpr (std::is_same_v<T, EnumValue>) return {{"enum", value.type}, {"value", value.value}};
+                else if constexpr (std::is_same_v<T, TextList>) return {{"list", value.texts}};
                 else if constexpr (std::is_same_v<T, Choice>) return {{"choice", value.key}};
                 else if constexpr (std::is_same_v<T, BlockRef>) return {{"block", value.id}};
                 else if constexpr (std::is_same_v<T, LocalRef>) return {{"local", value.name}, {"source", value.source}};
@@ -359,6 +360,7 @@ namespace VS {
             if (!value.is_object()) return {};
 
             if (value.contains("enum")) return EnumValue{value.at("enum").get<std::string>(), value.at("value").get<std::string>()};
+            if (value.contains("list")) return TextList{value.at("list").get<std::vector<std::string>>()};
             if (value.contains("choice")) return Choice{value.at("choice").get<std::string>()};
             if (value.contains("block")) return BlockRef{value.at("block").get<BlockId>()};
             if (value.contains("local")) return LocalRef{value.at("source").get<BlockId>(), value.at("local").get<std::string>()};

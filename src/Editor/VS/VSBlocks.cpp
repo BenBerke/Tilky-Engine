@@ -400,6 +400,7 @@ std::string InputType(const Graph& graph, const Input& input) {
     if (std::holds_alternative<double>(input)) return "number";
     if (std::holds_alternative<bool>(input)) return "boolean";
     if (std::holds_alternative<std::string>(input)) return "string";
+    if (std::holds_alternative<TextList>(input)) return "string[]";
     if (const EnumValue* value = std::get_if<EnumValue>(&input)) return value->type;
 
     if (const VariableRef* ref = std::get_if<VariableRef>(&input)) {

@@ -12,6 +12,8 @@
 #include "Headers/Engine/GameTime.hpp"
 #include "Headers/Engine/InputManager.hpp"
 #include "Headers/Math/Vector/Vector2Math.hpp"
+#include "Headers/Objects/Level.hpp"
+#include "Headers/Runtime/PhysicsSystem.hpp"
 
 /// This is a built-in script for handling player movement.
 /// Anything in this script can technically be achieved through a user-made Lua script.
@@ -19,9 +21,139 @@
 namespace {
     double jumpPressedTimeStamp = -std::numeric_limits<double>::infinity();
     Vector2 input = {.0f, .0f};
+
+    // How much of the way to a new value to go in dt: the same motion at any
+    // frame rate.
+    float EaseShare(const float speed, const float dt) {
+        return 1.0f - std::exp(-std::max(speed, 0.0f) * dt);
+    }
+
+    // The view effects: what the drawn camera does on top of the aim.
+    // rightSpeed is the speed to the player's right, turnRate degrees a
+    // second to the right, bobShare how much of the bobs' size the walking
+    // speed asks for (0..1).
+    void UpdateViewEffects(ComponentPlayerController& controller, const ComponentRigidbody& rigidbody, const float rightSpeed,
+                           const float turnRate, const float bobShare, const bool running, const float runShare, const float dt) {
+        constexpr float TURN_FULL_RATE = 360.0f; // degrees a second where Turn Tilt is full
+        constexpr float WOBBLE_EASE = 8.0f;
+        constexpr float TWO_PI = 2.0f * std::numbers::pi_v<float>;
+
+        ComponentPlayerController::ViewEffects& view = controller.viewEffects;
+
+        // Game time stands still: hold the view where it is.
+        if (dt <= 0.0f) return;
+
+        const float tiltEase = EaseShare(controller.tiltSpeed, dt);
+        const float fullFallSpeed = std::max(controller.fullFallSpeed, 1.0f);
+        const float verticalShare = rigidbody.isGrounded ? 0.0f : std::clamp(rigidbody.velocity.y / fullFallSpeed, -1.0f, 1.0f);
+
+        if (controller.strafeTilt) {
+            const float share = std::clamp(rightSpeed / std::max(std::abs(controller.strafeSpeed), 1.0f), -1.0f, 1.0f);
+            view.strafeRoll += (share * controller.strafeTiltAmount - view.strafeRoll) * tiltEase;
+        }
+        else view.strafeRoll = 0.0f;
+
+        if (controller.turnTilt) {
+            const float share = std::clamp(turnRate / TURN_FULL_RATE, -1.0f, 1.0f);
+            view.turnRoll += (share * controller.turnTiltAmount - view.turnRoll) * tiltEase;
+        }
+        else view.turnRoll = 0.0f;
+
+        if (controller.fallTilt) view.fallPitch += (verticalShare * controller.fallTiltAmount - view.fallPitch) * tiltEase;
+        else view.fallPitch = 0.0f;
+
+        float swayRoll = 0.0f;
+        float swayPitch = 0.0f;
+
+        if (controller.fallSway) {
+            // Squared, so a jump barely wobbles and a long drop does.
+            const float falling = std::min(verticalShare, 0.0f);
+            view.swaySize += (falling * falling * controller.fallSwayAmount - view.swaySize) * EaseShare(WOBBLE_EASE, dt);
+            // Up and down goes round 1.5 times as often: the two meet every 2.
+            view.swayTime = std::fmod(view.swayTime + dt * controller.fallSwaySpeed, 2.0f);
+            swayRoll = std::sin(view.swayTime * TWO_PI) * view.swaySize;
+            swayPitch = std::sin(view.swayTime * 1.5f * TWO_PI) * view.swaySize * 0.5f;
+        }
+        else view.swaySize = 0.0f;
+
+        // A push on a critically damped spring: down quickly, back without
+        // overshooting. Solved exactly, so it's the same at any frame rate.
+        if (controller.landingKick && controller.landingKickSpeed > 0.0f) {
+            const float speed = controller.landingKickSpeed;
+            const float share = std::min(controller.landedSpeed / fullFallSpeed, 1.0f);
+
+            // Walking down small steps lands too, too softly to nod at.
+            if (share > 0.1f) {
+                // This push's lowest point is the amount times share squared.
+                const float push = -controller.landingKickAmount * share * share * speed * std::numbers::e_v<float>;
+                if (std::abs(push) > std::abs(view.kickVelocity)) view.kickVelocity = push;
+            }
+
+            const float decay = std::exp(-speed * dt);
+            const float slope = view.kickVelocity + speed * view.kick;
+            view.kickVelocity = (view.kickVelocity - speed * slope * dt) * decay;
+            view.kick = (view.kick + slope * dt) * decay;
+        }
+        else {
+            view.kick = 0.0f;
+            view.kickVelocity = 0.0f;
+        }
+
+        if (controller.sideBob) {
+            // One swing left and right for every two bobs, like steps.
+            view.sideBobSize += (bobShare * controller.sideBobAmount - view.sideBobSize) * EaseShare(10.0f, dt);
+            view.sideBobTime = std::fmod(view.sideBobTime + dt * controller.viewBobSpeed * 0.5f, 1.0f);
+            view.side = std::sin(view.sideBobTime * TWO_PI) * view.sideBobSize;
+        }
+        else {
+            view.sideBobSize = 0.0f;
+            view.side = 0.0f;
+        }
+
+        if (controller.runFov) {
+            const float wanted = running ? runShare * (1.0f - controller.crouchAmount) * controller.runFovAmount : 0.0f;
+            view.fov += (wanted - view.fov) * EaseShare(controller.runFovSpeed, dt);
+        }
+        else view.fov = 0.0f;
+
+        view.roll = view.strafeRoll + view.turnRoll + swayRoll;
+        view.pitch = view.fallPitch + swayPitch + view.kick;
+    }
 }
 
 namespace PlayerControllerSystem {
+    void UpdateCrouch(Level& level, ComponentPlayerController& controller, const float deltaTime) {
+        if (!controller.canCrouch) controller.crouchToggled = false;
+        else if (InputManager::GetKeyDown(controller.crouch)) controller.crouchToggled = !controller.crouchToggled;
+
+        const bool wantsDown = controller.canCrouch &&
+                               (controller.toggleCrouch ? controller.crouchToggled : InputManager::GetKey(controller.crouch));
+        // Ticking Toggle Crouch later starts from what the key is doing now.
+        if (!controller.toggleCrouch) controller.crouchToggled = wantsDown;
+
+        const float step = controller.crouchTime > 0.0f ? deltaTime / controller.crouchTime : 1.0f;
+        const float amount = std::clamp(controller.crouchAmount + (wantsDown ? step : -step), 0.0f, 1.0f);
+        const float scale = 1.0f - amount * (1.0f - std::clamp(controller.crouchHeight, 0.1f, 1.0f));
+
+        const auto applyToColliders = [&] {
+            for (const ComponentInstanceID instanceID : level.colliders.InstancesOf(controller.ownerID))
+                level.colliders.GetInstance(instanceID)->heightScale = controller.crouchScale;
+        };
+
+        // First as it was: a loaded game's colliders start at full height, and
+        // the room to stand up is measured from the height they have.
+        applyToColliders();
+
+        // Under something low it rises as far as it can, and the rest once
+        // it's out from under it.
+        if (scale > controller.crouchScale && !PhysicsSystem::HasRoomForHeight(level, controller.ownerID, scale)) return;
+
+        controller.crouchAmount = amount;
+        controller.crouchScale = scale;
+
+        applyToColliders();
+    }
+
     void Update(
         ComponentPlayerController& controller,
         ComponentTransform& playerTransform,
@@ -48,21 +180,66 @@ namespace PlayerControllerSystem {
 
         const bool hasBufferedJump = jumpBufferAge >= 0.0 && jumpBufferAge <= jumpBufferSeconds;
 
-        if (hasBufferedJump && rigidbody.isGrounded) {
-            rigidbody.velocity.y = controller.jumpPower;
-            rigidbody.isGrounded = false;
-            rigidbody.groundNormal = {};
-            jumpPressedTimeStamp = -std::numeric_limits<double>::infinity();
+        if (rigidbody.isGrounded) {
+            controller.secondsSinceGrounded = 0.0f;
+            controller.jumpedSinceGrounded = false;
+            controller.jumpRising = false;
+            controller.airJumpsUsed = 0;
+        }
+        else controller.secondsSinceGrounded += GameTime::deltaTime;
+
+        if (hasBufferedJump) {
+            // Coyote Time: just walked off an edge, which isn't an air jump yet.
+            const bool justLeftGround = controller.coyoteTimeMs > 0 && !controller.jumpedSinceGrounded &&
+                controller.secondsSinceGrounded * 1000.0f <= static_cast<float>(controller.coyoteTimeMs);
+
+            bool jumps = false;
+
+            if (rigidbody.isGrounded) {
+                rigidbody.velocity.y = controller.jumpPower;
+                jumps = true;
+            }
+            else if (justLeftGround) {
+                // Never slower than something (a jump pad) already threw it.
+                rigidbody.velocity.y = std::max(rigidbody.velocity.y, controller.jumpPower);
+                jumps = true;
+            }
+            else if (controller.airJumpsUsed < controller.airJumps) {
+                rigidbody.velocity.y = std::max(rigidbody.velocity.y, controller.airJumpPower);
+                ++controller.airJumpsUsed;
+                jumps = true;
+            }
+
+            if (jumps) {
+                rigidbody.isGrounded = false;
+                rigidbody.groundNormal = {};
+                controller.jumpedSinceGrounded = true;
+                controller.jumpRising = true;
+                jumpPressedTimeStamp = -std::numeric_limits<double>::infinity();
+            }
         }
 
         if (jumpBufferAge > jumpBufferSeconds) jumpPressedTimeStamp = -std::numeric_limits<double>::infinity();
+
+        // Variable Jump Height: once per jump, when the key is let go.
+        if (controller.jumpRising && rigidbody.velocity.y <= 0.0f) controller.jumpRising = false;
+        if (controller.jumpRising && !InputManager::GetKey(controller.jump)) {
+            // Faster than any jump: a jump pad threw it, which isn't cut short.
+            const bool ownJump = rigidbody.velocity.y <= std::max(controller.jumpPower, controller.airJumpPower);
+            if (controller.variableJumpHeight && ownJump) rigidbody.velocity.y *= std::clamp(controller.shortJumpMultiplier, 0.0f, 1.0f);
+            controller.jumpRising = false;
+        }
 
         // Always Run flips the run key: holding it walks.
         const bool running = (InputManager::GetKey(controller.run) != controller.alwaysRun) &&
                              (!controller.canOnlyRunForwards || InputManager::GetKey(controller.forward));
 
-        controller.currentSpeed = running ? controller.runningSpeed : controller.speed;
-        const float currentStrafeSpeed = running ? controller.runningStrafeSpeed : controller.strafeSpeed;
+        const float crouchSlowdown = 1.0f + (controller.crouchSpeed - 1.0f) * controller.crouchAmount;
+
+        controller.currentSpeed = (running ? controller.runningSpeed : controller.speed) * crouchSlowdown;
+        const float currentStrafeSpeed = (running ? controller.runningStrafeSpeed : controller.strafeSpeed) * crouchSlowdown;
+
+        float turned = 0.0f; // degrees to the right this frame
 
         // Mouse look only while the player's own camera is the one in use,
         // and the cursor is locked: a free cursor is for pointing at things.
@@ -70,6 +247,7 @@ namespace PlayerControllerSystem {
             InputManager::GetCursorLockMode() == InputManager::CursorLockMode::Locked) {
             ComponentCamera& camera = *ownCamera;
 
+            turned = InputManager::GetMouseDelta().x * controller.sensitivityX;
             camera.yaw -= InputManager::GetMouseDelta().x * controller.sensitivityX;
             camera.pitch -= InputManager::GetMouseDelta().y * controller.sensitivityY;
 
@@ -136,12 +314,13 @@ namespace PlayerControllerSystem {
         // Doom's view bob: its size grows with the square of the speed up to
         // the cap, and only with feet on the ground. Eased so leaving or
         // touching the ground doesn't snap the view.
+        const float planarSpeedSquared = newVelocity.x * newVelocity.x + newVelocity.y * newVelocity.y;
+        const float fullSpeed = std::max(std::abs(controller.speed), 1.0f);
+        const float bobShare = rigidbody.isGrounded ? std::min(planarSpeedSquared / (fullSpeed * fullSpeed), 1.0f) : 0.0f;
+
         float bob = 0.0f;
         if (controller.viewBob) {
-            const float fullSpeed = std::max(std::abs(controller.speed), 1.0f);
-            const float share = (newVelocity.x * newVelocity.x + newVelocity.y * newVelocity.y) / (fullSpeed * fullSpeed);
-            const float wanted = rigidbody.isGrounded ? std::min(share, 1.0f) * controller.viewBobAmount : 0.0f;
-            controller.viewBobCurrent += (wanted - controller.viewBobCurrent) * std::min(dt * 10.0f, 1.0f);
+            controller.viewBobCurrent += (bobShare * controller.viewBobAmount - controller.viewBobCurrent) * std::min(dt * 10.0f, 1.0f);
             controller.viewBobTime = std::fmod(controller.viewBobTime + dt * controller.viewBobSpeed, 1.0f);
             bob = std::sin(controller.viewBobTime * 2.0f * std::numbers::pi_v<float>) * controller.viewBobCurrent;
         }
@@ -149,6 +328,14 @@ namespace PlayerControllerSystem {
             controller.viewBobCurrent = 0.0f;
         }
         controller.viewBobOffset = bob;
-        controller.currentEyeHeight = controller.eyeHeight + bob;
+        controller.currentEyeHeight = controller.EyeHeight() + bob;
+
+        // `right` above is the map's +X at yaw 0, which is the player's left.
+        const float rightSpeed = -(newVelocity.x * right.x + newVelocity.y * right.y);
+        const float runShare = std::min(std::sqrt(planarSpeedSquared) / std::max(std::abs(controller.runningSpeed), 1.0f), 1.0f);
+
+        UpdateViewEffects(controller, rigidbody, rightSpeed, dt > 0.0f ? turned / dt : 0.0f, bobShare,
+                          running && hasInput, runShare, dt);
+        controller.landedSpeed = 0.0f;
     }
 }

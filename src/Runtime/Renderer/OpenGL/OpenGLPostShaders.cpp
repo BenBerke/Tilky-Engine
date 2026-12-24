@@ -3,6 +3,7 @@
 // it as a full-screen triangle, and the result goes onto the real target.
 
 #include "Headers/Runtime/Renderer/OpenGL/OpenGL.hpp"
+#include "Headers/Runtime/Gameplay/CameraSystem.hpp"
 
 #include <cstring>
 
@@ -551,6 +552,7 @@ void OpenGL::RunPostShaders(const ComponentCamera& camera, const Vector3& eye) {
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glBindVertexArray(postVAO);
 
+    const Vector3 viewForward = CameraSystem::ViewForward(camera.view);
     const Matrix4 inverseView = Matrix4::Invert(camera.view).value_or(Matrix4::Identity());
     const Matrix4 inverseProjection = Matrix4::Invert(camera.projection).value_or(Matrix4::Identity());
 
@@ -583,8 +585,8 @@ void OpenGL::RunPostShaders(const ComponentCamera& camera, const Vector3& eye) {
         if (program.time >= 0) glUniform1f(program.time, time);
         if (program.deltaTime >= 0) glUniform1f(program.deltaTime, deltaTime);
         if (program.cameraPosition >= 0) glUniform3f(program.cameraPosition, eye.x, eye.y, eye.z);
-        if (program.cameraForward >= 0) glUniform3f(program.cameraForward, camera.forward.x, camera.forward.y, camera.forward.z);
-        if (program.fov >= 0) glUniform1f(program.fov, camera.fov);
+        if (program.cameraForward >= 0) glUniform3f(program.cameraForward, viewForward.x, viewForward.y, viewForward.z);
+        if (program.fov >= 0) glUniform1f(program.fov, CameraSystem::DrawnFov(camera));
         SetMatrix(program.view, camera.view);
         SetMatrix(program.projection, camera.projection);
         SetMatrix(program.inverseView, inverseView);

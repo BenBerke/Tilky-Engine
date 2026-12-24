@@ -122,6 +122,19 @@ namespace {
         controller.viewBobTime = 0.0f;
         controller.viewBobCurrent = 0.0f;
         controller.viewBobOffset = 0.0f;
+        controller.secondsSinceGrounded = 1000.0f;
+        controller.jumpedSinceGrounded = false;
+        controller.jumpRising = false;
+        controller.airJumpsUsed = 0;
+        controller.crouchAmount = 0.0f;
+        controller.crouchToggled = false;
+        controller.crouchScale = 1.0f;
+        controller.landedSpeed = 0.0f;
+        controller.viewEffects = {};
+    }
+
+    void ResetCopiedRuntimeState(ComponentCollider& collider) {
+        collider.heightScale = 1.0f; // the copy starts standing
     }
 
     void ResetCopiedRuntimeState(ComponentCamera& camera) {

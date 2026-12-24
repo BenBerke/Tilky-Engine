@@ -505,6 +505,10 @@ struct ComponentCollider {
 
     [[nodiscard]] bool IsRound() const { return type == COLLIDERTYPE_SPHERE || type == COLLIDERTYPE_CAPSULE; }
 
+    // Runtime only: multiplies the height and offset.y, so the feet stay put.
+    // Below 1 while the entity's Player Controller crouches.
+    float heightScale = 1.0f;
+
     // Takes part in physics, triggers and rays: ticked and its entity enabled.
     // The ones in ColliderStorage::ActiveColliders() always are.
     [[nodiscard]] bool InPhysics() const { return isActive && ownerEnabled; }
@@ -554,6 +558,22 @@ struct ComponentPlayerController {
 
     unsigned int jumpBufferMs = 5;
 
+    // All of these are off by default, like Doom.
+    unsigned int coyoteTimeMs = 0;  // a jump still works this long after walking off an edge
+    int airJumps = 0;  // 1 = double jump
+    float airJumpPower = 280.0f;
+    // Letting go of the jump key while rising multiplies the upward speed once.
+    bool variableJumpHeight = false;
+    float shortJumpMultiplier = 0.5f;
+
+    // Crouching scales the eye height and the entity's colliders (their
+    // runtime heightScale) by crouchHeight. The numbers are ZDoom's.
+    bool canCrouch = false;
+    bool toggleCrouch = false;
+    float crouchHeight = 0.5f;  // share of the standing height
+    float crouchSpeed = 0.5f;  // multiplies the movement speeds
+    float crouchTime = 0.17f;  // seconds, all the way down or up
+
     // Eye height above the current floor.
     float eyeHeight = 41.0f; // Doom's VIEWHEIGHT
 
@@ -563,6 +583,29 @@ struct ComponentPlayerController {
     bool viewBob = true;
     float viewBobAmount = 8.0f;   // Doom: half its 16-unit MAXBOB
     float viewBobSpeed = 1.75f;   // bobs a second; Doom: one every 20 tics
+
+    // Effects on the drawn view only: the aim (the camera's yaw and pitch),
+    // the use ray and the listener never see them. Amounts are degrees
+    // unless said otherwise, speeds are per second.
+    bool strafeTilt = false;
+    float strafeTiltAmount = 2.0f;  // at strafeSpeed
+    bool turnTilt = false;
+    float turnTiltAmount = 1.5f;  // at 360 degrees a second
+    float tiltSpeed = 8.0f;  // easing, fallTilt's too
+    bool sideBob = false;
+    float sideBobAmount = 3.0f;  // world units
+    bool fallTilt = false;
+    float fallTiltAmount = 4.0f;  // at fullFallSpeed
+    bool fallSway = false;
+    float fallSwayAmount = 2.0f;  // at fullFallSpeed
+    float fallSwaySpeed = 1.5f;  // wobbles a second
+    bool landingKick = false;
+    float landingKickAmount = 6.0f;  // at fullFallSpeed
+    float landingKickSpeed = 12.0f;
+    float fullFallSpeed = 600.0f;  // units per second
+    bool runFov = false;
+    float runFovAmount = 10.0f;  // added to the camera's fov
+    float runFovSpeed = 8.0f;
 
     float sensitivityX = .5f, sensitivityY = .5f;
 
@@ -585,15 +628,48 @@ struct ComponentPlayerController {
     SDL_Scancode forward = SDL_SCANCODE_W, backwards = SDL_SCANCODE_S, left = SDL_SCANCODE_A, right = SDL_SCANCODE_D;
     SDL_Scancode jump = SDL_SCANCODE_SPACE;
     SDL_Scancode run = SDL_SCANCODE_LSHIFT;
+    SDL_Scancode crouch = SDL_SCANCODE_LCTRL;
 
     // Read only, do not change
     Vector3 velocity = {0.0f, 0.0f, 0.0f};
 
     float currentSpeed = 0.0f;
-    float currentEyeHeight = 0.0f; // eyeHeight plus this frame's view bob: where the camera is
+    float currentEyeHeight = 0.0f; // EyeHeight() plus this frame's view bob: where the camera is
     float viewBobTime = 0.0f;
     float viewBobCurrent = 0.0f;   // the bob's size right now, eased toward the wanted size
     float viewBobOffset = 0.0f;    // this frame's camera offset from eyeHeight
+
+    // Runtime only, see PlayerControllerSystem.
+    float secondsSinceGrounded = 1000.0f;
+    bool jumpedSinceGrounded = false;
+    bool jumpRising = false;       // rising from its own jump with the key held
+    int airJumpsUsed = 0;
+    float crouchAmount = 0.0f;     // 0 = standing, 1 = all the way down
+    bool crouchToggled = false;    // Toggle Crouch: the last press asked to crouch
+    float crouchScale = 1.0f;      // what crouching multiplies heights by right now
+    float landedSpeed = 0.0f;      // set by LevelSystem after physics, used up by the next Update
+
+    // Runtime only: the view effects' own state...
+    struct ViewEffects {
+        float strafeRoll = 0.0f;
+        float turnRoll = 0.0f;
+        float fallPitch = 0.0f;
+        float swaySize = 0.0f;
+        float swayTime = 0.0f;
+        float sideBobSize = 0.0f;
+        float sideBobTime = 0.0f;
+        float kick = 0.0f;
+        float kickVelocity = 0.0f;
+        // ...and what they add up to this frame. The renderer hands these to
+        // the camera it draws with (ComponentCamera::viewRoll and the others).
+        float roll = 0.0f;
+        float pitch = 0.0f;
+        float side = 0.0f;
+        float fov = 0.0f;
+    } viewEffects;
+
+    // The eye's height above the feet, crouching included, without the bob.
+    [[nodiscard]] float EyeHeight() const { return eyeHeight * crouchScale; }
 };
 
 struct ComponentCamera {
@@ -630,6 +706,13 @@ struct ComponentCamera {
     // Runtime only: the entity's rotation was added to yaw/pitch at level
     // start (LevelSystem). Until then the editor's camera gizmo adds it itself.
     bool entityRotationApplied = false;
+
+    // Runtime only: the player's view effects (tilt, sway, landing kick, run
+    // FOV), set by the renderer every frame before it builds the matrices.
+    // Only the drawn view has them: yaw, pitch, fov and forward are the aim.
+    float viewRoll = 0.0f;  // degrees, positive leans to the right
+    float viewPitch = 0.0f; // degrees, positive looks up
+    float viewFov = 0.0f;   // degrees added to fov
 
     Vector3 forward = {0.0f, 0.0f, 1.0f};
     Vector3 target = {0.0f, 0.0f, 1.0f};

@@ -39,6 +39,12 @@ and anyone who already has keeps their own choice.
 | **View Bob Speed** | 1.75 | Bobs per second |
 | **Hard Landing Speed** | 280 | Landing at least this fast makes the player grunt |
 
+The **Player Controller** has more effects, all off to begin with because Doom doesn't have them:
+**Strafe Tilt**, **Turn Tilt**, **Side Bob**, **Fall Tilt**, **Fall Sway**, **Landing Kick** and
+**Run FOV**. Tick one and it already has a sensible amount. See
+[View effects](../PlayerController.md#view-effects). It also has **Can Crouch**, **Air Jumps** and
+**Variable Jump Height**.
+
 How smoothly the view goes up stairs is **Smoothing Speed** on the player's **Camera**. See [Camera](../Camera.md#smooth-stepping).
 
 ## Shake and recoil

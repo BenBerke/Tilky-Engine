@@ -62,8 +62,14 @@ namespace VS {
         bool operator==(const Choice&) const = default;
     };
 
+    // Texts picked for a string[] slot: the tags of a raycast.
+    struct TextList {
+        std::vector<std::string> texts;
+        bool operator==(const TextList&) const = default;
+    };
+
     // monostate = left empty.
-    using Input = std::variant<std::monostate, double, bool, std::string, EnumValue, Choice, BlockRef, LocalRef, VariableRef>;
+    using Input = std::variant<std::monostate, double, bool, std::string, EnumValue, Choice, BlockRef, LocalRef, VariableRef, TextList>;
 
     // --- Graph ---
 

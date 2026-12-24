@@ -62,10 +62,12 @@ SDL_MouseButtonFlags HarnessMouseState(float* x, float* y) {
     return mouseButtons;
 }
 
-// The bot turns the player itself, so the mouse never moves the camera.
+// The bot turns the player itself, so the mouse only moves the camera when it
+// asks for it: LOOK=x,y, mouse units every frame.
+static float lookX = 0.0f, lookY = 0.0f;
 SDL_MouseButtonFlags HarnessRelativeMouseState(float* x, float* y) {
-    if (x) *x = 0.0f;
-    if (y) *y = 0.0f;
+    if (x) *x = lookX;
+    if (y) *y = lookY;
     return mouseButtons;
 }
 
@@ -104,6 +106,7 @@ void HarnessBeforeSwap(SDL_Window* window) {
 
 static SDL_Scancode KeyFor(const std::string& name) {
     if (name == "LCtrl") return SDL_SCANCODE_LCTRL;
+    if (name == "LShift") return SDL_SCANCODE_LSHIFT;
     if (name == "Space") return SDL_SCANCODE_SPACE;
     if (name == "Esc") return SDL_SCANCODE_ESCAPE;
     if (name == "Left") return SDL_SCANCODE_LEFT;
@@ -136,6 +139,7 @@ static std::vector<std::string> Split(const std::string& text, const char separa
 static bool ApplyBotRequest() {
     std::memset(harnessKeys, 0, sizeof(harnessKeys));
     mouseButtons = 0;
+    lookX = lookY = 0.0f;
     static std::string lastShot;
 
     for (const Entity& e : LevelManager::CurrentLevel().entities) {
@@ -154,6 +158,11 @@ static bool ApplyBotRequest() {
             if (command.rfind("SHOT=", 0) == 0 && command != lastShot) {
                 lastShot = command;
                 pendingCapture = command.substr(5);
+            }
+            if (command.rfind("LOOK=", 0) == 0) {
+                const auto parts = Split(command.substr(5), ',');
+                lookX = std::stof(parts[0]);
+                if (parts.size() > 1) lookY = std::stof(parts[1]);
             }
             if (command.rfind("MOUSE=", 0) == 0) { // MOUSE=x,y,down: fractions of the window
                 const auto parts = Split(command.substr(6), ',');

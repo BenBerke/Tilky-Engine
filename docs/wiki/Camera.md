@@ -154,7 +154,9 @@ The methods below don't have that delay: they read `yaw` and `pitch` when you ca
 Two details:
 
 - The eye is the **body's** eye. When [Smooth stepping](#smooth-stepping) is gliding the view up a
-  step, the drawn view is briefly a little lower than `GetEyePosition()`.
+  step, the drawn view is briefly a little lower than `GetEyePosition()`. The Player Controller's
+  [view effects](PlayerController.md#view-effects) only change the drawn view too, so `yaw`, `pitch`,
+  `fov`, `forward` and `Raycast` don't include them. `WorldToScreen` and `ScreenToRay` do.
 - `Raycast` skips the camera's own entity. That matters most with `requireCollider = false`, where
   every entity counts as its box (`entity.boxSize`), and the eye is inside your own box.
 

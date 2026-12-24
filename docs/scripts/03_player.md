@@ -15,7 +15,8 @@ In the usual setup the player Entity carries the `PlayerController`, `Rigidbody`
 
 **Attach to:** the player.
 
-Hold a key to walk slowly with a lower eye height.
+Hold a key to walk slowly with a lower eye height. The Player Controller can do this by itself, collider
+included: tick **Can Crouch**. This script is for when you want to change how it works.
 
 ```lua
 -- Scripts/Player/Crouch.lua (entity script)

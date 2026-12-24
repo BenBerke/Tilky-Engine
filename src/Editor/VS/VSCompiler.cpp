@@ -378,6 +378,11 @@ namespace {
         std::string Literal(const BlockId block, const int slot, const Input& input) {
             if (const bool* value = std::get_if<bool>(&input)) return *value ? "true" : "false";
             if (const std::string* value = std::get_if<std::string>(&input)) return Quoted(*value);
+            if (const TextList* list = std::get_if<TextList>(&input)) {
+                std::string code;
+                for (const std::string& text : list->texts) code += (code.empty() ? "" : ", ") + Quoted(text);
+                return "{" + code + "}";
+            }
             if (const EnumValue* value = std::get_if<EnumValue>(&input)) return value->type + "." + value->value;
             if (const double* value = std::get_if<double>(&input)) {
                 if (std::isfinite(*value)) return Number(*value);

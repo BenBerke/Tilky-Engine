@@ -182,11 +182,12 @@ namespace {
 
             // Doom's limit is half its view height.
             float eyeHeight = DOOM_VIEW_HEIGHT;
-            for (const ComponentPlayerController* controller : owner->GetComponents<ComponentPlayerController>()) {
-                if (controller->isActive && controller->eyeHeight > 0.0f) {
-                    eyeHeight = controller->eyeHeight;
-                    break;
-                }
+            for (ComponentPlayerController* controller : owner->GetComponents<ComponentPlayerController>()) {
+                if (!controller->isActive) continue;
+
+                controller->landedSpeed = std::max(controller->landedSpeed, landedSpeed); // Landing Kick
+                if (controller->eyeHeight > 0.0f) eyeHeight = controller->EyeHeight();
+                break;
             }
             const float maxOffset = eyeHeight * 0.5f;
 
@@ -734,6 +735,10 @@ namespace LevelSystem {
                 released->velocity.z = 0.0f;
             }
 
+            // A view effect frozen half way would show when control returns.
+            for (ComponentPlayerController& controller : level.playerControllers.components)
+                if (controller.ownerID == previousControllerID) controller.viewEffects = {};
+
             previousControllerID = activeControllerID;
         }
 
@@ -759,6 +764,8 @@ namespace LevelSystem {
                 }
             }
             else {
+                PlayerControllerSystem::UpdateCrouch(level, *activeController, GameTime::deltaTime);
+
                 PlayerControllerSystem::Update(
                     *activeController,
                     *playerTransform,
@@ -773,7 +780,7 @@ namespace LevelSystem {
                 if (viewCamera != nullptr && activeController->useKey != SDL_SCANCODE_UNKNOWN &&
                     InputManager::GetKeyDown(activeController->useKey)) {
                     Vector3 eye = playerTransform->position;
-                    eye.y += activeController->eyeHeight;
+                    eye.y += activeController->EyeHeight();
 
                     GameFunctions::Raycast(level, eye, CameraSystem::GetCameraForwardEngineSpace(viewCamera->yaw, viewCamera->pitch),
                                            activeController->useReach, ownerID, false, activeController->useRayType);

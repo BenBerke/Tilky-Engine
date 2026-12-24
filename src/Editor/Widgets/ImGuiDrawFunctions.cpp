@@ -7984,6 +7984,68 @@ namespace ImGuiDrawFunctions {
                     InputOrDrag(LabelRow(Get("component.player_controller.jump_buffer_ms")).c_str(), &c->jumpBufferMs, draggable);
                     Tooltip(Get("editor.tooltip.component.player_controller.jump_buffer").c_str());
                 }
+                {
+                    PrefabField prefabField("coyoteTimeMs");
+                    InputOrDrag(LabelRow(Get("component.player_controller.coyote_time_ms")).c_str(), &c->coyoteTimeMs, draggable);
+                    Tooltip(Get("editor.tooltip.component.player_controller.coyote_time_ms").c_str());
+                }
+                {
+                    PrefabField prefabField("airJumps");
+                    InputOrDrag(LabelRow(Get("component.player_controller.air_jumps")).c_str(), &c->airJumps, draggable, 0.05f);
+                    c->airJumps = std::max(c->airJumps, 0);
+                    Tooltip(Get("editor.tooltip.component.player_controller.air_jumps").c_str());
+                }
+                if (c->airJumps > 0) {
+                    {
+                        PrefabField prefabField("airJumpPower");
+                        InputOrDrag(LabelRow(Get("component.player_controller.air_jump_power")).c_str(), &c->airJumpPower, draggable);
+                        Tooltip(Get("editor.tooltip.component.player_controller.air_jump_power").c_str());
+                    }
+                }
+                {
+                    PrefabField prefabField("variableJumpHeight");
+                    CheckboxRow(Get("component.player_controller.variable_jump_height").c_str(), &c->variableJumpHeight);
+                    Tooltip(Get("editor.tooltip.component.player_controller.variable_jump_height").c_str());
+                }
+                if (c->variableJumpHeight) {
+                    {
+                        PrefabField prefabField("shortJumpMultiplier");
+                        InputOrDrag(LabelRow(Get("component.player_controller.short_jump_multiplier")).c_str(), &c->shortJumpMultiplier, draggable, 0.01f);
+                        Tooltip(Get("editor.tooltip.component.player_controller.short_jump_multiplier").c_str());
+                    }
+                }
+                EndSection();
+
+                BeginSection(Get("component.player_controller.section.crouch").c_str());
+                {
+                    PrefabField prefabField("canCrouch");
+                    CheckboxRow(Get("component.player_controller.can_crouch").c_str(), &c->canCrouch);
+                    Tooltip(Get("editor.tooltip.component.player_controller.can_crouch").c_str());
+                }
+                if (c->canCrouch) {
+                    {
+                        PrefabField prefabField("toggleCrouch");
+                        CheckboxRow(Get("component.player_controller.toggle_crouch").c_str(), &c->toggleCrouch);
+                        Tooltip(Get("editor.tooltip.component.player_controller.toggle_crouch").c_str());
+                    }
+                    {
+                        PrefabField prefabField("crouchHeight");
+                        InputOrDrag(LabelRow(Get("component.player_controller.crouch_height")).c_str(), &c->crouchHeight, draggable, 0.01f);
+                        c->crouchHeight = std::clamp(c->crouchHeight, 0.1f, 1.0f);
+                        Tooltip(Get("editor.tooltip.component.player_controller.crouch_height").c_str());
+                    }
+                    {
+                        PrefabField prefabField("crouchSpeed");
+                        InputOrDrag(LabelRow(Get("component.player_controller.crouch_speed")).c_str(), &c->crouchSpeed, draggable, 0.01f);
+                        Tooltip(Get("editor.tooltip.component.player_controller.crouch_speed").c_str());
+                    }
+                    {
+                        PrefabField prefabField("crouchTime");
+                        InputOrDrag(LabelRow(Get("component.player_controller.crouch_time")).c_str(), &c->crouchTime, draggable, 0.01f);
+                        c->crouchTime = std::max(c->crouchTime, 0.0f);
+                        Tooltip(Get("editor.tooltip.component.player_controller.crouch_time").c_str());
+                    }
+                }
                 EndSection();
 
                 BeginSection("Camera");
@@ -7998,16 +8060,15 @@ namespace ImGuiDrawFunctions {
                     Tooltip(Get("editor.tooltip.component.player_controller.view_bob").c_str());
                 }
                 if (c->viewBob) {
-                    {
-                        PrefabField prefabField("viewBobAmount");
-                        InputOrDrag(LabelRow(Get("component.player_controller.view_bob_amount")).c_str(), &c->viewBobAmount, draggable);
-                        Tooltip(Get("editor.tooltip.component.player_controller.view_bob_amount").c_str());
-                    }
-                    {
-                        PrefabField prefabField("viewBobSpeed");
-                        InputOrDrag(LabelRow(Get("component.player_controller.view_bob_speed")).c_str(), &c->viewBobSpeed, draggable);
-                        Tooltip(Get("editor.tooltip.component.player_controller.view_bob_speed").c_str());
-                    }
+                    PrefabField prefabField("viewBobAmount");
+                    InputOrDrag(LabelRow(Get("component.player_controller.view_bob_amount")).c_str(), &c->viewBobAmount, draggable);
+                    Tooltip(Get("editor.tooltip.component.player_controller.view_bob_amount").c_str());
+                }
+                // Side Bob keeps time with the View Bob.
+                if (c->viewBob || c->sideBob) {
+                    PrefabField prefabField("viewBobSpeed");
+                    InputOrDrag(LabelRow(Get("component.player_controller.view_bob_speed")).c_str(), &c->viewBobSpeed, draggable);
+                    Tooltip(Get("editor.tooltip.component.player_controller.view_bob_speed").c_str());
                 }
                 {
                     PrefabField prefabField("sensitivityX");
@@ -8043,6 +8104,129 @@ namespace ImGuiDrawFunctions {
 
                 EndSection();
 
+                BeginSection(Get("component.player_controller.section.sway").c_str());
+                {
+                    PrefabField prefabField("strafeTilt");
+                    CheckboxRow(Get("component.player_controller.strafe_tilt").c_str(), &c->strafeTilt);
+                    Tooltip(Get("editor.tooltip.component.player_controller.strafe_tilt").c_str());
+                }
+                if (c->strafeTilt) {
+                    {
+                        PrefabField prefabField("strafeTiltAmount");
+                        InputOrDrag(LabelRow(Get("component.player_controller.strafe_tilt_amount")).c_str(), &c->strafeTiltAmount, draggable, 0.1f);
+                        Tooltip(Get("editor.tooltip.component.player_controller.strafe_tilt_amount").c_str());
+                    }
+                }
+                {
+                    PrefabField prefabField("turnTilt");
+                    CheckboxRow(Get("component.player_controller.turn_tilt").c_str(), &c->turnTilt);
+                    Tooltip(Get("editor.tooltip.component.player_controller.turn_tilt").c_str());
+                }
+                if (c->turnTilt) {
+                    {
+                        PrefabField prefabField("turnTiltAmount");
+                        InputOrDrag(LabelRow(Get("component.player_controller.turn_tilt_amount")).c_str(), &c->turnTiltAmount, draggable, 0.1f);
+                        Tooltip(Get("editor.tooltip.component.player_controller.turn_tilt_amount").c_str());
+                    }
+                }
+                if (c->strafeTilt || c->turnTilt || c->fallTilt) {
+                    {
+                        PrefabField prefabField("tiltSpeed");
+                        InputOrDrag(LabelRow(Get("component.player_controller.tilt_speed")).c_str(), &c->tiltSpeed, draggable, 0.1f);
+                        Tooltip(Get("editor.tooltip.component.player_controller.tilt_speed").c_str());
+                    }
+                }
+                {
+                    PrefabField prefabField("sideBob");
+                    CheckboxRow(Get("component.player_controller.side_bob").c_str(), &c->sideBob);
+                    Tooltip(Get("editor.tooltip.component.player_controller.side_bob").c_str());
+                }
+                if (c->sideBob) {
+                    {
+                        PrefabField prefabField("sideBobAmount");
+                        InputOrDrag(LabelRow(Get("component.player_controller.side_bob_amount")).c_str(), &c->sideBobAmount, draggable, 0.1f);
+                        Tooltip(Get("editor.tooltip.component.player_controller.side_bob_amount").c_str());
+                    }
+                }
+                EndSection();
+
+                BeginSection(Get("component.player_controller.section.fall").c_str());
+                {
+                    PrefabField prefabField("fallTilt");
+                    CheckboxRow(Get("component.player_controller.fall_tilt").c_str(), &c->fallTilt);
+                    Tooltip(Get("editor.tooltip.component.player_controller.fall_tilt").c_str());
+                }
+                if (c->fallTilt) {
+                    {
+                        PrefabField prefabField("fallTiltAmount");
+                        InputOrDrag(LabelRow(Get("component.player_controller.fall_tilt_amount")).c_str(), &c->fallTiltAmount, draggable, 0.1f);
+                        Tooltip(Get("editor.tooltip.component.player_controller.fall_tilt_amount").c_str());
+                    }
+                }
+                {
+                    PrefabField prefabField("fallSway");
+                    CheckboxRow(Get("component.player_controller.fall_sway").c_str(), &c->fallSway);
+                    Tooltip(Get("editor.tooltip.component.player_controller.fall_sway").c_str());
+                }
+                if (c->fallSway) {
+                    {
+                        PrefabField prefabField("fallSwayAmount");
+                        InputOrDrag(LabelRow(Get("component.player_controller.fall_sway_amount")).c_str(), &c->fallSwayAmount, draggable, 0.1f);
+                        Tooltip(Get("editor.tooltip.component.player_controller.fall_sway_amount").c_str());
+                    }
+                    {
+                        PrefabField prefabField("fallSwaySpeed");
+                        InputOrDrag(LabelRow(Get("component.player_controller.fall_sway_speed")).c_str(), &c->fallSwaySpeed, draggable, 0.1f);
+                        Tooltip(Get("editor.tooltip.component.player_controller.fall_sway_speed").c_str());
+                    }
+                }
+                {
+                    PrefabField prefabField("landingKick");
+                    CheckboxRow(Get("component.player_controller.landing_kick").c_str(), &c->landingKick);
+                    Tooltip(Get("editor.tooltip.component.player_controller.landing_kick").c_str());
+                }
+                if (c->landingKick) {
+                    {
+                        PrefabField prefabField("landingKickAmount");
+                        InputOrDrag(LabelRow(Get("component.player_controller.landing_kick_amount")).c_str(), &c->landingKickAmount, draggable, 0.1f);
+                        Tooltip(Get("editor.tooltip.component.player_controller.landing_kick_amount").c_str());
+                    }
+                    {
+                        PrefabField prefabField("landingKickSpeed");
+                        InputOrDrag(LabelRow(Get("component.player_controller.landing_kick_speed")).c_str(), &c->landingKickSpeed, draggable, 0.1f);
+                        Tooltip(Get("editor.tooltip.component.player_controller.landing_kick_speed").c_str());
+                    }
+                }
+                if (c->fallTilt || c->fallSway || c->landingKick) {
+                    {
+                        PrefabField prefabField("fullFallSpeed");
+                        InputOrDrag(LabelRow(Get("component.player_controller.full_fall_speed")).c_str(), &c->fullFallSpeed, draggable);
+                        c->fullFallSpeed = std::max(c->fullFallSpeed, 1.0f);
+                        Tooltip(Get("editor.tooltip.component.player_controller.full_fall_speed").c_str());
+                    }
+                }
+                EndSection();
+
+                BeginSection(Get("component.player_controller.section.fov").c_str());
+                {
+                    PrefabField prefabField("runFov");
+                    CheckboxRow(Get("component.player_controller.run_fov").c_str(), &c->runFov);
+                    Tooltip(Get("editor.tooltip.component.player_controller.run_fov").c_str());
+                }
+                if (c->runFov) {
+                    {
+                        PrefabField prefabField("runFovAmount");
+                        InputOrDrag(LabelRow(Get("component.player_controller.run_fov_amount")).c_str(), &c->runFovAmount, draggable, 0.1f);
+                        Tooltip(Get("editor.tooltip.component.player_controller.run_fov_amount").c_str());
+                    }
+                    {
+                        PrefabField prefabField("runFovSpeed");
+                        InputOrDrag(LabelRow(Get("component.player_controller.run_fov_speed")).c_str(), &c->runFovSpeed, draggable, 0.1f);
+                        Tooltip(Get("editor.tooltip.component.player_controller.run_fov_speed").c_str());
+                    }
+                }
+                EndSection();
+
                 const auto KeyBindButton = [](const char* fieldName, SDL_Scancode* key, const std::string& label) {
                     PrefabField prefabField(fieldName);
                     RowLabel(label.c_str());
@@ -8072,6 +8256,7 @@ namespace ImGuiDrawFunctions {
                 KeyBindButton("rightKey", &c->right, Get("component.player_controller.key_bind.right"));
                 KeyBindButton("jumpKey", &c->jump, Get("component.player_controller.key_bind.jump"));
                 KeyBindButton("runKey", &c->run, Get("component.player_controller.key_bind.run"));
+                KeyBindButton("crouchKey", &c->crouch, Get("component.player_controller.key_bind.crouch"));
                 EndSection();
             } else { ImGui::TextDisabled("Player Controller component missing"); }
         }

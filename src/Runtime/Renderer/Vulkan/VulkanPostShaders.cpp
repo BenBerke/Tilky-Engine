@@ -12,6 +12,7 @@
 // beside each .glsl in Data.pak), so it never runs glslang for them.
 
 #include "Headers/Runtime/Renderer/Vulkan/Vulkan.hpp"
+#include "Headers/Runtime/Gameplay/CameraSystem.hpp"
 
 #include <spdlog/spdlog.h>
 
@@ -608,6 +609,7 @@ void Vulkan::RunPostShaders(const ComponentCamera& camera, const Vector3& eye) {
     const DrawState savedState = state;
     const bool savedWireframe = wireframe;
 
+    const Vector3 viewForward = CameraSystem::ViewForward(camera.view);
     const Matrix4 inverseView = Matrix4::Invert(camera.view).value_or(Matrix4::Identity());
     const Matrix4 inverseProjection = Matrix4::Invert(camera.projection).value_or(Matrix4::Identity());
 
@@ -647,8 +649,8 @@ void Vulkan::RunPostShaders(const ComponentCamera& camera, const Vector3& eye) {
         SetFloat("uTime", time);
         SetFloat("uDeltaTime", deltaTime);
         SetVec3("uCameraPosition", eye.x, eye.y, eye.z);
-        SetVec3("uCameraForward", camera.forward.x, camera.forward.y, camera.forward.z);
-        SetFloat("uFov", camera.fov);
+        SetVec3("uCameraForward", viewForward.x, viewForward.y, viewForward.z);
+        SetFloat("uFov", CameraSystem::DrawnFov(camera));
         SetMat4RowMajor("uView", camera.view.Data());
         SetMat4RowMajor("uProjection", camera.projection.Data());
         SetMat4RowMajor("uInverseView", inverseView.Data());
