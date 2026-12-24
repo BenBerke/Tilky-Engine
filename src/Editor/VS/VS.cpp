@@ -25,6 +25,16 @@ namespace VS {
         for (const SlotDef& slot : blockDef->slots) block.inputs.push_back(slot.defaultInput);
         block.bodies.assign(blockDef->bodies.size(), INVALID_ID);
 
+        // A new function gets a free name; a new call, a function there is.
+        if (block.def == "function.define") {
+            const std::string name = FunctionName(block);
+            for (int i = 2; FindFunction(FunctionName(block)); ++i) block.inputs.front() = name + std::to_string(i);
+        }
+        else if (block.def == "function.call" && !FindFunction(FunctionName(block))) {
+            const auto function = std::ranges::find_if(blocks, [](const auto& each) { return each.second.def == "function.define"; });
+            if (function != blocks.end()) block.inputs.front() = FunctionName(function->second);
+        }
+
         const BlockId id = block.id;
         blocks.emplace(id, std::move(block));
         return id;
@@ -32,9 +42,8 @@ namespace VS {
 
     namespace {
         // What a slot starts with, for one that is emptied.
-        Input DefaultInput(const Block& block, const std::size_t index) {
-            const BlockDef* def = FindBlockDef(block.def);
-            const SlotDef* slot = def ? SlotOf(*def, index) : nullptr;
+        Input DefaultInput(const Graph& graph, const Block& block, const std::size_t index) {
+            const std::optional<SlotDef> slot = SlotOf(graph, block, index);
             return slot ? slot->defaultInput : Input();
         }
 
@@ -54,7 +63,7 @@ namespace VS {
         for (Block& block : blocks | std::views::values)
             for (std::size_t i = 0; i < block.inputs.size(); ++i)
                 if (const LocalRef* local = std::get_if<LocalRef>(&block.inputs[i]); local && std::ranges::find(deleted, local->source) != deleted.end())
-                    block.inputs[i] = DefaultInput(block, i);
+                    block.inputs[i] = DefaultInput(*this, block, i);
     }
 
     std::optional<Place> Graph::PlaceOf(const BlockId id) const {
@@ -85,7 +94,7 @@ namespace VS {
         Block& owner = blocks.at(place->owner);
         if (place->kind == Place::Kind::Under) owner.nextId = left;
         else if (place->kind == Place::Kind::Body) owner.bodies[place->index] = left;
-        else owner.inputs[place->index] = DefaultInput(owner, place->index);
+        else owner.inputs[place->index] = DefaultInput(*this, owner, place->index);
     }
 
     BlockId Graph::Attach(const BlockId id, const Place& place) {
@@ -132,7 +141,7 @@ namespace VS {
             // Under a block isn't inside it, except under an event. A block's own slots don't see its values either.
             const bool inside = place->kind == Place::Kind::Body || (place->kind == Place::Kind::Under && def && def->kind == BlockKind::Hat);
             if (!def || !inside) continue;
-            for (const ValueDef& value : def->values) values.push_back({owner.id, value.name});
+            for (const ValueDef& value : ValuesOf(owner)) values.push_back({owner.id, value.name});
         }
         return values;
     }
@@ -187,7 +196,7 @@ namespace VS {
                 else if (VariableRef* variable = std::get_if<VariableRef>(&input)) variable->id = newVariables.contains(variable->id) ? newVariables[variable->id] : INVALID_ID;
                 else if (LocalRef* local = std::get_if<LocalRef>(&input)) {
                     if (const BlockId source = renamed(local->source); source != INVALID_ID) local->source = source;
-                    else if (!sameGraph) input = DefaultInput(block, i);
+                    else if (!sameGraph) input = DefaultInput(*this, block, i);
                 }
             }
             blocks.emplace(block.id, std::move(block));
@@ -197,11 +206,67 @@ namespace VS {
         return root;
     }
 
+    const Block* Graph::FindFunction(const std::string_view name) const {
+        for (const Block& block : blocks | std::views::values)
+            if (block.def == "function.define" && FunctionName(block) == name) return &block;
+        return nullptr;
+    }
+
+    void Graph::AddParameter(const BlockId function) {
+        Block* block = FindBlock(function);
+        if (!block) return;
+        std::string name = "value";
+        for (int i = 2; std::ranges::find(block->parameters, name, &Parameter::name) != block->parameters.end(); ++i) name = "value" + std::to_string(i);
+        block->parameters.push_back({name});
+    }
+
+    namespace {
+        // Takes what's in a slot out of the block. A plugged-in block becomes
+        // loose, above everything the slot's block is part of.
+        void EraseInput(Graph& graph, Block& block, const std::size_t index) {
+            const BlockId plugged = index < block.inputs.size() ? PluggedIn(block.inputs[index]) : INVALID_ID;
+            if (index < block.inputs.size()) block.inputs.erase(block.inputs.begin() + static_cast<std::ptrdiff_t>(index));
+
+            Block* loose = graph.FindBlock(plugged);
+            if (!loose) return;
+            BlockId root = block.id;
+            while (const std::optional<Place> place = graph.PlaceOf(root)) root = place->owner;
+            const Vector2 at = graph.FindBlock(root)->position;
+            loose->position = {at.x, at.y - 40.0f};
+        }
+    }
+
+    void Graph::RemoveParameter(const BlockId function, const std::size_t index) {
+        Block* block = FindBlock(function);
+        if (!block || index >= block->parameters.size()) return;
+
+        const Input removed = LocalRef{function, block->parameters[index].name};
+        const bool isCalled = FindFunction(FunctionName(*block)) == block;
+        for (Block& each : blocks | std::views::values) {
+            for (std::size_t i = 0; i < each.inputs.size(); ++i)
+                if (each.inputs[i] == removed) each.inputs[i] = DefaultInput(*this, each, i);
+            if (isCalled && each.def == "function.call" && FunctionName(each) == FunctionName(*block)) EraseInput(*this, each, index + 1);
+        }
+        block->parameters.erase(block->parameters.begin() + static_cast<std::ptrdiff_t>(index));
+    }
+
+    void Graph::MatchCalls() {
+        for (Block& block : blocks | std::views::values) {
+            if (block.def != "function.call") continue;
+            const Block* function = FindFunction(FunctionName(block));
+            if (!function) continue;
+
+            const std::size_t count = function->parameters.size() + 1;
+            while (block.inputs.size() > count) EraseInput(*this, block, block.inputs.size() - 1);
+            while (block.inputs.size() < count) block.inputs.push_back(DefaultInput(*this, block, block.inputs.size()));
+        }
+    }
+
     void Graph::DeleteVariable(const VariableId id) {
         std::erase_if(variables, [id](const Variable& variable) { return variable.id == id; });
         for (Block& block : blocks | std::views::values)
             for (std::size_t i = 0; i < block.inputs.size(); ++i)
-                if (block.inputs[i] == Input(VariableRef{id})) block.inputs[i] = DefaultInput(block, i);
+                if (block.inputs[i] == Input(VariableRef{id})) block.inputs[i] = DefaultInput(*this, block, i);
     }
 
     VariableId Graph::CreateVariable(std::string name, std::string type, Input defaultValue, const bool isPublic) {
@@ -288,6 +353,7 @@ namespace VS {
             if (block.nextId != INVALID_ID) saved["next"] = block.nextId;
             for (const Input& input : block.inputs) saved["inputs"].push_back(InputToJson(input));
             for (const BlockId body : block.bodies) saved["bodies"].push_back(IdToJson(body));
+            for (const Parameter& parameter : block.parameters) saved["parameters"].push_back({{"name", parameter.name}, {"type", parameter.type}});
             blocks.push_back(std::move(saved));
         }
 
@@ -315,10 +381,14 @@ namespace VS {
                 Block block;
                 block.id = saved.at("id").get<BlockId>();
                 block.def = saved.at("def").get<std::string>();
+                // One block with every operator now; the choices kept their keys.
+                if (block.def == "logic.compare" || block.def == "logic.equals") block.def = "logic.operation";
                 block.nextId = IdFromJson(saved.value("next", json()));
                 block.position = {saved.at("position").at(0).get<float>(), saved.at("position").at(1).get<float>()};
                 for (const json& input : saved.value("inputs", json::array())) block.inputs.push_back(InputFromJson(input));
                 for (const json& body : saved.value("bodies", json::array())) block.bodies.push_back(IdFromJson(body));
+                for (const json& parameter : saved.value("parameters", json::array()))
+                    block.parameters.push_back({parameter.at("name").get<std::string>(), parameter.at("type").get<std::string>()});
 
                 loaded.nextBlockId = std::max(loaded.nextBlockId, block.id + 1);
                 loaded.blocks.insert_or_assign(block.id, std::move(block));

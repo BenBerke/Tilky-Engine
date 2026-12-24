@@ -95,6 +95,7 @@ namespace {
 
     // A block's text with its slots' names in the holes, for lists.
     std::string ListText(const BlockDef& def) {
+        if (const std::string* text = Localisation::Find("editor.vs.list." + def.key)) return *text;
         std::string text = VS::DisplayText(def);
         for (std::size_t i = 0; i < def.slots.size(); ++i) {
             const std::string hole = "{" + std::to_string(i) + "}";
@@ -111,7 +112,9 @@ namespace {
 
     // Every word typed is somewhere in the block's text, category or key.
     bool MatchesSearch(const BlockDef& def, const std::string& search) {
-        const std::string text = Lower(ListText(def) + " " + CategoryName(def.category) + " " + def.key);
+        std::string text = ListText(def) + " " + CategoryName(def.category) + " " + def.key;
+        for (const SlotDef& slot : def.slots) for (const VS::ChoiceDef& choice : slot.choices) text += " " + VS::ChoiceText(choice);
+        text = Lower(std::move(text));
         const std::string wanted = Lower(search);
         for (std::size_t begin = 0; begin < wanted.size();) {
             const std::size_t end = std::min(wanted.find(' ', begin), wanted.size());
@@ -347,6 +350,7 @@ void VisualScriptEditor::Recompile(Document& document) {
 void VisualScriptEditor::CommitChange(Document& document) {
     if (!document.touched) return;
     document.touched = false;
+    document.graph.MatchCalls();
 
     std::string text = GraphText(document.graph);
     if (text == document.committedText) return;
@@ -449,6 +453,7 @@ void VisualScriptEditor::DrawDocumentWindow(Document& document) {
         if (problemsHeight > 0.0f) DrawProblems(document, problemsHeight);
 
         DrawSlotPopup(document);
+        DrawParameterPopup(document);
         DrawBlockMenu(document);
         DrawAddMenu(document);
         HandleKeys(document);
@@ -464,7 +469,10 @@ void VisualScriptEditor::DrawDocumentWindow(Document& document) {
         if (document.touched) {
             Recompile(document);
             const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-            if (document.action == Action::None && !ImGui::IsAnyItemActive() && !popup) CommitChange(document);
+            if (document.action == Action::None && !ImGui::IsAnyItemActive() && !popup) {
+                CommitChange(document);
+                Recompile(document); // it may have changed calls
+            }
         }
     }
     ImGui::End();
@@ -659,7 +667,7 @@ const VisualScriptEditor::BlockBox& VisualScriptEditor::Measure(Document& docume
         box.items.push_back(std::move(item));
     };
     const auto addSlot = [&](const std::size_t index) {
-        const SlotDef* slot = def ? VS::SlotOf(*def, index) : nullptr;
+        const std::optional<SlotDef> slot = VS::SlotOf(document.graph, block, index);
         const VS::Input input = index < block.inputs.size() ? block.inputs[index] : VS::Input();
         Item item;
         item.kind = Item::Kind::Slot;
@@ -671,7 +679,7 @@ const VisualScriptEditor::BlockBox& VisualScriptEditor::Measure(Document& docume
             item.size = Measure(document, plugged->id).size;
         }
         else {
-            item.text = InputText(document.graph, slot, input);
+            item.text = InputText(document.graph, slot ? &*slot : nullptr, input);
             const ImVec2 size = textSize(item.text.empty() ? (slot ? ParameterName(slot->name) : "?") : item.text);
             item.size = ImVec2(std::max(size.x + 14.0f * zoom, 26.0f * zoom), size.y + 4.0f * zoom);
         }
@@ -681,7 +689,7 @@ const VisualScriptEditor::BlockBox& VisualScriptEditor::Measure(Document& docume
     if (!def) addText("? " + block.def);
     else {
         const std::string text = VS::DisplayText(*def);
-        std::vector<bool> placed(std::max(def->slots.size(), block.inputs.size()), false);
+        std::vector<bool> placed(std::max(VS::SlotCount(document.graph, block), block.inputs.size()), false);
         std::size_t begin = 0;
         for (std::size_t i = 0; i < text.size(); ++i) {
             if (text[i] != '{') continue;
@@ -696,22 +704,28 @@ const VisualScriptEditor::BlockBox& VisualScriptEditor::Measure(Document& docume
             begin = end + 1;
         }
         addText(text.substr(begin));
-        for (std::size_t i = 0; i < placed.size(); ++i) if (!placed[i]) addSlot(i); // a translation without the slot, or more values
+        // A function's arguments, more values, or slots a translation left out.
+        for (std::size_t i = 0; i < placed.size(); ++i) {
+            if (placed[i]) continue;
+            if (const std::optional<SlotDef> slot = VS::SlotOf(document.graph, block, i); slot && block.def == "function.call") addText(ParameterName(slot->name));
+            addSlot(i);
+        }
 
-        if (!def->slots.empty() && def->slots.back().variadic) {
+        const std::vector<VS::ValueDef> values = VS::ValuesOf(block);
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            Item value;
+            value.kind = Item::Kind::Value;
+            value.index = i;
+            value.text = ParameterName(values[i].name);
+            value.size = Add(textSize(value.text), ImVec2(16.0f * zoom, 4.0f * zoom));
+            box.items.push_back(std::move(value));
+        }
+        if (block.def == "function.define" || (!def->slots.empty() && def->slots.back().variadic)) {
             Item add;
             add.kind = Item::Kind::AddInput;
             add.text = "+";
             add.size = ImVec2(textSize("+").x + 10.0f * zoom, fontSize + 4.0f * zoom);
             box.items.push_back(std::move(add));
-        }
-        for (std::size_t i = 0; i < def->values.size(); ++i) {
-            Item value;
-            value.kind = Item::Kind::Value;
-            value.index = i;
-            value.text = ParameterName(def->values[i].name);
-            value.size = Add(textSize(value.text), ImVec2(16.0f * zoom, 4.0f * zoom));
-            box.items.push_back(std::move(value));
         }
     }
 
@@ -847,7 +861,7 @@ void VisualScriptEditor::DrawBlock(Document& document, ImDrawList* drawList, con
                     break;
                 }
 
-                const SlotDef* slot = def ? VS::SlotOf(*def, item.index) : nullptr;
+                const std::optional<SlotDef> slot = VS::SlotOf(document.graph, block, item.index);
                 const VS::Input input = item.index < block.inputs.size() ? block.inputs[item.index] : VS::Input();
                 const bool reference = IsReference(input);
                 const ImU32 background = reference ? Shade(CategoryColor(std::holds_alternative<VS::VariableRef>(input) ? "variable" : "event"), 0.15f)
@@ -1073,10 +1087,20 @@ void VisualScriptEditor::HandleMouse(Document& document, const bool hovered, con
         if (!document.pressed) document.action = Action::Pan;
         else if (document.pressed->kind == Hit::Kind::Value) {
             const VS::Block& block = *document.graph.FindBlock(document.pressed->block);
-            const std::string& name = VS::FindBlockDef(block.def)->values[document.pressed->index].name;
+            const std::string name = VS::ValuesOf(block)[document.pressed->index].name;
             document.draggedValue = VS::LocalRef{block.id, name};
             document.draggedText = ParameterName(name);
             document.action = Action::Value;
+        }
+        else if (VS::Block& block = *document.graph.FindBlock(document.pressed->block); document.pressed->kind == Hit::Kind::Slot
+                 && document.pressed->index < block.inputs.size() && IsReference(block.inputs[document.pressed->index])) {
+            // Out of the slot: into another one, or let go anywhere else to take it away.
+            VS::Input& input = block.inputs[document.pressed->index];
+            const std::optional<SlotDef> slot = VS::SlotOf(document.graph, block, document.pressed->index);
+            document.draggedText = InputText(document.graph, slot ? &*slot : nullptr, input);
+            document.draggedValue = std::exchange(input, slot ? slot->defaultInput : VS::Input());
+            document.action = Action::Value;
+            document.touched = true;
         }
         else {
             const BlockId id = document.pressed->block;
@@ -1101,8 +1125,20 @@ void VisualScriptEditor::HandleMouse(Document& document, const bool hovered, con
             document.slotIndex = document.pressed->index;
             document.openSlotPopup = true;
         }
+        else if (document.pressed && document.pressed->kind == Hit::Kind::Value && document.graph.FindBlock(document.pressed->block)->def == "function.define") {
+            document.slotBlock = document.pressed->block;
+            document.slotIndex = document.pressed->index;
+            document.openParameterPopup = true;
+        }
         else if (document.pressed && document.pressed->kind == Hit::Kind::AddInput) {
-            document.graph.FindBlock(document.pressed->block)->inputs.emplace_back(std::string());
+            VS::Block& block = *document.graph.FindBlock(document.pressed->block);
+            if (block.def == "function.define") {
+                document.graph.AddParameter(block.id);
+                document.slotBlock = block.id; // to name it
+                document.slotIndex = block.parameters.size() - 1;
+                document.openParameterPopup = true;
+            }
+            else block.inputs.emplace_back(std::string());
             document.touched = true;
         }
     }
@@ -1238,14 +1274,20 @@ void VisualScriptEditor::HandleKeys(Document& document) {
 void VisualScriptEditor::DrawSlotPopup(Document& document) {
     if (document.openSlotPopup) {
         document.openSlotPopup = false;
+
+        // Renaming a function renames it where it's called.
+        document.renaming.clear();
+        const VS::Block* function = document.graph.FindBlock(document.slotBlock);
+        if (function && function->def == "function.define" && document.graph.FindFunction(VS::FunctionName(*function)) == function)
+            for (const VS::Block& block : document.graph.blocks | std::views::values)
+                if (block.def == "function.call" && VS::FunctionName(block) == VS::FunctionName(*function)) document.renaming.emplace_back(block.id, 0);
         ImGui::OpenPopup("##slot");
     }
     if (!ImGui::BeginPopup("##slot")) return;
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
 
     VS::Block* block = document.graph.FindBlock(document.slotBlock);
-    const BlockDef* def = block ? VS::FindBlockDef(block->def) : nullptr;
-    const SlotDef* slot = def ? VS::SlotOf(*def, document.slotIndex) : nullptr;
+    const std::optional<SlotDef> slot = block ? VS::SlotOf(document.graph, *block, document.slotIndex) : std::nullopt;
     if (!slot) {
         ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
@@ -1263,17 +1305,45 @@ void VisualScriptEditor::DrawSlotPopup(Document& document) {
     if (slot->kind == SlotKind::Choice) {
         const VS::Choice* current = std::get_if<VS::Choice>(&input);
         for (const VS::ChoiceDef& choice : slot->choices)
-            if (ImGui::Selectable((VS::ChoiceText(choice) + "##" + choice.key).c_str(), current && current->key == choice.key)) set(VS::Choice{choice.key});
+            if (ImGui::Selectable((VS::ChoiceText(choice) + "##" + choice.key).c_str(), current && current->key == choice.key)) {
+                set(VS::Choice{choice.key});
+                // A 0 typed in for < means nothing to AND. Plugged in blocks stay, marked if they don't fit.
+                for (std::size_t i = 0; i < block->inputs.size(); ++i)
+                    if (const std::optional<SlotDef> other = VS::SlotOf(document.graph, *block, i); other && other->kind == SlotKind::Value
+                        && !std::holds_alternative<VS::BlockRef>(block->inputs[i]) && !IsReference(block->inputs[i])
+                        && !VS::InputFits(document.graph, *block, i, block->inputs[i])) block->inputs[i] = other->defaultInput;
+            }
         ImGui::EndPopup();
         return;
     }
 
     if (slot->kind == SlotKind::Name) {
         if (!std::holds_alternative<std::string>(input)) input = std::string();
+
+        // Which of the script's functions to run.
+        if (block->def == "function.call") {
+            bool any = false;
+            for (const VS::Block& function : document.graph.blocks | std::views::values) {
+                if (function.def != "function.define") continue;
+                any = true;
+                const std::string name = VS::FunctionName(function);
+                ImGui::PushID(static_cast<int>(function.id));
+                if (ImGui::Selectable(name.c_str(), name == VS::FunctionName(*block))) set(name);
+                ImGui::PopID();
+            }
+            if (!any) ImGui::TextDisabled("%s", Get("editor.vs.ui.no_functions").c_str());
+            ImGui::EndPopup();
+            return;
+        }
+
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
         ImGui::SetNextItemWidth(220.0f);
         if (ImGui::InputText("##name", &std::get<std::string>(input), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll)) ImGui::CloseCurrentPopup();
-        if (ImGui::IsItemEdited()) document.touched = true;
+        if (ImGui::IsItemEdited()) {
+            document.touched = true;
+            for (const auto& [id, index] : document.renaming)
+                if (VS::Block* call = document.graph.FindBlock(id)) call->inputs[index] = input;
+        }
         if (!VS::IsIdentifier(std::get<std::string>(input))) ImGui::TextDisabled("%s", Get("editor.vs.ui.name_hint").c_str());
         ImGui::EndPopup();
         return;
@@ -1332,7 +1402,7 @@ void VisualScriptEditor::DrawSlotPopup(Document& document) {
     }
     if (slot->kind == SlotKind::Variable && values.empty()) ImGui::TextDisabled("%s", Get("editor.vs.ui.no_variables").c_str());
 
-    if (document.slotIndex >= def->slots.size()) {
+    if (document.slotIndex >= VS::SlotCount(document.graph, *block)) {
         ImGui::Separator();
         if (ImGui::Selectable(Get("editor.vs.ui.remove_value").c_str())) {
             block->inputs.erase(block->inputs.begin() + static_cast<std::ptrdiff_t>(document.slotIndex));
@@ -1343,6 +1413,62 @@ void VisualScriptEditor::DrawSlotPopup(Document& document) {
     else if (slot->optional && !std::holds_alternative<std::monostate>(input)) {
         ImGui::Separator();
         if (ImGui::Selectable(Get("editor.vs.ui.leave_empty").c_str())) set({});
+    }
+    ImGui::EndPopup();
+}
+
+void VisualScriptEditor::DrawParameterPopup(Document& document) {
+    VS::Block* function = document.graph.FindBlock(document.slotBlock);
+    if (document.openParameterPopup) {
+        document.openParameterPopup = false;
+        ImGui::OpenPopup("##parameter");
+
+        // Renaming it renames it where the function uses it.
+        document.renaming.clear();
+        if (function && document.slotIndex < function->parameters.size()) {
+            const VS::Input use = VS::LocalRef{function->id, function->parameters[document.slotIndex].name};
+            for (const VS::Block& block : document.graph.blocks | std::views::values)
+                for (std::size_t i = 0; i < block.inputs.size(); ++i)
+                    if (block.inputs[i] == use) document.renaming.emplace_back(block.id, i);
+        }
+    }
+    if (!ImGui::BeginPopup("##parameter")) return;
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
+
+    if (!function || document.slotIndex >= function->parameters.size()) {
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
+    VS::Parameter& parameter = function->parameters[document.slotIndex];
+
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    ImGui::SetNextItemWidth(220.0f);
+    if (ImGui::InputText("##name", &parameter.name, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll)) ImGui::CloseCurrentPopup();
+    if (ImGui::IsItemEdited()) {
+        document.touched = true;
+        for (const auto& [id, index] : document.renaming)
+            if (VS::Block* user = document.graph.FindBlock(id)) user->inputs[index] = VS::LocalRef{function->id, parameter.name};
+    }
+    if (!VS::IsIdentifier(parameter.name)) ImGui::TextDisabled("%s", Get("editor.vs.ui.name_hint").c_str());
+
+    ImGui::SetNextItemWidth(220.0f);
+    if (SearchCombo::Begin("##type", parameter.type.c_str())) {
+        std::vector<std::string> types = LuaScriptCompiler::FieldTypeNames();
+        types.insert(types.begin(), "any");
+        for (const std::string& type : types) {
+            if (type == "enum" || !SearchCombo::Item(type, type == parameter.type)) continue;
+            parameter.type = type;
+            document.touched = true;
+        }
+        SearchCombo::End();
+    }
+
+    ImGui::Separator();
+    if (ImGui::Selectable(Get("editor.vs.ui.remove_parameter").c_str())) {
+        document.graph.RemoveParameter(function->id, document.slotIndex);
+        document.touched = true;
+        ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
 }

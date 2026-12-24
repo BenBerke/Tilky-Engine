@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "imgui.h"
@@ -129,6 +130,8 @@ private:
         std::size_t slotIndex = 0;
         bool openSlotPopup = false;
         bool focusLiteral = false; // its text field was just added
+        bool openParameterPopup = false; // slotIndex: Block::parameters
+        std::vector<std::pair<VS::BlockId, std::size_t>> renaming; // the inputs that follow the name being typed
         bool openBlockMenu = false;
         bool openAddMenu = false;
         ImVec2 addPosition; // on the canvas
@@ -148,6 +151,7 @@ private:
     void DrawCode(Document& document, ImVec2 size);
     void DrawProblems(Document& document, float height);
     void DrawSlotPopup(Document& document);
+    void DrawParameterPopup(Document& document);
     void DrawBlockMenu(Document& document);
     void DrawAddMenu(Document& document);
     void DrawClosePrompt(Document& document);

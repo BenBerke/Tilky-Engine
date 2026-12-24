@@ -67,6 +67,13 @@ namespace VS {
 
     // --- Graph ---
 
+    // A value the script's own function takes. In it, a LocalRef by name.
+    struct Parameter {
+        std::string name;
+        std::string type = "number"; // LuaScriptCompiler::FieldTypeNames(), or "any"
+        bool operator==(const Parameter&) const = default;
+    };
+
     struct Block {
         BlockId id = INVALID_ID;
         std::string def; // BlockDef::key. Saved, so a key never changes its meaning
@@ -74,6 +81,7 @@ namespace VS {
         BlockId nextId = INVALID_ID;  // the block under this one
         std::vector<Input> inputs;    // one per BlockDef::slots; more if the last slot is variadic
         std::vector<BlockId> bodies;  // the first block of each BlockDef::bodies, INVALID_ID = empty
+        std::vector<Parameter> parameters; // function.define only
 
         Vector2 position; // on the canvas
     };
@@ -138,6 +146,19 @@ namespace VS {
         // loose at `position`. Variables from another graph are matched by name
         // and type, or added. INVALID_ID if the copy is empty.
         BlockId Paste(const Graph& copy, Vector2 position, bool sameGraph);
+
+        // The function.define block of that name, or nullptr.
+        [[nodiscard]] const Block* FindFunction(std::string_view name) const;
+
+        // Gives a function one more parameter, with a name it doesn't have yet.
+        void AddParameter(BlockId function);
+
+        // Clears its uses in the function, and takes it out of the function's calls.
+        void RemoveParameter(BlockId function, std::size_t index);
+
+        // Gives every call of the script's own functions one input per
+        // parameter. Blocks in slots that are gone become loose.
+        void MatchCalls();
 
         // Clears every use of the variable too.
         void DeleteVariable(VariableId id);

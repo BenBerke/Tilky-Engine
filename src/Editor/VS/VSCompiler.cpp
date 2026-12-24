@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <optional>
 #include <ranges>
 #include <unordered_set>
 
@@ -58,7 +59,11 @@ namespace {
             Variables();
 
             for (const Block& block : graph.blocks | std::views::values)
-                if (block.def == "function.define") functions.insert(FunctionName(block));
+                if (block.def == "function.define") {
+                    functions.insert(FunctionName(block));
+                    for (const BlockId id : graph.Contents(block.id, true))
+                        if (graph.FindBlock(id)->def == "function.return") returning.insert(FunctionName(block));
+                }
 
             std::unordered_set<std::string> events;
             for (const Block& block : graph.blocks | std::views::values) {
@@ -76,6 +81,8 @@ namespace {
                     Fail(block.id, 0, "function_name", name);
                     continue;
                 }
+                if (isFunction && !CheckParameters(block)) continue;
+                inFunction = isFunction;
                 Event(block, *def);
             }
             return std::move(result);
@@ -94,12 +101,28 @@ namespace {
         std::vector<Local> scope;
         std::unordered_set<BlockId> used; // every block has one place, which also rules out circles
         std::unordered_set<std::string> functions; // the script's own
+        std::unordered_set<std::string> returning; // those with a return in them
+        bool inFunction = false; // where a return can give a value back
         int indent = 0;
         int loops = 0; // how many a break could be for
 
-        static std::string FunctionName(const Block& block) {
-            const std::string* name = block.inputs.empty() ? nullptr : std::get_if<std::string>(&block.inputs.front());
-            return name ? *name : std::string();
+        bool CheckParameters(const Block& function) {
+            std::unordered_set<std::string> names;
+            const std::vector<std::string> types = LuaScriptCompiler::FieldTypeNames();
+            for (const Parameter& parameter : function.parameters) {
+                const bool goodName = IsIdentifier(parameter.name) && names.insert(parameter.name).second;
+                if (goodName && (parameter.type == "any" || std::ranges::find(types, parameter.type) != types.end())) continue;
+                Fail(function.id, -1, goodName ? "parameter_type" : "parameter_name", parameter.name);
+                return false;
+            }
+            return true;
+        }
+
+        // False: a call of a function there isn't.
+        bool CheckCall(const Block& block) {
+            if (block.def != "function.call" || functions.contains(FunctionName(block))) return true;
+            Fail(block.id, 0, "no_function", FunctionName(block));
+            return false;
         }
 
         void Fail(const BlockId block, const int slot, const std::string& error, const std::string& value = {}) {
@@ -160,7 +183,7 @@ namespace {
         void Event(const Block& block, const BlockDef& def) {
             used.insert(block.id);
             const std::size_t outer = scope.size();
-            AddLocals(block, def);
+            AddLocals(block);
             Line(block.id, Fill(block, def, def.code));
             Chain(block.nextId);
             Line(block.id, def.close);
@@ -168,10 +191,10 @@ namespace {
         }
 
         // `written` can't be a name that means something else here.
-        void AddLocals(const Block& block, const BlockDef& def) {
-            for (const ValueDef& value : def.values) {
+        void AddLocals(const Block& block) {
+            for (const ValueDef& value : ValuesOf(block)) {
                 std::string written = value.name;
-                while (IsReserved(written) || std::ranges::find(graph.variables, written, &Variable::name) != graph.variables.end()
+                while (IsReserved(written) || functions.contains(written) || std::ranges::find(graph.variables, written, &Variable::name) != graph.variables.end()
                        || std::ranges::find(scope, written, &Local::written) != scope.end()) written += "_";
                 scope.push_back({block.id, value.name, written});
             }
@@ -198,8 +221,9 @@ namespace {
             if (!def) return Fail(block.id, -1, "unknown_block", block.def);
             if (def->kind != BlockKind::Statement && !def->isCall) return Fail(block.id, -1, "not_a_statement");
             if (def->needsLoop && loops == 0) return Fail(block.id, -1, "outside_loop");
-            CheckExtraInputs(block, *def);
-            if (block.def == "function.call" && !functions.contains(FunctionName(block))) return Fail(block.id, 0, "no_function", FunctionName(block));
+            if (block.def == "function.return" && !inFunction) return Fail(block.id, -1, "outside_function");
+            if (!CheckCall(block)) return;
+            CheckExtraInputs(block);
 
             if (def->bodies.empty()) {
                 std::string code = Fill(block, *def, def->code);
@@ -220,9 +244,12 @@ namespace {
                 Line(block.id, open);
 
                 const int outerLoops = loops;
+                const bool outerFunction = inFunction;
+                if (body.isFunction) inFunction = false;
                 loops = body.isFunction ? 0 : loops + (body.isLoop ? 1 : 0);
                 Chain(first);
                 loops = outerLoops;
+                inFunction = outerFunction;
                 scope.resize(outer);
             }
             Line(block.id, Fill(block, *def, def->close));
@@ -232,7 +259,7 @@ namespace {
         // values yet, and leaves those in scope for the body.
         std::string FillWithLocals(const Block& block, const BlockDef& def, const std::string& code) {
             const std::size_t outer = scope.size();
-            AddLocals(block, def);
+            AddLocals(block);
             const std::vector<Local> inner(scope.begin() + static_cast<std::ptrdiff_t>(outer), scope.end());
             scope.resize(outer);
 
@@ -245,9 +272,9 @@ namespace {
         }
 
         // Inputs the block has no slot for: its def lost some since it was saved.
-        void CheckExtraInputs(const Block& block, const BlockDef& def) {
-            for (std::size_t i = def.slots.size(); i < block.inputs.size(); ++i)
-                if (!SlotOf(def, i) && !std::holds_alternative<std::monostate>(block.inputs[i])) Fail(block.id, static_cast<int>(i), "wrong_input");
+        void CheckExtraInputs(const Block& block) {
+            for (std::size_t i = SlotCount(graph, block); i < block.inputs.size(); ++i)
+                if (!SlotOf(graph, block, i) && !std::holds_alternative<std::monostate>(block.inputs[i])) Fail(block.id, static_cast<int>(i), "wrong_input");
         }
 
         // A template with its holes filled, see VSBlocks.hpp.
@@ -290,9 +317,9 @@ namespace {
 
         std::string Arguments(const Block& block, const BlockDef& def) {
             // Arguments left empty at the end aren't passed at all.
-            std::size_t count = std::max(def.slots.size(), block.inputs.size());
+            std::size_t count = std::max(SlotCount(graph, block), block.inputs.size());
             while (count > static_cast<std::size_t>(def.firstArgument)) {
-                const SlotDef* slot = SlotOf(def, count - 1);
+                const std::optional<SlotDef> slot = SlotOf(graph, block, count - 1);
                 const bool empty = count > block.inputs.size() || std::holds_alternative<std::monostate>(block.inputs[count - 1]);
                 if (slot && !(empty && slot->optional)) break;
                 --count;
@@ -315,12 +342,12 @@ namespace {
                 return "nil";
             }
 
-            if (const SlotDef* def = SlotOf(*FindBlockDef(block.def), index); def && def->kind == SlotKind::Name && InputFits(graph, block, index, input))
+            if (const std::optional<SlotDef> def = SlotOf(graph, block, index); def && def->kind == SlotKind::Name && InputFits(graph, block, index, input))
                 return std::get<std::string>(input);
 
             if (!InputFits(graph, block, index, input)) {
                 const bool empty = std::holds_alternative<std::monostate>(input) || (plugged && !graph.FindBlock(plugged->id));
-                const SlotDef* def = SlotOf(*FindBlockDef(block.def), index);
+                const std::optional<SlotDef> def = SlotOf(graph, block, index);
                 Fail(block.id, slot, empty ? "missing_input" : "wrong_input", def ? def->name : std::string());
                 return "nil";
             }
@@ -356,7 +383,12 @@ namespace {
             }
 
             const BlockDef& def = *FindBlockDef(block.def);
-            CheckExtraInputs(block, def);
+            if (!CheckCall(block)) return "nil";
+            if (block.def == "function.call" && !returning.contains(FunctionName(block))) {
+                Fail(block.id, 0, "no_return", FunctionName(block));
+                return "nil";
+            }
+            CheckExtraInputs(block);
             const std::string code = Fill(block, def, def.code);
             // Brackets keep the first of several values.
             return def.returnsSeveral ? "(" + code + ")" : code;

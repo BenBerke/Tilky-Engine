@@ -2,6 +2,7 @@
 #define TILKY_ENGINE_VSBLOCKS_HPP
 
 #include <deque>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,6 +39,7 @@ namespace VS {
         std::string key;  // saved
         std::string text; // shown: a symbol, or a localisation key
         std::string code;
+        std::string takes = {}; // while picked, the type of the block's Value slots
     };
 
     struct SlotDef {
@@ -113,8 +115,19 @@ namespace VS {
     // asks before it lets go of a block, and the compiler again.
     [[nodiscard]] bool InputFits(const Graph& graph, const Block& block, std::size_t slotIndex, const Input& input);
 
-    // The slot an input belongs to; the inputs past the end belong to a variadic last slot.
-    [[nodiscard]] const SlotDef* SlotOf(const BlockDef& def, std::size_t inputIndex);
+    // The slot an input belongs to; the inputs past the end belong to a
+    // variadic last slot. A call of the script's own function has one per
+    // parameter after its name.
+    [[nodiscard]] std::optional<SlotDef> SlotOf(const Graph& graph, const Block& block, std::size_t inputIndex);
+
+    // Without the extra inputs of a variadic slot.
+    [[nodiscard]] std::size_t SlotCount(const Graph& graph, const Block& block);
+
+    // BlockDef::values, or a function's parameters.
+    [[nodiscard]] std::vector<ValueDef> ValuesOf(const Block& block);
+
+    // The name in a function.define or function.call.
+    [[nodiscard]] std::string FunctionName(const Block& block);
 }
 
 #endif //TILKY_ENGINE_VSBLOCKS_HPP

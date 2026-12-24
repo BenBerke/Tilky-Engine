@@ -54,12 +54,15 @@ namespace {
             {.key = "flow.stop", .category = "flow", .code = "do return end"},
 
             // The script's own functions, and other scripts
-            {.key = "function.define", .category = "function", .kind = BlockKind::Hat, .code = "public function %0()",
+            {.key = "function.define", .category = "function", .kind = BlockKind::Hat, .code = "public function %0(%v)",
              .slots = {{.name = "name", .kind = SlotKind::Name, .defaultInput = std::string("MyFunction")}}, .close = "end"},
-            {.key = "function.call", .category = "function", .code = "%0()",
-             .slots = {{.name = "name", .kind = SlotKind::Name, .defaultInput = std::string("MyFunction")}}},
-            {.key = "script.call", .category = "function", .kind = BlockKind::Expression, .code = "%1:%0()", .type = "any",
-             .slots = {{.name = "name", .kind = SlotKind::Name, .defaultInput = std::string("MyFunction")}, Value("script", "Behaviour")}, .isCall = true},
+            {.key = "function.return", .category = "function", .code = "do return %0 end", .slots = {Value("value", "any", 0.0)}},
+            // Its other slots are the function's parameters, see SlotOf.
+            {.key = "function.call", .category = "function", .kind = BlockKind::Expression, .code = "%0(%@)", .type = "any",
+             .slots = {{.name = "name", .kind = SlotKind::Name, .defaultInput = std::string("MyFunction")}}, .firstArgument = 1, .isCall = true},
+            {.key = "script.call", .category = "function", .kind = BlockKind::Expression, .code = "%1:%0(%@)", .type = "any",
+             .slots = {{.name = "name", .kind = SlotKind::Name, .defaultInput = std::string("MyFunction")}, Value("script", "Behaviour"),
+                       {.name = "...", .optional = true, .variadic = true}}, .firstArgument = 2, .isCall = true},
             {.key = "script.get", .category = "function", .kind = BlockKind::Expression, .code = "%1.%0", .type = "any",
              .slots = {{.name = "variable", .kind = SlotKind::Name, .defaultInput = std::string("health")}, Value("script", "Behaviour")}},
             {.key = "script.set", .category = "function", .code = "%1.%0 = %2",
@@ -75,27 +78,27 @@ namespace {
             Expression("math.arithmetic", "math", "number", "(%0 %1 %2)",
                 {Value("left", "number", 0.0),
                  Dropdown("operator", {{"add", "+", "+"}, {"subtract", "-", "-"}, {"multiply", "*", "*"}, {"divide", "/", "/"},
-                                       {"modulo", "editor.vs.choice.modulo", "%%"}, {"power", "^", "^"}}),
+                                       {"modulo", "%", "%%"}, {"power", "^", "^"}}),
                  Value("right", "number", 0.0)}),
 
             // Logic
-            Expression("logic.compare", "logic", "boolean", "(%0 %1 %2)",
-                {Value("left", "number", 0.0),
-                 Dropdown("operator", {{"less", "<", "<"}, {"less_equal", "<=", "<="}, {"greater", ">", ">"}, {"greater_equal", ">=", ">="}}),
-                 Value("right", "number", 0.0)}),
-            Expression("logic.equals", "logic", "boolean", "(%0 %1 %2)",
-                {Value("left", "any"), Dropdown("operator", {{"equal", "=", "=="}, {"not_equal", "!=", "~="}}), Value("right", "any")}),
             Expression("logic.operation", "logic", "boolean", "%1",
-                {Value("left", "boolean"),
+                {Value("left", "any", 0.0),
                  Dropdown("operator", {
-                     {"and", "editor.vs.choice.and", "(%0 and %2)"},
-                     {"or", "editor.vs.choice.or", "(%0 or %2)"},
-                     {"xor", "editor.vs.choice.xor", "((not %0) ~= (not %2))"},
-                     {"nand", "editor.vs.choice.nand", "(not (%0 and %2))"},
-                     {"nor", "editor.vs.choice.nor", "(not (%0 or %2))"},
-                     {"xnor", "editor.vs.choice.xnor", "((not %0) == (not %2))"},
+                     {"less", "<", "(%0 < %2)", "number"},
+                     {"less_equal", "<=", "(%0 <= %2)", "number"},
+                     {"greater", ">", "(%0 > %2)", "number"},
+                     {"greater_equal", ">=", "(%0 >= %2)", "number"},
+                     {"equal", "==", "(%0 == %2)", "any"},
+                     {"not_equal", "!=", "(%0 ~= %2)", "any"},
+                     {"and", "AND", "(%0 and %2)", "boolean"},
+                     {"or", "OR", "(%0 or %2)", "boolean"},
+                     {"xor", "XOR", "((not %0) ~= (not %2))", "boolean"},
+                     {"nand", "NAND", "(not (%0 and %2))", "boolean"},
+                     {"nor", "NOR", "(not (%0 or %2))", "boolean"},
+                     {"xnor", "XNOR", "((not %0) == (not %2))", "boolean"},
                  }),
-                 Value("right", "boolean")}),
+                 Value("right", "any", 0.0)}),
             Expression("logic.not", "logic", "boolean", "(not %0)", {Value("value", "boolean")}),
             Expression("logic.exists", "logic", "boolean", "(%0 ~= nil)", {Value("value", "any")}),
             Expression("logic.select", "logic", "any", "(if %0 then %1 else %2)",
@@ -130,8 +133,10 @@ namespace {
     }
 
     BlockDef EventBlock(const CallbackDoc& callback) {
+        // OnCollisionEnter already says "On".
+        const std::string name = LuaScriptCompiler::DisplayNameFromIdentifier(callback.name);
         BlockDef def{.key = "event." + callback.name, .category = "event", .kind = BlockKind::Hat, .code = "function " + callback.name + "(%v)",
-                     .close = "end", .textPattern = "editor.vs.generated.event", .textName = LuaScriptCompiler::DisplayNameFromIdentifier(callback.name),
+                     .close = "end", .textPattern = name.starts_with("On ") ? "" : "editor.vs.generated.event", .textName = name,
                      .doc = LuaBindingMetadata::CallbackOwnerNote(callback.owner) + callback.doc};
         for (const ParamDoc& param : callback.params) def.values.push_back({param.name, param.luaType});
         return def;
@@ -355,23 +360,65 @@ std::string InputType(const Graph& graph, const Input& input) {
 
     if (const LocalRef* ref = std::get_if<LocalRef>(&input)) {
         const Block* source = graph.FindBlock(ref->source);
-        const BlockDef* def = source ? FindBlockDef(source->def) : nullptr;
-        if (!def) return {};
-        const auto value = std::ranges::find(def->values, ref->name, &ValueDef::name);
-        return value == def->values.end() ? std::string() : value->type;
+        if (!source) return {};
+        const std::vector<ValueDef> values = ValuesOf(*source);
+        const auto value = std::ranges::find(values, ref->name, &ValueDef::name);
+        return value == values.end() ? std::string() : value->type;
     }
 
     return {};
 }
 
-const SlotDef* SlotOf(const BlockDef& def, const std::size_t inputIndex) {
-    if (inputIndex < def.slots.size()) return &def.slots[inputIndex];
-    return !def.slots.empty() && def.slots.back().variadic ? &def.slots.back() : nullptr;
+std::string FunctionName(const Block& block) {
+    const std::string* name = block.inputs.empty() ? nullptr : std::get_if<std::string>(&block.inputs.front());
+    return name ? *name : std::string();
+}
+
+std::vector<ValueDef> ValuesOf(const Block& block) {
+    if (block.def == "function.define") {
+        std::vector<ValueDef> values;
+        for (const Parameter& parameter : block.parameters) values.push_back({parameter.name, VariableType(parameter.type)});
+        return values;
+    }
+    const BlockDef* def = FindBlockDef(block.def);
+    return def ? def->values : std::vector<ValueDef>();
+}
+
+std::size_t SlotCount(const Graph& graph, const Block& block) {
+    const BlockDef* def = FindBlockDef(block.def);
+    if (!def) return 0;
+    const Block* function = block.def == "function.call" ? graph.FindFunction(FunctionName(block)) : nullptr;
+    return def->slots.size() + (function ? function->parameters.size() : 0);
+}
+
+std::optional<SlotDef> SlotOf(const Graph& graph, const Block& block, const std::size_t inputIndex) {
+    const BlockDef* def = FindBlockDef(block.def);
+    if (!def || def->slots.empty()) return std::nullopt;
+    if (inputIndex < def->slots.size()) {
+        SlotDef slot = def->slots[inputIndex];
+        if (slot.kind != SlotKind::Value) return slot;
+
+        // `<` takes numbers, AND takes booleans.
+        for (std::size_t i = 0; i < std::min(def->slots.size(), block.inputs.size()); ++i) {
+            const Choice* picked = std::get_if<Choice>(&block.inputs[i]);
+            if (!picked) continue;
+            const auto choice = std::ranges::find(def->slots[i].choices, picked->key, &ChoiceDef::key);
+            if (choice == def->slots[i].choices.end() || choice->takes.empty()) continue;
+            slot.type = choice->takes;
+            slot.defaultInput = slot.type == "number" ? Input(0.0) : Input();
+        }
+        return slot;
+    }
+    if (def->slots.back().variadic) return def->slots.back();
+
+    if (inputIndex >= SlotCount(graph, block)) return std::nullopt;
+    const Parameter& parameter = graph.FindFunction(FunctionName(block))->parameters[inputIndex - def->slots.size()];
+    const std::string type = VariableType(parameter.type);
+    return SlotDef{.name = parameter.name, .type = type, .defaultInput = DefaultFor(type)};
 }
 
 bool InputFits(const Graph& graph, const Block& block, const std::size_t slotIndex, const Input& input) {
-    const BlockDef* def = FindBlockDef(block.def);
-    const SlotDef* slot = def ? SlotOf(*def, slotIndex) : nullptr;
+    const std::optional<SlotDef> slot = SlotOf(graph, block, slotIndex);
     if (!slot) return false;
 
     if (slot->kind == SlotKind::Choice) {
