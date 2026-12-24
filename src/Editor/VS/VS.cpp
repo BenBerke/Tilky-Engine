@@ -15,14 +15,23 @@
 
 namespace VS {
     BlockId Graph::CreateBlock(const std::string_view def, const Vector2 position) {
-        const BlockDef* blockDef = FindBlockDef(def);
-        if (!blockDef) return INVALID_ID;
-
         Block block;
+        block.def = def;
+        UpgradeBlock(block);
+        const BlockDef* blockDef = FindBlockDef(block.def);
+        if (!blockDef) return INVALID_ID;
+        const std::vector<Input> given = std::move(block.inputs); // the dropdown of a merged block
+
+        block.inputs.clear();
         block.id = nextBlockId++;
         block.def = blockDef->key;
         block.position = position;
-        for (const SlotDef& slot : blockDef->slots) block.inputs.push_back(slot.defaultInput);
+        for (std::size_t i = 0; i < blockDef->slots.size(); ++i) {
+            const bool isGiven = i < given.size() && std::holds_alternative<Choice>(given[i]);
+            block.inputs.push_back(isGiven ? given[i] : blockDef->slots[i].defaultInput);
+        }
+        for (std::size_t i = 0; i < block.inputs.size(); ++i)
+            if (blockDef->slots[i].kind == SlotKind::Value) block.inputs[i] = SlotOf(*this, block, i)->defaultInput;
         block.bodies.assign(blockDef->bodies.size(), INVALID_ID);
 
         // A new function gets a free name; a new call, a function there is.
@@ -381,14 +390,14 @@ namespace VS {
                 Block block;
                 block.id = saved.at("id").get<BlockId>();
                 block.def = saved.at("def").get<std::string>();
-                // One block with every operator now; the choices kept their keys.
-                if (block.def == "logic.compare" || block.def == "logic.equals") block.def = "logic.operation";
                 block.nextId = IdFromJson(saved.value("next", json()));
                 block.position = {saved.at("position").at(0).get<float>(), saved.at("position").at(1).get<float>()};
                 for (const json& input : saved.value("inputs", json::array())) block.inputs.push_back(InputFromJson(input));
                 for (const json& body : saved.value("bodies", json::array())) block.bodies.push_back(IdFromJson(body));
                 for (const json& parameter : saved.value("parameters", json::array()))
                     block.parameters.push_back({parameter.at("name").get<std::string>(), parameter.at("type").get<std::string>()});
+
+                UpgradeBlock(block);
 
                 loaded.nextBlockId = std::max(loaded.nextBlockId, block.id + 1);
                 loaded.blocks.insert_or_assign(block.id, std::move(block));

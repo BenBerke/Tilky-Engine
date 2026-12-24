@@ -39,7 +39,11 @@ namespace VS {
         std::string key;  // saved
         std::string text; // shown: a symbol, or a localisation key
         std::string code;
-        std::string takes = {}; // while picked, the type of the block's Value slots
+        // While it is picked:
+        std::string takes = {};              // the type of all Value slots
+        std::vector<std::string> types = {}; // or of each slot
+        std::string gives = {};              // BlockDef::type
+        std::string doc = {};
     };
 
     struct SlotDef {
@@ -68,7 +72,8 @@ namespace VS {
 
     struct BlockDef {
         std::string key;      // saved in graphs: never change or reuse one
-        std::string category; // palette group: "flow", "math", "event", or an engine type's name
+        std::string category; // "flow", "math", "event", or an engine type's name
+        std::string group;    // a part of a large category: "physics" events
         BlockKind kind = BlockKind::Statement;
         std::string code;     // the statement or expression; unused with bodies
         std::string type;     // Expression: what it gives
@@ -91,6 +96,13 @@ namespace VS {
     // (LevelSystem::EnsureScriptingInitialized). Addresses stay valid.
     [[nodiscard]] const std::deque<BlockDef>& AllBlockDefs();
     [[nodiscard]] const BlockDef* FindBlockDef(std::string_view key);
+
+    // A block from before alike blocks were merged (VSMerge.hpp) becomes the
+    // merged one. Blocks that are up to date stay as they are.
+    void UpgradeBlock(Block& block);
+
+    // The picked entry of the block's first dropdown, or nullptr.
+    [[nodiscard]] const ChoiceDef* PickedChoice(const Block& block);
 
     // What's written on the block, with {0}, {1}... where its slots go.
     [[nodiscard]] std::string DisplayText(const BlockDef& def);

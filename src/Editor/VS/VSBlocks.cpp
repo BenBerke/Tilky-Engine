@@ -1,7 +1,9 @@
 #include "Headers/Editor/VS/VSBlocks.hpp"
+#include "Headers/Editor/VS/VSMerge.hpp"
 
 #include <algorithm>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "Headers/Engine/Local/Local.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
@@ -132,10 +134,30 @@ namespace {
         return {};
     }
 
+    // Where the palette puts an event.
+    std::string EventGroup(const std::string& name) {
+        static const std::vector<std::pair<std::string, std::string>> groups = {
+            {"Collision", "physics"}, {"Trigger", "physics"}, {"Teleport", "physics"}, {"Entity", "sector"}, {"Sector", "sector"},
+            {"Click", "ui"}, {"Release", "ui"}, {"Hover", "ui"}, {"Pathfinder", "pathfinder"},
+            {"Target", "monster"}, {"Melee", "monster"}, {"Missile", "monster"}, {"Pain", "monster"}, {"Active", "monster"}, {"Death", "monster"},
+            {"Level", "level"}, {"SaveGame", "level"}, {"LoadGame", "level"},
+        };
+        for (const auto& [part, group] : groups) if (name.find(part) != std::string::npos) return group;
+        return "lifecycle";
+    }
+
+    // The same for mathT, which has everything from Abs to quaternions.
+    std::string MathGroup(const std::string& name, const bool isConstant) {
+        if (isConstant) return "constant";
+        for (const auto& [start, group] : {std::pair{"Vector2", "Vector2"}, {"Vector3", "Vector3"}, {"Vector4", "Vector4"}, {"Quaternion", "quaternion"}, {"Random", "random"}})
+            if (name.starts_with(start)) return group;
+        return "function";
+    }
+
     BlockDef EventBlock(const CallbackDoc& callback) {
         // OnCollisionEnter already says "On".
         const std::string name = LuaScriptCompiler::DisplayNameFromIdentifier(callback.name);
-        BlockDef def{.key = "event." + callback.name, .category = "event", .kind = BlockKind::Hat, .code = "function " + callback.name + "(%v)",
+        BlockDef def{.key = "event." + callback.name, .category = "event", .group = EventGroup(callback.name), .kind = BlockKind::Hat, .code = "function " + callback.name + "(%v)",
                      .close = "end", .textPattern = name.starts_with("On ") ? "" : "editor.vs.generated.event", .textName = name,
                      .doc = LuaBindingMetadata::CallbackOwnerNote(callback.owner) + callback.doc};
         for (const ParamDoc& param : callback.params) def.values.push_back({param.name, param.luaType});
@@ -229,15 +251,23 @@ namespace {
             for (const MethodDoc& method : type.methods)
                 if (CallBlock(&type, method, call)) defs.push_back(call);
         }
+
+        // A function documented once per way to call it gets one block.
+        std::unordered_set<std::string> keys;
+        std::erase_if(defs, [&keys](const BlockDef& def) { return !keys.insert(def.key).second; });
+
+        for (BlockDef& def : defs)
+            if (def.category == "mathT") def.group = MathGroup(def.key.substr(def.key.rfind('.') + 1), def.key.starts_with("get."));
         return defs;
     }
 
     struct Registry {
         std::deque<BlockDef> defs;
         std::unordered_map<std::string_view, const BlockDef*> byKey; // views of the defs' own keys
+        std::unordered_map<std::string, MergedInto> merged; // by the key a block had on its own
         bool hasEngine = false;
 
-        // The first with a key wins: a function documented once per way to call it gets one block.
+        // The first with a key wins.
         void Add(std::vector<BlockDef> added) {
             for (BlockDef& def : added) {
                 if (byKey.contains(def.key)) continue;
@@ -252,7 +282,7 @@ namespace {
         if (registry.defs.empty()) registry.Add(LanguageBlocks());
         if (!registry.hasEngine && !LuaBindingMetadata::AllCallbacks().empty()) {
             registry.hasEngine = true;
-            registry.Add(EngineBlocks());
+            registry.Add(MergeAlike(EngineBlocks(), registry.merged));
         }
         return registry;
     }
@@ -298,6 +328,30 @@ const BlockDef* FindBlockDef(const std::string_view key) {
     const Registry& registry = Blocks();
     const auto found = registry.byKey.find(key);
     return found == registry.byKey.end() ? nullptr : found->second;
+}
+
+void UpgradeBlock(Block& block) {
+    // One block with every operator; the choices kept their keys.
+    if (block.def == "logic.compare" || block.def == "logic.equals") block.def = "logic.operation";
+
+    const auto& merged = Blocks().merged;
+    const auto found = merged.find(block.def);
+    if (found == merged.end()) return;
+    if (block.inputs.size() < found->second.slot) block.inputs.resize(found->second.slot);
+    block.inputs.insert(block.inputs.begin() + static_cast<std::ptrdiff_t>(found->second.slot), Choice{found->second.choice});
+    block.def = found->second.key;
+}
+
+const ChoiceDef* PickedChoice(const Block& block) {
+    const BlockDef* def = FindBlockDef(block.def);
+    if (!def) return nullptr;
+    for (std::size_t i = 0; i < std::min(def->slots.size(), block.inputs.size()); ++i) {
+        const Choice* picked = std::get_if<Choice>(&block.inputs[i]);
+        if (!picked) continue;
+        const auto choice = std::ranges::find(def->slots[i].choices, picked->key, &ChoiceDef::key);
+        if (choice != def->slots[i].choices.end()) return &*choice;
+    }
+    return nullptr;
 }
 
 std::string DisplayText(const BlockDef& def) {
@@ -355,7 +409,9 @@ std::string InputType(const Graph& graph, const Input& input) {
     if (const BlockRef* ref = std::get_if<BlockRef>(&input)) {
         const Block* block = graph.FindBlock(ref->id);
         const BlockDef* def = block ? FindBlockDef(block->def) : nullptr;
-        return def && def->kind == BlockKind::Expression ? def->type : std::string();
+        if (!def || def->kind != BlockKind::Expression) return {};
+        const ChoiceDef* choice = PickedChoice(*block);
+        return choice && !choice->gives.empty() ? choice->gives : def->type;
     }
 
     if (const LocalRef* ref = std::get_if<LocalRef>(&input)) {
@@ -399,13 +455,14 @@ std::optional<SlotDef> SlotOf(const Graph& graph, const Block& block, const std:
         if (slot.kind != SlotKind::Value) return slot;
 
         // `<` takes numbers, AND takes booleans.
-        for (std::size_t i = 0; i < std::min(def->slots.size(), block.inputs.size()); ++i) {
-            const Choice* picked = std::get_if<Choice>(&block.inputs[i]);
-            if (!picked) continue;
-            const auto choice = std::ranges::find(def->slots[i].choices, picked->key, &ChoiceDef::key);
-            if (choice == def->slots[i].choices.end() || choice->takes.empty()) continue;
+        const ChoiceDef* choice = PickedChoice(block);
+        if (choice && !choice->takes.empty()) {
             slot.type = choice->takes;
             slot.defaultInput = slot.type == "number" ? Input(0.0) : Input();
+        }
+        else if (choice && inputIndex < choice->types.size() && choice->types[inputIndex] != slot.type) {
+            slot.type = choice->types[inputIndex];
+            slot.defaultInput = slot.optional ? Input() : DefaultFor(slot.type);
         }
         return slot;
     }

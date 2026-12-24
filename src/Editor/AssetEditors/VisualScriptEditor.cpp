@@ -81,25 +81,113 @@ namespace {
         return ImGui::ColorConvertFloat4ToU32(ImVec4(shade(c.x), shade(c.y), shade(c.z), c.w));
     }
 
-    const std::array<std::string, 8>& LanguageCategories() {
-        static const std::array<std::string, 8> categories = {"event", "flow", "function", "variable", "logic", "math", "text", "vector"};
-        return categories;
+    // --- The palette ---
+
+    // The header a category is under. A type that isn't here is under "other".
+    std::string SectionOf(const BlockDef& def) {
+        static const std::map<std::string, std::string> sections = {
+            {"event", "event"}, {"flow", "flow"}, {"function", "function"}, {"variable", "variable"}, {"logic", "logic"}, {"math", "math"}, {"text", "text"},
+            {"vector", "vector"}, {"Vector2", "vector"}, {"Vector3", "vector"}, {"Vector4", "vector"},
+            {"Entity", "entity"}, {"Behaviour", "entity"},
+            {"Transform", "component"}, {"Sprite", "component"}, {"AudioSource", "component"}, {"PlayerController", "component"}, {"Camera", "component"},
+            {"Collider", "component"}, {"Rigidbody", "component"}, {"Model", "component"}, {"Flipbook", "component"}, {"Pathfinder", "component"},
+            {"MonsterAI", "component"}, {"ParticleEmitter", "component"},
+            {"UI", "ui"}, {"UITransform", "ui"}, {"UISprite", "ui"}, {"UIText", "ui"}, {"UIButton", "ui"}, {"Game.MessageBox", "ui"},
+            {"Wall", "world"}, {"Sector", "world"}, {"SectorFloor", "world"},
+            {"Input", "input"}, {"Cursor", "input"}, {"Audio", "audio"}, {"Music", "audio"}, {"Renderer", "rendering"}, {"Game.Sky", "rendering"},
+            {"Game", "game"}, {"GameTime", "game"}, {"LevelInfo", "game"}, {"SaveGameInfo", "game"}, {"Saving", "game"}, {"Debug", "game"},
+        };
+        if (def.key.starts_with("global.")) return "entity"; // this entity, this sector
+        if (def.category == "mathT") return def.group.starts_with("Vector") || def.group == "quaternion" ? "vector" : "math";
+        const auto found = sections.find(def.category);
+        return found == sections.end() ? "other" : found->second;
     }
 
-    std::string CategoryName(const std::string& category) {
-        const std::string* name = Localisation::Find("editor.vs.category." + category);
-        return name ? *name : category;
+    // The headers' order, and the ones under them as they come.
+    constexpr const char* SECTIONS[] = {"event", "flow", "function", "variable", "logic", "math", "text", "vector",
+                                        "entity", "component", "ui", "world", "input", "audio", "rendering", "game", "other"};
+
+    std::string HeaderName(const std::string& name) {
+        if (const std::string* text = Localisation::Find("editor.vs.category." + name)) return *text;
+        return LuaScriptCompiler::DisplayNameFromIdentifier(name.starts_with("Game.") ? name.substr(5) : name);
+    }
+
+    // A header with blocks and more headers under it.
+    struct Folder {
+        std::string name;
+        std::vector<const BlockDef*> blocks;
+        std::vector<Folder> folders;
+
+        Folder& Sub(const std::string& sub) {
+            const auto found = std::ranges::find(folders, sub, &Folder::name);
+            return found == folders.end() ? folders.emplace_back(Folder{sub}) : *found;
+        }
+    };
+
+    // Types with this many blocks get Get, Set and Actions headers.
+    constexpr std::size_t SPLIT_TYPE_AT = 10;
+
+    const std::vector<Folder>& PaletteFolders() {
+        static std::vector<Folder> folders;
+        static std::size_t madeFor = 0;
+        const auto& defs = VS::AllBlockDefs();
+        if (madeFor == defs.size()) return folders;
+        madeFor = defs.size();
+
+        folders.clear();
+        for (const char* section : SECTIONS) folders.push_back({section});
+
+        std::map<std::string, std::size_t> counts;
+        for (const BlockDef& def : defs) ++counts[def.category];
+
+        for (const BlockDef& def : defs) {
+            Folder* folder = &*std::ranges::find(folders, SectionOf(def), &Folder::name);
+            const std::string prefix = def.key.substr(0, def.key.find('.'));
+            const bool ofType = prefix == "get" || prefix == "set" || (prefix == "call" && def.category != "flow");
+
+            if (!def.group.empty()) folder = &folder->Sub(def.group);
+            else if (ofType) {
+                if (def.category != "Entity") folder = &folder->Sub(def.category); // has a header of its own
+                if (counts[def.category] >= SPLIT_TYPE_AT) folder = &folder->Sub(prefix);
+            }
+            folder->blocks.push_back(&def);
+        }
+        std::erase_if(folders, [](const Folder& folder) { return folder.blocks.empty() && folder.folders.empty(); });
+
+        // Types by name; events, maths and Get / Set / Actions keep their order.
+        for (Folder& folder : folders)
+            if (folder.name != "event" && folder.name != "math" && folder.name != "vector" && folder.name != "entity")
+                std::ranges::sort(folder.folders, {}, [](const Folder& sub) { return HeaderName(sub.name); });
+        return folders;
+    }
+
+    template <typename Row>
+    void DrawFolder(const Folder& folder, const bool top, const Row& row) {
+        ImGui::PushID(folder.name.c_str());
+        const std::string name = HeaderName(folder.name);
+        const bool open = top ? ImGui::CollapsingHeader(name.c_str(), folder.name == "flow" ? ImGuiTreeNodeFlags_DefaultOpen : 0)
+                              : ImGui::TreeNodeEx(name.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth);
+        if (open) {
+            if (top) ImGui::Indent(6.0f);
+            for (const BlockDef* def : folder.blocks) row(*def, nullptr);
+            for (const Folder& sub : folder.folders) DrawFolder(sub, false, row);
+            if (top) ImGui::Unindent(6.0f);
+            else ImGui::TreePop();
+        }
+        ImGui::PopID();
     }
 
     std::string ParameterName(const std::string& name) { return name == "..." ? Get("editor.vs.ui.value") : LuaScriptCompiler::DisplayNameFromIdentifier(name); }
 
-    // A block's text with its slots' names in the holes, for lists.
-    std::string ListText(const BlockDef& def) {
-        if (const std::string* text = Localisation::Find("editor.vs.list." + def.key)) return *text;
+    // A block's text with its slots' names in the holes, for lists. `choice`:
+    // the entry its dropdown is shown on; otherwise the first, with a "..."
+    std::string ListText(const BlockDef& def, const VS::ChoiceDef* choice = nullptr) {
+        if (const std::string* text = choice ? nullptr : Localisation::Find("editor.vs.list." + def.key)) return *text;
         std::string text = VS::DisplayText(def);
         for (std::size_t i = 0; i < def.slots.size(); ++i) {
             const std::string hole = "{" + std::to_string(i) + "}";
-            const std::string name = def.slots[i].kind == SlotKind::Choice ? VS::ChoiceText(def.slots[i].choices.front()) : "(" + ParameterName(def.slots[i].name) + ")";
+            const std::string name = def.slots[i].kind != SlotKind::Choice ? "(" + ParameterName(def.slots[i].name) + ")"
+                                   : "[" + (choice ? VS::ChoiceText(*choice) : VS::ChoiceText(def.slots[i].choices.front()) + " ...") + "]";
             if (const std::size_t at = text.find(hole); at != std::string::npos) text.replace(at, hole.size(), name);
         }
         return text;
@@ -110,18 +198,49 @@ namespace {
         return text;
     }
 
-    // Every word typed is somewhere in the block's text, category or key.
-    bool MatchesSearch(const BlockDef& def, const std::string& search) {
-        std::string text = ListText(def) + " " + CategoryName(def.category) + " " + def.key;
-        for (const SlotDef& slot : def.slots) for (const VS::ChoiceDef& choice : slot.choices) text += " " + VS::ChoiceText(choice);
-        text = Lower(std::move(text));
-        const std::string wanted = Lower(search);
+    // Every word typed is somewhere in the text.
+    bool HasWords(const std::string& text, const std::string& search) {
+        const std::string all = Lower(text), wanted = Lower(search);
         for (std::size_t begin = 0; begin < wanted.size();) {
             const std::size_t end = std::min(wanted.find(' ', begin), wanted.size());
-            if (text.find(wanted.substr(begin, end - begin)) == std::string::npos) return false;
+            if (all.find(wanted.substr(begin, end - begin)) == std::string::npos) return false;
             begin = end + 1;
         }
         return true;
+    }
+
+    // Whether the search finds the block, and if it took an entry of the
+    // dropdown to find it, which: "south texture" is the sprite's texture
+    // block, on South.
+    bool MatchesSearch(const BlockDef& def, const std::string& search, const VS::ChoiceDef*& choice) {
+        choice = nullptr;
+        std::string text = VS::DisplayText(def) + " " + HeaderName(def.category) + " " + def.key;
+        for (const SlotDef& slot : def.slots) text += " " + slot.name;
+        if (HasWords(text, search)) return true;
+
+        const std::string owner = def.key.substr(0, def.key.rfind('.', def.key.find('{')) + 1); // for "Debug.Print"
+        for (const SlotDef& slot : def.slots)
+            for (const VS::ChoiceDef& each : slot.choices)
+                if (HasWords(text + " " + VS::ChoiceText(each) + " " + owner + each.key, search)) {
+                    choice = &each;
+                    return true;
+                }
+        return false;
+    }
+
+    // A block of the palette, with its dropdown on `choice`.
+    std::string PaletteKey(const BlockDef& def, const VS::ChoiceDef* choice) { return def.key + (choice ? "\n" + choice->key : ""); }
+
+    BlockId CreateFromPalette(VS::Graph& graph, const std::string& paletteKey, const Vector2 position) {
+        const std::size_t line = paletteKey.find('\n');
+        const BlockId id = graph.CreateBlock(paletteKey.substr(0, line), position);
+        VS::Block* block = graph.FindBlock(id);
+        if (!block || line == std::string::npos) return id;
+
+        for (VS::Input& input : block->inputs) if (std::holds_alternative<VS::Choice>(input)) input = VS::Choice{paletteKey.substr(line + 1)};
+        for (std::size_t i = 0; i < block->inputs.size(); ++i)
+            if (const std::optional<SlotDef> slot = VS::SlotOf(graph, *block, i); slot && slot->kind == SlotKind::Value) block->inputs[i] = slot->defaultInput;
+        return id;
     }
 
     std::string NumberText(const double value) {
@@ -186,19 +305,20 @@ namespace {
     }
 
     // One row of a block list. True when clicked; `dragged` when it is being pulled out.
-    bool BlockRow(const BlockDef& def, bool& dragged) {
+    bool BlockRow(const BlockDef& def, const VS::ChoiceDef* choice, bool& dragged) {
         ImGui::PushID(def.key.c_str());
         const ImVec2 at = ImGui::GetCursorScreenPos();
         const float height = ImGui::GetTextLineHeight();
         const bool clicked = ImGui::Selectable("##row", false, 0, ImVec2(0.0f, height));
         dragged = ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 4.0f);
 
-        const std::string text = ListText(def);
+        const std::string text = ListText(def, choice);
+        const std::string& doc = choice && !choice->doc.empty() ? choice->doc : def.doc;
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
             ImGui::BeginTooltip();
             ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26.0f);
             ImGui::TextUnformatted(text.c_str());
-            if (!def.doc.empty()) ImGui::TextDisabled("%s", def.doc.c_str());
+            if (!doc.empty()) ImGui::TextDisabled("%s", doc.c_str());
             ImGui::PopTextWrapPos();
             ImGui::EndTooltip();
         }
@@ -520,40 +640,27 @@ void VisualScriptEditor::DrawPalette(Document& document) {
         if (ImGui::BeginChild("##blocks")) {
             std::string picked;
             bool pulled = false;
-            const auto row = [&](const BlockDef& def) {
+            const auto row = [&](const BlockDef& def, const VS::ChoiceDef* choice) {
                 bool dragged = false;
-                if (BlockRow(def, dragged)) picked = def.key;
+                if (BlockRow(def, choice, dragged)) picked = PaletteKey(def, choice);
                 if (dragged && document.action == Action::None) {
-                    picked = def.key;
+                    picked = PaletteKey(def, choice);
                     pulled = true;
                 }
             };
 
             if (!document.paletteSearch.empty()) {
+                const VS::ChoiceDef* choice = nullptr;
                 for (const BlockDef& def : VS::AllBlockDefs())
-                    if (MatchesSearch(def, document.paletteSearch)) row(def);
+                    if (MatchesSearch(def, document.paletteSearch, choice)) row(def, choice);
             }
-            else {
-                std::map<std::string, std::vector<const BlockDef*>> groups;
-                for (const BlockDef& def : VS::AllBlockDefs()) groups[def.category].push_back(&def);
-
-                const auto group = [&](const std::string& category, const bool open) {
-                    ImGui::PushID(category.c_str());
-                    if (ImGui::CollapsingHeader(CategoryName(category).c_str(), open ? ImGuiTreeNodeFlags_DefaultOpen : 0))
-                        for (const BlockDef* def : groups[category]) row(*def);
-                    ImGui::PopID();
-                };
-                for (const std::string& category : LanguageCategories()) group(category, category == "flow");
-                ImGui::SeparatorText(Get("editor.vs.ui.engine").c_str());
-                for (const std::string& category : groups | std::views::keys)
-                    if (std::ranges::find(LanguageCategories(), category) == LanguageCategories().end()) group(category, false);
-            }
+            else for (const Folder& folder : PaletteFolders()) DrawFolder(folder, true, row);
 
             if (pulled) StartNewBlock(document, picked);
             else if (!picked.empty()) {
                 // Clicked: into the middle of the canvas.
                 const ImVec2 middle((document.canvasMin.x + document.canvasMax.x) * 0.5f, (document.canvasMin.y + document.canvasMax.y) * 0.4f);
-                document.selected = document.graph.CreateBlock(picked, {(middle.x - document.canvasMin.x) / document.zoom - document.pan.x,
+                document.selected = CreateFromPalette(document.graph, picked, {(middle.x - document.canvasMin.x) / document.zoom - document.pan.x,
                                                                         (middle.y - document.canvasMin.y) / document.zoom - document.pan.y});
                 document.touched = true;
             }
@@ -1035,11 +1142,13 @@ void VisualScriptEditor::DrawCanvas(Document& document, const ImVec2 size) {
             for (const VS::Problem& problem : document.compiled.problems) if (problem.block == hit->block) problems += (problems.empty() ? "" : "\n") + problem.message;
             const VS::Block* block = document.graph.FindBlock(hit->block);
             const BlockDef* def = block ? VS::FindBlockDef(block->def) : nullptr;
-            if (!problems.empty() || (def && !def->doc.empty())) {
+            const VS::ChoiceDef* choice = block ? VS::PickedChoice(*block) : nullptr;
+            const std::string doc = choice && !choice->doc.empty() ? choice->doc : def ? def->doc : std::string();
+            if (!problems.empty() || !doc.empty()) {
                 ImGui::BeginTooltip();
                 ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26.0f);
                 if (!problems.empty()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ERROR_COLOR), "%s", problems.c_str());
-                if (def && !def->doc.empty()) ImGui::TextUnformatted(def->doc.c_str());
+                if (!doc.empty()) ImGui::TextUnformatted(doc.c_str());
                 ImGui::PopTextWrapPos();
                 ImGui::EndTooltip();
             }
@@ -1155,7 +1264,7 @@ void VisualScriptEditor::StartBlockDrag(Document& document, const BlockId id, co
 }
 
 void VisualScriptEditor::StartNewBlock(Document& document, const std::string& def) {
-    const BlockId id = document.graph.CreateBlock(def);
+    const BlockId id = CreateFromPalette(document.graph, def, {});
     if (id != VS::INVALID_ID) StartBlockDrag(document, id, ImVec2(16.0f * document.zoom, 12.0f * document.zoom));
 }
 
@@ -1520,16 +1629,19 @@ void VisualScriptEditor::DrawAddMenu(Document& document) {
 
     std::string picked;
     if (ImGui::BeginChild("##results")) {
-        for (const BlockDef& def : VS::AllBlockDefs()) {
-            if (!MatchesSearch(def, document.addSearch)) continue;
+        const auto row = [&](const BlockDef& def, const VS::ChoiceDef* choice) {
             bool dragged = false;
-            if (BlockRow(def, dragged) || (entered && picked.empty())) picked = def.key;
-        }
+            if (BlockRow(def, choice, dragged) || (entered && picked.empty())) picked = PaletteKey(def, choice);
+        };
+        const VS::ChoiceDef* choice = nullptr;
+        if (document.addSearch.empty()) for (const Folder& folder : PaletteFolders()) DrawFolder(folder, true, row);
+        else for (const BlockDef& def : VS::AllBlockDefs())
+            if (MatchesSearch(def, document.addSearch, choice)) row(def, choice);
     }
     ImGui::EndChild();
 
     if (!picked.empty()) {
-        document.selected = document.graph.CreateBlock(picked, {document.addPosition.x, document.addPosition.y});
+        document.selected = CreateFromPalette(document.graph, picked, {document.addPosition.x, document.addPosition.y});
         document.touched = true;
         ImGui::CloseCurrentPopup();
     }

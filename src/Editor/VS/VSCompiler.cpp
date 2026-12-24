@@ -73,7 +73,8 @@ namespace {
                 // Luau would silently keep only the last one.
                 const bool isFunction = block.def == "function.define";
                 const std::string name = FunctionName(block);
-                if (!events.insert(isFunction ? "function " + name : block.def).second) {
+                const ChoiceDef* which = PickedChoice(block); // On Collision Enter and Exit are two events
+                if (!events.insert(isFunction ? "function " + name : block.def + (which ? " " + which->key : "")).second) {
                     Fail(block.id, -1, isFunction ? "duplicate_function" : "duplicate_event", name);
                     continue;
                 }
@@ -316,18 +317,22 @@ namespace {
         }
 
         std::string Arguments(const Block& block, const BlockDef& def) {
+            // A dropdown picks which function it is, it isn't passed.
+            std::vector<std::size_t> passed;
+            for (std::size_t i = static_cast<std::size_t>(def.firstArgument); i < std::max(SlotCount(graph, block), block.inputs.size()); ++i)
+                if (i >= def.slots.size() || def.slots[i].kind != SlotKind::Choice) passed.push_back(i);
+
             // Arguments left empty at the end aren't passed at all.
-            std::size_t count = std::max(SlotCount(graph, block), block.inputs.size());
-            while (count > static_cast<std::size_t>(def.firstArgument)) {
-                const std::optional<SlotDef> slot = SlotOf(graph, block, count - 1);
-                const bool empty = count > block.inputs.size() || std::holds_alternative<std::monostate>(block.inputs[count - 1]);
+            while (!passed.empty()) {
+                const std::size_t last = passed.back();
+                const std::optional<SlotDef> slot = SlotOf(graph, block, last);
+                const bool empty = last >= block.inputs.size() || std::holds_alternative<std::monostate>(block.inputs[last]);
                 if (slot && !(empty && slot->optional)) break;
-                --count;
+                passed.pop_back();
             }
 
             std::string arguments;
-            for (std::size_t i = static_cast<std::size_t>(def.firstArgument); i < count; ++i)
-                arguments += (arguments.empty() ? "" : ", ") + InputCode(block, i);
+            for (const std::size_t i : passed) arguments += (arguments.empty() ? "" : ", ") + InputCode(block, i);
             return arguments;
         }
 
