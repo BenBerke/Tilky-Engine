@@ -41,7 +41,6 @@
 #include <nlohmann/json.hpp>
 #include "Headers/Runtime/Renderer/IRenderer.hpp"
 #include "Headers/Runtime/Renderer/PostShaders.hpp"
-#include "Headers/Runtime/Scripting/CSharp/CSharpScripting.hpp"
 
 namespace {
     ComponentPlayerController *GetActivePlayerController(Level &level) {

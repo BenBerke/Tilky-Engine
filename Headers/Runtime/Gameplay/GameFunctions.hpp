@@ -13,9 +13,10 @@ namespace GameFunctions {
     // fires the Receive Ray events of what it hits (EventSystem::ReportRay).
     // It goes through gateways (Headers/Map/Gateways.hpp): the hit's
     // distance is the whole way, its position where it really is. Linedefs
-    // with Blocks Rays on stop it at any height.
+    // with Blocks Rays on stop it at any height. Entities `tags` doesn't
+    // allow are passed through.
     std::optional<RayHit> Raycast(Level &level, Vector3 pos, const Vector3 &dir, float length, ID ignoredEntity, bool requireCollider,
-                                  RayType type = RayType::GENERAL);
+                                  RayType type = RayType::GENERAL, const RayTagFilter &tags = {});
 
     // Doom's autoaim trace (P_AimLineAttack): Raycast over the top-down map,
     // the y of `pos` the eye height and the y of `dir` ignored. It keeps the
@@ -25,9 +26,9 @@ namespace GameFunctions {
     // top-down. An entity hit's position is the middle of the part that
     // shows; a wall or linedef hit is at the origin's height; a floor or
     // ceiling hit is where it closed the last of the view. Same gateways,
-    // linedefs and ray events as Raycast.
+    // linedefs, ray events and tags as Raycast.
     std::optional<RayHit> Raycast2D(Level &level, Vector3 pos, const Vector3 &dir, float length, ID ignoredEntity, bool requireCollider,
-                                    RayType type = RayType::GENERAL);
+                                    RayType type = RayType::GENERAL, const RayTagFilter &tags = {});
 
     // True when nothing solid is between `from` and `to`: walls, floors and
     // ceilings (and linedefs with Blocks Rays on) block it, entities don't. One ray, however many entities are

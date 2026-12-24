@@ -5,9 +5,12 @@
 #ifndef TILKY_ENGINE_RAYHIT_HPP
 #define TILKY_ENGINE_RAYHIT_HPP
 
+#include <algorithm>
 #include <cstdint>
+#include <vector>
 
 #include "../Math/Vector/Vector3.hpp"
+#include "Types.hpp"
 
 // What a ray is for (Lua: RayType). A typed ray fires the Receive Ray events
 // of whatever it hits; a GENERAL one (every engine query, and scripts unless
@@ -20,6 +23,20 @@ enum class RayType : uint8_t {
     CUSTOM = 4,
 
     COUNT
+};
+
+// Which entities a ray can hit, by their tags. It passes through the others as
+// if they weren't there. Walls, floors, ceilings and linedefs don't care.
+struct RayTagFilter {
+    // TagRegistry IDs. An entity needs every one of these (empty: any entity)...
+    std::vector<TagId> required;
+    // ...and none of these. A tag in both lists is ignored.
+    std::vector<TagId> ignored;
+
+    [[nodiscard]] bool Allows(const std::vector<TagId>& entityTags) const {
+        const auto has = [&](const TagId tag) { return std::ranges::find(entityTags, tag) != entityTags.end(); };
+        return std::ranges::none_of(ignored, has) && std::ranges::all_of(required, has);
+    }
 };
 
 struct Wall;

@@ -319,7 +319,8 @@ namespace {
         const std::vector<Gateways::Opening>* gateways = nullptr,
         // Walls, floors and ceilings met from behind are passed through, as
         // the renderer's backface culling doesn't draw them (editor rays).
-        const bool cullBackfaces = false
+        const bool cullBackfaces = false,
+        const RayTagFilter& tags = {}
     ) {
         if (dir.IsZero()) return std::nullopt;
 
@@ -510,7 +511,7 @@ namespace {
             if (entity == nullptr) [[unlikely]] return;
 
             const HitOrder order{ORDER_ENTITY, static_cast<std::size_t>(entity - level.entities.data()), 0};
-            if (!beats(distance, order)) return;
+            if (!beats(distance, order) || !tags.Allows(entity->tagIds)) return;
 
             RayHit hit;
             hit.type = RayHitType::Entity;
@@ -727,16 +728,17 @@ namespace {
         const bool requireCollider,
         const bool hitEntities,
         const bool hitLinedefs,
-        const bool cullBackfaces = false
+        const bool cullBackfaces = false,
+        const RayTagFilter& tags = {}
     ) {
         if (dir.IsZero() || !Gateways::AnyLinked(level))
-            return CastRay(level, pos, dir, length, ignoredEntity, requireCollider, hitEntities, hitLinedefs, nullptr, cullBackfaces);
+            return CastRay(level, pos, dir, length, ignoredEntity, requireCollider, hitEntities, hitLinedefs, nullptr, cullBackfaces, tags);
 
         thread_local std::vector<Gateways::Opening> openings;
         Gateways::Collect(level, openings);
 
         if (openings.empty())
-            return CastRay(level, pos, dir, length, ignoredEntity, requireCollider, hitEntities, hitLinedefs, nullptr, cullBackfaces);
+            return CastRay(level, pos, dir, length, ignoredEntity, requireCollider, hitEntities, hitLinedefs, nullptr, cullBackfaces, tags);
 
         Vector3 origin = pos;
         Vector3 direction = Vector3Math::Normalized(dir);
@@ -745,7 +747,7 @@ namespace {
 
         for (int hop = 0; hop <= MAX_GATEWAY_HOPS && remaining > 0.0f; ++hop) {
             std::optional<RayHit> hit = CastRay(level, origin, direction, remaining, ignoredEntity, requireCollider, hitEntities, hitLinedefs, &openings,
-                                               cullBackfaces);
+                                               cullBackfaces, tags);
 
             // The nearest opening it goes into, before what it hit.
             const Gateways::Opening* crossed = nullptr;
@@ -920,7 +922,7 @@ namespace {
     }
 
     std::optional<RayHit> Trace2D(Level& level, const Vector3& pos, const Vector3& dir, const float length, const ID ignoredEntity,
-                                  const bool requireCollider) {
+                                  const bool requireCollider, const RayTagFilter& tags) {
         Vector2 direction = {dir.x, dir.z};
         const float directionLength = std::sqrt(direction.x * direction.x + direction.y * direction.y);
         if (directionLength < Constants::Epsilon || !(length > 0.0f)) return std::nullopt;
@@ -1084,6 +1086,7 @@ namespace {
                 if (!entry.has_value()) return;
                 Entity* entity = level.GetEntity(entityID);
                 if (entity == nullptr) [[unlikely]] return;
+                if (!tags.Allows(entity->tagIds)) return;
                 Trace2DEvent event{*entry, Trace2DEvent::ENTITY, static_cast<std::size_t>(entity - level.entities.data())};
                 event.entityID = entityID;
                 event.bottom = bottom;
@@ -1276,9 +1279,10 @@ namespace GameFunctions {
         const float length,
         const ID ignoredEntity,
         const bool requireCollider,
-        const RayType type
+        const RayType type,
+        const RayTagFilter& tags
     ) {
-        std::optional<RayHit> hit = CastRayThroughGateways(level, pos, dir, length, ignoredEntity, requireCollider, true, true);
+        std::optional<RayHit> hit = CastRayThroughGateways(level, pos, dir, length, ignoredEntity, requireCollider, true, true, false, tags);
 
         // The ignored entity is the one casting it.
         EventSystem::ReportRay(level, type, ignoredEntity, pos, dir, length, hit);
@@ -1292,9 +1296,10 @@ namespace GameFunctions {
         const float length,
         const ID ignoredEntity,
         const bool requireCollider,
-        const RayType type
+        const RayType type,
+        const RayTagFilter& tags
     ) {
-        std::optional<RayHit> hit = Trace2D(level, pos, dir, length, ignoredEntity, requireCollider);
+        std::optional<RayHit> hit = Trace2D(level, pos, dir, length, ignoredEntity, requireCollider, tags);
 
         const Vector3 flat = {dir.x, 0.0f, dir.z};
         EventSystem::ReportRay(level, type, ignoredEntity, pos, flat, length, hit);

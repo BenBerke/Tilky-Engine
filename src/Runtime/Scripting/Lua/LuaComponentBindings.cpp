@@ -264,10 +264,12 @@ namespace {
             Prop("forward", "Vector3", true, "Updated when a frame is drawn. Camera:Raycast uses yaw/pitch directly instead."),
             Prop("target", "Vector3", true),
         }, {
-            Method("Raycast", {Param("length", "number?"), Param("requireCollider", "boolean?"), Param("rayType", "RayType?")}, "table",
+            Method("Raycast", {Param("length", "number?"), Param("requireCollider", "boolean?"), Param("rayType", "RayType?"),
+                               Param("requiredTags", "string[]?"), Param("ignoredTags", "string[]?")}, "table",
                    "Shoots a ray from GetEyePosition() through the middle of the screen, ignoring this camera's own entity. "
                    "length defaults to farPlane, requireCollider to false. A rayType other than RayType.General (the default) "
                    "fires the Receive Ray events of what it hits, with this camera's entity as the instigator. "
+                   "requiredTags and ignoredTags work as in Game.Raycast. "
                    "Returns nil on a miss, else the same table as Game.Raycast."),
             Method("GetEyePosition", {}, "Vector3",
                    "Where the camera sees from: the Transform position, raised by eyeHeight when the entity has an active PlayerController."),

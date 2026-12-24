@@ -1125,12 +1125,23 @@ namespace {
         const Token& token = v.Tok(tokenIndex);
         if (v.a.text[token.begin] != '"' && v.a.text[token.begin] != '\'') return completion;
 
-        if (!(v.IsPunct(tokenIndex - 1, "(") || v.IsPunct(tokenIndex - 1, ","))) return completion;
+        // In a list of strings, {"a", "b"}, it is the list that is the argument.
+        int before = tokenIndex - 1;
+        while (v.IsPunct(before, ",") && v.Valid(before - 1) && v.Tok(before - 1).kind == TokenKind::String) before -= 2;
+        const bool inList = v.IsPunct(before, "{");
+        before = inList ? before - 1 : tokenIndex - 1;
 
-        const std::optional<CallSite> site = EnclosingCall(v, tokenIndex - 1);
+        if (!(v.IsPunct(before, "(") || v.IsPunct(before, ","))) return completion;
+
+        const std::optional<CallSite> site = EnclosingCall(v, before);
         if (!site) return completion;
 
-        const std::string param = ParamNameAt(v, *site, token.begin, context);
+        // "ignoredTags" is a list of what "ignoredTag" would be.
+        std::string param = ParamNameAt(v, *site, token.begin, context);
+        if (inList) {
+            if (!param.ends_with('s')) return completion;
+            param.pop_back();
+        }
         const StringKind kind = StringKindOfParam(site->callee.back().name, param);
         if (kind == StringKind::None || !context.projectNames) return completion;
 

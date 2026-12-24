@@ -22,7 +22,7 @@ end
 | [`GetEntity(id)`](#finding-entities) | `Entity` or `nil` | The entity with this ID. |
 | [`GetEntities()`](#finding-entities) | list of `Entity` | Every entity in the level. |
 | [`GetSectorAt(position)`](#getsectorat) | `Sector` or `nil` | The sector at a point on the map. |
-| [`Raycast(origin, direction, length, ignoredEntityID, requireCollider, [rayType])`](#raycast) | table or `nil` | What a line hits first. |
+| [`Raycast(origin, direction, length, ignoredEntityID, requireCollider, [rayType], [requiredTags], [ignoredTags])`](#raycast) | table or `nil` | What a line hits first. |
 | [`EmitParticles(prefab, position, [direction], [scale])`](#emitparticles) | | Fires a prefab's Particle Emitters at a point, without spawning anything. |
 | [`StainSurface(origin, direction, length, texture, size, [color], [lifetime], [noStainTag])`](#stainsurface) | boolean | Leaves a mark where a line meets a wall, floor or ceiling. |
 | [`ClearStains()`](#stainsurface) | | Removes every stain. |
@@ -280,7 +280,7 @@ if where ~= nil then pickup.transform.position = Vector3(spot.x, where.floorHeig
 ## Raycast
 
 ```lua
-Game.Raycast(origin, direction, length, ignoredEntityID, requireCollider, [rayType])   -- table or nil
+Game.Raycast(origin, direction, length, ignoredEntityID, requireCollider, [rayType], [requiredTags], [ignoredTags])   -- table or nil
 ```
 
 | Parameter | Type | |
@@ -291,6 +291,8 @@ Game.Raycast(origin, direction, length, ignoredEntityID, requireCollider, [rayTy
 | `ignoredEntityID` | integer | An entity the ray passes through, usually the caster's own `entity.id`. Pass `0` to ignore nothing. |
 | `requireCollider` | boolean | See below. |
 | `rayType` | `RayType` | Optional, `RayType.General` by default. See [Ray types](#ray-types). |
+| `requiredTags` | list of strings | Optional. The ray only hits entities that have **all** of these tags. See [Filtering by tag](#filtering-by-tag). |
+| `ignoredTags` | list of strings | Optional. The ray passes through entities that have **any** of these tags. |
 
 The first five arguments are required.
 
@@ -369,12 +371,33 @@ don't stop rays.
 entity.camera:Raycast(2000, true, RayType.Bullet)
 ```
 
+### Filtering by tag
+
+`requiredTags` and `ignoredTags` are lists of tag names that decide which **entities** the ray can
+hit. It passes through the others as if they weren't there, and doesn't fire their Receive Ray
+events. Walls, floors, ceilings and linedefs still stop it, whatever tags they have.
+
+- With `requiredTags`, an entity must have **every** tag in the list.
+- With `ignoredTags`, an entity must have **none** of the tags in the list.
+- `ignoredTags` wins: an entity with a tag that is in both lists is passed through.
+- `nil`, leaving it out, and an empty list `{}` all mean no filter.
+- A tag the project doesn't have is one no entity has: required, the ray hits no entity;
+  ignored, it changes nothing.
+
+```lua
+-- Only enemies, but not ones that are already dead.
+local hit = Game.Raycast(eye, direction, 2000, entity.id, true, nil, {"Enemy"}, {"Dead"})
+
+-- Anything but pickups: nil skips requiredTags.
+local seen = entity.camera:Raycast(500, false, nil, nil, {"Pickup"})
+```
+
 ---
 
 ## Raycast2D
 
 ```lua
-Game.Raycast2D(origin, direction, length, ignoredEntityID, requireCollider, [rayType])   -- table or nil
+Game.Raycast2D(origin, direction, length, ignoredEntityID, requireCollider, [rayType], [requiredTags], [ignoredTags])   -- table or nil
 ```
 
 Doom-style autoaim. It takes the same arguments and returns the same table as [`Raycast`](#raycast),
@@ -385,7 +408,7 @@ that line, so you can aim at a monster on a ledge or down in a pit without looki
 What can be seen narrows as the ray goes, as in Doom: every step, ledge, low ceiling, floor and
 ceiling it passes over hides whatever is behind it at those angles. A closed door or a step taller
 than the opening blocks it completely, and that wall is the hit. Gateways, linedefs with **Blocks
-Rays**, `requireCollider` and `rayType` work as in `Raycast`.
+Rays**, `requireCollider`, `rayType`, `requiredTags` and `ignoredTags` work as in `Raycast`.
 
 How the table differs from `Raycast`:
 

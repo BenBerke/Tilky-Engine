@@ -344,6 +344,35 @@ namespace luau {
                 lua_rawseti(L, -2, ++index);
             }
         }
+        // As an argument: a list of T. Anything else in it (or a name instead
+        // of a number as a key) is a mistake, not something to skip.
+        static bool check(lua_State* L, const int index) {
+            if (!lua_istable(L, index)) return false;
+            const int at = lua_absindex(L, index);
+            lua_pushnil(L);
+            while (lua_next(L, at) != 0) {
+                const bool fits = lua_type(L, -2) == LUA_TNUMBER && stack_traits<T>::check(L, -1);
+                lua_pop(L, fits ? 1 : 2);
+                if (!fits) return false;
+            }
+            return true;
+        }
+        static bool accepts(lua_State* L, const int index) { return check(L, index); }
+        static std::vector<T> get(lua_State* L, const int index) {
+            std::vector<T> values;
+            const int at = lua_absindex(L, index);
+            values.reserve(static_cast<std::size_t>(lua_objlen(L, at)));
+            lua_pushnil(L);
+            while (lua_next(L, at) != 0) {
+                values.push_back(stack_traits<T>::get(L, -1));
+                lua_pop(L, 1);
+            }
+            return values;
+        }
+        static const char* name() {
+            static const std::string text = std::string("list of ") + stack_traits<T>::name() + "s";
+            return text.c_str();
+        }
     };
     template<typename Container>
     struct stack_traits<as_table_t<Container>> {

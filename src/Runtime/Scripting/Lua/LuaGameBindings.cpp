@@ -400,24 +400,28 @@ namespace {
                 {
                     Param("origin", "Vector3"), Param("direction", "Vector3"), Param("length", "number"),
                     Param("ignoredEntityID", "integer"), Param("requireCollider", "boolean"), Param("rayType", "RayType?"),
+                    Param("requiredTags", "string[]?"), Param("ignoredTags", "string[]?"),
                 },
                 "table",
                 "Returns nil on miss, else a table with type/typeID/position/distance/"
                 "entityID/wallID/sectorID and (whichever applies) entity/wall/sector. "
                 "A rayType other than RayType.General (the default) fires the Receive Ray events of what it hits and of "
-                "every linedef it passes, with the ignored entity as the instigator."
+                "every linedef it passes, with the ignored entity as the instigator. "
+                "requiredTags and ignoredTags are lists of tag names: the ray only hits entities with every required tag and "
+                "none of the ignored ones, and passes through the others."
             ),
             Method(
                 "Raycast2D",
                 {
                     Param("origin", "Vector3"), Param("direction", "Vector3"), Param("length", "number"),
                     Param("ignoredEntityID", "integer"), Param("requireCollider", "boolean"), Param("rayType", "RayType?"),
+                    Param("requiredTags", "string[]?"), Param("ignoredTags", "string[]?"),
                 },
                 "table",
                 "Doom-style autoaim: a ray over the top-down map that finds the first entity visible at any up/down angle "
                 "through the openings, floors and ceilings it passes (origin.y is the eye height, direction.y is ignored). "
                 "Same table as Game.Raycast; for an entity, position is the middle of the part that shows, so aim the real shot there. "
-                "length and distance are top-down."
+                "length and distance are top-down. requiredTags and ignoredTags work as in Game.Raycast."
             ),
             Method("EmitParticles", {Param("prefab", "Entity|string"), Param("position", "Vector3"), Param("direction", "Vector3?"), Param("scale", "number?")}, "integer",
                    "Fires every Particle Emitter on a prefab at a point, without spawning anything. prefab is an Entity field holding a prefab "
@@ -1033,7 +1037,9 @@ void LuaScriptSystem::RegisterGameBindings(luau::state &lua) {
                          const float length,
                          const ID ignoredID,
                          const bool requireCollider,
-                         const luau::optional<int> type) -> luau::object {
+                         const luau::optional<int> type,
+                         const LuaRayHit::TagNames& requiredTags,
+                         const LuaRayHit::TagNames& ignoredTags) -> luau::object {
                           Level &level = LevelManager::CurrentLevel();
 
                           return LuaRayHit::ToLua(state, level, GameFunctions::Raycast(
@@ -1043,7 +1049,8 @@ void LuaScriptSystem::RegisterGameBindings(luau::state &lua) {
                               length,
                               ignoredID,
                               requireCollider,
-                              LuaRayHit::ToRayType(type, "Game.Raycast")
+                              LuaRayHit::ToRayType(type, "Game.Raycast"),
+                              LuaRayHit::ToTagFilter(requiredTags, ignoredTags)
                           ));
                       }
     );
@@ -1055,7 +1062,9 @@ void LuaScriptSystem::RegisterGameBindings(luau::state &lua) {
                          const float length,
                          const ID ignoredID,
                          const bool requireCollider,
-                         const luau::optional<int> type) -> luau::object {
+                         const luau::optional<int> type,
+                         const LuaRayHit::TagNames& requiredTags,
+                         const LuaRayHit::TagNames& ignoredTags) -> luau::object {
                           Level &level = LevelManager::CurrentLevel();
 
                           return LuaRayHit::ToLua(state, level, GameFunctions::Raycast2D(
@@ -1065,7 +1074,8 @@ void LuaScriptSystem::RegisterGameBindings(luau::state &lua) {
                               length,
                               ignoredID,
                               requireCollider,
-                              LuaRayHit::ToRayType(type, "Game.Raycast2D")
+                              LuaRayHit::ToRayType(type, "Game.Raycast2D"),
+                              LuaRayHit::ToTagFilter(requiredTags, ignoredTags)
                           ));
                       }
     );
@@ -1167,6 +1177,18 @@ RayType LuaRayHit::ToRayType(const luau::optional<int>& value, const char* funct
         throw luau::error(std::string(function) + " expects a RayType value, e.g. RayType.Interact");
 
     return static_cast<RayType>(*value);
+}
+
+RayTagFilter LuaRayHit::ToTagFilter(const TagNames& required, const TagNames& ignored) {
+    const auto find = [](const TagNames& names, std::vector<TagId>& tags) {
+        if (!names) return;
+        for (const std::string& name : *names) tags.push_back(TagRegistry::Find(name).value_or(NO_TAG));
+    };
+
+    RayTagFilter filter;
+    find(required, filter.required);
+    find(ignored, filter.ignored);
+    return filter;
 }
 
 luau::object LuaRayHit::ToLua(luau::state_view lua, Level &level, const std::optional<RayHit> &hit) {

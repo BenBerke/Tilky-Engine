@@ -283,7 +283,8 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
         "target", luau::property(&ScriptCamera::GetTarget),
 
         "Raycast", [](luau::this_state state, const ScriptCamera& self, const luau::optional<float> length,
-                      const luau::optional<bool> requireCollider, const luau::optional<int> rayType) -> luau::object {
+                      const luau::optional<bool> requireCollider, const luau::optional<int> rayType,
+                      const LuaRayHit::TagNames& requiredTags, const LuaRayHit::TagNames& ignoredTags) -> luau::object {
             const ComponentCamera* camera = self.GetComponent();
             if (camera == nullptr) return luau::make_object(state, luau::lua_nil);
 
@@ -294,7 +295,8 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
                 length.value_or(camera->farPlane),
                 self.ownerID,
                 requireCollider.value_or(false),
-                LuaRayHit::ToRayType(rayType, "Camera:Raycast")
+                LuaRayHit::ToRayType(rayType, "Camera:Raycast"),
+                LuaRayHit::ToTagFilter(requiredTags, ignoredTags)
             ));
         },
 
