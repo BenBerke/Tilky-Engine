@@ -2415,7 +2415,7 @@ namespace {
     // The Asset Browser's AssignHandler: a texture goes to the top of every
     // selected wall, every selected flat, or sprite texture 0 of every
     // selected entity, as one undo step. Other kinds are ignored.
-    // The Asset Browser's assign (Ctrl+click) while the 3D view has the keys.
+    // The Asset Browser's assign (Alt+click) while the 3D view has the keys.
     bool AssignAssetToSelection(Level& level, const AssetKind kind, const std::string& reference) {
         if (kind != AssetKind::Texture) return false;
 

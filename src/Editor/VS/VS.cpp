@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <ranges>
+#include <utility>
 #include <type_traits>
 
 #include <nlohmann/json.hpp>
@@ -106,6 +107,20 @@ namespace VS {
         else owner.inputs[place->index] = DefaultInput(*this, owner, place->index);
     }
 
+    void Graph::DetachRange(const BlockId first, const BlockId last) {
+        Block* end = FindBlock(last);
+        if (!FindBlock(first) || !end) return;
+
+        const BlockId after = std::exchange(end->nextId, INVALID_ID);
+        const std::optional<Place> place = PlaceOf(first);
+        Detach(first);
+        if (!place || after == INVALID_ID) return;
+
+        Block& owner = blocks.at(place->owner);
+        if (place->kind == Place::Kind::Under) owner.nextId = after;
+        else if (place->kind == Place::Kind::Body) owner.bodies[place->index] = after;
+    }
+
     BlockId Graph::Attach(const BlockId id, const Place& place) {
         Block* block = FindBlock(id);
         Block* owner = FindBlock(place.owner);
@@ -155,12 +170,16 @@ namespace VS {
         return values;
     }
 
-    Graph Graph::Copy(const BlockId id) const {
+    Graph Graph::Copy(const BlockId id) const { return Copy(std::vector{id}); }
+
+    Graph Graph::Copy(const std::vector<BlockId>& ids) const {
         Graph copy;
-        for (const BlockId each : Contents(id, false)) copy.blocks.emplace(each, blocks.at(each));
+        for (const BlockId id : ids)
+            for (const BlockId each : Contents(id, false)) copy.blocks.emplace(each, blocks.at(each));
         if (copy.blocks.empty()) return copy;
 
-        copy.blocks.at(id).nextId = INVALID_ID;
+        for (Block& block : copy.blocks | std::views::values)
+            if (!copy.blocks.contains(block.nextId)) block.nextId = INVALID_ID;
         for (const Variable& variable : variables)
             for (const Block& block : copy.blocks | std::views::values)
                 if (std::ranges::find(block.inputs, Input(VariableRef{variable.id})) != block.inputs.end()) {
@@ -174,6 +193,11 @@ namespace VS {
     }
 
     BlockId Graph::Paste(const Graph& copy, const Vector2 position, const bool sameGraph) {
+        const std::vector<BlockId> pasted = PasteAll(copy, position, sameGraph);
+        return pasted.empty() ? INVALID_ID : pasted.front();
+    }
+
+    std::vector<BlockId> Graph::PasteAll(const Graph& copy, const Vector2 position, const bool sameGraph) {
         std::map<BlockId, BlockId> newIds;
         for (const BlockId id : copy.blocks | std::views::keys) newIds.emplace(id, nextBlockId++);
         const auto renamed = [&](const BlockId id) {
@@ -190,9 +214,9 @@ namespace VS {
                                                                : CreateVariable(variable.name, variable.type, variable.defaultValue, variable.isPublic);
         }
 
-        BlockId root = INVALID_ID;
+        std::vector<BlockId> roots;
         for (const Block& original : copy.blocks | std::views::values) {
-            if (!copy.PlaceOf(original.id)) root = renamed(original.id);
+            if (!copy.PlaceOf(original.id)) roots.push_back(renamed(original.id));
 
             Block block = original;
             block.id = renamed(original.id);
@@ -211,14 +235,27 @@ namespace VS {
             blocks.emplace(block.id, std::move(block));
         }
 
-        if (Block* block = FindBlock(root)) block->position = position;
-        return root;
+        if (roots.empty()) return {};
+        Vector2 corner = blocks.at(roots.front()).position;
+        for (const BlockId root : roots) corner = {std::min(corner.x, blocks.at(root).position.x), std::min(corner.y, blocks.at(root).position.y)};
+
+        std::vector<BlockId> pasted;
+        for (const BlockId root : roots) {
+            Block& block = blocks.at(root);
+            block.position = {block.position.x - corner.x + position.x, block.position.y - corner.y + position.y};
+            for (BlockId id = root; id != INVALID_ID; id = blocks.at(id).nextId) pasted.push_back(id);
+        }
+        return pasted;
     }
 
     const Block* Graph::FindFunction(const std::string_view name) const {
-        for (const Block& block : blocks | std::views::values)
-            if (block.def == "function.define" && FunctionName(block) == name) return &block;
-        return nullptr;
+        const Block* disabled = nullptr;
+        for (const Block& block : blocks | std::views::values) {
+            if (block.def != "function.define" || FunctionName(block) != name) continue;
+            if (!block.disabled) return &block;
+            disabled = &block;
+        }
+        return disabled;
     }
 
     void Graph::AddParameter(const BlockId function) {
@@ -360,6 +397,7 @@ namespace VS {
         for (const Block& block : graph.blocks | std::views::values) {
             json saved = {{"id", block.id}, {"def", block.def}, {"position", {block.position.x, block.position.y}}};
             if (block.nextId != INVALID_ID) saved["next"] = block.nextId;
+            if (block.disabled) saved["disabled"] = true;
             for (const Input& input : block.inputs) saved["inputs"].push_back(InputToJson(input));
             for (const BlockId body : block.bodies) saved["bodies"].push_back(IdToJson(body));
             for (const Parameter& parameter : block.parameters) saved["parameters"].push_back({{"name", parameter.name}, {"type", parameter.type}});
@@ -391,6 +429,7 @@ namespace VS {
                 block.id = saved.at("id").get<BlockId>();
                 block.def = saved.at("def").get<std::string>();
                 block.nextId = IdFromJson(saved.value("next", json()));
+                block.disabled = saved.value("disabled", false);
                 block.position = {saved.at("position").at(0).get<float>(), saved.at("position").at(1).get<float>()};
                 for (const json& input : saved.value("inputs", json::array())) block.inputs.push_back(InputFromJson(input));
                 for (const json& body : saved.value("bodies", json::array())) block.bodies.push_back(IdFromJson(body));

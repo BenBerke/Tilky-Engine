@@ -26,6 +26,11 @@ namespace FileDialogs {
     // a name typed without it gets it added.
     void SaveFileAsync(SDL_Window* parent, const std::filesystem::path& defaultPath,
                        const std::string& filterName, const std::string& extension, Callback onDone);
+
+    // Opens the system's file manager on the folder `path` is in, with it
+    // selected (Windows and macOS; elsewhere just the folder). False when it
+    // couldn't be opened.
+    bool ShowInFileManager(const std::filesystem::path& path);
 }
 
 #endif //TILKY_ENGINE_FILEDIALOGS_HPP

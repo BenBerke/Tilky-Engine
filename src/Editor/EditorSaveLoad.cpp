@@ -285,6 +285,8 @@ namespace MapEditorInternal {
             }
 
             assetBrowser.SetTileSize(settings.value("assetTileSize", AssetBrowser::DEFAULT_TILE_SIZE));
+            assetBrowser.SetSort(AssetBrowser::SortModeFromSaveName(settings.value("assetSort", std::string())),
+                                 settings.value("assetSortDescending", false));
 #endif
 
             cameraSpeed = settings.value("cameraSpeed", 1.0f);
@@ -712,6 +714,8 @@ namespace MapEditorInternal {
             settings["scriptEditorColors"] = SerializeScriptEditorColors();
             settings["scriptEditorOptions"] = SerializeScriptEditorOptions();
             settings["assetTileSize"] = assetBrowser.GetTileSize();
+            settings["assetSort"] = AssetBrowser::SortModeSaveName(assetBrowser.GetSortMode());
+            settings["assetSortDescending"] = assetBrowser.IsSortDescending();
 #endif
 
             spdlog::info("Saving user settings to: '{}'", settingsPath.string());

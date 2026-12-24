@@ -39,7 +39,9 @@ public:
 
 private:
     // What the left mouse button is doing on the canvas.
-    enum class Action { None, Pressed, Pan, Blocks, Value };
+    // Blocks: one, with the blocks under it, or a row of selected ones; they snap.
+    // Move: several apart from each other. Select: a box is drawn around some.
+    enum class Action { None, Pressed, Select, Move, Blocks, Value };
 
     // A part of a block's row, relative to the block, in pixels.
     struct Item {
@@ -111,7 +113,8 @@ private:
         float paletteWidth = 270.0f;
         float codeWidth = 0.0f; // 0: not resized yet
         bool showCode = false;
-        VS::BlockId selected = VS::INVALID_ID;
+        VS::BlockId selected = VS::INVALID_ID;  // the last one picked
+        std::vector<VS::BlockId> selection;     // all of them, with `selected`
         VS::BlockId centerOn = VS::INVALID_ID;
         std::string paletteSearch;
         ImVec2 paletteMin, paletteMax, canvasMin, canvasMax;
@@ -124,7 +127,22 @@ private:
         ImVec2 grab; // from the dragged block's corner to the mouse
         VS::Input draggedValue;
         std::string draggedText;
-        bool rightMoved = false;
+        bool panning = false;    // by the middle button or the pan key
+        bool keyPanning = false;
+        bool autoPan = false;    // the view follows a drag to the edge; once it was away from there
+        Vector2 boxStart;        // Select: on the canvas
+        std::vector<VS::BlockId> boxBase; // what was selected before
+        std::vector<VS::BlockId> moving;  // Move: the loose blocks
+        Vector2 movedTo;                  // Move: where the mouse was, on the canvas
+
+        // Keys and buttons ask for these; done by the canvas, which knows the sizes.
+        enum class View { Keep, All, Selection, FullSize };
+        View view = View::Keep;
+        bool arrange = false;
+        bool focusSearch = false;
+        bool viewKeyDown = false;
+        int cancelledAt = -1; // frame: that Escape is used up
+        int disabledDepth = 0; // while drawing: in how many disabled blocks
 
         // Popups
         VS::BlockId slotBlock = VS::INVALID_ID;
@@ -142,6 +160,20 @@ private:
         std::unordered_map<VS::BlockId, BlockBox> boxes;
         std::vector<Hit> hits;
         std::vector<Gap> gaps;
+
+        void Select(VS::BlockId id);
+        void Select(std::vector<VS::BlockId> ids);
+        void ToggleSelected(VS::BlockId id);
+        [[nodiscard]] bool IsSelected(VS::BlockId id) const;
+
+        [[nodiscard]] Vector2 ToCanvas(ImVec2 screen) const;
+        // Where a block is drawn, on the canvas.
+        [[nodiscard]] Vector2 PositionOf(VS::BlockId id) const;
+    };
+
+    // Blocks right under each other, from `first` to `last`.
+    struct Row {
+        VS::BlockId first = VS::INVALID_ID, last = VS::INVALID_ID;
     };
 
     void DrawDocumentWindow(Document& document);
@@ -160,6 +192,21 @@ private:
     void HandleMouse(Document& document, bool hovered, bool leftClicked);
     void HandleKeys(Document& document);
     void StartBlockDrag(Document& document, VS::BlockId id, ImVec2 grab);
+    void StartSelectionDrag(Document& document);
+    void CancelDrag(Document& document);
+
+    // The selection without blocks that are inside another selected one.
+    [[nodiscard]] static std::vector<VS::BlockId> SelectedBlocks(const Document& document);
+    // Blocks that can be selected with the box: all but those plugged in.
+    [[nodiscard]] static std::vector<VS::BlockId> StackedBlocks(const Document& document);
+    [[nodiscard]] static VS::Graph CopySelection(const Document& document);
+    static void CopyToClipboard(const Document& document);
+    static void Paste(Document& document, const VS::Graph& copy, Vector2 position, bool sameGraph);
+    static void DeleteSelection(Document& document);
+    [[nodiscard]] static bool CanDisable(const Document& document, bool* allDisabled = nullptr);
+    static void ToggleDisabled(Document& document);
+    void ApplyView(Document& document);
+    void ArrangeBlocks(Document& document);
     // A block clicked in the lists, or pulled out of them.
     void TakeBlock(Document& document, const std::string& paletteKey, bool pulled);
     void StartNewBlock(Document& document, const std::string& def);

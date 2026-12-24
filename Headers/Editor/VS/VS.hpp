@@ -84,6 +84,7 @@ namespace VS {
         std::vector<Parameter> parameters; // function.define only
 
         Vector2 position; // on the canvas
+        bool disabled = false; // left out of the script, with what's inside it. An event: with everything under it
     };
 
     // A variable every block of the graph can use.
@@ -128,6 +129,10 @@ namespace VS {
         // those stay behind and move up instead.
         void Detach(BlockId id, bool alone = false);
 
+        // Takes `first`, the blocks under it and `last` out together. The ones
+        // under `last` move up; under a loose `first` they become loose.
+        void DetachRange(BlockId first, BlockId last);
+
         // Puts a loose block, and the blocks under it, into a place. What was
         // there goes under them, or - in a slot - becomes loose and is returned.
         BlockId Attach(BlockId id, const Place& place);
@@ -141,11 +146,16 @@ namespace VS {
 
         // Copies Contents(id) and the variables it uses into a graph of its own.
         [[nodiscard]] Graph Copy(BlockId id) const;
+        // Several at once: those right under each other stay together.
+        [[nodiscard]] Graph Copy(const std::vector<BlockId>& ids) const;
 
         // Adds a Copy() made from this graph (`sameGraph`) or another one,
         // loose at `position`. Variables from another graph are matched by name
         // and type, or added. INVALID_ID if the copy is empty.
         BlockId Paste(const Graph& copy, Vector2 position, bool sameGraph);
+        // The same for a copy of several: they keep their distances, with the
+        // top left at `position`. Returns the loose blocks and those under them.
+        std::vector<BlockId> PasteAll(const Graph& copy, Vector2 position, bool sameGraph);
 
         // The function.define block of that name, or nullptr.
         [[nodiscard]] const Block* FindFunction(std::string_view name) const;

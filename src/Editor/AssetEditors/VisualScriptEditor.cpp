@@ -498,7 +498,6 @@ void VisualScriptEditor::Restore(Document& document, std::vector<VS::Graph>& fro
 
     document.committed = document.graph;
     document.committedText = GraphText(document.graph);
-    if (!document.graph.FindBlock(document.selected)) document.selected = VS::INVALID_ID;
     Recompile(document);
 }
 
@@ -632,6 +631,16 @@ void VisualScriptEditor::DrawToolbar(Document& document) {
     if (IconButton("code", ICON_FA_CODE, "{}", Get("editor.vs.ui.show_code"), true, document.showCode)) document.showCode = !document.showCode;
     ImGui::SameLine();
     if (IconButton("copy", ICON_FA_COPY, "C", Get("editor.vs.ui.copy_code"), document.compiled.Succeeded())) ImGui::SetClipboardText(document.compiled.source.c_str());
+    ImGui::SameLine();
+    if (IconButton("frame", ICON_FA_EXPAND, "[]", MapEditorInternal::FormatKeyBinds(Get("editor.vs.ui.show_all")))) document.view = Document::View::All;
+    ImGui::SameLine();
+    if (IconButton("arrange", ICON_FA_BROOM, "=", Get("editor.vs.ui.arrange"))) document.arrange = true;
+    ImGui::SameLine();
+    const std::string percent = std::to_string(static_cast<int>(std::lround(document.zoom * 100.0f))) + "%";
+    if (ImGui::Button((percent + "###zoom").c_str(), ImVec2(ImGui::CalcTextSize("000%").x + ImGui::GetStyle().FramePadding.x * 2.0f, 0.0f))) document.view = Document::View::FullSize;
+    ImGuiDrawFunctions::Tooltip(Get("editor.vs.ui.reset_zoom").c_str());
+    ImGui::SameLine();
+    (void)IconButton("help", ICON_FA_CIRCLE_QUESTION, "?", MapEditorInternal::FormatKeyBinds(Get("editor.vs.ui.help")));
 
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
@@ -650,8 +659,9 @@ void VisualScriptEditor::DrawToolbar(Document& document) {
 void VisualScriptEditor::DrawPalette(Document& document) {
     if (!ImGui::BeginTabBar("##tabs")) return;
 
-    if (ImGui::BeginTabItem(Get("editor.vs.ui.blocks").c_str())) {
+    if (ImGui::BeginTabItem(Get("editor.vs.ui.blocks").c_str(), nullptr, document.focusSearch ? ImGuiTabItemFlags_SetSelected : 0)) {
         ImGui::SetNextItemWidth(-FLT_MIN);
+        if (std::exchange(document.focusSearch, false)) ImGui::SetKeyboardFocusHere();
         ImGui::InputTextWithHint("##search", Get("editor.vs.ui.search").c_str(), &document.paletteSearch);
 
         if (ImGui::BeginChild("##blocks")) {
@@ -915,10 +925,14 @@ float VisualScriptEditor::ChainHeight(Document& document, const BlockId first, f
 }
 
 void VisualScriptEditor::DrawChain(Document& document, ImDrawList* drawList, const BlockId first, ImVec2 pos, const bool live) {
+    const int outside = document.disabledDepth;
     for (const VS::Block* block = document.graph.FindBlock(first); block; block = document.graph.FindBlock(block->nextId)) {
+        const BlockDef* def = VS::FindBlockDef(block->def);
         DrawBlock(document, drawList, block->id, pos, false, live);
         pos.y += document.boxes.at(block->id).size.y;
+        if (block->disabled && def && def->kind == BlockKind::Hat) ++document.disabledDepth; // and all that's under it
     }
+    document.disabledDepth = outside;
 }
 
 // `live`: takes part in clicking and dropping (the dragged blocks don't).
@@ -931,7 +945,8 @@ void VisualScriptEditor::DrawBlock(Document& document, ImDrawList* drawList, con
 
     const bool expression = def && def->kind == BlockKind::Expression;
     const bool hat = def && def->kind == BlockKind::Hat;
-    const ImU32 color = def ? CategoryColor(def->category) : IM_COL32(110, 50, 50, 255);
+    if (block.disabled) ++document.disabledDepth;
+    const ImU32 color = document.disabledDepth > 0 ? IM_COL32(78, 80, 84, 255) : def ? CategoryColor(def->category) : IM_COL32(110, 50, 50, 255);
     const ImU32 fill = inSlot ? Shade(color, 0.12f) : color;
     const float rounding = (expression ? 10.0f : ROUNDING) * zoom;
 
@@ -1023,7 +1038,8 @@ void VisualScriptEditor::DrawBlock(Document& document, ImDrawList* drawList, con
         return line < document.compiled.lineBlocks.size() && document.compiled.lineBlocks[line] == id;
     });
     if (typeProblem || std::ranges::find(document.compiled.problems, id, &VS::Problem::block) != document.compiled.problems.end()) outline(ERROR_COLOR);
-    if (document.selected == id) outline(ImGui::ColorConvertFloat4ToU32(EditorStyle::AccentShade(0.4f)));
+    if (document.IsSelected(id)) outline(ImGui::ColorConvertFloat4ToU32(EditorStyle::AccentShade(0.4f)));
+    if (block.disabled) --document.disabledDepth;
 }
 
 // ============================================================================
@@ -1104,7 +1120,10 @@ void VisualScriptEditor::DrawCanvas(Document& document, const ImVec2 size) {
     document.boxes.clear();
     document.hits.clear();
     document.gaps.clear();
+    document.disabledDepth = 0;
     if (document.action == Action::Blocks && !document.graph.FindBlock(document.dragged)) document.action = Action::None;
+    std::erase_if(document.selection, [&](const BlockId id) { return !document.graph.FindBlock(id); });
+    if (!document.IsSelected(document.selected)) document.selected = document.selection.empty() ? VS::INVALID_ID : document.selection.back();
 
     std::vector<BlockId> placed;
     for (const VS::Block& block : document.graph.blocks | std::views::values) {
@@ -1125,7 +1144,19 @@ void VisualScriptEditor::DrawCanvas(Document& document, const ImVec2 size) {
                                   document.canvasMin.y + (block.position.y + document.pan.y) * document.zoom), true);
     }
 
+    if (document.arrange) ArrangeBlocks(document);
+    ApplyView(document);
     HandleMouse(document, hovered, leftClicked);
+
+    if (document.action == Action::Select) {
+        const ImVec2 from(document.canvasMin.x + (document.boxStart.x + document.pan.x) * document.zoom, document.canvasMin.y + (document.boxStart.y + document.pan.y) * document.zoom);
+        const ImVec2 to = ImGui::GetMousePos(), min(std::min(from.x, to.x), std::min(from.y, to.y)), max(std::max(from.x, to.x), std::max(from.y, to.y));
+        const ImVec4 accent = EditorStyle::AccentShade(0.4f);
+        drawList->AddRectFilled(min, max, ImGui::ColorConvertFloat4ToU32(ImVec4(accent.x, accent.y, accent.z, 0.15f)));
+        drawList->AddRect(min, max, ImGui::ColorConvertFloat4ToU32(accent));
+    }
+    if (document.action == Action::Move && Contains(document.paletteMin, document.paletteMax, ImGui::GetMousePos()))
+        ImGui::SetTooltip("%s", Get("editor.vs.ui.drop_to_delete").c_str());
 
     // What is being dragged is drawn over everything, also outside the canvas.
     if (document.action == Action::Blocks) {
@@ -1181,39 +1212,54 @@ void VisualScriptEditor::DrawCanvas(Document& document, const ImVec2 size) {
 void VisualScriptEditor::HandleMouse(Document& document, const bool hovered, const bool leftClicked) {
     const ImGuiIO& io = ImGui::GetIO();
     const ImVec2 mouse = io.MousePos;
-    const auto onCanvas = [&](const ImVec2 p) {
-        return ImVec2((p.x - document.canvasMin.x) / document.zoom - document.pan.x, (p.y - document.canvasMin.y) / document.zoom - document.pan.y);
-    };
+    if (document.action != Action::None && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) CancelDrag(document);
+    if (document.action == Action::None) document.autoPan = false;
 
-    if (hovered && io.MouseWheel != 0.0f && document.action == Action::None) {
-        const ImVec2 under = onCanvas(mouse);
+    if (hovered && io.MouseWheel != 0.0f) {
+        const Vector2 under = document.ToCanvas(mouse);
+        const float before = document.zoom;
         document.zoom = std::clamp(document.zoom * std::pow(1.12f, io.MouseWheel), MIN_ZOOM, MAX_ZOOM);
+        document.grab = ImVec2(document.grab.x * document.zoom / before, document.grab.y * document.zoom / before);
         document.pan = ImVec2((mouse.x - document.canvasMin.x) / document.zoom - under.x, (mouse.y - document.canvasMin.y) / document.zoom - under.y);
     }
 
-    // Middle and right drags pan. A right click that didn't move opens a menu.
-    const bool surfaceHeld = ImGui::IsItemActive();
-    if (surfaceHeld && (ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0.0f) || ImGui::IsMouseDragging(ImGuiMouseButton_Right, 4.0f))) {
+    // The middle button pans, and so does moving the mouse with the map's Hold to Pan key down.
+    const ImGuiID surface = ImGui::GetItemID();
+    const bool typing = ImGui::IsAnyItemActive() && ImGui::GetActiveID() != surface;
+    document.keyPanning = !typing && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && (document.keyPanning || hovered)
+                       && MapEditorInternal::GetKeyBind(MapEditorInternal::KEYBIND_PAN_HOLD);
+    // Space would also press the button that was clicked last.
+    if (hovered && !typing) ImGui::SetKeyOwner(ImGuiKey_Space, surface);
+
+    document.panning = document.keyPanning || (ImGui::IsMouseDown(ImGuiMouseButton_Middle) && (document.panning || (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Middle))));
+    if (document.panning) {
         document.pan = Add(document.pan, ImVec2(io.MouseDelta.x / document.zoom, io.MouseDelta.y / document.zoom));
-        if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) document.rightMoved = true;
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
     }
-    if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) document.rightMoved = false;
-    if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && !document.rightMoved && document.action == Action::None) {
+
+    if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && document.action == Action::None) {
         const Hit* hit = HitAt(document, mouse, false);
-        document.selected = hit ? hit->block : VS::INVALID_ID;
-        document.addPosition = onCanvas(mouse);
+        if (!hit) document.Select(VS::INVALID_ID);
+        else if (!document.IsSelected(hit->block)) document.Select(hit->block);
+        else document.selected = hit->block;
+        const Vector2 at = document.ToCanvas(mouse);
+        document.addPosition = ImVec2(at.x, at.y);
         (hit ? document.openBlockMenu : document.openAddMenu) = true;
     }
 
-    if (leftClicked && document.action == Action::None) {
+    if (leftClicked && document.action == Action::None && !document.panning) {
         const Hit* hit = HitAt(document, mouse, false);
         document.pressed = hit ? std::optional(*hit) : std::nullopt;
         document.pressPos = mouse;
+        document.boxStart = document.ToCanvas(mouse);
         document.action = Action::Pressed;
     }
 
     if (document.action == Action::Pressed && std::hypot(mouse.x - document.pressPos.x, mouse.y - document.pressPos.y) > 4.0f) {
-        if (!document.pressed) document.action = Action::Pan;
+        if (!document.pressed || io.KeyCtrl) {
+            document.boxBase = io.KeyCtrl ? document.selection : std::vector<BlockId>();
+            document.action = Action::Select;
+        }
         else if (document.pressed->kind == Hit::Kind::Value) {
             const VS::Block& block = *document.graph.FindBlock(document.pressed->block);
             const std::string name = VS::ValuesOf(block)[document.pressed->index].name;
@@ -1233,13 +1279,47 @@ void VisualScriptEditor::HandleMouse(Document& document, const bool hovered, con
         }
         else {
             const BlockId id = document.pressed->block;
+            if (document.selection.size() > 1 && document.IsSelected(id)) return StartSelectionDrag(document);
             // The first area drawn for a block is its head, which starts at its corner.
             const auto head = std::ranges::find_if(document.hits, [id](const Hit& hit) { return hit.kind == Hit::Kind::Block && hit.block == id; });
             if (head != document.hits.end()) StartBlockDrag(document, id, Subtract(document.pressPos, head->min));
             else document.action = Action::None;
         }
     }
-    if (document.action == Action::Pan) document.pan = Add(document.pan, ImVec2(io.MouseDelta.x / document.zoom, io.MouseDelta.y / document.zoom));
+
+    // At the edge of the canvas the view moves along. Not on the way in from the block list.
+    if (document.action != Action::None && document.action != Action::Pressed && !document.panning) {
+        constexpr float EDGE = 28.0f, SPEED = 700.0f; // pixels, and per second
+        const auto push = [](const float at, const float min, const float max) { return at < min + EDGE ? 1.0f : at > max - EDGE ? -1.0f : 0.0f; };
+        const ImVec2 way(push(mouse.x, document.canvasMin.x, document.canvasMax.x), push(mouse.y, document.canvasMin.y, document.canvasMax.y));
+        if (!Contains(document.canvasMin, document.canvasMax, mouse)) {}
+        else if (way.x == 0.0f && way.y == 0.0f) document.autoPan = true;
+        else if (document.autoPan) document.pan = Add(document.pan, ImVec2(way.x * SPEED * io.DeltaTime / document.zoom, way.y * SPEED * io.DeltaTime / document.zoom));
+    }
+
+    if (document.action == Action::Select) {
+        const Vector2 to = document.ToCanvas(mouse), from = document.boxStart;
+        const auto screen = [&](const float x, const float y) {
+            return ImVec2(document.canvasMin.x + (x + document.pan.x) * document.zoom, document.canvasMin.y + (y + document.pan.y) * document.zoom);
+        };
+        const ImVec2 min = screen(std::min(from.x, to.x), std::min(from.y, to.y)), max = screen(std::max(from.x, to.x), std::max(from.y, to.y));
+
+        // A block counts by its head: a box inside an if only takes what is in there.
+        std::vector<BlockId> found = document.boxBase, stacked = StackedBlocks(document), seen;
+        for (const Hit& hit : document.hits) {
+            if (hit.kind != Hit::Kind::Block || std::ranges::find(seen, hit.block) != seen.end()) continue;
+            seen.push_back(hit.block);
+            if (hit.max.x < min.x || hit.min.x > max.x || hit.max.y < min.y || hit.min.y > max.y) continue;
+            if (std::ranges::find(stacked, hit.block) != stacked.end() && std::ranges::find(found, hit.block) == found.end()) found.push_back(hit.block);
+        }
+        document.Select(std::move(found));
+    }
+    if (document.action == Action::Move) {
+        const Vector2 to = document.ToCanvas(mouse);
+        for (const BlockId id : document.moving)
+            if (VS::Block* block = document.graph.FindBlock(id)) block->position = block->position + (to - document.movedTo);
+        document.movedTo = to;
+    }
 
     if (document.action == Action::None || ImGui::IsMouseDown(ImGuiMouseButton_Left)) return;
 
@@ -1247,8 +1327,15 @@ void VisualScriptEditor::HandleMouse(Document& document, const bool hovered, con
     const Action finished = document.action;
     if (finished == Action::Blocks) DropBlocks(document);
     else if (finished == Action::Value) DropValue(document);
+    else if (finished == Action::Move) {
+        if (Contains(document.paletteMin, document.paletteMax, mouse)) DeleteSelection(document);
+        document.touched = true;
+    }
+    else if (finished == Action::Pressed && io.KeyCtrl) {
+        if (document.pressed) document.ToggleSelected(document.pressed->block);
+    }
     else if (finished == Action::Pressed) {
-        document.selected = document.pressed ? document.pressed->block : VS::INVALID_ID;
+        document.Select(document.pressed ? document.pressed->block : VS::INVALID_ID);
         if (document.pressed && document.pressed->kind == Hit::Kind::Slot) {
             document.slotBlock = document.pressed->block;
             document.slotIndex = document.pressed->index;
@@ -1278,9 +1365,64 @@ void VisualScriptEditor::StartBlockDrag(Document& document, const BlockId id, co
     document.graph.Detach(id, ImGui::GetIO().KeyAlt); // Alt: leaves the blocks under it behind
     document.dragged = id;
     document.grab = grab;
-    document.selected = id;
+    document.Select(id);
     document.action = Action::Blocks;
     document.touched = true;
+}
+
+void VisualScriptEditor::StartSelectionDrag(Document& document) {
+    // Rows of blocks right under each other stay together.
+    const std::vector<BlockId> blocks = SelectedBlocks(document);
+    const auto isPicked = [&](const BlockId id) { return std::ranges::find(blocks, id) != blocks.end(); };
+    std::vector<Row> rows;
+    for (const BlockId id : blocks) {
+        const std::optional<VS::Place> place = document.graph.PlaceOf(id);
+        if (place && place->kind == VS::Place::Kind::Under && isPicked(place->owner)) continue;
+        Row row{id, id};
+        while (isPicked(document.graph.FindBlock(row.last)->nextId)) row.last = document.graph.FindBlock(row.last)->nextId;
+        rows.push_back(row);
+    }
+    if (rows.empty()) {
+        document.action = Action::None;
+        return;
+    }
+
+    // They all stay where they are on the canvas.
+    std::vector<std::pair<BlockId, Vector2>> positions;
+    for (const Row& row : rows)
+        for (const BlockId id : {row.first, document.graph.FindBlock(row.last)->nextId})
+            if (id != VS::INVALID_ID) positions.emplace_back(id, document.PositionOf(id));
+    for (const Row& row : rows) document.graph.DetachRange(row.first, row.last);
+    for (const auto& [id, position] : positions) document.graph.FindBlock(id)->position = position;
+    document.touched = true;
+
+    document.moving.clear();
+    for (const Row& row : rows) document.moving.push_back(row.first);
+    document.movedTo = document.boxStart;
+    document.action = Action::Move;
+
+    // One row can go into a place like a single block.
+    if (rows.size() == 1) {
+        const Vector2 at = positions.front().second;
+        document.dragged = rows.front().first;
+        document.grab = ImVec2((document.boxStart.x - at.x) * document.zoom, (document.boxStart.y - at.y) * document.zoom);
+        document.action = Action::Blocks;
+    }
+}
+
+// Escape: everything is back where it was, a block from the list is gone.
+void VisualScriptEditor::CancelDrag(Document& document) {
+    document.cancelledAt = ImGui::GetFrameCount();
+    if (document.action == Action::Select) document.Select(document.boxBase);
+    else if (document.touched) {
+        const BlockId nextBlockId = document.graph.nextBlockId;
+        document.graph = document.committed;
+        document.graph.nextBlockId = nextBlockId;
+        document.boxes.clear(); // of blocks that are gone
+        document.hits.clear();
+        document.gaps.clear();
+    }
+    document.action = Action::None;
 }
 
 void VisualScriptEditor::TakeBlock(Document& document, const std::string& paletteKey, const bool pulled) {
@@ -1292,8 +1434,7 @@ void VisualScriptEditor::TakeBlock(Document& document, const std::string& palett
 
     // Clicked: into the middle of the canvas.
     const ImVec2 middle((document.canvasMin.x + document.canvasMax.x) * 0.5f, (document.canvasMin.y + document.canvasMax.y) * 0.4f);
-    document.selected = CreateFromPalette(document.graph, paletteKey, {(middle.x - document.canvasMin.x) / document.zoom - document.pan.x,
-                                                                       (middle.y - document.canvasMin.y) / document.zoom - document.pan.y});
+    document.Select(CreateFromPalette(document.graph, paletteKey, document.ToCanvas(middle)));
     document.touched = true;
 }
 
@@ -1313,7 +1454,6 @@ void VisualScriptEditor::DropBlocks(Document& document) {
             document.graph.DeleteBlock(document.dragged);
             document.dragged = below;
         }
-        document.selected = VS::INVALID_ID;
         return;
     }
 
@@ -1357,9 +1497,9 @@ void VisualScriptEditor::DropValue(Document& document) {
 
 namespace {
     // Copied blocks are text, so they can go into another open file.
-    void CopyBlocks(const VS::Graph& graph, const BlockId id) {
-        if (!graph.FindBlock(id)) return;
-        nlohmann::json json = VS::ToJson(graph.Copy(id));
+    void CopyBlocks(const VS::Graph& copy) {
+        if (copy.blocks.empty()) return;
+        nlohmann::json json = VS::ToJson(copy);
         json[CLIPBOARD_MARK] = true;
         ImGui::SetClipboardText(json.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace).c_str());
     }
@@ -1370,6 +1510,169 @@ namespace {
         const nlohmann::json json = nlohmann::json::parse(text, nullptr, false);
         return json.is_object() && json.contains(CLIPBOARD_MARK) && VS::FromJson(json, copy) && !copy.blocks.empty();
     }
+}
+
+void VisualScriptEditor::Document::Select(const BlockId id) {
+    selected = id;
+    selection.clear();
+    if (id != VS::INVALID_ID) selection.push_back(id);
+}
+
+void VisualScriptEditor::Document::Select(std::vector<BlockId> ids) {
+    selection = std::move(ids);
+    selected = selection.empty() ? VS::INVALID_ID : selection.front();
+}
+
+void VisualScriptEditor::Document::ToggleSelected(const BlockId id) {
+    if (std::erase(selection, id) == 0) selection.push_back(id);
+    selected = selection.empty() ? VS::INVALID_ID : selection.back();
+}
+
+bool VisualScriptEditor::Document::IsSelected(const BlockId id) const { return std::ranges::find(selection, id) != selection.end(); }
+
+Vector2 VisualScriptEditor::Document::ToCanvas(const ImVec2 screen) const {
+    return {(screen.x - canvasMin.x) / zoom - pan.x, (screen.y - canvasMin.y) / zoom - pan.y};
+}
+
+Vector2 VisualScriptEditor::Document::PositionOf(const BlockId id) const {
+    // The first area drawn for a block starts at its corner.
+    for (const Hit& hit : hits) if (hit.kind == Hit::Kind::Block && hit.block == id) return ToCanvas(hit.min);
+    const VS::Block* block = graph.FindBlock(id);
+    return block ? block->position : Vector2();
+}
+
+std::vector<BlockId> VisualScriptEditor::SelectedBlocks(const Document& document) {
+    std::vector<BlockId> inside;
+    for (const BlockId id : document.selection)
+        for (const BlockId each : document.graph.Contents(id, false)) if (each != id) inside.push_back(each);
+
+    std::vector<BlockId> blocks;
+    for (const BlockId id : document.selection)
+        if (document.graph.FindBlock(id) && std::ranges::find(inside, id) == inside.end()) blocks.push_back(id);
+    return blocks;
+}
+
+std::vector<BlockId> VisualScriptEditor::StackedBlocks(const Document& document) {
+    std::vector<BlockId> plugged, blocks;
+    for (const VS::Block& block : document.graph.blocks | std::views::values)
+        for (const VS::Input& input : block.inputs)
+            if (const VS::BlockRef* ref = std::get_if<VS::BlockRef>(&input)) plugged.push_back(ref->id);
+    for (const BlockId id : document.graph.blocks | std::views::keys)
+        if (std::ranges::find(plugged, id) == plugged.end()) blocks.push_back(id);
+    return blocks;
+}
+
+VS::Graph VisualScriptEditor::CopySelection(const Document& document) {
+    VS::Graph copy = document.graph.Copy(SelectedBlocks(document));
+    for (VS::Block& block : copy.blocks | std::views::values) block.position = document.PositionOf(block.id);
+    return copy;
+}
+
+void VisualScriptEditor::CopyToClipboard(const Document& document) { CopyBlocks(CopySelection(document)); }
+
+void VisualScriptEditor::Paste(Document& document, const VS::Graph& copy, const Vector2 position, const bool sameGraph) {
+    document.Select(document.graph.PasteAll(copy, position, sameGraph));
+    document.touched = true;
+}
+
+void VisualScriptEditor::DeleteSelection(Document& document) {
+    for (const BlockId id : SelectedBlocks(document)) document.graph.DeleteBlock(id);
+    document.Select(VS::INVALID_ID);
+    document.touched = true;
+}
+
+// Plugged in blocks can't be: their slot would have nothing in it.
+bool VisualScriptEditor::CanDisable(const Document& document, bool* allDisabled) {
+    const std::vector<BlockId> stacked = StackedBlocks(document);
+    bool any = false, all = true;
+    for (const BlockId id : document.selection) {
+        const VS::Block* block = document.graph.FindBlock(id);
+        if (!block || std::ranges::find(stacked, id) == stacked.end()) continue;
+        any = true;
+        all = all && block->disabled;
+    }
+    if (allDisabled) *allDisabled = any && all;
+    return any;
+}
+
+void VisualScriptEditor::ToggleDisabled(Document& document) {
+    bool allDisabled = false;
+    if (!CanDisable(document, &allDisabled)) return;
+    const std::vector<BlockId> stacked = StackedBlocks(document);
+    for (const BlockId id : document.selection)
+        if (std::ranges::find(stacked, id) != stacked.end()) document.graph.FindBlock(id)->disabled = !allDisabled;
+    document.touched = true;
+}
+
+void VisualScriptEditor::ApplyView(Document& document) {
+    using View = Document::View;
+    const View view = std::exchange(document.view, View::Keep);
+    if (view == View::Keep) return;
+
+    const ImVec2 size = Subtract(document.canvasMax, document.canvasMin);
+    Vector2 middle = document.ToCanvas(ImVec2(document.canvasMin.x + size.x * 0.5f, document.canvasMin.y + size.y * 0.5f));
+    float zoom = 1.0f;
+
+    if (view != View::FullSize) {
+        std::vector<BlockId> wanted;
+        if (view == View::Selection)
+            for (const BlockId id : document.selection)
+                for (const BlockId each : document.graph.Contents(id, false)) wanted.push_back(each);
+
+        ImVec2 min(FLT_MAX, FLT_MAX), max(-FLT_MAX, -FLT_MAX);
+        for (const Hit& hit : document.hits) {
+            if (hit.kind != Hit::Kind::Block || (!wanted.empty() && std::ranges::find(wanted, hit.block) == wanted.end())) continue;
+            min = ImVec2(std::min(min.x, hit.min.x), std::min(min.y, hit.min.y));
+            max = ImVec2(std::max(max.x, hit.max.x), std::max(max.y, hit.max.y));
+        }
+        if (min.x > max.x) return;
+
+        const Vector2 from = document.ToCanvas(min), to = document.ToCanvas(max);
+        middle = {(from.x + to.x) * 0.5f, (from.y + to.y) * 0.5f};
+        zoom = std::clamp(0.9f * std::min(size.x / std::max(1.0f, to.x - from.x), size.y / std::max(1.0f, to.y - from.y)), MIN_ZOOM, 1.0f);
+    }
+    document.zoom = zoom;
+    document.pan = ImVec2(size.x * 0.5f / zoom - middle.x, size.y * 0.5f / zoom - middle.y);
+}
+
+// Lines the loose blocks up in columns, about where they were.
+void VisualScriptEditor::ArrangeBlocks(Document& document) {
+    document.arrange = false;
+    if (document.action != Action::None) return;
+
+    struct Stack { VS::Block* block; float width, height; };
+    std::vector<Stack> stacks;
+    for (VS::Block& block : document.graph.blocks | std::views::values) {
+        if (document.graph.PlaceOf(block.id)) continue;
+        float width = 0.0f;
+        const float height = ChainHeight(document, block.id, width);
+        stacks.push_back({&block, width / document.zoom, height / document.zoom});
+    }
+    if (stacks.empty()) return;
+    std::ranges::stable_sort(stacks, {}, [](const Stack& stack) { return stack.block->position.x; });
+    float top = FLT_MAX;
+    for (const Stack& stack : stacks) top = std::min(top, stack.block->position.y);
+
+    constexpr float GAP_X = 48.0f, GAP_Y = 32.0f;
+    float left = stacks.front().block->position.x;
+    for (std::size_t begin = 0; begin < stacks.size();) {
+        // What starts left of the middle of the column's first stack is in the column.
+        const float limit = stacks[begin].block->position.x + std::max(stacks[begin].width * 0.5f, 60.0f);
+        std::size_t end = begin + 1;
+        while (end < stacks.size() && stacks[end].block->position.x < limit) ++end;
+
+        std::ranges::stable_sort(stacks.begin() + static_cast<std::ptrdiff_t>(begin), stacks.begin() + static_cast<std::ptrdiff_t>(end), {},
+                                 [](const Stack& stack) { return stack.block->position.y; });
+        float y = top, width = 0.0f;
+        for (; begin < end; ++begin) {
+            stacks[begin].block->position = {left, y};
+            y += stacks[begin].height + GAP_Y;
+            width = std::max(width, stacks[begin].width);
+        }
+        left += width + GAP_X;
+    }
+    document.touched = true;
+    document.view = Document::View::All;
 }
 
 void VisualScriptEditor::HandleKeys(Document& document) {
@@ -1390,27 +1693,28 @@ void VisualScriptEditor::HandleKeys(Document& document) {
         Restore(document, document.redo, document.undo);
     }
 
-    const VS::Block* selected = document.graph.FindBlock(document.selected);
-    if (selected && io.KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_C, false) || ImGui::IsKeyPressed(ImGuiKey_X, false))) CopyBlocks(document.graph, selected->id);
-    if (selected && (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_X, false)))) {
-        document.graph.DeleteBlock(selected->id);
-        document.selected = VS::INVALID_ID;
-        document.touched = true;
-        return;
-    }
+    const bool selected = !document.selection.empty();
+    if (selected && io.KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_C, false) || ImGui::IsKeyPressed(ImGuiKey_X, false))) CopyToClipboard(document);
+    if (selected && (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_X, false)))) return DeleteSelection(document);
+
+    if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A, false)) document.Select(StackedBlocks(document));
+    if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_E, false)) ToggleDisabled(document);
+    if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F, false)) document.focusSearch = true;
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && document.cancelledAt != ImGui::GetFrameCount()) document.Select(VS::INVALID_ID);
+
+    // The map's own keys for this.
+    const bool all = MapEditorInternal::GetKeyBind(MapEditorInternal::KEYBIND_FRAME_MAP), some = MapEditorInternal::GetKeyBind(MapEditorInternal::KEYBIND_FOCUS_SELECTION);
+    if (!std::exchange(document.viewKeyDown, all || some) && (all || some) && !io.KeyCtrl && !io.KeyAlt)
+        document.view = some && selected ? Document::View::Selection : Document::View::All;
 
     const bool mouseInside = Contains(document.canvasMin, document.canvasMax, io.MousePos);
     const ImVec2 target = mouseInside ? io.MousePos : Add(document.canvasMin, ImVec2(80.0f, 80.0f));
-    const Vector2 at((target.x - document.canvasMin.x) / document.zoom - document.pan.x, (target.y - document.canvasMin.y) / document.zoom - document.pan.y);
+    const Vector2 at = document.ToCanvas(target);
 
-    if (selected && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D, false)) {
-        document.selected = document.graph.Paste(document.graph.Copy(selected->id), at, true);
-        document.touched = true;
-    }
+    if (selected && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D, false)) Paste(document, CopySelection(document), at, true);
     if (VS::Graph copy; io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_V, false) && PastableBlocks(copy)) {
         // The clipboard doesn't say which file it came from: treat it as another one.
-        document.selected = document.graph.Paste(copy, at, false);
-        document.touched = true;
+        Paste(document, copy, at, false);
     }
 }
 
@@ -1625,18 +1929,23 @@ void VisualScriptEditor::DrawBlockMenu(Document& document) {
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
 
     if (const VS::Block* block = document.graph.FindBlock(document.selected)) {
-        const BlockId id = block->id;
+        const Vector2 at(document.addPosition.x, document.addPosition.y);
+        const VS::Block* function = block->def == "function.call" ? document.graph.FindFunction(VS::FunctionName(*block)) : nullptr;
+        if (function && ImGui::MenuItem(Get("editor.vs.ui.go_to_function").c_str())) document.Select(document.centerOn = function->id);
+
+        if (ImGui::MenuItem(Get("editor.vs.ui.cut").c_str(), "Ctrl+X")) {
+            CopyToClipboard(document);
+            DeleteSelection(document);
+        }
+        if (ImGui::MenuItem(Get("editor.vs.ui.copy").c_str(), "Ctrl+C")) CopyToClipboard(document);
+        if (VS::Graph copy; PastableBlocks(copy) && ImGui::MenuItem(Get("editor.vs.ui.paste").c_str(), "Ctrl+V")) Paste(document, copy, at, false);
         if (ImGui::MenuItem(Get("editor.vs.ui.duplicate").c_str(), "Ctrl+D")) {
-            document.selected = document.graph.Paste(document.graph.Copy(id), {document.addPosition.x + 24.0f, document.addPosition.y + 24.0f}, true);
-            document.touched = true;
+            Paste(document, CopySelection(document), {at.x + 24.0f, at.y + 24.0f}, true);
         }
-        if (ImGui::MenuItem(Get("editor.vs.ui.copy").c_str(), "Ctrl+C")) CopyBlocks(document.graph, id);
         ImGui::Separator();
-        if (ImGui::MenuItem(Get("common.delete").c_str(), "Delete")) {
-            document.graph.DeleteBlock(id);
-            document.selected = VS::INVALID_ID;
-            document.touched = true;
-        }
+        bool allDisabled = false;
+        if (CanDisable(document, &allDisabled) && ImGui::MenuItem(Get(allDisabled ? "editor.vs.ui.enable" : "editor.vs.ui.disable").c_str(), "Ctrl+E")) ToggleDisabled(document);
+        if (ImGui::MenuItem(Get("common.delete").c_str(), "Delete")) DeleteSelection(document);
     }
     else ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
@@ -1653,8 +1962,8 @@ void VisualScriptEditor::DrawAddMenu(Document& document) {
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
 
     if (VS::Graph copy; PastableBlocks(copy) && ImGui::Selectable(Get("editor.vs.ui.paste").c_str())) {
-        document.selected = document.graph.Paste(copy, {document.addPosition.x, document.addPosition.y}, false);
-        document.touched = true;
+        Paste(document, copy, {document.addPosition.x, document.addPosition.y}, false);
+        ImGui::CloseCurrentPopup();
     }
 
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
@@ -1675,7 +1984,7 @@ void VisualScriptEditor::DrawAddMenu(Document& document) {
     ImGui::EndChild();
 
     if (!picked.empty()) {
-        document.selected = CreateFromPalette(document.graph, picked, {document.addPosition.x, document.addPosition.y});
+        document.Select(CreateFromPalette(document.graph, picked, {document.addPosition.x, document.addPosition.y}));
         document.touched = true;
         ImGui::CloseCurrentPopup();
     }
@@ -1702,9 +2011,9 @@ void VisualScriptEditor::DrawCode(Document& document, const ImVec2 size) {
             ImGui::PushID(static_cast<int>(line));
             const std::string text = number + source.substr(begin, end - begin);
             const ImVec2 at = ImGui::GetCursorPos();
-            if (ImGui::Selectable("##line", id != VS::INVALID_ID && id == document.selected, 0,
+            if (ImGui::Selectable("##line", id != VS::INVALID_ID && document.IsSelected(id), 0,
                                   ImVec2(std::max(ImGui::CalcTextSize(text.c_str()).x, ImGui::GetContentRegionAvail().x), 0.0f)) && id != VS::INVALID_ID)
-                document.selected = document.centerOn = id;
+                document.Select(document.centerOn = id);
             ImGui::SetCursorPos(at);
             ImGui::TextUnformatted(text.c_str());
             ImGui::PopID();
@@ -1721,7 +2030,7 @@ void VisualScriptEditor::DrawProblems(Document& document, const float height) {
         const auto problem = [&](const std::string& message, const BlockId id) {
             ImGui::PushID(row++);
             const std::string line = message.substr(0, message.find('\n'));
-            if (ImGui::Selectable(line.c_str()) && document.graph.FindBlock(id)) document.selected = document.centerOn = id;
+            if (ImGui::Selectable(line.c_str()) && document.graph.FindBlock(id)) document.Select(document.centerOn = id);
             ImGui::PopID();
         };
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(ERROR_COLOR));

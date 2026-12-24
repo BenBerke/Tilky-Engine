@@ -4,6 +4,7 @@
 
 #include "Headers/Objects/FlipbookAsset.hpp"
 #include "Headers/Engine/AssetFS.hpp"
+#include "Headers/Engine/AssetFileIndex.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -225,18 +226,17 @@ namespace FlipbookIO {
         const fs::path assetsPath = ProjectManager::GetAssetsPath();
         int rewritten = 0;
 
-        std::error_code ec;
-        for (fs::recursive_directory_iterator it(assetsPath, ec), end; !ec && it != end; it.increment(ec)) {
-            if (!it->is_regular_file()) continue;
-
-            std::string extension = it->path().extension().string();
+        // Through the index: moving many textures at once asks once for each.
+        const std::shared_ptr<const AssetFileIndex::FileList> files = AssetFileIndex::Files(assetsPath);
+        for (const fs::path& file : *files) {
+            std::string extension = file.extension().string();
             std::ranges::transform(extension, extension.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
             if (extension != kExtension) continue;
 
             FlipbookAsset asset;
             std::string error;
 
-            if (!Load(it->path(), asset, &error)) {
+            if (!Load(file, asset, &error)) {
                 spdlog::warn("Texture rename: skipped flipbook that could not be read: {}", error);
                 continue;
             }
@@ -252,12 +252,12 @@ namespace FlipbookIO {
 
             if (!changed) continue;
 
-            if (!Save(it->path(), asset, &error)) {
+            if (!Save(file, asset, &error)) {
                 spdlog::error("Texture rename: {}", error);
                 continue;
             }
 
-            FlipbookLibrary::Invalidate(it->path().lexically_relative(assetsPath).generic_string());
+            FlipbookLibrary::Invalidate(file.lexically_relative(assetsPath).generic_string());
             ++rewritten;
         }
 

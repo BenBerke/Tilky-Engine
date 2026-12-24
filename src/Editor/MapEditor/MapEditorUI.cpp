@@ -6957,7 +6957,12 @@ namespace {
         HoverTooltip(Get("editor.tooltip.asset_browser_refresh").c_str());
 
         ImGui::SameLine();
-        ImGui::TextDisabled("%s", Get("editor.asset_browser.hint").c_str());
+        if (const std::size_t selected = assetBrowser.SelectedCount(); selected > 1) {
+            std::string count = Get("editor.asset_browser.selected_count");
+            if (const std::size_t at = count.find("%s"); at != std::string::npos) count.replace(at, 2, std::to_string(selected));
+            ImGui::TextUnformatted(count.c_str());
+        }
+        else ImGui::TextDisabled("%s", Get("editor.asset_browser.select_hint").c_str());
 
         // Pin button, then the tile size slider at the far right (like Unity's).
         ImGui::SameLine();
@@ -6967,7 +6972,7 @@ namespace {
 
         ImGui::Spacing();
 
-        // Ctrl+click: the selection as the panel with the keys shows it - the
+        // Alt+click: the selection as the panel with the keys shows it - the
         // 3D view's picked floors or ceilings, the map's whole sectors.
         assetBrowser.Draw(&GetPreviewTextureID, [](const AssetKind kind, const std::string& reference) {
             if (kind == AssetKind::Texture && keyboardPanel == EditorPanel::Scene && RuntimeSession::EditorViewRunning())

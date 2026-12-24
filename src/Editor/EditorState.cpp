@@ -683,7 +683,8 @@ namespace MapEditorInternal {
         if (assetBrowserKeyboardFrame != 0 && InputManager::FrameNumber() - assetBrowserKeyboardFrame <= 1 &&
             (InputManager::GetKey(SDL_SCANCODE_LCTRL) || InputManager::GetKey(SDL_SCANCODE_RCTRL)) &&
             (InputManager::GetKeyDown(SDL_SCANCODE_C) || InputManager::GetKeyDown(SDL_SCANCODE_X) ||
-             InputManager::GetKeyDown(SDL_SCANCODE_V) || InputManager::GetKeyDown(SDL_SCANCODE_D)))
+             InputManager::GetKeyDown(SDL_SCANCODE_V) || InputManager::GetKeyDown(SDL_SCANCODE_D) ||
+             InputManager::GetKeyDown(SDL_SCANCODE_A)))
             return false;
 
         const KeyBindScope scope = COMBO_INFO[combo].scope;

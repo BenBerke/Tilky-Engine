@@ -58,17 +58,22 @@ namespace {
             Line(INVALID_ID, "-- Made from blocks. Changes made here are lost.");
             Variables();
 
+            std::unordered_set<BlockId> off; // disabled, by themselves or by what they are in
             for (const Block& block : graph.blocks | std::views::values)
-                if (block.def == "function.define") {
+                if (block.disabled)
+                    for (const BlockId id : graph.Contents(block.id, false)) off.insert(id);
+
+            for (const Block& block : graph.blocks | std::views::values)
+                if (block.def == "function.define" && !block.disabled) {
                     functions.insert(FunctionName(block));
                     for (const BlockId id : graph.Contents(block.id, true))
-                        if (graph.FindBlock(id)->def == "function.return") returning.insert(FunctionName(block));
+                        if (graph.FindBlock(id)->def == "function.return" && !off.contains(id)) returning.insert(FunctionName(block));
                 }
 
             std::unordered_set<std::string> events;
             for (const Block& block : graph.blocks | std::views::values) {
                 const BlockDef* def = FindBlockDef(block.def);
-                if (!def || def->kind != BlockKind::Hat) continue;
+                if (!def || def->kind != BlockKind::Hat || block.disabled) continue;
 
                 // Luau would silently keep only the last one.
                 const bool isFunction = block.def == "function.define";
@@ -211,7 +216,7 @@ namespace {
                     Fail(id, -1, "used_twice");
                     break;
                 }
-                Statement(*block);
+                if (!block->disabled) Statement(*block);
                 id = block->nextId;
             }
             --indent;

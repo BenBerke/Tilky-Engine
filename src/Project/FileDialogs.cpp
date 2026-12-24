@@ -11,6 +11,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <shellapi.h>
 #include <shobjidl.h>
 #include <thread>
 #else
@@ -139,7 +140,27 @@ namespace FileDialogs {
             return picked;
         }, std::move(onDone));
     }
+
+    bool ShowInFileManager(const fs::path& path) {
+        // Explorer only understands backslashes here.
+        const std::wstring arguments = L"/select,\"" + fs::path(path).make_preferred().wstring() + L"\"";
+        const HINSTANCE result = ShellExecuteW(nullptr, L"open", L"explorer.exe", arguments.c_str(), nullptr, SW_SHOWNORMAL);
+        return reinterpret_cast<INT_PTR>(result) > 32;
+    }
 #else
+    bool ShowInFileManager(const fs::path& path) {
+#ifdef __APPLE__
+        const std::string file = path.string();
+        const char* const arguments[] = {"open", "-R", file.c_str(), nullptr};
+        SDL_Process* process = SDL_CreateProcess(arguments, false);
+        if (process == nullptr) return false;
+        SDL_DestroyProcess(process); // only the handle: `open` runs on
+        return true;
+#else
+        return SDL_OpenURL(("file://" + path.parent_path().string()).c_str());
+#endif
+    }
+
     namespace {
         // Lives until SDL answers: SDL reads the filter until then.
         struct Request {

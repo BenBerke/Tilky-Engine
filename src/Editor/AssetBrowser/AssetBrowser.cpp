@@ -5,6 +5,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <compare>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -32,11 +33,13 @@
 #include "Headers/Objects/UILayouts.hpp"
 #include "Headers/Objects/SectorPreset.hpp"
 #include "Headers/Editor/Widgets/ImGuiDrawFunctions.hpp"
+#include "Headers/Editor/Widgets/SearchCombo.hpp"
 #include "Headers/Editor/Wad/WadImport.hpp"
 #include "Headers/Editor/AssetBrowser/EditorTextureCache.hpp"
 #include "Headers/Editor/CodeEditor/GlslIntellisense.hpp"
 #include "Headers/Project/AssetSets.hpp"
 #include "Headers/Project/DefaultAssets.hpp"
+#include "Headers/Project/FileDialogs.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Engine/InputManager.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
@@ -757,6 +760,8 @@ end
 )lua";
         }
 
+        if (LowerCopy(destination.extension().string()) == ".json") file << "{\n}\n"; // an empty file isn't valid JSON
+
         if (LowerCopy(destination.extension().string()) == PostShaders::kExtension) file << PostShaders::NewShaderTemplate();
 
         if (!file.good()) {
@@ -849,6 +854,59 @@ end
         return registry;
     }();
 
+    // --- Type filter ------------------------------------------------------
+
+    // The rows of the type filter. "Text" and "Other" have no kind of their
+    // own in the registry: plain text files, and whatever no other row takes.
+    struct TypeFilterInfo {
+        const char* labelKey;
+        std::optional<RegisteredExtensionKind> kind;
+    };
+    constexpr std::array kTypeFilters = {
+        TypeFilterInfo{"editor.asset_browser.filter.all", std::nullopt},
+        TypeFilterInfo{"editor.asset_browser.filter.textures", RegisteredExtensionKind::Texture},
+        TypeFilterInfo{"editor.asset_browser.filter.models", RegisteredExtensionKind::Model},
+        TypeFilterInfo{"editor.asset_browser.filter.sounds", RegisteredExtensionKind::Sound},
+        TypeFilterInfo{"editor.asset_browser.filter.scripts", RegisteredExtensionKind::Script},
+        TypeFilterInfo{"editor.asset_browser.filter.shaders", RegisteredExtensionKind::Shader},
+        TypeFilterInfo{"editor.asset_browser.filter.levels", RegisteredExtensionKind::Level},
+        TypeFilterInfo{"editor.asset_browser.filter.prefabs", RegisteredExtensionKind::Prefab},
+        TypeFilterInfo{"editor.asset_browser.filter.sector_presets", RegisteredExtensionKind::SectorPreset},
+        TypeFilterInfo{"editor.asset_browser.filter.flipbooks", RegisteredExtensionKind::Flipbook},
+        TypeFilterInfo{"editor.asset_browser.filter.ui_layouts", RegisteredExtensionKind::UILayout},
+        TypeFilterInfo{"editor.asset_browser.filter.fonts", RegisteredExtensionKind::Font},
+        TypeFilterInfo{"editor.asset_browser.filter.text", std::nullopt},
+        TypeFilterInfo{"editor.asset_browser.filter.other", std::nullopt},
+    };
+    constexpr int kTextFilter = static_cast<int>(kTypeFilters.size()) - 2;
+    constexpr int kOtherFilter = static_cast<int>(kTypeFilters.size()) - 1;
+
+    bool MatchesTypeFilter(const int filter, const fs::path& file) {
+        if (filter <= 0) return true;
+
+        int row = AssetBrowser::IsPlainTextFile(file) ? kTextFilter : kOtherFilter;
+        if (const auto it = kExtensionRegistry.find(LowerCopy(file.extension().string())); it != kExtensionRegistry.end())
+            for (int i = 0; i < static_cast<int>(kTypeFilters.size()); ++i)
+                if (kTypeFilters[i].kind == it->second) row = i;
+        return row == filter;
+    }
+
+    // --- Selection helpers --------------------------------------------------
+
+    // Whether `key` lies somewhere inside the folder `folder`.
+    bool IsInside(const AssetEntry::Key& key, const AssetEntry::Key& folder) {
+        return key.size() > folder.size() + 1 && key.starts_with(folder) && key[folder.size()] == fs::path::preferred_separator;
+    }
+
+    // "Could not delete: ..." for one item; how many failed and the first
+    // reason for a batch.
+    std::string BatchError(const std::size_t total, const std::vector<std::pair<fs::path, std::string>>& failed) {
+        if (failed.empty()) return {};
+        if (total <= 1) return failed.front().second;
+        return LocFmt("editor.asset_browser.error.batch", {std::to_string(failed.size()), std::to_string(total),
+                                                           failed.front().first.filename().string(), failed.front().second});
+    }
+
     // --- Tile visuals, keyed off the entry rather than a bare AssetKind so
     // Level (which has no AssetKind of its own) still gets a distinct look.
 
@@ -903,7 +961,9 @@ end
             case AssetKind::SoundBank: return LowerCopy(entry.GetPath().extension().string()).substr(1);
             case AssetKind::Shader: return IsVertexShaderTile(entry) ? "vertex" : "fragment";
             case AssetKind::Icon: return "svg";
-            default: return "file";
+            default:
+                if (AssetBrowser::IsPlainTextFile(entry.GetPath())) return LowerCopy(entry.GetPath().extension().string()).substr(1);
+                return "file";
         }
     }
 
@@ -924,7 +984,7 @@ end
             // Corners for a vertex shader, colours for a post (fragment) one.
             case AssetKind::Shader: return IsVertexShaderTile(entry) ? ICON_FA_DRAW_POLYGON : ICON_FA_PALETTE;
             case AssetKind::Icon: return ICON_FA_IMAGE;
-            default: return ICON_FA_FILE;
+            default: return AssetBrowser::IsPlainTextFile(entry.GetPath()) ? ICON_FA_FILE_LINES : ICON_FA_FILE;
         }
     }
 
@@ -1264,7 +1324,8 @@ void AssetBrowser::OpenScriptDocument(const std::filesystem::path& absolutePath,
     } else if (isShader) {
         editor.SetLanguage(&ShaderLanguage().language);
     } else {
-        editor.SetLanguage(nullptr);
+        const bool isJson = LowerCopy(absolutePath.extension().string()) == ".json";
+        editor.SetLanguage(isJson ? TextEditor::LookupLanguage("JSON") : nullptr);
     }
 
     // Keys: Ctrl+D stays Duplicate Line (Ctrl+Alt+D adds a cursor at the
@@ -2734,12 +2795,44 @@ namespace {
 // AssetEntry hierarchy
 // ============================================================================
 
+AssetEntry::AssetEntry(std::filesystem::path path, std::filesystem::path relative, std::string name)
+    : absolutePath(std::move(path))
+    , relativePath(std::move(relative))
+    , displayName(std::move(name))
+    , key(KeyOf(absolutePath))
+    , lowerName(LowerCopy(displayName)) {}
+
+AssetEntry::Key AssetEntry::KeyOf(const std::filesystem::path& path) {
+    Key key = path.native();
+    if constexpr (fs::path::preferred_separator != '/')
+        std::ranges::replace(key, static_cast<fs::path::value_type>('/'), fs::path::preferred_separator);
+    return key;
+}
+
+std::filesystem::file_time_type AssetEntry::GetWriteTime() const {
+    if (!writeTime.has_value()) {
+        std::error_code ec;
+        writeTime = fs::last_write_time(absolutePath, ec);
+        if (ec) writeTime = fs::file_time_type::min();
+    }
+    return *writeTime;
+}
+
+std::uintmax_t AssetEntry::GetFileSize() const {
+    if (!fileSize.has_value()) {
+        std::error_code ec;
+        fileSize = GetType() == AssetEntryType::Directory ? 0 : fs::file_size(absolutePath, ec);
+        if (ec) fileSize = 0;
+    }
+    return *fileSize;
+}
+
 void AssetEntry::OnDoubleClick(AssetBrowser&) {
     // Default: no-op. Concrete entry types override this for anything that
     // should happen on double-click / Enter.
 }
 
-void AssetEntry::OnCtrlLeftClick(AssetBrowser&) {
+void AssetEntry::OnAltLeftClick(AssetBrowser&) {
     // Default: no-op.
 }
 
@@ -2753,25 +2846,10 @@ void DirectoryEntry::OnDoubleClick(AssetBrowser& browser) {
 
 void DirectoryEntry::DrawContextMenu(AssetBrowser& browser) {
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.open").c_str())) browser.RequestNavigate(GetPath());
-    ImGui::Separator();
-    browser.DrawClipboardMenuItems(*this);
+    browser.DrawCreateMenu(GetPath());
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.paste_into_folder").c_str(), nullptr, false, browser.CanPaste())) browser.RequestPaste(GetPath());
     ImGui::Separator();
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.rename").c_str())) browser.RequestRename(GetPath(), true);
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.delete").c_str())) browser.RequestDelete(GetPath(), true);
-
-    ImGui::Separator();
-
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.create_folder").c_str())) browser.RequestCreateFolder(GetPath());
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.create_level").c_str())) browser.RequestCreateLevel(GetPath());
-    if (ImGui::BeginMenu(Loc("editor.asset_browser.menu.create_file").c_str())) {
-        browser.DrawCreateFileSubmenuItems(GetPath());
-        ImGui::EndMenu();
-    }
-    if (ImGui::BeginMenu(Loc("editor.asset_browser.menu.prefabs").c_str())) {
-        browser.DrawCreatePrefabSubmenuItems(GetPath());
-        ImGui::EndMenu();
-    }
+    browser.DrawEditMenuItems();
 }
 
 void GenericFileEntry::OnDoubleClick(AssetBrowser& browser) {
@@ -2805,16 +2883,9 @@ void GenericFileEntry::OnDoubleClick(AssetBrowser& browser) {
 
 }
 
-void GenericFileEntry::OnCtrlLeftClick(AssetBrowser& browser) {
+void GenericFileEntry::OnAltLeftClick(AssetBrowser& browser) {
     // The host decides which kinds its edit target takes.
     if (kind != AssetKind::Other) browser.RequestAssignToEditTarget(kind, GetPath());
-}
-
-void GenericFileEntry::DrawRenameAndDeleteMenuItems(AssetBrowser& browser) const {
-    browser.DrawClipboardMenuItems(*this);
-    ImGui::Separator();
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.rename").c_str())) browser.RequestRename(GetPath(), false);
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.delete").c_str())) browser.RequestDelete(GetPath(), false);
 }
 
 namespace {
@@ -2934,7 +3005,7 @@ void GenericFileEntry::DrawContextMenu(AssetBrowser& browser) {
         if (ImGui::MenuItem(Loc("editor.asset_browser.menu.open_ui_editor").c_str())) browser.RequestOpenUILayout(GetPath());
         ImGui::Separator();
     }
-    DrawRenameAndDeleteMenuItems(browser);
+    browser.DrawEditMenuItems();
 }
 
 TextureEntry::TextureEntry(std::filesystem::path absolutePath, std::filesystem::path relativePath, std::string displayName)
@@ -2951,11 +3022,7 @@ void TextureEntry::DrawContextMenu(AssetBrowser& browser) {
     DrawInfoLines();
     ImGui::Separator();
 
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.copy_texture_reference").c_str())) {
-        ImGui::SetClipboardText(textureReference.c_str());
-    }
-    ImGui::Separator();
-    DrawRenameAndDeleteMenuItems(browser);
+    browser.DrawEditMenuItems();
 }
 
 PrefabEntry::PrefabEntry(std::filesystem::path absolutePath, std::filesystem::path relativePath, std::string displayName)
@@ -3016,7 +3083,7 @@ void LevelEntry::DrawContextMenu(AssetBrowser& browser) {
 
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.open_level").c_str())) browser.RequestOpenLevel(GetPath());
     ImGui::Separator();
-    DrawRenameAndDeleteMenuItems(browser);
+    browser.DrawEditMenuItems();
 }
 
 std::unique_ptr<AssetEntry> CreateAssetEntry(
@@ -3146,11 +3213,20 @@ bool AssetBrowser::RevealAsset(const std::filesystem::path& absolutePath) {
     if (folder != currentDirectory) NavigateTo(folder);
     if (currentDirectory != folder) return false;
 
-    // A leftover search would hide the file being revealed.
-    searchBuffer[0] = '\0';
-    selectedFile = absolutePath;
-    scrollToSelected = true;
+    Reveal(absolutePath);
     return true;
+}
+
+void AssetBrowser::Reveal(const std::filesystem::path& absolutePath) {
+    const fs::path folder = absolutePath.parent_path();
+    if (folder != currentDirectory) NavigateTo(folder);
+
+    // A leftover search or type filter would hide what's being revealed.
+    searchBuffer[0] = '\0';
+    typeFilter = 0;
+    shownStale = true;
+    SelectOnly(absolutePath);
+    scrollToSelected = true;
 }
 
 void AssetBrowser::SetRootDirectory(const std::filesystem::path& root) {
@@ -3166,7 +3242,7 @@ void AssetBrowser::SetRootDirectory(const std::filesystem::path& root) {
 
     rootDirectory = root;
     currentDirectory = root;
-    selectedFile.clear();
+    ClearSelection();
     pendingConfirmedPath.reset();
     searchBuffer[0] = '\0';
     lastOperationError.clear();
@@ -3218,30 +3294,259 @@ std::string AssetBrowser::DisplayRelative(const std::filesystem::path& absoluteP
     return relative.generic_string();
 }
 
-AssetEntry* AssetBrowser::FindEntry(const std::filesystem::path& absolutePath) const {
-    for (const std::unique_ptr<AssetEntry>& entry : entries) if (entry->GetPath() == absolutePath) return entry.get();
+AssetEntry* AssetBrowser::FindEntry(const std::filesystem::path& absolutePath) {
+    const AssetEntry::Key key = AssetEntry::KeyOf(absolutePath);
+    for (AssetEntry* entry : ShownEntries()) if (entry->GetKey() == key) return entry;
     return nullptr;
 }
 
-void AssetBrowser::ClearSelectionUnder(const std::filesystem::path& removedPath) {
-    if (selectedFile.empty()) return;
+// --- Selection --------------------------------------------------------------
 
-    if (selectedFile == removedPath) {
-        selectedFile.clear();
+bool AssetBrowser::IsSelected(const std::filesystem::path& absolutePath) const {
+    return selection.contains(AssetEntry::KeyOf(absolutePath));
+}
+
+void AssetBrowser::ClearSelection() {
+    selection.clear();
+    selectedFile.clear();
+    rangeAnchor.clear();
+}
+
+void AssetBrowser::SelectOnly(const std::filesystem::path& absolutePath) {
+    selection.clear();
+    AddToSelection(absolutePath);
+}
+
+void AssetBrowser::SelectPaths(const std::vector<std::filesystem::path>& absolutePaths) {
+    ClearSelection();
+    for (const fs::path& path : absolutePaths) AddToSelection(path);
+}
+
+void AssetBrowser::AddToSelection(const std::filesystem::path& absolutePath) {
+    rangeAnchor = AssetEntry::KeyOf(absolutePath);
+    selection.insert(rangeAnchor);
+    selectedFile = absolutePath;
+}
+
+void AssetBrowser::ToggleSelected(const std::filesystem::path& absolutePath) {
+    if (!IsSelected(absolutePath)) {
+        AddToSelection(absolutePath);
         return;
     }
 
-    // Also clear if the selection was somewhere inside a recursively
-    // deleted folder.
-    const fs::path rel = selectedFile.lexically_relative(removedPath);
-    if (!rel.empty() && *rel.begin() != "..") {
-        selectedFile.clear();
+    rangeAnchor = AssetEntry::KeyOf(absolutePath);
+    selection.erase(rangeAnchor);
+
+    // Something still selected takes over as the one Enter and F2 act on.
+    if (AssetEntry::KeyOf(selectedFile) != rangeAnchor) return;
+    const std::vector<AssetEntry*> left = SelectedEntries();
+    selectedFile = left.empty() ? fs::path() : left.front()->GetPath();
+}
+
+void AssetBrowser::SelectRangeTo(const AssetEntry& entry, const bool keepOthers) {
+    const std::vector<AssetEntry*>& shown = ShownEntries();
+    const auto indexOf = [&](const AssetEntry::Key& key) {
+        return std::ranges::find_if(shown, [&](const AssetEntry* other) { return other->GetKey() == key; }) - shown.begin();
+    };
+
+    auto first = indexOf(rangeAnchor);
+    auto last = indexOf(entry.GetKey());
+    if (first == std::ssize(shown) || last == std::ssize(shown)) {
+        if (keepOthers) AddToSelection(entry.GetPath());
+        else SelectOnly(entry.GetPath());
+        return;
     }
+
+    // The anchor stays, so the next Shift+click starts from the same item.
+    if (!keepOthers) selection.clear();
+    if (first > last) std::swap(first, last);
+    for (auto i = first; i <= last; ++i) selection.insert(shown[i]->GetKey());
+    selectedFile = entry.GetPath();
+}
+
+std::vector<AssetEntry*> AssetBrowser::SelectedEntries() {
+    std::vector<AssetEntry*> selected;
+    if (selection.empty()) return selected;
+    for (AssetEntry* entry : ShownEntries()) if (selection.contains(entry->GetKey())) selected.push_back(entry);
+    return selected;
+}
+
+std::vector<AssetBrowserItem> AssetBrowser::SelectedItems() {
+    const std::vector<AssetEntry*> selected = SelectedEntries();
+    std::vector<AssetBrowserItem> items;
+
+    for (const AssetEntry* entry : selected) {
+        // Only a search lists a folder together with what's in it.
+        const bool inSelectedFolder = IsSearching() && std::ranges::any_of(selected, [&](const AssetEntry* other) {
+            return other->GetType() == AssetEntryType::Directory && IsInside(entry->GetKey(), other->GetKey());
+        });
+        if (!inSelectedFolder) items.push_back({entry->GetPath(), entry->GetAssetKind()});
+    }
+    return items;
+}
+
+// --- What is listed ---------------------------------------------------------
+
+const std::vector<AssetEntry*>& AssetBrowser::ShownEntries() {
+    if (shownStale || shownSearch != searchBuffer) RebuildShownEntries();
+    return shownEntries;
+}
+
+void AssetBrowser::RebuildShownEntries() {
+    shownStale = false;
+    shownSearch = searchBuffer;
+    shownEntries.clear();
+    searchEntries.clear();
+    searchTruncated = false;
+
+    const std::string searchLower = LowerCopy(shownSearch);
+
+    for (const std::unique_ptr<AssetEntry>& entry : entries) {
+        if (entry->GetLowerName().find(searchLower) == std::string::npos) continue;
+
+        // Folders pass the type filter while browsing, or there'd be no way
+        // into them. A search for textures wants only textures.
+        const bool isDirectory = entry->GetType() == AssetEntryType::Directory;
+        if (isDirectory ? typeFilter != 0 && !searchLower.empty() : !MatchesTypeFilter(typeFilter, entry->GetPath())) continue;
+
+        shownEntries.push_back(entry.get());
+    }
+
+    if (!searchLower.empty() && !scanFailed) {
+        AddSubfolderMatches(searchLower);
+        for (const std::unique_ptr<AssetEntry>& entry : searchEntries) shownEntries.push_back(entry.get());
+    }
+
+    std::ranges::stable_sort(shownEntries, [this](const AssetEntry* a, const AssetEntry* b) {
+        const bool aDir = a->GetType() == AssetEntryType::Directory;
+        const bool bDir = b->GetType() == AssetEntryType::Directory;
+        if (aDir != bDir) return aDir; // folders before files, either direction
+
+        const auto compare = [&]() -> std::strong_ordering {
+            switch (sortMode) {
+                case SortMode::Type:
+                    if (!aDir) return LowerCopy(a->GetPath().extension().string()).compare(LowerCopy(b->GetPath().extension().string())) <=> 0;
+                    break;
+                case SortMode::Date: return a->GetWriteTime().time_since_epoch().count() <=> b->GetWriteTime().time_since_epoch().count();
+                case SortMode::Size: return a->GetFileSize() <=> b->GetFileSize();
+                case SortMode::Name: break;
+            }
+            return a->GetLowerName().compare(b->GetLowerName()) <=> 0;
+        };
+
+        if (const std::strong_ordering order = compare(); order != 0) return sortDescending ? order > 0 : order < 0;
+        if (a->GetLowerName() != b->GetLowerName()) return a->GetLowerName() < b->GetLowerName();
+        return a->GetKey() < b->GetKey();
+    });
+
+    if (selection.empty()) return;
+
+    // Whatever isn't listed any more isn't selected any more.
+    std::unordered_set<AssetEntry::Key> kept;
+    const AssetEntry* firstKept = nullptr;
+    for (const AssetEntry* entry : shownEntries) {
+        if (!selection.contains(entry->GetKey())) continue;
+        kept.insert(entry->GetKey());
+        if (firstKept == nullptr) firstKept = entry;
+    }
+    selection = std::move(kept);
+    if (!IsSelected(selectedFile)) selectedFile = firstKept != nullptr ? firstKept->GetPath() : fs::path();
+}
+
+void AssetBrowser::AddSubfolderMatches(const std::string& searchLower) {
+    // More than anyone reads through; each one costs a tile.
+    constexpr std::size_t kMaxResults = 500;
+
+    const AssetEntry::Key current = AssetEntry::KeyOf(currentDirectory);
+    const std::size_t start = current.size() + 1;
+    constexpr auto separator = fs::path::preferred_separator;
+    std::unordered_set<AssetEntry::Key> seenFolders;
+
+    const auto add = [&](const fs::path& path, const bool isDirectory) {
+        if (LowerCopy(path.filename().string()).find(searchLower) == std::string::npos) return true;
+        if (searchEntries.size() >= kMaxResults) {
+            searchTruncated = true;
+            return false;
+        }
+        searchEntries.push_back(CreateAssetEntry(path, rootDirectory, isDirectory));
+        return true;
+    };
+
+    const std::shared_ptr<const AssetFileIndex::FileList> files = AssetFileIndex::Files(rootDirectory);
+    for (const fs::path& file : *files) {
+        const AssetEntry::Key key = AssetEntry::KeyOf(file);
+        if (!IsInside(key, current)) continue;
+
+        const std::size_t firstSeparator = key.find(separator, start);
+        if (firstSeparator == AssetEntry::Key::npos) continue; // in this folder: already in `entries`
+
+        // Hidden files and folders stay hidden, as in ScanCurrentDirectory().
+        bool hidden = key[start] == '.';
+        for (std::size_t at = firstSeparator; at != AssetEntry::Key::npos && !hidden; at = key.find(separator, at + 1))
+            hidden = key[at + 1] == '.';
+        if (hidden) continue;
+
+        // The folders on the way down (an empty folder has no file to find it by).
+        if (typeFilter == 0)
+            for (std::size_t at = key.find(separator, firstSeparator + 1); at != AssetEntry::Key::npos; at = key.find(separator, at + 1))
+                if (AssetEntry::Key folder = key.substr(0, at); seenFolders.insert(folder).second && !add(fs::path(folder), true)) return;
+
+        if (MatchesTypeFilter(typeFilter, file) && !add(file, false)) return;
+    }
+}
+
+bool AssetBrowser::IsInShownFolders(const std::filesystem::path& absolutePath) const {
+    if (absolutePath.parent_path() == currentDirectory) return true;
+    return IsSearching() && IsInside(AssetEntry::KeyOf(absolutePath), AssetEntry::KeyOf(currentDirectory));
+}
+
+void AssetBrowser::SetSort(const SortMode mode, const bool descending) {
+    sortMode = mode;
+    sortDescending = descending;
+    shownStale = true;
+}
+
+namespace {
+    struct SortModeInfo {
+        AssetBrowser::SortMode mode;
+        const char* saveName;
+        const char* labelKey;
+        bool startsDescending; // newest and biggest first
+    };
+    constexpr std::array kSortModes = {
+        SortModeInfo{AssetBrowser::SortMode::Name, "name", "editor.asset_browser.sort.name", false},
+        SortModeInfo{AssetBrowser::SortMode::Type, "type", "editor.asset_browser.sort.type", false},
+        SortModeInfo{AssetBrowser::SortMode::Date, "date", "editor.asset_browser.sort.date", true},
+        SortModeInfo{AssetBrowser::SortMode::Size, "size", "editor.asset_browser.sort.size", true},
+    };
+
+    const SortModeInfo& SortInfo(const AssetBrowser::SortMode mode) {
+        return *std::ranges::find(kSortModes, mode, &SortModeInfo::mode);
+    }
+}
+
+const char* AssetBrowser::SortModeSaveName(const SortMode mode) {
+    return SortInfo(mode).saveName;
+}
+
+AssetBrowser::SortMode AssetBrowser::SortModeFromSaveName(const std::string_view saveName) {
+    for (const SortModeInfo& info : kSortModes) if (saveName == info.saveName) return info.mode;
+    return SortMode::Name;
 }
 
 void AssetBrowser::NavigateTo(const std::filesystem::path& absoluteDirectory) {
     if (!IsPathWithinRoot(absoluteDirectory)) return;
     if (!fs::exists(absoluteDirectory) || !fs::is_directory(absoluteDirectory)) return;
+
+    // Going up leaves the folder you came from selected.
+    const fs::path cameFrom = currentDirectory.lexically_relative(absoluteDirectory);
+    if (cameFrom != ".") {
+        ClearSelection();
+        if (!cameFrom.empty() && *cameFrom.begin() != "..") {
+            SelectOnly(absoluteDirectory / *cameFrom.begin());
+            scrollToSelected = true;
+        }
+    }
 
     currentDirectory = absoluteDirectory;
     searchBuffer[0] = '\0';
@@ -3256,6 +3561,9 @@ void AssetBrowser::NavigateToParent() {
 
 void AssetBrowser::ScanCurrentDirectory() {
     entries.clear();
+    searchEntries.clear();
+    shownEntries.clear();
+    shownStale = true;
     scanFailed = false;
 
     if (currentDirectory.empty()) {
@@ -3271,7 +3579,7 @@ void AssetBrowser::ScanCurrentDirectory() {
         // root instead of getting stuck showing a dead directory.
         spdlog::warn("Asset browser: current directory disappeared, returning to root: {}", currentDirectory.string());
         currentDirectory = rootDirectory;
-        selectedFile.clear();
+        ClearSelection();
 
         std::error_code rootEc;
         if (!fs::exists(currentDirectory, rootEc) || !fs::is_directory(currentDirectory, rootEc)) {
@@ -3304,13 +3612,6 @@ void AssetBrowser::ScanCurrentDirectory() {
         scanFailed = true;
         return;
     }
-
-    std::ranges::sort(entries, [](const std::unique_ptr<AssetEntry>& a, const std::unique_ptr<AssetEntry>& b) {
-        const bool aDir = a->GetType() == AssetEntryType::Directory;
-        const bool bDir = b->GetType() == AssetEntryType::Directory;
-        if (aDir != bDir) return aDir; // directories before files
-        return LowerCopy(a->GetDisplayName()) < LowerCopy(b->GetDisplayName());
-    });
 }
 
 bool AssetBrowser::ImportExternalFile(const std::filesystem::path& sourceAbsolutePath) {
@@ -3362,7 +3663,7 @@ bool AssetBrowser::ImportExternalFile(const std::filesystem::path& sourceAbsolut
     if (!sourceIsDirectory && ModelLoader::IsModelFile(sourceAbsolutePath))
         ImportModelDependencies(sourceAbsolutePath, destination);
 
-    selectedFile = destination;
+    SelectOnly(destination);
     Refresh();
     return true;
 }
@@ -3643,10 +3944,22 @@ void AssetBrowser::DrawBreadcrumbs() {
     if (unpin.has_value()) SetPinned(rootDirectory, *unpin, false);
 }
 
+namespace {
+    constexpr float kSearchGap = 4.0f;
+    constexpr float kFilterWidth = 190.0f;
+    constexpr float kSortWidth = 170.0f;
+    constexpr float kMinSearchWidth = 160.0f;
+}
+
 void AssetBrowser::DrawSearchBar() {
     const float clearSize = ImGui::GetFrameHeight();
 
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - clearSize - 4.0f);
+    // The filter and sort go beside the search box, or below it in a narrow panel.
+    const float available = ImGui::GetContentRegionAvail().x - clearSize - kSearchGap;
+    const float controls = kFilterWidth + kSortWidth + clearSize + kSearchGap * 3.0f;
+    const bool controlsBeside = available - controls >= kMinSearchWidth;
+
+    ImGui::SetNextItemWidth(controlsBeside ? available - controls : available);
     ImGui::InputTextWithHint("##AssetBrowserSearch", Loc("editor.asset_browser.search_hint").c_str(), searchBuffer, sizeof(searchBuffer));
 
     ImGui::SameLine(0.0f, 4.0f);
@@ -3661,6 +3974,54 @@ void AssetBrowser::DrawSearchBar() {
     else clearPressed = ImGui::Button("x##ClearSearch", ImVec2(clearSize, clearSize));
 
     if (clearPressed) searchBuffer[0] = '\0';
+
+    if (controlsBeside) ImGui::SameLine(0.0f, kSearchGap);
+    DrawSortAndFilter();
+}
+
+// "Show: Textures", "Sort: Name" and the direction button.
+void AssetBrowser::DrawSortAndFilter() {
+    ImGui::SetNextItemWidth(kFilterWidth);
+    const bool filtering = typeFilter != 0;
+    if (filtering) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_CheckMark));
+    const std::string shown = LocFmt("editor.asset_browser.filter.preview", {Loc(kTypeFilters[typeFilter].labelKey)});
+    const bool filterOpen = SearchCombo::Begin("##AssetTypeFilter", shown.c_str(), ImGuiComboFlags_HeightLargest);
+    if (filtering) ImGui::PopStyleColor();
+    if (filterOpen) {
+        for (int i = 0; i < static_cast<int>(kTypeFilters.size()); ++i) {
+            if (!SearchCombo::Item(Loc(kTypeFilters[i].labelKey), i == typeFilter)) continue;
+            typeFilter = i;
+            shownStale = true;
+        }
+        SearchCombo::End();
+    }
+    else if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Loc("editor.asset_browser.tooltip.filter").c_str());
+
+    ImGui::SameLine(0.0f, kSearchGap);
+    ImGui::SetNextItemWidth(kSortWidth);
+    const std::string sorted = LocFmt("editor.asset_browser.sort.preview", {Loc(SortInfo(sortMode).labelKey)});
+    if (SearchCombo::Begin("##AssetSort", sorted.c_str())) {
+        for (const SortModeInfo& info : kSortModes) {
+            if (!SearchCombo::Item(Loc(info.labelKey), info.mode == sortMode) || info.mode == sortMode) continue;
+            SetSort(info.mode, info.startsDescending);
+            MapEditorInternal::SaveUserSettings();
+        }
+        SearchCombo::End();
+    }
+    else if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Loc("editor.asset_browser.tooltip.sort").c_str());
+
+    ImGui::SameLine(0.0f, kSearchGap);
+    const float side = ImGui::GetFrameHeight();
+    if (iconFont != nullptr) ImGui::PushFont(iconFont, ImGui::GetFontSize() * 0.75f);
+    const char* arrow = iconFont != nullptr ? (sortDescending ? ICON_FA_ARROW_DOWN : ICON_FA_ARROW_UP) : (sortDescending ? "v" : "^");
+    const bool flip = ImGui::Button((std::string(arrow) + "##AssetSortDirection").c_str(), ImVec2(side, side));
+    if (iconFont != nullptr) ImGui::PopFont();
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", Loc(sortDescending ? "editor.asset_browser.tooltip.sort_descending" : "editor.asset_browser.tooltip.sort_ascending").c_str());
+    if (flip) {
+        SetSort(sortMode, !sortDescending);
+        MapEditorInternal::SaveUserSettings();
+    }
 }
 
 bool AssetBrowser::DrawMoveDropTarget(const std::filesystem::path& destinationDirectory) {
@@ -3671,9 +4032,9 @@ bool AssetBrowser::DrawMoveDropTarget(const std::filesystem::path& destinationDi
     // offers more than one payload type at once - so probing all of them
     // here is how a drop target stays agnostic to which one a given
     // dragged entry happened to be offering.
-    static constexpr std::array<AssetKind, 9> kFieldReferenceKinds = {
+    static constexpr std::array<AssetKind, 12> kFieldReferenceKinds = {
         AssetKind::Texture, AssetKind::Sound, AssetKind::Script, AssetKind::Model, AssetKind::Flipbook, AssetKind::Font,
-        AssetKind::SoundBank, AssetKind::Shader, AssetKind::Icon
+        AssetKind::SoundBank, AssetKind::Shader, AssetKind::Icon, AssetKind::Prefab, AssetKind::SectorPreset, AssetKind::UILayout
     };
 
     for (const AssetKind kind : kFieldReferenceKinds) {
@@ -3722,7 +4083,7 @@ void AssetBrowser::PerformPendingPrefab() {
     }
 
     lastOperationError.clear();
-    selectedFile = created;
+    SelectOnly(created);
     Refresh();
     MapEditorInternal::RescanEntityPalette();
 }
@@ -3734,95 +4095,149 @@ void AssetBrowser::HandleDroppedMove(const AssetKind kind, const ImGuiPayload& p
     // drop) is not safe. `destinationDirectory` is copied into the struct
     // by value here, while it's still guaranteed valid, before anything
     // has a chance to invalidate it.
-    pendingMove = AssetBrowserPendingMove{
-        fs::path(static_cast<const char*>(payload.Data)),
-        destinationDirectory,
-        kind
-    };
+    const fs::path dragged(static_cast<const char*>(payload.Data));
+
+    // The payload only names the item that was grabbed; the rest of the selection comes along.
+    pendingMove = AssetBrowserPendingMove{{}, destinationDirectory, {}};
+    if (IsSelected(dragged)) pendingMove->items = SelectedItems();
+    if (pendingMove->items.empty()) pendingMove->items.push_back({dragged, kind});
 }
 
 void AssetBrowser::PerformPendingMove() {
     if (!pendingMove.has_value()) return;
 
-    const AssetBrowserPendingMove move = *pendingMove;
+    const AssetBrowserPendingMove move = std::move(*pendingMove);
     pendingMove.reset();
 
-    std::error_code isDirEc;
-    const bool sourceIsDirectory = fs::is_directory(move.source, isDirEc);
+    struct Moved {
+        fs::path from;
+        fs::path to;
+        AssetKind kind;
+        bool isDirectory;
+    };
+    std::vector<Moved> moved;
+    std::vector<std::pair<fs::path, std::string>> failed;
 
-    fs::path newPath;
-    std::string error;
-    if (TryMoveEntry(move.source, sourceIsDirectory, move.destinationDirectory, newPath, error)) {
-        if (selectedFile == move.source) selectedFile = newPath;
-        if (pendingConfirmedPath.has_value() && *pendingConfirmedPath == move.source) pendingConfirmedPath = newPath;
+    for (const AssetBrowserItem& item : move.items) {
+        std::error_code isDirEc;
+        const bool isDirectory = fs::is_directory(item.path, isDirEc);
 
-        if (newPath != move.source) NotifyAssetReferenceRenamed(move.kind, move.source, newPath);
-        if (sourceIsDirectory) RenamePinned(rootDirectory, move.source, newPath);
-
-        lastOperationError.clear();
-        Refresh();
+        fs::path newPath;
+        std::string error;
+        if (TryMoveEntry(item.path, isDirectory, move.destinationDirectory, newPath, error)) moved.push_back({item.path, newPath, item.kind, isDirectory});
+        else {
+            spdlog::warn("Asset browser: {}: {}", item.path.string(), error);
+            failed.emplace_back(item.path, error);
+        }
     }
+
+    lastOperationError = BatchError(move.items.size(), failed);
+    if (moved.empty()) return;
+
+    {
+        // Told after every file is in its new place, so one list of the
+        // Assets folder serves them all.
+        const AssetFileIndex::ScopedReuse oneWalk;
+        for (const Moved& item : moved) {
+            if (item.to == item.from) continue;
+            if (pendingConfirmedPath.has_value() && *pendingConfirmedPath == item.from) pendingConfirmedPath = item.to;
+            NotifyAssetReferenceRenamed(item.kind, item.from, item.to);
+            if (item.isDirectory) RenamePinned(rootDirectory, item.from, item.to);
+        }
+    }
+
+    if (!move.selectAfter.empty()) SelectOnly(move.selectAfter);
     else {
-        lastOperationError = error;
-        spdlog::warn("Asset browser: {}", error);
+        std::vector<fs::path> arrived;
+        for (const Moved& item : moved) if (IsInShownFolders(item.to)) arrived.push_back(item.to);
+        if (!arrived.empty()) SelectPaths(arrived);
     }
+
+    Refresh();
 }
 
 void AssetBrowser::PerformPendingCopy() {
     if (!pendingCopy.has_value()) return;
 
-    const PendingCopy copy = *pendingCopy;
+    const PendingCopy copies = std::move(*pendingCopy);
     pendingCopy.reset();
-
-    std::error_code isDirEc;
-    const bool sourceIsDirectory = fs::is_directory(copy.source, isDirEc);
-
-    fs::path newPath;
-    std::string error;
-    if (!TryCopyEntry(copy.source, sourceIsDirectory, copy.destinationDirectory, newPath, error)) {
-        lastOperationError = error;
-        spdlog::warn("Asset browser: {}", error);
-        return;
-    }
-
     lastOperationError.clear();
 
-    // A model's textures and side files, for a copy in another folder.
-    if (!sourceIsDirectory && ModelLoader::IsModelFile(copy.source))
-        ImportModelDependencies(copy.source, newPath);
+    std::vector<fs::path> created;
+    std::vector<std::pair<fs::path, std::string>> failed;
 
-    if (copy.destinationDirectory == currentDirectory) selectedFile = newPath;
+    for (const CopyItem& copy : copies) {
+        std::error_code isDirEc;
+        const bool sourceIsDirectory = fs::is_directory(copy.source, isDirEc);
+
+        fs::path newPath;
+        std::string error;
+        if (!TryCopyEntry(copy.source, sourceIsDirectory, copy.destinationDirectory, newPath, error)) {
+            spdlog::warn("Asset browser: {}: {}", copy.source.string(), error);
+            failed.emplace_back(copy.source, error);
+            continue;
+        }
+
+        // A model's textures and side files, for a copy in another folder.
+        if (!sourceIsDirectory && ModelLoader::IsModelFile(copy.source))
+            ImportModelDependencies(copy.source, newPath);
+
+        created.push_back(newPath);
+    }
+
+    if (!failed.empty()) lastOperationError = BatchError(copies.size(), failed);
+    if (created.empty()) return;
+
+    std::erase_if(created, [this](const fs::path& path) { return !IsInShownFolders(path); });
+    if (!created.empty()) SelectPaths(created);
 
     Refresh();
     MapEditorInternal::RescanEntityPalette();
 }
 
-void AssetBrowser::RequestCopy(const AssetEntry& entry) {
-    clipboard = Clipboard{entry.GetPath(), entry.GetAssetKind(), false};
+void AssetBrowser::RequestCopySelected() {
+    if (std::vector<AssetBrowserItem> items = SelectedItems(); !items.empty()) clipboard = Clipboard{std::move(items), {}, false};
 }
 
-void AssetBrowser::RequestCut(const AssetEntry& entry) {
-    clipboard = Clipboard{entry.GetPath(), entry.GetAssetKind(), true};
+void AssetBrowser::RequestCutSelected() {
+    std::vector<AssetBrowserItem> items = SelectedItems();
+    if (items.empty()) return;
+
+    Clipboard cut{std::move(items), {}, true};
+    for (const AssetBrowserItem& item : cut.items) cut.cutKeys.insert(AssetEntry::KeyOf(item.path));
+    clipboard = std::move(cut);
 }
 
-void AssetBrowser::RequestDuplicate(const std::filesystem::path& absolutePath) {
-    pendingCopy = PendingCopy{absolutePath, absolutePath.parent_path()};
+void AssetBrowser::RequestDuplicateSelected() {
+    PendingCopy copies;
+    for (const AssetBrowserItem& item : SelectedItems()) copies.push_back({item.path, item.path.parent_path()});
+    if (!copies.empty()) pendingCopy = std::move(copies);
 }
 
 void AssetBrowser::RequestPaste(const std::filesystem::path& destinationDirectory) {
     if (!clipboard.has_value()) return;
 
     if (clipboard->cut) {
-        pendingMove = AssetBrowserPendingMove{clipboard->source, destinationDirectory, clipboard->kind};
+        pendingMove = AssetBrowserPendingMove{std::move(clipboard->items), destinationDirectory, {}};
         clipboard.reset();
+        return;
     }
-    else pendingCopy = PendingCopy{clipboard->source, destinationDirectory};
+
+    PendingCopy copies;
+    for (const AssetBrowserItem& item : clipboard->items) copies.push_back({item.path, destinationDirectory});
+    pendingCopy = std::move(copies);
 }
 
-void AssetBrowser::DrawClipboardMenuItems(const AssetEntry& entry) {
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.copy").c_str(), "Ctrl+C")) RequestCopy(entry);
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.cut").c_str(), "Ctrl+X")) RequestCut(entry);
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.duplicate").c_str(), "Ctrl+D")) RequestDuplicate(entry.GetPath());
+void AssetBrowser::DrawEditMenuItems() {
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.cut").c_str(), "Ctrl+X")) RequestCutSelected();
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.copy").c_str(), "Ctrl+C")) RequestCopySelected();
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.duplicate").c_str(), "Ctrl+D")) RequestDuplicateSelected();
+    ImGui::Separator();
+    if (selection.size() == 1 && ImGui::MenuItem(Loc("editor.asset_browser.menu.rename").c_str(), "F2")) {
+        std::error_code ec;
+        RequestRename(selectedFile, fs::is_directory(selectedFile, ec));
+    }
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.delete").c_str(), "Del")) RequestDeleteSelected();
 }
 
 // See this function's declaration in AssetBrowser.hpp for the full
@@ -3909,19 +4324,91 @@ void AssetBrowser::NotifyAssetReferenceRenamed(
 }
 
 
+namespace {
+    constexpr float kResultFolderGap = 12.0f;
+
+    // The entry's path in Assets (empty outside Assets).
+    std::string PathInAssets(const AssetEntry& entry) {
+        const fs::path relative = entry.GetPath().lexically_normal().lexically_relative(ProjectManager::GetAssetsPath().lexically_normal());
+        if (relative.empty() || *relative.begin() == ".." || relative == ".") return {};
+        return relative.generic_string();
+    }
+
+    // The folder a search result is in, from the one being shown (empty when it's that one).
+    std::string ResultFolder(const AssetEntry& entry, const fs::path& shownFolder) {
+        const fs::path folder = entry.GetPath().parent_path();
+        return folder == shownFolder ? std::string() : folder.lexically_relative(shownFolder).generic_string();
+    }
+}
+
+void AssetBrowser::DrawEntryContextMenu(AssetEntry& entry, const std::string& assetPath) {
+    const bool several = selection.size() > 1;
+
+    std::vector<std::string> assetPaths;
+    if (several) {
+        ImGui::TextDisabled("%s", LocFmt("editor.asset_browser.selected_count", {std::to_string(selection.size())}).c_str());
+        ImGui::Separator();
+        DrawEditMenuItems();
+        for (const AssetEntry* selected : SelectedEntries())
+            if (std::string path = PathInAssets(*selected); !path.empty()) assetPaths.push_back(std::move(path));
+    }
+    else {
+        entry.DrawContextMenu(*this);
+        if (!assetPath.empty()) assetPaths.push_back(assetPath);
+    }
+
+    ImGui::Separator();
+    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.folder_with_selection").c_str())) RequestFolderWithSelection();
+
+    ImGui::Separator();
+    if (!several) {
+        if (entry.GetPath().parent_path() != currentDirectory && ImGui::MenuItem(Loc("editor.asset_browser.menu.show_in_folder").c_str()))
+            pendingReveal = entry.GetPath();
+        if (ImGui::MenuItem(Loc("editor.asset_browser.menu.show_in_explorer").c_str()) && !FileDialogs::ShowInFileManager(entry.GetPath()))
+            lastOperationError = Loc("editor.asset_browser.error.show_in_explorer");
+    }
+    if (!assetPaths.empty()) {
+        if (ImGui::MenuItem(Loc(several ? "editor.asset_browser.menu.copy_paths" : "editor.asset_browser.menu.copy_path").c_str())) {
+            std::string text;
+            for (const std::string& path : assetPaths) text += (text.empty() ? "" : "\n") + path;
+            ImGui::SetClipboardText(text.c_str());
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Loc("editor.asset_browser.tooltip.copy_path").c_str());
+
+        ImGui::Separator();
+        DrawAlwaysLoadedMenuItem(assetPaths);
+    }
+}
+
+void AssetBrowser::DrawAlwaysLoadedMenuItem(const std::vector<std::string>& assetPaths) {
+    // Ticked when it holds for all of them; greyed when folders above set it for all of them.
+    const bool allListed = std::ranges::all_of(assetPaths, [](const std::string& path) { return AssetSets::IsListedAlwaysLoaded(path); });
+    const bool allLoaded = std::ranges::all_of(assetPaths, [](const std::string& path) { return AssetSets::IsAlwaysLoaded(path); });
+    const bool allCovered = std::ranges::all_of(assetPaths, [](const std::string& path) {
+        return !AssetSets::IsListedAlwaysLoaded(path) && AssetSets::IsAlwaysLoaded(path);
+    });
+
+    if (allCovered) ImGui::BeginDisabled();
+    if (ImGui::MenuItem(Localisation::Get("asset_browser.always_loaded").c_str(), nullptr, allListed || allLoaded)) {
+        const bool turnOn = !allLoaded;
+        for (const std::string& path : assetPaths)
+            if (turnOn ? !AssetSets::IsAlwaysLoaded(path) : AssetSets::IsListedAlwaysLoaded(path)) AssetSets::SetAlwaysLoaded(path, turnOn);
+        if (!MapEditorInternal::SaveProjectSettings()) spdlog::error("Couldn't save Always Loaded to the project settings");
+    }
+    if (allCovered) ImGui::EndDisabled();
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", Localisation::Get(allCovered ? "asset_browser.tooltip.always_loaded_by_folder"
+                                                             : "asset_browser.tooltip.always_loaded").c_str());
+}
+
 void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const ThumbnailProvider& thumbnailProvider) {
     const bool isDirectory = entry.GetType() == AssetEntryType::Directory;
-    const bool isSelected = !selectedFile.empty() && selectedFile == entry.GetPath();
+    const bool isSelected = selection.contains(entry.GetKey());
     const float labelHeight = ImGui::GetTextLineHeight() + 6.0f;
     const bool listView = IsListView();
 
-    // The entry's path in Assets, for Always Loaded (empty outside Assets).
-    std::string assetPath;
-    {
-        const fs::path relative = entry.GetPath().lexically_normal().lexically_relative(ProjectManager::GetAssetsPath().lexically_normal());
-        if (!relative.empty() && *relative.begin() != ".." && relative != ".") assetPath = relative.generic_string();
-    }
-
+    const std::string assetPath = PathInAssets(entry); // for Always Loaded
     // A list row is only as wide as its icon, name and badges, so the
     // space to its right stays empty: right-clicking there opens the
     // folder's Create menu (DrawEmptySpaceContextMenu).
@@ -3933,6 +4420,8 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
         if (iconFont != nullptr && !assetPath.empty() && AssetSets::IsAlwaysLoaded(assetPath)) badges += badgeSize + 6.0f;
         if (iconFont != nullptr && isDirectory && IsPinned(rootDirectory, entry.GetPath())) badges += badgeSize + 6.0f;
         listRowWidth = 4.0f + (listRowHeight - 4.0f) + 6.0f + ImGui::CalcTextSize(entry.GetDisplayName().c_str()).x + badges + 8.0f;
+        if (const std::string folder = ResultFolder(entry, currentDirectory); !folder.empty())
+            listRowWidth += kResultFolderGap + ImGui::CalcTextSize(folder.c_str()).x;
         listRowWidth = std::min(listRowWidth, std::max(1.0f, ImGui::GetContentRegionAvail().x));
     }
 
@@ -3940,28 +4429,46 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
 
     const ImVec2 topLeft = ImGui::GetCursorScreenPos();
 
-    // A grid tile is the picture plus its name.
+    // A grid tile is the picture plus its name. Grid tiles don't grow into the
+    // gaps between them: a selection box can start there.
     const bool clicked = ImGui::Selectable(
         "##EntryTile",
         isSelected,
-        ImGuiSelectableFlags_AllowDoubleClick,
+        ImGuiSelectableFlags_AllowDoubleClick | (listView ? 0 : static_cast<int>(ImGuiSelectableFlags_NoPadWithHalfSpacing)),
         listView ? ImVec2(listRowWidth, listRowHeight) : ImVec2(tileSize, tileSize + labelHeight)
     );
     const ImVec2 itemMax = ImGui::GetItemRectMax();
 
-    if (isSelected && scrollToSelected) {
+    if (scrollToSelected && entry.GetPath() == selectedFile) {
         ImGui::SetScrollHereY(0.5f);
         scrollToSelected = false;
     }
 
+    // Where a search result is; the tile only has room for its name.
+    if (IsSearching() && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && ImGui::GetDragDropPayload() == nullptr)
+        ImGui::SetTooltip("%s", entry.GetRelativePath().generic_string().c_str());
+
     if (clicked) {
-        selectedFile = entry.GetPath();
-        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) entry.OnDoubleClick(*this);
-        else if (ImGui::GetIO().KeyCtrl) entry.OnCtrlLeftClick(*this);
+        const ImGuiIO& io = ImGui::GetIO();
+        // Alt first: AltGr counts as Ctrl+Alt.
+        if (io.KeyAlt) {
+            SelectOnly(entry.GetPath());
+            entry.OnAltLeftClick(*this);
+        }
+        else if (io.KeyShift) SelectRangeTo(entry, io.KeyCtrl);
+        else if (io.KeyCtrl) ToggleSelected(entry.GetPath());
+        else {
+            SelectOnly(entry.GetPath());
+            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) entry.OnDoubleClick(*this);
+        }
     }
 
-    if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
-        selectedFile = entry.GetPath(); // right-click selects the target before its context menu opens
+    // Right-click selects the target before its context menu opens. On a
+    // selected item the menu is about the whole selection.
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+        if (!IsSelected(entry.GetPath())) SelectOnly(entry.GetPath());
+        else selectedFile = entry.GetPath();
+    }
 
     // Drag source: every entry can be picked up and dropped onto a folder
     // tile / breadcrumb / the "^ Up" button elsewhere in this browser to
@@ -3977,7 +4484,10 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
     // under the cursor and shove the target field out from under it. Nothing
     // in this editor wants that behavior, so opt out for every payload we make.
     if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceNoHoldToOpenOthers)) {
-        selectedFile = entry.GetPath(); // dragging an item selects it too
+        // Dragging an item selects it too; dragging a selected one takes the selection along.
+        if (IsSelected(entry.GetPath())) selectedFile = entry.GetPath();
+        else if (ImGui::GetIO().KeyCtrl) AddToSelection(entry.GetPath());
+        else SelectOnly(entry.GetPath());
 
         const std::string payloadPath = entry.GetPath().string();
 
@@ -3997,6 +4507,8 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
         }
 
         ImGui::TextUnformatted(entry.GetDisplayName().c_str());
+        if (selection.size() > 1)
+            ImGui::TextDisabled("%s", LocFmt("editor.asset_browser.drag_more", {std::to_string(selection.size() - 1)}).c_str());
         ImGui::EndDragDropSource();
     }
 
@@ -4005,28 +4517,15 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
     // while this tile is still guaranteed to be the last-submitted item.
     // A folder being dragged is never a target for its own drag - ImGui's
     // BeginDragDropTarget() already excludes the payload's own source item.
-    const bool isDropHighlighted = isDirectory && DrawMoveDropTarget(entry.GetPath());
+    // Nor is one that's being dragged as part of the selection (an entity
+    // dropped on it still becomes a prefab there).
+    const ImGuiPayload* dragPayload = ImGui::GetDragDropPayload();
+    const bool isDraggedAlong = dragPayload != nullptr && !dragPayload->IsDataType(MapEditorInternal::ENTITY_REF_PAYLOAD) &&
+                                dragPayload->Data != nullptr && isSelected && IsSelected(fs::path(static_cast<const char*>(dragPayload->Data)));
+    const bool isDropHighlighted = isDirectory && !isDraggedAlong && DrawMoveDropTarget(entry.GetPath());
 
     if (ImGui::BeginPopupContextItem()) {
-        entry.DrawContextMenu(*this);
-
-        if (!assetPath.empty()) {
-            ImGui::Separator();
-            const bool listed = AssetSets::IsListedAlwaysLoaded(assetPath);
-            const bool covered = !listed && AssetSets::IsAlwaysLoaded(assetPath);
-
-            if (covered) ImGui::BeginDisabled();
-            if (ImGui::MenuItem(Localisation::Get("asset_browser.always_loaded").c_str(), nullptr, listed || covered)) {
-                AssetSets::SetAlwaysLoaded(assetPath, !listed);
-                if (!MapEditorInternal::SaveProjectSettings()) spdlog::error("Couldn't save Always Loaded to the project settings");
-            }
-            if (covered) ImGui::EndDisabled();
-
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("%s", Localisation::Get(covered ? "asset_browser.tooltip.always_loaded_by_folder"
-                                                                  : "asset_browser.tooltip.always_loaded").c_str());
-        }
-
+        DrawEntryContextMenu(entry, assetPath);
         ImGui::EndPopup();
     }
 
@@ -4149,7 +4648,7 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
     }
 
     // Faded until the Paste that moves it.
-    if (clipboard.has_value() && clipboard->cut && clipboard->source == entry.GetPath())
+    if (IsCut(entry))
         drawList->AddRectFilled(topLeft, boxMax, IM_COL32(0, 0, 0, 130), 4.0f);
 
     if (isSelected)
@@ -4237,10 +4736,20 @@ void AssetBrowser::DrawEntryRowContents(const AssetEntry& entry, const ImVec2 ro
         drawList->AddText(iconFont, badgeSize, {badgeX, badgeY}, listed ? IM_COL32(230, 160, 40, 255) : IM_COL32(150, 110, 50, 220), ICON_FA_THUMBTACK);
         badgeX += badgeSize + 6.0f;
     }
-    if (pinnedFolder) drawList->AddText(iconFont, badgeSize, {badgeX, badgeY}, IM_COL32(255, 210, 60, 255), ICON_FA_STAR);
+    if (pinnedFolder) {
+        drawList->AddText(iconFont, badgeSize, {badgeX, badgeY}, IM_COL32(255, 210, 60, 255), ICON_FA_STAR);
+        badgeX += badgeSize + 6.0f;
+    }
+
+    // A search result from a folder below: which one.
+    if (const std::string folder = ResultFolder(entry, currentDirectory); !folder.empty()) {
+        const float folderX = badgeX - 6.0f + kResultFolderGap;
+        if (const float room = rowMax.x - folderX; room > ImGui::GetFontSize() * 2.0f)
+            drawList->AddText({folderX, textY}, ImGui::GetColorU32(ImGuiCol_TextDisabled), TruncateToWidth(folder, room).c_str());
+    }
 
     // Faded until the Paste that moves it.
-    if (clipboard.has_value() && clipboard->cut && clipboard->source == entry.GetPath())
+    if (IsCut(entry))
         drawList->AddRectFilled(rowMin, rowMax, IM_COL32(0, 0, 0, 130), 2.0f);
 
     if (isDropHighlighted) drawList->AddRect(rowMin, rowMax, IM_COL32(120, 220, 120, 255), 2.0f, 0, 2.0f);
@@ -4252,18 +4761,12 @@ void AssetBrowser::DrawEmptySpaceContextMenu() {
     // BeginPopupContextItem instead).
     if (ImGui::BeginPopupContextWindow("AssetBrowserEmptySpaceContext",
                                         ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
-        if (ImGui::MenuItem(Loc("editor.asset_browser.menu.create_folder").c_str())) RequestCreateFolder(currentDirectory);
-        if (ImGui::MenuItem(Loc("editor.asset_browser.menu.create_level").c_str())) RequestCreateLevel(currentDirectory);
-        if (ImGui::BeginMenu(Loc("editor.asset_browser.menu.create_file").c_str())) {
-            DrawCreateFileSubmenuItems(currentDirectory);
-            ImGui::EndMenu();
-        }
-        if (ImGui::BeginMenu(Loc("editor.asset_browser.menu.prefabs").c_str())) {
-            DrawCreatePrefabSubmenuItems(currentDirectory);
-            ImGui::EndMenu();
-        }
+        DrawCreateMenu(currentDirectory);
         ImGui::Separator();
         if (ImGui::MenuItem(Loc("editor.asset_browser.menu.paste").c_str(), "Ctrl+V", false, CanPaste())) RequestPaste(currentDirectory);
+        if (ImGui::MenuItem(Loc("editor.asset_browser.menu.select_all").c_str(), "Ctrl+A", false, !ShownEntries().empty()))
+            for (const AssetEntry* entry : ShownEntries()) AddToSelection(entry->GetPath());
+        ImGui::Separator();
         if (ImGui::MenuItem(Loc("editor.asset_browser.refresh").c_str())) Refresh();
         ImGui::EndPopup();
     }
@@ -4276,41 +4779,129 @@ void AssetBrowser::DrawEntries(const ThumbnailProvider& thumbnailProvider) {
         return;
     }
 
-    const std::string searchLower = LowerCopy(searchBuffer);
-    const bool filtering = !searchLower.empty();
+    const std::vector<AssetEntry*>& shown = ShownEntries();
 
     const ImVec2 gridOrigin = ImGui::GetCursorScreenPos();
     const float rightEdge = gridOrigin.x + ImGui::GetContentRegionAvail().x;
+    const float textHeight = ImGui::GetTextLineHeight() + 6.0f;
+    const bool listView = IsListView();
+    // A list row's Selectable reaches into the spacing below it.
+    const float spacing = ImGui::GetStyle().ItemSpacing.y;
+    const ImVec2 tile = listView ? ImVec2(std::max(1.0f, rightEdge - gridOrigin.x), textHeight + spacing - std::floor(spacing * 0.5f))
+                                 : ImVec2(tileSize, tileSize + textHeight);
 
-    bool anyVisible = false;
     bool isFirstInRow = true;
+    std::vector<ImVec4> tileRects; // for the selection box
+    tileRects.reserve(shown.size());
 
-    for (const std::unique_ptr<AssetEntry>& entry : entries) {
-        if (filtering && LowerCopy(entry->GetDisplayName()).find(searchLower) == std::string::npos) continue;
-
-        anyVisible = true;
-
+    for (AssetEntry* entry : shown) {
         if (!isFirstInRow) ImGui::SameLine();
 
-        ImGui::PushID(entry->GetPath().string().c_str());
-        DrawEntryTile(*entry, tileSize, thumbnailProvider);
-        ImGui::PopID();
+        const ImVec2 min = ImGui::GetCursorScreenPos();
+        const ImVec2 max(min.x + tile.x, min.y + tile.y);
+        tileRects.emplace_back(min.x, min.y, max.x, max.y);
 
-        const float lastTileRight = ImGui::GetItemRectMax().x;
-        const float nextTileRight = lastTileRight + ImGui::GetStyle().ItemSpacing.x + tileSize;
+        // Tiles scrolled out of view only keep their place. The current one is
+        // always drawn: it may be scrolled to, or have its menu open or be
+        // dragged while the view scrolls.
+        if (ImGui::IsRectVisible(min, max) || entry->GetPath() == selectedFile) {
+            ImGui::PushID(entry->GetPath().string().c_str());
+            DrawEntryTile(*entry, tileSize, thumbnailProvider);
+            ImGui::PopID();
+        }
 
-        isFirstInRow = IsListView() || nextTileRight > rightEdge;
+        // The same slot for every tile, drawn or not, or the list would shift while scrolling.
+        ImGui::SetCursorScreenPos(min);
+        ImGui::Dummy(ImVec2(listView ? 1.0f : tile.x, tile.y));
+
+        isFirstInRow = listView || max.x + ImGui::GetStyle().ItemSpacing.x + tileSize > rightEdge;
+    }
+    scrollToSelected = false; // not listed: don't jump to it later
+
+    if (entries.empty() && shown.empty() && !IsSearching()) ImGui::TextDisabled("%s", Loc("editor.asset_browser.folder_empty").c_str());
+    else if (shown.empty()) ImGui::TextDisabled("%s", Loc(IsSearching() ? "editor.asset_browser.no_search_match" : "editor.asset_browser.no_filter_match").c_str());
+    if (searchTruncated) ImGui::TextDisabled("%s", LocFmt("editor.asset_browser.search_truncated", {std::to_string(shown.size())}).c_str());
+
+    UpdateBoxSelect(tileRects);
+    DrawEmptySpaceContextMenu();
+}
+
+// Pressing on empty space clears the selection; dragging from there selects
+// what the box touches. With Ctrl held, what was selected stays.
+void AssetBrowser::UpdateBoxSelect(const std::vector<ImVec4>& tileRects) {
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    const ImGuiID id = window->GetID("##BoxSelect");
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const ImVec2 content = window->DC.CursorStartPos; // moves with the scrolling, as the box's start does
+
+    if (!boxSelecting) {
+        // Over empty space, not a tile, the scrollbar or a popup.
+        if (!ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) || ImGui::IsAnyItemHovered() ||
+            !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) return;
+
+        if (!ImGui::GetIO().KeyCtrl) ClearSelection();
+        boxKept = selection;
+        boxStart = ImVec2(mouse.x - content.x, mouse.y - content.y);
+        boxSelecting = true;
+        boxMoved = false;
+
+        // Holding the active item keeps ImGui from dragging the panel instead.
+        ImGui::SetActiveID(id, window);
+        ImGui::FocusWindow(window);
+        return;
     }
 
-    if (entries.empty()) ImGui::TextDisabled("%s", Loc("editor.asset_browser.folder_empty").c_str());
-    else if (!anyVisible) ImGui::TextDisabled("%s", Loc("editor.asset_browser.no_search_match").c_str());
+    if (ImGui::GetActiveID() != id) {
+        boxSelecting = false;
+        return;
+    }
+    ImGui::KeepAliveID(id);
 
-    // Clicking truly empty space (not any tile, not a popup) clears the
-    // selection.
-    if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemHovered())
-        selectedFile.clear();
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        selection = boxKept;
+        shownStale = true; // sorts out selectedFile
+        boxSelecting = false;
+        ImGui::ClearActiveID();
+        return;
+    }
 
-    DrawEmptySpaceContextMenu();
+    if (ImGui::IsMouseDragging(ImGuiMouseButton_Left)) boxMoved = true;
+
+    if (boxMoved) {
+        const ImVec2 start(content.x + boxStart.x, content.y + boxStart.y);
+        const ImRect box(ImMin(start, mouse), ImMax(start, mouse));
+
+        const std::vector<AssetEntry*>& shown = ShownEntries();
+        selection = boxKept;
+        const AssetEntry* last = nullptr;
+        for (std::size_t i = 0; i < shown.size() && i < tileRects.size(); ++i) {
+            if (!box.Overlaps(ImRect(tileRects[i]))) continue;
+            selection.insert(shown[i]->GetKey());
+            last = shown[i];
+        }
+        if (last != nullptr) {
+            selectedFile = last->GetPath();
+            rangeAnchor = last->GetKey();
+        }
+        else if (!IsSelected(selectedFile)) shownStale = true;
+
+        const ImU32 accent = ImGui::GetColorU32(ImGuiCol_CheckMark);
+        window->DrawList->AddRectFilled(box.Min, box.Max, ImGui::GetColorU32(ImGuiCol_CheckMark, 0.18f));
+        window->DrawList->AddRect(box.Min, box.Max, accent);
+
+        // Past the top or bottom edge: scroll, faster the further out.
+        const float above = window->InnerRect.Min.y - mouse.y;
+        const float below = mouse.y - window->InnerRect.Max.y;
+        if (const float past = std::max(above, below); past > 0.0f) {
+            const float step = std::min(past * 12.0f, 2400.0f) * ImGui::GetIO().DeltaTime;
+            ImGui::SetScrollY(std::clamp(window->Scroll.y + (above > 0.0f ? -step : step), 0.0f, window->ScrollMax.y));
+        }
+    }
+
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        boxSelecting = false;
+        ImGui::ClearActiveID();
+    }
 }
 
 AssetBrowserModalAction AssetBrowser::DrawNameEntryModalBody(const std::string& description) {
@@ -4350,7 +4941,10 @@ void AssetBrowser::DrawCreateFolderModal() {
     if (!ImGui::BeginPopupModal(kPopupId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
 
     if (activeModal.kind == AssetBrowserModalKind::CreateFolder) {
-        const std::string description = LocFmt("editor.asset_browser.modal.new_folder_in", {DisplayRelative(activeModal.destinationDirectory)});
+        const std::string folder = DisplayRelative(activeModal.destinationDirectory);
+        const std::string description = activeModal.moveIntoFolder.empty()
+            ? LocFmt("editor.asset_browser.modal.new_folder_in", {folder})
+            : LocFmt("editor.asset_browser.modal.new_folder_with", {folder, std::to_string(activeModal.moveIntoFolder.size())});
         const AssetBrowserModalAction action = DrawNameEntryModalBody(description);
 
         if (action == AssetBrowserModalAction::Confirmed) {
@@ -4361,7 +4955,11 @@ void AssetBrowser::DrawCreateFolderModal() {
                 activeModal.kind = AssetBrowserModalKind::None;
                 ImGui::CloseCurrentPopup();
                 Refresh();
-                if (wasVisible) selectedFile = createdPath;
+                if (wasVisible) SelectOnly(createdPath);
+
+                // Carried out by PerformPendingMove() next frame.
+                if (!activeModal.moveIntoFolder.empty())
+                    pendingMove = AssetBrowserPendingMove{std::move(activeModal.moveIntoFolder), createdPath, createdPath};
             }
             else activeModal.errorMessage = error;
         }
@@ -4397,7 +4995,7 @@ void AssetBrowser::DrawCreateLevelModal() {
                 activeModal.kind = AssetBrowserModalKind::None;
                 ImGui::CloseCurrentPopup();
                 Refresh();
-                if (wasVisible) selectedFile = createdLevelPath;
+                if (wasVisible) SelectOnly(createdLevelPath);
             }
             else {
                 activeModal.errorMessage = error;
@@ -4483,7 +5081,7 @@ void AssetBrowser::DrawCreateFileModal() {
                 activeModal.kind = AssetBrowserModalKind::None;
                 ImGui::CloseCurrentPopup();
                 Refresh();
-                if (wasVisible) selectedFile = createdFilePath;
+                if (wasVisible) SelectOnly(createdFilePath);
             }
             else activeModal.errorMessage = error;
         }
@@ -4538,7 +5136,7 @@ void AssetBrowser::DrawRenameModal() {
                 ImGui::CloseCurrentPopup();
 
                 // Update any cached paths this browser owns before refreshing.
-                if (selectedFile == oldPath) selectedFile = newPath;
+                if (selectedFile == oldPath) SelectOnly(newPath);
                 if (pendingConfirmedPath.has_value() && *pendingConfirmedPath == oldPath) pendingConfirmedPath = newPath;
 
                 if (newPath != oldPath) NotifyAssetReferenceRenamed(renamedKind, oldPath, newPath);
@@ -4572,14 +5170,22 @@ void AssetBrowser::DrawDeleteConfirmModal() {
     if (!ImGui::BeginPopupModal(kPopupId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
 
     if (activeModal.kind == AssetBrowserModalKind::DeleteConfirm) {
-        const std::string relative = DisplayRelative(activeModal.targetPath);
+        const std::vector<fs::path>& targets = activeModal.deleteTargets;
 
-        ImGui::TextColored(ImVec4(0.95f, 0.6f, 0.3f, 1.0f), Loc("editor.asset_browser.modal.cannot_undo").c_str());
-        ImGui::TextWrapped("%s", LocFmt("editor.asset_browser.modal.delete_question", {relative}).c_str());
+        ImGui::TextColored(ImVec4(0.95f, 0.6f, 0.3f, 1.0f), "%s", Loc("editor.asset_browser.modal.cannot_undo").c_str());
 
-        std::error_code emptyEc;
-        if (activeModal.targetIsDirectory && !fs::is_empty(activeModal.targetPath, emptyEc) && !emptyEc)
-            ImGui::TextWrapped("%s", Loc("editor.asset_browser.modal.folder_not_empty").c_str());
+        if (targets.size() == 1) {
+            ImGui::TextWrapped("%s", LocFmt("editor.asset_browser.modal.delete_question", {DisplayRelative(targets.front())}).c_str());
+            if (activeModal.deletesFullFolder) ImGui::TextWrapped("%s", Loc("editor.asset_browser.modal.folder_not_empty").c_str());
+        }
+        else {
+            constexpr std::size_t kNamesShown = 10;
+            ImGui::TextUnformatted(LocFmt("editor.asset_browser.modal.delete_several", {std::to_string(targets.size())}).c_str());
+            for (std::size_t i = 0; i < std::min(targets.size(), kNamesShown); ++i) ImGui::BulletText("%s", DisplayRelative(targets[i]).c_str());
+            if (targets.size() > kNamesShown)
+                ImGui::TextDisabled("%s", LocFmt("editor.asset_browser.modal.delete_more", {std::to_string(targets.size() - kNamesShown)}).c_str());
+            if (activeModal.deletesFullFolder) ImGui::TextUnformatted(Loc("editor.asset_browser.modal.folders_not_empty").c_str());
+        }
 
         if (!activeModal.errorMessage.empty())
             ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.35f, 1.0f), "%s", activeModal.errorMessage.c_str());
@@ -4590,24 +5196,39 @@ void AssetBrowser::DrawDeleteConfirmModal() {
         const bool cancelPressed = ImGui::Button(Loc("editor.asset_browser.modal.cancel").c_str());
 
         if (deletePressed) {
-            std::string error;
-            if (TryDeleteEntry(activeModal.targetPath, activeModal.targetIsDirectory, error)) {
-                const fs::path deletedPath = activeModal.targetPath;
+            std::vector<std::pair<fs::path, std::string>> failed;
 
-                activeModal.kind = AssetBrowserModalKind::None;
-                ImGui::CloseCurrentPopup();
+            for (const fs::path& target : activeModal.deleteTargets) {
+                std::error_code dirEc;
+                const bool isDirectory = fs::is_directory(target, dirEc);
 
-                ClearSelectionUnder(deletedPath);
-                if (activeModal.targetIsDirectory) RemovePinnedUnder(rootDirectory, deletedPath);
-                if (pendingConfirmedPath.has_value()) {
-                    const fs::path pendingRel = pendingConfirmedPath->lexically_relative(deletedPath);
-                    if (*pendingConfirmedPath == deletedPath || (!pendingRel.empty() && *pendingRel.begin() != ".."))
-                        pendingConfirmedPath.reset();
+                std::string error;
+                if (!TryDeleteEntry(target, isDirectory, error)) {
+                    failed.emplace_back(target, error);
+                    continue;
                 }
 
-                Refresh();
+                if (isDirectory) RemovePinnedUnder(rootDirectory, target);
+                if (pendingConfirmedPath.has_value()) {
+                    const AssetEntry::Key pending = AssetEntry::KeyOf(*pendingConfirmedPath);
+                    const AssetEntry::Key deleted = AssetEntry::KeyOf(target);
+                    if (pending == deleted || IsInside(pending, deleted)) pendingConfirmedPath.reset();
+                }
             }
-            else activeModal.errorMessage = error;
+
+            const std::size_t total = activeModal.deleteTargets.size();
+            if (failed.size() < total) Refresh(); // the deleted ones leave the selection with the list
+
+            if (failed.empty()) {
+                activeModal.kind = AssetBrowserModalKind::None;
+                ImGui::CloseCurrentPopup();
+            }
+            else {
+                // Stays open with what's left, to try again.
+                activeModal.errorMessage = BatchError(total, failed);
+                activeModal.deleteTargets.clear();
+                for (const auto& [path, reason] : failed) activeModal.deleteTargets.push_back(path);
+            }
         }
         else if (cancelPressed) {
             activeModal.kind = AssetBrowserModalKind::None;
@@ -4644,20 +5265,20 @@ void AssetBrowser::HandleKeyboardShortcuts() {
         return;
     }
 
-    if (selectedFile.empty()) return;
+    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_A, false)) {
+        for (const AssetEntry* entry : ShownEntries()) AddToSelection(entry->GetPath());
+        return;
+    }
 
-    AssetEntry* selectedEntry = FindEntry(selectedFile);
-    if (selectedEntry == nullptr) return; // stale selection (e.g. deleted externally) - nothing to act on
+    AssetEntry* current = selectedFile.empty() ? nullptr : FindEntry(selectedFile);
+    if (current == nullptr) return; // nothing selected, or it's gone from disk
 
-    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_C, false)) RequestCopy(*selectedEntry);
-    else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_X, false)) RequestCut(*selectedEntry);
-    else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_D, false)) RequestDuplicate(selectedEntry->GetPath());
-    else if (ImGui::IsKeyPressed(ImGuiKey_F2))
-        RequestRename(selectedEntry->GetPath(), selectedEntry->GetType() == AssetEntryType::Directory);
-    else if (ImGui::IsKeyPressed(ImGuiKey_Delete))
-        RequestDelete(selectedEntry->GetPath(), selectedEntry->GetType() == AssetEntryType::Directory);
-    else if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter))
-        selectedEntry->OnDoubleClick(*this);
+    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_C, false)) RequestCopySelected();
+    else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_X, false)) RequestCutSelected();
+    else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_D, false)) RequestDuplicateSelected();
+    else if (ImGui::IsKeyPressed(ImGuiKey_F2)) RequestRename(current->GetPath(), current->GetType() == AssetEntryType::Directory);
+    else if (ImGui::IsKeyPressed(ImGuiKey_Delete)) RequestDeleteSelected();
+    else if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)) current->OnDoubleClick(*this);
 }
 
 void AssetBrowser::SetTileSize(const float size) {
@@ -4780,10 +5401,13 @@ void AssetBrowser::Draw(const ThumbnailProvider& thumbnailProvider, const Assign
         IsScreenPointInside(externalDragPosition.x, externalDragPosition.y)
     );
 
+    std::vector<fs::path> imported;
     for (const InputManager::DroppedFile &droppedFile: InputManager::GetDroppedFiles()) {
         if (!IsScreenPointInside(droppedFile.position.x, droppedFile.position.y)) continue;
-        ImportExternalFile(droppedFile.path);
+        // Each import selects its own file, except a WAD, which only opens its window.
+        if (ImportExternalFile(droppedFile.path) && !WadImport::IsWadFile(droppedFile.path)) imported.push_back(selectedFile);
     }
+    if (imported.size() > 1) SelectPaths(imported);
 
     if (!lastOperationError.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.35f, 0.35f, 1.0f));
@@ -4844,6 +5468,12 @@ void AssetBrowser::Draw(const ThumbnailProvider& thumbnailProvider, const Assign
         );
     }
 
+    if (pendingReveal.has_value()) {
+        const fs::path target = *pendingReveal;
+        pendingReveal.reset();
+        Reveal(target);
+    }
+
     if (pendingNavigation.has_value()) {
         const fs::path destination = *pendingNavigation;
         pendingNavigation.reset();
@@ -4854,7 +5484,7 @@ void AssetBrowser::Draw(const ThumbnailProvider& thumbnailProvider, const Assign
 }
 
 bool AssetBrowser::HasSelection() const {
-    return !selectedFile.empty();
+    return !selection.empty();
 }
 
 const std::filesystem::path& AssetBrowser::GetSelectedFile() const {
@@ -4896,15 +5526,31 @@ void AssetBrowser::RequestRename(const std::filesystem::path& targetAbsolutePath
     activeModal.justOpened = true;
 }
 
-void AssetBrowser::RequestDelete(const std::filesystem::path& targetAbsolutePath, const bool targetIsDirectory) {
+void AssetBrowser::RequestDeleteSelected() {
     if (activeModal.kind != AssetBrowserModalKind::None) return;
-    if (targetAbsolutePath == rootDirectory) return; // never delete the asset root
+
+    const std::vector<AssetBrowserItem> items = SelectedItems();
+    if (items.empty()) return;
 
     activeModal = AssetBrowserModalState{};
     activeModal.kind = AssetBrowserModalKind::DeleteConfirm;
-    activeModal.targetPath = targetAbsolutePath;
-    activeModal.targetIsDirectory = targetIsDirectory;
+    for (const AssetBrowserItem& item : items) {
+        activeModal.deleteTargets.push_back(item.path);
+
+        std::error_code ec;
+        if (fs::is_directory(item.path, ec) && !fs::is_empty(item.path, ec) && !ec) activeModal.deletesFullFolder = true;
+    }
     activeModal.justOpened = true;
+}
+
+void AssetBrowser::RequestFolderWithSelection() {
+    if (activeModal.kind != AssetBrowserModalKind::None) return;
+
+    std::vector<AssetBrowserItem> items = SelectedItems();
+    if (items.empty()) return;
+
+    RequestCreateFolder(currentDirectory);
+    activeModal.moveIntoFolder = std::move(items);
 }
 
 void AssetBrowser::RequestCreateFolder(const std::filesystem::path& destinationDirectory) {
@@ -4988,25 +5634,50 @@ bool AssetBrowser::RequestAssignToEditTarget(const AssetKind kind, const std::fi
     return (*activeAssignHandler)(kind, ToAssetReference(absolutePath, kind));
 }
 
-void AssetBrowser::DrawCreateFileSubmenuItems(const std::filesystem::path &destinationDirectory) {
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_script").c_str())) RequestCreateFile(destinationDirectory, ".lua");
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_visual_script").c_str())) RequestCreateFile(destinationDirectory, std::string(VS::kExtension));
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_flipbook").c_str())) RequestCreateFile(destinationDirectory, std::string(FlipbookIO::kExtension));
-    if (ImGui::BeginMenu(Loc("editor.asset_browser.menu.new_shader").c_str())) {
-        if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_vertex_shader").c_str())) RequestCreateShader(destinationDirectory, true);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Loc("editor.asset_browser.tooltip.new_vertex_shader").c_str());
-        if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_fragment_shader").c_str())) RequestCreateShader(destinationDirectory, false);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Loc("editor.asset_browser.tooltip.new_fragment_shader").c_str());
+void AssetBrowser::DrawCreateMenu(const std::filesystem::path& destinationDirectory) {
+    if (!ImGui::BeginMenu(Loc("editor.asset_browser.menu.create").c_str())) return;
+
+    const auto item = [](const char* key, const char* tooltipKey = nullptr) {
+        const bool pressed = ImGui::MenuItem(Loc(key).c_str());
+        if (tooltipKey != nullptr && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Loc(tooltipKey).c_str());
+        return pressed;
+    };
+    const auto file = [&](const char* key, const std::string_view extension) {
+        if (item(key)) RequestCreateFile(destinationDirectory, std::string(extension));
+    };
+
+    if (item("editor.asset_browser.menu.new_folder")) RequestCreateFolder(destinationDirectory);
+    if (item("editor.asset_browser.menu.new_level")) RequestCreateLevel(destinationDirectory);
+    ImGui::Separator();
+
+    if (ImGui::BeginMenu(Loc("editor.asset_browser.menu.scripts").c_str())) {
+        file("editor.asset_browser.menu.new_lua_script", ".lua");
+        file("editor.asset_browser.menu.new_visual_script", VS::kExtension);
         ImGui::EndMenu();
     }
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_ui_layout").c_str())) RequestCreateFile(destinationDirectory, std::string(UILayouts::kExtension));
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_text").c_str())) RequestCreateFile(destinationDirectory, ".txt");
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.new_custom").c_str())) RequestCreateFile(destinationDirectory, "");
-}
+    if (ImGui::BeginMenu(Loc("editor.asset_browser.menu.shaders").c_str())) {
+        if (item("editor.asset_browser.menu.new_vertex_shader", "editor.asset_browser.tooltip.new_vertex_shader")) RequestCreateShader(destinationDirectory, true);
+        if (item("editor.asset_browser.menu.new_fragment_shader", "editor.asset_browser.tooltip.new_fragment_shader")) RequestCreateShader(destinationDirectory, false);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu(Loc("editor.asset_browser.menu.prefabs").c_str())) {
+        if (item("editor.asset_browser.menu.empty_prefab")) RequestCreatePrefab(destinationDirectory, false);
+        if (item("editor.asset_browser.menu.empty_ui_prefab")) RequestCreatePrefab(destinationDirectory, true);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu(Loc("editor.asset_browser.menu.text").c_str())) {
+        file("editor.asset_browser.menu.new_text", ".txt");
+        file("editor.asset_browser.menu.new_json", ".json");
+        ImGui::EndMenu();
+    }
+    ImGui::Separator();
 
-void AssetBrowser::DrawCreatePrefabSubmenuItems(const std::filesystem::path& destinationDirectory) {
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.empty_prefab").c_str())) RequestCreatePrefab(destinationDirectory, false);
-    if (ImGui::MenuItem(Loc("editor.asset_browser.menu.empty_ui_prefab").c_str())) RequestCreatePrefab(destinationDirectory, true);
+    file("editor.asset_browser.menu.new_flipbook", FlipbookIO::kExtension);
+    file("editor.asset_browser.menu.new_ui_layout", UILayouts::kExtension);
+    ImGui::Separator();
+    file("editor.asset_browser.menu.new_custom", "");
+
+    ImGui::EndMenu();
 }
 
 void AssetBrowser::RequestOpenUILayout(const std::filesystem::path& absolutePath) {

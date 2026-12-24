@@ -54,6 +54,7 @@ namespace {
             {.key = "flow.break", .category = "flow", .code = "do break end", .needsLoop = true},
             {.key = "flow.continue", .category = "flow", .code = "do continue end", .needsLoop = true},
             {.key = "flow.stop", .category = "flow", .code = "do return end"},
+            {.key = "flow.comment", .category = "flow", .code = "-- %0", .slots = {Value("text", "string", std::string())}},
 
             // The script's own functions, and other scripts
             {.key = "function.define", .category = "function", .kind = BlockKind::Hat, .code = "public function %0(%v)",

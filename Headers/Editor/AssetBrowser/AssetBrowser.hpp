@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include <TextEditor.h>
 
@@ -108,10 +109,10 @@ public:
     // opens the level.
     virtual void OnDoubleClick(AssetBrowser& browser);
 
-    // Invoked when this entry is Ctrl+left-clicked. Default is a no-op.
+    // Invoked when this entry is Alt+left-clicked. Default is a no-op.
     // GenericFileEntry offers itself to whatever the host editor is
     // currently editing - see AssetBrowser::RequestAssignToEditTarget().
-    virtual void OnCtrlLeftClick(AssetBrowser& browser);
+    virtual void OnAltLeftClick(AssetBrowser& browser);
 
     // Draws this entry's right-click context-menu content. The caller
     // (AssetBrowser) has already opened the popup via
@@ -122,6 +123,16 @@ public:
     [[nodiscard]] const std::filesystem::path& GetPath() const { return absolutePath; }
     [[nodiscard]] const std::filesystem::path& GetRelativePath() const { return relativePath; }
     [[nodiscard]] const std::string& GetDisplayName() const { return displayName; }
+
+    // A path as selections compare it: its text with one kind of separator.
+    using Key = std::filesystem::path::string_type;
+    [[nodiscard]] static Key KeyOf(const std::filesystem::path& path);
+    [[nodiscard]] const Key& GetKey() const { return key; }
+    [[nodiscard]] const std::string& GetLowerName() const { return lowerName; }
+
+    // Read from the file the first time they're asked for (sorting by date or size).
+    [[nodiscard]] std::filesystem::file_time_type GetWriteTime() const;
+    [[nodiscard]] std::uintmax_t GetFileSize() const;
 
     [[nodiscard]] virtual AssetEntryType GetType() const = 0;
 
@@ -137,14 +148,17 @@ public:
     [[nodiscard]] virtual std::optional<std::string> GetThumbnailReference() const { return std::nullopt; }
 
 protected:
-    AssetEntry(std::filesystem::path absolutePath, std::filesystem::path relativePath, std::string displayName)
-        : absolutePath(std::move(absolutePath))
-        , relativePath(std::move(relativePath))
-        , displayName(std::move(displayName)) {}
+    AssetEntry(std::filesystem::path absolutePath, std::filesystem::path relativePath, std::string displayName);
 
     std::filesystem::path absolutePath;
     std::filesystem::path relativePath;
     std::string displayName;
+
+private:
+    Key key;
+    std::string lowerName;
+    mutable std::optional<std::filesystem::file_time_type> writeTime;
+    mutable std::optional<std::uintmax_t> fileSize;
 };
 
 // Folder-specific behavior. Double-click navigates into it; its context
@@ -175,16 +189,12 @@ public:
         , kind(kind) {}
 
     void OnDoubleClick(AssetBrowser& browser) override;
-    void OnCtrlLeftClick(AssetBrowser& browser) override;
+    void OnAltLeftClick(AssetBrowser& browser) override;
     void DrawContextMenu(AssetBrowser& browser) override;
     [[nodiscard]] AssetEntryType GetType() const override { return AssetEntryType::GenericFile; }
     [[nodiscard]] AssetKind GetAssetKind() const override { return kind; }
 
 protected:
-    // Shared by subclasses that extend the context menu (TextureEntry,
-    // LevelEntry) so Rename/Delete are defined exactly once.
-    void DrawRenameAndDeleteMenuItems(AssetBrowser& browser) const;
-
     // Greyed, read-only lines at the top of the context menu: file size for
     // every file, plus line count (scripts, text), length and format
     // (sounds), and mesh stats (models). Worked out the first time the menu
@@ -308,6 +318,14 @@ enum class AssetBrowserModalAction {
     Cancelled
 };
 
+// One file or folder of a move or a Cut. `kind` tells
+// AssetBrowser::NotifyAssetReferenceRenamed() what may refer to it;
+// AssetKind::Other covers folders, levels and anything nothing refers to by path.
+struct AssetBrowserItem {
+    std::filesystem::path path;
+    AssetKind kind = AssetKind::Other;
+};
+
 // Everything needed to draw whichever single modal is currently active.
 // Tagged by `kind` rather than using one member per modal type, since only
 // one is ever in use at once.
@@ -315,8 +333,11 @@ struct AssetBrowserModalState {
     AssetBrowserModalKind kind = AssetBrowserModalKind::None;
 
     std::filesystem::path destinationDirectory; // CreateFolder / CreateLevel / CreateFile
-    std::filesystem::path targetPath;           // Rename / DeleteConfirm
-    bool targetIsDirectory = false;             // Rename / DeleteConfirm
+    std::filesystem::path targetPath;           // Rename
+    bool targetIsDirectory = false;             // Rename
+    std::vector<std::filesystem::path> deleteTargets; // DeleteConfirm
+    bool deletesFullFolder = false;             // DeleteConfirm: one of them is a folder with something in it
+    std::vector<AssetBrowserItem> moveIntoFolder; // CreateFolder only: moved into the new folder
     std::string forcedExtension;                // CreateFile only: appended automatically if non-empty
     bool createUIPrefab = false;                // CreateFile of a .prefab only: start as a UI entity
     bool createVertexShader = false;            // CreateFile of a .glsl only: the vertex shader template
@@ -340,15 +361,9 @@ struct AssetBrowserModalState {
 // AssetBrowser::HandleDroppedMove()'s comment for why performing the move
 // immediately, from inside the grid's own draw pass, isn't safe.
 struct AssetBrowserPendingMove {
-    std::filesystem::path source;
+    std::vector<AssetBrowserItem> items;
     std::filesystem::path destinationDirectory;
-
-    // Which payload type this drag was actually offering - see
-    // DrawEntryTile()'s drag source and DrawMoveDropTarget()'s probing
-    // loop. AssetKind::Other covers both folders and non-reference-tracked
-    // files; AssetBrowser::NotifyAssetReferenceRenamed() treats it as
-    // "nothing to propagate".
-    AssetKind kind = AssetKind::Other;
+    std::filesystem::path selectAfter; // selected instead of the moved items, when not empty
 };
 
 // Self-contained, reusable ImGui asset browser locked to a single root
@@ -435,6 +450,14 @@ public:
     static constexpr float DEFAULT_TILE_SIZE = 84.0f;
     [[nodiscard]] float GetTileSize() const { return tileSize; }
     void SetTileSize(float size);
+
+    // The order of the files, saved in the user settings. Folders always come first.
+    enum class SortMode { Name, Type, Date, Size };
+    [[nodiscard]] SortMode GetSortMode() const { return sortMode; }
+    [[nodiscard]] bool IsSortDescending() const { return sortDescending; }
+    void SetSort(SortMode mode, bool descending);
+    [[nodiscard]] static const char* SortModeSaveName(SortMode mode);
+    [[nodiscard]] static SortMode SortModeFromSaveName(std::string_view saveName); // Name when unknown
     [[nodiscard]] bool IsListView() const { return tileSize <= LIST_VIEW_SIZE; }
     // The slider, its list and grid icons on either side; drawn right-aligned
     // on the current line by the host panel.
@@ -499,7 +522,7 @@ public:
     // this between the host window's ImGui::Begin()/End().
     // `renderer` is only used to lazily load texture thumbnails via
     // EditorTextureCache. `assignHandler` receives Ctrl+left-clicked assets;
-    // without one Ctrl+click does nothing.
+    // without one Alt+click does nothing.
     void Draw(const ThumbnailProvider& thumbnailProvider, const AssignHandler& assignHandler = {});
 
     // Pin / Unpin for the selected folder tile, or the folder being shown
@@ -516,6 +539,8 @@ public:
     const std::filesystem::path& ShownDirectory() const { return currentDirectory; }
 
     [[nodiscard]] bool HasSelection() const;
+    [[nodiscard]] std::size_t SelectedCount() const { return selection.size(); }
+    // The last item clicked of the selection.
     [[nodiscard]] const std::filesystem::path& GetSelectedFile() const;
 
     // Type-aware consumption of the last double-clicked asset: returns
@@ -583,7 +608,10 @@ public:
     // widgets rather than exposing the pending-selection fields directly.
     void RequestNavigate(const std::filesystem::path& absoluteDirectory);
     void RequestRename(const std::filesystem::path& targetAbsolutePath, bool targetIsDirectory);
-    void RequestDelete(const std::filesystem::path& targetAbsolutePath, bool targetIsDirectory);
+    // Asks before deleting everything selected.
+    void RequestDeleteSelected();
+    // Asks for a name, then moves everything selected into the new folder.
+    void RequestFolderWithSelection();
     void RequestCreateFolder(const std::filesystem::path& destinationDirectory);
     void RequestCreateLevel(const std::filesystem::path& destinationDirectory);
     void RequestCreateFile(const std::filesystem::path& destinationDirectory, const std::string& forcedExtension);
@@ -600,21 +628,19 @@ public:
     // Copy / Cut / Paste within the browser, separate from the system clipboard.
     // A copy keeps the original's references and gets the " (2)" naming of an
     // import. Cut + Paste is a move, so references follow it like a drag.
-    void RequestCopy(const AssetEntry& entry);
-    void RequestCut(const AssetEntry& entry);
-    void RequestDuplicate(const std::filesystem::path& absolutePath);
+    // Copy, Cut and Duplicate take everything selected.
+    void RequestCopySelected();
+    void RequestCutSelected();
+    void RequestDuplicateSelected();
     void RequestPaste(const std::filesystem::path& destinationDirectory);
     [[nodiscard]] bool CanPaste() const { return clipboard.has_value(); }
-    // Copy, Cut and Duplicate for one entry's context menu.
-    void DrawClipboardMenuItems(const AssetEntry& entry);
+    // Copy, Cut, Duplicate, Rename (one item only) and Delete for the selection.
+    void DrawEditMenuItems();
 
-    // Extensible "Create File" submenu content, shared by DirectoryEntry's
-    // context menu and the empty-space context menu. Add another
-    // ImGui::MenuItem() + RequestCreateFile() pair here to register
-    // another quick-create file type.
-    void DrawCreateFileSubmenuItems(const std::filesystem::path& destinationDirectory);
-    // The "Prefabs" submenu next to it.
-    void DrawCreatePrefabSubmenuItems(const std::filesystem::path& destinationDirectory);
+    // The "Create" submenu, shared by a folder's context menu and the
+    // empty-space one. Add another ImGui::MenuItem() + RequestCreateFile()
+    // pair here to register another quick-create file type.
+    void DrawCreateMenu(const std::filesystem::path& destinationDirectory);
 
 private:
     // One open file in the script editor, each in its own ImGui window
@@ -803,8 +829,35 @@ private:
     void NavigateToParent();
     [[nodiscard]] bool IsPathWithinRoot(const std::filesystem::path& absolutePath) const;
     [[nodiscard]] std::string DisplayRelative(const std::filesystem::path& absolutePath) const;
-    [[nodiscard]] AssetEntry* FindEntry(const std::filesystem::path& absolutePath) const;
-    void ClearSelectionUnder(const std::filesystem::path& removedPath);
+    [[nodiscard]] AssetEntry* FindEntry(const std::filesystem::path& absolutePath);
+
+    // --- Selection -------------------------------------------------------
+    // Only ever holds items that are listed: RebuildShownEntries() drops the
+    // rest, so Delete can't reach a file that a search or filter hides.
+    [[nodiscard]] bool IsSelected(const std::filesystem::path& absolutePath) const;
+    void ClearSelection();
+    void SelectOnly(const std::filesystem::path& absolutePath);
+    void SelectPaths(const std::vector<std::filesystem::path>& absolutePaths);
+    void AddToSelection(const std::filesystem::path& absolutePath);
+    void ToggleSelected(const std::filesystem::path& absolutePath);
+    // Everything listed between the last plainly clicked item and this one.
+    void SelectRangeTo(const AssetEntry& entry, bool keepOthers);
+    [[nodiscard]] std::vector<AssetEntry*> SelectedEntries(); // in the order listed
+    // The selection without anything inside a folder that is selected too.
+    [[nodiscard]] std::vector<AssetBrowserItem> SelectedItems();
+    void UpdateBoxSelect(const std::vector<ImVec4>& tileRects);
+
+    // --- What is listed --------------------------------------------------
+    // The folder's entries (or, while searching, also those of every folder
+    // below it) after the type filter, sorted. Rebuilt when something set
+    // shownStale; pointers into `entries` and `searchEntries`.
+    const std::vector<AssetEntry*>& ShownEntries();
+    void RebuildShownEntries();
+    void AddSubfolderMatches(const std::string& searchLower);
+    [[nodiscard]] bool IsSearching() const { return searchBuffer[0] != '\0'; }
+    // Whether a file at this path can be in the list at all, search and filter aside.
+    [[nodiscard]] bool IsInShownFolders(const std::filesystem::path& absolutePath) const;
+    void Reveal(const std::filesystem::path& absolutePath);
 
     void ScanCurrentDirectory();
 
@@ -818,6 +871,9 @@ private:
     void DrawBreadcrumbs();
     void DrawSearchBar();
     void DrawEntries(const ThumbnailProvider& thumbnailProvider);
+    void DrawEntryContextMenu(AssetEntry& entry, const std::string& assetPath);
+    void DrawAlwaysLoadedMenuItem(const std::vector<std::string>& assetPaths);
+    void DrawSortAndFilter();
     void DrawEntryTile(AssetEntry& entry, float tileSize, const ThumbnailProvider& thumbnailProvider);
     // List view: the entry's small picture or icon and its name in one row.
     void DrawEntryRowContents(const AssetEntry& entry, ImVec2 rowMin, ImVec2 rowMax, ImTextureID texture,
@@ -908,16 +964,18 @@ private:
     std::optional<AssetBrowserPendingMove> pendingMove;
 
     struct Clipboard {
-        std::filesystem::path source;
-        AssetKind kind = AssetKind::Other; // what a Cut's move tells references, see pendingMove
+        std::vector<AssetBrowserItem> items;
+        std::unordered_set<AssetEntry::Key> cutKeys; // empty for a Copy
         bool cut = false;
     };
     std::optional<Clipboard> clipboard;
+    [[nodiscard]] bool IsCut(const AssetEntry& entry) const { return clipboard.has_value() && clipboard->cutKeys.contains(entry.GetKey()); }
 
-    struct PendingCopy {
+    struct CopyItem {
         std::filesystem::path source;
         std::filesystem::path destinationDirectory;
     };
+    using PendingCopy = std::vector<CopyItem>;
     std::optional<PendingCopy> pendingCopy;
 
     // An entity dragged from a hierarchy or the canvas and dropped on the
@@ -930,12 +988,33 @@ private:
     };
     std::optional<PendingEntityPrefab> pendingEntityPrefab;
 
+    // A search result to show in its own folder, after DrawEntries() too.
+    std::optional<std::filesystem::path> pendingReveal;
+
     std::vector<std::unique_ptr<AssetEntry>> entries;
+    std::vector<std::unique_ptr<AssetEntry>> searchEntries; // matches in the folders below
+    std::vector<AssetEntry*> shownEntries;
+    std::string shownSearch; // the search text shownEntries was built for
+    bool shownStale = true;
+    bool searchTruncated = false;
+
+    SortMode sortMode = SortMode::Name;
+    bool sortDescending = false;
+    int typeFilter = 0; // index into kTypeFilters (AssetBrowser.cpp), 0 = everything
+
     bool scanFailed = false;
 
     char searchBuffer[128] = "";
 
-    std::filesystem::path selectedFile;
+    std::unordered_set<AssetEntry::Key> selection;
+    std::filesystem::path selectedFile; // the last one clicked: what Enter and F2 act on
+    AssetEntry::Key rangeAnchor;        // where a Shift+click range starts
+
+    // Dragging a box over the tiles, from a press on empty space.
+    bool boxSelecting = false;
+    bool boxMoved = false;
+    ImVec2 boxStart{}; // from the top left of the scrolled content
+    std::unordered_set<AssetEntry::Key> boxKept; // what was selected before (Ctrl+drag)
     // Set by RevealAsset(): DrawEntryTile() scrolls the selected tile into view once.
     bool scrollToSelected = false;
 
