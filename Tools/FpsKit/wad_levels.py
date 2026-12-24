@@ -1,5 +1,5 @@
 """Writes Templates/fps-kit/project/WadLevels.json: how the editor turns a Doom
-WAD's maps into Tilky levels made of the FPS kit (see Headers/Editor/WadLevels.hpp).
+WAD's maps into Tilky levels made of the FPS kit (see Headers/Editor/Wad/WadLevels.hpp).
 
 usage: python -I Tools/FpsKit/wad_levels.py
 

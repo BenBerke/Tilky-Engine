@@ -120,8 +120,11 @@ namespace {
     // The Text Screen layout's picture and text (TextScreen.lua finds them by these).
     constexpr TagId kTextScreenBackgroundTagId = 50, kTextScreenTextTagId = 51;
     // The pause and main menus' Save Game and Load Game lists and the overwrite
-    // question (SaveSlot.lua, SaveGames.lua). The next new kit tag reserves 55.
+    // question (SaveSlot.lua, SaveGames.lua). 55 is No Bullet Decal, made in the template by hand.
     constexpr TagId kSaveMenuTagId = 52, kLoadMenuTagId = 53, kOverwriteQuestionTagId = 54;
+    // The Use key goes through these (QuickActions.lua). The next new kit tag reserves 57.
+    constexpr TagId kRayIgnoreTagId = 56;
+
     std::vector<TagId> gReservedTags;
 
     void ReserveTag(const Str& name, const TagId id) {
@@ -191,6 +194,7 @@ int main(int argc, char** argv) {
     ReserveTag("Save Menu", kSaveMenuTagId);
     ReserveTag("Load Menu", kLoadMenuTagId);
     ReserveTag("Overwrite Question", kOverwriteQuestionTagId);
+    ReserveTag("Ray Ignore", kRayIgnoreTagId);
 
     MakeEffects();
     MakeParticleEffects();

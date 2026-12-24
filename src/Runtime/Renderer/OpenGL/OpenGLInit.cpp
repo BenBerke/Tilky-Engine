@@ -8,7 +8,7 @@
 #include <spdlog/spdlog.h>
 
 #ifndef TILKY_STANDALONE
-#include "Headers/Editor/EditorStyle.hpp"
+#include "Headers/Editor/Widgets/EditorStyle.hpp"
 #endif
 #include "Headers/Engine/FolderWatcher.hpp"
 #include "Headers/Project/ProjectManager.hpp"

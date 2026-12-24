@@ -1,0 +1,161 @@
+//
+// Created by berke on 12/23/2026.
+//
+
+#ifndef TILKY_ENGINE_VSEDITOR_HPP
+#define TILKY_ENGINE_VSEDITOR_HPP
+
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include <nlohmann/json_fwd.hpp>
+
+#include "Headers/Math/Vector/Vector2.hpp"
+
+// Visual scripting: scripts made of blocks. A Graph is what the user builds
+// and what is saved. Compile() (VSCompiler.hpp) turns it into a Tilky script;
+// that script is output only and never read back into blocks.
+//
+// What a block looks like and turns into is its BlockDef (VSBlocks.hpp).
+namespace VS {
+    using BlockId = uint32_t;
+    using VariableId = uint32_t;
+
+    inline constexpr uint32_t INVALID_ID = std::numeric_limits<uint32_t>::max();
+
+    // --- What can be in a block's input slot ---
+
+    // A block plugged into the slot; its value is the input.
+    struct BlockRef {
+        BlockId id = INVALID_ID;
+        bool operator==(const BlockRef&) const = default;
+    };
+
+    // A value an enclosing block hands out: `other` of an OnTriggerEnter
+    // event, the index of a loop. `source` is the block that hands it out.
+    struct LocalRef {
+        BlockId source = INVALID_ID;
+        std::string name;
+        bool operator==(const LocalRef&) const = default;
+    };
+
+    struct VariableRef {
+        VariableId id = INVALID_ID;
+        bool operator==(const VariableRef&) const = default;
+    };
+
+    // An engine enum's value: {"Key", "Space"}.
+    struct EnumValue {
+        std::string type, value;
+        bool operator==(const EnumValue&) const = default;
+    };
+
+    // The picked entry of a dropdown slot, by ChoiceDef::key.
+    struct Choice {
+        std::string key;
+        bool operator==(const Choice&) const = default;
+    };
+
+    // monostate = left empty.
+    using Input = std::variant<std::monostate, double, bool, std::string, EnumValue, Choice, BlockRef, LocalRef, VariableRef>;
+
+    // --- Graph ---
+
+    struct Block {
+        BlockId id = INVALID_ID;
+        std::string def; // BlockDef::key. Saved, so a key never changes its meaning
+
+        BlockId nextId = INVALID_ID;  // the block under this one
+        std::vector<Input> inputs;    // one per BlockDef::slots; more if the last slot is variadic
+        std::vector<BlockId> bodies;  // the first block of each BlockDef::bodies, INVALID_ID = empty
+
+        Vector2 position; // on the canvas
+    };
+
+    // A variable every block of the graph can use.
+    struct Variable {
+        VariableId id = INVALID_ID;
+        std::string name;
+        std::string type = "number"; // LuaScriptCompiler::FieldTypeNames()
+        Input defaultValue;          // a number, bool, string or nothing
+        bool isPublic = false;       // in the Inspector and reachable from other scripts
+    };
+
+    // Where a block sits when it isn't loose on the canvas.
+    struct Place {
+        enum class Kind : uint8_t { Under, Body, Input };
+        BlockId owner = INVALID_ID; // the block above, around or plugged into
+        Kind kind = Kind::Under;
+        std::size_t index = 0;      // Body: which one. Input: the slot
+        bool operator==(const Place&) const = default;
+    };
+
+    struct Graph {
+        // By id, so references stay valid when other blocks come and go, and
+        // saved files keep their order.
+        std::map<BlockId, Block> blocks;
+        std::vector<Variable> variables;
+
+        // An id is never used twice, or a leftover reference could find a new block.
+        BlockId nextBlockId = 0;
+        VariableId nextVariableId = 0;
+
+        // Makes a block with its def's default inputs. INVALID_ID if there is no such def.
+        BlockId CreateBlock(std::string_view def, Vector2 position = {});
+
+        // Removes a block with everything plugged into it or inside its
+        // bodies. The blocks under it move up to the one above.
+        void DeleteBlock(BlockId id);
+
+        // nullopt: loose on the canvas (or no such block).
+        [[nodiscard]] std::optional<Place> PlaceOf(BlockId id) const;
+
+        // Takes a block out of its place, with the blocks under it. `alone`:
+        // those stay behind and move up instead.
+        void Detach(BlockId id, bool alone = false);
+
+        // Puts a loose block, and the blocks under it, into a place. What was
+        // there goes under them, or - in a slot - becomes loose and is returned.
+        BlockId Attach(BlockId id, const Place& place);
+
+        // The block, everything plugged into it and inside its bodies, and with
+        // `below` the blocks under it and theirs.
+        [[nodiscard]] std::vector<BlockId> Contents(BlockId id, bool below) const;
+
+        // The values blocks around `id` hand out to it, nearest first.
+        [[nodiscard]] std::vector<LocalRef> ReachableValues(BlockId id) const;
+
+        // Copies Contents(id) and the variables it uses into a graph of its own.
+        [[nodiscard]] Graph Copy(BlockId id) const;
+
+        // Adds a Copy() made from this graph (`sameGraph`) or another one,
+        // loose at `position`. Variables from another graph are matched by name
+        // and type, or added. INVALID_ID if the copy is empty.
+        BlockId Paste(const Graph& copy, Vector2 position, bool sameGraph);
+
+        // Clears every use of the variable too.
+        void DeleteVariable(VariableId id);
+
+        VariableId CreateVariable(std::string name, std::string type, Input defaultValue = {}, bool isPublic = false);
+
+        // nullptr if there is none.
+        [[nodiscard]] Block* FindBlock(BlockId id);
+        [[nodiscard]] const Block* FindBlock(BlockId id) const;
+        [[nodiscard]] const Variable* FindVariable(VariableId id) const;
+    };
+
+    [[nodiscard]] nlohmann::json ToJson(const Graph& graph);
+
+    // False (graph untouched) if the JSON isn't a graph. Blocks this engine
+    // version doesn't know are kept; Compile() reports them. Links no editor
+    // could have made (circles, a block in two places) are dropped.
+    [[nodiscard]] bool FromJson(const nlohmann::json& json, Graph& graph);
+}
+
+#endif //TILKY_ENGINE_VSEDITOR_HPP

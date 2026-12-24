@@ -12,7 +12,7 @@
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_vulkan.h"
-#include "Headers/Editor/EditorStyle.hpp"
+#include "Headers/Editor/Widgets/EditorStyle.hpp"
 #endif
 
 using namespace VulkanInternal;

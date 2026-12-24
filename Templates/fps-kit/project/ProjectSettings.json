@@ -307,7 +307,7 @@
     ],
     "formatVersion": 1,
     "nextEventVariableId": 52,
-    "nextTagId": 56,
+    "nextTagId": 57,
     "postShaders": {
         "defaultStack": [
             "Shaders/Fuzz.glsl"
@@ -369,7 +369,8 @@
         "Save Menu": 52,
         "Load Menu": 53,
         "Overwrite Question": 54,
-        "No Bullet Decal": 55
+        "No Bullet Decal": 55,
+        "Ray Ignore": 56
     },
     "defaultAssets": {
         "doorOpenSound": "Sounds/World/door open.wav",

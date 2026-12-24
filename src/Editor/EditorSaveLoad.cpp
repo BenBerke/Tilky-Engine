@@ -2,7 +2,7 @@
 #include "EditorInternal.hpp"
 
 #ifndef TILKY_STANDALONE
-#include "Headers/Editor/Comments.hpp"
+#include "Headers/Editor/MapEditor/Comments.hpp"
 #endif
 
 #include <algorithm>
@@ -22,7 +22,7 @@
 #include "Headers/Objects/Prefab.hpp"
 #include "Headers/Objects/SectorPreset.hpp"
 #include "Headers/Objects/UILayouts.hpp"
-#include "Headers/Editor/EditorStyle.hpp"
+#include "Headers/Editor/Widgets/EditorStyle.hpp"
 #include "Headers/TagRegistry.hpp"
 #include "Headers/GlobalEventVariables.hpp"
 #include "Headers/Map/LevelManager.hpp"

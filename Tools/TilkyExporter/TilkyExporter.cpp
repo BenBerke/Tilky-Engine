@@ -62,6 +62,9 @@
 #include <minizip-ng/mz_zip.h>
 #include <minizip-ng/mz_zip_rw.h>
 #include <nlohmann/json.hpp>
+#include "Headers/Engine/Local/Local.hpp"
+#include "Headers/Editor/VS/VSFile.hpp"
+#include "Headers/Runtime/LevelSystem.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 #include "Headers/Engine/AssetFS.hpp"
@@ -126,7 +129,7 @@ static void MeasureFolderWork(const fs::path& folder, const bool isAssets) {
 
         const fs::path extension = it->path().extension();
         if (extension == ".bson") progressTotal += 2 * kParsedFileWork; // stripped, then checked for models
-        else if (extension == Prefab::kExtension || extension == ".lua") progressTotal += kParsedFileWork;
+        else if (extension == Prefab::kExtension || extension == ".lua" || extension == VS::kExtension) progressTotal += kParsedFileWork;
     }
 }
 
@@ -374,7 +377,7 @@ static bool WriteFileChecked(const fs::path& path, const std::string_view conten
     return false;
 }
 
-// Replaces every Assets/<id>.lua in the export with <id>.luac (bytecode, line
+// Replaces every Assets/<id>.lua and Visual Script in the export with <id>.luac (bytecode, line
 // info kept so runtime errors still name a line) and <id>.fields.json.
 // Compile errors are collected in `problems`; returns false if there were any
 // or a file couldn't be written.
@@ -382,7 +385,7 @@ static bool PrecompileScripts(const fs::path& assetsDest, std::vector<std::strin
     std::vector<fs::path> scripts;
     std::error_code ec;
     for (fs::recursive_directory_iterator it(assetsDest, ec), end; !ec && it != end; it.increment(ec))
-        if (it->is_regular_file() && it->path().extension() == ".lua") scripts.push_back(it->path());
+        if (it->is_regular_file() && (it->path().extension() == ".lua" || VS::IsVisualScript(it->path()))) scripts.push_back(it->path());
 
     if (ec) {
         problems.push_back("Failed to scan " + assetsDest.string() + " for scripts: " + ec.message());
@@ -391,15 +394,38 @@ static bool PrecompileScripts(const fs::path& assetsDest, std::vector<std::strin
 
     const std::size_t problemsBefore = problems.size();
 
+    // Their blocks come from the engine's scripting API, their error messages from the localisation.
+    const bool anyVisual = std::ranges::any_of(scripts, VS::IsVisualScript);
+    if (anyVisual) Localisation::LoadLanguage("en");
+    if (anyVisual && !LevelSystem::EnsureScriptingInitialized()) {
+        problems.push_back("Failed to start scripting, which Visual Scripts need");
+        return false;
+    }
+
+    // The editor uses the .lua when both exist.
+    std::erase_if(scripts, [&](const fs::path& script) {
+        if (!VS::IsVisualScript(script) || std::ranges::find(scripts, fs::path(script).replace_extension(".lua")) == scripts.end()) return false;
+        std::error_code removeEc;
+        fs::remove(script, removeEc);
+        AddProgress(kParsedFileWork);
+        return true;
+    });
+
     for (const fs::path& script : scripts) {
         AddProgress(kParsedFileWork);
 
         fs::path idPath = script.lexically_relative(assetsDest);
         const std::string assetId = idPath.replace_extension().generic_string();
-        const std::string chunkName = assetId + ".lua";
+        const std::string chunkName = assetId + script.extension().string();
 
         std::string source;
-        {
+        if (VS::IsVisualScript(script)) {
+            if (std::string error; !VS::ReadScriptSource(script, source, &error)) {
+                problems.push_back(chunkName + ": " + error);
+                continue;
+            }
+        }
+        else {
             // Closed before the fs::remove below - Windows can't delete an open file.
             std::ifstream file(script, std::ios::binary);
             if (!file) {

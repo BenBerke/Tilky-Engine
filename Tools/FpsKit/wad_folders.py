@@ -5,7 +5,7 @@ own Assets are (Walls/Metal, Sprites/Enemies/Imp, Sounds/Weapons...).
 usage: python -I wad_folders.py [template project folder]
 
 The editor reads it when a WAD is dropped on a project made from this template
-(src/Editor/WadFolders.cpp); other projects get plain Walls/, Flats/... folders.
+(src/Editor/Wad/WadFolders.cpp); other projects get plain Walls/, Flats/... folders.
 
 Rules come from the kit's own tables (texture_folders.py, extract.py), so the
 same names land in the same folders as the kit's Freedoom art. Each kind's

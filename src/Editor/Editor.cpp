@@ -1,5 +1,5 @@
 #include "EditorInternal.hpp"
-#include "Headers/Editor/CommandPalette.hpp"
+#include "Headers/Editor/Widgets/CommandPalette.hpp"
 
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -11,9 +11,9 @@
 #include <SDL3_image/SDL_image.h>
 #include <spdlog/spdlog.h>
 
-#include "Headers/Editor/EditorStyle.hpp"
-#include "Headers/Editor/EditorTextureCache.hpp"
-#include "Headers/Editor/TagIdsInUse.hpp"
+#include "Headers/Editor/Widgets/EditorStyle.hpp"
+#include "Headers/Editor/AssetBrowser/EditorTextureCache.hpp"
+#include "Headers/Editor/MapEditor/TagIdsInUse.hpp"
 #include "Headers/Engine/InputManager.hpp"
 #include "Headers/Objects/Level.hpp"
 #include "Headers/Map/LevelManager.hpp"

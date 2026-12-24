@@ -14,14 +14,15 @@
 -- Untick Can Kick or Can Throw Grenades to play without them. With grenades off, the
 -- HUD's grenade counter (the entities in GRENADE_HUD below) is hidden too.
 --
--- It also lets the Use key reach a switch through a dead body lying in front of it.
+-- It also lets the Use key reach a switch through a dead monster, or through anything with
+-- the Ray Ignore tag. Everything in Prefabs/Decorations has that tag.
 
 public bool canKick = true
 public bool canThrowGrenades = true
 public Key kickKey = Key.F
 public Key grenadeKey = Key.G
 
--- Use through corpses (see UseThroughCorpses below). Keep these the same as the
+-- Use through dead monsters and Ray Ignore things (see UseThroughThings below). Keep these the same as the
 -- Player Controller's Use Key and Use Reach.
 public Key useKey = Key.E
 public number useReach = 64
@@ -171,19 +172,23 @@ local function ThrowGrenade()
     Audio.Play2D(throwSound)
 end
 
--- A dead monster in front of a switch. The Player Controller's own Use ray stops at the
--- first entity's box, and a corpse still has one, so the switch behind it never hears
--- it. Doom's use goes through bodies, so when a corpse comes first, the bodies in the
--- way are moved aside for a moment and the same Use ray goes on from where the Player
--- Controller's stopped. When no corpse is in the way this does nothing: the Player
--- Controller's ray already did it.
+-- A dead monster or a Ray Ignore thing in front of a switch. The Player Controller's own Use
+-- ray stops at the first entity's box, and these have one even without a collider, so the
+-- switch behind never hears it. Doom's use goes through them, so when one comes first,
+-- everything like it in the way is moved aside for a moment and the same Use ray goes on
+-- from where the Player Controller's stopped. When none is in the way this does nothing:
+-- the Player Controller's ray already did it.
 local function IsCorpse(other)
     return other ~= nil and other.monsterAI ~= nil and other.collider ~= nil and other.collider.isTrigger
 end
 
+local function UsePassesThrough(other)
+    return other ~= nil and (other:HasTag("Ray Ignore") or IsCorpse(other))
+end
+
 local OUT_OF_THE_WAY = Vector3(0, -1000000, 0)
 
-local function UseThroughCorpses()
+local function UseThroughThings()
     local controller = entity.playerController
     if controller == nil or not controller.isActive then return end
 
@@ -191,23 +196,23 @@ local function UseThroughCorpses()
     local direction = ViewDirection(0, 0)
     -- Looks without firing anything: where the Player Controller's ray stopped.
     local hit = Game.Raycast(eye, direction, useReach, entity.id, false, RayType.General)
-    if hit == nil or not IsCorpse(hit.entity) then return end
+    if hit == nil or not UsePassesThrough(hit.entity) then return end
     local from, left = hit.position, useReach - hit.distance
 
-    -- Every body along the way, moved aside until the ray has gone by.
+    -- Everything like it along the way, moved aside until the ray has gone by.
     local moved = {}
     for _ = 1, 16 do
-        if hit == nil or not IsCorpse(hit.entity) then break end
-        local body = hit.entity
-        table.insert(moved, { body = body, position = body.transform.position })
-        body.transform.position = body.transform.position + OUT_OF_THE_WAY
+        if hit == nil or not UsePassesThrough(hit.entity) then break end
+        local thing = hit.entity
+        table.insert(moved, { thing = thing, position = thing.transform.position })
+        thing.transform.position = thing.transform.position + OUT_OF_THE_WAY
         hit = Game.Raycast(eye, direction, useReach, entity.id, false, RayType.General)
     end
 
     -- With the player as the ignored entity, so it's the instigator, like the real one.
     if left > 0 then Game.Raycast(from, direction, left, entity.id, false, useRayType) end
 
-    for i = #moved, 1, -1 do moved[i].body.transform.position = moved[i].position end
+    for i = #moved, 1, -1 do moved[i].thing.transform.position = moved[i].position end
 end
 
 -- Checked every frame, so a script can turn grenades on and off while the game runs.
@@ -241,7 +246,7 @@ function Update()
 
     if GameTime.timeScale == 0 or not alive then return end
 
-    if Input.GetKeyDown(useKey) then UseThroughCorpses() end
+    if Input.GetKeyDown(useKey) then UseThroughThings() end
 
     if canKick and Input.GetKeyDown(kickKey) and kickWait <= 0 then
         kickWait = kickTime

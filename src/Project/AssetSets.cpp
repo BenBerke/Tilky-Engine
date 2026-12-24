@@ -1,4 +1,5 @@
 #include "Headers/Project/AssetSets.hpp"
+#include "Headers/Editor/VS/VSFile.hpp"
 #include "Headers/Engine/AssetFileIndex.hpp"
 
 #include <algorithm>
@@ -55,7 +56,7 @@ namespace {
 
     const std::unordered_set<std::string>& KnownExtensions() {
         static const std::unordered_set<std::string> extensions = [] {
-            std::unordered_set<std::string> list = {".png", ".jpg", ".jpeg", ".wav", ".mp3", ".ogg", ".flac", ".mid", ".midi", ".lua", ".prefab", ".sectorpreset",
+            std::unordered_set<std::string> list = {".png", ".jpg", ".jpeg", ".wav", ".mp3", ".ogg", ".flac", ".mid", ".midi", ".lua", ".vscript", ".prefab", ".sectorpreset",
                                                     ".uilayout", ".fpk", ".bson", ".ttf", ".otf"};
             for (const std::string& model : ModelLoader::SupportedExtensions()) list.insert(model);
             return list;
@@ -351,6 +352,16 @@ struct Collector::State {
             std::string source;
             if (AssetFS::ReadFile(path, source))
                 for (const std::string& literal : LuaStringLiterals(source)) MatchLoose(literal, file);
+        }
+        else if (extension == VS::kExtension) {
+            // The same strings the Luau made from it would hold.
+            VS::Graph graph;
+            if (!VS::LoadFile(path, graph)) return;
+            const auto match = [&](const VS::Input& input) {
+                if (const std::string* text = std::get_if<std::string>(&input)) MatchLoose(*text, file);
+            };
+            for (const auto& [id, block] : graph.blocks) for (const VS::Input& input : block.inputs) match(input);
+            for (const VS::Variable& variable : graph.variables) match(variable.defaultValue);
         }
         else if (ModelLoader::IsModelFile(path)) {
             std::vector<ModelLoader::ModelDependency> dependencies;

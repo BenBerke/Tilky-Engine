@@ -7,7 +7,7 @@
 
 #include "Headers/Engine/Local/Local.hpp"
 #include "Headers/Map/LevelManager.hpp"
-#include "Headers/Editor/Comments.hpp"
+#include "Headers/Editor/MapEditor/Comments.hpp"
 #include "Headers/Runtime/Renderer/Editor2DTypes.hpp"
 #include "Headers/Runtime/Renderer/IRenderer.hpp"
 

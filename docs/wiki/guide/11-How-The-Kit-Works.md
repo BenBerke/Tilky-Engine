@@ -75,6 +75,7 @@ Tags are labels on entities and floors. They're in **Project Settings > Tags**.
 | `Enemy` | On every enemy, for your own events and scripts |
 | `Bleeds` | Shots draw blood instead of a puff |
 | `Kickable` | A kick pushes it instead of hurting it, like the Explosive Barrel |
+| `Ray Ignore` | The Use key goes through it, so it never blocks a switch. All of `Prefabs/Decorations` has it. Bullets still hit it if it has a collider. |
 | `Pickup` | On every pickup |
 | `Easy`, `Normal`, `Hard` | [Skill levels](05-Prefabs.md#skill-levels) |
 | `Hurts`, `Liquid`, `Water`, `Nukage`, `Lava`, `Secret` | On floors. The presets add them. |

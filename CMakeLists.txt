@@ -903,6 +903,16 @@ set(TILKY_SHARED_SUPPORT_SOURCES
         src/Editor/EditorState.cpp
         src/Editor/EditorSaveLoad.cpp
         src/Runtime/RuntimeEditor/EditorFunctions.cpp
+
+        # Visual Scripts: LuaSystem reads them like any script
+        Headers/Editor/VS/VS.hpp
+        src/Editor/VS/VS.cpp
+        Headers/Editor/VS/VSBlocks.hpp
+        src/Editor/VS/VSBlocks.cpp
+        Headers/Editor/VS/VSCompiler.hpp
+        src/Editor/VS/VSCompiler.cpp
+        Headers/Editor/VS/VSFile.hpp
+        src/Editor/VS/VSFile.cpp
 )
 
 set(TILKY_EDITOR_SOURCES
@@ -912,41 +922,42 @@ set(TILKY_EDITOR_SOURCES
         ${TILKY_GENERATED_MAP_EDITOR_UI}
         src/Editor/MapEditor/MapEditorInput.cpp
 
-        src/Editor/ImGuiDrawFunctions.cpp
+        src/Editor/Widgets/ImGuiDrawFunctions.cpp
 
         src/Editor/Editor.cpp
-        src/Editor/EditorTextureCache.cpp
-        src/Editor/ModelPreview.cpp
-        src/Editor/AssetBrowser.cpp
-        src/Editor/FlipbookEditor.cpp
-        src/Editor/PrefabEditor.cpp
-        src/Editor/WallSnap.cpp
-        src/Editor/EventLinks.cpp
-        Headers/Editor/EventLinks.hpp
-        src/Editor/TagExplorer.cpp
-        Headers/Editor/TagExplorer.hpp
-        src/Editor/TagIdsInUse.cpp
-        Headers/Editor/TagIdsInUse.hpp
-        src/Editor/Comments.cpp
-        Headers/Editor/Comments.hpp
-        src/Editor/ObjExport.cpp
-        Headers/Editor/ObjExport.hpp
-        src/Editor/WadImport.cpp
-        Headers/Editor/WadImport.hpp
-        src/Editor/WadSwap.cpp
-        Headers/Editor/WadSwap.hpp
-        src/Editor/WadLevels.cpp
-        Headers/Editor/WadLevels.hpp
-        src/Editor/WadFolders.cpp
-        Headers/Editor/WadFolders.hpp
-        src/Editor/CommandPalette.cpp
-        Headers/Editor/CommandPalette.hpp
-        src/Editor/ScriptIntellisense.cpp
-        src/Editor/ScriptTypeCheck.cpp
-        src/Editor/GlslIntellisense.cpp
-        Headers/Editor/ScriptIntellisense.hpp
-        Headers/Editor/ScriptTypeCheck.hpp
-        Headers/Editor/GlslIntellisense.hpp
+        src/Editor/AssetBrowser/EditorTextureCache.cpp
+        src/Editor/AssetBrowser/ModelPreview.cpp
+        src/Editor/AssetBrowser/AssetBrowser.cpp
+        src/Editor/AssetEditors/FlipbookEditor.cpp
+        src/Editor/AssetEditors/PrefabEditor.cpp
+        src/Editor/AssetEditors/VisualScriptEditor.cpp
+        src/Editor/MapEditor/WallSnap.cpp
+        src/Editor/MapEditor/EventLinks.cpp
+        Headers/Editor/MapEditor/EventLinks.hpp
+        src/Editor/MapEditor/TagExplorer.cpp
+        Headers/Editor/MapEditor/TagExplorer.hpp
+        src/Editor/MapEditor/TagIdsInUse.cpp
+        Headers/Editor/MapEditor/TagIdsInUse.hpp
+        src/Editor/MapEditor/Comments.cpp
+        Headers/Editor/MapEditor/Comments.hpp
+        src/Editor/MapEditor/ObjExport.cpp
+        Headers/Editor/MapEditor/ObjExport.hpp
+        src/Editor/Wad/WadImport.cpp
+        Headers/Editor/Wad/WadImport.hpp
+        src/Editor/Wad/WadSwap.cpp
+        Headers/Editor/Wad/WadSwap.hpp
+        src/Editor/Wad/WadLevels.cpp
+        Headers/Editor/Wad/WadLevels.hpp
+        src/Editor/Wad/WadFolders.cpp
+        Headers/Editor/Wad/WadFolders.hpp
+        src/Editor/Widgets/CommandPalette.cpp
+        Headers/Editor/Widgets/CommandPalette.hpp
+        src/Editor/CodeEditor/ScriptIntellisense.cpp
+        src/Editor/CodeEditor/ScriptTypeCheck.cpp
+        src/Editor/CodeEditor/GlslIntellisense.cpp
+        Headers/Editor/CodeEditor/ScriptIntellisense.hpp
+        Headers/Editor/CodeEditor/ScriptTypeCheck.hpp
+        Headers/Editor/CodeEditor/GlslIntellisense.hpp
 
         src/Map/MapTopology.cpp
         Headers/Map/MapTopology.hpp
@@ -960,12 +971,12 @@ set(TILKY_EDITOR_SOURCES
         src/Editor/UIEditor/UIEditorDraw.cpp
         src/Editor/UIEditor/UIEditorFrame.cpp
 
-        Headers/Editor/AssetBrowser.hpp
-        Headers/Editor/FlipbookEditor.hpp
-        Headers/Editor/PrefabEditor.hpp
-        Headers/Editor/EditorTextureCache.hpp
-        Headers/Editor/ModelPreview.hpp
-        Headers/Editor/ImGuiDrawFunctions.hpp
+        Headers/Editor/AssetBrowser/AssetBrowser.hpp
+        Headers/Editor/AssetEditors/FlipbookEditor.hpp
+        Headers/Editor/AssetEditors/PrefabEditor.hpp
+        Headers/Editor/AssetBrowser/EditorTextureCache.hpp
+        Headers/Editor/AssetBrowser/ModelPreview.hpp
+        Headers/Editor/Widgets/ImGuiDrawFunctions.hpp
 
         Headers/Runtime/RuntimeEditor/EditorFunctions.hpp
         Headers/Runtime/RuntimeEditor/RuntimeEditor.hpp
@@ -1503,6 +1514,55 @@ endif()
 
 target_compile_definitions(Tilky_Engine PRIVATE
         TILKY_EDITOR=1
+)
+
+# ============================================================
+# Header index (for the IDE only, never built)
+#
+# CLion analyses a header only when some compiled source includes it. Listing
+# the header in a target isn't enough, so a new header had no highlighting or
+# autocomplete until its first #include. This source includes every project
+# header, with the editor's compile flags, so each one always has a context.
+# New headers are picked up when CMake reloads.
+# ============================================================
+
+file(GLOB_RECURSE TILKY_INDEXED_HEADERS CONFIGURE_DEPENDS
+        RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Headers/*.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Headers/*.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
+)
+
+set(TILKY_HEADER_INDEX_CONTENT "// Generated by CMakeLists.txt (Tilky_HeaderIndex). Do not edit.\n")
+foreach(header IN LISTS TILKY_INDEXED_HEADERS)
+    string(APPEND TILKY_HEADER_INDEX_CONTENT "#include \"${header}\"\n")
+endforeach()
+
+set(TILKY_GENERATED_HEADER_INDEX "${TILKY_GENERATED_DIR}/HeaderIndex.generated.cpp")
+
+# Only rewrites the file when the list changed.
+file(CONFIGURE OUTPUT "${TILKY_GENERATED_HEADER_INDEX}"
+        CONTENT "${TILKY_HEADER_INDEX_CONTENT}"
+        @ONLY
+)
+
+add_library(Tilky_HeaderIndex OBJECT EXCLUDE_FROM_ALL
+        "${TILKY_GENERATED_HEADER_INDEX}"
+)
+
+configure_tilky_engine_executable(Tilky_HeaderIndex)
+
+target_link_libraries(Tilky_HeaderIndex PRIVATE
+        Tilky_LauncherCore
+        imgui
+        imgui_text_editor
+        Luau.Analysis
+)
+
+target_compile_definitions(Tilky_HeaderIndex PRIVATE
+        TILKY_EDITOR=1
+        TILKY_USE_IMGUI=$<BOOL:${TILKY_USE_IMGUI}>
 )
 
 # ============================================================

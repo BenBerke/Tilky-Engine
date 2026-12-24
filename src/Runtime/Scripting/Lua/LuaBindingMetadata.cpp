@@ -18,6 +18,12 @@ namespace LuaBindingMetadata {
         registeredTypes.push_back(std::move(type));
     }
 
+    bool IsEnum(const TypeDoc& type) {
+        return !type.enumValues.empty()
+            || (!type.isGlobalTable && type.methods.empty() && !type.properties.empty()
+                && std::ranges::all_of(type.properties, [](const PropertyDoc& p) { return p.readOnly && p.luaType == "integer"; }));
+    }
+
     const std::vector<TypeDoc>& AllTypes() {
         return registeredTypes;
     }

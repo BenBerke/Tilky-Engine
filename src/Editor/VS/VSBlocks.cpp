@@ -1,0 +1,401 @@
+#include "Headers/Editor/VS/VSBlocks.hpp"
+
+#include <algorithm>
+#include <unordered_map>
+
+#include "Headers/Engine/Local/Local.hpp"
+#include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
+#include "Headers/Runtime/Scripting/Lua/LuaScriptCompiler.hpp"
+
+namespace VS {
+namespace {
+    using LuaBindingMetadata::CallbackDoc;
+    using LuaBindingMetadata::MethodDoc;
+    using LuaBindingMetadata::ParamDoc;
+    using LuaBindingMetadata::PropertyDoc;
+    using LuaBindingMetadata::TypeDoc;
+
+    // --- The language's own blocks ---
+    //
+    // Text: "editor.vs.block.<key>" in en.json.
+
+    SlotDef Value(std::string name, std::string type, Input defaultInput = {}) {
+        return {.name = std::move(name), .type = std::move(type), .defaultInput = std::move(defaultInput)};
+    }
+
+    // Starts on the first choice.
+    SlotDef Dropdown(std::string name, std::vector<ChoiceDef> choices) {
+        SlotDef slot{.name = std::move(name), .kind = SlotKind::Choice, .defaultInput = Choice{choices.front().key}};
+        slot.choices = std::move(choices);
+        return slot;
+    }
+
+    std::vector<BlockDef> LanguageBlocks() {
+        const auto Expression = [](std::string key, std::string category, std::string type, std::string code, std::vector<SlotDef> slots) {
+            return BlockDef{.key = std::move(key), .category = std::move(category), .kind = BlockKind::Expression,
+                            .code = std::move(code), .type = std::move(type), .slots = std::move(slots)};
+        };
+
+        return {
+            // Flow
+            {.key = "flow.if", .category = "flow", .slots = {Value("condition", "boolean")},
+             .bodies = {{.open = "if %0 then"}, {.open = "else", .skipIfEmpty = true}}, .close = "end"},
+            {.key = "flow.while", .category = "flow", .slots = {Value("condition", "boolean")},
+             .bodies = {{.open = "while %0 do", .isLoop = true}}, .close = "end"},
+            {.key = "flow.for", .category = "flow", .slots = {Value("from", "number", 1.0), Value("to", "number", 10.0)},
+             .values = {{"index", "number"}}, .bodies = {{.open = "for %v = %0, %1 do", .isLoop = true}}, .close = "end"},
+            {.key = "flow.for_each", .category = "flow", .slots = {Value("list", "table")},
+             .values = {{"item", "any"}}, .bodies = {{.open = "for _, %v in %0 do", .isLoop = true}}, .close = "end"},
+            {.key = "flow.after", .category = "flow", .slots = {Value("seconds", "number", 1.0)},
+             .bodies = {{.open = "Invoke(function()", .isFunction = true}}, .close = "end, %0)"},
+            // Luau wants these last in their block. In one of their own they always are.
+            {.key = "flow.break", .category = "flow", .code = "do break end", .needsLoop = true},
+            {.key = "flow.continue", .category = "flow", .code = "do continue end", .needsLoop = true},
+            {.key = "flow.stop", .category = "flow", .code = "do return end"},
+
+            // The script's own functions, and other scripts
+            {.key = "function.define", .category = "function", .kind = BlockKind::Hat, .code = "public function %0()",
+             .slots = {{.name = "name", .kind = SlotKind::Name, .defaultInput = std::string("MyFunction")}}, .close = "end"},
+            {.key = "function.call", .category = "function", .code = "%0()",
+             .slots = {{.name = "name", .kind = SlotKind::Name, .defaultInput = std::string("MyFunction")}}},
+            {.key = "script.call", .category = "function", .kind = BlockKind::Expression, .code = "%1:%0()", .type = "any",
+             .slots = {{.name = "name", .kind = SlotKind::Name, .defaultInput = std::string("MyFunction")}, Value("script", "Behaviour")}, .isCall = true},
+            {.key = "script.get", .category = "function", .kind = BlockKind::Expression, .code = "%1.%0", .type = "any",
+             .slots = {{.name = "variable", .kind = SlotKind::Name, .defaultInput = std::string("health")}, Value("script", "Behaviour")}},
+            {.key = "script.set", .category = "function", .code = "%1.%0 = %2",
+             .slots = {{.name = "variable", .kind = SlotKind::Name, .defaultInput = std::string("health")}, Value("script", "Behaviour"), Value("value", "any", 0.0)}},
+
+            // Variables
+            {.key = "variable.set", .category = "variable", .code = "%0 = %1",
+             .slots = {{.name = "variable", .kind = SlotKind::Variable}, {.name = "value", .sameTypeAs = 0}}},
+            {.key = "variable.change", .category = "variable", .code = "%0 = %0 + %1",
+             .slots = {{.name = "variable", .type = "number", .kind = SlotKind::Variable}, Value("amount", "number", 1.0)}},
+
+            // Maths. Everything with an operator is in brackets, so what it is plugged into can't pull it apart.
+            Expression("math.arithmetic", "math", "number", "(%0 %1 %2)",
+                {Value("left", "number", 0.0),
+                 Dropdown("operator", {{"add", "+", "+"}, {"subtract", "-", "-"}, {"multiply", "*", "*"}, {"divide", "/", "/"},
+                                       {"modulo", "editor.vs.choice.modulo", "%%"}, {"power", "^", "^"}}),
+                 Value("right", "number", 0.0)}),
+
+            // Logic
+            Expression("logic.compare", "logic", "boolean", "(%0 %1 %2)",
+                {Value("left", "number", 0.0),
+                 Dropdown("operator", {{"less", "<", "<"}, {"less_equal", "<=", "<="}, {"greater", ">", ">"}, {"greater_equal", ">=", ">="}}),
+                 Value("right", "number", 0.0)}),
+            Expression("logic.equals", "logic", "boolean", "(%0 %1 %2)",
+                {Value("left", "any"), Dropdown("operator", {{"equal", "=", "=="}, {"not_equal", "!=", "~="}}), Value("right", "any")}),
+            Expression("logic.operation", "logic", "boolean", "%1",
+                {Value("left", "boolean"),
+                 Dropdown("operator", {
+                     {"and", "editor.vs.choice.and", "(%0 and %2)"},
+                     {"or", "editor.vs.choice.or", "(%0 or %2)"},
+                     {"xor", "editor.vs.choice.xor", "((not %0) ~= (not %2))"},
+                     {"nand", "editor.vs.choice.nand", "(not (%0 and %2))"},
+                     {"nor", "editor.vs.choice.nor", "(not (%0 or %2))"},
+                     {"xnor", "editor.vs.choice.xnor", "((not %0) == (not %2))"},
+                 }),
+                 Value("right", "boolean")}),
+            Expression("logic.not", "logic", "boolean", "(not %0)", {Value("value", "boolean")}),
+            Expression("logic.exists", "logic", "boolean", "(%0 ~= nil)", {Value("value", "any")}),
+            Expression("logic.select", "logic", "any", "(if %0 then %1 else %2)",
+                {Value("condition", "boolean"), Value("yes", "any"), Value("no", "any")}),
+
+            // Text
+            Expression("text.join", "text", "string", "(tostring(%0) .. tostring(%1))", {Value("first", "any", std::string()), Value("second", "any", std::string())}),
+
+            // Vectors
+            Expression("vector.vector2", "vector", "Vector2", "Vector2(%@)",
+                {Value("x", "number", 0.0), Value("y", "number", 0.0)}),
+            Expression("vector.vector3", "vector", "Vector3", "Vector3(%@)",
+                {Value("x", "number", 0.0), Value("y", "number", 0.0), Value("z", "number", 0.0)}),
+            Expression("vector.vector4", "vector", "Vector4", "Vector4(%@)",
+                {Value("x", "number", 0.0), Value("y", "number", 0.0), Value("z", "number", 0.0), Value("w", "number", 0.0)}),
+            Expression("vector.arithmetic", "vector", "Vector3", "(%0 %1 %2)",
+                {Value("left", "Vector3"), Dropdown("operator", {{"add", "+", "+"}, {"subtract", "-", "-"}}), Value("right", "Vector3")}),
+            Expression("vector.scale", "vector", "Vector3", "(%0 %1 %2)",
+                {Value("vector", "Vector3"), Dropdown("operator", {{"multiply", "*", "*"}, {"divide", "/", "/"}}), Value("number", "number", 1.0)}),
+        };
+    }
+
+    // --- The engine's blocks ---
+
+    bool CanBeNil(const std::string_view type) { return type.ends_with('?') || type.ends_with("|nil"); }
+
+    Input DefaultFor(const std::string_view type) {
+        if (type == "number" || type == "integer") return 0.0;
+        if (type == "boolean") return true;
+        if (type == "string") return std::string();
+        return {};
+    }
+
+    BlockDef EventBlock(const CallbackDoc& callback) {
+        BlockDef def{.key = "event." + callback.name, .category = "event", .kind = BlockKind::Hat, .code = "function " + callback.name + "(%v)",
+                     .close = "end", .textPattern = "editor.vs.generated.event", .textName = LuaScriptCompiler::DisplayNameFromIdentifier(callback.name),
+                     .doc = LuaBindingMetadata::CallbackOwnerNote(callback.owner) + callback.doc};
+        for (const ParamDoc& param : callback.params) def.values.push_back({param.name, param.luaType});
+        return def;
+    }
+
+    // `owner` is what the function is called on: a type for ref:Name(), a
+    // global table for Table.Name(), nullptr for a bare Name(). False if a
+    // block can't call it: nothing can be plugged in for a function.
+    bool CallBlock(const TypeDoc* owner, const MethodDoc& method, BlockDef& def) {
+        const bool onObject = owner && !owner->isGlobalTable;
+
+        def = {.key = "call." + (owner ? owner->name + "." : std::string()) + method.name, .category = owner ? owner->name : "flow",
+               .doc = method.doc};
+        if (onObject) def.slots.push_back({.name = owner->name, .type = owner->name});
+        def.firstArgument = static_cast<int>(def.slots.size());
+
+        def.code = (onObject ? "%0:" : owner ? owner->name + "." : std::string()) + method.name + "(%@)";
+        def.textPattern = onObject ? "editor.vs.generated.call" : owner ? "editor.vs.generated.global_call" : "";
+        def.textName = LuaScriptCompiler::DisplayNameFromIdentifier(method.name);
+        if (owner) def.textType = owner->name;
+
+        for (const ParamDoc& param : method.params) {
+            if (param.luaType == "function") return false;
+
+            const bool variadic = param.name == "...";
+            const std::size_t index = def.slots.size();
+            def.slots.push_back({.name = param.name, .type = param.luaType, .defaultInput = DefaultFor(param.luaType),
+                                 .optional = variadic || CanBeNil(param.luaType), .variadic = variadic});
+            def.textArguments += (variadic ? " " : " " + LuaScriptCompiler::DisplayNameFromIdentifier(param.name) + " ") + "{" + std::to_string(index) + "}";
+        }
+
+        if (!method.returnType.empty()) {
+            def.kind = BlockKind::Expression;
+            def.isCall = true;
+            def.type = method.returnType.substr(0, method.returnType.find(','));
+            def.returnsSeveral = def.type.size() != method.returnType.size();
+        }
+        return true;
+    }
+
+    bool IsVector(const std::string_view type) { return type == "Vector2" || type == "Vector3" || type == "Vector4"; }
+
+    void AddPropertyBlocks(const TypeDoc& owner, const PropertyDoc& property, const std::vector<std::string>& globalTables, std::vector<BlockDef>& defs) {
+        // Game.Sky and the like: its own functions and properties have blocks.
+        if (std::ranges::find(globalTables, property.luaType) != globalTables.end()) return;
+
+        const bool onObject = !owner.isGlobalTable;
+        const std::string name = owner.name + "." + property.name;
+        // Wall.end: a keyword can't be written after a dot.
+        const std::string member = LuaBindingMetadata::IsLuaKeyword(property.name) ? "[\"" + property.name + "\"]" : "." + property.name;
+        const std::string code = (onObject ? "%0" : owner.name) + member;
+        std::vector<SlotDef> slots;
+        if (onObject) slots.push_back({.name = owner.name, .type = owner.name});
+
+        defs.push_back({.key = "get." + name, .category = owner.name, .kind = BlockKind::Expression, .code = code, .type = property.luaType, .slots = slots,
+                        .textPattern = onObject ? "editor.vs.generated.get" : "editor.vs.generated.global_get",
+                        .textName = LuaScriptCompiler::DisplayNameFromIdentifier(property.name), .textType = owner.name, .doc = property.doc});
+
+        // A vector's x is changed by making a new vector: setting it on what a
+        // property or function gave would change a copy.
+        if (property.readOnly || IsVector(owner.name)) return;
+
+        const std::string value = onObject ? "%1" : "%0";
+        slots.push_back({.name = "value", .type = property.luaType, .defaultInput = DefaultFor(property.luaType), .optional = CanBeNil(property.luaType)});
+        defs.push_back({.key = "set." + name, .category = owner.name, .kind = BlockKind::Statement, .code = code + " = " + value, .slots = std::move(slots),
+                        .textPattern = onObject ? "editor.vs.generated.set" : "editor.vs.generated.global_set",
+                        .textName = LuaScriptCompiler::DisplayNameFromIdentifier(property.name), .textType = owner.name, .doc = property.doc});
+    }
+
+    std::vector<BlockDef> EngineBlocks() {
+        std::vector<BlockDef> defs;
+        BlockDef call;
+
+        for (const CallbackDoc& callback : LuaBindingMetadata::AllCallbacks()) defs.push_back(EventBlock(callback));
+
+        for (const PropertyDoc& global : LuaBindingMetadata::AllScriptGlobals())
+            defs.push_back({.key = "global." + global.name, .category = "event", .kind = BlockKind::Expression, .code = global.name, .type = global.luaType,
+                            .textName = LuaScriptCompiler::DisplayNameFromIdentifier(global.name), .doc = global.doc});
+
+        for (const MethodDoc& function : LuaBindingMetadata::AllScriptFunctions())
+            if (CallBlock(nullptr, function, call)) defs.push_back(call);
+
+        std::vector<std::string> globalTables;
+        for (const TypeDoc& type : LuaBindingMetadata::AllTypes())
+            if (type.isGlobalTable && !LuaBindingMetadata::IsEnum(type)) globalTables.push_back(type.name);
+
+        for (const TypeDoc& type : LuaBindingMetadata::AllTypes()) {
+            if (LuaBindingMetadata::IsEnum(type)) continue; // picked in a slot, see EnumValue
+            for (const PropertyDoc& property : type.properties) AddPropertyBlocks(type, property, globalTables, defs);
+            for (const MethodDoc& method : type.methods)
+                if (CallBlock(&type, method, call)) defs.push_back(call);
+        }
+        return defs;
+    }
+
+    struct Registry {
+        std::deque<BlockDef> defs;
+        std::unordered_map<std::string_view, const BlockDef*> byKey; // views of the defs' own keys
+        bool hasEngine = false;
+
+        // The first with a key wins: a function documented once per way to call it gets one block.
+        void Add(std::vector<BlockDef> added) {
+            for (BlockDef& def : added) {
+                if (byKey.contains(def.key)) continue;
+                const BlockDef& kept = defs.emplace_back(std::move(def));
+                byKey.emplace(kept.key, &kept);
+            }
+        }
+    };
+
+    const Registry& Blocks() {
+        static Registry registry;
+        if (registry.defs.empty()) registry.Add(LanguageBlocks());
+        if (!registry.hasEngine && !LuaBindingMetadata::AllCallbacks().empty()) {
+            registry.hasEngine = true;
+            registry.Add(EngineBlocks());
+        }
+        return registry;
+    }
+
+    // --- Types ---
+
+    std::string_view NextType(std::string_view& types) {
+        const std::size_t bar = types.find('|');
+        std::string_view type = types.substr(0, bar);
+        types = bar == std::string_view::npos ? std::string_view() : types.substr(bar + 1);
+
+        while (type.starts_with(' ')) type.remove_prefix(1);
+        while (type.ends_with(' ') || type.ends_with('?')) type.remove_suffix(1);
+        return type == "integer" ? "number" : type;
+    }
+
+    const TypeDoc* FindEnum(const std::string_view name) {
+        for (const TypeDoc& type : LuaBindingMetadata::AllTypes())
+            if (type.name == name && LuaBindingMetadata::IsEnum(type)) return &type;
+        return nullptr;
+    }
+
+    bool OneTypeFits(const std::string_view from, const std::string_view to) {
+        if (from == "nil" || to == "nil") return false;
+        if (from == to || from == "any" || to == "any") return true;
+        if ((from == "table" && to.ends_with("[]")) || (to == "table" && from.ends_with("[]"))) return true;
+        return to == "number" && FindEnum(from); // an enum's values are numbers
+    }
+
+    // A script field's type name as the API's.
+    std::string VariableType(const std::string& type) {
+        if (type == "int" || type == "integer" || type == "float" || type == "number") return "number";
+        if (type == "bool" || type == "boolean") return "boolean";
+        if (type == "Script") return "Behaviour";
+        if (type == "Asset" || type == "Texture" || type == "FlipbookAsset" || type == "Shader") return "any";
+        return type;
+    }
+}
+
+const std::deque<BlockDef>& AllBlockDefs() { return Blocks().defs; }
+
+const BlockDef* FindBlockDef(const std::string_view key) {
+    const Registry& registry = Blocks();
+    const auto found = registry.byKey.find(key);
+    return found == registry.byKey.end() ? nullptr : found->second;
+}
+
+std::string DisplayText(const BlockDef& def) {
+    if (const std::string* translated = Localisation::Find("editor.vs.block." + def.key)) return *translated;
+    if (def.textName.empty()) return def.key;
+
+    std::string text = def.textPattern.empty() ? def.textName : Localisation::Get(def.textPattern);
+    const auto fill = [&text](const std::string_view hole, const std::string& value) {
+        if (const std::size_t at = text.find(hole); at != std::string::npos) text.replace(at, hole.size(), value);
+    };
+    fill("[name]", def.textName);
+    fill("[type]", def.textType);
+    return text + def.textArguments;
+}
+
+std::string ChoiceText(const ChoiceDef& choice) {
+    return choice.text.starts_with("editor.") ? Localisation::Get(choice.text) : choice.text;
+}
+
+bool IsIdentifier(const std::string_view name) {
+    const auto letter = [](const char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; };
+    return !name.empty() && letter(name.front())
+        && std::ranges::all_of(name, [&](const char c) { return letter(c) || (c >= '0' && c <= '9'); });
+}
+
+std::vector<std::string> EnumValueNames(const std::string_view type) {
+    std::vector<std::string> names;
+    if (const TypeDoc* found = FindEnum(type)) {
+        for (const auto& value : found->enumValues) names.push_back(value.name);
+        if (names.empty()) for (const PropertyDoc& value : found->properties) names.push_back(value.name);
+    }
+    return names;
+}
+
+bool TypesFit(std::string_view from, const std::string_view to) {
+    while (!from.empty()) {
+        const std::string_view one = NextType(from);
+        for (std::string_view wanted = to; !wanted.empty();)
+            if (OneTypeFits(one, NextType(wanted))) return true;
+    }
+    return false;
+}
+
+std::string InputType(const Graph& graph, const Input& input) {
+    if (std::holds_alternative<double>(input)) return "number";
+    if (std::holds_alternative<bool>(input)) return "boolean";
+    if (std::holds_alternative<std::string>(input)) return "string";
+    if (const EnumValue* value = std::get_if<EnumValue>(&input)) return value->type;
+
+    if (const VariableRef* ref = std::get_if<VariableRef>(&input)) {
+        const Variable* variable = graph.FindVariable(ref->id);
+        return variable ? VariableType(variable->type) : std::string();
+    }
+
+    if (const BlockRef* ref = std::get_if<BlockRef>(&input)) {
+        const Block* block = graph.FindBlock(ref->id);
+        const BlockDef* def = block ? FindBlockDef(block->def) : nullptr;
+        return def && def->kind == BlockKind::Expression ? def->type : std::string();
+    }
+
+    if (const LocalRef* ref = std::get_if<LocalRef>(&input)) {
+        const Block* source = graph.FindBlock(ref->source);
+        const BlockDef* def = source ? FindBlockDef(source->def) : nullptr;
+        if (!def) return {};
+        const auto value = std::ranges::find(def->values, ref->name, &ValueDef::name);
+        return value == def->values.end() ? std::string() : value->type;
+    }
+
+    return {};
+}
+
+const SlotDef* SlotOf(const BlockDef& def, const std::size_t inputIndex) {
+    if (inputIndex < def.slots.size()) return &def.slots[inputIndex];
+    return !def.slots.empty() && def.slots.back().variadic ? &def.slots.back() : nullptr;
+}
+
+bool InputFits(const Graph& graph, const Block& block, const std::size_t slotIndex, const Input& input) {
+    const BlockDef* def = FindBlockDef(block.def);
+    const SlotDef* slot = def ? SlotOf(*def, slotIndex) : nullptr;
+    if (!slot) return false;
+
+    if (slot->kind == SlotKind::Choice) {
+        const Choice* choice = std::get_if<Choice>(&input);
+        return choice && std::ranges::find(slot->choices, choice->key, &ChoiceDef::key) != slot->choices.end();
+    }
+
+    if (slot->kind == SlotKind::Name) {
+        const std::string* name = std::get_if<std::string>(&input);
+        return name && IsIdentifier(*name) && !LuaBindingMetadata::IsLuaKeyword(*name);
+    }
+
+    if (std::holds_alternative<std::monostate>(input)) return slot->optional;
+    if (slot->kind == SlotKind::Variable && !std::holds_alternative<VariableRef>(input)) return false;
+
+    if (const EnumValue* value = std::get_if<EnumValue>(&input)) {
+        const std::vector<std::string> names = EnumValueNames(value->type);
+        if (std::ranges::find(names, value->value) == names.end()) return false;
+    }
+
+    std::string wanted = slot->type;
+    if (slot->sameTypeAs >= 0 && static_cast<std::size_t>(slot->sameTypeAs) < block.inputs.size())
+        if (const std::string type = InputType(graph, block.inputs[slot->sameTypeAs]); !type.empty()) wanted = type;
+
+    return TypesFit(InputType(graph, input), wanted);
+}
+}

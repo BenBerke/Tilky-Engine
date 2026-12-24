@@ -15,9 +15,9 @@
 #include "Headers/Math/Vector/Vector2Math.hpp"
 #include "Headers/Math/Constants.hpp"
 #include "Headers/Math/Geometry/Geometry.hpp"
-#include "Headers/Editor/EventLinks.hpp"
+#include "Headers/Editor/MapEditor/EventLinks.hpp"
 #include "Headers/Runtime/Renderer/Editor2DTypes.hpp"
-#include "../Editor2DCanvas.hpp"
+#include "../Widgets/Editor2DCanvas.hpp"
 
 #include "imgui.h"
 

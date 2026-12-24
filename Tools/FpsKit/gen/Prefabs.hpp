@@ -898,6 +898,7 @@ inline void MakeDecorations() {
         if (frames.size() > 1) book = Book("Animations/Decorations/" + name + ".fpk", frames, FlipbookLoopMode::Loop);
 
         MakePrefab("Prefabs/Decorations/" + name + ".prefab", false, [&](Level& level, Entity& e) {
+            e.tagIds = {Tag("Ray Ignore")};
             // Height Mode holds them, so they ride lifts and follow floor edits.
             e.GetComponent<ComponentTransform>()->heightMode = hanging.contains(name) ? HeightMode::CEILING : HeightMode::FLOOR;
             auto* sprite = AddSprite(e, art["w"], art["h"], false);
@@ -929,6 +930,7 @@ inline void MakeDecorations() {
     for (const auto& [name, group, actor, letter] : corpses) {
         const json& art = Art(group, actor);
         MakePrefab("Prefabs/Decorations/" + name + ".prefab", false, [&](Level&, Entity& e) {
+            e.tagIds = {Tag("Ray Ignore")};
             e.GetComponent<ComponentTransform>()->heightMode = HeightMode::FLOOR;
             auto* sprite = AddSprite(e, art["w"], art["h"], false);
             SetSpriteFrame(sprite, ArtFrame(art, letter, 1.0f));

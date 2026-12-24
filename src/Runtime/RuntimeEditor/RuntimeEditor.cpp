@@ -3,7 +3,7 @@
 //
 
 #include "Headers/Runtime/RuntimeEditor/RuntimeEditor.hpp"
-#include "Headers/Editor/SearchCombo.hpp"
+#include "Headers/Editor/Widgets/SearchCombo.hpp"
 
 #include "Headers/Runtime/Gameplay/GameFunctions.hpp"
 
@@ -13,17 +13,17 @@
 #include "Headers/Engine/GameTime.hpp"
 #include "Headers/Runtime/Gameplay/CameraSystem.hpp"
 #include "Headers/Editor/Editor.hpp"
-#include "Headers/Editor/ImGuiDrawFunctions.hpp"
+#include "Headers/Editor/Widgets/ImGuiDrawFunctions.hpp"
 
 #include "Headers/Runtime/Renderer/IRenderer.hpp"
 #include "Headers/Runtime/Renderer/PostShaders.hpp"
 
 #include "../../Editor/EditorInternal.hpp"
-#include "Headers/Editor/WallSnap.hpp"
-#include "Headers/Editor/EventLinks.hpp"
-#include "Headers/Editor/TagExplorer.hpp"
-#include "Headers/Editor/Comments.hpp"
-#include "Headers/Editor/CommandPalette.hpp"
+#include "Headers/Editor/MapEditor/WallSnap.hpp"
+#include "Headers/Editor/MapEditor/EventLinks.hpp"
+#include "Headers/Editor/MapEditor/TagExplorer.hpp"
+#include "Headers/Editor/MapEditor/Comments.hpp"
+#include "Headers/Editor/Widgets/CommandPalette.hpp"
 #include "Headers/Objects/Prefab.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Map/LevelManager.hpp"
@@ -31,7 +31,7 @@
 #include "Headers/Math/Constants.hpp"
 #include "Headers/Math/Quaternion/QuaternionMath.hpp"
 #include "Headers/Math/Vector/Vector3Math.hpp"
-#include "Headers/Editor/AssetBrowser.hpp"
+#include "Headers/Editor/AssetBrowser/AssetBrowser.hpp"
 #include "Headers/Engine/Local/Local.hpp"
 #include "Headers/Objects/SectorPreset.hpp"
 #include "Headers/Runtime/RuntimeEditor/TransformGizmo.hpp"

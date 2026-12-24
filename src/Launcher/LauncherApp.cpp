@@ -2,8 +2,8 @@
 // Created by berke on 5/4/2026.
 //
 #include "Headers/Launcher/LauncherApp.hpp"
-#include "Headers/Editor/SearchCombo.hpp"
-#include "Headers/Editor/EditorStyle.hpp"
+#include "Headers/Editor/Widgets/SearchCombo.hpp"
+#include "Headers/Editor/Widgets/EditorStyle.hpp"
 
 #include <algorithm>
 #include <array>

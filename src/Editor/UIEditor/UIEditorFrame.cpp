@@ -9,7 +9,7 @@
 // and the hover / drag tag after everything.
 
 #include "../EditorInternal.hpp"
-#include "../Editor2DCanvas.hpp"
+#include "../Widgets/Editor2DCanvas.hpp"
 
 #include "Headers/Runtime/Gameplay/UIButtonSystem.hpp"
 #include "Headers/Engine/InputManager.hpp"

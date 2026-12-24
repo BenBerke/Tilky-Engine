@@ -84,7 +84,7 @@ Use the wrappers for existing components as references.
 1. Add a new property for the component
 2. Existing code should provide enough context to add a new component
 
-## 7. `src/Editor/ImGuiDrawFunctions.cpp`
+## 7. `src/Editor/Widgets/ImGuiDrawFunctions.cpp`
 
 1. Open `DrawComponentEditor()`.
 

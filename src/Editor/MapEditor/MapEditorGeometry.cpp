@@ -31,7 +31,7 @@
 #include "Headers/Objects/EntityTransfer.hpp"
 #include "Headers/Objects/Prefab.hpp"
 #include "Headers/Objects/SectorPreset.hpp"
-#include "Headers/Editor/ImGuiDrawFunctions.hpp"
+#include "Headers/Editor/Widgets/ImGuiDrawFunctions.hpp"
 #include "Headers/Project/DefaultAssets.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/TagRegistry.hpp"

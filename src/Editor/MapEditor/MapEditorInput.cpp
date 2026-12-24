@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "../EditorInternal.hpp"
-#include "Headers/Editor/Comments.hpp"
+#include "Headers/Editor/MapEditor/Comments.hpp"
 
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -19,10 +19,10 @@
 #include "Headers/Runtime/LevelSystem.hpp"
 #include "Headers/Map/MapTopology.hpp"
 #include "Headers/Math/Geometry/Geometry.hpp"
-#include "Headers/Editor/EventLinks.hpp"
+#include "Headers/Editor/MapEditor/EventLinks.hpp"
 #include "Headers/Math/Vector/Vector2Math.hpp"
 #include "Headers/Engine/Local/Local.hpp"
-#include "Headers/Editor/ImGuiDrawFunctions.hpp"
+#include "Headers/Editor/Widgets/ImGuiDrawFunctions.hpp"
 #include "Headers/Math/Constants.hpp"
 #include "Headers/Runtime/RuntimeSession.hpp"
 #include "Headers/Runtime/RuntimeEditor/RuntimeEditor.hpp"

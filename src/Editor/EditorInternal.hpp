@@ -2,15 +2,15 @@
 
 #include <functional>
 #include "../../Headers/Editor/Editor.hpp"
-#include "../../Headers/Editor/AssetBrowser.hpp"
+#include "../../Headers/Editor/AssetBrowser/AssetBrowser.hpp"
 
 #include "Headers/Objects/Wall.hpp"
 #include "Headers/Objects/Sector.hpp"
 #include "Headers/Objects/Level.hpp"
 #include "Headers/Objects/ComponentRegistry.hpp"
 #include "Headers/Map/LevelManager.hpp"
-#include "Headers/Editor/WallSnap.hpp"
-#include "Headers/Editor/EditorTextureCache.hpp"
+#include "Headers/Editor/MapEditor/WallSnap.hpp"
+#include "Headers/Editor/AssetBrowser/EditorTextureCache.hpp"
 #include "Headers/Runtime/RuntimeEditor/TransformGizmo.hpp"
 
 #include <cstdint>

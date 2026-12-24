@@ -21,9 +21,9 @@
 #include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
 #include "Headers/Editor/Editor.hpp"
-#include "Headers/Editor/ImGuiDrawFunctions.hpp"
-#include "Headers/Editor/ScriptIntellisense.hpp"
-#include "Headers/Editor/ScriptTypeCheck.hpp"
+#include "Headers/Editor/Widgets/ImGuiDrawFunctions.hpp"
+#include "Headers/Editor/CodeEditor/ScriptIntellisense.hpp"
+#include "Headers/Editor/CodeEditor/ScriptTypeCheck.hpp"
 #include "Headers/Engine/InputManager.hpp"
 #include "Headers/Engine/Local/Local.hpp"
 #include "Headers/Map/LevelManager.hpp"

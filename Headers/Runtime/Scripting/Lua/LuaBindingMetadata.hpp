@@ -109,6 +109,10 @@ namespace LuaBindingMetadata {
     // alongside its luau::new_usertype<>() registration.
     void RegisterType(TypeDoc type);
 
+    // True for a type that only names whole numbers: a global enum table, or
+    // one documented as a plain type (ColliderType, HeightMode, ...).
+    [[nodiscard]] bool IsEnum(const TypeDoc& type);
+
     // Every type registered so far, in registration order.
     const std::vector<TypeDoc>& AllTypes();
 

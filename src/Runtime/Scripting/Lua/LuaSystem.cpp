@@ -17,6 +17,7 @@
 #include "Headers/Objects/ScriptPublicType.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/RuntimeEditor/EditorFunctions.hpp"
+#include "Headers/Editor/VS/VSFile.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaScriptRuntime.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaWrapperCache.hpp"
@@ -316,7 +317,13 @@ namespace {
     // the standalone game (its field manifest sits next to it, see
     // GetScriptFieldsPathFromId).
     fs::path GetScriptPathFromId(const std::string& assetId) {
-        return ProjectManager::GetAssetsPath() / (assetId + (BuildVariant::IsStandalone() ? ".luac" : ".lua"));
+        if (BuildVariant::IsStandalone()) return ProjectManager::GetAssetsPath() / (assetId + ".luac");
+        return VS::FindScriptFile(ProjectManager::GetAssetsPath() / assetId);
+    }
+
+    // A file GetScriptPathFromId can return.
+    bool IsScriptFile(const fs::path& file) {
+        return BuildVariant::IsStandalone() ? file.extension() == ".luac" : file.extension() == ".lua" || VS::IsVisualScript(file);
     }
 
     fs::path GetScriptFieldsPathFromId(const std::string& assetId) {
@@ -330,18 +337,18 @@ namespace {
     std::string FindScriptIdByName(const std::string& rawName) {
         std::string name = rawName;
         std::ranges::replace(name, '\\', '/');
-        if (name.ends_with(".lua")) name.resize(name.size() - 4);
+        for (const std::string_view extension : {std::string_view(".lua"), VS::kExtension})
+            if (name.ends_with(extension)) name.resize(name.size() - extension.size());
 
         if (name.empty()) throw luau::error("AddComponent: the script name is empty");
         if (AssetFS::Exists(GetScriptPathFromId(name))) return name;
 
-        const fs::path extension = BuildVariant::IsStandalone() ? ".luac" : ".lua";
         const fs::path assets = ProjectManager::GetAssetsPath();
         std::vector<std::string> matches;
 
         if (AssetFS::IsPacked()) {
             for (const fs::path& file : AssetFS::ListPackedFiles(assets, true)) {
-                if (file.extension() != extension) continue;
+                if (!IsScriptFile(file)) continue;
 
                 const std::string id = NormalizeScriptId(file.lexically_relative(assets).generic_string());
                 if (id.ends_with("/" + name)) matches.push_back(id);
@@ -349,17 +356,20 @@ namespace {
         }
         else {
             for (const fs::path& file : *AssetFileIndex::Files(assets)) {
-                if (file.extension() != extension) continue;
+                if (!IsScriptFile(file)) continue;
 
                 const std::string id = NormalizeScriptId(file.lexically_relative(assets).generic_string());
                 if (id.ends_with("/" + name)) matches.push_back(id);
             }
         }
 
+        // A .lua and a Visual Script of the same name are one script (the .lua).
+        std::ranges::sort(matches);
+        matches.erase(std::ranges::unique(matches).begin(), matches.end());
+
         if (matches.empty()) throw luau::error(fmt::format("AddComponent: there is no script \"{}\" under Assets", rawName));
 
         if (matches.size() > 1) {
-            std::ranges::sort(matches);
             throw luau::error(fmt::format("AddComponent: \"{}\" matches several scripts ({}) - write more of its path",
                                          rawName, fmt::join(matches, ", ")));
         }
@@ -369,7 +379,8 @@ namespace {
 
     // The name Lua errors use for a script: its Assets-relative path.
     std::string ScriptChunkName(const std::string& assetId) {
-        return assetId + ".lua";
+        const bool visual = !BuildVariant::IsStandalone() && VS::IsVisualScript(GetScriptPathFromId(assetId));
+        return assetId + (visual ? std::string(VS::kExtension) : ".lua");
     }
 
     // `expose` fields belong to their own script; reaching one through a
@@ -740,7 +751,13 @@ namespace {
     // The editor compiles the source script.
     void CompileScriptAsset(ScriptAsset& asset) {
         std::string source;
-        if (!ReadWholeFile(asset.path, source)) {
+        if (VS::IsVisualScript(asset.path)) {
+            if (std::string error; !VS::ReadScriptSource(asset.path, source, &error)) {
+                asset.compileError = fmt::format("{}: {}", ScriptChunkName(asset.assetId), error);
+                return;
+            }
+        }
+        else if (!ReadWholeFile(asset.path, source)) {
             asset.compileError = fmt::format("{}: could not open the file", ScriptChunkName(asset.assetId));
             return;
         }
@@ -798,7 +815,7 @@ namespace {
 
         const auto it = scriptAssets.find(assetId);
 
-        if (it != scriptAssets.end() && it->second.lastWriteTime == lastWriteTime) return it->second;
+        if (it != scriptAssets.end() && it->second.lastWriteTime == lastWriteTime && it->second.path == path) return it->second;
 
         ScriptAsset asset;
         asset.assetId = assetId;
@@ -1563,17 +1580,17 @@ namespace {
 
     // Every script id under Assets ("Scripts/Weapon"), sorted.
     std::vector<std::string> AllScriptIds() {
-        const fs::path extension = BuildVariant::IsStandalone() ? ".luac" : ".lua";
         const fs::path assets = ProjectManager::GetAssetsPath();
         std::vector<std::string> ids;
 
         const auto add = [&](const fs::path& file) {
-            if (file.extension() == extension) ids.push_back(NormalizeScriptId(file.lexically_relative(assets).generic_string()));
+            if (IsScriptFile(file)) ids.push_back(NormalizeScriptId(file.lexically_relative(assets).generic_string()));
         };
         if (AssetFS::IsPacked()) for (const fs::path& file : AssetFS::ListPackedFiles(assets, true)) add(file);
         else for (const fs::path& file : *AssetFileIndex::Files(assets)) add(file);
 
         std::ranges::sort(ids);
+        ids.erase(std::ranges::unique(ids).begin(), ids.end());
         return ids;
     }
 

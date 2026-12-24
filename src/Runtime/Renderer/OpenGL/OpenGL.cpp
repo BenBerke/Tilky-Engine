@@ -6,7 +6,7 @@
 #include "imgui.h"
 #include "imgui_impl_opengl3.h"
 #include "imgui_impl_sdl3.h"
-#include "Headers/Editor/EditorStyle.hpp"
+#include "Headers/Editor/Widgets/EditorStyle.hpp"
 #endif
 
 #include "tracy/Tracy.hpp"
