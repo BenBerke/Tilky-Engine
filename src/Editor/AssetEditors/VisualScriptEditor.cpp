@@ -564,12 +564,25 @@ void VisualScriptEditor::DrawDocumentWindow(Document& document) {
 
         ImGui::SameLine();
         const float room = ImGui::GetContentRegionAvail().x;
-        const float codeWidth = document.showCode ? std::floor(room * 0.38f) : 0.0f;
-        DrawCanvas(document, ImVec2(std::max(60.0f, room - (codeWidth > 0.0f ? codeWidth + ImGui::GetStyle().ItemSpacing.x : 0.0f)), height));
         if (document.showCode) {
+            constexpr float MIN_WIDTH = 120.0f; // of the canvas and of the code
+            const float gap = ImGui::GetStyle().ItemSpacing.x, both = std::max(room - gap, MIN_WIDTH * 2.0f);
+            float code = std::clamp(document.codeWidth > 0.0f ? document.codeWidth : std::floor(room * 0.38f), MIN_WIDTH, both - MIN_WIDTH);
+            float canvas = both - code;
+
+            // A child window can't be resized by its left side, so the space between the two is dragged.
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            const float middle = std::floor(at.x + canvas + gap * 0.5f);
+            ImGui::PushStyleColor(ImGuiCol_Separator, IM_COL32_BLACK_TRANS); // only seen under the mouse, like the block list's
+            if (ImGui::SplitterBehavior(ImRect(middle - 1.0f, at.y, middle + 1.0f, at.y + height), ImGui::GetID("##resize_code"), ImGuiAxis_X,
+                                        &canvas, &code, MIN_WIDTH, MIN_WIDTH, gap * 0.5f)) document.codeWidth = code;
+            ImGui::PopStyleColor();
+
+            DrawCanvas(document, ImVec2(canvas, height));
             ImGui::SameLine();
-            DrawCode(document, ImVec2(codeWidth, height));
+            DrawCode(document, ImVec2(code, height));
         }
+        else DrawCanvas(document, ImVec2(std::max(60.0f, room), height));
         if (problemsHeight > 0.0f) DrawProblems(document, problemsHeight);
 
         DrawSlotPopup(document);

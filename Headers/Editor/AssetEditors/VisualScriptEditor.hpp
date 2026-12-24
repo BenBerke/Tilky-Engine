@@ -109,6 +109,7 @@ private:
         ImVec2 pan = {0.0f, 0.0f};
         float zoom = 1.0f;
         float paletteWidth = 270.0f;
+        float codeWidth = 0.0f; // 0: not resized yet
         bool showCode = false;
         VS::BlockId selected = VS::INVALID_ID;
         VS::BlockId centerOn = VS::INVALID_ID;
