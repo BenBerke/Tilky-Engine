@@ -54,9 +54,19 @@ namespace {
     const ImU32 CHECKER_LIGHT = IM_COL32(58, 58, 66, 255);
     const ImU32 PICTURE_BORDER = IM_COL32(85, 85, 95, 255);
 
-    // The texture a frame is shown with in the list and the preview: its
-    // first filled side, starting from the front (slot 0).
-    const std::string& FrameDisplayTexture(const FlipbookFrame& frame) {
+    // The texture slots' names, as in the slot grid.
+    constexpr const char* SIDE_NAMES[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+    constexpr int SIDE_COUNT = 8;
+
+    bool SideHasTexture(const FlipbookAsset& asset, const int side) {
+        return std::ranges::any_of(asset.frames, [side](const FlipbookFrame& frame) { return !frame.textures[side].empty(); });
+    }
+
+    // The texture a frame is shown with in the list: the previewed side, or
+    // its first filled one, starting from the front (slot 0).
+    const std::string& FrameDisplayTexture(const FlipbookFrame& frame, const int side) {
+        if (!frame.textures[side].empty()) return frame.textures[side];
+
         for (const std::string& texture : frame.textures)
             if (!texture.empty()) return texture;
 
@@ -173,6 +183,13 @@ void FlipbookEditor::Open(const fs::path& absolutePath) {
     document->path = path;
 
     FlipbookIO::Load(path, document->asset, &document->loadError);
+
+    // Open on a direction that has something to show.
+    for (int side = 0; side < SIDE_COUNT; ++side) {
+        if (!SideHasTexture(document->asset, side)) continue;
+        document->previewSide = side;
+        break;
+    }
 
     documents.push_back(std::move(document));
 }
@@ -360,6 +377,49 @@ void FlipbookEditor::DrawPreview(Document& document) {
     FlipbookFrame& frame = document.asset.frames[document.previewFrame];
     const ImGuiStyle& style = ImGui::GetStyle();
 
+    // Direction: a button per side, dimmed when no frame has a texture for
+    // it, between arrows that turn to the next one. Changing it doesn't stop
+    // playback.
+    {
+        const ImVec2 arrowSize(ImGui::GetFrameHeight(), ImGui::GetFrameHeight());
+        constexpr float GAP = 2.0f;
+
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(Get("flipbook_editor.direction").c_str());
+        ImGui::SameLine();
+
+        if (IconButton("turn_left", ICON_FA_CHEVRON_LEFT, "<", Get("flipbook_editor.turn_left"), arrowSize))
+            document.previewSide = (document.previewSide + SIDE_COUNT - 1) % SIDE_COUNT;
+
+        const float left = ImGui::GetItemRectMax().x + GAP;
+        const float right = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x - arrowSize.x - GAP;
+        const float width = std::clamp((right - left - GAP * (SIDE_COUNT - 1)) / SIDE_COUNT, 24.0f, 48.0f);
+
+        for (int side = 0; side < SIDE_COUNT; ++side) {
+            ImGui::SameLine(0.0f, GAP);
+
+            const bool shown = side == document.previewSide;
+            const bool filled = SideHasTexture(asset, side);
+            if (shown) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+            if (!filled) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, style.FramePadding.y));
+
+            const bool pressed = ImGui::Button(SIDE_NAMES[side], ImVec2(width, 0.0f));
+
+            ImGui::PopStyleVar();
+            if (!filled) ImGui::PopStyleColor();
+            if (shown) ImGui::PopStyleColor();
+
+            ImGuiDrawFunctions::Tooltip(Get(filled ? "editor.tooltip.flipbook_editor.direction"
+                                                   : "editor.tooltip.flipbook_editor.direction_empty").c_str());
+            if (pressed) document.previewSide = side;
+        }
+
+        ImGui::SameLine(0.0f, GAP);
+        if (IconButton("turn_right", ICON_FA_CHEVRON_RIGHT, ">", Get("flipbook_editor.turn_right"), arrowSize))
+            document.previewSide = (document.previewSide + 1) % SIDE_COUNT;
+    }
+
     // The stage: the shown frame large on the left, its 8 sides on the
     // right (same widget as the Edit window), so a texture can be dropped
     // straight onto the side it belongs to. Stacked when the window is narrow.
@@ -373,7 +433,7 @@ void FlipbookEditor::DrawPreview(Document& document) {
 
     const ImVec2 previewMin = ImGui::GetCursorScreenPos();
     ImGui::Dummy(ImVec2(previewSize, previewSize));
-    DrawPicture(ImGui::GetWindowDrawList(), FrameDisplayTexture(frame), previewMin, previewSize);
+    DrawPicture(ImGui::GetWindowDrawList(), frame.textures[document.previewSide], previewMin, previewSize);
 
     if (sideBySide) ImGui::SameLine(0.0f, style.ItemSpacing.x * 2.0f);
 
@@ -563,7 +623,7 @@ void FlipbookEditor::DrawFrameList(Document& document) {
                           ImGui::GetColorU32(ImGuiCol_TextDisabled), number.c_str());
 
         const ImVec2 thumbMin(rowMin.x + numberWidth + style.ItemSpacing.x, rowMin.y + (rowHeight - ROW_THUMB_SIZE) * 0.5f);
-        DrawPicture(drawList, FrameDisplayTexture(frame), thumbMin, ROW_THUMB_SIZE);
+        DrawPicture(drawList, FrameDisplayTexture(frame, document.previewSide), thumbMin, ROW_THUMB_SIZE);
 
         const float textX = thumbMin.x + ROW_THUMB_SIZE + style.ItemSpacing.x;
         const float textRight = rowMin.x + rowWidth - editButtonWidth - style.ItemSpacing.x;
@@ -739,7 +799,7 @@ void FlipbookEditor::DrawFrameEditorWindow(Document& document) {
         constexpr float HEADER_THUMB_SIZE = 48.0f;
         const ImVec2 thumbMin = ImGui::GetCursorScreenPos();
         ImGui::Dummy(ImVec2(HEADER_THUMB_SIZE, HEADER_THUMB_SIZE));
-        DrawPicture(ImGui::GetWindowDrawList(), FrameDisplayTexture(frame), thumbMin, HEADER_THUMB_SIZE);
+        DrawPicture(ImGui::GetWindowDrawList(), FrameDisplayTexture(frame, document.previewSide), thumbMin, HEADER_THUMB_SIZE);
 
         ImGui::SameLine();
         ImGui::BeginGroup();

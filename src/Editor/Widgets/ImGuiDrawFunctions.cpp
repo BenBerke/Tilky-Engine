@@ -55,6 +55,7 @@
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
 #include "Headers/Runtime/Sound/SoundManager.hpp"
 #include "Headers/Objects/FlipbookAsset.hpp"
+#include "Headers/Runtime/Gameplay/FlipbookSystem.hpp"
 #include "Headers/Objects/Prefab.hpp"
 #include "Headers/Objects/SectorPreset.hpp"
 #include "Headers/Map/LevelSerialization.hpp"
@@ -991,6 +992,20 @@ namespace ImGuiDrawFunctions {
 
     void PopQuietHeaderStyle() { ImGui::PopStyleColor(3); }
 
+    // A collapsible row inside a component (a flipbook, a texture frame): only
+    // the triangle, no background, so it doesn't read as a component header.
+    // The caller draws the title over it. Open = ImGui::TreePop() is needed.
+    static bool MiniHeader(const char *id) {
+        constexpr ImVec4 none{0.0f, 0.0f, 0.0f, 0.0f};
+        ImGui::PushStyleColor(ImGuiCol_Header, none);
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, none);
+        ImGui::PushStyleColor(ImGuiCol_HeaderActive, none);
+        const bool open = ImGui::TreeNodeEx(id, ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_AllowOverlap |
+                                                ImGuiTreeNodeFlags_FramePadding);
+        ImGui::PopStyleColor(3);
+        return open;
+    }
+
     bool FoldoutSection(const std::string &title, const std::string &key, const int count, const bool defaultOpen,
                         bool *menuPressed, const std::function<void()> &onHeaderItem) {
         // A skipped window draws no header, which would read as "closed".
@@ -1163,6 +1178,465 @@ namespace ImGuiDrawFunctions {
         return pressed;
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    //  Flipbook component: its list
+    // ─────────────────────────────────────────────────────────────────────────
+
+    static const char *FlipbookLoopModeKey(const FlipbookLoopMode mode) {
+        switch (mode) {
+            case FlipbookLoopMode::Once: return "flipbook_editor.loop_mode.once";
+            case FlipbookLoopMode::Loop: return "flipbook_editor.loop_mode.loop";
+            case FlipbookLoopMode::PingPong: return "flipbook_editor.loop_mode.ping_pong";
+        }
+        return "flipbook_editor.loop_mode.loop";
+    }
+
+    static const FlipbookAsset *FlipbookAssetOf(const std::string &fileName) {
+        return fileName.empty() ? nullptr : FlipbookLibrary::Get(fileName);
+    }
+
+    // How the row plays, or nothing when that's up to a file that can't be read.
+    static std::optional<FlipbookLoopMode> FlipbookRowLoopMode(const FlipbookEntry &entry) {
+        if (entry.loopMode != FLIPBOOK_LOOP_SAME_AS_FILE) return static_cast<FlipbookLoopMode>(entry.loopMode);
+        if (const FlipbookAsset *asset = FlipbookAssetOf(entry.fileName)) return asset->loopMode;
+        return std::nullopt;
+    }
+
+    // `name`, or "name 2", "name 3"... when another row has it.
+    static std::string UniqueFlipbookName(const ComponentFlipbook &c, const std::string &name, const std::uint32_t ownID) {
+        if (name.empty()) return name;
+        std::string unique = name;
+        for (int number = 2;; ++number) {
+            const FlipbookEntry *taken = nullptr;
+            for (const FlipbookEntry &entry : c.flipbooks) if (entry.id != ownID && entry.name == unique) taken = &entry;
+            if (taken == nullptr) return unique;
+            unique = name + " " + std::to_string(number);
+        }
+    }
+
+    static FlipbookEntry &AddFlipbookRow(ComponentFlipbook &c, const std::string &fileName) {
+        FlipbookEntry entry;
+        for (const FlipbookEntry &other : c.flipbooks) entry.id = std::max(entry.id, other.id);
+        ++entry.id;
+        entry.fileName = fileName;
+        entry.name = UniqueFlipbookName(c, FlipbookSystem::NameOfFile(fileName), entry.id);
+        c.flipbooks.push_back(std::move(entry));
+        return c.flipbooks.back();
+    }
+
+    // The component's one flipbook as the first row of a list.
+    static void MakeFlipbookList(ComponentFlipbook &c) {
+        if (c.flipbooks.empty()) c.startWith = AddFlipbookRow(c, c.flipbookFileName).id;
+    }
+
+    static void SetFlipbookRowFile(ComponentFlipbook &c, FlipbookEntry &entry, const std::string &fileName) {
+        // A name nobody typed follows the file.
+        const std::string oldName = FlipbookSystem::NameOfFile(entry.fileName);
+        const bool followsFile = entry.name.empty() ||
+                                 (!oldName.empty() && entry.name == UniqueFlipbookName(c, oldName, entry.id));
+        entry.fileName = fileName;
+        if (followsFile) entry.name = UniqueFlipbookName(c, FlipbookSystem::NameOfFile(fileName), entry.id);
+    }
+
+    static void RemoveFlipbookRow(ComponentFlipbook &c, const size_t index) {
+        const std::uint32_t id = c.flipbooks[index].id;
+        c.flipbooks.erase(c.flipbooks.begin() + static_cast<std::ptrdiff_t>(index));
+        for (FlipbookEntry &entry : c.flipbooks) if (entry.thenPlay == id) entry.thenPlay = 0;
+        if (c.startWith == id) c.startWith = c.flipbooks.empty() ? 0 : c.flipbooks.front().id;
+        if (c.flipbooks.empty()) c.flipbookFileName.clear();
+    }
+
+    // Editing only: the file field names the starting row's file, and a list
+    // that says nothing more than that file isn't kept.
+    static void TidyFlipbookList(ComponentFlipbook &c) {
+        if (c.started || c.flipbooks.empty()) return;
+
+        if (const FlipbookEntry *start = FlipbookSystem::StartEntry(c)) c.flipbookFileName = start->fileName;
+
+        const FlipbookEntry &first = c.flipbooks.front();
+        if (c.flipbooks.size() == 1 && first.name == FlipbookSystem::NameOfFile(first.fileName) &&
+            first.loopMode == FLIPBOOK_LOOP_SAME_AS_FILE && first.speed == 1.0f) {
+            c.flipbooks.clear();
+            c.startWith = 0;
+            c.usePriority = false;
+        }
+    }
+
+    // Loop: the file's own mode, or one that replaces it here.
+    static bool FlipbookLoopCombo(int &loopMode, const std::string &fileName) {
+        const auto label = [&](const int mode) {
+            if (mode != FLIPBOOK_LOOP_SAME_AS_FILE) return Get(FlipbookLoopModeKey(static_cast<FlipbookLoopMode>(mode)));
+            std::string text = Get("component.flipbook.loop.same_as_file");
+            if (const FlipbookAsset *asset = FlipbookAssetOf(fileName)) text += " (" + Get(FlipbookLoopModeKey(asset->loopMode)) + ")";
+            return text;
+        };
+
+        bool changed = false;
+        if (SearchCombo::Begin(LabelRow(Get("component.flipbook.loop")).c_str(), label(loopMode).c_str())) {
+            for (int mode = FLIPBOOK_LOOP_SAME_AS_FILE; mode <= static_cast<int>(FlipbookLoopMode::PingPong); ++mode) {
+                if (!SearchCombo::Item(label(mode).c_str(), loopMode == mode)) continue;
+                loopMode = mode;
+                changed = true;
+            }
+            SearchCombo::End();
+        }
+        Tooltip(Get("editor.tooltip.component.flipbook.loop").c_str());
+        return changed;
+    }
+
+    struct FlipbookRowPayload {
+        ComponentInstanceID instanceID;
+        size_t index;
+    };
+
+    // What a row's header asked for; applied after the rows are drawn.
+    struct FlipbookRowAction {
+        enum class Kind { None, Move, Duplicate, Remove } kind = Kind::None;
+        size_t index = 0;
+        size_t target = 0;
+    };
+
+    // "Attack    Once -> Idle": a collapsible header, dragged to reorder,
+    // with a ⋮ menu.
+    static bool FlipbookRowHeader(const ComponentFlipbook &c, const size_t index, const bool problem, FlipbookRowAction &action) {
+        const FlipbookEntry &entry = c.flipbooks[index];
+        const ImGuiStyle &style = ImGui::GetStyle();
+
+        const bool open = MiniHeader("##flipbook_row");
+
+        const ImVec2 headerMin = ImGui::GetItemRectMin();
+        const ImVec2 headerMax = ImGui::GetItemRectMax();
+        const ImVec2 afterHeader = ImGui::GetCursorScreenPos();
+        const float height = headerMax.y - headerMin.y;
+        const bool openMenu = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+
+        const std::string title = !entry.name.empty() ? entry.name : Get("component.flipbook.unnamed");
+        Tooltip(Get(c.usePriority ? "editor.tooltip.component.flipbook.row_priority" : "editor.tooltip.component.flipbook.row").c_str());
+
+        if (ImGui::BeginDragDropSource()) {
+            const FlipbookRowPayload payload{c.instanceID, index};
+            ImGui::SetDragDropPayload("TILKY_FLIPBOOK_ROW", &payload, sizeof(payload));
+            ImGui::TextUnformatted(title.c_str());
+            ImGui::EndDragDropSource();
+        }
+
+        if (ImGui::BeginDragDropTarget()) {
+            if (const ImGuiPayload *dropped = ImGui::AcceptDragDropPayload("TILKY_FLIPBOOK_ROW")) {
+                const auto *payload = static_cast<const FlipbookRowPayload *>(dropped->Data);
+                if (payload->instanceID == c.instanceID) action = {FlipbookRowAction::Kind::Move, payload->index, index};
+            }
+            ImGui::EndDragDropTarget();
+        }
+
+        std::string detail;
+        if (const std::optional<FlipbookLoopMode> mode = FlipbookRowLoopMode(entry)) {
+            detail = Get(FlipbookLoopModeKey(*mode));
+            if (*mode == FlipbookLoopMode::Once)
+                if (const FlipbookEntry *next = FlipbookSystem::FindEntry(c, entry.thenPlay)) detail += " -> " + next->name;
+        }
+
+        // The one showing right now (Play) has its name in the accent colour.
+        const bool showing = c.started && c.currentEntryID == entry.id;
+        const ImU32 titleColor = problem ? IM_COL32(242, 166, 76, 255) : ImGui::GetColorU32(showing ? ImGuiCol_CheckMark : ImGuiCol_Text);
+
+        ImDrawList *drawList = ImGui::GetWindowDrawList();
+        const float x = headerMin.x + ImGui::GetTreeNodeToLabelSpacing();
+        const float right = headerMax.x - height;
+        const float textY = headerMin.y + (height - ImGui::GetTextLineHeight()) * 0.5f;
+        const float titleEnd = x + ImGui::CalcTextSize(title.c_str()).x + style.ItemSpacing.x * 2.0f;
+
+        drawList->PushClipRect(ImVec2(x, headerMin.y), ImVec2(right, headerMax.y), true);
+        drawList->AddText(ImVec2(x, textY), titleColor, title.c_str());
+        drawList->AddText(ImVec2(std::max(titleEnd, right - ImGui::CalcTextSize(detail.c_str()).x - style.ItemSpacing.x), textY),
+                          ImGui::GetColorU32(ImGuiCol_TextDisabled), detail.c_str());
+        drawList->PopClipRect();
+
+        ImGui::SetCursorScreenPos(ImVec2(right, headerMin.y));
+        if (MenuDotsButton("##row_menu", height) || openMenu) ImGui::OpenPopup("row_menu");
+
+        if (ImGui::BeginPopup("row_menu")) {
+            if (MenuAction(Get("entity.component_menu.move_up"), nullptr, index > 0))
+                action = {FlipbookRowAction::Kind::Move, index, index - 1};
+            if (MenuAction(Get("entity.component_menu.move_down"), nullptr, index + 1 < c.flipbooks.size()))
+                action = {FlipbookRowAction::Kind::Move, index, index + 1};
+            if (MenuAction(Get("flipbook_editor.duplicate"))) action = {FlipbookRowAction::Kind::Duplicate, index};
+            ImGui::Separator();
+            if (DangerMenuAction(Get("common.delete"))) action = {FlipbookRowAction::Kind::Remove, index};
+            ImGui::EndPopup();
+        }
+
+        ImGui::SetCursorScreenPos(afterHeader);
+        ImGui::Dummy(ImVec2(0.0f, 0.0f));
+        return open;
+    }
+
+    static void ApplyFlipbookRowAction(ComponentFlipbook &c, const FlipbookRowAction &action) {
+        if (action.kind == FlipbookRowAction::Kind::None || action.index >= c.flipbooks.size()) return;
+        const auto at = [&](const size_t index) { return c.flipbooks.begin() + static_cast<std::ptrdiff_t>(index); };
+
+        switch (action.kind) {
+            case FlipbookRowAction::Kind::None: break;
+            case FlipbookRowAction::Kind::Move: {
+                if (action.target >= c.flipbooks.size() || action.target == action.index) break;
+                FlipbookEntry moved = std::move(c.flipbooks[action.index]);
+                c.flipbooks.erase(at(action.index));
+                c.flipbooks.insert(at(action.target), std::move(moved));
+                break;
+            }
+            case FlipbookRowAction::Kind::Duplicate: {
+                FlipbookEntry copy = c.flipbooks[action.index];
+                AddFlipbookRow(c, copy.fileName);
+                copy.id = c.flipbooks.back().id;
+                c.flipbooks.pop_back();
+                copy.name = UniqueFlipbookName(c, copy.name, copy.id);
+                c.flipbooks.insert(at(action.index + 1), std::move(copy));
+                break;
+            }
+            case FlipbookRowAction::Kind::Remove: RemoveFlipbookRow(c, action.index); break;
+        }
+    }
+
+    // Problems that would show up in game as a blank sprite: a file that
+    // can't be read, frames with no texture on a side the sprite shows.
+    static std::vector<std::string> FlipbookFileProblems(const std::string &fileName, const std::span<const int> usedSlots) {
+        if (fileName.empty()) return {};
+        const FlipbookAsset *asset = FlipbookLibrary::Get(fileName);
+        if (asset == nullptr) return {Get("component.flipbook.missing_file")};
+
+        static constexpr const char *SIDE_NAMES[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+        std::vector<std::string> problems;
+        for (const FlipbookFrame &frame : asset->frames) {
+            std::string missing;
+            for (const int slot : usedSlots)
+                if (frame.textures[slot].empty()) missing += std::string(missing.empty() ? "" : ", ") + SIDE_NAMES[slot];
+            if (!missing.empty()) problems.push_back(Get("component.flipbook.missing_sides") + " '" + frame.name + "': " + missing);
+        }
+        return problems;
+    }
+
+    static void FlipbookOpenEditorButton(const std::string &fileName) {
+        if (!fileName.empty() && ImGui::SmallButton(Get("component.flipbook.open_editor").c_str()))
+            MapEditorInternal::assetBrowser.RequestOpenFlipbook(ProjectManager::GetAssetsPath() / fileName);
+    }
+
+    static void DrawFlipbookInspector(Entity &entity, ComponentFlipbook &c, const bool draggable) {
+        // On a UI entity it drives a UI Sprite, which only ever shows slot 0.
+        const bool uiEntity = entity.HasComponent<ComponentUITransform>();
+
+        std::vector<ComponentInstanceID> sprites;
+        if (uiEntity) for (const ComponentUISprite *sprite : entity.GetComponents<ComponentUISprite>()) sprites.push_back(sprite->instanceID);
+        else for (const ComponentSprite *sprite : entity.GetComponents<ComponentSprite>()) sprites.push_back(sprite->instanceID);
+
+        // Which of the entity's sprites it drives. "First sprite" follows
+        // whichever sprite is first, even after reordering.
+        int selectedSprite = -1;
+        for (int i = 0; i < static_cast<int>(sprites.size()); ++i)
+            if (sprites[i] == c.spriteInstanceID) selectedSprite = i;
+
+        // The slots the driven sprite actually draws: a UI Sprite only slot
+        // 0, a Sprite whatever its side count uses.
+        static constexpr int SINGLE_SLOTS[] = {0};
+        static constexpr int SIDE_90_SLOTS[] = {0, 2, 4, 6};
+        static constexpr int SIDE_45_SLOTS[] = {0, 1, 2, 3, 4, 5, 6, 7};
+        std::span<const int> usedSlots = SINGLE_SLOTS;
+        if (sprites.empty()) usedSlots = {};
+        else if (!uiEntity) {
+            const ComponentSprite *target = entity.GetComponentInstance<ComponentSprite>(sprites[std::max(selectedSprite, 0)]);
+            if (target != nullptr && target->sideCount == SIDECOUNT_90) usedSlots = SIDE_90_SLOTS;
+            else if (target != nullptr && target->sideCount == SIDECOUNT_45) usedSlots = SIDE_45_SLOTS;
+        }
+
+        const bool list = c.flipbooks.size() > 1;
+
+        BeginSection(Get("component.flipbook.section").c_str());
+
+        if (sprites.empty()) WarningText(Get("component.flipbook.no_sprite").c_str());
+
+        if (!list) {
+            // One flipbook: just its fields. It becomes a list row when it
+            // needs more than a file.
+            PrefabField prefabField(c.flipbooks.empty() ? "flipbookFileName" : "flipbooks");
+
+            // The last row left of a list keeps the name scripts may use.
+            if (!c.flipbooks.empty() && c.flipbooks.front().name != FlipbookSystem::NameOfFile(c.flipbooks.front().fileName)) {
+                RowLabel(Get("component.flipbook.name").c_str());
+                ImGui::InputText("##name", &c.flipbooks.front().name);
+                Tooltip(Get("editor.tooltip.component.flipbook.name").c_str());
+            }
+
+            std::string fileName = c.flipbooks.empty() ? c.flipbookFileName : c.flipbooks.front().fileName;
+            if (MapEditorInternal::DrawAssetField(Get("component.flipbook.file_name").c_str(), fileName, AssetKind::Flipbook)) {
+                if (c.flipbooks.empty()) c.flipbookFileName = fileName;
+                else SetFlipbookRowFile(c, c.flipbooks.front(), fileName);
+            }
+            Tooltip(Get("editor.tooltip.component.flipbook.file_name").c_str());
+
+            FlipbookOpenEditorButton(fileName);
+
+            int loopMode = c.flipbooks.empty() ? FLIPBOOK_LOOP_SAME_AS_FILE : c.flipbooks.front().loopMode;
+            if (!fileName.empty() && FlipbookLoopCombo(loopMode, fileName)) {
+                MakeFlipbookList(c);
+                c.flipbooks.front().loopMode = loopMode;
+            }
+        }
+
+        {
+            PrefabField prefabField("speed");
+            InputOrDrag(LabelRow(Get("component.flipbook.speed")).c_str(), &c.speed, draggable, 0.01f);
+            Tooltip(Get("editor.tooltip.component.flipbook.speed").c_str());
+        }
+
+        // Only a question when there are several.
+        if (sprites.size() > 1) {
+            PrefabField prefabField("spriteInstanceID");
+            const auto spriteLabel = [&](const int index) {
+                return index < 0
+                    ? Get("component.flipbook.first_sprite")
+                    : Get(uiEntity ? "component.ui_sprite" : "component.sprite") + " " + std::to_string(index + 1);
+            };
+
+            if (SearchCombo::Begin(LabelRow(Get("component.flipbook.sprite")).c_str(), spriteLabel(selectedSprite).c_str())) {
+                if (SearchCombo::Item(spriteLabel(-1).c_str(), selectedSprite == -1))
+                    c.spriteInstanceID = INVALID_COMPONENT_INSTANCE_ID;
+
+                for (int i = 0; i < static_cast<int>(sprites.size()); ++i) {
+                    ImGui::PushID(i);
+                    if (SearchCombo::Item(spriteLabel(i).c_str(), selectedSprite == i))
+                        c.spriteInstanceID = sprites[i];
+                    ImGui::PopID();
+                }
+
+                SearchCombo::End();
+            }
+            Tooltip(Get("editor.tooltip.component.flipbook.sprite").c_str());
+        }
+
+        if (list) {
+            PrefabField prefabField("startWith");
+            const FlipbookEntry *start = FlipbookSystem::StartEntry(c);
+            const auto rowLabel = [](const FlipbookEntry &entry) {
+                return (entry.name.empty() ? Get("component.flipbook.unnamed") : entry.name) + "##" + std::to_string(entry.id);
+            };
+
+            if (SearchCombo::Begin(LabelRow(Get("component.flipbook.start_with")).c_str(),
+                                   start->name.empty() ? Get("component.flipbook.unnamed").c_str() : start->name.c_str())) {
+                for (const FlipbookEntry &entry : c.flipbooks)
+                    if (SearchCombo::Item(rowLabel(entry).c_str(), &entry == start)) c.startWith = entry.id;
+                SearchCombo::End();
+            }
+            Tooltip(Get("editor.tooltip.component.flipbook.start_with").c_str());
+        }
+
+        {
+            // Follows the file until it's clicked.
+            PrefabField prefabField("playOnStart");
+            const FlipbookEntry *start = FlipbookSystem::StartEntry(c);
+            const FlipbookAsset *asset = FlipbookAssetOf(start != nullptr ? start->fileName : c.flipbookFileName);
+            bool playOnStart = c.playOnStart == FlipbookPlayOnStart::SAME_AS_FILE ? asset == nullptr || asset->playOnStart
+                                                                                 : c.playOnStart == FlipbookPlayOnStart::YES;
+            if (CheckboxRow(Get("component.flipbook.play_on_start").c_str(), &playOnStart))
+                c.playOnStart = playOnStart ? FlipbookPlayOnStart::YES : FlipbookPlayOnStart::NO;
+            Tooltip(Get("editor.tooltip.component.flipbook.play_on_start").c_str());
+        }
+
+        if (list) {
+            PrefabField prefabField("usePriority");
+            CheckboxRow(Get("component.flipbook.use_priority").c_str(), &c.usePriority);
+            Tooltip(Get("editor.tooltip.component.flipbook.use_priority").c_str());
+        }
+
+        if (!list) {
+            for (const std::string &problem : FlipbookFileProblems(c.flipbooks.empty() ? c.flipbookFileName : c.flipbooks.front().fileName, usedSlots))
+                WarningText(problem.c_str());
+        }
+
+        ImGui::Spacing();
+
+        {
+            PrefabField prefabField("flipbooks");
+            FlipbookRowAction action;
+
+            // The row + Add Flipbook just made: it opens by itself, to be filled in.
+            static ComponentInstanceID addedTo = INVALID_COMPONENT_INSTANCE_ID;
+            static std::uint32_t addedRow = 0;
+
+            for (size_t i = 0; list && i < c.flipbooks.size(); ++i) {
+                FlipbookEntry &entry = c.flipbooks[i];
+                ImGui::PushID(static_cast<int>(entry.id));
+
+                const std::vector<std::string> problems = FlipbookFileProblems(entry.fileName, usedSlots);
+
+                if (addedTo == c.instanceID && addedRow == entry.id) {
+                    ImGui::SetNextItemOpen(true);
+                    addedRow = 0;
+                }
+
+                if (FlipbookRowHeader(c, i, !problems.empty(), action)) {
+                    RowLabel(Get("component.flipbook.name").c_str());
+                    ImGui::InputText("##name", &entry.name);
+                    Tooltip(Get("editor.tooltip.component.flipbook.name").c_str());
+
+                    const bool nameTaken = std::ranges::any_of(c.flipbooks, [&](const FlipbookEntry &other) {
+                        return other.id != entry.id && !entry.name.empty() && other.name == entry.name;
+                    });
+                    if (nameTaken) WarningText(Get("component.flipbook.name_taken").c_str());
+
+                    std::string fileName = entry.fileName;
+                    if (MapEditorInternal::DrawAssetField(Get("component.flipbook.file_name").c_str(), fileName, AssetKind::Flipbook))
+                        SetFlipbookRowFile(c, entry, fileName);
+                    FlipbookOpenEditorButton(entry.fileName);
+
+                    FlipbookLoopCombo(entry.loopMode, entry.fileName);
+
+                    InputOrDrag(LabelRow(Get("component.flipbook.speed")).c_str(), &entry.speed, draggable, 0.01f);
+                    Tooltip(Get("editor.tooltip.component.flipbook.row_speed").c_str());
+
+                    if (FlipbookRowLoopMode(entry) == FlipbookLoopMode::Once) {
+                        const FlipbookEntry *next = FlipbookSystem::FindEntry(c, entry.thenPlay);
+                        const std::string nothing = Get("component.flipbook.then_play.nothing");
+                        if (SearchCombo::Begin(LabelRow(Get("component.flipbook.then_play")).c_str(), next != nullptr ? next->name.c_str() : nothing.c_str())) {
+                            if (SearchCombo::Item(nothing.c_str(), next == nullptr)) entry.thenPlay = 0;
+                            for (const FlipbookEntry &other : c.flipbooks) {
+                                if (other.id == entry.id) continue;
+                                const std::string label = (other.name.empty() ? Get("component.flipbook.unnamed") : other.name) + "##" + std::to_string(other.id);
+                                if (SearchCombo::Item(label.c_str(), next == &other)) entry.thenPlay = other.id;
+                            }
+                            SearchCombo::End();
+                        }
+                        Tooltip(Get("editor.tooltip.component.flipbook.then_play").c_str());
+                    }
+
+                    for (const std::string &problem : problems) WarningText(problem.c_str());
+                    ImGui::TreePop();
+                }
+
+                ImGui::PopID();
+            }
+
+            ApplyFlipbookRowAction(c, action);
+
+            const auto addRow = [&](const std::string &fileName) {
+                MakeFlipbookList(c);
+                addedRow = AddFlipbookRow(c, fileName).id;
+                addedTo = c.instanceID;
+            };
+
+            if (list || !c.flipbookFileName.empty()) {
+                if (ImGui::Button(("+ " + Get("component.flipbook.add")).c_str(), ImVec2(-FLT_MIN, 0.0f))) addRow({});
+                Tooltip(Get("editor.tooltip.component.flipbook.add").c_str());
+
+                if (ImGui::BeginDragDropTarget()) {
+                    if (const ImGuiPayload *dropped = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::Flipbook)))
+                        addRow(AssetBrowser::ToAssetReference(static_cast<const char *>(dropped->Data), AssetKind::Flipbook));
+                    ImGui::EndDragDropTarget();
+                }
+            }
+        }
+
+        TidyFlipbookList(c);
+        EndSection();
+    }
+
     // A small red button, for the header row and card corners.
     static bool SmallDangerButton(const char *label) {
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.65f, 0.12f, 0.12f, 1.0f));
@@ -1200,7 +1674,7 @@ namespace ImGuiDrawFunctions {
         size_t index = 0;
     };
 
-    // "Frame 2   brick_wall   0.50 s": a framed, collapsible header with the
+    // "Frame 2   brick_wall   0.50 s": a collapsible mini header with the
     // frame's thumbnail, and a ⋮ menu at its right end that works while it is
     // collapsed.
     static bool FrameHeader(const SurfaceTexture &texture, const size_t index, FrameAction &action) {
@@ -1209,12 +1683,7 @@ namespace ImGuiDrawFunctions {
         const ImGuiStyle &style = ImGui::GetStyle();
 
         // All start closed, so the list reads at a glance.
-        constexpr ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_SpanAvailWidth |
-                                             ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_FramePadding;
-
-        PushQuietHeaderStyle();
-        const bool open = ImGui::TreeNodeEx("##frame", flags);
-        PopQuietHeaderStyle();
+        const bool open = MiniHeader("##frame");
 
         const ImVec2 headerMin = ImGui::GetItemRectMin();
         const ImVec2 headerMax = ImGui::GetItemRectMax();
@@ -7111,7 +7580,11 @@ namespace ImGuiDrawFunctions {
                                 break;
                             case CMP_FLIPBOOK:
                                 if (const auto reference = acceptAsset(AssetKind::Flipbook))
-                                    if (auto *c = entity.GetComponentInstance<ComponentFlipbook>(instanceID)) c->flipbookFileName = *reference;
+                                    if (auto *c = entity.GetComponentInstance<ComponentFlipbook>(instanceID)) {
+                                        // A list gets it as a new row.
+                                        if (c->flipbooks.empty()) c->flipbookFileName = *reference;
+                                        else AddFlipbookRow(*c, *reference);
+                                    }
                                 break;
                             case CMP_UI_SPRITE:
                                 if (const auto reference = acceptAsset(AssetKind::Texture))
@@ -8514,117 +8987,8 @@ namespace ImGuiDrawFunctions {
         //  Flipbook
         // ════════════════════════════════════════════════════════════════════
         else if (componentType == CMP_FLIPBOOK) {
-            auto *c = entity.GetComponentInstance<ComponentFlipbook>(instanceID);
-            if (c) {
-                // On a UI entity it drives a UI Sprite, which only ever shows slot 0.
-                const bool uiEntity = entity.HasComponent<ComponentUITransform>();
-
-                std::vector<ComponentInstanceID> sprites;
-                if (uiEntity) for (const ComponentUISprite *sprite : entity.GetComponents<ComponentUISprite>()) sprites.push_back(sprite->instanceID);
-                else for (const ComponentSprite *sprite : entity.GetComponents<ComponentSprite>()) sprites.push_back(sprite->instanceID);
-
-                BeginSection(Get("component.flipbook.section").c_str());
-
-                {
-                    PrefabField prefabField("flipbookFileName");
-                    MapEditorInternal::DrawAssetField(Get("component.flipbook.file_name").c_str(), c->flipbookFileName, AssetKind::Flipbook);
-                    Tooltip(Get("editor.tooltip.component.flipbook.file_name").c_str());
-                }
-
-                if (!c->flipbookFileName.empty() && ImGui::SmallButton(Get("component.flipbook.open_editor").c_str()))
-                    MapEditorInternal::assetBrowser.RequestOpenFlipbook(ProjectManager::GetAssetsPath() / c->flipbookFileName);
-
-                // Which of the entity's sprites it drives. "First sprite" follows
-                // whichever sprite is first, even after reordering.
-                int selectedSprite = -1;
-                for (int i = 0; i < static_cast<int>(sprites.size()); ++i)
-                    if (sprites[i] == c->spriteInstanceID) selectedSprite = i;
-
-                const auto spriteLabel = [&](const int index) {
-                    return index < 0
-                        ? Get("component.flipbook.first_sprite")
-                        : Get(uiEntity ? "component.ui_sprite" : "component.sprite") + " " + std::to_string(index + 1);
-                };
-
-                {
-                    PrefabField prefabField("spriteInstanceID");
-                    if (SearchCombo::Begin(LabelRow(Get("component.flipbook.sprite")).c_str(), spriteLabel(selectedSprite).c_str())) {
-                        if (SearchCombo::Item(spriteLabel(-1).c_str(), selectedSprite == -1))
-                            c->spriteInstanceID = INVALID_COMPONENT_INSTANCE_ID;
-
-                        for (int i = 0; i < static_cast<int>(sprites.size()); ++i) {
-                            ImGui::PushID(i);
-                            if (SearchCombo::Item(spriteLabel(i).c_str(), selectedSprite == i))
-                                c->spriteInstanceID = sprites[i];
-                            ImGui::PopID();
-                        }
-
-                        SearchCombo::End();
-                    }
-                    Tooltip(Get("editor.tooltip.component.flipbook.sprite").c_str());
-                }
-
-                {
-                    PrefabField prefabField("speed");
-                    InputOrDrag(LabelRow(Get("component.flipbook.speed")).c_str(), &c->speed, draggable, 0.01f);
-                    Tooltip(Get("editor.tooltip.component.flipbook.speed").c_str());
-                }
-
-                EndSection();
-
-                // What the file holds, and anything that will show up blank in game.
-                BeginSection(Get("component.flipbook.info").c_str());
-
-                const ImVec4 warningColor = {0.95f, 0.65f, 0.30f, 1.0f};
-                const FlipbookAsset *asset = c->flipbookFileName.empty() ? nullptr : FlipbookLibrary::Get(c->flipbookFileName);
-
-                if (sprites.empty()) ImGui::TextColored(warningColor, "%s", Get("component.flipbook.no_sprite").c_str());
-
-                if (c->flipbookFileName.empty()) ImGui::TextDisabled("%s", Get("editor.none").c_str());
-                else if (asset == nullptr) ImGui::TextColored(warningColor, "%s", Get("component.flipbook.missing_file").c_str());
-                else {
-                    const char *loopModeKeys[] = {
-                        "flipbook_editor.loop_mode.once", "flipbook_editor.loop_mode.loop", "flipbook_editor.loop_mode.ping_pong"
-                    };
-
-                    ImGui::Text("%s: %d", Get("flipbook_editor.frames").c_str(), static_cast<int>(asset->frames.size()));
-                    ImGui::Text("%s: %.2f", Get("flipbook_editor.fps").c_str(), asset->fps);
-                    ImGui::Text("%s: %s", Get("flipbook_editor.loop_mode").c_str(), Get(loopModeKeys[static_cast<int>(asset->loopMode)]).c_str());
-                    if (asset->playOnStart) ImGui::TextUnformatted(Get("flipbook_editor.play_on_start").c_str());
-
-                    // The slots the driven sprite actually draws: a UI Sprite
-                    // only slot 0, a Sprite whatever its side count uses.
-                    if (!sprites.empty()) {
-                        static constexpr int SINGLE_SLOTS[] = {0};
-                        static constexpr int SIDE_90_SLOTS[] = {0, 2, 4, 6};
-                        static constexpr int SIDE_45_SLOTS[] = {0, 1, 2, 3, 4, 5, 6, 7};
-                        static constexpr const char *SIDE_NAMES[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
-
-                        std::span<const int> usedSlots = SINGLE_SLOTS;
-
-                        if (!uiEntity) {
-                            const ComponentInstanceID targetID = sprites[std::max(selectedSprite, 0)];
-                            const ComponentSprite *target = entity.GetComponentInstance<ComponentSprite>(targetID);
-
-                            if (target != nullptr && target->sideCount == SIDECOUNT_90) usedSlots = SIDE_90_SLOTS;
-                            else if (target != nullptr && target->sideCount == SIDECOUNT_45) usedSlots = SIDE_45_SLOTS;
-                        }
-
-                        for (const FlipbookFrame &frame : asset->frames) {
-                            std::string missing;
-
-                            for (const int slot : usedSlots)
-                                if (frame.textures[slot].empty()) missing += std::string(missing.empty() ? "" : ", ") + SIDE_NAMES[slot];
-
-                            if (!missing.empty())
-                                ImGui::TextColored(warningColor, "%s '%s': %s", Get("component.flipbook.missing_sides").c_str(),
-                                                   frame.name.c_str(), missing.c_str());
-                        }
-                    }
-                }
-
-                EndSection();
-            } else { ImGui::TextDisabled("Flipbook component missing"); }
+            if (auto *c = entity.GetComponentInstance<ComponentFlipbook>(instanceID)) DrawFlipbookInspector(entity, *c, draggable);
+            else ImGui::TextDisabled("Flipbook component missing");
         }
 
         // ════════════════════════════════════════════════════════════════════

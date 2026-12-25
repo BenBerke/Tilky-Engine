@@ -22,6 +22,7 @@
 #include "Headers/Objects/Level.hpp"
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Objects/Components.hpp"
+#include "Headers/Objects/FlipbookAsset.hpp"
 #include "Headers/Math/Vector/Vector2.hpp"
 #include "Headers/Math/Vector/Vector3.hpp"
 #include "Headers/Math/Vector/Vector3Math.hpp"
@@ -963,11 +964,92 @@ struct ScriptFlipbook {
         return flipbook != nullptr && flipbook->playing;
     }
 
-    // Empty fileName = the current file. See FlipbookSystem::Play.
-    void Play(const std::string& fileName, const bool restart) const {
+    // `which` is a list row's name or 1-based number, a .fpk path, or nothing
+    // for the current one. A row waits for priority unless `force`; a path
+    // always plays. False when it didn't: held off, or there's no such
+    // flipbook (reported with the calling script's file and line).
+    bool Play(const luau::object& which, const bool restart, const bool force, const luau::this_state state) const {
         ComponentFlipbook* flipbook = GetComponent();
-        if (flipbook == nullptr) return;
-        FlipbookSystem::Play(*flipbook, fileName, restart);
+        if (flipbook == nullptr) return false;
+
+        const luau::type type = which.get_type();
+
+        if (type == luau::type::none || type == luau::type::lua_nil) {
+            FlipbookSystem::Play(*flipbook, {}, restart);
+            return true;
+        }
+
+        if (type == luau::type::number) {
+            const double number = which.as<double>();
+            // Without a list, the one flipbook is number 1.
+            if (flipbook->flipbooks.empty() && number == 1.0) {
+                FlipbookSystem::Play(*flipbook, {}, restart);
+                return true;
+            }
+
+            if (number < 1.0 || number > static_cast<double>(flipbook->flipbooks.size()) || number != std::floor(number)) {
+                char text[32];
+                std::snprintf(text, sizeof(text), "%g", number);
+                Report(state, std::string("Flipbook:Play: there is no flipbook number ") + text + ", the list has " +
+                                  std::to_string(std::max<std::size_t>(flipbook->flipbooks.size(), 1)));
+                return false;
+            }
+
+            return FlipbookSystem::PlayEntry(*flipbook, flipbook->flipbooks[static_cast<std::size_t>(number) - 1], restart, force);
+        }
+
+        if (type != luau::type::string) throw luau::error("Flipbook:Play: expected a flipbook's name, number or .fpk path");
+
+        const std::string name = which.as<std::string>();
+        if (name.empty()) {
+            FlipbookSystem::Play(*flipbook, {}, restart);
+            return true;
+        }
+
+        if (const FlipbookEntry* entry = FlipbookSystem::FindEntryByName(*flipbook, name))
+            return FlipbookSystem::PlayEntry(*flipbook, *entry, restart, force);
+
+        if (flipbook->flipbooks.empty() && name == FlipbookSystem::NameOfFile(flipbook->flipbookFileName)) {
+            FlipbookSystem::Play(*flipbook, {}, restart);
+            return true;
+        }
+
+        // Not a path either: more likely a row's name with a typo.
+        if (!name.ends_with(FlipbookIO::kExtension) && FlipbookLibrary::Get(name) == nullptr) {
+            Report(state, "Flipbook:Play: no flipbook in the list is called '" + name + "'");
+            return false;
+        }
+
+        FlipbookSystem::Play(*flipbook, name, restart);
+        return true;
+    }
+
+    // Without `which`, whether anything is playing.
+    [[nodiscard]] bool IsPlayingOne(const luau::object& which) const {
+        const ComponentFlipbook* flipbook = GetComponent();
+        if (flipbook == nullptr || !flipbook->playing) return false;
+
+        const luau::type type = which.get_type();
+        if (type == luau::type::none || type == luau::type::lua_nil) return true;
+        if (type == luau::type::number) return which.as<double>() == static_cast<double>(GetCurrentIndex().value_or(0));
+        if (type != luau::type::string) throw luau::error("Flipbook:IsPlaying: expected a flipbook's name, number or .fpk path");
+
+        const std::string name = which.as<std::string>();
+        return name == FlipbookSystem::CurrentName(*flipbook) || name == flipbook->flipbookFileName;
+    }
+
+    [[nodiscard]] std::string GetCurrent() const {
+        const ComponentFlipbook* flipbook = GetComponent();
+        return flipbook == nullptr ? std::string{} : FlipbookSystem::CurrentName(*flipbook);
+    }
+
+    // 1-based. Nothing for a file that isn't in the list.
+    [[nodiscard]] std::optional<int> GetCurrentIndex() const {
+        const ComponentFlipbook* flipbook = GetComponent();
+        if (flipbook == nullptr) return std::nullopt;
+        for (std::size_t i = 0; i < flipbook->flipbooks.size(); ++i)
+            if (flipbook->flipbooks[i].id == flipbook->currentEntryID) return static_cast<int>(i) + 1;
+        return std::nullopt;
     }
 
     void Pause() const {
@@ -995,21 +1077,24 @@ struct ScriptFlipbook {
         if (flipbook == nullptr) return;
         if (FlipbookSystem::SetFrame(*flipbook, frameName)) return;
 
-        lua_State* L = state;
-        luaL_where(L, 1);
-        const std::string where = lua_tostring(L, -1);
-        lua_pop(L, 1);
-
-        const std::string message = where + "Flipbook:SetFrame: '" + flipbook->flipbookFileName +
-                                    "' has no frame called '" + frameName + "'";
-        spdlog::error("{}", message);
-        EditorFunctions::Print(message, Vector3{200.0f, 60.0f, 60.0f}, 15.0f);
+        Report(state, "Flipbook:SetFrame: '" + flipbook->flipbookFileName + "' has no frame called '" + frameName + "'");
     }
 
     [[nodiscard]] std::string GetFrame() const {
         const ComponentFlipbook* flipbook = GetComponent();
         if (flipbook == nullptr) return {};
         return FlipbookSystem::GetFrameName(*flipbook);
+    }
+
+private:
+    // A mistake in the calling script, with its file and line.
+    static void Report(lua_State* L, const std::string& problem) {
+        luaL_where(L, 1);
+        const std::string message = lua_tostring(L, -1) + problem;
+        lua_pop(L, 1);
+
+        spdlog::error("{}", message);
+        EditorFunctions::Print(message, Vector3{200.0f, 60.0f, 60.0f}, 15.0f);
     }
 
 public:

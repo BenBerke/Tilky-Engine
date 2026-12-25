@@ -162,6 +162,7 @@ namespace {
     }
 
     void ResetCopiedRuntimeState(ComponentFlipbook& flipbook) {
+        flipbook.currentEntryID = 0;
         flipbook.currentFrame = 0;
         flipbook.frameTime = 0.0f;
         flipbook.pingPongDirection = 1;

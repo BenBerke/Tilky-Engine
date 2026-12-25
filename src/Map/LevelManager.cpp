@@ -321,8 +321,11 @@ namespace LevelManager {
 
         Level& level = CurrentLevel();
 
-        for (ComponentFlipbook& flipbook : level.flipbooks.components)
+        for (ComponentFlipbook& flipbook : level.flipbooks.components) {
             if (flipbook.flipbookFileName == oldReference) flipbook.flipbookFileName = newReference;
+            for (FlipbookEntry& entry : flipbook.flipbooks)
+                if (entry.fileName == oldReference) entry.fileName = newReference;
+        }
 
         for (ComponentMonsterAI& ai : level.monsterAIs.components)
             for (std::string* reference : {&ai.walkFlipbook, &ai.attackFlipbook, &ai.dieFlipbook})

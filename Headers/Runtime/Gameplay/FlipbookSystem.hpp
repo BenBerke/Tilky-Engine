@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <string>
+#include <string_view>
 
 #include "Headers/Objects/Level.hpp"
 
@@ -37,12 +38,41 @@ namespace FlipbookSystem {
     ComponentSprite* FindDrivenSprite(Level& level, const ComponentFlipbook& flipbook);
     ComponentUISprite* FindDrivenUISprite(Level& level, const ComponentFlipbook& flipbook);
 
+    // --- The component's list ----------------------------------------------
+
+    // nullptr when there's none.
+    const FlipbookEntry* FindEntry(const ComponentFlipbook& flipbook, std::uint32_t entryID);
+    const FlipbookEntry* FindEntryByName(const ComponentFlipbook& flipbook, std::string_view name);
+    const FlipbookEntry* FindEntryByFile(const ComponentFlipbook& flipbook, std::string_view fileName);
+    const FlipbookEntry* StartEntry(const ComponentFlipbook& flipbook);
+    const FlipbookEntry* CurrentEntry(const ComponentFlipbook& flipbook);
+
+    // The file name without folder and extension: what a flipbook is called
+    // when it has no row name.
+    std::string NameOfFile(const std::string& fileName);
+
+    // The current row's name, or the current file's for one not in the list.
+    std::string CurrentName(const ComponentFlipbook& flipbook);
+
+    // Whether the current row holds off `entry`: Use Priority is on, the
+    // current row plays once and isn't done, and `entry` is below it.
+    bool IsBlocked(const ComponentFlipbook& flipbook, const FlipbookEntry& entry);
+
+    // The same for a file: its row's answer, or false when it has none.
+    bool IsFileBlocked(const ComponentFlipbook& flipbook, const std::string& fileName);
+
+    // Plays a row. Does nothing if it's already playing, unless `restart`.
+    // False when a row with priority held it off (never with `force`); the
+    // request is dropped, not kept for later.
+    bool PlayEntry(ComponentFlipbook& flipbook, const FlipbookEntry& entry, bool restart, bool force);
+
     // --- Playback control, shared by the Lua API ---------------------------
 
     // Plays `fileName` (empty = the current file). Does nothing if that file
     // is already playing, unless `restart`. A different file starts from its
     // first frame; the current one resumes where it is (a finished Once
-    // flipbook starts over).
+    // flipbook starts over). Ignores priority; a file that's in the list
+    // plays with its row's settings.
     void Play(ComponentFlipbook& flipbook, const std::string& fileName, bool restart);
     void Pause(ComponentFlipbook& flipbook);
     void Resume(ComponentFlipbook& flipbook);

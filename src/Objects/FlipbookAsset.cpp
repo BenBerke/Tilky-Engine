@@ -97,13 +97,13 @@ float FlipbookAsset::FrameDuration(const int index) const {
     return fps > 0.0f ? 1.0f / fps : 0.1f;
 }
 
-bool FlipbookAsset::StepFrame(int& frame, int& direction) const {
+bool FlipbookAsset::StepFrame(int& frame, int& direction, const FlipbookLoopMode mode) const {
     const int frameCount = static_cast<int>(frames.size());
     const int last = frameCount - 1;
 
     if (frameCount == 0) return false;
 
-    switch (loopMode) {
+    switch (mode) {
         case FlipbookLoopMode::Once:
             if (frame >= last) return false;
             ++frame;

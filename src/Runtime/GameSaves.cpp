@@ -408,7 +408,8 @@ namespace GameSaves {
                     {"flipbookWasPlaying", c.flipbookWasPlaying}, {"beforeAttackFlipbook", c.beforeAttackFlipbook}};
         });
         components["flipbooks"] = StorageToJson(level.flipbooks.components, [](const ComponentFlipbook& c) -> json {
-            return {{"currentFrame", c.currentFrame}, {"frameTime", c.frameTime}, {"pingPongDirection", c.pingPongDirection},
+            // The file too: starting the level puts a list back on its first pick.
+            return {{"file", c.flipbookFileName}, {"entry", c.currentEntryID}, {"currentFrame", c.currentFrame}, {"frameTime", c.frameTime}, {"pingPongDirection", c.pingPongDirection},
                     {"playing", c.playing}, {"applyPending", c.applyPending}, {"eventPending", c.eventPending},
                     {"started", c.started}};
         });
@@ -536,6 +537,8 @@ namespace GameSaves {
             ReadField(j, "beforeAttackFlipbook", c.beforeAttackFlipbook);
         });
         StorageFromJson(components, "flipbooks", level.flipbooks, [](const json& j, ComponentFlipbook& c) {
+            ReadField(j, "file", c.flipbookFileName);
+            ReadField(j, "entry", c.currentEntryID);
             ReadField(j, "currentFrame", c.currentFrame);
             ReadField(j, "frameTime", c.frameTime);
             ReadField(j, "pingPongDirection", c.pingPongDirection);

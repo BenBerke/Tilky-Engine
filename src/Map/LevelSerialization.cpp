@@ -2449,18 +2449,52 @@ namespace LevelSerialization {
         return true;
     }
 
+    // The list and its settings are written only when used, so a component
+    // with one flipbook saves as it always did.
     json ComponentOwnFieldsToJson(const ComponentFlipbook& c) {
-        return {
+        json out = {
             {"flipbookFileName", c.flipbookFileName},
             {"spriteInstanceID", c.spriteInstanceID},
             {"speed", c.speed}
         };
+
+        if (!c.flipbooks.empty()) {
+            json rows = json::array();
+            for (const FlipbookEntry& entry : c.flipbooks)
+                rows.push_back({
+                    {"id", entry.id}, {"name", entry.name}, {"file", entry.fileName}, {"loopMode", entry.loopMode},
+                    {"speed", entry.speed}, {"thenPlay", entry.thenPlay}
+                });
+            out["flipbooks"] = std::move(rows);
+            out["startWith"] = c.startWith;
+        }
+
+        if (c.playOnStart != FlipbookPlayOnStart::SAME_AS_FILE) out["playOnStart"] = static_cast<int>(c.playOnStart);
+        if (c.usePriority) out["usePriority"] = true;
+        return out;
     }
 
     bool ComponentOwnFieldsFromJson(const json& j, ComponentFlipbook& c) {
         c.flipbookFileName = j.value("flipbookFileName", std::string{});
         c.spriteInstanceID = j.value("spriteInstanceID", INVALID_COMPONENT_INSTANCE_ID);
         c.speed = j.value("speed", 1.0f);
+
+        c.flipbooks.clear();
+        if (const auto rows = j.find("flipbooks"); rows != j.end() && rows->is_array()) {
+            for (const json& row : *rows) {
+                FlipbookEntry entry;
+                entry.id = row.value("id", 0u);
+                entry.name = row.value("name", std::string{});
+                entry.fileName = row.value("file", std::string{});
+                entry.loopMode = std::clamp(row.value("loopMode", FLIPBOOK_LOOP_SAME_AS_FILE), FLIPBOOK_LOOP_SAME_AS_FILE, 2);
+                entry.speed = row.value("speed", 1.0f);
+                entry.thenPlay = row.value("thenPlay", 0u);
+                c.flipbooks.push_back(std::move(entry));
+            }
+        }
+        c.startWith = j.value("startWith", 0u);
+        c.playOnStart = static_cast<FlipbookPlayOnStart>(std::clamp(j.value("playOnStart", 0), 0, 2));
+        c.usePriority = j.value("usePriority", false);
         return true;
     }
 

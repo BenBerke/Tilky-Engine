@@ -53,7 +53,10 @@ struct FlipbookAsset {
     // direction (+1 / -1), updated in place. False when a Once flipbook is
     // already on its last frame (frame stays there). Shared by the game and
     // the editor preview so both play a flipbook the same way.
-    bool StepFrame(int& frame, int& direction) const;
+    bool StepFrame(int& frame, int& direction) const { return StepFrame(frame, direction, loopMode); }
+
+    // The same with another loop mode than the file's own.
+    bool StepFrame(int& frame, int& direction, FlipbookLoopMode mode) const;
 
     // Index of the frame called `name`, or -1.
     [[nodiscard]] int FindFrame(std::string_view name) const;

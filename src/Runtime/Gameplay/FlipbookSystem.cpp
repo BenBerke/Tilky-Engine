@@ -47,6 +47,35 @@ namespace {
     }
 
     std::vector<PendingFlipbookEvent> pendingFlipbookEvents;
+
+    FlipbookLoopMode EffectiveLoopMode(const FlipbookEntry* entry, const FlipbookAsset& asset) {
+        return entry == nullptr || entry->loopMode == FLIPBOOK_LOOP_SAME_AS_FILE
+                   ? asset.loopMode
+                   : static_cast<FlipbookLoopMode>(entry->loopMode);
+    }
+
+    bool PlaysOnStart(const ComponentFlipbook& flipbook, const FlipbookAsset& asset) {
+        if (flipbook.playOnStart == FlipbookPlayOnStart::SAME_AS_FILE) return asset.playOnStart;
+        return flipbook.playOnStart == FlipbookPlayOnStart::YES;
+    }
+
+    // Shows `fileName` from its first frame, as list row `entryID` (0 = none).
+    void SwitchTo(ComponentFlipbook& flipbook, const std::uint32_t entryID, const std::string& fileName) {
+        flipbook.currentEntryID = entryID;
+        flipbook.flipbookFileName = fileName;
+        RewindFlipbook(flipbook);
+    }
+
+    void PlayFromStart(ComponentFlipbook& flipbook) {
+        RewindFlipbook(flipbook);
+        flipbook.playing = true;
+        flipbook.eventPending = true;
+    }
+
+    // Puts a list on its starting row. Without a list, the file stays.
+    void SwitchToStartEntry(ComponentFlipbook& flipbook) {
+        if (const FlipbookEntry* entry = FlipbookSystem::StartEntry(flipbook)) SwitchTo(flipbook, entry->id, entry->fileName);
+    }
 }
 
 namespace FlipbookSystem {
@@ -72,6 +101,66 @@ namespace FlipbookSystem {
         return level.sprites.Get(flipbook.ownerID);
     }
 
+    const FlipbookEntry* FindEntry(const ComponentFlipbook& flipbook, const std::uint32_t entryID) {
+        if (entryID == 0) return nullptr;
+        const auto it = std::ranges::find(flipbook.flipbooks, entryID, &FlipbookEntry::id);
+        return it == flipbook.flipbooks.end() ? nullptr : &*it;
+    }
+
+    const FlipbookEntry* FindEntryByName(const ComponentFlipbook& flipbook, const std::string_view name) {
+        const auto it = std::ranges::find(flipbook.flipbooks, name, &FlipbookEntry::name);
+        return it == flipbook.flipbooks.end() ? nullptr : &*it;
+    }
+
+    const FlipbookEntry* FindEntryByFile(const ComponentFlipbook& flipbook, const std::string_view fileName) {
+        if (fileName.empty()) return nullptr;
+        const auto it = std::ranges::find(flipbook.flipbooks, fileName, &FlipbookEntry::fileName);
+        return it == flipbook.flipbooks.end() ? nullptr : &*it;
+    }
+
+    const FlipbookEntry* StartEntry(const ComponentFlipbook& flipbook) {
+        if (const FlipbookEntry* entry = FindEntry(flipbook, flipbook.startWith)) return entry;
+        return flipbook.flipbooks.empty() ? nullptr : &flipbook.flipbooks.front();
+    }
+
+    const FlipbookEntry* CurrentEntry(const ComponentFlipbook& flipbook) {
+        return FindEntry(flipbook, flipbook.currentEntryID);
+    }
+
+    std::string NameOfFile(const std::string& fileName) {
+        const std::size_t slash = fileName.find_last_of("/\\");
+        const std::string name = slash == std::string::npos ? fileName : fileName.substr(slash + 1);
+        return name.substr(0, name.find_last_of('.'));
+    }
+
+    std::string CurrentName(const ComponentFlipbook& flipbook) {
+        if (const FlipbookEntry* entry = CurrentEntry(flipbook)) return entry->name;
+        return NameOfFile(flipbook.flipbookFileName);
+    }
+
+    bool IsBlocked(const ComponentFlipbook& flipbook, const FlipbookEntry& entry) {
+        if (!flipbook.usePriority || !flipbook.playing) return false;
+
+        const FlipbookEntry* current = CurrentEntry(flipbook);
+        if (current == nullptr || current->id == entry.id) return false;
+
+        // Only something that ends by itself holds others off: a looping walk
+        // above idle would never let idle back in.
+        const FlipbookAsset* asset = FlipbookLibrary::Get(current->fileName);
+        if (asset == nullptr || asset->frames.empty() || EffectiveLoopMode(current, *asset) != FlipbookLoopMode::Once) return false;
+
+        for (const FlipbookEntry& row : flipbook.flipbooks) {
+            if (row.id == entry.id) return false; // above the current one
+            if (row.id == current->id) return true;
+        }
+        return false;
+    }
+
+    bool IsFileBlocked(const ComponentFlipbook& flipbook, const std::string& fileName) {
+        const FlipbookEntry* entry = FindEntryByFile(flipbook, fileName);
+        return entry != nullptr && IsBlocked(flipbook, *entry);
+    }
+
     void Start(Level& level) {
         reportedMissingEvents.clear();
 
@@ -80,13 +169,14 @@ namespace FlipbookSystem {
         FlipbookLibrary::Clear();
 
         for (ComponentFlipbook& flipbook : level.flipbooks.components) {
+            if (!flipbook.started) SwitchToStartEntry(flipbook);
             RewindFlipbook(flipbook);
             flipbook.playing = false;
             flipbook.eventPending = false;
             flipbook.started = true;
 
             const FlipbookAsset* asset = FlipbookLibrary::Get(flipbook.flipbookFileName);
-            if (asset == nullptr || !asset->playOnStart) continue;
+            if (asset == nullptr || !PlaysOnStart(flipbook, *asset)) continue;
 
             flipbook.playing = true;
             flipbook.eventPending = true;
@@ -100,20 +190,21 @@ namespace FlipbookSystem {
             // Paused while its entity is disabled; carries on from the same frame.
             if (!flipbook.ownerEnabled) continue;
 
+            // Spawned during play (a prefab, a copy): Start With and Play On
+            // Start apply now, as they did for the level's own flipbooks when
+            // the level started.
+            const bool startsNow = !flipbook.started;
+            if (startsNow) SwitchToStartEntry(flipbook);
+
             const FlipbookAsset* asset = FlipbookLibrary::Get(flipbook.flipbookFileName);
             if (asset == nullptr || asset->frames.empty()) continue;
 
-            // Spawned during play (a prefab, a copy): Play On Start applies now,
-            // as it did for the level's own flipbooks when the level started.
-            if (!flipbook.started) {
+            if (startsNow) {
                 flipbook.started = true;
-                if (asset->playOnStart) {
-                    RewindFlipbook(flipbook);
-                    flipbook.playing = true;
-                    flipbook.eventPending = true;
-                }
+                if (PlaysOnStart(flipbook, *asset)) PlayFromStart(flipbook);
             }
 
+            const FlipbookEntry* entry = CurrentEntry(flipbook);
             const int frameCount = static_cast<int>(asset->frames.size());
 
             // The file can change under a running flipbook (switched from Lua,
@@ -125,8 +216,8 @@ namespace FlipbookSystem {
                 QueueFrameEvent(pendingFlipbookEvents, flipbook, *asset);
             }
 
-            if (flipbook.playing && flipbook.speed > 0.0f) {
-                flipbook.frameTime += deltaTime * flipbook.speed;
+            if (const float speed = flipbook.speed * (entry != nullptr ? entry->speed : 1.0f); flipbook.playing && speed > 0.0f) {
+                flipbook.frameTime += deltaTime * speed;
 
                 for (int steps = 0; flipbook.frameTime >= asset->FrameDuration(flipbook.currentFrame); ++steps) {
                     if (steps >= MAX_FLIPBOOK_STEPS_PER_UPDATE) {
@@ -136,10 +227,22 @@ namespace FlipbookSystem {
 
                     flipbook.frameTime -= asset->FrameDuration(flipbook.currentFrame);
 
-                    if (!asset->StepFrame(flipbook.currentFrame, flipbook.pingPongDirection)) {
-                        flipbook.playing = false;
-                        flipbook.frameTime = 0.0f;
-                        break;
+                    if (!asset->StepFrame(flipbook.currentFrame, flipbook.pingPongDirection, EffectiveLoopMode(entry, *asset))) {
+                        // Finished: on to its Then Play row, if that can be shown.
+                        const FlipbookEntry* next = entry != nullptr ? FindEntry(flipbook, entry->thenPlay) : nullptr;
+                        const FlipbookAsset* nextAsset = next != nullptr ? FlipbookLibrary::Get(next->fileName) : nullptr;
+
+                        if (nextAsset == nullptr || nextAsset->frames.empty()) {
+                            flipbook.playing = false;
+                            flipbook.frameTime = 0.0f;
+                            break;
+                        }
+
+                        const float left = flipbook.frameTime;
+                        SwitchTo(flipbook, next->id, next->fileName);
+                        flipbook.frameTime = left;
+                        entry = next;
+                        asset = nextAsset;
                     }
 
                     flipbook.applyPending = true;
@@ -181,19 +284,19 @@ namespace FlipbookSystem {
     }
 
     void Play(ComponentFlipbook& flipbook, const std::string& fileName, const bool restart) {
+        // Before its first update, "the current one" is the one it starts with.
+        if (!flipbook.started && fileName.empty()) SwitchToStartEntry(flipbook);
+
         flipbook.started = true; // a script's choice wins over Play On Start
         if (!fileName.empty() && fileName != flipbook.flipbookFileName) {
-            flipbook.flipbookFileName = fileName;
-            RewindFlipbook(flipbook);
-            flipbook.playing = true;
-            flipbook.eventPending = true;
+            const FlipbookEntry* entry = FindEntryByFile(flipbook, fileName);
+            SwitchTo(flipbook, entry != nullptr ? entry->id : 0, fileName);
+            PlayFromStart(flipbook);
             return;
         }
 
         if (restart) {
-            RewindFlipbook(flipbook);
-            flipbook.playing = true;
-            flipbook.eventPending = true;
+            PlayFromStart(flipbook);
             return;
         }
 
@@ -201,7 +304,7 @@ namespace FlipbookSystem {
 
         // A Once flipbook that already finished plays again from the start.
         if (const FlipbookAsset* asset = FlipbookLibrary::Get(flipbook.flipbookFileName);
-            asset != nullptr && asset->loopMode == FlipbookLoopMode::Once &&
+            asset != nullptr && EffectiveLoopMode(CurrentEntry(flipbook), *asset) == FlipbookLoopMode::Once &&
             flipbook.currentFrame >= static_cast<int>(asset->frames.size()) - 1)
             RewindFlipbook(flipbook);
 
@@ -210,6 +313,21 @@ namespace FlipbookSystem {
         if (flipbook.currentFrame == 0 && flipbook.frameTime == 0.0f) flipbook.eventPending = true;
 
         flipbook.playing = true;
+    }
+
+    bool PlayEntry(ComponentFlipbook& flipbook, const FlipbookEntry& entry, const bool restart, const bool force) {
+        if (!force && IsBlocked(flipbook, entry)) return false;
+
+        // Two rows can share a file, so the row decides, not the file.
+        if (!flipbook.started || flipbook.currentEntryID != entry.id || flipbook.flipbookFileName != entry.fileName) {
+            flipbook.started = true;
+            SwitchTo(flipbook, entry.id, entry.fileName);
+            PlayFromStart(flipbook);
+            return true;
+        }
+
+        Play(flipbook, {}, restart);
+        return true;
     }
 
     void Pause(ComponentFlipbook& flipbook) {
@@ -233,9 +351,9 @@ namespace FlipbookSystem {
         if (fileName == flipbook.flipbookFileName) return;
 
         flipbook.started = true;
-        flipbook.flipbookFileName = fileName;
+        const FlipbookEntry* entry = FindEntryByFile(flipbook, fileName);
+        SwitchTo(flipbook, entry != nullptr ? entry->id : 0, fileName);
         flipbook.eventPending = false;
-        RewindFlipbook(flipbook);
     }
 
     bool SetFrame(ComponentFlipbook& flipbook, const std::string& frameName) {

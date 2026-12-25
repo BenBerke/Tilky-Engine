@@ -117,10 +117,21 @@ void LuaScriptSystem::RegisterGameplayComponentBindings(luau::state& lua) {
 
         "speed", luau::property(&ScriptFlipbook::GetSpeed, &ScriptFlipbook::SetSpeed),
 
-        "Play", [](const ScriptFlipbook& self, const luau::optional<std::string>& fileName,
-                   const luau::optional<bool> restart) {
-            self.Play(fileName.value_or(""), restart.value_or(false));
+        "current", luau::property(&ScriptFlipbook::GetCurrent),
+        "currentIndex", luau::property([](const ScriptFlipbook& self, const luau::this_state state) -> luau::object {
+            const std::optional<int> index = self.GetCurrentIndex();
+            return index ? luau::make_object(state, *index) : luau::make_object(state, luau::lua_nil);
+        }),
+
+        "Play", [](const ScriptFlipbook& self, const luau::object& which, const luau::optional<bool> restart,
+                   const luau::this_state state) {
+            return self.Play(which, restart.value_or(false), false, state);
         },
+        "ForcePlay", [](const ScriptFlipbook& self, const luau::object& which, const luau::optional<bool> restart,
+                        const luau::this_state state) {
+            return self.Play(which, restart.value_or(false), true, state);
+        },
+        "IsPlaying", &ScriptFlipbook::IsPlayingOne,
         "Pause", &ScriptFlipbook::Pause,
         "Resume", &ScriptFlipbook::Resume,
         "Stop", &ScriptFlipbook::Stop,

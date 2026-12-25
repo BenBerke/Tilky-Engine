@@ -6,7 +6,8 @@
 A Flipbook animates a [Sprite](Sprite.md): a walking monster, a burning torch, a spinning coin. On
 a UI entity it animates a [UI Sprite](UISprite.md) instead: a blinking icon, an animated
 crosshair. The animation itself lives in a **flipbook file** (`.fpk`) that you make in the editor.
-The Flipbook component plays that file on one of the entity's sprites.
+The Flipbook component plays that file on one of the entity's sprites. It can also hold a
+[list of flipbooks](#several-flipbooks), such as Walk, Attack and Die, and switch between them.
 
 A Flipbook never draws anything itself. While the game runs, it copies the current frame's
 textures into the sprite, and the sprite draws them as usual.
@@ -34,6 +35,38 @@ The file's settings:
 | **Frames per second** | `10` | How long each frame shows, unless it has its own duration. |
 | **Loop mode** | Loop | **Once** stops on the last frame. **Loop** starts over. **Ping-pong** plays forward, then backward, and repeats. |
 | **Play on start** | on | Starts playing when the level starts, or, for an entity spawned during play (a Spawn Prefab dispatch or `Game.CreateEntity`), when it appears. A script that calls `Play`, `Pause`, `Stop`, `SetFrame` or sets `flipbookFileName` before then decides instead. Off: a script starts it with `Play()`. |
+
+### Several flipbooks
+
+Press **+ Add Flipbook** (or drop a `.fpk` on it) to turn the component into a list. Each flipbook
+gets a collapsible row, and scripts play it by its name or its number:
+
+```lua
+entity.flipbook:Play("Attack")
+entity.flipbook:Play(2) -- the second one from the top
+```
+
+Each row has:
+
+| Field | |
+|---|---|
+| **Name** | What scripts call it. Filled in from the file's name. |
+| **Flipbook File** | The `.fpk`. |
+| **Loop** | **Same as File**, or a loop mode that replaces the file's here. |
+| **Speed** | Times the component's own Speed. |
+| **Then Play** | Only for flipbooks that play once: the one that follows when it finishes, e.g. Attack, then Idle. **Nothing** stays on the last frame. |
+
+**Start With** picks the one shown when the level starts. Drag a row's header to reorder it. During
+Play, the name of the one being shown is in the accent colour.
+
+**Use Priority** makes the order matter: while a flipbook that plays **once** is playing, only ones
+**higher** in the list can interrupt it. With Die, Attack, Walk, Idle from top to bottom, Walk can't
+cut off Attack, but Die can.
+
+- A request that's held off is dropped, not kept for later.
+- Looping flipbooks never hold others off, so Walk and Idle switch freely.
+- Once it finishes, or after `Stop()` or `Pause()`, anything can play.
+- `ForcePlay`, and playing a `.fpk` by its path from a script, ignore priority.
 
 ### Directions
 
@@ -108,8 +141,8 @@ end
 2. Press **Add Frame** for each picture of the animation.
 3. Press **Edit** on a frame and drag a texture from the Asset Browser onto each direction you
    need.
-4. Press **Play** in the Preview to check the timing. **Side** picks which direction the preview
-   shows.
+4. Press **Play** to check the timing. The **Direction** buttons pick which side the preview shows,
+   also while it plays. A dimmed one has no texture in any frame.
 5. **Save** (or Ctrl+S).
 
 Double-clicking a `.fpk` in the Asset Browser opens it. Each file gets its own window, and a `*`
@@ -140,11 +173,15 @@ Renaming or moving a `.fpk` in the Asset Browser updates the Flipbook components
 | Field | Lua | Default | Notes |
 |---|---|---|---|
 | **Flipbook File** | `flipbookFileName` | empty | Path relative to `Assets`, with `.fpk`. Drag a flipbook from the Asset Browser. **Open in Flipbook Editor** opens it. |
-| **Sprite** | | First sprite | Which of the entity's sprites to animate. |
+| **Loop** | | Same as File | How it plays on this entity. |
 | **Speed** | `speed` | `1` | Playback rate. `2` is twice as fast, `0` freezes it. |
+| **Sprite** | | First sprite | Which of the entity's sprites to animate. Only shown when there are several. |
+| **Play On Start** | | the file's setting | Replaces the file's **Play on start** once you change it. |
 
-The **Info** section shows the file's frame count and settings, and warns if the entity has no
-sprite, the file can't be loaded, or a frame has no texture for a side the sprite shows.
+With several flipbooks, there are more: see [Several flipbooks](#several-flipbooks).
+
+It warns if the entity has no sprite, a file can't be loaded, or a frame has no texture for a side
+the sprite shows.
 
 ## Scripting
 
@@ -154,12 +191,17 @@ sprite, the file can't be loaded, or a frame has no texture for a side the sprit
 | `isPlaying` | boolean | read-only | `true` while frames are advancing. `false` when paused, stopped, or a Once flipbook has finished. |
 | `flipbookFileName` | string | read/write | The `.fpk` path, e.g. `"Animations/imp_walk.fpk"`. Setting a different file rewinds to its first frame, without changing whether it plays. |
 | `speed` | number | read/write | Playback rate, `1` = the file's own timing. `0` or less freezes it. |
+| `current` | string | read-only | The name of the flipbook being shown. For one that isn't in the list, its file's name without the folder and `.fpk`. |
+| `currentIndex` | integer | read-only | Its place in the list, `1` = the top one. `nil` when it isn't in the list. |
 
 | Method | Description |
 |---|---|
 | `Play()` | Plays the current file. Resumes from the current frame. A finished Once flipbook starts over. |
-| `Play(file)` | Plays `file`. Does nothing if `file` is already playing, so it's safe to call every frame. A different file starts from its first frame. |
-| `Play(file, true)` | Plays `file` from its first frame, even if it's already playing. |
+| `Play(name)`, `Play(number)` | Plays that flipbook from the [list](#several-flipbooks). Does nothing if it's already playing. Returns `false` if one with priority held it off, or there's no such flipbook. |
+| `ForcePlay(name)` | Like `Play`, but ignores priority. |
+| `IsPlaying(name)` | Whether that flipbook is the one playing. Also takes a number or a path. |
+| `Play(file)` | Plays `file`, a `.fpk` path, whatever the priority. Does nothing if `file` is already playing, so it's safe to call every frame. A different file starts from its first frame. |
+| `Play(file, true)` | Plays `file` from its first frame, even if it's already playing. Works with a name or number too. |
 | `Pause()` | Stops advancing and keeps the current frame. |
 | `Resume()` | Continues from the current frame. |
 | `Stop()` | Stops and rewinds to the first frame, which the sprite then shows. |

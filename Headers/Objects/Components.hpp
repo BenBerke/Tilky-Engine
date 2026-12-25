@@ -1041,6 +1041,32 @@ struct ComponentSprite {
 // textures into that sprite's textureFileNames (a UI Sprite gets slot 0).
 // The sprite's side count is left alone - the flipbook uses whatever the
 // sprite has.
+//
+// It has one flipbook (flipbookFileName, with an empty list), or a list of
+// named ones to switch between. In a list, order is priority: see usePriority.
+
+// A list row's own loop mode. The others match FlipbookLoopMode.
+inline constexpr int FLIPBOOK_LOOP_SAME_AS_FILE = -1;
+
+enum class FlipbookPlayOnStart : int {
+    SAME_AS_FILE = 0, // the .fpk's own setting
+    YES = 1,
+    NO = 2
+};
+
+struct FlipbookEntry {
+    // Unique within the component and never 0, so "then play" (and anything
+    // else that points at a row) survives renaming and reordering.
+    std::uint32_t id = 0;
+    std::string name;     // what scripts call it
+    std::string fileName; // Assets-relative .fpk reference
+    int loopMode = FLIPBOOK_LOOP_SAME_AS_FILE;
+    float speed = 1.0f;         // times the component's speed
+    std::uint32_t thenPlay = 0; // the row that follows once this one finishes, 0 = none
+
+    bool operator==(const FlipbookEntry&) const = default;
+};
+
 struct ComponentFlipbook {
     ID ownerID = static_cast<ID>(-1);
     ComponentInstanceID instanceID = INVALID_COMPONENT_INSTANCE_ID;
@@ -1049,7 +1075,18 @@ struct ComponentFlipbook {
     bool takeFromLevelCopy = false;
 
     // Assets-relative .fpk reference, extension included, e.g. "Animations/walk.fpk".
+    // The one being played while the game runs. With a list, the editor keeps
+    // it at the starting row's file (what engines without the list read).
     std::string flipbookFileName;
+
+    // Empty: just flipbookFileName. Higher rows have priority over lower ones.
+    std::vector<FlipbookEntry> flipbooks;
+    std::uint32_t startWith = 0; // row the level starts with, 0 (or a gone one) = the first
+    FlipbookPlayOnStart playOnStart = FlipbookPlayOnStart::SAME_AS_FILE;
+
+    // While a row that plays once is playing, only rows above it can
+    // interrupt it. Off: anything interrupts anything.
+    bool usePriority = false;
 
     // The owner's sprite this drives - a ComponentSprite, or a
     // ComponentUISprite when the owner is a UI entity. INVALID (or a sprite
@@ -1059,6 +1096,7 @@ struct ComponentFlipbook {
     float speed = 1.0f; // playback rate multiplier, 1 = the flipbook's own timing
 
     // Runtime only, not saved. Driven by FlipbookSystem and the Lua API.
+    std::uint32_t currentEntryID = 0; // the list row being played, 0 = a file that isn't in the list
     int currentFrame = 0;
     float frameTime = 0.0f;     // seconds spent on currentFrame
     int pingPongDirection = 1;  // +1 forward, -1 backward (PingPong only)

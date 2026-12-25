@@ -113,6 +113,9 @@ An empty field leaves the flipbook alone for that state.
 | **Attacking** | Plays from its start on a melee or missile decision, until **Attack Pause** ends. Afterward: Walking, or with no Walking, whatever was showing before. |
 | **Dying** | Plays from its start on death. Use a Once flipbook, so it ends on the corpse frame. |
 
+If the Flipbook has a [list with Use Priority](Flipbook.md#several-flipbooks) and these files are in
+it, they follow it: a walk doesn't cut off an attack above it. Dying always plays.
+
 It only changes the flipbook when the state changes. One a script starts stays on until then.
 
 ## Noise

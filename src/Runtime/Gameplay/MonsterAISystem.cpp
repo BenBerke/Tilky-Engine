@@ -188,6 +188,7 @@ namespace {
     void PlayAttackFlipbook(Level& level, ComponentMonsterAI& ai) {
         ComponentFlipbook* flipbook = level.flipbooks.Get(ai.ownerID);
         if (flipbook == nullptr || ai.attackFlipbook.empty()) return;
+        if (FlipbookSystem::IsFileBlocked(*flipbook, ai.attackFlipbook)) return;
 
         if (ai.animation != MonsterAIAnimation::ATTACKING) {
             ai.beforeAttackFlipbook = flipbook->flipbookFileName;
@@ -207,7 +208,13 @@ namespace {
         bool attackEnded = false;
         if (ai.animation == MonsterAIAnimation::ATTACKING) {
             if (ai.attackLeft > 0.0f) return;
-            attackEnded = true;
+
+            // An attack with priority plays out, however short the pause was.
+            if (FlipbookSystem::IsFileBlocked(*flipbook, ai.walkFlipbook.empty() ? ai.beforeAttackFlipbook : ai.walkFlipbook)) return;
+
+            // The attack's Then Play already moved on: leave that playing.
+            const FlipbookEntry* current = FlipbookSystem::CurrentEntry(*flipbook);
+            attackEnded = current == nullptr || current->fileName == ai.attackFlipbook;
             ai.animation = MonsterAIAnimation::NONE;
         }
 
@@ -227,6 +234,7 @@ namespace {
         const bool moving = pathfinder != nullptr && pathfinder->moving;
         const MonsterAIAnimation wanted = moving ? MonsterAIAnimation::WALKING : MonsterAIAnimation::STANDING;
         if (ai.animation == wanted) return;
+        if (moving && FlipbookSystem::IsFileBlocked(*flipbook, ai.walkFlipbook)) return; // asks again next time
         ai.animation = wanted;
 
         if (moving) FlipbookSystem::Play(*flipbook, ai.walkFlipbook, false);

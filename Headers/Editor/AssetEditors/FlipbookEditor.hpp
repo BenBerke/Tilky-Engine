@@ -60,6 +60,7 @@ private:
         int previewFrame = 0;
         int previewDirection = 1;
         float previewTime = 0.0f;
+        int previewSide = 0; // texture slot shown: 0 = N, then clockwise as in the slot grid
     };
 
     // A frame operation picked while drawing the list, applied once the list
