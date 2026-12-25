@@ -33,6 +33,7 @@
 #include "Headers/Objects/UILayouts.hpp"
 #include "Headers/Objects/SectorPreset.hpp"
 #include "Headers/Editor/Widgets/ImGuiDrawFunctions.hpp"
+#include "Headers/Editor/Widgets/EditorStyle.hpp"
 #include "Headers/Editor/Widgets/SearchCombo.hpp"
 #include "Headers/Editor/Wad/WadImport.hpp"
 #include "Headers/Editor/AssetBrowser/EditorTextureCache.hpp"
@@ -4616,7 +4617,7 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
     }
     else if (texture != ImTextureID{}) drawList->AddImage(texture, topLeft, boxMax);
     else if (isDirectory) {
-        if (iconFont != nullptr) drawTileIcon(ICON_FA_FOLDER, IM_COL32(232, 188, 84, 255), nullptr);
+        if (iconFont != nullptr) drawTileIcon(ICON_FA_FOLDER, EditorStyle::folderColor, nullptr);
         else {
             drawList->AddRectFilled(topLeft, boxMax, IM_COL32(90, 78, 45, 255), 4.0f);
             drawList->AddRect(topLeft, boxMax, IM_COL32(150, 130, 80, 255), 4.0f);
@@ -4714,7 +4715,7 @@ void AssetBrowser::DrawEntryRowContents(const AssetEntry& entry, const ImVec2 ro
         const float fontSize = side * 0.8f;
         const ImVec2 size = iconFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, glyph);
         drawList->AddText(iconFont, fontSize, {iconMin.x + (side - size.x) * 0.5f, iconMin.y + (side - size.y) * 0.5f},
-                          isDirectory ? IM_COL32(232, 188, 84, 255) : IM_COL32(225, 225, 225, 255), glyph);
+                          isDirectory ? EditorStyle::folderColor : IM_COL32(225, 225, 225, 255), glyph);
     }
     else drawList->AddRectFilled(iconMin, iconMax, isDirectory ? IM_COL32(90, 78, 45, 255) : EntryTileTint(entry), 2.0f);
 

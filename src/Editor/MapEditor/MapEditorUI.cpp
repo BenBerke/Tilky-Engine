@@ -112,16 +112,22 @@ static void PopAccentStyle() { ImGui::PopStyleColor(4); }
 static void PushToggleStyle(const bool selected) {
     if (selected) {
         PushAccentStyle();
+        EditorFrames::nextButtonPressed = true;
         return;
     }
 
     ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_Button));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_ButtonHovered));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    // Not greyed out: grey text means a button can't be clicked.
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_Text));
 }
 
-static void PopToggleStyle() { ImGui::PopStyleColor(4); }
+static void PopToggleStyle() {
+    ImGui::PopStyleColor(4);
+    // Still set when the button was scrolled out of view and not drawn.
+    EditorFrames::nextButtonPressed = false;
+}
 
 // Accent-barred label used as a lightweight section heading.
 static void SectionHeader(const char *label) {
@@ -203,9 +209,9 @@ namespace {
     constexpr Vector4 defaultKInvalidFillColor = {0.90f, 0.27f, 0.27f, 0.28f};
 
     constexpr Vector3 defaultThemeTextColor = {255, 255, 255};
-    constexpr Vector4 defaultGridColor = {1.0f, 1.0f, 1.0f, 0.5f};
+    constexpr Vector4 defaultGridColor = MapEditorInternal::DEFAULT_GRID_COLOR;
 
-    constexpr Vector3 defaultBackgroundColor = {45, 45, 45};
+    constexpr Vector3 defaultBackgroundColor = MapEditorInternal::DEFAULT_BACKGROUND_COLOR;
 
     constexpr Vector3 defaultNormalHandleColor = {80, 220, 255};
     constexpr Vector3 defaultHighlightedHandleColor = {255, 255, 255};
@@ -5441,8 +5447,8 @@ namespace {
         const ImVec2 min = ImGui::GetCursorScreenPos();
 
         ImDrawList *drawList = ImGui::GetWindowDrawList();
-        drawList->AddRectFilled(ImVec2(min.x, min.y + 1.0f), ImVec2(min.x + w * 3.0f, min.y + h - 1.0f),
-                                ImGui::GetColorU32(ImGuiCol_Button), ROUNDING);
+        EditorFrames::DrawButton(drawList, ImVec2(min.x, min.y + 1.0f), ImVec2(min.x + w * 3.0f, min.y + h - 1.0f),
+                                 ImGui::GetColorU32(ImGuiCol_Button), ROUNDING);
         const ImU32 line = ImGui::GetColorU32(ImGuiCol_Separator);
         for (int i = 1; i <= 2; ++i)
             drawList->AddLine(ImVec2(min.x + w * i, min.y + 5.0f), ImVec2(min.x + w * i, min.y + h - 5.0f), line);

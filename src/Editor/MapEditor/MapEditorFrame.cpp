@@ -16,6 +16,7 @@
 #include "Headers/Math/Constants.hpp"
 #include "Headers/Math/Geometry/Geometry.hpp"
 #include "Headers/Editor/MapEditor/EventLinks.hpp"
+#include "Headers/Editor/Widgets/EditorStyle.hpp"
 #include "Headers/Runtime/Renderer/Editor2DTypes.hpp"
 #include "../Widgets/Editor2DCanvas.hpp"
 
@@ -1179,8 +1180,9 @@ namespace MapEditorInternal {
             if (!(pixelSpacing >= denseBelowPixels)) {
                 constexpr float DENSE_GRID_ALPHA_SCALE = 0.5f;
                 canvas.SetBlend(true);
-                canvas.SetColor(gridColor.r * 255.0f, gridColor.g * 255.0f, gridColor.b * 255.0f,
-                                gridColor.a * DENSE_GRID_ALPHA_SCALE * 255.0f);
+                const Vector4 color = CanvasGridColor();
+                canvas.SetColor(color.r * 255.0f, color.g * 255.0f, color.b * 255.0f,
+                                color.a * DENSE_GRID_ALPHA_SCALE * 255.0f);
                 canvas.FillRect({0.0f, 0.0f, static_cast<float>(screenWidth), static_cast<float>(screenHeight)});
                 drawOriginCross();
                 canvas.SetBlend(false);
@@ -1220,8 +1222,9 @@ namespace MapEditorInternal {
                 constexpr float MINOR_LINE_ALPHA_SCALE = 0.5f;
 
                 const auto drawLine = [](const Vector2& startGrid, const Vector2& endGrid, const bool major) {
-                    const float alpha = major ? gridColor.a : gridColor.a * MINOR_LINE_ALPHA_SCALE;
-                    canvas.SetColor(gridColor.r * 255.0f, gridColor.g * 255.0f, gridColor.b * 255.0f, alpha * 255.0f);
+                    const Vector4 color = CanvasGridColor();
+                    const float alpha = major ? color.a : color.a * MINOR_LINE_ALPHA_SCALE;
+                    canvas.SetColor(color.r * 255.0f, color.g * 255.0f, color.b * 255.0f, alpha * 255.0f);
                     canvas.Line(Screen(GridToWorld(startGrid)), Screen(GridToWorld(endGrid)));
                 };
 
@@ -1235,7 +1238,8 @@ namespace MapEditorInternal {
                 }
             }
             else {
-                canvas.SetColor(gridColor.r * 255.0f, gridColor.g * 255.0f, gridColor.b * 255.0f, gridColor.a * 255.0f);
+                const Vector4 color = CanvasGridColor();
+                canvas.SetColor(color.r * 255.0f, color.g * 255.0f, color.b * 255.0f, color.a * 255.0f);
 
                 for (int64_t ix = firstIndexX; ix <= lastIndexX; ++ix) {
                     const float gridX = lineAt(ix);
@@ -1257,13 +1261,27 @@ namespace MapEditorInternal {
         }
     }
 
+    Vector4 CanvasGridColor() {
+        const ImVec4& own = EditorStyle::mapGrid;
+        const Vector4& d = DEFAULT_GRID_COLOR;
+        const bool untouched = gridColor.r == d.r && gridColor.g == d.g && gridColor.b == d.b && gridColor.a == d.a;
+        return untouched && own.w > 0.0f ? Vector4{own.x, own.y, own.z, own.w} : gridColor;
+    }
+
+    Vector3 CanvasBackgroundColor() {
+        const ImVec4& own = EditorStyle::mapBackground;
+        const Vector3& d = DEFAULT_BACKGROUND_COLOR;
+        const bool untouched = backgroundColor.x == d.x && backgroundColor.y == d.y && backgroundColor.z == d.z;
+        return untouched && own.w > 0.0f ? Vector3{own.x * 255.0f, own.y * 255.0f, own.z * 255.0f} : backgroundColor;
+    }
+
     void BuildMapEditorFrame(Editor2D::Frame& frame) {
         using namespace MapCanvasFrame;
 
         frame.Clear();
         frame.view = {cameraPos, editorZoom, screenWidth, screenHeight};
         frame.style = {};
-        frame.style.clearColor = Rgba01(backgroundColor);
+        frame.style.clearColor = Rgba01(CanvasBackgroundColor());
 
         canvas = {};
         canvas.frame = &frame;

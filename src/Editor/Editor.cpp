@@ -361,6 +361,7 @@ namespace Editor {
         ImGuiIO &io = ImGui::GetIO();
 
         scriptEditorFont = io.Fonts->AddFontFromFileTTF("EngineAssets/Fonts/jetbrainsmono.ttf");
+        EditorFrames::monoFont = scriptEditorFont;
 
         // Every number field is a drag field; a click without dragging still types a value.
         io.ConfigDragClickToInputText = true;

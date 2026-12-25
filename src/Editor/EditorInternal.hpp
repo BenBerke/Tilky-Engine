@@ -824,6 +824,12 @@ namespace MapEditorInternal {
     extern Vector4 gridColor;
 
     extern Vector3 backgroundColor;
+    inline constexpr Vector4 DEFAULT_GRID_COLOR = {1.0f, 1.0f, 1.0f, 0.5f};
+    inline constexpr Vector3 DEFAULT_BACKGROUND_COLOR = {45, 45, 45};
+    // The two above as drawn: while they are the defaults, a UI design may
+    // bring its own.
+    Vector4 CanvasGridColor();
+    Vector3 CanvasBackgroundColor();
 
     extern float cameraSpeed;
     extern float cameraStepSize;

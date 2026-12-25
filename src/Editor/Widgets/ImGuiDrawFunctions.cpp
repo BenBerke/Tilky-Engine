@@ -16,6 +16,7 @@
 //   do not hijack keyboard during runtime – WASD/Space/CTRL stay functional
 // • DrawRuntimeHUD: compact transparent overlay with keybind hints
 
+#include "Headers/Editor/Widgets/EditorStyle.hpp"
 #include "Headers/Editor/Widgets/ImGuiDrawFunctions.hpp"
 #include "Headers/Editor/Widgets/SearchCombo.hpp"
 #include "Headers/Engine/AssetFileIndex.hpp"
@@ -2918,7 +2919,6 @@ namespace ImGuiDrawFunctions {
     // preset, and a right-click menu with Revert / Apply to Preset. The
     // picked action goes to DrawSectorEditor's caller as a MakeDoorRequest.
     namespace {
-        constexpr ImVec4 PRESET_OVERRIDE_TEXT = {0.55f, 0.78f, 1.0f, 1.0f};
         constexpr ImU32 PRESET_OVERRIDE_BAR = IM_COL32(60, 150, 255, 255);
 
         struct SectorPresetMarkContext {
@@ -3011,7 +3011,7 @@ namespace ImGuiDrawFunctions {
                 added = std::ranges::find(presetMarks.added, unit) != presetMarks.added.end();
                 overridden = added || std::ranges::find(presetMarks.overrides, unit) != presetMarks.overrides.end();
                 startY = ImGui::GetCursorScreenPos().y;
-                if (overridden) ImGui::PushStyleColor(ImGuiCol_Text, PRESET_OVERRIDE_TEXT);
+                if (overridden) ImGui::PushStyleColor(ImGuiCol_Text, EditorStyle::OverrideText());
             }
 
             ~SectorPresetMark() {
@@ -4892,7 +4892,7 @@ namespace ImGuiDrawFunctions {
 
         ImGui::PushID("SectorPresetBar");
 
-        ImGui::PushStyleColor(ImGuiCol_Text, PRESET_OVERRIDE_TEXT);
+        ImGui::PushStyleColor(ImGuiCol_Text, EditorStyle::OverrideText());
         ImGui::TextUnformatted((Get("sector_preset.linked") + ": " + std::filesystem::path(link.preset).stem().string()).c_str());
         ImGui::PopStyleColor();
         Tooltip(link.preset.c_str());
@@ -6353,7 +6353,6 @@ namespace ImGuiDrawFunctions {
     //  Prefab instance marks
     // ─────────────────────────────────────────────────────────────────────────
     namespace {
-        constexpr ImVec4 PREFAB_OVERRIDE_TEXT = {0.55f, 0.78f, 1.0f, 1.0f};
         constexpr ImU32 PREFAB_OVERRIDE_BAR = IM_COL32(60, 150, 255, 255);
 
         // A prefab action picked in the inspector. Run by EndPrefabFields
@@ -6449,7 +6448,7 @@ namespace ImGuiDrawFunctions {
 
         overridden = std::ranges::find(prefabFieldContext.overridden, field) != prefabFieldContext.overridden.end();
         startY = ImGui::GetCursorScreenPos().y;
-        if (overridden) ImGui::PushStyleColor(ImGuiCol_Text, PREFAB_OVERRIDE_TEXT);
+        if (overridden) ImGui::PushStyleColor(ImGuiCol_Text, EditorStyle::OverrideText());
     }
 
     PrefabField::~PrefabField() {
@@ -6489,7 +6488,7 @@ namespace ImGuiDrawFunctions {
 
         ImGui::PushID("prefab_instance_bar");
 
-        ImGui::TextColored(PREFAB_OVERRIDE_TEXT, "Prefab: %s", entity.prefabLink.prefab.c_str());
+        ImGui::TextColored(EditorStyle::OverrideText(), "Prefab: %s", entity.prefabLink.prefab.c_str());
         if (Prefab::Get(entity.prefabLink.prefab) == nullptr)
             ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "Prefab file missing - keeping the last saved values.");
 
@@ -6672,11 +6671,14 @@ namespace ImGuiDrawFunctions {
         ImDrawList *drawList = ImGui::GetWindowDrawList();
         drawList->PushClipRect(ImVec2(labelX, headerMin.y), ImVec2(headerMax.x - menuSize, headerMax.y), true);
         const ImVec2 labelPos(labelX, headerMin.y + (height - ImGui::GetTextLineHeight()) * 0.5f);
-        drawList->AddText(labelPos, ImGui::GetColorU32(ImGuiCol_Text), header.label.c_str());
+        const bool titleFont = EditorFrames::PushTitleFont(header.label.c_str());
+        drawList->AddText(labelPos, EditorFrames::TitleColor(), header.label.c_str());
+        const float labelWidth = ImGui::CalcTextSize(header.label.c_str()).x;
+        if (titleFont) ImGui::PopFont();
 
         if (levelCopyFlag != nullptr && *levelCopyFlag) {
             const std::string marker = "  " + Get("entity.component_menu.level_copy_marker");
-            drawList->AddText(ImVec2(labelPos.x + ImGui::CalcTextSize(header.label.c_str()).x, labelPos.y),
+            drawList->AddText(ImVec2(labelPos.x + labelWidth, labelPos.y),
                               ImGui::GetColorU32(ImGuiCol_TextDisabled), marker.c_str());
         }
 

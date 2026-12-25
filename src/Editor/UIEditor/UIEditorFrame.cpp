@@ -401,7 +401,7 @@ namespace MapEditorInternal {
         frame.Clear();
         frame.view = {{0.0f, 0.0f}, 1.0f, static_cast<int>(uiPanelSize.x), static_cast<int>(uiPanelSize.y)};
         frame.style = {};
-        frame.style.clearColor = Rgba01(backgroundColor);
+        frame.style.clearColor = Rgba01(CanvasBackgroundColor());
 
         canvas = {};
         canvas.frame = &frame;

@@ -368,6 +368,17 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/External/imgui/imgui.h")
             External/imgui/backends/imgui_impl_sdlrenderer3.cpp
             External/imgui/backends/imgui_impl_opengl3.cpp
             External/imgui/backends/imgui_impl_vulkan.cpp
+
+            src/Editor/Widgets/EditorFrames.cpp
+    )
+
+    # Widgets draw their frames through EditorFrames.cpp, so a UI design can
+    # shape buttons, fields, tabs and rows without patching the submodule. No PCH here:
+    # it was built without these macros.
+    set_source_files_properties(External/imgui/imgui_widgets.cpp PROPERTIES
+            COMPILE_DEFINITIONS "RenderFrame=TilkyRenderFrame;RenderFrameBorder=TilkyRenderFrameBorder;RenderTextClipped=TilkyRenderTextClipped;RenderTextEllipsis=TilkyRenderTextEllipsis;CalcTextSize=TilkyCalcTextSize;Selectable=TilkySelectable;CollapsingHeader=TilkyCollapsingHeader;SeparatorText=TilkySeparatorText"
+            SKIP_PRECOMPILE_HEADERS ON
+            SKIP_UNITY_BUILD_INCLUSION ON
     )
 
     target_include_directories(imgui PUBLIC
@@ -977,6 +988,7 @@ set(TILKY_EDITOR_SOURCES
         Headers/Editor/AssetEditors/PrefabEditor.hpp
         Headers/Editor/AssetBrowser/EditorTextureCache.hpp
         Headers/Editor/AssetBrowser/ModelPreview.hpp
+        Headers/Editor/Widgets/EditorFrames.hpp
         Headers/Editor/Widgets/ImGuiDrawFunctions.hpp
 
         Headers/Runtime/RuntimeEditor/EditorFunctions.hpp
@@ -1000,6 +1012,7 @@ set(TILKY_EDITOR_SOURCES
         Headers/Runtime/EventSystem.hpp
         Headers/Math/MathFunctions.hpp
         Headers/Objects/Linedef.hpp
+        Headers/Engine/Profiler/Profiler.hpp
 )
 
 # ============================================================
