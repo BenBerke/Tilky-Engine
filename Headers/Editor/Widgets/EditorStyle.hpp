@@ -74,7 +74,7 @@ namespace EditorStyle {
         void (*apply)();
     };
 
-    inline constexpr std::string_view DEFAULT_DESIGN = "dark";
+    inline constexpr std::string_view DEFAULT_DESIGN = "tilky";
 
     // The accent of whichever design was applied last, for widgets that
     // colour themselves (selected toggles, accent buttons, count badges).

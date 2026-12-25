@@ -160,17 +160,7 @@ namespace MapEditorInternal {
         return WriteProjectSettings(ProjectManager::GetProjectFolder() / "ProjectSettings.json", ProjectSettingsJson());
     }
 
-    bool LoadUserSettings() {
-        const std::string version = ProjectManager::GetProjectEngineVersion();
-        if (version.empty()) {
-            spdlog::error("Can't find engine version, unable to load engine data");
-            return false;
-        }
-        const fs::path settingsPath = ProjectManager::GetUserSettingsPath();
-        if (!fs::exists(settingsPath)) {
-            spdlog::error("User settings file doesn't exist: {}. Using defaults.", settingsPath.string());
-            return false;
-        }
+    static bool LoadUserSettingsFile(const fs::path& settingsPath) {
         try {
             std::ifstream input(settingsPath, std::ios::binary);
 
@@ -470,8 +460,9 @@ namespace MapEditorInternal {
             );
 
 #ifndef TILKY_STANDALONE
-            // An id no design has (or none, from older settings files) gets the default.
-            EditorStyle::Apply(settings.value("editorDesign", std::string(EditorStyle::DEFAULT_DESIGN)));
+            // Settings files from before designs existed have none: those
+            // users keep Dark. An id no design has gets the default.
+            EditorStyle::Apply(settings.value("editorDesign", std::string("dark")));
 #endif
         }
         catch (std::exception& e) {
@@ -479,6 +470,59 @@ namespace MapEditorInternal {
             return false;
         }
 
+        return true;
+    }
+
+    bool LoadUserSettings() {
+        const fs::path settingsPath = ProjectManager::GetUserSettingsPath();
+        if (fs::exists(settingsPath)) return LoadUserSettingsFile(settingsPath);
+
+        // Engine versions used to have a settings file each. The first start
+        // with the shared one takes one of those over and leaves it alone.
+        for (const fs::path& oldPath : ProjectManager::GetPerVersionUserSettingsPaths()) {
+            if (!LoadUserSettingsFile(oldPath)) continue;
+            spdlog::info("No shared user settings yet, taking over {}", oldPath.string());
+            return true;
+        }
+
+        spdlog::error("User settings file doesn't exist: {}. Using defaults.", settingsPath.string());
+        return false;
+    }
+
+    // Every engine version writes the same file, so what a newer one put there
+    // and this one doesn't know is kept. False if the file's format is newer.
+    static bool KeepUnknownSettings(const fs::path& settingsPath, nlohmann::json& settings) {
+        std::ifstream input(settingsPath, std::ios::binary);
+        if (!input) return true;
+
+        const nlohmann::json saved = nlohmann::json::from_bson(input, true, false);
+        if (!saved.is_object()) return true; // damaged: nothing to keep
+
+        if (const auto it = saved.find("formatVersion"); it != saved.end() && it->is_number_integer() && it->get<int>() > 1) return false;
+
+        const auto addMissing = [](nlohmann::json& to, const nlohmann::json& from) {
+            for (const auto& [key, value] : from.items())
+                if (!to.contains(key)) to[key] = value;
+        };
+
+        // Only groups that always save all their entries. In the others
+        // (foldouts, script editor colors) a missing one means "default".
+        for (const char* group : {"colors", "keyBindings", "comboBindings", "runtimeSteps", "scriptEditorOptions"})
+            if (const auto it = saved.find(group); it != saved.end() && it->is_object() && settings.contains(group)) addMissing(settings[group], *it);
+
+#ifndef TILKY_STANDALONE
+        if (const auto it = saved.find("scriptEditorColors"); it != saved.end() && it->is_object())
+            for (const auto& [name, color] : it->items())
+                if (std::ranges::none_of(AssetBrowser::ScriptEditorColors(), [&](const AssetBrowser::ScriptEditorColorInfo& info) { return name == info.saveName; }))
+                    settings["scriptEditorColors"][name] = color;
+
+        // A design only a newer version has is shown as the default one here.
+        if (const auto it = saved.find("editorDesign"); it != saved.end() && it->is_string() &&
+            EditorStyle::FindDesign(it->get<std::string>()) == nullptr && EditorStyle::ActiveDesign() == EditorStyle::DEFAULT_DESIGN)
+            settings["editorDesign"] = *it;
+#endif
+
+        addMissing(settings, saved);
         return true;
     }
 
@@ -553,11 +597,6 @@ namespace MapEditorInternal {
 
     bool SaveUserSettings() {
         const fs::path settingsPath = ProjectManager::GetUserSettingsPath();
-
-        if (settingsPath.empty()) {
-            spdlog::error("Cannot save user settings because the current engine version is empty");
-            return false;
-        }
 
         try {
             nlohmann::json settings = {
@@ -718,6 +757,11 @@ namespace MapEditorInternal {
             settings["assetSortDescending"] = assetBrowser.IsSortDescending();
 #endif
 
+            if (!KeepUnknownSettings(settingsPath, settings)) {
+                spdlog::warn("Not saving user settings: {} was written by a newer engine version", settingsPath.string());
+                return false;
+            }
+
             spdlog::info("Saving user settings to: '{}'", settingsPath.string());
             spdlog::info("Absolute settings path: '{}'", fs::absolute(settingsPath).string());
 
@@ -725,7 +769,10 @@ namespace MapEditorInternal {
 
             const std::vector<std::uint8_t> bson = nlohmann::json::to_bson(settings);
 
-            std::ofstream output(settingsPath, std::ios::binary | std::ios::trunc);
+            // Written beside it first, so a crash can't leave half a file.
+            fs::path tempPath = settingsPath;
+            tempPath += ".tmp";
+            std::ofstream output(tempPath, std::ios::binary | std::ios::trunc);
 
             if (!output) {
                 spdlog::error("Could not open user settings file for writing: {}", settingsPath.string());
@@ -734,10 +781,12 @@ namespace MapEditorInternal {
 
             output.write(reinterpret_cast<const char*>(bson.data()), static_cast<std::streamsize>(bson.size()));
 
+            output.close();
             if (!output) {
                 spdlog::error("Failed while writing user settings: {}",settingsPath.string());
                 return false;
             }
+            fs::rename(tempPath, settingsPath);
 
             spdlog::info("User settings saved successfully: {}",settingsPath.string());
 

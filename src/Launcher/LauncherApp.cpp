@@ -2642,9 +2642,14 @@ namespace LauncherApp {
 
         io.Fonts->AddFontFromFileTTF(fontPath.string().c_str(), 18.0f);
 
-        // The editor's Dark design (see EditorStyle.hpp), so the launcher looks
-        // like the editor it opens.
-        EditorStyle::Apply("dark");
+        // Tabs, section titles and numbers of the design below.
+        if (const fs::path monoFontPath = ProjectManager::FindAssetPath("EngineAssets/Fonts/jetbrainsmono.ttf");
+            fs::exists(monoFontPath))
+            EditorFrames::monoFont = io.Fonts->AddFontFromFileTTF(monoFontPath.string().c_str());
+
+        // The editor's default design (see EditorStyle.hpp), so the launcher
+        // looks like the editor it opens.
+        EditorStyle::Apply(EditorStyle::DEFAULT_DESIGN);
 
         ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
         ImGui_ImplSDLRenderer3_Init(renderer);

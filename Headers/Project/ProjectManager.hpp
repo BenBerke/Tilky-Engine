@@ -380,7 +380,13 @@ namespace ProjectManager {
 
     std::filesystem::path FindAssetPath(const std::filesystem::path& relativePath);
 
-    const fs::path GetUserSettingsPath();
+    // The editor's settings, shared by every engine version:
+    // C:\Users\x\Documents\Tilky Engine\UserSettings.bson
+    fs::path GetUserSettingsPath();
+
+    // Up to 2.2.4 each engine version had its own settings file. The ones that
+    // exist: the project's version first, then the others, newest version first.
+    std::vector<fs::path> GetPerVersionUserSettingsPaths();
 }
 
 #endif //TILKY_ENGINE_PROJECTMANAGER_H

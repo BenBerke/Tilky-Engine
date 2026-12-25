@@ -10,8 +10,11 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_filesystem.h>
@@ -922,5 +925,40 @@ namespace ProjectManager {
 
     std::string GetTemplateId() { return currentTemplateId; }
 
-    const fs::path GetUserSettingsPath() {return GetEngineVersionDirectory(GetProjectEngineVersion()) / "UserSettings.bson";}
+    fs::path GetUserSettingsPath() { return GetEngineFolder() / "UserSettings.bson"; }
+
+    std::vector<fs::path> GetPerVersionUserSettingsPaths() {
+        // "2.10.1" -> {2, 10, 1}; empty for names that are no version. Compares by number.
+        const auto ParseVersion = [](const std::string& name) {
+            std::vector<unsigned long> parts;
+            std::istringstream stream(name);
+            for (std::string part; std::getline(stream, part, '.');) {
+                if (part.empty() || part.size() > 9 || !std::ranges::all_of(part, [](const unsigned char c) { return std::isdigit(c) != 0; }))
+                    return std::vector<unsigned long>{};
+                parts.push_back(std::stoul(part));
+            }
+            while (!parts.empty() && parts.size() < 3) parts.push_back(0);
+            return parts;
+        };
+
+        const std::vector<unsigned long> current = ParseVersion(GetProjectEngineVersion());
+
+        std::vector<std::pair<std::vector<unsigned long>, fs::path>> found;
+        std::error_code ec;
+        for (fs::directory_iterator it(GetEngineVersionsFolder(), ec), end; !ec && it != end; it.increment(ec)) {
+            std::vector<unsigned long> version = ParseVersion(it->path().filename().string());
+            if (version.empty()) continue;
+
+            fs::path settings = it->path() / "UserSettings.bson";
+            if (std::error_code existsEc; fs::is_regular_file(settings, existsEc)) found.emplace_back(std::move(version), std::move(settings));
+        }
+        std::ranges::sort(found, [&](const auto& a, const auto& b) {
+            if ((a.first == current) != (b.first == current)) return a.first == current;
+            return a.first > b.first;
+        });
+
+        std::vector<fs::path> paths;
+        for (auto& [version, path] : found) paths.push_back(std::move(path));
+        return paths;
+    }
 }
