@@ -7,8 +7,8 @@ A Model Animation plays the animations inside a 3D model file on one of the enti
 [Models](Model.md): a door that swings, a fan that spins, a robot that waves. It's to a Model what a
 [Flipbook](Flipbook.md) is to a Sprite, and works the same way.
 
-> **Bones aren't supported yet.** Whole parts that move, turn or grow animate. A character whose
-> skin is bent by a skeleton doesn't, and the inspector says so.
+Both kinds of animation work: whole parts that move, turn or grow, and characters whose skin is bent
+by a skeleton (bones). Shape keys (morph targets) don't.
 
 ## How it works
 
@@ -30,10 +30,29 @@ clip it has:
 | **Loop** | Loop | **Once** stops at the end. **Loop** starts over. **Ping-pong** plays forward, then backward, and repeats. |
 | **Speed** | `1` | Playback rate, everywhere the clip is used. |
 | **Blend Time** | `0.15` | Seconds to ease into this clip from the one before. `0` switches at once. |
+| **Root Motion** | In Place | Only on models with bones. See [Root motion](#root-motion). |
 | **Calls** | none | What happens at chosen moments. See [Calls](#calls). |
 
 The entity's Model has to show the same model file as the `.modelanim`. If it doesn't, nothing plays
 and the inspector offers to fix it.
+
+### Root motion
+
+Some clips carry the body away from where it starts, such as a walk that goes forward. **Root
+Motion** says what to do with that:
+
+| | |
+|---|---|
+| **In Place** (default) | The model stays above its entity: sideways and forward movement is taken off, up and down stays. Use it for walks and runs that a script, a Pathfinder or a Player Controller moves. |
+| **As Authored** | The model moves as it was made and leaves its entity and [Collider](Collider.md) behind. Good for a fall or a small lunge. When a looping clip starts over, the model jumps back. |
+
+It's greyed out for a clip that already stays in place. Neither one moves the entity.
+
+### Bones
+
+- Each point of the skin follows at most 4 bones, the ones with the most weight.
+- `.glb` works best. `.fbx` works too, but depends more on how it was exported.
+- A model with bones is shown the way its skeleton rests in the file, also without a Model Animation.
 
 ### Several clips
 

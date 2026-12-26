@@ -1,4 +1,4 @@
-// Static 3D models (see OpenGLModel.cpp): per-file meshes uploaded once and
+// 3D models (see OpenGLModel.cpp): per-file meshes uploaded once and
 // the per-entity instance buffer, rebuilt from ComponentModel +
 // ComponentTransform every frame.
 
@@ -21,6 +21,8 @@ using namespace RendererGpu;
 
 namespace {
     constexpr int MODEL_INSTANCE_BINDING = 3;
+    constexpr int MODEL_BONE_BINDING = 10;
+    constexpr int MODEL_SKIN_BINDING = 11;
 
     int MipCount(const int width, const int height) {
         return static_cast<int>(std::bit_width(static_cast<unsigned>(std::max(std::max(width, height), 1))));
@@ -43,7 +45,7 @@ VulkanInternal::ModelAsset* Vulkan::AcquireModelAsset(const std::string& fileNam
     if (failedModelFiles.contains(fileName)) return nullptr;
 
     std::string errorMessage;
-    const std::optional<ModelLoader::ModelData> model = ModelLoader::Load(fileName, errorMessage);
+    std::optional<ModelLoader::ModelData> model = ModelLoader::Load(fileName, errorMessage);
 
     if (!model.has_value()) {
         spdlog::error("Failed to load model '{}': {}", fileName, errorMessage);
@@ -113,6 +115,9 @@ VulkanInternal::ModelAsset* Vulkan::AcquireModelAsset(const std::string& fileNam
             std::memcpy(gpuMesh.vertices.mapped, mesh.vertices.data(), vertexBytes);
         if (CreateBuffer(indexBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, true, gpuMesh.indices) && indexBytes > 0)
             std::memcpy(gpuMesh.indices.mapped, mesh.indices.data(), indexBytes);
+        if (const size_t skinBytes = mesh.skin.size() * sizeof(ModelVertexSkin); skinBytes > 0 &&
+            CreateBuffer(skinBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, true, gpuMesh.skin))
+            std::memcpy(gpuMesh.skin.mapped, mesh.skin.data(), skinBytes);
 
         asset.meshes.push_back(gpuMesh);
     }
@@ -130,6 +135,7 @@ VulkanInternal::ModelAsset* Vulkan::AcquireModelAsset(const std::string& fileNam
     spdlog::info("Loaded model '{}': {} mesh(es), {} draw(s), {} material(s), {} texture(s)", fileName, asset.meshes.size(),
                  asset.draws.size(), asset.materials.size(), asset.textures.size());
 
+    if (model->rig.HasBones()) asset.restPose = model->rig.Place(model->rig.RestPose());
     ModelRigs::Provide(fileName, std::move(model->rig));
 
     return &modelAssets.emplace(fileName, std::move(asset)).first->second;
@@ -139,6 +145,7 @@ void Vulkan::DestroyModelAsset(ModelAsset& asset) {
     for (Mesh& mesh : asset.meshes) {
         DeferDestroyBuffer(mesh.vertices);
         DeferDestroyBuffer(mesh.indices);
+        DeferDestroyBuffer(mesh.skin);
     }
     for (Image& texture : asset.textures) DeferDestroyImage(texture);
     asset = {};
@@ -177,6 +184,7 @@ void Vulkan::BuildGpuModels() {
 
     modelBatches.clear();
     modelPartPoses.clear();
+    modelBones.clear();
     gpuModelInstances.clear();
     ClearMaskOnly(MaskSource::Models);
 
@@ -202,14 +210,17 @@ void Vulkan::BuildGpuModels() {
         asset->lastUsedTicks = nowTicks;
 
         // One whose parts are moved (a Model Animation) is drawn by itself.
-        const bool posed = modelComponent.pose.size() == asset->draws.size();
+        const bool posed = modelComponent.pose.parts.size() == asset->draws.size();
         size_t batchIndex = modelBatches.size();
         if (!posed) batchIndex = batchIndexByAsset.try_emplace(asset, batchIndex).first->second;
 
         if (batchIndex == modelBatches.size()) {
-            modelBatches.push_back({asset, 0, 0, posed ? static_cast<int>(modelPartPoses.size()) : -1});
+            // Bones place a model at rest too.
+            const ModelPose& pose = posed ? modelComponent.pose : asset->restPose;
+            modelBatches.push_back({asset, 0, 0, pose.parts.empty() ? -1 : static_cast<int>(modelPartPoses.size()), static_cast<int>(modelBones.size())});
             instancesByBatch.emplace_back();
-            if (posed) modelPartPoses.insert(modelPartPoses.end(), modelComponent.pose.begin(), modelComponent.pose.end());
+            modelPartPoses.insert(modelPartPoses.end(), pose.parts.begin(), pose.parts.end());
+            modelBones.insert(modelBones.end(), pose.bones.begin(), pose.bones.end());
         }
 
         GpuModelInstance instance = Models::BuildModelInstance(*transform, modelComponent.offset, level, fullbright);
@@ -237,6 +248,7 @@ void Vulkan::BuildGpuModels() {
 
     // This frame's copy (each frame in flight needs its own).
     modelInstanceAddress = UploadFrame(gpuModelInstances.data(), gpuModelInstances.size() * sizeof(GpuModelInstance));
+    BindStorage(MODEL_BONE_BINDING, modelBones.empty() ? 0 : UploadFrame(modelBones.data(), modelBones.size() * sizeof(ModelBone)));
 }
 
 void Vulkan::DrawGpuModels() {
@@ -259,6 +271,11 @@ void Vulkan::DrawGpuModels() {
 
             SetMat4ColumnMajor("uModelLocal", pose != nullptr ? pose->localMatrix : draw.localMatrix);
             SetMat3ColumnMajor("uModelLocalNormal", pose != nullptr ? pose->localNormalMatrix : draw.localNormalMatrix);
+
+            const bool bent = pose != nullptr && pose->firstBone >= 0 && mesh.skin.address != 0;
+            SetInt("uModelFirstBone", bent ? batch.firstBone + pose->firstBone : -1);
+            BindStorage(MODEL_SKIN_BINDING, bent ? mesh.skin.address : 0);
+
             SetVec4("uModelBaseColor", material.baseColor.x, material.baseColor.y, material.baseColor.z, material.baseColor.w);
             SetInt("uModelHasTexture", texture != nullptr ? 1 : 0);
             SetTexture("uModelTexture", texture, sampler);

@@ -257,10 +257,10 @@ namespace ModelAnimationSystem {
                 continue;
             }
 
-            if (!animation.poseDirty && animation.blendLength <= 0.0f && model->pose.size() == rig->partNodes.size()) continue;
+            if (!animation.poseDirty && animation.blendLength <= 0.0f && model->pose.parts.size() == rig->partNodes.size()) continue;
             animation.poseDirty = false;
 
-            std::vector<ModelNodePose> pose = rig->Sample(clipIndex, animation.time);
+            std::vector<ModelNodePose> pose = rig->Sample(clipIndex, animation.time, asset->SettingsOf(clip).rootMotion == ModelRootMotion::InPlace);
             if (animation.blendLength > 0.0f) {
                 const float amount = animation.blendElapsed / animation.blendLength;
                 pose = rig->Blend(animation.blendFrom, pose, amount * amount * (3.0f - 2.0f * std::min(amount, 1.0f)));
@@ -270,7 +270,7 @@ namespace ModelAnimationSystem {
                 }
             }
 
-            model->pose = rig->PartPoses(pose);
+            model->pose = rig->Place(pose);
             animation.shownPose = std::move(pose);
         }
 

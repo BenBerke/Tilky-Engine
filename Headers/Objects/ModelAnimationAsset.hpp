@@ -29,11 +29,19 @@ struct ModelClipCall {
     std::vector<FlipbookFrameCall> calls;
 };
 
+// What to do with a clip that carries the body away from where it starts
+// (only on models with bones). The entity itself never moves with it.
+enum class ModelRootMotion : int {
+    InPlace,   // stays above the entity: no sideways or forward movement, only up and down
+    AsAuthored // leaves the entity behind, as it was made
+};
+
 struct ModelClipSettings {
     std::string clip; // its name in the model file
     FlipbookLoopMode loopMode = FlipbookLoopMode::Loop;
     float speed = 1.0f;
     float blendTime = 0.15f; // seconds to ease into it from the pose before, 0 = at once
+    ModelRootMotion rootMotion = ModelRootMotion::InPlace;
     std::vector<ModelClipCall> calls;
 };
 

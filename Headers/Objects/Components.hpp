@@ -417,7 +417,7 @@ struct ComponentModel {
 
     // Runtime only, not saved: where ModelAnimationSystem has put each part.
     // Empty = at rest, as in the file.
-    std::vector<ModelPartPose> pose;
+    ModelPose pose;
 
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
 };

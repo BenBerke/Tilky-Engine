@@ -36,6 +36,7 @@ namespace OpenGLRendererInternal {
         GLuint vao = 0;
         GLuint vbo = 0;
         GLuint ebo = 0;
+        GLuint skinBuffer = 0; // ModelVertexSkin per vertex, 0 = no bones
         GLsizei indexCount = 0;
         unsigned materialIndex = 0;
     };
@@ -59,6 +60,7 @@ namespace OpenGLRendererInternal {
         std::vector<GpuModelMaterial> materials;
         std::vector<GLuint> textures;
         std::vector<GpuModelDraw> draws;
+        ModelPose restPose; // only filled when the model has bones
         Uint64 lastUsedTicks = 0;
     };
 
@@ -68,7 +70,8 @@ namespace OpenGLRendererInternal {
         const GpuModelAsset* asset = nullptr;
         GLint firstInstance = 0;
         GLsizei instanceCount = 0;
-        int firstPose = -1; // into modelPartPoses, one per draw; -1 = the model at rest
+        int firstPose = -1; // into modelPartPoses, one per draw; -1 = placed by the draws themselves
+        int firstBone = 0;  // into modelBones, where the pose's bones start
     };
 
     // Filtering, mipmaps, anisotropy and LOD range for the texture bound to
@@ -213,10 +216,12 @@ private:
 
     GLuint modelSSBO = 0;
     GLsizeiptr modelSSBOCapacity = 0;
+    GLuint modelBoneSSBO = 0;
 
     GLint modelInstanceOffsetUniform = -1;
     GLint modelLocalUniform = -1;
     GLint modelLocalNormalUniform = -1;
+    GLint modelFirstBoneUniform = -1;
     GLint modelBaseColorUniform = -1;
     GLint modelHasTextureUniform = -1;
     GLint modelTextureUniform = -1;
@@ -252,6 +257,7 @@ private:
     std::vector<GpuModelInstance> uploadedModelInstances;
     std::vector<GpuModelBatch> modelBatches;
     std::vector<ModelPartPose> modelPartPoses;
+    std::vector<ModelBone> modelBones;
 
     GLuint atlasTexture = 0; // GL_TEXTURE_2D_ARRAY, one ATLAS_SIZE layer per page
     GLuint textureRegionSSBO = 0;

@@ -132,7 +132,7 @@ std::vector<ModelNodePose> ModelRig::RestPose() const {
     return pose;
 }
 
-std::vector<ModelNodePose> ModelRig::Sample(const int clip, const float time) const {
+std::vector<ModelNodePose> ModelRig::Sample(const int clip, const float time, const bool inPlace) const {
     std::vector<ModelNodePose> pose = RestPose();
     if (clip < 0 || clip >= static_cast<int>(clips.size())) return pose;
 
@@ -146,6 +146,13 @@ std::vector<ModelNodePose> ModelRig::Sample(const int clip, const float time) co
         const size_t index = KeyBefore(channel.rotations, time);
         const size_t next = std::min(index + 1, channel.rotations.size() - 1);
         MixRotation(channel.rotations[index].value, channel.rotations[next].value, KeyProgress(channel.rotations, index, time), node.rotation);
+    }
+
+    if (const Clip& played = clips[clip]; inPlace && played.travelNode != -1) {
+        float* position = pose[played.travelNode].position;
+        const float moved[3] = {position[0] - played.travelStart[0], position[1] - played.travelStart[1], position[2] - played.travelStart[2]};
+        for (int row = 0; row < 3; ++row)
+            for (int column = 0; column < 3; ++column) position[row] -= played.travelRemoval[row][column] * moved[column];
     }
     return pose;
 }
@@ -165,24 +172,91 @@ std::vector<ModelNodePose> ModelRig::Blend(const std::vector<ModelNodePose>& fro
     return pose;
 }
 
-std::vector<Matrix4> ModelRig::PartTransforms(const std::vector<ModelNodePose>& pose) const {
+ModelPose ModelRig::Place(const std::vector<ModelNodePose>& pose) const {
     std::vector<Matrix4> global(nodes.size());
     for (size_t i = 0; i < nodes.size(); ++i) {
         const Matrix4 local = i < pose.size() && pose[i].animated ? ToMatrix(pose[i]) : nodes[i].rest;
         global[i] = (nodes[i].parent >= 0 ? global[nodes[i].parent] : normalization) * local;
     }
 
-    std::vector<Matrix4> parts;
-    parts.reserve(partNodes.size());
-    for (const int node : partNodes) parts.push_back(global[node]);
-    return parts;
+    ModelPose placed;
+    placed.parts.reserve(partNodes.size());
+    for (size_t part = 0; part < partNodes.size(); ++part) {
+        placed.parts.push_back(ToPartPose(global[partNodes[part]]));
+        if (partSkins[part] < 0) continue;
+
+        placed.parts.back().firstBone = static_cast<int>(placed.bones.size());
+        for (const Joint& joint : skins[partSkins[part]]) {
+            const Matrix4 matrix = global[joint.node >= 0 ? joint.node : partNodes[part]] * joint.offset;
+            ModelBone& bone = placed.bones.emplace_back();
+            for (int row = 0; row < 3; ++row)
+                for (int column = 0; column < 4; ++column) bone.rows[row][column] = matrix.m[row][column];
+        }
+    }
+    return placed;
 }
 
-std::vector<ModelPartPose> ModelRig::PartPoses(const std::vector<ModelNodePose>& pose) const {
-    std::vector<ModelPartPose> parts;
-    parts.reserve(partNodes.size());
-    for (const Matrix4& transform : PartTransforms(pose)) parts.push_back(ToPartPose(transform));
-    return parts;
+void ModelRig::FindTravel() {
+    // Shorter than this (of the model's size) is swaying, not going somewhere.
+    constexpr double MIN_TRAVEL = 0.1;
+
+    std::vector<bool> isJoint(nodes.size(), false);
+    for (const std::vector<Joint>& skin : skins)
+        for (const Joint& joint : skin)
+            if (joint.node >= 0) isJoint[joint.node] = true;
+
+    // How many joints hang under each node, itself included. Parents come first.
+    std::vector<int> jointsUnder(nodes.size(), 0);
+    int joints = 0;
+    for (size_t i = nodes.size(); i-- > 0;) {
+        if (isJoint[i]) {
+            ++jointsUnder[i];
+            ++joints;
+        }
+        if (nodes[i].parent >= 0) jointsUnder[nodes[i].parent] += jointsUnder[i];
+    }
+    if (joints == 0) return;
+
+    std::vector<Matrix4> global(nodes.size());
+    for (size_t i = 0; i < nodes.size(); ++i) global[i] = (nodes[i].parent >= 0 ? global[nodes[i].parent] : normalization) * nodes[i].rest;
+
+    for (Clip& clip : clips) {
+        for (const Channel& channel : clip.channels) {
+            // Something that holds the body, not a hand or a foot. The topmost
+            // one that travels, as a rig's root bone is above its hips.
+            if (jointsUnder[channel.node] * 2 < joints || channel.positions.empty()) continue;
+            if (clip.travelNode != -1 && clip.travelNode < channel.node) continue;
+
+            const Matrix4& above = nodes[channel.node].parent >= 0 ? global[nodes[channel.node].parent] : normalization;
+            const float* start = channel.positions.front().value;
+            double farthest = 0.0;
+            for (const VectorKey& key : channel.positions) {
+                double moved[3]{};
+                for (int row = 0; row < 3; ++row)
+                    for (int column = 0; column < 3; ++column)
+                        moved[row] += static_cast<double>(above.m[row][column]) * (static_cast<double>(key.value[column]) - start[column]);
+                farthest = std::max(farthest, std::hypot(moved[0], moved[2]));
+            }
+            if (farthest < MIN_TRAVEL) continue;
+
+            // Into the model's axes, height dropped, and back.
+            double cofactor[3][3];
+            for (int row = 0; row < 3; ++row)
+                for (int column = 0; column < 3; ++column) {
+                    const int r1 = (row + 1) % 3, r2 = (row + 2) % 3, c1 = (column + 1) % 3, c2 = (column + 2) % 3;
+                    cofactor[row][column] = static_cast<double>(above.m[r1][c1]) * above.m[r2][c2] - static_cast<double>(above.m[r1][c2]) * above.m[r2][c1];
+                }
+            const double determinant = above.m[0][0] * cofactor[0][0] + above.m[0][1] * cofactor[0][1] + above.m[0][2] * cofactor[0][2];
+            if (determinant == 0.0) continue;
+
+            clip.travelNode = channel.node;
+            std::copy_n(start, 3, clip.travelStart);
+            for (int row = 0; row < 3; ++row)
+                for (int column = 0; column < 3; ++column)
+                    clip.travelRemoval[row][column] = static_cast<float>(
+                        (cofactor[0][row] * above.m[0][column] + cofactor[2][row] * above.m[2][column]) / determinant);
+        }
+    }
 }
 
 namespace ModelRigs {

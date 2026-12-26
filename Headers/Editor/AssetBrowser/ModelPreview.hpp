@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-struct Matrix4;
+struct ModelPose;
 struct ModelRig;
 
 // Asset Browser thumbnails of 3D models (model files, and prefabs with a
@@ -44,12 +44,12 @@ namespace ModelPreview {
 
         // Points `view` at the box around everywhere the clip takes the
         // model, so it stays in the picture and keeps its size. -1 = at rest.
-        void Frame(int clip, View& view) const;
+        // `inPlace` as in ModelRig::Sample.
+        void Frame(int clip, bool inPlace, View& view) const;
 
-        // `parts` places each of the model's parts (ModelRig::PartTransforms),
-        // empty = at rest. `smooth` softens the edges, at 4 times the work.
+        // `pose` places the model (ModelRig::Place), empty = at rest. `smooth` softens the edges, at 4 times the work.
         // False, and says why, when there's nothing to draw.
-        bool Draw(const View& view, const std::vector<Matrix4>& parts, bool smooth, int size,
+        bool Draw(const View& view, const ModelPose& pose, bool smooth, int size,
                   std::vector<unsigned char>& outRGBA, std::string& errorMessage);
 
     private:

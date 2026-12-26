@@ -2,7 +2,8 @@
 // Created by berke on 9/26/2026.
 //
 
-/// Static 3D models: per-file GPU meshes (uploaded once, never modified) and
+/// 3D models: per-file GPU meshes (uploaded once, never modified; bones bend
+/// them in the vertex shader) and
 /// the per-entity model SSBO, rebuilt from ComponentModel + ComponentTransform.
 
 #include "Headers/Runtime/Renderer/OpenGL/OpenGL.hpp"
@@ -32,6 +33,10 @@ namespace {
     // SSBO binding of ModelInstanceBuffer in Rendering.vs.glsl. 3 is the only
     // binding below 8 (the guaranteed minimum) nothing else uses.
     constexpr GLuint MODEL_INSTANCE_BINDING = 3;
+
+    // ModelBoneBuffer and ModelSkinBuffer there.
+    constexpr GLuint MODEL_BONE_BINDING = 10;
+    constexpr GLuint MODEL_SKIN_BINDING = 11;
 
     // Texture unit the model texture is sampled from; unit 0 is the atlas.
     constexpr GLint MODEL_TEXTURE_UNIT = 1;
@@ -152,6 +157,12 @@ namespace {
         glBindVertexArray(0);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
 
+        if (!mesh.skin.empty()) {
+            glGenBuffers(1, &gpuMesh.skinBuffer);
+            glBindBuffer(GL_SHADER_STORAGE_BUFFER, gpuMesh.skinBuffer);
+            glBufferData(GL_SHADER_STORAGE_BUFFER, static_cast<GLsizeiptr>(mesh.skin.size() * sizeof(ModelVertexSkin)), mesh.skin.data(), GL_STATIC_DRAW);
+        }
+
         return gpuMesh;
     }
 
@@ -160,6 +171,7 @@ namespace {
             glDeleteVertexArrays(1, &mesh.vao);
             glDeleteBuffers(1, &mesh.vbo);
             glDeleteBuffers(1, &mesh.ebo);
+            if (mesh.skinBuffer != 0) glDeleteBuffers(1, &mesh.skinBuffer);
         }
 
         for (const GLuint texture : asset.textures)
@@ -256,7 +268,7 @@ OpenGL::GpuModelAsset* OpenGL::AcquireModelAsset(const std::string& fileName) {
     if (failedModelFiles.contains(fileName)) return nullptr;
 
     std::string errorMessage;
-    const std::optional<ModelLoader::ModelData> model = ModelLoader::Load(fileName, errorMessage);
+    std::optional<ModelLoader::ModelData> model = ModelLoader::Load(fileName, errorMessage);
 
     if (!model.has_value()) {
         spdlog::error("Failed to load model '{}': {}", fileName, errorMessage);
@@ -294,6 +306,7 @@ OpenGL::GpuModelAsset* OpenGL::AcquireModelAsset(const std::string& fileName) {
         fileName, asset.meshes.size(), asset.draws.size(), asset.materials.size(), asset.textures.size()
     );
 
+    if (model->rig.HasBones()) asset.restPose = model->rig.Place(model->rig.RestPose());
     ModelRigs::Provide(fileName, std::move(model->rig));
 
     return &modelAssets.emplace(fileName, std::move(asset)).first->second;
@@ -344,6 +357,11 @@ void OpenGL::DestroyAllModelAssets() {
     }
 
     modelSSBOCapacity = 0;
+
+    if (modelBoneSSBO != 0) {
+        glDeleteBuffers(1, &modelBoneSSBO);
+        modelBoneSSBO = 0;
+    }
 }
 
 void OpenGL::BuildGpuModels() {
@@ -357,6 +375,7 @@ void OpenGL::BuildGpuModels() {
 
     modelBatches.clear();
     modelPartPoses.clear();
+    modelBones.clear();
     gpuModelInstances.clear();
     ClearMaskOnly(MaskSource::Models);
 
@@ -382,14 +401,17 @@ void OpenGL::BuildGpuModels() {
         asset->lastUsedTicks = nowTicks;
 
         // One whose parts are moved (a Model Animation) is drawn by itself.
-        const bool posed = modelComponent.pose.size() == asset->draws.size();
+        const bool posed = modelComponent.pose.parts.size() == asset->draws.size();
         size_t batchIndex = modelBatches.size();
         if (!posed) batchIndex = batchIndexByAsset.try_emplace(asset, batchIndex).first->second;
 
         if (batchIndex == modelBatches.size()) {
-            modelBatches.push_back({asset, 0, 0, posed ? static_cast<int>(modelPartPoses.size()) : -1});
+            // Bones place a model at rest too.
+            const ModelPose& pose = posed ? modelComponent.pose : asset->restPose;
+            modelBatches.push_back({asset, 0, 0, pose.parts.empty() ? -1 : static_cast<int>(modelPartPoses.size()), static_cast<int>(modelBones.size())});
             instancesByBatch.emplace_back();
-            if (posed) modelPartPoses.insert(modelPartPoses.end(), modelComponent.pose.begin(), modelComponent.pose.end());
+            modelPartPoses.insert(modelPartPoses.end(), pose.parts.begin(), pose.parts.end());
+            modelBones.insert(modelBones.end(), pose.bones.begin(), pose.bones.end());
         }
 
         GpuModelInstance instance = BuildModelInstance(*transform, modelComponent.offset, level, fullbright);
@@ -414,6 +436,11 @@ void OpenGL::BuildGpuModels() {
     }
 
     ReleaseUnusedModelAssets(nowTicks);
+
+    if (!modelBones.empty()) {
+        if (modelBoneSSBO == 0) glGenBuffers(1, &modelBoneSSBO);
+        UploadSSBO(modelBoneSSBO, MODEL_BONE_BINDING, modelBones.data(), modelBones.size() * sizeof(ModelBone));
+    }
 
     // Only touch the SSBO when a transform, light, or the entity list changed.
     const size_t byteSize = gpuModelInstances.size() * sizeof(GpuModelInstance);
@@ -443,6 +470,7 @@ void OpenGL::DrawGpuModels() const {
     if (modelBatches.empty()) return;
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, MODEL_INSTANCE_BINDING, modelSSBO);
+    if (!modelBones.empty()) glBindBufferBase(GL_SHADER_STORAGE_BUFFER, MODEL_BONE_BINDING, modelBoneSSBO);
 
     glUniform1i(renderModeUniform, RENDER_MODEL);
     glUniform1i(modelTextureUniform, MODEL_TEXTURE_UNIT);
@@ -460,6 +488,11 @@ void OpenGL::DrawGpuModels() const {
 
             glUniformMatrix4fv(modelLocalUniform, 1, GL_FALSE, pose != nullptr ? pose->localMatrix : draw.localMatrix);
             glUniformMatrix3fv(modelLocalNormalUniform, 1, GL_FALSE, pose != nullptr ? pose->localNormalMatrix : draw.localNormalMatrix);
+
+            const bool bent = pose != nullptr && pose->firstBone >= 0 && mesh.skinBuffer != 0;
+            glUniform1i(modelFirstBoneUniform, bent ? batch.firstBone + pose->firstBone : -1);
+            if (bent) glBindBufferBase(GL_SHADER_STORAGE_BUFFER, MODEL_SKIN_BINDING, mesh.skinBuffer);
+
             glUniform4f(
                 modelBaseColorUniform,
                 material.baseColor.x,

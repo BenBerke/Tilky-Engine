@@ -183,6 +183,7 @@ void OpenGL::LookUpSceneUniforms() {
     flatInstanceOffsetUniform = glGetUniformLocation(projectionShader->ID, "uFlatInstanceOffset");
     modelLocalUniform = glGetUniformLocation(projectionShader->ID, "uModelLocal");
     modelLocalNormalUniform = glGetUniformLocation(projectionShader->ID, "uModelLocalNormal");
+    modelFirstBoneUniform = glGetUniformLocation(projectionShader->ID, "uModelFirstBone");
     modelBaseColorUniform = glGetUniformLocation(projectionShader->ID, "uModelBaseColor");
     modelHasTextureUniform = glGetUniformLocation(projectionShader->ID, "uModelHasTexture");
     modelTextureUniform = glGetUniformLocation(projectionShader->ID, "uModelTexture");

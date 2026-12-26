@@ -185,6 +185,7 @@ namespace VulkanInternal {
     struct Mesh {
         Buffer vertices;
         Buffer indices;
+        Buffer skin; // ModelVertexSkin per vertex, empty = no bones
         uint32_t indexCount = 0;
         unsigned materialIndex = 0;
     };
@@ -205,6 +206,7 @@ namespace VulkanInternal {
         std::vector<ModelMaterial> materials;
         std::vector<Image> textures;
         std::vector<ModelDraw> draws;
+        ModelPose restPose; // only filled when the model has bones
         Uint64 lastUsedTicks = 0;
     };
 
@@ -212,7 +214,8 @@ namespace VulkanInternal {
         const ModelAsset* asset = nullptr;
         int firstInstance = 0;
         int instanceCount = 0;
-        int firstPose = -1; // into modelPartPoses, one per draw; -1 = the model at rest
+        int firstPose = -1; // into modelPartPoses, one per draw; -1 = placed by the draws themselves
+        int firstBone = 0;  // into modelBones, where the pose's bones start
     };
 
     struct PanelTargetImages {
@@ -485,6 +488,7 @@ private:
     std::vector<GpuModelInstance> gpuModelInstances;
     std::vector<VulkanInternal::ModelBatch> modelBatches;
     std::vector<ModelPartPose> modelPartPoses;
+    std::vector<ModelBone> modelBones;
     VkDeviceAddress modelInstanceAddress = 0;
 
     Image atlas;

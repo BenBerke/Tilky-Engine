@@ -69,6 +69,7 @@ private:
 
     void DrawDocumentWindow(Document& document);
     void UpdateModel(Document& document);
+    [[nodiscard]] static bool PlaysInPlace(const Document& document);
     void ShowClip(Document& document, const std::string& clip);
     void DrawModelAndClip(Document& document);
     void DrawPreview(Document& document, float length);

@@ -10,7 +10,7 @@
 
 // What moves in a model: its nodes and the animation clips stored in its file
 // (ModelLoader fills this in). No geometry, so playing an animation doesn't
-// need the renderer. Only whole parts move: bones aren't supported yet.
+// need the renderer.
 struct ModelRig {
     struct Node {
         std::string name;
@@ -43,15 +43,35 @@ struct ModelRig {
         std::string name; // unique in the model, never empty
         float length = 0.0f; // seconds
         std::vector<Channel> channels;
+
+        // Root motion, on models with bones: the node that carries the whole
+        // body away from where the clip starts. -1 = the clip stays there.
+        int travelNode = -1;
+        float travelStart[3]{};
+        // Times how far the node is from travelStart: the sideways and
+        // forward part of it, which playing In Place takes off.
+        float travelRemoval[3][3]{};
+    };
+
+    // One bone of a bent mesh.
+    struct Joint {
+        int node = -1; // -1 = the part's own node: vertices no bone moves
+        Matrix4 offset = Matrix4::Identity(); // from the mesh to the bone, as it was modelled
     };
 
     std::vector<Node> nodes;
     std::vector<Clip> clips;
     std::vector<int> partNodes; // the node of each ModelData::draws entry
+    std::vector<int> partSkins; // and its skin, -1 = moves as a whole
+    std::vector<std::vector<Joint>> skins; // ModelVertexSkin::bones points into one
     // Fits the model in its 1-unit box. Measured once on the resting model,
     // so it doesn't change size while it moves.
     Matrix4 normalization = Matrix4::Identity();
-    bool hasBones = false; // some mesh bends with bones, which stays still for now
+
+    [[nodiscard]] bool HasBones() const { return !skins.empty(); }
+
+    // Fills in every clip's travelNode. Once the rest is there.
+    void FindTravel();
 
     // -1 when there's none.
     [[nodiscard]] int FindClip(std::string_view name) const;
@@ -59,14 +79,14 @@ struct ModelRig {
     [[nodiscard]] std::vector<ModelNodePose> RestPose() const;
 
     // The clip at `time`, held at its ends. The resting pose for a bad index.
-    [[nodiscard]] std::vector<ModelNodePose> Sample(int clip, float time) const;
+    // `inPlace` keeps the body where the clip starts, seen from above.
+    [[nodiscard]] std::vector<ModelNodePose> Sample(int clip, float time, bool inPlace = false) const;
 
     // `from` at 0, `to` at 1. `to` alone when they're for different models.
     [[nodiscard]] std::vector<ModelNodePose> Blend(const std::vector<ModelNodePose>& from, const std::vector<ModelNodePose>& to, float amount) const;
 
-    // Where every part is drawn, in the order of ModelData::draws.
-    [[nodiscard]] std::vector<Matrix4> PartTransforms(const std::vector<ModelNodePose>& pose) const;
-    [[nodiscard]] std::vector<ModelPartPose> PartPoses(const std::vector<ModelNodePose>& pose) const;
+    // Where every part and bone is.
+    [[nodiscard]] ModelPose Place(const std::vector<ModelNodePose>& pose) const;
 };
 
 // Rigs by model reference (relative to Assets, with extension). Loaded on

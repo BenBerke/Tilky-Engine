@@ -37,7 +37,7 @@ namespace {
 
             clips.push_back({
                 {"clip", settings.clip}, {"loopMode", static_cast<int>(settings.loopMode)}, {"speed", settings.speed},
-                {"blendTime", settings.blendTime}, {"calls", std::move(calls)}
+                {"blendTime", settings.blendTime}, {"rootMotion", static_cast<int>(settings.rootMotion)}, {"calls", std::move(calls)}
             });
         }
 
@@ -54,6 +54,7 @@ namespace {
             settings.loopMode = static_cast<FlipbookLoopMode>(std::clamp(clipJson.value("loopMode", static_cast<int>(settings.loopMode)), 0, 2));
             settings.speed = clipJson.value("speed", settings.speed);
             settings.blendTime = clipJson.value("blendTime", settings.blendTime);
+            settings.rootMotion = static_cast<ModelRootMotion>(std::clamp(clipJson.value("rootMotion", static_cast<int>(settings.rootMotion)), 0, 1));
 
             for (const json& callJson : clipJson.value("calls", json::array())) {
                 ModelClipCall call;

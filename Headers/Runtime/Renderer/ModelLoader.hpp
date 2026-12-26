@@ -41,6 +41,8 @@ namespace ModelLoader {
     struct ModelMesh {
         std::vector<ModelVertex> vertices;
         std::vector<std::uint32_t> indices;
+        std::vector<ModelVertexSkin> skin; // one per vertex when bones bend it, else empty
+        int skinIndex = -1;                // into ModelRig::skins
         unsigned materialIndex = 0;
     };
 
@@ -61,7 +63,8 @@ namespace ModelLoader {
     };
 
     // One mesh placed by one node. localTransform already contains the node
-    // hierarchy and the unit-box normalization.
+    // hierarchy and the unit-box normalization. Not for a mesh with bones:
+    // those alone place it (ModelRig::Place).
     struct ModelDraw {
         unsigned meshIndex = 0;
         Matrix4 localTransform = Matrix4::Identity();

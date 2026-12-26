@@ -227,6 +227,22 @@ layout(std430, binding = 15) readonly buffer SectorVisibleBuffer {
 };
 uniform int uCullWalls;
 
+// Bones of the models being drawn: three vec4 each, the top rows of the matrix
+// from the mesh to where the bone puts it (ModelBone). 10 and 11 are also
+// WallBuild.cs.glsl's, which binds its own.
+layout(std430, binding = 10) readonly buffer ModelBoneBuffer {
+    vec4 modelBones[];
+};
+
+// The mesh's vertices: the four bones each follows and how much, two 16-bit
+// numbers per part (ModelVertexSkin).
+layout(std430, binding = 11) readonly buffer ModelSkinBuffer {
+    uvec4 modelSkin[];
+};
+// The mesh's first bone in modelBones, or -1 when it has none and
+// uModelLocal places it whole.
+uniform int uModelFirstBone;
+
 // Model vertices. Every other mode is procedural and leaves these disabled.
 layout(location = 0) in vec3 aModelPosition;
 layout(location = 1) in vec3 aModelNormal;
@@ -1013,11 +1029,43 @@ void renderWall() {
 void renderModel() {
     ModelInstance instance = modelInstances[uModelInstanceOffset + gl_InstanceID];
 
-    vec4 worldPos = instance.model * (uModelLocal * vec4(aModelPosition, 1.0));
-
     // Inverse transpose on both levels keeps normals correct under
     // nonuniform scale. Normalized per fragment.
-    vModelNormal = instance.normalMatrix * (uModelLocalNormal * aModelNormal);
+    vec3 localPosition;
+    vec3 localNormal;
+
+    if (uModelFirstBone >= 0) {
+        uvec4 skin = modelSkin[gl_VertexID];
+        uvec4 bones = uvec4(skin.x & 0xFFFFu, skin.x >> 16, skin.y & 0xFFFFu, skin.y >> 16);
+        vec4 weights = vec4(unpackUnorm2x16(skin.z), unpackUnorm2x16(skin.w));
+
+        vec4 row0 = vec4(0.0);
+        vec4 row1 = vec4(0.0);
+        vec4 row2 = vec4(0.0);
+        for (int i = 0; i < 4; ++i) {
+            if (weights[i] <= 0.0) continue;
+            int bone = (uModelFirstBone + int(bones[i])) * 3;
+            row0 += modelBones[bone] * weights[i];
+            row1 += modelBones[bone + 1] * weights[i];
+            row2 += modelBones[bone + 2] * weights[i];
+        }
+
+        vec4 corner = vec4(aModelPosition, 1.0);
+        localPosition = vec3(dot(row0, corner), dot(row1, corner), dot(row2, corner));
+
+        // The cofactors: the inverse transpose but for its length.
+        vec3 side = cross(row1.xyz, row2.xyz);
+        localNormal = vec3(dot(side, aModelNormal), dot(cross(row2.xyz, row0.xyz), aModelNormal), dot(cross(row0.xyz, row1.xyz), aModelNormal));
+        if (dot(row0.xyz, side) < 0.0) localNormal = -localNormal;
+        localNormal = normalize(localNormal + vec3(0.0, 1e-20, 0.0));
+    }
+    else {
+        localPosition = (uModelLocal * vec4(aModelPosition, 1.0)).xyz;
+        localNormal = uModelLocalNormal * aModelNormal;
+    }
+
+    vec4 worldPos = instance.model * vec4(localPosition, 1.0);
+    vModelNormal = instance.normalMatrix * localNormal;
     vModelUV = aModelUV;
 
     vColor = vec4(instance.color.rgb, 1.0);

@@ -1871,7 +1871,6 @@ namespace ImGuiDrawFunctions {
                     if (ImGui::SmallButton(Get("component.model_animation.use_model").c_str())) driven->fileName = asset->model;
                 }
                 if (rig->clips.empty()) WarningText(Get("component.model_animation.no_clips").c_str());
-                else if (rig->hasBones) WarningText(Get("component.model_animation.bones").c_str());
             }
         }
 

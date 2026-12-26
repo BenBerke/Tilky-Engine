@@ -333,7 +333,7 @@ const std::vector<std::string_view>& BuiltInNames(const ShaderKind kind) {
     // Rendering.vs.glsl's uniforms and the hook's own names.
     static const std::vector<std::string_view> vertex = {
         "uView", "uProjection", "uCameraWorldPos", "uViewportSize", "uTime", "uDeltaTime",
-        "renderMode", "uModelInstanceOffset", "uFlatInstanceOffset", "uModelLocal", "uModelLocalNormal",
+        "renderMode", "uModelInstanceOffset", "uFlatInstanceOffset", "uModelLocal", "uModelLocalNormal", "uModelFirstBone",
         "uClipPlane", "uGatewayCorners", "uGatewayFarDepth", "uTextureCount", "uTexelsPerUnit",
         "VertexData", "VERTEX_WALL", "VERTEX_FLAT", "VERTEX_SPRITE", "VERTEX_MODEL",
     };

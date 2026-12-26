@@ -187,13 +187,17 @@ void ModelAnimationEditor::UpdateModel(Document& document) {
     ShowClip(document, rig.FindClip(document.clip) != -1 ? document.clip : rig.clips.empty() ? std::string{} : rig.clips.front().name);
 }
 
+bool ModelAnimationEditor::PlaysInPlace(const Document& document) {
+    return document.asset.SettingsOf(document.clip).rootMotion == ModelRootMotion::InPlace;
+}
+
 void ModelAnimationEditor::ShowClip(Document& document, const std::string& clip) {
     document.clip = clip;
     document.clock = {};
     document.clock.atStart = true;
     document.selectedCall = document.draggedCall = -1;
     document.pictureStale = true;
-    document.scene.Frame(document.scene.Rig().FindClip(clip), document.view);
+    document.scene.Frame(document.scene.Rig().FindClip(clip), PlaysInPlace(document), document.view);
 }
 
 void ModelAnimationEditor::DrawDocumentWindow(Document& document) {
@@ -286,7 +290,6 @@ void ModelAnimationEditor::DrawModelAndClip(Document& document) {
         return;
     }
 
-    if (rig.hasBones) ClipText(CLIP_WARNING_COLOR, Get("component.model_animation.bones"));
     DrawLostClips(document);
 
     if (rig.clips.empty()) {
@@ -346,7 +349,7 @@ void ModelAnimationEditor::UpdatePicture(Document& document) {
     const ModelRig& rig = document.scene.Rig();
     std::vector<unsigned char> pixels;
     std::string error;
-    if (!document.scene.Draw(document.view, rig.PartTransforms(rig.Sample(rig.FindClip(document.clip), document.clock.time)), !moving,
+    if (!document.scene.Draw(document.view, rig.Place(rig.Sample(rig.FindClip(document.clip), document.clock.time, PlaysInPlace(document))), !moving,
                              PICTURE_PIXELS, pixels, error))
         pixels.assign(static_cast<size_t>(PICTURE_PIXELS) * PICTURE_PIXELS * 4, 0);
 
@@ -597,12 +600,39 @@ void ModelAnimationEditor::DrawClipSettings(Document& document) {
     ClipRow(Get("model_animation_editor.blend_time"));
     changed |= ImGui::DragFloat("##blend", &settings.blendTime, 0.005f, 0.0f, 10.0f, "%.2f s", ImGuiSliderFlags_AlwaysClamp);
     ImGuiDrawFunctions::Tooltip(Get("editor.tooltip.model_animation_editor.blend_time").c_str());
+
+    // Greyed out for a clip that doesn't go anywhere.
+    const ModelRig& rig = document.scene.Rig();
+    bool rootMotionChanged = false;
+    if (rig.HasBones()) {
+        static constexpr const char* ROOT_MOTION_KEYS[] = {"model_animation_editor.root_motion.in_place", "model_animation_editor.root_motion.as_authored"};
+        const int clip = rig.FindClip(document.clip);
+        const bool travels = clip != -1 && rig.clips[clip].travelNode != -1;
+
+        ClipRow(Get("model_animation_editor.root_motion"));
+        ImGui::BeginDisabled(!travels);
+        if (SearchCombo::Begin("##root_motion", Get(ROOT_MOTION_KEYS[static_cast<int>(settings.rootMotion)]).c_str())) {
+            for (int mode = 0; mode < 2; ++mode)
+                if (SearchCombo::Item(Get(ROOT_MOTION_KEYS[mode]).c_str(), mode == static_cast<int>(settings.rootMotion))) {
+                    settings.rootMotion = static_cast<ModelRootMotion>(mode);
+                    changed = rootMotionChanged = true;
+                }
+            SearchCombo::End();
+        }
+        ImGui::EndDisabled();
+        ImGuiDrawFunctions::Tooltip(Get(travels ? "editor.tooltip.model_animation_editor.root_motion" : "editor.tooltip.model_animation_editor.root_motion_none").c_str());
+    }
     ImGui::EndTable();
 
     if (changed) {
         settings.clip = document.clip;
         document.asset.Edit(document.clip) = std::move(settings);
         document.dirty = true;
+    }
+
+    if (rootMotionChanged) {
+        document.scene.Frame(rig.FindClip(document.clip), PlaysInPlace(document), document.view);
+        document.pictureStale = true;
     }
 }
 

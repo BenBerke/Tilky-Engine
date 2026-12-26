@@ -10,6 +10,7 @@
 #include <cstring>
 #include <limits>
 #include <optional>
+#include <unordered_map>
 
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
 
@@ -81,6 +82,17 @@ namespace {
         float u = 0.0f, v = 0.0f;
     };
 
+    // Where a part that moves as a whole, or one of its vertices, is taken.
+    ModelBone PlacementOf(const ModelPose& pose, const size_t part, const ModelLoader::ModelMesh& mesh, const size_t vertex) {
+        const ModelPartPose& placed = pose.parts[part];
+        if (placed.firstBone >= 0) return BlendBones(pose.bones.data() + placed.firstBone, mesh.skin[vertex]);
+
+        ModelBone whole;
+        for (int row = 0; row < 3; ++row)
+            for (int column = 0; column < 4; ++column) whole.rows[row][column] = placed.localMatrix[column * 4 + row];
+        return whole;
+    }
+
     constexpr float MARGIN = 0.06f; // of the picture, on every side
 }
 
@@ -114,20 +126,25 @@ namespace ModelPreview {
         return data != nullptr ? data->model.rig : none;
     }
 
-    void Scene::Frame(const int clip, View& view) const {
+    void Scene::Frame(const int clip, const bool inPlace, View& view) const {
         if (data == nullptr) return;
         const ModelRig& rig = data->model.rig;
 
-        // The corners of each mesh's box are enough for its extent.
-        std::vector<std::array<Vec3, 8>> corners(data->model.meshes.size());
-        for (size_t m = 0; m < corners.size(); ++m) {
-            Vec3 low{1e30f, 1e30f, 1e30f}, high{-1e30f, -1e30f, -1e30f};
-            for (const ModelLoader::ModelVertex& vertex : data->model.meshes[m].vertices) {
-                const float* p = vertex.position;
-                low = {std::min(low.x, p[0]), std::min(low.y, p[1]), std::min(low.z, p[2])};
-                high = {std::max(high.x, p[0]), std::max(high.y, p[1]), std::max(high.z, p[2])};
+        // A few vertices that stick out furthest are enough for a mesh's
+        // extent, per bone when it bends: each follows its strongest one.
+        std::vector<std::vector<size_t>> outer(data->model.meshes.size());
+        for (size_t m = 0; m < outer.size(); ++m) {
+            const ModelLoader::ModelMesh& mesh = data->model.meshes[m];
+            std::unordered_map<int, std::array<size_t, 6>> byBone;
+            for (size_t v = 0; v < mesh.vertices.size(); ++v) {
+                std::array<size_t, 6>& extremes = byBone.try_emplace(mesh.skin.empty() ? 0 : mesh.skin[v].bones[0], std::array{v, v, v, v, v, v}).first->second;
+                for (int axis = 0; axis < 3; ++axis) {
+                    const float at = mesh.vertices[v].position[axis];
+                    if (at < mesh.vertices[extremes[axis * 2]].position[axis]) extremes[axis * 2] = v;
+                    if (at > mesh.vertices[extremes[axis * 2 + 1]].position[axis]) extremes[axis * 2 + 1] = v;
+                }
             }
-            for (int i = 0; i < 8; ++i) corners[m][i] = {i & 1 ? high.x : low.x, i & 2 ? high.y : low.y, i & 4 ? high.z : low.z};
+            for (const auto& [bone, extremes] : byBone) outer[m].insert(outer[m].end(), extremes.begin(), extremes.end());
         }
 
         constexpr int SAMPLES = 24;
@@ -135,17 +152,20 @@ namespace ModelPreview {
         const bool moves = clip >= 0 && clip < static_cast<int>(rig.clips.size());
 
         for (int sample = 0; sample <= (moves ? SAMPLES : 0); ++sample) {
-            const std::vector<Matrix4> parts = rig.PartTransforms(
-                moves ? rig.Sample(clip, rig.clips[clip].length * static_cast<float>(sample) / SAMPLES) : rig.RestPose());
+            const ModelPose pose = rig.Place(
+                moves ? rig.Sample(clip, rig.clips[clip].length * static_cast<float>(sample) / SAMPLES, inPlace) : rig.RestPose());
 
-            for (size_t d = 0; d < data->model.draws.size() && d < parts.size(); ++d) {
-                const unsigned mesh = data->model.draws[d].meshIndex;
-                if (mesh >= corners.size() || data->model.meshes[mesh].vertices.empty()) continue;
-                const auto& m = parts[d].m;
-                for (const Vec3& p : corners[mesh]) {
-                    const Vec3 world = {m[0][0] * p.x + m[0][1] * p.y + m[0][2] * p.z + m[0][3],
-                                        m[1][0] * p.x + m[1][1] * p.y + m[1][2] * p.z + m[1][3],
-                                        m[2][0] * p.x + m[2][1] * p.y + m[2][2] * p.z + m[2][3]};
+            for (size_t d = 0; d < data->model.draws.size() && d < pose.parts.size(); ++d) {
+                const unsigned index = data->model.draws[d].meshIndex;
+                if (index >= outer.size()) continue;
+                const ModelLoader::ModelMesh& mesh = data->model.meshes[index];
+                for (const size_t v : outer[index]) {
+                    const ModelBone placed = PlacementOf(pose, d, mesh, v);
+                    const auto& m = placed.rows;
+                    const float* p = mesh.vertices[v].position;
+                    const Vec3 world = {m[0][0] * p[0] + m[0][1] * p[1] + m[0][2] * p[2] + m[0][3],
+                                        m[1][0] * p[0] + m[1][1] * p[1] + m[1][2] * p[2] + m[1][3],
+                                        m[2][0] * p[0] + m[2][1] * p[1] + m[2][2] * p[2] + m[2][3]};
                     low = {std::min(low.x, world.x), std::min(low.y, world.y), std::min(low.z, world.z)};
                     high = {std::max(high.x, world.x), std::max(high.y, world.y), std::max(high.z, world.z)};
                 }
@@ -169,11 +189,12 @@ namespace ModelPreview {
         return scene.Load(modelReference, errorMessage) && scene.Draw({}, {}, true, size, outRGBA, errorMessage);
     }
 
-    bool Scene::Draw(const View& view, const std::vector<Matrix4>& parts, const bool smoothEdges, const int size,
+    bool Scene::Draw(const View& view, const ModelPose& pose, const bool smoothEdges, const int size,
                      std::vector<unsigned char>& outRGBA, std::string& errorMessage) {
         outRGBA.clear();
         if (data == nullptr || size <= 0) return false;
         const ModelLoader::ModelData* model = &data->model;
+        const ModelPose placed = pose.parts.size() == model->draws.size() ? pose : model->rig.Place(model->rig.RestPose());
         const int SUPERSAMPLE = smoothEdges ? 2 : 1;
 
         // Orthographic, so the model fills the picture whatever its proportions.
@@ -202,7 +223,8 @@ namespace ModelPreview {
             if (draw.meshIndex >= model->meshes.size()) continue;
 
             const ModelLoader::ModelMesh& mesh = model->meshes[draw.meshIndex];
-            const auto& m = (drawIndex < parts.size() ? parts[drawIndex] : draw.localTransform).m;
+            const bool bent = placed.parts[drawIndex].firstBone >= 0;
+            ModelBone placement = mesh.vertices.empty() ? ModelBone{} : PlacementOf(placed, drawIndex, mesh, 0);
 
             std::vector<PreviewVertex> vertices(mesh.vertices.size());
             std::vector<Vec3> positions(mesh.vertices.size());
@@ -211,6 +233,8 @@ namespace ModelPreview {
                 const ModelLoader::ModelVertex& source = mesh.vertices[i];
                 const float* p = source.position;
                 const float* n = source.normal;
+                if (bent) placement = PlacementOf(placed, drawIndex, mesh, i);
+                const auto& m = placement.rows;
 
                 const Vec3 world = {
                     m[0][0] * p[0] + m[0][1] * p[1] + m[0][2] * p[2] + m[0][3],

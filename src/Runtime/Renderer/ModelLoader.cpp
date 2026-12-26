@@ -176,12 +176,70 @@ namespace {
         return result;
     }
 
-    void TransformPoint(const Matrix4& matrix, const aiVector3D& point, float out[3]) {
-        for (int row = 0; row < 3; ++row) {
-            out[row] = matrix.m[row][0] * point.x +
-                       matrix.m[row][1] * point.y +
-                       matrix.m[row][2] * point.z +
-                       matrix.m[row][3];
+    // Which bones move the mesh's vertices. Only the four that matter most per
+    // vertex are kept, as is usual.
+    void CollectSkin(const aiMesh& source, ModelLoader::ModelMesh& mesh, ModelRig& rig) {
+        struct Influence {
+            unsigned vertex = 0;
+            std::uint16_t joint = 0;
+            float weight = 0.0f;
+        };
+
+        // The first joint is the part's own node, for vertices without bones.
+        // Nodes aren't known yet: ResolveJoints finds them by name.
+        std::vector<ModelRig::Joint> joints(1);
+        std::vector<Influence> influences;
+
+        for (unsigned b = 0; b < source.mNumBones && joints.size() <= std::numeric_limits<std::uint16_t>::max(); ++b) {
+            const aiBone& bone = *source.mBones[b];
+            const auto joint = static_cast<std::uint16_t>(joints.size());
+            joints.push_back({static_cast<int>(b), ToMatrix4(bone.mOffsetMatrix)});
+
+            for (unsigned w = 0; w < bone.mNumWeights; ++w)
+                if (bone.mWeights[w].mVertexId < source.mNumVertices && bone.mWeights[w].mWeight > 0.0f)
+                    influences.push_back({bone.mWeights[w].mVertexId, joint, bone.mWeights[w].mWeight});
+        }
+        if (influences.empty()) return;
+
+        std::ranges::stable_sort(influences, [](const Influence& a, const Influence& b) {
+            return a.vertex != b.vertex ? a.vertex < b.vertex : a.weight > b.weight;
+        });
+
+        mesh.skin.resize(source.mNumVertices);
+        for (ModelVertexSkin& skin : mesh.skin) skin.weights[0] = 65535;
+
+        for (size_t i = 0; i < influences.size();) {
+            const unsigned vertex = influences[i].vertex;
+            size_t end = i;
+            while (end < influences.size() && influences[end].vertex == vertex) ++end;
+
+            const size_t count = std::min<size_t>(end - i, 4);
+            float total = 0.0f;
+            for (size_t k = 0; k < count; ++k) total += influences[i + k].weight;
+
+            ModelVertexSkin& skin = mesh.skin[vertex];
+            int left = 65535;
+            for (size_t k = 0; k < count; ++k) {
+                skin.bones[k] = influences[i + k].joint;
+                skin.weights[k] = static_cast<std::uint16_t>(std::min(left, static_cast<int>(influences[i + k].weight / total * 65535.0f)));
+                left -= skin.weights[k];
+            }
+            skin.weights[0] = static_cast<std::uint16_t>(skin.weights[0] + left); // what rounding lost
+            i = end;
+        }
+
+        mesh.skinIndex = static_cast<int>(rig.skins.size());
+        rig.skins.push_back(std::move(joints));
+    }
+
+    // CollectSkin's joints hold their bone's index until the nodes are read.
+    void ResolveJoints(const aiMesh& source, std::vector<ModelRig::Joint>& joints, const ModelRig& rig) {
+        for (ModelRig::Joint& joint : joints) {
+            if (joint.node < 0) continue;
+            const aiString& name = source.mBones[joint.node]->mName;
+            const auto found = std::ranges::find(rig.nodes, std::string_view(name.C_Str()), &ModelRig::Node::name);
+            if (found != rig.nodes.end()) joint.node = static_cast<int>(found - rig.nodes.begin());
+            else joint = {}; // no such bone: moves with the part
         }
     }
 
@@ -312,27 +370,32 @@ namespace {
     // Scales the model uniformly so its largest side is 1 and moves its bottom
     // center to the origin - see the comment on the ModelLoader namespace.
     // Returns the matrix that does it.
-    Matrix4 NormalizeToUnitBox(const aiScene& scene, const std::vector<int>& meshRemap, std::vector<ModelLoader::ModelDraw>& draws) {
+    Matrix4 NormalizeToUnitBox(ModelLoader::ModelData& model) {
         constexpr float MAX_FLOAT = std::numeric_limits<float>::max();
 
         float minimum[3] = {MAX_FLOAT, MAX_FLOAT, MAX_FLOAT};
         float maximum[3] = {-MAX_FLOAT, -MAX_FLOAT, -MAX_FLOAT};
 
-        std::vector<unsigned> sourceMeshByIndex(scene.mNumMeshes, 0);
+        std::vector<ModelLoader::ModelDraw>& draws = model.draws;
+        const ModelPose rest = model.rig.Place(model.rig.RestPose());
 
-        for (unsigned source = 0; source < scene.mNumMeshes; ++source)
-            if (meshRemap[source] >= 0) sourceMeshByIndex[meshRemap[source]] = source;
+        for (size_t part = 0; part < draws.size(); ++part) {
+            const ModelLoader::ModelMesh& mesh = model.meshes[draws[part].meshIndex];
+            const int firstBone = rest.parts[part].firstBone;
 
-        for (const ModelLoader::ModelDraw& draw : draws) {
-            const aiMesh& mesh = *scene.mMeshes[sourceMeshByIndex[draw.meshIndex]];
+            ModelBone whole;
+            for (int row = 0; row < 3; ++row)
+                for (int column = 0; column < 4; ++column) whole.rows[row][column] = draws[part].localTransform.m[row][column];
 
-            for (unsigned v = 0; v < mesh.mNumVertices; ++v) {
-                float point[3];
-                TransformPoint(draw.localTransform, mesh.mVertices[v], point);
+            for (size_t v = 0; v < mesh.vertices.size(); ++v) {
+                const float* p = mesh.vertices[v].position;
+                const ModelBone placed = firstBone >= 0 ? BlendBones(rest.bones.data() + firstBone, mesh.skin[v]) : whole;
 
                 for (int axis = 0; axis < 3; ++axis) {
-                    minimum[axis] = std::min(minimum[axis], point[axis]);
-                    maximum[axis] = std::max(maximum[axis], point[axis]);
+                    const float* row = placed.rows[axis];
+                    const float point = row[0] * p[0] + row[1] * p[1] + row[2] * p[2] + row[3];
+                    minimum[axis] = std::min(minimum[axis], point);
+                    maximum[axis] = std::max(maximum[axis], point);
                 }
             }
         }
@@ -561,6 +624,8 @@ namespace ModelLoader {
 
             if (mesh.indices.empty()) continue;
 
+            if (source.HasBones()) CollectSkin(source, mesh, model.rig);
+
             meshRemap[i] = static_cast<int>(model.meshes.size());
             model.meshes.push_back(std::move(mesh));
         }
@@ -572,10 +637,15 @@ namespace ModelLoader {
             return std::nullopt;
         }
 
-        model.rig.normalization = NormalizeToUnitBox(*scene, meshRemap, model.draws);
+        for (unsigned i = 0; i < scene->mNumMeshes; ++i)
+            if (meshRemap[i] >= 0 && model.meshes[meshRemap[i]].skinIndex >= 0)
+                ResolveJoints(*scene->mMeshes[i], model.rig.skins[model.meshes[meshRemap[i]].skinIndex], model.rig);
+        for (const ModelDraw& draw : model.draws) model.rig.partSkins.push_back(model.meshes[draw.meshIndex].skinIndex);
+
+        model.rig.normalization = NormalizeToUnitBox(model);
         CollectClips(*scene, model.rig);
         ReadGltfStepKeys(modelPath, model.rig);
-        for (unsigned i = 0; i < scene->mNumMeshes; ++i) model.rig.hasBones = model.rig.hasBones || scene->mMeshes[i]->HasBones();
+        model.rig.FindTravel();
 
         return model;
     }
