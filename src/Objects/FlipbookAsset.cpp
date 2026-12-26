@@ -185,6 +185,9 @@ std::string FlipbookAsset::MakeUniqueFrameName() const {
 }
 
 namespace FlipbookIO {
+    json CallToJson(const FlipbookFrameCall& call) { return FrameCallToJson(call); }
+    bool CallFromJson(const json& data, FlipbookFrameCall& call) { return FrameCallFromJson(data, call); }
+
     bool Load(const fs::path& file, FlipbookAsset& outAsset, std::string* errorMessage) {
         std::vector<std::uint8_t> bsonData;
         if (!AssetFS::ReadFile(file, bsonData)) {

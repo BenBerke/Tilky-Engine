@@ -21,7 +21,7 @@
 
 namespace {
     constexpr const char* COMPONENT_TYPE =
-        "Transform|Sprite|AudioSource|PlayerController|Camera|Collider|Rigidbody|Model|Flipbook|Pathfinder|MonsterAI|UITransform|UISprite|UIText|UIButton";
+        "Transform|Sprite|AudioSource|PlayerController|Camera|Collider|Rigidbody|Model|Flipbook|ModelAnimation|Pathfinder|MonsterAI|UITransform|UISprite|UIText|UIButton";
 
     // One row per component Lua can add or remove. Its value in the Lua
     // `Component` table is its ComponentType. Script is left out: a script
@@ -150,6 +150,7 @@ namespace {
         Kind<ComponentRigidbody, ScriptRigidbody, &ScriptEntity::GetRigidbody>("Rigidbody", CMP_RIGIDBODY, LuaComponentPlacement::World),
         Kind<ComponentModel, ScriptModel, &ScriptEntity::GetModel>("Model", CMP_MODEL, LuaComponentPlacement::World),
         Kind<ComponentFlipbook, ScriptFlipbook, &ScriptEntity::GetFlipbook>("Flipbook", CMP_FLIPBOOK, LuaComponentPlacement::Any),
+        Kind<ComponentModelAnimation, ScriptModelAnimation, &ScriptEntity::GetModelAnimation>("ModelAnimation", CMP_MODEL_ANIMATION, LuaComponentPlacement::World),
         Kind<ComponentPathfinder, ScriptPathfinder, &ScriptEntity::GetPathfinder>("Pathfinder", CMP_PATHFINDER, LuaComponentPlacement::World),
         Kind<ComponentMonsterAI, ScriptMonsterAI, &ScriptEntity::GetMonsterAI>("MonsterAI", CMP_MONSTER_AI, LuaComponentPlacement::World),
         Kind<ComponentParticleEmitter, ScriptParticleEmitter, &ScriptEntity::GetParticleEmitter>("ParticleEmitter", CMP_PARTICLE_EMITTER, LuaComponentPlacement::World),
@@ -222,6 +223,8 @@ namespace {
                 {.name = "model", .luaType = "Model?", .readOnly = true, .doc = "nil if this Entity has no Model."},
                 {.name = "hasFlipbook", .luaType = "boolean", .readOnly = true, .doc = "True if this Entity has a Flipbook."},
                 {.name = "flipbook", .luaType = "Flipbook?", .readOnly = true, .doc = "nil if this Entity has no Flipbook."},
+                {.name = "hasModelAnimation", .luaType = "boolean", .readOnly = true, .doc = "True if this Entity has a Model Animation."},
+                {.name = "modelAnimation", .luaType = "ModelAnimation?", .readOnly = true, .doc = "nil if this Entity has no Model Animation."},
                 {.name = "hasPathfinder", .luaType = "boolean", .readOnly = true, .doc = "True if this Entity has a Pathfinder."},
                 {.name = "pathfinder", .luaType = "Pathfinder?", .readOnly = true, .doc = "nil if this Entity has no Pathfinder."},
                 {.name = "hasMonsterAI", .luaType = "boolean", .readOnly = true, .doc = "True if this Entity has a Monster AI."},
@@ -455,6 +458,18 @@ void LuaScriptSystem::RegisterEntityBindings(luau::state& lua) {
                 if (!entity.HasFlipbook()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, entity.GetFlipbook());
+            }
+        ),
+
+        "hasModelAnimation",
+        luau::property(&ScriptEntity::HasModelAnimation),
+
+        "modelAnimation",
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
+                if (!entity.HasModelAnimation()) return luau::lua_nil;
+
+                return LuaWrapperCache::Get(state, entity.GetModelAnimation());
             }
         ),
 

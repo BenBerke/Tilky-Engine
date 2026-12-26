@@ -55,6 +55,9 @@
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
 #include "Headers/Runtime/Sound/SoundManager.hpp"
 #include "Headers/Objects/FlipbookAsset.hpp"
+#include "Headers/Objects/ModelAnimationAsset.hpp"
+#include "Headers/Runtime/Gameplay/ModelAnimationSystem.hpp"
+#include "Headers/Runtime/Renderer/ModelRig.hpp"
 #include "Headers/Runtime/Gameplay/FlipbookSystem.hpp"
 #include "Headers/Objects/Prefab.hpp"
 #include "Headers/Objects/SectorPreset.hpp"
@@ -1637,6 +1640,389 @@ namespace ImGuiDrawFunctions {
         EndSection();
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    //  Model Animation component: the same list, of a model's clips
+    // ─────────────────────────────────────────────────────────────────────────
+
+    // A row's name, or what stands in for it.
+    static std::string ModelClipLabel(const ModelAnimationEntry &entry) {
+        return entry.name.empty() ? Get("component.flipbook.unnamed") : entry.name;
+    }
+
+    // `clip`, or the model's first for an unset one.
+    static std::string ModelClipOrFirst(const std::string &clip, const ModelRig *rig) {
+        return clip.empty() && rig != nullptr && !rig->clips.empty() ? rig->clips.front().name : clip;
+    }
+
+    static FlipbookLoopMode ModelClipLoopMode(const ComponentModelAnimation &c, const ModelAnimationEntry &entry) {
+        if (entry.loopMode != FLIPBOOK_LOOP_SAME_AS_FILE) return static_cast<FlipbookLoopMode>(entry.loopMode);
+        const ModelAnimationAsset *asset = ModelAnimationLibrary::Get(c.animationFile);
+        return asset != nullptr ? asset->SettingsOf(ModelClipOrFirst(entry.clip, ModelRigs::Get(asset->model))).loopMode : FlipbookLoopMode::Loop;
+    }
+
+    static std::string UniqueModelClipName(const ComponentModelAnimation &c, const std::string &name, const std::uint32_t ownID) {
+        std::string unique = name;
+        const auto taken = [&](const ModelAnimationEntry &entry) { return entry.id != ownID && entry.name == unique; };
+        for (int number = 2; !name.empty() && std::ranges::any_of(c.clips, taken); ++number) unique = name + " " + std::to_string(number);
+        return unique;
+    }
+
+    static ModelAnimationEntry &AddModelClipRow(ComponentModelAnimation &c, const std::string &clip) {
+        ModelAnimationEntry entry;
+        for (const ModelAnimationEntry &other : c.clips) entry.id = std::max(entry.id, other.id);
+        ++entry.id;
+        entry.clip = clip;
+        entry.name = UniqueModelClipName(c, clip, entry.id);
+        c.clips.push_back(std::move(entry));
+        return c.clips.back();
+    }
+
+    static void SetModelClipOfRow(ComponentModelAnimation &c, ModelAnimationEntry &entry, const std::string &clip) {
+        // A name nobody typed follows the clip.
+        const bool follows = entry.name.empty() || entry.name == UniqueModelClipName(c, entry.clip, entry.id);
+        entry.clip = clip;
+        if (follows) entry.name = UniqueModelClipName(c, clip, entry.id);
+    }
+
+    // The model's clips to pick from. True when another was picked.
+    static bool ModelClipCombo(std::string &clip, const ModelRig *rig) {
+        const std::string shown = ModelClipOrFirst(clip, rig);
+        const bool missing = rig != nullptr && !shown.empty() && rig->FindClip(shown) == -1;
+        bool changed = false;
+        if (SearchCombo::Begin(LabelRow(Get("component.model_animation.clip")).c_str(),
+                               (missing ? shown + " " + Get("events.field.missing") : shown).c_str())) {
+            for (size_t i = 0; rig != nullptr && i < rig->clips.size(); ++i) {
+                char length[24];
+                snprintf(length, sizeof(length), "  (%.2f s)##", rig->clips[i].length);
+                if (!SearchCombo::Item((rig->clips[i].name + length + std::to_string(i)).c_str(), rig->clips[i].name == shown)) continue;
+                clip = rig->clips[i].name;
+                changed = true;
+            }
+            SearchCombo::End();
+        }
+        Tooltip(Get("editor.tooltip.component.model_animation.clip").c_str());
+        return changed;
+    }
+
+    static bool ModelClipLoopCombo(int &loopMode, const std::string &clip, const ModelAnimationAsset *asset) {
+        const auto label = [&](const int mode) {
+            if (mode != FLIPBOOK_LOOP_SAME_AS_FILE) return Get(FlipbookLoopModeKey(static_cast<FlipbookLoopMode>(mode)));
+            return Get("component.flipbook.loop.same_as_file") +
+                   (asset != nullptr ? " (" + Get(FlipbookLoopModeKey(asset->SettingsOf(clip).loopMode)) + ")" : "");
+        };
+
+        bool changed = false;
+        if (SearchCombo::Begin(LabelRow(Get("component.flipbook.loop")).c_str(), label(loopMode).c_str())) {
+            for (int mode = FLIPBOOK_LOOP_SAME_AS_FILE; mode <= static_cast<int>(FlipbookLoopMode::PingPong); ++mode) {
+                if (!SearchCombo::Item(label(mode).c_str(), loopMode == mode)) continue;
+                loopMode = mode;
+                changed = true;
+            }
+            SearchCombo::End();
+        }
+        Tooltip(Get("editor.tooltip.component.model_animation.loop").c_str());
+        return changed;
+    }
+
+    static bool ModelClipRowHeader(const ComponentModelAnimation &c, const size_t index, const bool problem, FlipbookRowAction &action) {
+        const ModelAnimationEntry &entry = c.clips[index];
+        const ImGuiStyle &style = ImGui::GetStyle();
+        const bool open = MiniHeader("##clip_row");
+
+        const ImVec2 headerMin = ImGui::GetItemRectMin();
+        const ImVec2 headerMax = ImGui::GetItemRectMax();
+        const ImVec2 afterHeader = ImGui::GetCursorScreenPos();
+        const float height = headerMax.y - headerMin.y;
+        const bool openMenu = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+
+        const std::string title = ModelClipLabel(entry);
+        Tooltip(Get(c.usePriority ? "editor.tooltip.component.flipbook.row_priority" : "editor.tooltip.component.flipbook.row").c_str());
+
+        if (ImGui::BeginDragDropSource()) {
+            const FlipbookRowPayload payload{c.instanceID, index};
+            ImGui::SetDragDropPayload("TILKY_MODEL_CLIP_ROW", &payload, sizeof(payload));
+            ImGui::TextUnformatted(title.c_str());
+            ImGui::EndDragDropSource();
+        }
+        if (ImGui::BeginDragDropTarget()) {
+            if (const ImGuiPayload *dropped = ImGui::AcceptDragDropPayload("TILKY_MODEL_CLIP_ROW")) {
+                const auto *payload = static_cast<const FlipbookRowPayload *>(dropped->Data);
+                if (payload->instanceID == c.instanceID) action = {FlipbookRowAction::Kind::Move, payload->index, index};
+            }
+            ImGui::EndDragDropTarget();
+        }
+
+        const FlipbookLoopMode mode = ModelClipLoopMode(c, entry);
+        std::string detail = Get(FlipbookLoopModeKey(mode));
+        if (mode == FlipbookLoopMode::Once)
+            if (const ModelAnimationEntry *next = ModelAnimationSystem::FindEntry(c, entry.thenPlay)) detail += " -> " + next->name;
+
+        // The one showing right now (Play) has its name in the accent colour.
+        const bool showing = c.started && c.currentEntryID == entry.id;
+        const ImU32 titleColor = problem ? IM_COL32(242, 166, 76, 255) : ImGui::GetColorU32(showing ? ImGuiCol_CheckMark : ImGuiCol_Text);
+
+        ImDrawList *drawList = ImGui::GetWindowDrawList();
+        const float x = headerMin.x + ImGui::GetTreeNodeToLabelSpacing();
+        const float right = headerMax.x - height;
+        const float textY = headerMin.y + (height - ImGui::GetTextLineHeight()) * 0.5f;
+        const float titleEnd = x + ImGui::CalcTextSize(title.c_str()).x + style.ItemSpacing.x * 2.0f;
+
+        drawList->PushClipRect(ImVec2(x, headerMin.y), ImVec2(right, headerMax.y), true);
+        drawList->AddText(ImVec2(x, textY), titleColor, title.c_str());
+        drawList->AddText(ImVec2(std::max(titleEnd, right - ImGui::CalcTextSize(detail.c_str()).x - style.ItemSpacing.x), textY),
+                          ImGui::GetColorU32(ImGuiCol_TextDisabled), detail.c_str());
+        drawList->PopClipRect();
+
+        ImGui::SetCursorScreenPos(ImVec2(right, headerMin.y));
+        if (MenuDotsButton("##row_menu", height) || openMenu) ImGui::OpenPopup("row_menu");
+
+        if (ImGui::BeginPopup("row_menu")) {
+            if (MenuAction(Get("entity.component_menu.move_up"), nullptr, index > 0))
+                action = {FlipbookRowAction::Kind::Move, index, index - 1};
+            if (MenuAction(Get("entity.component_menu.move_down"), nullptr, index + 1 < c.clips.size()))
+                action = {FlipbookRowAction::Kind::Move, index, index + 1};
+            if (MenuAction(Get("flipbook_editor.duplicate"))) action = {FlipbookRowAction::Kind::Duplicate, index};
+            ImGui::Separator();
+            if (DangerMenuAction(Get("common.delete"))) action = {FlipbookRowAction::Kind::Remove, index};
+            ImGui::EndPopup();
+        }
+
+        ImGui::SetCursorScreenPos(afterHeader);
+        ImGui::Dummy(ImVec2(0.0f, 0.0f));
+        return open;
+    }
+
+    static void ApplyModelClipRowAction(ComponentModelAnimation &c, const FlipbookRowAction &action) {
+        if (action.kind == FlipbookRowAction::Kind::None || action.index >= c.clips.size()) return;
+        const auto at = [&](const size_t index) { return c.clips.begin() + static_cast<std::ptrdiff_t>(index); };
+
+        if (action.kind == FlipbookRowAction::Kind::Move) {
+            if (action.target >= c.clips.size() || action.target == action.index) return;
+            ModelAnimationEntry moved = std::move(c.clips[action.index]);
+            c.clips.erase(at(action.index));
+            c.clips.insert(at(action.target), std::move(moved));
+        }
+        else if (action.kind == FlipbookRowAction::Kind::Duplicate) {
+            ModelAnimationEntry copy = c.clips[action.index];
+            copy.id = AddModelClipRow(c, copy.clip).id;
+            c.clips.pop_back();
+            copy.name = UniqueModelClipName(c, copy.name, copy.id);
+            c.clips.insert(at(action.index + 1), std::move(copy));
+        }
+        else {
+            const std::uint32_t id = c.clips[action.index].id;
+            c.clips.erase(at(action.index));
+            for (ModelAnimationEntry &entry : c.clips) if (entry.thenPlay == id) entry.thenPlay = 0;
+            if (c.startWith == id) c.startWith = c.clips.empty() ? 0 : c.clips.front().id;
+            if (c.clips.empty()) c.clip.clear();
+        }
+    }
+
+    // As TidyFlipbookList: a list that says nothing more than its one clip isn't kept.
+    static void TidyModelClipList(ComponentModelAnimation &c) {
+        if (c.started || c.clips.empty()) return;
+        if (const ModelAnimationEntry *start = ModelAnimationSystem::StartEntry(c)) c.clip = start->clip;
+
+        const ModelAnimationEntry &first = c.clips.front();
+        if (c.clips.size() == 1 && first.name == first.clip && first.loopMode == FLIPBOOK_LOOP_SAME_AS_FILE && first.speed == 1.0f) {
+            c.clips.clear();
+            c.startWith = 0;
+            c.usePriority = false;
+        }
+    }
+
+    static void DrawModelAnimationInspector(Entity &entity, ComponentModelAnimation &c, const bool draggable) {
+        const std::vector<ComponentModel *> models = entity.GetComponents<ComponentModel>();
+        int selectedModel = -1;
+        for (int i = 0; i < static_cast<int>(models.size()); ++i)
+            if (models[i]->instanceID == c.modelInstanceID) selectedModel = i;
+        ComponentModel *driven = models.empty() ? nullptr : models[std::max(selectedModel, 0)];
+
+        BeginSection(Get("component.model_animation").c_str());
+        if (driven == nullptr) WarningText(Get("component.model_animation.no_model").c_str());
+
+        {
+            PrefabField prefabField("animationFile");
+            std::string fileName = c.animationFile;
+            if (MapEditorInternal::DrawAssetField(Get("component.model_animation.file_name").c_str(), fileName, AssetKind::ModelAnimation))
+                c.animationFile = fileName;
+            Tooltip(Get("editor.tooltip.component.model_animation.file_name").c_str());
+
+            if (!c.animationFile.empty()) {
+                if (ImGui::SmallButton(Get("component.model_animation.open_editor").c_str()))
+                    MapEditorInternal::assetBrowser.RequestOpenModelAnimation(ProjectManager::GetAssetsPath() / c.animationFile);
+            }
+            else if (driven != nullptr && !driven->fileName.empty()) {
+                if (ImGui::SmallButton(Get("component.model_animation.create").c_str()))
+                    c.animationFile = MapEditorInternal::assetBrowser.CreateModelAnimationFor(driven->fileName);
+                Tooltip(Get("editor.tooltip.component.model_animation.create").c_str());
+            }
+        }
+
+        const ModelAnimationAsset *asset = ModelAnimationLibrary::Get(c.animationFile);
+        const ModelRig *rig = asset != nullptr ? ModelRigs::Get(asset->model) : nullptr;
+
+        if (!c.animationFile.empty()) {
+            if (asset == nullptr) WarningText(Get("component.model_animation.missing_file").c_str());
+            else if (rig == nullptr) WarningText(Get("component.model_animation.missing_model").c_str());
+            else {
+                if (driven != nullptr && driven->fileName != asset->model) {
+                    WarningText((Get("component.model_animation.other_model") + " " + asset->model).c_str());
+                    if (ImGui::SmallButton(Get("component.model_animation.use_model").c_str())) driven->fileName = asset->model;
+                }
+                if (rig->clips.empty()) WarningText(Get("component.model_animation.no_clips").c_str());
+                else if (rig->hasBones) WarningText(Get("component.model_animation.bones").c_str());
+            }
+        }
+
+        const bool list = c.clips.size() > 1;
+
+        if (!list && rig != nullptr && !rig->clips.empty()) {
+            // One clip: just its fields. It becomes a list row when it needs more.
+            PrefabField prefabField(c.clips.empty() ? "clip" : "clips");
+
+            // The last row left of a list keeps the name scripts may use.
+            if (!c.clips.empty() && c.clips.front().name != c.clips.front().clip) {
+                RowLabel(Get("component.flipbook.name").c_str());
+                ImGui::InputText("##name", &c.clips.front().name);
+                Tooltip(Get("editor.tooltip.component.model_animation.name").c_str());
+            }
+
+            std::string clip = c.clips.empty() ? c.clip : c.clips.front().clip;
+            if (ModelClipCombo(clip, rig)) {
+                if (c.clips.empty()) c.clip = clip;
+                else SetModelClipOfRow(c, c.clips.front(), clip);
+            }
+
+            int loopMode = c.clips.empty() ? FLIPBOOK_LOOP_SAME_AS_FILE : c.clips.front().loopMode;
+            if (ModelClipLoopCombo(loopMode, ModelClipOrFirst(clip, rig), asset)) {
+                if (c.clips.empty()) c.startWith = AddModelClipRow(c, ModelClipOrFirst(clip, rig)).id;
+                c.clips.front().loopMode = loopMode;
+            }
+        }
+
+        {
+            PrefabField prefabField("speed");
+            InputOrDrag(LabelRow(Get("component.flipbook.speed")).c_str(), &c.speed, draggable, 0.01f);
+            Tooltip(Get("editor.tooltip.component.model_animation.speed").c_str());
+        }
+
+        // Only a question when there are several.
+        if (models.size() > 1) {
+            PrefabField prefabField("modelInstanceID");
+            const auto label = [&](const int index) {
+                return index < 0 ? Get("component.model_animation.first_model") : Get("component.model") + " " + std::to_string(index + 1);
+            };
+            if (SearchCombo::Begin(LabelRow(Get("component.model")).c_str(), label(selectedModel).c_str())) {
+                for (int i = -1; i < static_cast<int>(models.size()); ++i)
+                    if (SearchCombo::Item(label(i).c_str(), i == selectedModel))
+                        c.modelInstanceID = i < 0 ? INVALID_COMPONENT_INSTANCE_ID : models[i]->instanceID;
+                SearchCombo::End();
+            }
+            Tooltip(Get("editor.tooltip.component.model_animation.model").c_str());
+        }
+
+        if (list) {
+            PrefabField prefabField("startWith");
+            const ModelAnimationEntry *start = ModelAnimationSystem::StartEntry(c);
+            if (SearchCombo::Begin(LabelRow(Get("component.flipbook.start_with")).c_str(), ModelClipLabel(*start).c_str())) {
+                for (const ModelAnimationEntry &entry : c.clips)
+                    if (SearchCombo::Item((ModelClipLabel(entry) + "##" + std::to_string(entry.id)).c_str(), &entry == start)) c.startWith = entry.id;
+                SearchCombo::End();
+            }
+            Tooltip(Get("editor.tooltip.component.model_animation.start_with").c_str());
+        }
+
+        {
+            PrefabField prefabField("playOnStart");
+            CheckboxRow(Get("component.flipbook.play_on_start").c_str(), &c.playOnStart);
+            Tooltip(Get("editor.tooltip.component.model_animation.play_on_start").c_str());
+        }
+
+        if (list) {
+            PrefabField prefabField("usePriority");
+            CheckboxRow(Get("component.flipbook.use_priority").c_str(), &c.usePriority);
+            Tooltip(Get("editor.tooltip.component.model_animation.use_priority").c_str());
+        }
+
+        ImGui::Spacing();
+
+        {
+            PrefabField prefabField("clips");
+            FlipbookRowAction action;
+
+            // The row + Add Clip just made: it opens by itself, to be filled in.
+            static ComponentInstanceID addedTo = INVALID_COMPONENT_INSTANCE_ID;
+            static std::uint32_t addedRow = 0;
+
+            for (size_t i = 0; list && i < c.clips.size(); ++i) {
+                ModelAnimationEntry &entry = c.clips[i];
+                ImGui::PushID(static_cast<int>(entry.id));
+
+                if (addedTo == c.instanceID && addedRow == entry.id) {
+                    ImGui::SetNextItemOpen(true);
+                    addedRow = 0;
+                }
+
+                const bool missing = rig != nullptr && !entry.clip.empty() && rig->FindClip(entry.clip) == -1;
+                if (ModelClipRowHeader(c, i, missing, action)) {
+                    RowLabel(Get("component.flipbook.name").c_str());
+                    ImGui::InputText("##name", &entry.name);
+                    Tooltip(Get("editor.tooltip.component.model_animation.name").c_str());
+
+                    if (std::ranges::any_of(c.clips, [&](const ModelAnimationEntry &other) {
+                            return other.id != entry.id && !entry.name.empty() && other.name == entry.name;
+                        }))
+                        WarningText(Get("component.model_animation.name_taken").c_str());
+
+                    std::string clip = entry.clip;
+                    if (ModelClipCombo(clip, rig)) SetModelClipOfRow(c, entry, clip);
+                    ModelClipLoopCombo(entry.loopMode, ModelClipOrFirst(entry.clip, rig), asset);
+
+                    InputOrDrag(LabelRow(Get("component.flipbook.speed")).c_str(), &entry.speed, draggable, 0.01f);
+                    Tooltip(Get("editor.tooltip.component.model_animation.row_speed").c_str());
+
+                    if (ModelClipLoopMode(c, entry) == FlipbookLoopMode::Once) {
+                        const ModelAnimationEntry *next = ModelAnimationSystem::FindEntry(c, entry.thenPlay);
+                        const std::string nothing = Get("component.flipbook.then_play.nothing");
+                        if (SearchCombo::Begin(LabelRow(Get("component.flipbook.then_play")).c_str(), next != nullptr ? next->name.c_str() : nothing.c_str())) {
+                            if (SearchCombo::Item(nothing.c_str(), next == nullptr)) entry.thenPlay = 0;
+                            for (const ModelAnimationEntry &other : c.clips)
+                                if (other.id != entry.id &&
+                                    SearchCombo::Item((ModelClipLabel(other) + "##" + std::to_string(other.id)).c_str(), next == &other))
+                                    entry.thenPlay = other.id;
+                            SearchCombo::End();
+                        }
+                        Tooltip(Get("editor.tooltip.component.model_animation.then_play").c_str());
+                    }
+
+                    if (missing) WarningText(Get("component.model_animation.missing_clip").c_str());
+                    ImGui::TreePop();
+                }
+                ImGui::PopID();
+            }
+
+            ApplyModelClipRowAction(c, action);
+
+            if (list || (rig != nullptr && !rig->clips.empty())) {
+                if (ImGui::Button(("+ " + Get("component.model_animation.add")).c_str(), ImVec2(-FLT_MIN, 0.0f))) {
+                    if (c.clips.empty()) c.startWith = AddModelClipRow(c, ModelClipOrFirst(c.clip, rig)).id;
+                    // The model's next clip that isn't in the list yet.
+                    std::string next = ModelClipOrFirst({}, rig);
+                    if (rig != nullptr)
+                        for (const ModelRig::Clip &clip : rig->clips)
+                            if (ModelAnimationSystem::FindEntryByClip(c, clip.name) == nullptr) { next = clip.name; break; }
+                    addedRow = AddModelClipRow(c, next).id;
+                    addedTo = c.instanceID;
+                }
+                Tooltip(Get("editor.tooltip.component.model_animation.add").c_str());
+            }
+        }
+
+        TidyModelClipList(c);
+        EndSection();
+    }
+
     // A small red button, for the header row and card corners.
     static bool SmallDangerButton(const char *label) {
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.65f, 0.12f, 0.12f, 1.0f));
@@ -2461,6 +2847,7 @@ namespace ImGuiDrawFunctions {
         {FieldComponent::RIGIDBODY, "component.rigidbody"},
         {FieldComponent::MODEL, "component.model"},
         {FieldComponent::FLIPBOOK, "component.flipbook"},
+        {FieldComponent::MODEL_ANIMATION, "component.model_animation"},
         {FieldComponent::UI_TRANSFORM, "component.ui_transform"},
         {FieldComponent::UI_SPRITE, "component.ui_sprite"},
         {FieldComponent::UI_TEXT, "component.ui_text"},
@@ -2744,6 +3131,8 @@ namespace ImGuiDrawFunctions {
         if constexpr (NeedsMonsterAI<Payload>)
             return kind == EventOwnerKind::ENTITY && LevelManager::CurrentLevel().monsterAIs.Has(ownerID);
 
+        if constexpr (NeedsModelAnimation<Payload>)
+            return kind == EventOwnerKind::ENTITY && LevelManager::CurrentLevel().modelAnimations.Has(ownerID);
         if constexpr (NeedsFlipbook<Payload>)
             return kind == EventOwnerKind::ENTITY && LevelManager::CurrentLevel().flipbooks.Has(ownerID);
 
@@ -3547,6 +3936,13 @@ namespace ImGuiDrawFunctions {
         return flipbooks.size() != 1 || componentIndex > 0 || entryID != 0 || !flipbooks.front()->flipbooks.empty();
     }
 
+    static void DrawModelAnimationFinishedSettings(PayloadModelAnimationFinished &finished, ID ownerID);
+
+    static bool HasModelAnimationChoice(const int componentIndex, const std::uint32_t entryID, const ID ownerID) {
+        const auto animations = LevelManager::CurrentLevel().modelAnimations.GetAll(ownerID);
+        return animations.size() != 1 || componentIndex > 0 || entryID != 0 || !animations.front()->clips.empty();
+    }
+
     static void DrawEventsEditor(std::vector<Event> &events, const EventOwnerKind kind, const ID ownerID) {
         int eventToRemove = -1;
 
@@ -3598,7 +3994,10 @@ namespace ImGuiDrawFunctions {
                            !std::is_same_v<Payload, PayloadOnStart>;
                 }, event.payload) && (!std::holds_alternative<PayloadFlipbookFinished>(event.payload) ||
                                       HasFlipbookChoice(std::get<PayloadFlipbookFinished>(event.payload).componentIndex,
-                                                        std::get<PayloadFlipbookFinished>(event.payload).entryID, ownerID));
+                                                        std::get<PayloadFlipbookFinished>(event.payload).entryID, ownerID)) &&
+                                     (!std::holds_alternative<PayloadModelAnimationFinished>(event.payload) ||
+                                      HasModelAnimationChoice(std::get<PayloadModelAnimationFinished>(event.payload).componentIndex,
+                                                              std::get<PayloadModelAnimationFinished>(event.payload).entryID, ownerID));
 
                 if (hasSettings) {
                     EntrySettingsGap();
@@ -3668,6 +4067,9 @@ namespace ImGuiDrawFunctions {
                                     payload.firstDelay = std::max(0.0f, payload.firstDelay);
                                 Tooltip(Get("editor.tooltip.events.first_delay").c_str());
                             }
+                            else if constexpr (std::is_same_v<Payload, PayloadModelAnimationFinished>) {
+                                DrawModelAnimationFinishedSettings(payload, ownerID);
+                            }
                             else if constexpr (std::is_same_v<Payload, PayloadFlipbookFinished>) {
                                 DrawFlipbookFinishedSettings(payload, ownerID);
                             }
@@ -3722,6 +4124,7 @@ namespace ImGuiDrawFunctions {
             case FieldComponent::RIGIDBODY: return static_cast<int>(level.rigidbodies.InstancesOf(owner).size());
             case FieldComponent::MODEL: return static_cast<int>(level.models.InstancesOf(owner).size());
             case FieldComponent::FLIPBOOK: return static_cast<int>(level.flipbooks.InstancesOf(owner).size());
+            case FieldComponent::MODEL_ANIMATION: return static_cast<int>(level.modelAnimations.InstancesOf(owner).size());
             case FieldComponent::UI_TRANSFORM: return static_cast<int>(level.ui_transforms.InstancesOf(owner).size());
             case FieldComponent::UI_SPRITE: return static_cast<int>(level.ui_sprites.InstancesOf(owner).size());
             case FieldComponent::UI_TEXT: return static_cast<int>(level.ui_texts.InstancesOf(owner).size());
@@ -3958,6 +4361,80 @@ namespace ImGuiDrawFunctions {
         }
     }
 
+    // The same rows for a Model Animation and its clips.
+    static const ComponentModelAnimation *DrawModelAnimationWhichRow(int &componentIndex, const ID ownerID, const char *anyKey) {
+        const auto animations = LevelManager::CurrentLevel().modelAnimations.GetAll(ownerID);
+        const int count = static_cast<int>(animations.size());
+
+        if (count > 1 || componentIndex >= count) {
+            const auto label = [&](const int index) {
+                if (index < 0 && anyKey != nullptr) return Get(anyKey);
+                if (index < 0 || index >= count) return Get("events.field.missing_component");
+                const std::string name = ModelAnimationSystem::CurrentName(*animations[index]);
+                return Get("component.model_animation") + " " + std::to_string(index + 1) + (name.empty() ? "" : " (" + name + ")");
+            };
+
+            Property(Get("events.field.which").c_str());
+            if (SearchCombo::Begin("##WhichModelAnimation", label(componentIndex).c_str())) {
+                for (int i = anyKey != nullptr ? -1 : 0; i < count; ++i)
+                    if (SearchCombo::Item(label(i).c_str(), i == componentIndex)) componentIndex = i;
+                SearchCombo::End();
+            }
+            Tooltip(Get("editor.tooltip.events.model_animation_which").c_str());
+        }
+
+        if (componentIndex < 0) return count == 1 ? animations[0] : nullptr;
+        return componentIndex < count ? animations[componentIndex] : nullptr;
+    }
+
+    static void DrawModelClipEntryRow(std::uint32_t &entryID, const ComponentModelAnimation *animation, const char *noneKey, const char *tooltipKey) {
+        if ((animation == nullptr || animation->clips.empty()) && entryID == 0) return;
+        const ModelAnimationEntry *picked = animation != nullptr ? ModelAnimationSystem::FindEntry(*animation, entryID) : nullptr;
+
+        Property(Get("component.model_animation.clip").c_str());
+        const std::string preview = picked != nullptr ? ModelClipLabel(*picked) : Get(entryID == 0 ? noneKey : "events.field.missing");
+        if (SearchCombo::Begin("##ModelClipEntry", preview.c_str())) {
+            if (SearchCombo::Item(Get(noneKey).c_str(), entryID == 0)) entryID = 0;
+            if (animation != nullptr)
+                for (const ModelAnimationEntry &entry : animation->clips)
+                    if (SearchCombo::Item((ModelClipLabel(entry) + "##" + std::to_string(entry.id)).c_str(), entry.id == entryID)) entryID = entry.id;
+            SearchCombo::End();
+        }
+        Tooltip(Get(tooltipKey).c_str());
+    }
+
+    static void DrawModelAnimationFinishedSettings(PayloadModelAnimationFinished &finished, const ID ownerID) {
+        const int oldIndex = finished.componentIndex;
+        const ComponentModelAnimation *animation = DrawModelAnimationWhichRow(finished.componentIndex, ownerID, "events.flipbook.any");
+        if (finished.componentIndex != oldIndex) finished.entryID = 0; // another list's rows
+        DrawModelClipEntryRow(finished.entryID, animation, "events.flipbook.any", "editor.tooltip.events.flipbook_finished_entry");
+
+        // It would never fire.
+        const ModelAnimationEntry *entry = animation != nullptr ? ModelAnimationSystem::FindEntry(*animation, finished.entryID) : nullptr;
+        if (entry != nullptr && ModelClipLoopMode(*animation, *entry) != FlipbookLoopMode::Once) {
+            Property("");
+            WarningText(Get("events.flipbook.warning.loops").c_str());
+        }
+    }
+
+    static void DrawPlayModelAnimationSettings(PayloadDispatchEntityPlayModelAnimation &play, const ID ownerID) {
+        const int oldIndex = play.componentIndex;
+        const ComponentModelAnimation *animation = DrawModelAnimationWhichRow(play.componentIndex, ownerID, nullptr);
+        if (play.componentIndex != oldIndex) play.entryID = 0;
+        DrawModelClipEntryRow(play.entryID, animation, "events.flipbook.current", "editor.tooltip.dispatches.model_animation_entry");
+
+        Property(Get("events.flipbook.restart").c_str());
+        ImGui::Checkbox("##Restart", &play.restart);
+        Tooltip(Get("editor.tooltip.dispatches.model_animation_restart").c_str());
+
+        // Only means something with priorities to ignore.
+        if ((animation != nullptr && animation->usePriority) || play.force) {
+            Property(Get("events.flipbook.force").c_str());
+            ImGui::Checkbox("##Force", &play.force);
+            Tooltip(Get("editor.tooltip.dispatches.model_animation_force").c_str());
+        }
+    }
+
     constexpr std::pair<FlipbookCallTarget, const char *> kFlipbookCallTargetOptions[] = {
         {FlipbookCallTarget::SELF, "flipbook_editor.call_target.self"},
         {FlipbookCallTarget::TAGGED, "flipbook_editor.call_target.tagged"},
@@ -3974,6 +4451,8 @@ namespace ImGuiDrawFunctions {
         for (const ComponentFlipbook &flipbook : level.flipbooks.components)
             if (flipbook.flipbookFileName == flipbookFile || FlipbookSystem::FindEntryByFile(flipbook, flipbookFile) != nullptr)
                 players.emplace_back(EventOwnerKind::ENTITY, flipbook.ownerID);
+        for (const ComponentModelAnimation &animation : level.modelAnimations.components)
+            if (animation.animationFile == flipbookFile) players.emplace_back(EventOwnerKind::ENTITY, animation.ownerID);
 
         for (size_t i = 0; i < calls.size(); ++i) {
             FlipbookFrameCall &call = calls[i];
@@ -4458,7 +4937,9 @@ namespace ImGuiDrawFunctions {
                            !std::is_same_v<Payload, PayloadDispatchQuit> &&
                            !std::is_same_v<Payload, PayloadDispatchClearSavedStates>;
                 }, dispatch.payload) && (!std::holds_alternative<PayloadDispatchEntityStopFlipbook>(dispatch.payload) ||
-                                         HasFlipbookChoice(std::get<PayloadDispatchEntityStopFlipbook>(dispatch.payload).componentIndex, 0, ownerID));
+                                         HasFlipbookChoice(std::get<PayloadDispatchEntityStopFlipbook>(dispatch.payload).componentIndex, 0, ownerID)) &&
+                                        (!std::holds_alternative<PayloadDispatchEntityStopModelAnimation>(dispatch.payload) ||
+                                         HasModelAnimationChoice(std::get<PayloadDispatchEntityStopModelAnimation>(dispatch.payload).componentIndex, 0, ownerID));
 
                 if (hasSettings) {
                     EntrySettingsGap();
@@ -4712,6 +5193,12 @@ namespace ImGuiDrawFunctions {
                                     payload.damage = std::max(payload.damage, 0.0f);
                                     Tooltip(Get("editor.tooltip.dispatches.monster_ai_damage").c_str());
                                 }
+                            }
+                            else if constexpr (std::is_same_v<Payload, PayloadDispatchEntityPlayModelAnimation>) {
+                                DrawPlayModelAnimationSettings(payload, ownerID);
+                            }
+                            else if constexpr (std::is_same_v<Payload, PayloadDispatchEntityStopModelAnimation>) {
+                                DrawModelAnimationWhichRow(payload.componentIndex, ownerID, nullptr);
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadDispatchEntityPlayFlipbook>) {
                                 DrawPlayFlipbookSettings(payload, ownerID);
@@ -7769,6 +8256,10 @@ namespace ImGuiDrawFunctions {
                                 if (const auto reference = acceptAsset(AssetKind::Sound))
                                     if (auto *c = entity.GetComponentInstance<ComponentAudioSource>(instanceID)) c->soundFileName = *reference;
                                 break;
+                            case CMP_MODEL_ANIMATION:
+                                if (const auto reference = acceptAsset(AssetKind::ModelAnimation))
+                                    if (auto *c = entity.GetComponentInstance<ComponentModelAnimation>(instanceID)) c->animationFile = *reference;
+                                break;
                             case CMP_FLIPBOOK:
                                 if (const auto reference = acceptAsset(AssetKind::Flipbook))
                                     if (auto *c = entity.GetComponentInstance<ComponentFlipbook>(instanceID)) {
@@ -9195,6 +9686,14 @@ namespace ImGuiDrawFunctions {
         else if (componentType == CMP_FLIPBOOK) {
             if (auto *c = entity.GetComponentInstance<ComponentFlipbook>(instanceID)) DrawFlipbookInspector(entity, *c, draggable);
             else ImGui::TextDisabled("Flipbook component missing");
+        }
+
+        // ════════════════════════════════════════════════════════════════════
+        //  Model Animation
+        // ════════════════════════════════════════════════════════════════════
+        else if (componentType == CMP_MODEL_ANIMATION) {
+            if (auto *c = entity.GetComponentInstance<ComponentModelAnimation>(instanceID)) DrawModelAnimationInspector(entity, *c, draggable);
+            else ImGui::TextDisabled("Model Animation component missing");
         }
 
         // ════════════════════════════════════════════════════════════════════

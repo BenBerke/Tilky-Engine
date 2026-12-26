@@ -553,6 +553,18 @@ struct PayloadFlipbookFinished {
     std::uint32_t entryID = 0; // FlipbookEntry::id in that component's list, 0 = any
 };
 
+// The same for a clip of a Model Animation. See ModelAnimationSystem.
+struct PayloadModelAnimationFinished {
+    static constexpr EventOwnerMask owners = OwnerBit(EventOwnerKind::ENTITY);
+    static constexpr bool needsModelAnimation = true;
+    transKey translationKey = "event.model_animation_finished";
+    transKey saveName = "model_animation_finished"; // level file name, never change
+    bool operator==(const PayloadModelAnimationFinished&) const = default;
+
+    int componentIndex = -1;   // which of the owner's Model Animations (inspector order), -1 = any
+    std::uint32_t entryID = 0; // ModelAnimationEntry::id in that component's list, 0 = any
+};
+
 // Monster AI events (see MonsterAISystem). It decides; these are where the
 // user's attack, sound and animation go. The target (the attacker for Pain)
 // is the instigator and what the tag filter checks.
@@ -1204,7 +1216,8 @@ enum class FieldComponent : uint8_t {
     PATHFINDER = 14,
     MONSTER_AI = 15,
     PARTICLE_EMITTER = 16,
-    WALL = 17 // the owner wall itself (a Set Field on a wall)
+    WALL = 17, // the owner wall itself (a Set Field on a wall)
+    MODEL_ANIMATION = 18
 };
 
 // What a field holds. Numbers, vectors and colours can change over time.
@@ -1360,6 +1373,31 @@ struct PayloadDispatchEntityStopFlipbook {
     transKey translationKey = "event.dispatch.entity.stop_flipbook";
     transKey saveName = "dispatch.entity.stop_flipbook"; // level file name, never change
     bool operator==(const PayloadDispatchEntityStopFlipbook&) const = default;
+
+    int componentIndex = 0;
+};
+
+// Plays a clip on the owner's Model, like ModelAnimation:Play / ForcePlay in Lua.
+struct PayloadDispatchEntityPlayModelAnimation {
+    static constexpr EventOwnerMask owners = OwnerBit(EventOwnerKind::ENTITY);
+    static constexpr bool needsModelAnimation = true;
+    transKey translationKey = "event.dispatch.entity.play_model_animation";
+    transKey saveName = "dispatch.entity.play_model_animation"; // level file name, never change
+    bool operator==(const PayloadDispatchEntityPlayModelAnimation&) const = default;
+
+    int componentIndex = 0;    // which of the owner's Model Animations (inspector order)
+    std::uint32_t entryID = 0; // ModelAnimationEntry::id in its list, 0 = the one it's on
+    bool restart = false;      // from the clip's start, even if it's already playing
+    bool force = false;        // ignores Use Priority
+};
+
+// Stops it at its clip's start, like ModelAnimation:Stop in Lua.
+struct PayloadDispatchEntityStopModelAnimation {
+    static constexpr EventOwnerMask owners = OwnerBit(EventOwnerKind::ENTITY);
+    static constexpr bool needsModelAnimation = true;
+    transKey translationKey = "event.dispatch.entity.stop_model_animation";
+    transKey saveName = "dispatch.entity.stop_model_animation"; // level file name, never change
+    bool operator==(const PayloadDispatchEntityStopModelAnimation&) const = default;
 
     int componentIndex = 0;
 };
@@ -1621,7 +1659,7 @@ using EventPayload = std::variant<
     PayloadPathfinderBlocked, PayloadPathfinderStuck, PayloadPathfinderStartedMoving, PayloadPathfinderStoppedMoving,
     PayloadMonsterTargetSpotted, PayloadMonsterTargetLost, PayloadMonsterMeleeReady, PayloadMonsterMissileReady,
     PayloadMonsterPain, PayloadMonsterActive, PayloadMonsterDied,
-    PayloadFlipbookFinished>;
+    PayloadFlipbookFinished, PayloadModelAnimationFinished>;
 
 using DispatchPayload = std::variant<
     PayloadDispatchLineSetColor, PayloadDispatchLineSetTexture, PayloadDispatchLineSetCollision,
@@ -1637,7 +1675,8 @@ using DispatchPayload = std::variant<
     PayloadDispatchChangeTag, PayloadDispatchSpawnPrefab, PayloadDispatchPlaySound, PayloadDispatchShowMessage,
     PayloadDispatchRelay, PayloadDispatchResetEvent, PayloadDispatchLoadLevel, PayloadDispatchSaveGame, PayloadDispatchLoadGame, PayloadDispatchChangeVariable, PayloadDispatchClearSavedStates,
     PayloadDispatchPause, PayloadDispatchResume, PayloadDispatchQuit, PayloadDispatchSetUIText, PayloadDispatchMusic,
-    PayloadDispatchEmitParticles, PayloadDispatchEntityPlayFlipbook, PayloadDispatchEntityStopFlipbook>;
+    PayloadDispatchEmitParticles, PayloadDispatchEntityPlayFlipbook, PayloadDispatchEntityStopFlipbook,
+    PayloadDispatchEntityPlayModelAnimation, PayloadDispatchEntityStopModelAnimation>;
 
 template <typename Payload>
 [[nodiscard]] constexpr EventOwnerMask GetOwners(const Payload& payload) noexcept {
@@ -1664,6 +1703,10 @@ inline constexpr bool NeedsMonsterAI = requires { requires Payload::needsMonster
 // Payloads that only go on an entity with a Flipbook.
 template <typename Payload>
 inline constexpr bool NeedsFlipbook = requires { requires Payload::needsFlipbook; };
+
+// Payloads that only go on an entity with a Model Animation.
+template <typename Payload>
+inline constexpr bool NeedsModelAnimation = requires { requires Payload::needsModelAnimation; };
 
 template <typename Payload>
 [[nodiscard]] constexpr const char* GetTranslationKey(const Payload& payload) noexcept {

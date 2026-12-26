@@ -11,6 +11,8 @@
 #include <string_view>
 #include <vector>
 
+#include <nlohmann/json_fwd.hpp>
+
 #include "Types.hpp"
 
 // A sprite animation stored in a .fpk file (BSON). Holds only what the
@@ -92,6 +94,11 @@ namespace FlipbookIO {
 
     bool Load(const std::filesystem::path& file, FlipbookAsset& outAsset, std::string* errorMessage = nullptr);
     bool Save(const std::filesystem::path& file, const FlipbookAsset& asset, std::string* errorMessage = nullptr);
+
+    // A frame's (or a model clip's) dispatch call in a file. False for a
+    // target this engine doesn't know.
+    nlohmann::json CallToJson(const FlipbookFrameCall& call);
+    bool CallFromJson(const nlohmann::json& data, FlipbookFrameCall& call);
 
     // Whether `name` can be a frame event function: a plain Lua identifier
     // that isn't a keyword or a name the engine defines for scripts (see

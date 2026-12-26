@@ -895,6 +895,7 @@ namespace {
             case CMP_RIGIDBODY: return ResolveInstanceRef<ScriptRigidbody>(luaView, level, level.rigidbodies, ref);
             case CMP_MODEL: return ResolveInstanceRef<ScriptModel>(luaView, level, level.models, ref);
             case CMP_FLIPBOOK: return ResolveInstanceRef<ScriptFlipbook>(luaView, level, level.flipbooks, ref);
+            case CMP_MODEL_ANIMATION: return ResolveInstanceRef<ScriptModelAnimation>(luaView, level, level.modelAnimations, ref);
             case CMP_PATHFINDER: return ResolveInstanceRef<ScriptPathfinder>(luaView, level, level.pathfinders, ref);
             case CMP_MONSTER_AI: return ResolveInstanceRef<ScriptMonsterAI>(luaView, level, level.monsterAIs, ref);
             case CMP_PARTICLE_EMITTER: return ResolveInstanceRef<ScriptParticleEmitter>(luaView, level, level.particleEmitters, ref);
@@ -3299,6 +3300,7 @@ namespace {
                 EncodeInstanceHandle<ScriptRigidbody>(L, at, "Rigidbody", out) ||
                 EncodeInstanceHandle<ScriptModel>(L, at, "Model", out) ||
                 EncodeInstanceHandle<ScriptFlipbook>(L, at, "Flipbook", out) ||
+                EncodeInstanceHandle<ScriptModelAnimation>(L, at, "ModelAnimation", out) ||
                 EncodeInstanceHandle<ScriptPathfinder>(L, at, "Pathfinder", out) ||
                 EncodeInstanceHandle<ScriptParticleEmitter>(L, at, "ParticleEmitter", out) ||
                 EncodeInstanceHandle<ScriptMonsterAI>(L, at, "MonsterAI", out) ||
@@ -3482,6 +3484,7 @@ namespace {
             if (kind == "Rigidbody") { PushInstanceHandle<ScriptRigidbody>(L, level, value); return true; }
             if (kind == "Model") { PushInstanceHandle<ScriptModel>(L, level, value); return true; }
             if (kind == "Flipbook") { PushInstanceHandle<ScriptFlipbook>(L, level, value); return true; }
+            if (kind == "ModelAnimation") { PushInstanceHandle<ScriptModelAnimation>(L, level, value); return true; }
             if (kind == "Pathfinder") { PushInstanceHandle<ScriptPathfinder>(L, level, value); return true; }
             if (kind == "ParticleEmitter") { PushInstanceHandle<ScriptParticleEmitter>(L, level, value); return true; }
             if (kind == "MonsterAI") { PushInstanceHandle<ScriptMonsterAI>(L, level, value); return true; }

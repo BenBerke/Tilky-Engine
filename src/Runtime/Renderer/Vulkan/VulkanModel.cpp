@@ -130,6 +130,8 @@ VulkanInternal::ModelAsset* Vulkan::AcquireModelAsset(const std::string& fileNam
     spdlog::info("Loaded model '{}': {} mesh(es), {} draw(s), {} material(s), {} texture(s)", fileName, asset.meshes.size(),
                  asset.draws.size(), asset.materials.size(), asset.textures.size());
 
+    ModelRigs::Provide(fileName, std::move(model->rig));
+
     return &modelAssets.emplace(fileName, std::move(asset)).first->second;
 }
 
@@ -174,6 +176,7 @@ void Vulkan::BuildGpuModels() {
     const Uint64 nowTicks = SDL_GetTicks();
 
     modelBatches.clear();
+    modelPartPoses.clear();
     gpuModelInstances.clear();
     ClearMaskOnly(MaskSource::Models);
 
@@ -198,11 +201,15 @@ void Vulkan::BuildGpuModels() {
 
         asset->lastUsedTicks = nowTicks;
 
-        const auto [batch, inserted] = batchIndexByAsset.try_emplace(asset, modelBatches.size());
+        // One whose parts are moved (a Model Animation) is drawn by itself.
+        const bool posed = modelComponent.pose.size() == asset->draws.size();
+        size_t batchIndex = modelBatches.size();
+        if (!posed) batchIndex = batchIndexByAsset.try_emplace(asset, batchIndex).first->second;
 
-        if (inserted) {
-            modelBatches.push_back({asset, 0, 0});
+        if (batchIndex == modelBatches.size()) {
+            modelBatches.push_back({asset, 0, 0, posed ? static_cast<int>(modelPartPoses.size()) : -1});
             instancesByBatch.emplace_back();
+            if (posed) modelPartPoses.insert(modelPartPoses.end(), modelComponent.pose.begin(), modelComponent.pose.end());
         }
 
         GpuModelInstance instance = Models::BuildModelInstance(*transform, modelComponent.offset, level, fullbright);
@@ -216,7 +223,7 @@ void Vulkan::BuildGpuModels() {
         instance.info = {owner != nullptr ? owner->state : 0,
                          owner != nullptr ? PackShaderMask(owner->shaderMask, owner->HasFlag(Entity::EntityFlag::MASK_ONLY), MaskSource::Models) : 0, 0, 0};
 
-        instancesByBatch[batch->second].push_back(instance);
+        instancesByBatch[batchIndex].push_back(instance);
     }
 
     for (size_t i = 0; i < modelBatches.size(); ++i) {
@@ -243,13 +250,15 @@ void Vulkan::DrawGpuModels() {
     for (const ModelBatch& batch : modelBatches) {
         SetInt("uModelInstanceOffset", batch.firstInstance);
 
-        for (const ModelDraw& draw : batch.asset->draws) {
+        for (size_t i = 0; i < batch.asset->draws.size(); ++i) {
+            const ModelDraw& draw = batch.asset->draws[i];
+            const ModelPartPose* pose = batch.firstPose >= 0 ? &modelPartPoses[batch.firstPose + i] : nullptr;
             const Mesh& mesh = batch.asset->meshes[draw.meshIndex];
             const ModelMaterial& material = batch.asset->materials[mesh.materialIndex];
             const Image* texture = material.texture >= 0 ? &batch.asset->textures[material.texture] : nullptr;
 
-            SetMat4ColumnMajor("uModelLocal", draw.localMatrix);
-            SetMat3ColumnMajor("uModelLocalNormal", draw.localNormalMatrix);
+            SetMat4ColumnMajor("uModelLocal", pose != nullptr ? pose->localMatrix : draw.localMatrix);
+            SetMat3ColumnMajor("uModelLocalNormal", pose != nullptr ? pose->localNormalMatrix : draw.localNormalMatrix);
             SetVec4("uModelBaseColor", material.baseColor.x, material.baseColor.y, material.baseColor.z, material.baseColor.w);
             SetInt("uModelHasTexture", texture != nullptr ? 1 : 0);
             SetTexture("uModelTexture", texture, sampler);

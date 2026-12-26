@@ -45,6 +45,11 @@ namespace {
         if (visitor.ownComponent) visitor.ownComponent(uiEntity ? CMP_UI_SPRITE : CMP_SPRITE, flipbook.spriteInstanceID);
     }
 
+    void VisitModelAnimation(const ReferenceVisitor& visitor, ComponentModelAnimation& animation) {
+        if (animation.modelInstanceID != INVALID_COMPONENT_INSTANCE_ID && visitor.ownComponent)
+            visitor.ownComponent(CMP_MODEL, animation.modelInstanceID);
+    }
+
     void VisitPrefabLink(const ReferenceVisitor& visitor, Entity& entity) {
         if (!visitor.ownComponent) return;
         for (PrefabComponentLink& link : entity.prefabLink.components) visitor.ownComponent(link.componentType, link.instanceID);
@@ -170,6 +175,8 @@ namespace EntityTransfer {
             VisitFlipbook(visitor, flipbook, uiEntity);
         }
 
+        for (ComponentModelAnimation& animation : bundle.modelAnimations) VisitModelAnimation(visitor, animation);
+
         for (ComponentPathfinder& pathfinder : bundle.pathfinders) VisitEntity(visitor, pathfinder.targetEntityID);
     }
 
@@ -190,6 +197,9 @@ namespace EntityTransfer {
 
         for (ComponentFlipbook& flipbook : level.flipbooks.components)
             if (owners.contains(flipbook.ownerID)) VisitFlipbook(visitor, flipbook, level.ui_transforms.Has(flipbook.ownerID));
+
+        for (ComponentModelAnimation& animation : level.modelAnimations.components)
+            if (owners.contains(animation.ownerID)) VisitModelAnimation(visitor, animation);
 
         for (ComponentPathfinder& pathfinder : level.pathfinders.components)
             if (owners.contains(pathfinder.ownerID)) VisitEntity(visitor, pathfinder.targetEntityID);

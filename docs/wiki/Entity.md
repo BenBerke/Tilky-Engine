@@ -84,6 +84,7 @@ except Transform and UI Transform). The property returns the **first** one, and
 | `hasSprite` | `sprite` | [Sprite](Sprite.md) |
 | `hasModel` | `model` | [Model](Model.md) |
 | `hasFlipbook` | `flipbook` | [Flipbook](Flipbook.md) |
+| `hasModelAnimation` | `modelAnimation` | [Model Animation](ModelAnimation.md) |
 | `hasAudioSource` | `audioSource` | [Audio Source](AudioSource.md) |
 | `hasPlayerController` | `playerController` | [Player Controller](PlayerController.md) |
 | `hasCamera` | `camera` | [Camera](Camera.md) |
@@ -255,7 +256,7 @@ its values as you type `Component.`:
 
 | World entities | UI entities |
 |---|---|
-| `Component.Transform`, `Component.Sprite`, `Component.Model`, `Component.Flipbook`, `Component.AudioSource`, `Component.PlayerController`, `Component.Camera`, `Component.Collider`, `Component.Rigidbody`, `Component.Pathfinder`, `Component.MonsterAI` | `Component.UITransform`, `Component.UISprite`, `Component.UIText`, `Component.UIButton`, `Component.Flipbook` |
+| `Component.Transform`, `Component.Sprite`, `Component.Model`, `Component.Flipbook`, `Component.ModelAnimation`, `Component.AudioSource`, `Component.PlayerController`, `Component.Camera`, `Component.Collider`, `Component.Rigidbody`, `Component.Pathfinder`, `Component.MonsterAI` | `Component.UITransform`, `Component.UISprite`, `Component.UIText`, `Component.UIButton`, `Component.Flipbook` |
 
 `Component.Flipbook` is the only one that goes on both: on a UI entity it animates a UI Sprite.
 

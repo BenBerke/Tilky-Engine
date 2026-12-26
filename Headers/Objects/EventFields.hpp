@@ -103,6 +103,7 @@ inline constexpr EventFieldInfo EVENT_FIELDS[] = {
     {FieldComponent::MODEL, "color", "events.field.color", FieldValueKind::COLOR_RGB},
 
     {FieldComponent::FLIPBOOK, "speed", "events.field.playback_speed", FieldValueKind::FLOAT},
+    {FieldComponent::MODEL_ANIMATION, "speed", "events.field.playback_speed", FieldValueKind::FLOAT},
 
     {FieldComponent::UI_TRANSFORM, "position", "events.field.position", FieldValueKind::VECTOR2},
     {FieldComponent::UI_TRANSFORM, "scale", "events.field.scale", FieldValueKind::VECTOR2},

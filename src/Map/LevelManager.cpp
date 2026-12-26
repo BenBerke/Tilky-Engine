@@ -345,6 +345,13 @@ namespace LevelManager {
             for (SectorScript& script : sector.scripts) renameInScript(script);
     }
 
+    void RenameModelAnimationReference(const std::string& oldReference, const std::string& newReference) {
+        if (!HasCurrentLevel()) return;
+
+        for (ComponentModelAnimation& animation : CurrentLevel().modelAnimations.components)
+            if (animation.animationFile == oldReference) animation.animationFile = newReference;
+    }
+
     void RenameShaderReference(const std::string& oldReference, const std::string& newReference) {
         if (!HasCurrentLevel()) return;
 

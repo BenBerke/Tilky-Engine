@@ -29,6 +29,8 @@
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/LevelSerialization.hpp"
 #include "Headers/Objects/FlipbookAsset.hpp"
+#include "Headers/Objects/ModelAnimationAsset.hpp"
+#include "Headers/Runtime/Renderer/ModelRig.hpp"
 #include "Headers/Objects/Prefab.hpp"
 #include "Headers/Objects/UILayouts.hpp"
 #include "Headers/Objects/SectorPreset.hpp"
@@ -810,7 +812,7 @@ end
 
     // --- Extension registry, backing CreateAssetEntry ------------------------
 
-    enum class RegisteredExtensionKind { Texture, Sound, Script, Model, Flipbook, Font, Prefab, UILayout, SectorPreset, Level, SoundBank, Shader, Icon };
+    enum class RegisteredExtensionKind { Texture, Sound, Script, Model, ModelAnimation, Flipbook, Font, Prefab, UILayout, SectorPreset, Level, SoundBank, Shader, Icon };
 
     // Extension -> first-class kind. Matching is case-insensitive (see
     // LowerCopy). Add an entry here (and, if it needs behavior beyond just
@@ -843,6 +845,7 @@ end
             { ".otf",  RegisteredExtensionKind::Font    },
             { ".svg",  RegisteredExtensionKind::Icon    },
             { std::string(FlipbookIO::kExtension), RegisteredExtensionKind::Flipbook },
+            { std::string(ModelAnimationIO::kExtension), RegisteredExtensionKind::ModelAnimation },
             { std::string(Prefab::kExtension), RegisteredExtensionKind::Prefab },
             { std::string(UILayouts::kExtension), RegisteredExtensionKind::UILayout },
             { std::string(SectorPreset::kExtension), RegisteredExtensionKind::SectorPreset },
@@ -874,6 +877,7 @@ end
         TypeFilterInfo{"editor.asset_browser.filter.prefabs", RegisteredExtensionKind::Prefab},
         TypeFilterInfo{"editor.asset_browser.filter.sector_presets", RegisteredExtensionKind::SectorPreset},
         TypeFilterInfo{"editor.asset_browser.filter.flipbooks", RegisteredExtensionKind::Flipbook},
+        TypeFilterInfo{"editor.asset_browser.filter.model_animations", RegisteredExtensionKind::ModelAnimation},
         TypeFilterInfo{"editor.asset_browser.filter.ui_layouts", RegisteredExtensionKind::UILayout},
         TypeFilterInfo{"editor.asset_browser.filter.fonts", RegisteredExtensionKind::Font},
         TypeFilterInfo{"editor.asset_browser.filter.text", std::nullopt},
@@ -955,6 +959,7 @@ end
             case AssetKind::Script: return VS::IsVisualScript(entry.GetPath()) ? "visual" : "lua";
             case AssetKind::Model: return LowerCopy(entry.GetPath().extension().string());
             case AssetKind::Flipbook: return "fpk";
+            case AssetKind::ModelAnimation: return "modelanim";
             case AssetKind::Prefab: return "prefab";
             case AssetKind::UILayout: return "ui layout";
             case AssetKind::SectorPreset: return "preset";
@@ -977,6 +982,7 @@ end
             case AssetKind::Script: return VS::IsVisualScript(entry.GetPath()) ? ICON_FA_PUZZLE_PIECE : ICON_FA_FILE_CODE;
             case AssetKind::Model: return ICON_FA_CUBE;
             case AssetKind::Flipbook: return ICON_FA_FILM;
+            case AssetKind::ModelAnimation: return ICON_FA_PERSON_RUNNING;
             case AssetKind::Prefab: return ICON_FA_CUBES;
             case AssetKind::UILayout: return ICON_FA_LAYER_GROUP;
             case AssetKind::SectorPreset: return ICON_FA_VECTOR_SQUARE;
@@ -997,6 +1003,7 @@ end
             case AssetKind::Script: return VS::IsVisualScript(entry.GetPath()) ? IM_COL32(100, 65, 40, 255) : IM_COL32(55, 80, 55, 255);
             case AssetKind::Model: return IM_COL32(95, 70, 45, 255);
             case AssetKind::Flipbook: return IM_COL32(100, 55, 75, 255);
+            case AssetKind::ModelAnimation: return IM_COL32(110, 75, 40, 255);
             case AssetKind::Prefab: return IM_COL32(45, 85, 95, 255);
             case AssetKind::UILayout: return IM_COL32(70, 90, 50, 255);
             case AssetKind::SectorPreset: return IM_COL32(95, 80, 40, 255);
@@ -2858,6 +2865,11 @@ void GenericFileEntry::OnDoubleClick(AssetBrowser& browser) {
         browser.RequestOpenScript(GetPath());
         return;
     }
+    if (kind == AssetKind::ModelAnimation) {
+        browser.RequestOpenModelAnimation(GetPath());
+        return;
+    }
+
     if (kind == AssetKind::Flipbook) {
         browser.RequestOpenFlipbook(GetPath());
         return;
@@ -3114,6 +3126,8 @@ std::unique_ptr<AssetEntry> CreateAssetEntry(
             return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::Script);
         case RegisteredExtensionKind::Model:
             return std::make_unique<ModelEntry>(absolutePath, std::move(relativePath), std::move(displayName));
+        case RegisteredExtensionKind::ModelAnimation:
+            return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::ModelAnimation);
         case RegisteredExtensionKind::Flipbook:
             return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::Flipbook);
         case RegisteredExtensionKind::Font:
@@ -3148,6 +3162,7 @@ const char* AssetBrowser::DragDropPayloadTypeFor(const AssetKind kind) {
         case AssetKind::Script:  return "TILKY_ASSET_SCRIPT";
         case AssetKind::Model:   return "TILKY_ASSET_MODEL";
         case AssetKind::Flipbook: return "TILKY_ASSET_FLIPBOOK";
+        case AssetKind::ModelAnimation: return "TILKY_ASSET_MODEL_ANIM";
         case AssetKind::Font:    return "TILKY_ASSET_FONT";
         case AssetKind::Prefab:  return "TILKY_ASSET_PREFAB";
         case AssetKind::SectorPreset: return "TILKY_ASSET_SECTOR_PRESET";
@@ -3168,6 +3183,7 @@ std::string AssetBrowser::ToAssetReference(const std::filesystem::path& absolute
 
         case AssetKind::Model: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
 
+        case AssetKind::ModelAnimation:
         case AssetKind::Flipbook: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
 
         case AssetKind::Font: return RelativeOrFallback(absolutePath, ProjectManager::GetAssetsPath()).generic_string();
@@ -4033,8 +4049,8 @@ bool AssetBrowser::DrawMoveDropTarget(const std::filesystem::path& destinationDi
     // offers more than one payload type at once - so probing all of them
     // here is how a drop target stays agnostic to which one a given
     // dragged entry happened to be offering.
-    static constexpr std::array<AssetKind, 12> kFieldReferenceKinds = {
-        AssetKind::Texture, AssetKind::Sound, AssetKind::Script, AssetKind::Model, AssetKind::Flipbook, AssetKind::Font,
+    static constexpr std::array<AssetKind, 13> kFieldReferenceKinds = {
+        AssetKind::Texture, AssetKind::Sound, AssetKind::Script, AssetKind::Model, AssetKind::ModelAnimation, AssetKind::Flipbook, AssetKind::Font,
         AssetKind::SoundBank, AssetKind::Shader, AssetKind::Icon, AssetKind::Prefab, AssetKind::SectorPreset, AssetKind::UILayout
     };
 
@@ -4158,6 +4174,8 @@ void AssetBrowser::PerformPendingMove() {
 }
 
 void AssetBrowser::PerformPendingCopy() {
+    if (!pendingModelAnimation.empty()) CreateModelAnimationFor(std::exchange(pendingModelAnimation, {}));
+
     if (!pendingCopy.has_value()) return;
 
     const PendingCopy copies = std::move(*pendingCopy);
@@ -4232,6 +4250,12 @@ void AssetBrowser::RequestPaste(const std::filesystem::path& destinationDirector
 void AssetBrowser::DrawEditMenuItems() {
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.cut").c_str(), "Ctrl+X")) RequestCutSelected();
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.copy").c_str(), "Ctrl+C")) RequestCopySelected();
+    if (selection.size() == 1) {
+        const std::filesystem::path selected = SelectedItems().front().path;
+        // Made after the list is drawn, which it changes.
+        if (ModelLoader::IsModelFile(selected) && ImGui::MenuItem(Loc("editor.asset_browser.menu.model_animation_for").c_str()))
+            pendingModelAnimation = ToAssetReference(selected, AssetKind::Model);
+    }
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.duplicate").c_str(), "Ctrl+D")) RequestDuplicateSelected();
     ImGui::Separator();
     if (selection.size() == 1 && ImGui::MenuItem(Loc("editor.asset_browser.menu.rename").c_str(), "F2")) {
@@ -4271,6 +4295,11 @@ void AssetBrowser::NotifyAssetReferenceRenamed(
             FlipbookLibrary::Invalidate(oldReference);
             flipbookEditor.OnFileMoved(oldAbsolutePath, newAbsolutePath);
             break;
+        case AssetKind::ModelAnimation:
+            LevelManager::RenameModelAnimationReference(oldReference, newReference);
+            ModelAnimationLibrary::Invalidate(oldReference);
+            modelAnimationEditor.OnFileMoved(oldAbsolutePath, newAbsolutePath);
+            break;
         case AssetKind::Sound:
             LevelManager::RenameSoundReference(oldReference, newReference);
             if (DefaultAssets::RenameSoundReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
@@ -4280,7 +4309,13 @@ void AssetBrowser::NotifyAssetReferenceRenamed(
             LevelManager::RenameScriptReference(oldReference, newReference);
             visualScriptEditor.OnFileMoved(oldAbsolutePath, newAbsolutePath);
             break;
-        case AssetKind::Model:   LevelManager::RenameModelReference(oldReference, newReference); break;
+        case AssetKind::Model:
+            LevelManager::RenameModelReference(oldReference, newReference);
+            // Its .modelanim files name it too: on disk, and open in the editor.
+            ModelAnimationIO::RenameModelReferenceInProject(oldReference, newReference);
+            modelAnimationEditor.RenameModelReference(oldReference, newReference);
+            ModelRigs::Invalidate(oldReference);
+            break;
         case AssetKind::Font:
             LevelManager::RenameFontReference(oldReference, newReference);
             if (DefaultAssets::RenameFontReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
@@ -5046,6 +5081,11 @@ void AssetBrowser::DrawCreateFileModal() {
                 else spdlog::error("Asset browser: {}", error);
             }
 
+            if (created && LowerCopy(createdFilePath.extension().string()) == ModelAnimationIO::kExtension) {
+                if (ModelAnimationIO::Save(createdFilePath, ModelAnimationAsset{}, &error)) RequestOpenModelAnimation(createdFilePath);
+                else spdlog::error("Asset browser: {}", error);
+            }
+
             if (created && VS::IsVisualScript(createdFilePath)) {
                 LevelSystem::EnsureScriptingInitialized(); // its first blocks are events
                 if (VS::SaveFile(createdFilePath, VS::NewGraph())) RequestOpenScript(createdFilePath);
@@ -5593,6 +5633,37 @@ void AssetBrowser::RequestOpenFlipbook(const std::filesystem::path& absolutePath
 
 void AssetBrowser::DrawFlipbookEditorWindows() {
     flipbookEditor.Draw();
+    modelAnimationEditor.Draw();
+}
+
+void AssetBrowser::RequestOpenModelAnimation(const std::filesystem::path& absolutePath) {
+    if (!IsPathWithinRoot(absolutePath)) {
+        lastOperationError = LocFmt("editor.asset_browser.error.model_animation_outside_root", {absolutePath.string()});
+        return;
+    }
+
+    modelAnimationEditor.Open(absolutePath);
+}
+
+std::string AssetBrowser::CreateModelAnimationFor(const std::string& modelReference) {
+    const std::filesystem::path model = ProjectManager::GetAssetsPath() / modelReference;
+
+    std::filesystem::path file = model;
+    file.replace_extension(ModelAnimationIO::kExtension);
+    for (int number = 2; std::filesystem::exists(file); ++number)
+        file = model.parent_path() / (model.stem().string() + " " + std::to_string(number) + std::string(ModelAnimationIO::kExtension));
+
+    ModelAnimationAsset asset;
+    asset.model = modelReference;
+    if (std::string error; !ModelAnimationIO::Save(file, asset, &error)) {
+        lastOperationError = error;
+        spdlog::error("Asset browser: {}", error);
+        return {};
+    }
+
+    Refresh();
+    RequestOpenModelAnimation(file);
+    return ToAssetReference(file, AssetKind::ModelAnimation);
 }
 
 void AssetBrowser::RequestOpenPrefab(const std::filesystem::path& absolutePath) {
@@ -5674,6 +5745,7 @@ void AssetBrowser::DrawCreateMenu(const std::filesystem::path& destinationDirect
     ImGui::Separator();
 
     file("editor.asset_browser.menu.new_flipbook", FlipbookIO::kExtension);
+    file("editor.asset_browser.menu.new_model_animation", ModelAnimationIO::kExtension);
     file("editor.asset_browser.menu.new_ui_layout", UILayouts::kExtension);
     ImGui::Separator();
     file("editor.asset_browser.menu.new_custom", "");

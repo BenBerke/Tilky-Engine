@@ -218,6 +218,7 @@ namespace {
             {"Rigidbody",        ScriptValueType::Component, "Rigidbody",        CMP_RIGIDBODY},
             {"Model",            ScriptValueType::Component, "Model",            CMP_MODEL},
             {"Flipbook",         ScriptValueType::Component, "Flipbook",         CMP_FLIPBOOK},
+            {"ModelAnimation",   ScriptValueType::Component, "ModelAnimation",   CMP_MODEL_ANIMATION},
             {"Pathfinder",       ScriptValueType::Component, "Pathfinder",       CMP_PATHFINDER},
             {"MonsterAI",        ScriptValueType::Component, "MonsterAI",        CMP_MONSTER_AI},
             {"ParticleEmitter",  ScriptValueType::Component, "ParticleEmitter",  CMP_PARTICLE_EMITTER},

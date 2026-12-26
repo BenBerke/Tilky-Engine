@@ -14,11 +14,13 @@
 #include <assimp/DefaultIOSystem.h>
 #include <assimp/IOStream.hpp>
 #include <assimp/Importer.hpp>
+#include <assimp/anim.h>
 #include <assimp/material.h>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 
 #include <spdlog/spdlog.h>
+#include <nlohmann/json.hpp>
 
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Engine/AssetFS.hpp"
@@ -185,10 +187,23 @@ namespace {
 
     void CollectDraws(
         const aiNode& node,
+        const int parent,
         const Matrix4& parentTransform,
         const std::vector<int>& meshRemap,
-        std::vector<ModelLoader::ModelDraw>& outDraws
+        std::vector<ModelLoader::ModelDraw>& outDraws,
+        ModelRig& rig
     ) {
+        const int index = static_cast<int>(rig.nodes.size());
+        ModelRig::Node& rigNode = rig.nodes.emplace_back();
+        rigNode.name = node.mName.C_Str();
+        rigNode.parent = parent;
+        rigNode.rest = ToMatrix4(node.mTransformation);
+
+        aiVector3D position, scale;
+        aiQuaternion rotation;
+        node.mTransformation.Decompose(scale, rotation, position);
+        rigNode.restPose = {{position.x, position.y, position.z}, {rotation.x, rotation.y, rotation.z, rotation.w}, {scale.x, scale.y, scale.z}};
+
         const Matrix4 globalTransform = parentTransform * ToMatrix4(node.mTransformation);
 
         for (unsigned i = 0; i < node.mNumMeshes; ++i) {
@@ -197,15 +212,107 @@ namespace {
             if (meshIndex < 0) continue;
 
             outDraws.push_back({static_cast<unsigned>(meshIndex), globalTransform});
+            rig.partNodes.push_back(index);
         }
 
         for (unsigned i = 0; i < node.mNumChildren; ++i)
-            CollectDraws(*node.mChildren[i], globalTransform, meshRemap, outDraws);
+            CollectDraws(*node.mChildren[i], index, globalTransform, meshRemap, outDraws, rig);
+    }
+
+    // The clips in the file, as movements of the rig's nodes.
+    void CollectClips(const aiScene& scene, ModelRig& rig) {
+        std::unordered_map<std::string, int> nodeByName;
+        for (size_t i = 0; i < rig.nodes.size(); ++i) nodeByName.emplace(rig.nodes[i].name, static_cast<int>(i));
+
+        for (unsigned i = 0; i < scene.mNumAnimations; ++i) {
+            const aiAnimation& source = *scene.mAnimations[i];
+            const double ticksPerSecond = source.mTicksPerSecond > 0.0 ? source.mTicksPerSecond : 25.0;
+            const auto seconds = [&](const double ticks) { return static_cast<float>(std::max(ticks, 0.0) / ticksPerSecond); };
+            const auto isStep = [](const aiAnimInterpolation interpolation) { return interpolation == aiAnimInterpolation_Step; };
+
+            ModelRig::Clip clip;
+            clip.length = seconds(source.mDuration);
+
+            for (unsigned c = 0; c < source.mNumChannels; ++c) {
+                const aiNodeAnim& from = *source.mChannels[c];
+                const auto node = nodeByName.find(from.mNodeName.C_Str());
+                if (node == nodeByName.end()) continue;
+
+                ModelRig::Channel channel;
+                channel.node = node->second;
+
+                const auto addVectors = [&](const aiVectorKey* keys, const unsigned count, std::vector<ModelRig::VectorKey>& out) {
+                    for (unsigned k = 0; k < count; ++k)
+                        out.push_back({seconds(keys[k].mTime), {keys[k].mValue.x, keys[k].mValue.y, keys[k].mValue.z}, isStep(keys[k].mInterpolation)});
+                };
+                addVectors(from.mPositionKeys, from.mNumPositionKeys, channel.positions);
+                addVectors(from.mScalingKeys, from.mNumScalingKeys, channel.scales);
+                for (unsigned k = 0; k < from.mNumRotationKeys; ++k) {
+                    const aiQuatKey& key = from.mRotationKeys[k];
+                    channel.rotations.push_back({seconds(key.mTime), {key.mValue.x, key.mValue.y, key.mValue.z, key.mValue.w}, isStep(key.mInterpolation)});
+                }
+
+                clip.channels.push_back(std::move(channel));
+            }
+
+            // Files are picked apart by clip name, so each needs its own.
+            const std::string base = source.mName.length > 0 ? source.mName.C_Str() : "Clip " + std::to_string(i + 1);
+            clip.name = base;
+            for (int number = 2; rig.FindClip(clip.name) != -1; ++number) clip.name = base + " " + std::to_string(number);
+
+            rig.clips.push_back(std::move(clip));
+        }
+    }
+
+    // Assimp reads a glTF's STEP keys (which hold, then snap) as smooth ones,
+    // so which channels have them comes from the file's own JSON.
+    void ReadGltfStepKeys(const fs::path& modelPath, ModelRig& rig) {
+        std::string extension = modelPath.extension().string();
+        std::ranges::transform(extension, extension.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (rig.clips.empty() || (extension != ".glb" && extension != ".gltf")) return;
+
+        std::string bytes;
+        if (!AssetFS::ReadFile(modelPath, bytes)) return;
+
+        // .glb: a 12-byte header, then the JSON chunk's length, type and text.
+        std::string_view text = bytes;
+        if (extension == ".glb") {
+            std::uint32_t length = 0;
+            if (bytes.size() < 20) return;
+            std::memcpy(&length, bytes.data() + 12, sizeof(length));
+            text = text.substr(20, length);
+        }
+
+        const nlohmann::json file = nlohmann::json::parse(text, nullptr, false);
+        if (!file.is_object()) return;
+
+        try {
+            const nlohmann::json& animations = file.at("animations");
+            for (size_t i = 0; i < animations.size() && i < rig.clips.size(); ++i)
+                for (const nlohmann::json& channel : animations[i].at("channels")) {
+                    const nlohmann::json& sampler = animations[i].at("samplers").at(channel.at("sampler").get<size_t>());
+                    if (sampler.value("interpolation", std::string{}) != "STEP") continue;
+
+                    const nlohmann::json& target = channel.at("target");
+                    if (!target.contains("node")) continue;
+                    const std::string node = file.at("nodes").at(target["node"].get<size_t>()).value("name", std::string{});
+                    const std::string path = target.value("path", std::string{});
+
+                    for (ModelRig::Channel& moved : rig.clips[i].channels) {
+                        if (node.empty() || rig.nodes[moved.node].name != node) continue;
+                        if (path == "rotation") for (ModelRig::RotationKey& key : moved.rotations) key.step = true;
+                        if (path == "translation") for (ModelRig::VectorKey& key : moved.positions) key.step = true;
+                        if (path == "scale") for (ModelRig::VectorKey& key : moved.scales) key.step = true;
+                    }
+                }
+        }
+        catch (const nlohmann::json::exception&) {} // an odd file: its keys stay smooth
     }
 
     // Scales the model uniformly so its largest side is 1 and moves its bottom
     // center to the origin - see the comment on the ModelLoader namespace.
-    void NormalizeToUnitBox(const aiScene& scene, const std::vector<int>& meshRemap, std::vector<ModelLoader::ModelDraw>& draws) {
+    // Returns the matrix that does it.
+    Matrix4 NormalizeToUnitBox(const aiScene& scene, const std::vector<int>& meshRemap, std::vector<ModelLoader::ModelDraw>& draws) {
         constexpr float MAX_FLOAT = std::numeric_limits<float>::max();
 
         float minimum[3] = {MAX_FLOAT, MAX_FLOAT, MAX_FLOAT};
@@ -230,7 +337,7 @@ namespace {
             }
         }
 
-        if (minimum[0] > maximum[0]) return;
+        if (minimum[0] > maximum[0]) return Matrix4::Identity();
 
         const float largestSide = std::max({maximum[0] - minimum[0], maximum[1] - minimum[1], maximum[2] - minimum[2]});
         const float scale = largestSide > Constants::Epsilon ? 1.0f / largestSide : 1.0f;
@@ -244,6 +351,7 @@ namespace {
         normalization.m[2][3] = -scale * (minimum[2] + maximum[2]) * 0.5f;
 
         for (ModelLoader::ModelDraw& draw : draws) draw.localTransform = normalization * draw.localTransform;
+        return normalization;
     }
 
     int AddTextureSource(
@@ -457,14 +565,17 @@ namespace ModelLoader {
             model.meshes.push_back(std::move(mesh));
         }
 
-        CollectDraws(*scene->mRootNode, Matrix4::Identity(), meshRemap, model.draws);
+        CollectDraws(*scene->mRootNode, -1, Matrix4::Identity(), meshRemap, model.draws, model.rig);
 
         if (model.draws.empty()) {
             errorMessage = "Model " + PathToUtf8(modelPath) + " contains no triangle meshes";
             return std::nullopt;
         }
 
-        NormalizeToUnitBox(*scene, meshRemap, model.draws);
+        model.rig.normalization = NormalizeToUnitBox(*scene, meshRemap, model.draws);
+        CollectClips(*scene, model.rig);
+        ReadGltfStepKeys(modelPath, model.rig);
+        for (unsigned i = 0; i < scene->mNumMeshes; ++i) model.rig.hasBones = model.rig.hasBones || scene->mMeshes[i]->HasBones();
 
         return model;
     }

@@ -581,6 +581,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Objects/Event.cpp
         src/Objects/Dispatch.cpp
         src/Objects/FlipbookAsset.cpp
+        src/Objects/ModelAnimationAsset.cpp
         src/Objects/Prefab.cpp
         src/Objects/SectorPreset.cpp
         src/Objects/EntityTransfer.cpp
@@ -589,6 +590,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/Gameplay/PlayerControllerSystem.cpp
         src/Runtime/Gameplay/GameFunctions.cpp
         src/Runtime/Gameplay/FlipbookSystem.cpp
+        src/Runtime/Gameplay/ModelAnimationSystem.cpp
         src/Runtime/Gameplay/ParticleSystem.cpp
         src/Runtime/Gameplay/PathfinderSystem.cpp
         src/Runtime/Gameplay/MonsterAISystem.cpp
@@ -680,6 +682,8 @@ set(TILKY_RUNTIME_SOURCES
         Headers/Objects/Wall.hpp
         Headers/Objects/Loadables.hpp
         Headers/Objects/FlipbookAsset.hpp
+        Headers/Objects/ModelAnimationAsset.hpp
+        Headers/Objects/ModelPose.hpp
         Headers/Objects/Prefab.hpp
         Headers/Objects/EntityTransfer.hpp
         Headers/Objects/UILayouts.hpp
@@ -705,6 +709,7 @@ set(TILKY_RUNTIME_SOURCES
         Headers/Runtime/Gameplay/CameraSystem.hpp
         Headers/Runtime/Gameplay/GameFunctions.hpp
         Headers/Runtime/Gameplay/FlipbookSystem.hpp
+        Headers/Runtime/Gameplay/ModelAnimationSystem.hpp
         Headers/Runtime/Gameplay/ParticleSystem.hpp
         Headers/Runtime/Gameplay/PathfinderSystem.hpp
         Headers/Runtime/Gameplay/MonsterAISystem.hpp
@@ -727,7 +732,9 @@ set(TILKY_RUNTIME_SOURCES
 
         src/Runtime/Renderer/OpenGL/OpenGLModel.cpp
         src/Runtime/Renderer/ModelLoader.cpp
+        src/Runtime/Renderer/ModelRig.cpp
         Headers/Runtime/Renderer/ModelLoader.hpp
+        Headers/Runtime/Renderer/ModelRig.hpp
 )
 
 # ============================================================
@@ -941,6 +948,7 @@ set(TILKY_EDITOR_SOURCES
         src/Editor/AssetBrowser/ModelPreview.cpp
         src/Editor/AssetBrowser/AssetBrowser.cpp
         src/Editor/AssetEditors/FlipbookEditor.cpp
+        src/Editor/AssetEditors/ModelAnimationEditor.cpp
         src/Editor/AssetEditors/PrefabEditor.cpp
         src/Editor/AssetEditors/VisualScriptEditor.cpp
         src/Editor/MapEditor/WallSnap.cpp
@@ -985,6 +993,7 @@ set(TILKY_EDITOR_SOURCES
 
         Headers/Editor/AssetBrowser/AssetBrowser.hpp
         Headers/Editor/AssetEditors/FlipbookEditor.hpp
+        Headers/Editor/AssetEditors/ModelAnimationEditor.hpp
         Headers/Editor/AssetEditors/PrefabEditor.hpp
         Headers/Editor/AssetBrowser/EditorTextureCache.hpp
         Headers/Editor/AssetBrowser/ModelPreview.hpp

@@ -57,6 +57,11 @@ An entity can have several Models, all drawn. Each sits at the Transform positio
 The model's own colours and textures are shaded by the [sector](Sector.md#light)'s light: each
 channel is multiplied by `light / 255`. Pixels whose texture alpha is below 0.1 are cut out.
 
+### Animation
+
+A Model shows its file at rest. To play the animations inside the file, add a
+[Model Animation](ModelAnimation.md).
+
 ### Collision
 
 A Model has **no** collision of its own. To make a model solid, add a [Collider](Collider.md)

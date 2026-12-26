@@ -20,6 +20,7 @@
 #include "Headers/Runtime/ObjectStateSaves.hpp"
 #include "Headers/Runtime/Gameplay/PathfinderSystem.hpp"
 #include "Headers/Runtime/Gameplay/FlipbookSystem.hpp"
+#include "Headers/Runtime/Gameplay/ModelAnimationSystem.hpp"
 #include "Headers/Runtime/Gameplay/MonsterAISystem.hpp"
 #include "Headers/Runtime/Gameplay/ParticleSystem.hpp"
 #include "Headers/Objects/Prefab.hpp"
@@ -529,6 +530,14 @@ namespace {
         if (index >= 0 && index < static_cast<int>(flipbooks.size())) return flipbooks[index];
 
         spdlog::warn("{} dispatch on entity {} skipped: it has no such Flipbook", dispatchName, ownerID);
+        return nullptr;
+    }
+
+    ComponentModelAnimation* ModelAnimationAt(Level& level, const ID ownerID, const int index, const char* dispatchName) {
+        const auto animations = level.modelAnimations.GetAll(ownerID);
+        if (index >= 0 && index < static_cast<int>(animations.size())) return animations[index];
+
+        spdlog::warn("{} dispatch on entity {} skipped: it has no such Model Animation", dispatchName, ownerID);
         return nullptr;
     }
 
@@ -2876,6 +2885,12 @@ namespace {
                 if (field == "speed") { Access(c->speed, read, write); return true; }
                 return false;
             }
+            case FieldComponent::MODEL_ANIMATION: {
+                ComponentModelAnimation* c = NthComponent(level.modelAnimations, owner, index);
+                if (!c) return false;
+                if (field == "speed") { Access(c->speed, read, write); return true; }
+                return false;
+            }
             case FieldComponent::PATHFINDER: {
                 ComponentPathfinder* c = NthComponent(level.pathfinders, owner, index);
                 if (!c) return false;
@@ -3793,6 +3808,28 @@ namespace EventSystem {
                 if (ComponentFlipbook* flipbook = FlipbookAt(level, ownerID, stop.componentIndex, "Stop Flipbook"))
                     FlipbookSystem::Stop(*flipbook);
             },
+            [&](const PayloadDispatchEntityPlayModelAnimation& play) {
+                ComponentModelAnimation* animation = ModelAnimationAt(level, ownerID, play.componentIndex, "Play Model Animation");
+                if (!animation) return;
+
+                if (play.entryID == 0) {
+                    ModelAnimationSystem::Play(*animation, {}, play.restart);
+                    return;
+                }
+
+                const ModelAnimationEntry* entry = ModelAnimationSystem::FindEntry(*animation, play.entryID);
+                if (!entry) {
+                    spdlog::warn("Play Model Animation dispatch on entity {} skipped: its clip is no longer in the list", ownerID);
+                    return;
+                }
+
+                // Held off by priority: it didn't run, so no flow follows.
+                if (!ModelAnimationSystem::PlayEntry(*animation, *entry, play.restart, play.force)) dispatchRefused = true;
+            },
+            [&](const PayloadDispatchEntityStopModelAnimation& stop) {
+                if (ComponentModelAnimation* animation = ModelAnimationAt(level, ownerID, stop.componentIndex, "Stop Model Animation"))
+                    ModelAnimationSystem::Stop(*animation);
+            },
             [&](const PayloadDispatchNoiseAlert& noise) {
                 const ID noiseTarget = noise.target == NoiseTarget::SELF ? (ownerKind == EventOwnerKind::ENTITY ? ownerID : INVALID_ID)
                                      : noise.target == NoiseTarget::INSTIGATOR ? instigatorID
@@ -4207,6 +4244,22 @@ namespace EventSystem {
 
         FireEvents<PayloadFlipbookFinished>(level, EventOwnerKind::ENTITY, entityID, entityID, EntityTags(level, entityID),
             [&](const PayloadFlipbookFinished& finished) {
+                return (finished.componentIndex < 0 || finished.componentIndex == index) &&
+                       (finished.entryID == 0 || finished.entryID == entryID);
+            });
+    }
+
+    void FireModelAnimationFinished(Level& level, const ID entityID, const std::uint64_t animationID, const std::uint32_t entryID) {
+        if (!running || !IsEnabledEntity(level, entityID)) return;
+
+        int index = -1;
+        const auto animations = level.modelAnimations.GetAll(entityID);
+        for (size_t i = 0; i < animations.size(); ++i)
+            if (animations[i]->instanceID == animationID) index = static_cast<int>(i);
+        if (index == -1) return; // removed by an event before this one
+
+        FireEvents<PayloadModelAnimationFinished>(level, EventOwnerKind::ENTITY, entityID, entityID, EntityTags(level, entityID),
+            [&](const PayloadModelAnimationFinished& finished) {
                 return (finished.componentIndex < 0 || finished.componentIndex == index) &&
                        (finished.entryID == 0 || finished.entryID == entryID);
             });

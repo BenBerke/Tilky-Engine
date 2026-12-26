@@ -31,7 +31,7 @@ namespace {
             {"part", {{"top", "Top"}, {"middle", "Middle"}, {"bottom", "Bottom"}, {"upperlower", "Upper / Lower"}}},
             {"plane", {{"floor", "Floor"}, {"ceiling", "Ceiling"}}, {"SectorFloor", "Sector"}},
             {"component", {{"transform", "Transform"}, {"sprite", "Sprite"}, {"audiosource", "Audio Source"}, {"playercontroller", "Player Controller"},
-                           {"camera", "Camera"}, {"collider", "Collider"}, {"rigidbody", "Rigidbody"}, {"model", "Model"}, {"flipbook", "Flipbook"},
+                           {"camera", "Camera"}, {"collider", "Collider"}, {"rigidbody", "Rigidbody"}, {"model", "Model"}, {"flipbook", "Flipbook"}, {"modelanimation", "Model Animation"},
                            {"pathfinder", "Pathfinder"}, {"monsterai", "Monster AI"}, {"particleemitter", "Particle Emitter"},
                            {"uitransform", "UI Transform"}, {"uisprite", "UI Sprite"}, {"uitext", "UI Text"}, {"uibutton", "UI Button"}, {"script", "Script"}}, {"Entity"}},
             {"press", {{"", "editor.vs.choice.held"}, {"down", "editor.vs.choice.pressed"}, {"up", "editor.vs.choice.released"}}, {"Input"}},

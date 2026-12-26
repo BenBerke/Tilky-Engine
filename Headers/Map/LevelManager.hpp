@@ -65,6 +65,8 @@ namespace LevelManager {
     void RenameModelReference(const std::string& oldReference, const std::string& newReference);
     // Flipbook components and script fields typed FlipbookAsset.
     void RenameFlipbookReference(const std::string& oldReference, const std::string& newReference);
+    // Model Animation components' .modelanim files.
+    void RenameModelAnimationReference(const std::string& oldReference, const std::string& newReference);
     // Shader fields of the current level's scripts (paths with ".glsl").
     void RenameShaderReference(const std::string& oldReference, const std::string& newReference);
     // UI Text Font fields.

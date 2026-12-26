@@ -1,7 +1,11 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
+
+struct Matrix4;
+struct ModelRig;
 
 // Asset Browser thumbnails of 3D models (model files, and prefabs with a
 // Model component). Drawn on the CPU, so it works the same on every renderer
@@ -14,4 +18,42 @@ namespace ModelPreview {
     // RGBA8 pixels, top row first. False when the model can't be read or has
     // no triangles; `errorMessage` then says why. Thread safe.
     bool Render(const std::string& modelReference, int size, std::vector<unsigned char>& outRGBA, std::string& errorMessage);
+
+    // From where a Scene is drawn. Angles in degrees; yaw 0 is the model's
+    // front, pitch is how far above.
+    struct View {
+        float yaw = 35.0f;
+        float pitch = 25.0f;
+
+        // What fills the picture. A radius of 0 fits the model as it's drawn.
+        float centre[3] = {0.0f, 0.0f, 0.0f};
+        float radius = 0.0f;
+    };
+
+    // A model kept in memory, to draw many times: the Model Animation
+    // editor's preview.
+    class Scene {
+    public:
+        Scene();
+        ~Scene();
+        Scene(Scene&&) noexcept;
+        Scene& operator=(Scene&&) noexcept;
+
+        bool Load(const std::string& modelReference, std::string& errorMessage);
+        [[nodiscard]] const ModelRig& Rig() const;
+
+        // Points `view` at the box around everywhere the clip takes the
+        // model, so it stays in the picture and keeps its size. -1 = at rest.
+        void Frame(int clip, View& view) const;
+
+        // `parts` places each of the model's parts (ModelRig::PartTransforms),
+        // empty = at rest. `smooth` softens the edges, at 4 times the work.
+        // False, and says why, when there's nothing to draw.
+        bool Draw(const View& view, const std::vector<Matrix4>& parts, bool smooth, int size,
+                  std::vector<unsigned char>& outRGBA, std::string& errorMessage);
+
+    private:
+        struct Data;
+        std::unique_ptr<Data> data;
+    };
 }

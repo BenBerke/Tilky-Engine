@@ -254,6 +254,7 @@ namespace {
         {FieldComponent::RIGIDBODY, "rigidbody"},
         {FieldComponent::MODEL, "model"},
         {FieldComponent::FLIPBOOK, "flipbook"},
+        {FieldComponent::MODEL_ANIMATION, "model_animation"},
         {FieldComponent::UI_TRANSFORM, "ui_transform"},
         {FieldComponent::UI_SPRITE, "ui_sprite"},
         {FieldComponent::UI_TEXT, "ui_text"},
@@ -426,19 +427,19 @@ namespace {
             j["damage"] = payload.damage;
         }
 
-        if constexpr (std::is_same_v<Payload, PayloadFlipbookFinished>) {
+        if constexpr (std::is_same_v<Payload, PayloadFlipbookFinished> || std::is_same_v<Payload, PayloadModelAnimationFinished>) {
             j["componentIndex"] = payload.componentIndex;
             j["entryID"] = payload.entryID;
         }
 
-        if constexpr (std::is_same_v<Payload, PayloadDispatchEntityPlayFlipbook>) {
+        if constexpr (std::is_same_v<Payload, PayloadDispatchEntityPlayFlipbook> || std::is_same_v<Payload, PayloadDispatchEntityPlayModelAnimation>) {
             j["componentIndex"] = payload.componentIndex;
             j["entryID"] = payload.entryID;
             j["restart"] = payload.restart;
             j["force"] = payload.force;
         }
 
-        if constexpr (std::is_same_v<Payload, PayloadDispatchEntityStopFlipbook>)
+        if constexpr (std::is_same_v<Payload, PayloadDispatchEntityStopFlipbook> || std::is_same_v<Payload, PayloadDispatchEntityStopModelAnimation>)
             j["componentIndex"] = payload.componentIndex;
 
         if constexpr (std::is_same_v<Payload, PayloadDispatchNoiseAlert>)
@@ -740,19 +741,19 @@ namespace {
             ReadOptional(j, "damage", payload.damage);
         }
 
-        if constexpr (std::is_same_v<Payload, PayloadFlipbookFinished>) {
+        if constexpr (std::is_same_v<Payload, PayloadFlipbookFinished> || std::is_same_v<Payload, PayloadModelAnimationFinished>) {
             ReadOptional(j, "componentIndex", payload.componentIndex);
             ReadOptional(j, "entryID", payload.entryID);
         }
 
-        if constexpr (std::is_same_v<Payload, PayloadDispatchEntityPlayFlipbook>) {
+        if constexpr (std::is_same_v<Payload, PayloadDispatchEntityPlayFlipbook> || std::is_same_v<Payload, PayloadDispatchEntityPlayModelAnimation>) {
             ReadOptional(j, "componentIndex", payload.componentIndex);
             ReadOptional(j, "entryID", payload.entryID);
             ReadOptional(j, "restart", payload.restart);
             ReadOptional(j, "force", payload.force);
         }
 
-        if constexpr (std::is_same_v<Payload, PayloadDispatchEntityStopFlipbook>)
+        if constexpr (std::is_same_v<Payload, PayloadDispatchEntityStopFlipbook> || std::is_same_v<Payload, PayloadDispatchEntityStopModelAnimation>)
             ReadOptional(j, "componentIndex", payload.componentIndex);
 
         if constexpr (std::is_same_v<Payload, PayloadDispatchNoiseAlert>)

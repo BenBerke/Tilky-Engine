@@ -2502,6 +2502,43 @@ namespace LevelSerialization {
         return true;
     }
 
+    json ComponentOwnFieldsToJson(const ComponentModelAnimation& c) {
+        json rows = json::array();
+        for (const ModelAnimationEntry& entry : c.clips)
+            rows.push_back({
+                {"id", entry.id}, {"name", entry.name}, {"clip", entry.clip}, {"loopMode", entry.loopMode},
+                {"speed", entry.speed}, {"thenPlay", entry.thenPlay}
+            });
+
+        return {
+            {"animationFile", c.animationFile}, {"clip", c.clip}, {"clips", std::move(rows)}, {"startWith", c.startWith},
+            {"playOnStart", c.playOnStart}, {"usePriority", c.usePriority}, {"modelInstanceID", c.modelInstanceID}, {"speed", c.speed}
+        };
+    }
+
+    bool ComponentOwnFieldsFromJson(const json& j, ComponentModelAnimation& c) {
+        c.animationFile = j.value("animationFile", std::string{});
+        c.clip = j.value("clip", std::string{});
+        c.startWith = j.value("startWith", 0u);
+        c.playOnStart = j.value("playOnStart", true);
+        c.usePriority = j.value("usePriority", false);
+        c.modelInstanceID = j.value("modelInstanceID", INVALID_COMPONENT_INSTANCE_ID);
+        c.speed = j.value("speed", 1.0f);
+
+        c.clips.clear();
+        for (const json& row : j.value("clips", json::array())) {
+            ModelAnimationEntry entry;
+            entry.id = row.value("id", 0u);
+            entry.name = row.value("name", std::string{});
+            entry.clip = row.value("clip", std::string{});
+            entry.loopMode = std::clamp(row.value("loopMode", FLIPBOOK_LOOP_SAME_AS_FILE), FLIPBOOK_LOOP_SAME_AS_FILE, 2);
+            entry.speed = row.value("speed", 1.0f);
+            entry.thenPlay = row.value("thenPlay", 0u);
+            c.clips.push_back(std::move(entry));
+        }
+        return true;
+    }
+
     json ComponentOwnFieldsToJson(const ComponentParticleEmitter& c) {
         const auto color = [](const Vector4& v) { return json::array({v.x, v.y, v.z, v.w}); };
         return {
@@ -2796,6 +2833,7 @@ namespace {
         LoadComponentArray<ComponentPathfinder>(componentsJson, "pathfinders", level, level.pathfinders, CMP_PATHFINDER);
         LoadComponentArray<ComponentMonsterAI>(componentsJson, "monsterAIs", level, level.monsterAIs, CMP_MONSTER_AI);
         LoadComponentArray<ComponentParticleEmitter>(componentsJson, "particleEmitters", level, level.particleEmitters, CMP_PARTICLE_EMITTER);
+        LoadComponentArray<ComponentModelAnimation>(componentsJson, "modelAnimations", level, level.modelAnimations, CMP_MODEL_ANIMATION);
     }
 
     // A storage's components grouped by entity, each entity's in their own
@@ -2857,6 +2895,7 @@ namespace {
         SaveComponentArray(componentsJson, "pathfinders", entities, level.pathfinders);
         SaveComponentArray(componentsJson, "monsterAIs", entities, level.monsterAIs);
         SaveComponentArray(componentsJson, "particleEmitters", entities, level.particleEmitters);
+        SaveComponentArray(componentsJson, "modelAnimations", entities, level.modelAnimations);
 
         levelData["components"] = componentsJson;
     }

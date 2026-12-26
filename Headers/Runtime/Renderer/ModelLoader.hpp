@@ -13,8 +13,9 @@
 
 #include "Headers/Math/Matrix/Matrix4.hpp"
 #include "Headers/Math/Vector/Vector4.hpp"
+#include "Headers/Runtime/Renderer/ModelRig.hpp"
 
-// CPU side of static 3D models: Assimp import, texture lookup and dependency
+// CPU side of 3D models: Assimp import, texture lookup and dependency
 // discovery. Renderer independent - OpenGLModel.cpp uploads the result, the
 // asset browser and exporter use the dependency functions.
 //
@@ -70,7 +71,8 @@ namespace ModelLoader {
         std::vector<ModelMesh> meshes;
         std::vector<ModelMaterial> materials;
         std::vector<ModelTextureSource> textures;
-        std::vector<ModelDraw> draws;
+        std::vector<ModelDraw> draws; // the model at rest
+        ModelRig rig;                 // what moves them
     };
 
     enum class DependencyKind {

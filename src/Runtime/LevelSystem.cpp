@@ -33,6 +33,7 @@
 #include "Headers/Runtime/Gameplay/GameFunctions.hpp"
 #include "Headers/Engine/InputManager.hpp"
 #include "Headers/Runtime/Gameplay/FlipbookSystem.hpp"
+#include "Headers/Runtime/Gameplay/ModelAnimationSystem.hpp"
 #include "Headers/Runtime/Gameplay/PathfinderSystem.hpp"
 #include "Headers/Runtime/Gameplay/MonsterAISystem.hpp"
 #include "Headers/Runtime/Gameplay/ParticleSystem.hpp"
@@ -501,6 +502,7 @@ namespace LevelSystem {
         PathfinderSystem::Start(level);
         StartMonsterAI(level);
         FlipbookSystem::Start(level);
+        ModelAnimationSystem::Start(level);
         GameSaves::RestoreLevelRuntime(level, levelRuntime);
 
         // The cameras' rotations were applied when the game was saved;
@@ -627,6 +629,7 @@ namespace LevelSystem {
 
         // After scripts, so a first-frame event finds their functions.
         FlipbookSystem::Start(level);
+        ModelAnimationSystem::Start(level);
 
         // After the transforms' sectors are set, so they are the baseline.
         EventSystem::Start(level, MakeEventHooks());
@@ -704,6 +707,23 @@ namespace LevelSystem {
                     },
                     .finished = [&level](const ID entityID, const ComponentInstanceID flipbookID, const std::uint32_t entryID) {
                         EventSystem::FireFlipbookFinished(level, entityID, flipbookID, entryID);
+                    },
+                });
+        }
+
+        {
+            ZoneScopedN("Model Animations");
+            ProfileZone("animations");
+            ModelAnimationSystem::Update(level, GameTime::deltaTime,
+                [&level](const ID entityID, const std::string& functionName, const std::string& clipName) {
+                    return scriptingSystem.DispatchEntityEvent(level, entityID, functionName, clipName);
+                },
+                {
+                    .calls = [&level](const ID entityID, const std::vector<FlipbookFrameCall>& calls) {
+                        EventSystem::RunFlipbookFrameCalls(level, entityID, calls);
+                    },
+                    .finished = [&level](const ID entityID, const ComponentInstanceID animationID, const std::uint32_t entryID) {
+                        EventSystem::FireModelAnimationFinished(level, entityID, animationID, entryID);
                     },
                 });
         }

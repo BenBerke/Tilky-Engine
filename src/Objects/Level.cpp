@@ -195,6 +195,23 @@ namespace {
         emitter.clock = {};
     }
 
+    void ResetCopiedRuntimeState(ComponentModelAnimation& animation) {
+        animation.currentClip.clear();
+        animation.currentEntryID = 0;
+        animation.time = 0.0f;
+        animation.direction = 1;
+        animation.playing = animation.atStart = animation.started = false;
+        animation.poseDirty = true;
+        animation.blendRequested = false;
+        animation.blendLength = animation.blendElapsed = 0.0f;
+        animation.blendFrom.clear();
+        animation.shownPose.clear();
+    }
+
+    void ResetCopiedRuntimeState(ComponentModel& model) {
+        model.pose.clear();
+    }
+
     // The owner's component instance IDs (script instance IDs for scripts), in order.
     template<typename Storage>
     std::vector<std::uint64_t> OwnerInstanceIDs(const Storage& storage, const ID owner) {
@@ -272,6 +289,7 @@ ID Level::CreateEntity(Entity& copy) {
     CopyComponents(pathfinders, copy.id, entity.id, entity.componentsMask, CMP_PATHFINDER);
     CopyComponents(monsterAIs, copy.id, entity.id, entity.componentsMask, CMP_MONSTER_AI);
     CopyComponents(particleEmitters, copy.id, entity.id, entity.componentsMask, CMP_PARTICLE_EMITTER);
+    CopyComponents(modelAnimations, copy.id, entity.id, entity.componentsMask, CMP_MODEL_ANIMATION);
     CopyComponents(ui_transforms, copy.id, entity.id, entity.componentsMask, CMP_UI_TRANSFORM);
     CopyComponents(ui_sprites, copy.id, entity.id, entity.componentsMask, CMP_UI_SPRITE);
     CopyComponents(ui_texts, copy.id, entity.id, entity.componentsMask, CMP_UI_TEXT);
@@ -293,6 +311,17 @@ ID Level::CreateEntity(Entity& copy) {
             flipbook->spriteInstanceID = index < copiedSprites.size()
                 ? copiedSprites[index]
                 : INVALID_COMPONENT_INSTANCE_ID;
+        }
+    }
+
+    // The same for a copied model animation and the original's model.
+    {
+        const std::vector<ComponentInstanceID> originalModels = models.InstancesOf(copy.id);
+        const std::vector<ComponentInstanceID> copiedModels = models.InstancesOf(entity.id);
+
+        for (ComponentModelAnimation* animation : modelAnimations.GetAll(entity.id)) {
+            const size_t index = static_cast<size_t>(std::ranges::find(originalModels, animation->modelInstanceID) - originalModels.begin());
+            animation->modelInstanceID = index < copiedModels.size() ? copiedModels[index] : INVALID_COMPONENT_INSTANCE_ID;
         }
     }
 
@@ -359,6 +388,7 @@ void Level::DestroyEntity(const ID entityID) {
     pathfinders.RemoveAll(entityID);
     monsterAIs.RemoveAll(entityID);
     particleEmitters.RemoveAll(entityID);
+    modelAnimations.RemoveAll(entityID);
     audioSources.RemoveAll(entityID);
     scripts.RemoveAll(entityID);
     playerControllers.RemoveAll(entityID);
@@ -420,6 +450,7 @@ void Level::ApplyEntityEnabled(Entity& entity) {
     SetOwnerEnabled(pathfinders, entity.id, enabled);
     SetOwnerEnabled(monsterAIs, entity.id, enabled);
     SetOwnerEnabled(particleEmitters, entity.id, enabled);
+    SetOwnerEnabled(modelAnimations, entity.id, enabled);
     SetOwnerEnabled(ui_sprites, entity.id, enabled);
     SetOwnerEnabled(ui_texts, entity.id, enabled);
     SetOwnerEnabled(ui_buttons, entity.id, enabled);

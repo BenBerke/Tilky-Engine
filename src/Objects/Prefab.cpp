@@ -44,6 +44,7 @@ namespace {
     TILKY_PREFAB_TRAITS(ComponentPathfinder, CMP_PATHFINDER, pathfinders, "pathfinders")
     TILKY_PREFAB_TRAITS(ComponentMonsterAI, CMP_MONSTER_AI, monsterAIs, "monsterAIs")
     TILKY_PREFAB_TRAITS(ComponentParticleEmitter, CMP_PARTICLE_EMITTER, particleEmitters, "particleEmitters")
+    TILKY_PREFAB_TRAITS(ComponentModelAnimation, CMP_MODEL_ANIMATION, modelAnimations, "modelAnimations")
     TILKY_PREFAB_TRAITS(ComponentUITransform, CMP_UI_TRANSFORM, ui_transforms, "uiTransforms")
     TILKY_PREFAB_TRAITS(ComponentUISprite, CMP_UI_SPRITE, ui_sprites, "uiSprites")
     TILKY_PREFAB_TRAITS(ComponentUIText, CMP_UI_TEXT, ui_texts, "uiTexts")
@@ -198,6 +199,9 @@ namespace {
             std::uint64_t mapped = map.Map(CMP_SPRITE, component.spriteInstanceID);
             if (mapped == 0) mapped = map.Map(CMP_UI_SPRITE, component.spriteInstanceID);
             component.spriteInstanceID = mapped;
+        }
+        else if constexpr (std::is_same_v<T, ComponentModelAnimation>) {
+            component.modelInstanceID = map.Map(CMP_MODEL, component.modelInstanceID);
         }
         else if constexpr (std::is_same_v<T, ComponentPathfinder>) {
             if (component.targetEntityID == map.fromEntity) component.targetEntityID = map.toEntity;
@@ -597,6 +601,9 @@ namespace {
             }
             else if (link.componentType == CMP_FLIPBOOK) {
                 if (ComponentFlipbook* flipbook = to.flipbooks.GetInstance(link.instanceID)) RemapRefs(*flipbook, toCopy);
+            }
+            else if (link.componentType == CMP_MODEL_ANIMATION) {
+                if (ComponentModelAnimation* animation = to.modelAnimations.GetInstance(link.instanceID)) RemapRefs(*animation, toCopy);
             }
             else if (link.componentType == CMP_PATHFINDER) {
                 if (ComponentPathfinder* pathfinder = to.pathfinders.GetInstance(link.instanceID)) RemapRefs(*pathfinder, toCopy);

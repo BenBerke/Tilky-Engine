@@ -413,6 +413,10 @@ namespace GameSaves {
                     {"playing", c.playing}, {"applyPending", c.applyPending}, {"eventPending", c.eventPending},
                     {"started", c.started}};
         });
+        components["modelAnimations"] = StorageToJson(level.modelAnimations.components, [](const ComponentModelAnimation& c) -> json {
+            return {{"file", c.animationFile}, {"clip", c.currentClip}, {"entry", c.currentEntryID}, {"time", c.time}, {"direction", c.direction},
+                    {"playing", c.playing}, {"atStart", c.atStart}, {"started", c.started}};
+        });
         components["particleEmitters"] = StorageToJson(level.particleEmitters.components, [](const ComponentParticleEmitter& c) -> json {
             return {{"started", c.started}, {"playing", c.clock.playing}, {"burstDue", c.clock.burstDue},
                     {"cycleTime", c.clock.cycleTime}, {"spawnDebt", c.clock.spawnDebt}};
@@ -548,6 +552,17 @@ namespace GameSaves {
             ReadField(j, "started", c.started);
             // The sprite shows the saved frame from the first update.
             c.applyPending = true;
+        });
+        StorageFromJson(components, "modelAnimations", level.modelAnimations, [](const json& j, ComponentModelAnimation& c) {
+            ReadField(j, "file", c.animationFile);
+            ReadField(j, "clip", c.currentClip);
+            ReadField(j, "entry", c.currentEntryID);
+            ReadField(j, "time", c.time);
+            ReadField(j, "direction", c.direction);
+            ReadField(j, "playing", c.playing);
+            ReadField(j, "atStart", c.atStart);
+            ReadField(j, "started", c.started);
+            c.poseDirty = true;
         });
         StorageFromJson(components, "particleEmitters", level.particleEmitters, [](const json& j, ComponentParticleEmitter& c) {
             ReadField(j, "started", c.started);

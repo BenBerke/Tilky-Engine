@@ -4,6 +4,7 @@
 #include <SDL3_image/SDL_image.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -80,23 +81,104 @@ namespace {
         float u = 0.0f, v = 0.0f;
     };
 
-    constexpr int SUPERSAMPLE = 2;
     constexpr float MARGIN = 0.06f; // of the picture, on every side
 }
 
 namespace ModelPreview {
+    struct Scene::Data {
+        ModelLoader::ModelData model;
+        // Decoded the first time a triangle needs one.
+        std::vector<std::optional<Image>> textures;
+        std::vector<bool> decoded;
+    };
+
+    Scene::Scene() = default;
+    Scene::~Scene() = default;
+    Scene::Scene(Scene&&) noexcept = default;
+    Scene& Scene::operator=(Scene&&) noexcept = default;
+
+    bool Scene::Load(const std::string& modelReference, std::string& errorMessage) {
+        data.reset();
+        std::optional<ModelLoader::ModelData> model = ModelLoader::Load(modelReference, errorMessage);
+        if (!model.has_value()) return false;
+
+        data = std::make_unique<Data>();
+        data->model = std::move(*model);
+        data->textures.resize(data->model.textures.size());
+        data->decoded.resize(data->model.textures.size(), false);
+        return true;
+    }
+
+    const ModelRig& Scene::Rig() const {
+        static const ModelRig none;
+        return data != nullptr ? data->model.rig : none;
+    }
+
+    void Scene::Frame(const int clip, View& view) const {
+        if (data == nullptr) return;
+        const ModelRig& rig = data->model.rig;
+
+        // The corners of each mesh's box are enough for its extent.
+        std::vector<std::array<Vec3, 8>> corners(data->model.meshes.size());
+        for (size_t m = 0; m < corners.size(); ++m) {
+            Vec3 low{1e30f, 1e30f, 1e30f}, high{-1e30f, -1e30f, -1e30f};
+            for (const ModelLoader::ModelVertex& vertex : data->model.meshes[m].vertices) {
+                const float* p = vertex.position;
+                low = {std::min(low.x, p[0]), std::min(low.y, p[1]), std::min(low.z, p[2])};
+                high = {std::max(high.x, p[0]), std::max(high.y, p[1]), std::max(high.z, p[2])};
+            }
+            for (int i = 0; i < 8; ++i) corners[m][i] = {i & 1 ? high.x : low.x, i & 2 ? high.y : low.y, i & 4 ? high.z : low.z};
+        }
+
+        constexpr int SAMPLES = 24;
+        Vec3 low{1e30f, 1e30f, 1e30f}, high{-1e30f, -1e30f, -1e30f};
+        const bool moves = clip >= 0 && clip < static_cast<int>(rig.clips.size());
+
+        for (int sample = 0; sample <= (moves ? SAMPLES : 0); ++sample) {
+            const std::vector<Matrix4> parts = rig.PartTransforms(
+                moves ? rig.Sample(clip, rig.clips[clip].length * static_cast<float>(sample) / SAMPLES) : rig.RestPose());
+
+            for (size_t d = 0; d < data->model.draws.size() && d < parts.size(); ++d) {
+                const unsigned mesh = data->model.draws[d].meshIndex;
+                if (mesh >= corners.size() || data->model.meshes[mesh].vertices.empty()) continue;
+                const auto& m = parts[d].m;
+                for (const Vec3& p : corners[mesh]) {
+                    const Vec3 world = {m[0][0] * p.x + m[0][1] * p.y + m[0][2] * p.z + m[0][3],
+                                        m[1][0] * p.x + m[1][1] * p.y + m[1][2] * p.z + m[1][3],
+                                        m[2][0] * p.x + m[2][1] * p.y + m[2][2] * p.z + m[2][3]};
+                    low = {std::min(low.x, world.x), std::min(low.y, world.y), std::min(low.z, world.z)};
+                    high = {std::max(high.x, world.x), std::max(high.y, world.y), std::max(high.z, world.z)};
+                }
+            }
+        }
+        if (low.x > high.x) return;
+
+        const Vec3 centre = (low + high) * 0.5f;
+        view.centre[0] = centre.x;
+        view.centre[1] = centre.y;
+        view.centre[2] = centre.z;
+        const Vec3 half = (high - low) * 0.5f;
+        view.radius = std::max(std::sqrt(Dot(half, half)), 1e-6f);
+    }
+
     bool Render(const std::string& modelReference, const int size, std::vector<unsigned char>& outRGBA, std::string& errorMessage) {
         outRGBA.clear();
         if (size <= 0) return false;
 
-        const std::optional<ModelLoader::ModelData> model = ModelLoader::Load(modelReference, errorMessage);
-        if (!model.has_value()) return false;
+        Scene scene;
+        return scene.Load(modelReference, errorMessage) && scene.Draw({}, {}, true, size, outRGBA, errorMessage);
+    }
 
-        // Three-quarter view: from the front (+Z) turned 35 degrees to the
-        // right, 25 degrees above. Orthographic, so the model fills the tile
-        // whatever its proportions.
-        constexpr float YAW = 35.0f * 3.14159265f / 180.0f;
-        constexpr float PITCH = 25.0f * 3.14159265f / 180.0f;
+    bool Scene::Draw(const View& view, const std::vector<Matrix4>& parts, const bool smoothEdges, const int size,
+                     std::vector<unsigned char>& outRGBA, std::string& errorMessage) {
+        outRGBA.clear();
+        if (data == nullptr || size <= 0) return false;
+        const ModelLoader::ModelData* model = &data->model;
+        const int SUPERSAMPLE = smoothEdges ? 2 : 1;
+
+        // Orthographic, so the model fills the picture whatever its proportions.
+        const float YAW = view.yaw * 3.14159265f / 180.0f;
+        const float PITCH = view.pitch * 3.14159265f / 180.0f;
 
         const Vec3 toCamera = {std::sin(YAW) * std::cos(PITCH), std::sin(PITCH), std::cos(YAW) * std::cos(PITCH)};
         const Vec3 forward = toCamera * -1.0f;
@@ -115,11 +197,12 @@ namespace ModelPreview {
         float minX = std::numeric_limits<float>::max(), minY = minX;
         float maxX = std::numeric_limits<float>::lowest(), maxY = maxX;
 
-        for (const ModelLoader::ModelDraw& draw : model->draws) {
+        for (size_t drawIndex = 0; drawIndex < model->draws.size(); ++drawIndex) {
+            const ModelLoader::ModelDraw& draw = model->draws[drawIndex];
             if (draw.meshIndex >= model->meshes.size()) continue;
 
             const ModelLoader::ModelMesh& mesh = model->meshes[draw.meshIndex];
-            const auto& m = draw.localTransform.m;
+            const auto& m = (drawIndex < parts.size() ? parts[drawIndex] : draw.localTransform).m;
 
             std::vector<PreviewVertex> vertices(mesh.vertices.size());
             std::vector<Vec3> positions(mesh.vertices.size());
@@ -176,10 +259,12 @@ namespace ModelPreview {
 
         // Fit the projected model into the picture, centred.
         const int resolution = size * SUPERSAMPLE;
-        const float extent = std::max({maxX - minX, maxY - minY, 1e-6f});
+        const bool framed = view.radius > 0.0f;
+        const Vec3 centre = {view.centre[0], view.centre[1], view.centre[2]};
+        const float extent = framed ? view.radius * 2.0f : std::max({maxX - minX, maxY - minY, 1e-6f});
         const float scale = static_cast<float>(resolution) * (1.0f - 2.0f * MARGIN) / extent;
-        const float centreX = (minX + maxX) * 0.5f;
-        const float centreY = (minY + maxY) * 0.5f;
+        const float centreX = framed ? Dot(centre, right) : (minX + maxX) * 0.5f;
+        const float centreY = framed ? Dot(centre, up) : (minY + maxY) * 0.5f;
         const float half = static_cast<float>(resolution) * 0.5f;
 
         for (Triangle& triangle : triangles)
@@ -188,9 +273,8 @@ namespace ModelPreview {
                 corner.y = half - (corner.y - centreY) * scale;
             }
 
-        // Textures, decoded the first time a triangle needs one.
-        std::vector<std::optional<Image>> textures(model->textures.size());
-        std::vector<bool> decoded(model->textures.size(), false);
+        std::vector<std::optional<Image>>& textures = data->textures;
+        std::vector<bool>& decoded = data->decoded;
 
         const auto textureOf = [&](const int index) -> const Image* {
             if (index < 0 || index >= static_cast<int>(textures.size())) return nullptr;

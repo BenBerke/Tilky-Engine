@@ -23,6 +23,7 @@
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Objects/Components.hpp"
 #include "Headers/Objects/FlipbookAsset.hpp"
+#include "Headers/Runtime/Renderer/ModelRig.hpp"
 #include "Headers/Math/Vector/Vector2.hpp"
 #include "Headers/Math/Vector/Vector3.hpp"
 #include "Headers/Math/Vector/Vector3Math.hpp"
@@ -30,6 +31,7 @@
 #include "Headers/Runtime/Gameplay/CameraSystem.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaScriptRuntime.hpp"
 #include "Headers/Runtime/Gameplay/FlipbookSystem.hpp"
+#include "Headers/Runtime/Gameplay/ModelAnimationSystem.hpp"
 #include "Headers/Runtime/Gameplay/PathfinderSystem.hpp"
 #include "Headers/Runtime/Gameplay/MonsterAISystem.hpp"
 #include "Headers/Runtime/Gameplay/ParticleSystem.hpp"
@@ -891,6 +893,8 @@ struct ScriptModel {
     void SetFileName(const std::string& fileName) const {
         ComponentModel* model = GetComponent();
         if (model == nullptr) return;
+        // Where an animation put the old model's parts means nothing to another.
+        if (model->fileName != fileName) model->pose.clear();
         model->fileName = fileName;
     }
 
@@ -1084,6 +1088,114 @@ struct ScriptFlipbook {
         const ComponentFlipbook* flipbook = GetComponent();
         if (flipbook == nullptr) return {};
         return FlipbookSystem::GetFrameName(*flipbook);
+    }
+
+private:
+    // A mistake in the calling script, with its file and line.
+    static void Report(lua_State* L, const std::string& problem) {
+        luaL_where(L, 1);
+        const std::string message = lua_tostring(L, -1) + problem;
+        lua_pop(L, 1);
+
+        spdlog::error("{}", message);
+        EditorFunctions::Print(message, Vector3{200.0f, 60.0f, 60.0f}, 15.0f);
+    }
+
+public:
+    // The LevelEpoch this handle was made at: one kept from an earlier
+    // level doesn't reach what has the same ID in this one (see Level::GetEntityForHandle).
+    std::uint32_t epoch = LevelEpoch::current;
+};
+
+// ---------------------------------------------------------
+// Model Animation
+// ---------------------------------------------------------
+
+struct ScriptModelAnimation {
+    Level* level = nullptr;
+    ID ownerID = static_cast<ID>(-1);
+    // Which of the owner's Model Animations this is (an entity can have several).
+    ComponentInstanceID instanceID = INVALID_COMPONENT_INSTANCE_ID;
+
+    [[nodiscard]] ComponentModelAnimation* GetComponent() const {
+        if (level == nullptr || !level->IsEntityHandleCurrent(ownerID, epoch)) return nullptr;
+        return level->modelAnimations.GetInstance(instanceID);
+    }
+
+    [[nodiscard]] bool IsValid() const {
+        return GetComponent() != nullptr;
+    }
+
+    // `which` is a list row's name or 1-based number, a clip's name, or
+    // nothing for the current one. A row waits for priority unless `force`; a
+    // clip that isn't a row always plays. False when it didn't: held off, or
+    // there's no such clip (reported with the calling script's file and line).
+    bool Play(const luau::object& which, const bool restart, const bool force, const luau::this_state state) const {
+        ComponentModelAnimation* animation = GetComponent();
+        if (animation == nullptr) return false;
+
+        const luau::type type = which.get_type();
+
+        if (type == luau::type::none || type == luau::type::lua_nil) {
+            ModelAnimationSystem::Play(*animation, {}, restart);
+            return true;
+        }
+
+        if (type == luau::type::number) {
+            const double number = which.as<double>();
+            // Without a list, the one clip is number 1.
+            if (animation->clips.empty() && number == 1.0) {
+                ModelAnimationSystem::Play(*animation, {}, restart);
+                return true;
+            }
+
+            if (number < 1.0 || number > static_cast<double>(animation->clips.size()) || number != std::floor(number)) {
+                char text[32];
+                std::snprintf(text, sizeof(text), "%g", number);
+                Report(state, std::string("ModelAnimation:Play: there is no clip number ") + text + ", the list has " +
+                                  std::to_string(std::max<std::size_t>(animation->clips.size(), 1)));
+                return false;
+            }
+
+            return ModelAnimationSystem::PlayEntry(*animation, animation->clips[static_cast<std::size_t>(number) - 1], restart, force);
+        }
+
+        if (type != luau::type::string) throw luau::error("ModelAnimation:Play: expected a clip's name or number");
+
+        const std::string name = which.as<std::string>();
+        if (const ModelAnimationEntry* entry = ModelAnimationSystem::FindEntryByName(*animation, name))
+            return ModelAnimationSystem::PlayEntry(*animation, *entry, restart, force);
+
+        const ModelRig* rig = ModelAnimationSystem::RigOf(animation->animationFile);
+        if (!name.empty() && (rig == nullptr || rig->FindClip(name) == -1)) {
+            Report(state, "ModelAnimation:Play: the model has no clip called '" + name + "'");
+            return false;
+        }
+
+        ModelAnimationSystem::Play(*animation, name, restart);
+        return true;
+    }
+
+    // Without `which`, whether anything is playing.
+    [[nodiscard]] bool IsPlayingOne(const luau::object& which) const {
+        const ComponentModelAnimation* animation = GetComponent();
+        if (animation == nullptr || !animation->playing) return false;
+
+        const luau::type type = which.get_type();
+        if (type == luau::type::none || type == luau::type::lua_nil) return true;
+        if (type == luau::type::number) return which.as<double>() == static_cast<double>(GetCurrentIndex().value_or(0));
+        if (type != luau::type::string) throw luau::error("ModelAnimation:IsPlaying: expected a clip's name or number");
+
+        const std::string name = which.as<std::string>();
+        return name == ModelAnimationSystem::CurrentName(*animation) || name == ModelAnimationSystem::CurrentClip(*animation);
+    }
+
+    // 1-based. Nothing for a clip that isn't in the list.
+    [[nodiscard]] std::optional<int> GetCurrentIndex() const {
+        const ComponentModelAnimation* animation = GetComponent();
+        const ModelAnimationEntry* current = animation != nullptr ? ModelAnimationSystem::CurrentEntry(*animation) : nullptr;
+        if (current == nullptr) return std::nullopt;
+        return static_cast<int>(current - animation->clips.data()) + 1;
     }
 
 private:
@@ -2496,6 +2608,10 @@ struct ScriptEntity {
         return LiveLevel() != nullptr && LiveLevel()->flipbooks.Has(ownerID);
     }
 
+    [[nodiscard]] bool HasModelAnimation() const {
+        return LiveLevel() != nullptr && LiveLevel()->modelAnimations.Has(ownerID);
+    }
+
     [[nodiscard]] bool HasPathfinder() const {
         return LiveLevel() != nullptr && LiveLevel()->pathfinders.Has(ownerID);
     }
@@ -2595,6 +2711,11 @@ struct ScriptEntity {
     // The first one; GetComponents lists them all.
     [[nodiscard]] ScriptFlipbook GetFlipbook() const {
         return {LiveLevel(), ownerID, FirstInstance(&Level::flipbooks)};
+    }
+
+    // The first one; GetComponents lists them all.
+    [[nodiscard]] ScriptModelAnimation GetModelAnimation() const {
+        return {LiveLevel(), ownerID, FirstInstance(&Level::modelAnimations)};
     }
 
     // The first one; GetComponents lists them all.

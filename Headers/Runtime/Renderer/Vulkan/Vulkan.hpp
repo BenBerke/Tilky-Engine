@@ -212,6 +212,7 @@ namespace VulkanInternal {
         const ModelAsset* asset = nullptr;
         int firstInstance = 0;
         int instanceCount = 0;
+        int firstPose = -1; // into modelPartPoses, one per draw; -1 = the model at rest
     };
 
     struct PanelTargetImages {
@@ -483,6 +484,7 @@ private:
     std::unordered_map<std::string, VulkanInternal::ModelAsset> modelAssets;
     std::vector<GpuModelInstance> gpuModelInstances;
     std::vector<VulkanInternal::ModelBatch> modelBatches;
+    std::vector<ModelPartPose> modelPartPoses;
     VkDeviceAddress modelInstanceAddress = 0;
 
     Image atlas;

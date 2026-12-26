@@ -68,6 +68,7 @@ namespace OpenGLRendererInternal {
         const GpuModelAsset* asset = nullptr;
         GLint firstInstance = 0;
         GLsizei instanceCount = 0;
+        int firstPose = -1; // into modelPartPoses, one per draw; -1 = the model at rest
     };
 
     // Filtering, mipmaps, anisotropy and LOD range for the texture bound to
@@ -250,6 +251,7 @@ private:
     std::vector<GpuModelInstance> gpuModelInstances;
     std::vector<GpuModelInstance> uploadedModelInstances;
     std::vector<GpuModelBatch> modelBatches;
+    std::vector<ModelPartPose> modelPartPoses;
 
     GLuint atlasTexture = 0; // GL_TEXTURE_2D_ARRAY, one ATLAS_SIZE layer per page
     GLuint textureRegionSSBO = 0;

@@ -119,6 +119,28 @@ namespace {
             Method("GetFrame", {}, "string", "Name of the frame being shown (empty if there is no flipbook)."),
         }));
 
+        RegisterType(Type("ModelAnimation", "Plays the animation clips of a 3D model (through a .modelanim file) on one of the Entity's Models.", {
+            Prop("isValid", "boolean", true),
+            Prop("isPlaying", "boolean", true, "True while the clip is moving on (false when paused, stopped or a Once clip finished)."),
+            Prop("fileName", "string", false, "The .modelanim file relative to Assets, with extension (e.g. \"Models/Robot.modelanim\"). Changing it goes to the model's first clip without changing whether it plays."),
+            Prop("speed", "number", false, "Playback rate. 1 = the clip's own timing, 2 = twice as fast, 0 = frozen."),
+            Prop("time", "number", false, "Seconds into the clip. Setting it jumps there without running the calls in between."),
+            Prop("length", "number", true, "How long the current clip is, in seconds."),
+            Prop("current", "string", true, "Name of the clip being shown: its name in the list, or the clip's own when it isn't in the list."),
+            Prop("clip", "string", true, "The current clip's own name in the model file."),
+            Prop("currentIndex", "integer?", true, "Its place in the list, 1 = the top one. nil when it isn't in the list."),
+        }, {
+            Method("Play", {Param("clip", "string|number?"), Param("restart", "boolean?")}, "boolean",
+                   "Plays a clip from the list by its name or number, any clip of the model by its name, or the current one. Does nothing if it is already playing, unless restart is true. With Use Priority on, returns false and changes nothing while a higher one that plays once is playing. A clip that isn't in the list always plays."),
+            Method("ForcePlay", {Param("clip", "string|number?"), Param("restart", "boolean?")}, "boolean",
+                   "Like Play, but ignores priority."),
+            Method("IsPlaying", {Param("clip", "string|number?")}, "boolean",
+                   "True while that clip (name or number) is playing. Without one, the same as isPlaying."),
+            Method("Pause", {}, {}, "Stops where it is. Resume continues."),
+            Method("Resume", {}, {}, "Continues from where it is."),
+            Method("Stop", {}, {}, "Stops and goes back to the clip's start."),
+        }));
+
         RegisterType(Type("PathfinderInput", "Enum: Position or Entity - see Pathfinder.input.", {
             Prop("Position", "integer", true),
             Prop("Entity", "integer", true),

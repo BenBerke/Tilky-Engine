@@ -57,7 +57,7 @@ namespace {
     const std::unordered_set<std::string>& KnownExtensions() {
         static const std::unordered_set<std::string> extensions = [] {
             std::unordered_set<std::string> list = {".png", ".jpg", ".jpeg", ".wav", ".mp3", ".ogg", ".flac", ".mid", ".midi", ".lua", ".vscript", ".prefab", ".sectorpreset",
-                                                    ".uilayout", ".fpk", ".bson", ".ttf", ".otf"};
+                                                    ".uilayout", ".fpk", ".modelanim", ".bson", ".ttf", ".otf"};
             for (const std::string& model : ModelLoader::SupportedExtensions()) list.insert(model);
             return list;
         }();
@@ -337,7 +337,8 @@ struct Collector::State {
         const fs::path path = assetsRoot / fs::path(file);
         const std::string extension = ExtensionOf(file);
 
-        if (extension == ".bson" || extension == ".prefab" || extension == ".sectorpreset" || extension == ".uilayout" || extension == ".fpk") {
+        if (extension == ".bson" || extension == ".prefab" || extension == ".sectorpreset" || extension == ".uilayout" || extension == ".fpk" ||
+            extension == ".modelanim") {
             WalkBson(path);
         }
         else if (extension == ".glsl") {

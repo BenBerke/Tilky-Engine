@@ -19,6 +19,7 @@
 #include "Headers/Editor/CodeEditor/ScriptTypeCheck.hpp"
 
 #include "Headers/Editor/AssetEditors/FlipbookEditor.hpp"
+#include "Headers/Editor/AssetEditors/ModelAnimationEditor.hpp"
 #include "Headers/Editor/AssetEditors/VisualScriptEditor.hpp"
 #include "Headers/Editor/AssetEditors/PrefabEditor.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaScriptCompiler.hpp"
@@ -56,6 +57,7 @@ enum class AssetKind {
     Script,
     Model,
     Flipbook,
+    ModelAnimation, // a model's clip settings (.modelanim), referenced like a Flipbook
     Font,
     Prefab,
     UILayout, // a .uilayout: opens in the UI editor; levels name it by ID, not path
@@ -471,7 +473,13 @@ public:
     // already showing it). Every editor that hosts this browser draws the
     // windows with DrawFlipbookEditorWindows().
     void RequestOpenFlipbook(const std::filesystem::path& absolutePath);
-    void DrawFlipbookEditorWindows();
+    void DrawFlipbookEditorWindows(); // and the model animation editor's
+
+    // The same for a .modelanim.
+    void RequestOpenModelAnimation(const std::filesystem::path& absolutePath);
+    // Makes one for the model next to it and opens it. Returns its reference,
+    // empty if it couldn't be written.
+    std::string CreateModelAnimationFor(const std::string& modelReference);
 
     // Opens a .prefab in the prefab editor (or focuses it). Drawn by
     // DrawPrefabEditorWindows(), which the Map, UI and runtime editors call.
@@ -751,6 +759,7 @@ private:
     std::filesystem::path openScriptsFile;
 
     FlipbookEditor flipbookEditor;
+    ModelAnimationEditor modelAnimationEditor;
     VisualScriptEditor visualScriptEditor; // drawn with the script windows
     PrefabEditor prefabEditor;
 
@@ -977,6 +986,7 @@ private:
     };
     using PendingCopy = std::vector<CopyItem>;
     std::optional<PendingCopy> pendingCopy;
+    std::string pendingModelAnimation; // the model to make a .modelanim for
 
     // An entity dragged from a hierarchy or the canvas and dropped on the
     // browser: saved as a prefab into `destinationDirectory` by

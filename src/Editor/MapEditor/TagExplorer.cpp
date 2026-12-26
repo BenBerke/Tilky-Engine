@@ -12,6 +12,7 @@
 
 #include "Headers/Engine/Local/Local.hpp"
 #include "Headers/Objects/FlipbookAsset.hpp"
+#include "Headers/Objects/ModelAnimationAsset.hpp"
 #include "Headers/Objects/Level.hpp"
 #include "Headers/TagRegistry.hpp"
 
@@ -156,6 +157,17 @@ namespace TagExplorer {
             for (const ComponentFlipbook& flipbook : level.flipbooks.components) {
                 indexFlipbook(flipbook.ownerID, flipbook.flipbookFileName);
                 for (const FlipbookEntry& entry : flipbook.flipbooks) indexFlipbook(flipbook.ownerID, entry.fileName);
+            }
+
+            // And those its model animation's clips call.
+            for (const ComponentModelAnimation& animation : level.modelAnimations.components) {
+                const ModelAnimationAsset* asset = ModelAnimationLibrary::Get(animation.animationFile);
+                if (asset == nullptr) continue;
+                for (const ModelClipSettings& clip : asset->clips)
+                    for (const ModelClipCall& moment : clip.calls)
+                        for (const FlipbookFrameCall& call : moment.calls)
+                            if (call.target != FlipbookCallTarget::SELF && call.tag != NO_TAG)
+                                AddUse(index, call.tag, {EventOwnerKind::ENTITY, animation.ownerID, UseRole::NAMED_BY, "component.model_animation"});
             }
 
             for (const ComponentMonsterAI& ai : level.monsterAIs.components)

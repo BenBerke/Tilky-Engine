@@ -294,6 +294,8 @@ OpenGL::GpuModelAsset* OpenGL::AcquireModelAsset(const std::string& fileName) {
         fileName, asset.meshes.size(), asset.draws.size(), asset.materials.size(), asset.textures.size()
     );
 
+    ModelRigs::Provide(fileName, std::move(model->rig));
+
     return &modelAssets.emplace(fileName, std::move(asset)).first->second;
 }
 
@@ -354,6 +356,7 @@ void OpenGL::BuildGpuModels() {
     const Uint64 nowTicks = SDL_GetTicks();
 
     modelBatches.clear();
+    modelPartPoses.clear();
     gpuModelInstances.clear();
     ClearMaskOnly(MaskSource::Models);
 
@@ -378,11 +381,15 @@ void OpenGL::BuildGpuModels() {
 
         asset->lastUsedTicks = nowTicks;
 
-        const auto [batch, inserted] = batchIndexByAsset.try_emplace(asset, modelBatches.size());
+        // One whose parts are moved (a Model Animation) is drawn by itself.
+        const bool posed = modelComponent.pose.size() == asset->draws.size();
+        size_t batchIndex = modelBatches.size();
+        if (!posed) batchIndex = batchIndexByAsset.try_emplace(asset, batchIndex).first->second;
 
-        if (inserted) {
-            modelBatches.push_back({asset, 0, 0});
+        if (batchIndex == modelBatches.size()) {
+            modelBatches.push_back({asset, 0, 0, posed ? static_cast<int>(modelPartPoses.size()) : -1});
             instancesByBatch.emplace_back();
+            if (posed) modelPartPoses.insert(modelPartPoses.end(), modelComponent.pose.begin(), modelComponent.pose.end());
         }
 
         GpuModelInstance instance = BuildModelInstance(*transform, modelComponent.offset, level, fullbright);
@@ -396,7 +403,7 @@ void OpenGL::BuildGpuModels() {
         instance.info = {owner != nullptr ? owner->state : 0,
                          owner != nullptr ? PackShaderMask(owner->shaderMask, owner->HasFlag(Entity::EntityFlag::MASK_ONLY), MaskSource::Models) : 0, 0, 0};
 
-        instancesByBatch[batch->second].push_back(instance);
+        instancesByBatch[batchIndex].push_back(instance);
     }
 
     for (size_t i = 0; i < modelBatches.size(); ++i) {
@@ -445,12 +452,14 @@ void OpenGL::DrawGpuModels() const {
     for (const GpuModelBatch& batch : modelBatches) {
         glUniform1i(modelInstanceOffsetUniform, batch.firstInstance);
 
-        for (const OpenGLRendererInternal::GpuModelDraw& draw : batch.asset->draws) {
+        for (size_t i = 0; i < batch.asset->draws.size(); ++i) {
+            const OpenGLRendererInternal::GpuModelDraw& draw = batch.asset->draws[i];
+            const ModelPartPose* pose = batch.firstPose >= 0 ? &modelPartPoses[batch.firstPose + i] : nullptr;
             const GpuMesh& mesh = batch.asset->meshes[draw.meshIndex];
             const OpenGLRendererInternal::GpuModelMaterial& material = batch.asset->materials[mesh.materialIndex];
 
-            glUniformMatrix4fv(modelLocalUniform, 1, GL_FALSE, draw.localMatrix);
-            glUniformMatrix3fv(modelLocalNormalUniform, 1, GL_FALSE, draw.localNormalMatrix);
+            glUniformMatrix4fv(modelLocalUniform, 1, GL_FALSE, pose != nullptr ? pose->localMatrix : draw.localMatrix);
+            glUniformMatrix3fv(modelLocalNormalUniform, 1, GL_FALSE, pose != nullptr ? pose->localNormalMatrix : draw.localNormalMatrix);
             glUniform4f(
                 modelBaseColorUniform,
                 material.baseColor.x,

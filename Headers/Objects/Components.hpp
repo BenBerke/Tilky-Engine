@@ -13,6 +13,7 @@
 #include "../Math/Vector/Vector2.hpp"
 #include "../Objects/Sector.hpp"
 #include "Types.hpp"
+#include "ModelPose.hpp"
 #include "ScriptPublicType.hpp"
 #include "VectorIndexCache.hpp"
 #include "Headers/Math/Matrix/Matrix4.hpp"
@@ -46,6 +47,7 @@ enum ComponentType {
     // prefabs save these numbers: moving the UI ones would break their references.
     CMP_MONSTER_AI,
     CMP_PARTICLE_EMITTER,
+    CMP_MODEL_ANIMATION,
 
     CMP_COUNT,
 };
@@ -388,7 +390,7 @@ struct ComponentMonsterAI {
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
 };
 
-// Static 3D model drawn at the owner's ComponentTransform. fileName is
+// 3D model drawn at the owner's ComponentTransform. fileName is
 // relative to the project's Assets folder, extension included (same as
 // texture references), e.g. "Models/crate.glb". Entities using the same file
 // share its GPU data; see OpenGLModel.cpp.
@@ -412,6 +414,10 @@ struct ComponentModel {
     // RGB, each 0..1, multiplied with every material's colour (and the
     // sector light), as a sprite's colour is. No alpha: models are opaque.
     Vector3 color = {1.0f, 1.0f, 1.0f};
+
+    // Runtime only, not saved: where ModelAnimationSystem has put each part.
+    // Empty = at rest, as in the file.
+    std::vector<ModelPartPose> pose;
 
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
 };
@@ -1114,6 +1120,64 @@ struct ComponentFlipbook {
     // copy spawned during play, so it starts on its first update like the
     // level's own flipbooks did when the level started.
     bool started = false;
+
+    bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
+};
+
+// Plays the animation clips of a 3D model (.modelanim, see ModelAnimationAsset)
+// on one of the owner's Models: what ComponentFlipbook is to a Sprite. One
+// clip (`clip`, with an empty list), or a list of named ones.
+struct ModelAnimationEntry {
+    // Unique within the component and never 0, as in FlipbookEntry.
+    std::uint32_t id = 0;
+    std::string name; // what scripts call it
+    std::string clip; // its name in the model file, empty = the model's first
+    int loopMode = FLIPBOOK_LOOP_SAME_AS_FILE;
+    float speed = 1.0f;         // times the component's and the clip's
+    std::uint32_t thenPlay = 0; // the row that follows once this one finishes, 0 = none
+
+    bool operator==(const ModelAnimationEntry&) const = default;
+};
+
+struct ComponentModelAnimation {
+    ID ownerID = static_cast<ID>(-1);
+    ComponentInstanceID instanceID = INVALID_COMPONENT_INSTANCE_ID;
+    // Persist Between Levels (Entity::persistent): when the next level has an
+    // entity with the same persistence key, this component takes its values.
+    bool takeFromLevelCopy = false;
+
+    std::string animationFile; // Assets-relative .modelanim reference
+    std::string clip;          // without a list: the clip to play, empty = the model's first
+
+    // Empty: just `clip`. Higher rows have priority over lower ones.
+    std::vector<ModelAnimationEntry> clips;
+    std::uint32_t startWith = 0; // row the level starts with, 0 (or a gone one) = the first
+    bool playOnStart = true;
+    // While a row that plays once is playing, only rows above it can interrupt it.
+    bool usePriority = false;
+
+    // The owner's Model this moves. INVALID (or one that's gone) = its first.
+    ComponentInstanceID modelInstanceID = INVALID_COMPONENT_INSTANCE_ID;
+
+    float speed = 1.0f; // 1 = the clip's own timing
+
+    // Runtime only, not saved. Driven by ModelAnimationSystem and the Lua API.
+    std::string currentClip;          // empty = the model's first
+    std::uint32_t currentEntryID = 0; // the list row being played, 0 = none
+    float time = 0.0f;                // seconds into the clip
+    int direction = 1;                // -1 on the way back of a ping-pong
+    bool playing = false;
+    bool atStart = false; // calls at the clip's very start still have to run
+    // Play On Start has been applied, or a script took charge first. False on
+    // a copy spawned during play, so it starts on its first update.
+    bool started = false;
+
+    bool poseDirty = true;
+    bool blendRequested = false; // ease into the clip from shownPose
+    float blendLength = 0.0f;    // 0 = not blending
+    float blendElapsed = 0.0f;
+    std::vector<ModelNodePose> blendFrom;
+    std::vector<ModelNodePose> shownPose; // what the Model shows, blend included
 
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
 };

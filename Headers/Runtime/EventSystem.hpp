@@ -157,6 +157,9 @@ namespace EventSystem {
     // FlipbookSystem through LevelSystem, like the next.
     void FireFlipbookFinished(Level& level, ID entityID, std::uint64_t flipbookID, std::uint32_t entryID);
 
+    // The same for a Model Animation's clip.
+    void FireModelAnimationFinished(Level& level, ID entityID, std::uint64_t animationID, std::uint32_t entryID);
+
     // Runs the dispatches a .fpk frame calls, with the entity playing it as
     // Self and the instigator.
     void RunFlipbookFrameCalls(Level& level, ID entityID, const std::vector<FlipbookFrameCall>& calls);

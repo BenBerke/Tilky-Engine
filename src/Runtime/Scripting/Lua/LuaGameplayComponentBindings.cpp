@@ -139,6 +139,57 @@ void LuaScriptSystem::RegisterGameplayComponentBindings(luau::state& lua) {
         "GetFrame", &ScriptFlipbook::GetFrame
     );
 
+    // The component's value, or `Default` for an entity that's gone.
+#define TILKY_MODEL_ANIMATION_GET(Type, Default, expression) \
+    [](const ScriptModelAnimation& self) -> Type { const ComponentModelAnimation* c = self.GetComponent(); return c != nullptr ? Type(expression) : Type(Default); }
+
+    lua.new_usertype<ScriptModelAnimation>(
+        "ModelAnimation",
+
+        "isValid", luau::property(&ScriptModelAnimation::IsValid),
+        "isPlaying", luau::property(TILKY_MODEL_ANIMATION_GET(bool, false, c->playing)),
+
+        "fileName", luau::property(
+            TILKY_MODEL_ANIMATION_GET(std::string, "", c->animationFile),
+            [](const ScriptModelAnimation& self, const std::string& fileName) {
+                if (auto* c = self.GetComponent()) ModelAnimationSystem::SetAnimationFile(*c, fileName);
+            }
+        ),
+
+        "speed", luau::property(
+            TILKY_MODEL_ANIMATION_GET(float, 1.0f, c->speed),
+            [](const ScriptModelAnimation& self, const float speed) { if (auto* c = self.GetComponent()) c->speed = speed; }
+        ),
+
+        "time", luau::property(
+            TILKY_MODEL_ANIMATION_GET(float, 0.0f, c->time),
+            [](const ScriptModelAnimation& self, const float seconds) { if (auto* c = self.GetComponent()) ModelAnimationSystem::SetTime(*c, seconds); }
+        ),
+        "length", luau::property(TILKY_MODEL_ANIMATION_GET(float, 0.0f, ModelAnimationSystem::ClipLength(*c))),
+
+        "current", luau::property(TILKY_MODEL_ANIMATION_GET(std::string, "", ModelAnimationSystem::CurrentName(*c))),
+        "clip", luau::property(TILKY_MODEL_ANIMATION_GET(std::string, "", ModelAnimationSystem::CurrentClip(*c))),
+        "currentIndex", luau::property([](const ScriptModelAnimation& self, const luau::this_state state) -> luau::object {
+            const std::optional<int> index = self.GetCurrentIndex();
+            return index ? luau::make_object(state, *index) : luau::make_object(state, luau::lua_nil);
+        }),
+
+        "Play", [](const ScriptModelAnimation& self, const luau::object& which, const luau::optional<bool> restart,
+                   const luau::this_state state) {
+            return self.Play(which, restart.value_or(false), false, state);
+        },
+        "ForcePlay", [](const ScriptModelAnimation& self, const luau::object& which, const luau::optional<bool> restart,
+                        const luau::this_state state) {
+            return self.Play(which, restart.value_or(false), true, state);
+        },
+        "IsPlaying", &ScriptModelAnimation::IsPlayingOne,
+        "Pause", [](const ScriptModelAnimation& self) { if (auto* c = self.GetComponent()) ModelAnimationSystem::Pause(*c); },
+        "Resume", [](const ScriptModelAnimation& self) { if (auto* c = self.GetComponent()) ModelAnimationSystem::Resume(*c); },
+        "Stop", [](const ScriptModelAnimation& self) { if (auto* c = self.GetComponent()) ModelAnimationSystem::Stop(*c); }
+    );
+
+#undef TILKY_MODEL_ANIMATION_GET
+
     lua.new_usertype<ScriptPathfinder>(
         "Pathfinder",
 
