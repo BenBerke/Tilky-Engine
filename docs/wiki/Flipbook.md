@@ -27,6 +27,8 @@ Each frame has:
 - an optional **duration** in seconds. `0` uses the file's frames per second.
 - an optional **event function**: a script function called when playback reaches the frame. See
   [Frame events](#frame-events).
+- optional **dispatches** to run when playback reaches the frame. See
+  [Dispatches on a frame](#dispatches-on-a-frame).
 
 The file's settings:
 
@@ -34,7 +36,7 @@ The file's settings:
 |---|---|---|
 | **Frames per second** | `10` | How long each frame shows, unless it has its own duration. |
 | **Loop mode** | Loop | **Once** stops on the last frame. **Loop** starts over. **Ping-pong** plays forward, then backward, and repeats. |
-| **Play on start** | on | Starts playing when the level starts, or, for an entity spawned during play (a Spawn Prefab dispatch or `Game.CreateEntity`), when it appears. A script that calls `Play`, `Pause`, `Stop`, `SetFrame` or sets `flipbookFileName` before then decides instead. Off: a script starts it with `Play()`. |
+| **Play on start** | on | Starts playing when the level starts, or, for an entity spawned during play (a Spawn Prefab dispatch or `Game.CreateEntity`), when it appears. A script that calls `Play`, `Pause`, `Stop`, `SetFrame` or sets `flipbookFileName` before then decides instead. Off: a script starts it with `Play()`, or a [Play Flipbook](#events-and-dispatches) dispatch does. |
 
 ### Several flipbooks
 
@@ -132,6 +134,41 @@ end
   parameter (see [Script: public function](Script.md#calling-functions-public-function)), so
   `frameName` would arrive empty.
 
+### Dispatches on a frame
+
+A frame can also run [dispatches](guide/09-Events-And-Dispatches.md), with no script. Press **Edit**
+on the frame, then **+ Call Dispatch**, and pick whose:
+
+| Call | Runs |
+|---|---|
+| **This entity** | The dispatches with that **Name** on the entity playing the flipbook. |
+| **Everything tagged...** | The dispatches with that name on every entity, floor and wall with the tag. |
+| **Event tag...** | Every dispatch listening on the event tag. |
+
+- They fire exactly when a frame's event function does (after it, when a frame has both), and stack:
+  one frame can have several.
+- The entity playing the flipbook is the instigator.
+- The names offered come from the open level. A flipbook is shared by many entities, so you can type
+  a name that isn't there yet. An entity without a dispatch of that name just ignores the call.
+
+## Events and dispatches
+
+An entity with a Flipbook gets these, so animations can be switched without a script:
+
+| | |
+|---|---|
+| **Flipbook Finished** (event) | A flipbook that plays **once** got to its end, also when it goes on to its **Then Play**. Pick one from the list, or **Any**. Never fires for one that loops, or that's stopped or interrupted. The entity is the instigator. |
+| **Play Flipbook** (dispatch) | Plays one from the list, or **The current one**. Does nothing if it's already playing, unless **Restart** is on. **Force** ignores **Use Priority**. |
+| **Stop Flipbook** (dispatch) | Stops and goes back to the first frame. |
+
+- They remember the row, not its name, so renaming and reordering the list is safe.
+- When **Use Priority** holds a Play Flipbook off, it counts as not run: its **Next Dispatch** steps
+  don't follow.
+- With several Flipbook components, **Which** picks the component by its place in the inspector.
+
+For example, a barrel that explodes: **Receive Ray** calls **Play Flipbook** (Explode), a frame of
+Explode calls **Play Sound**, and **Flipbook Finished** (Explode) calls **Destroy**.
+
 ## In the editor
 
 ### Making a flipbook
@@ -154,10 +191,10 @@ in the title means unsaved changes. Closing a window with unsaved changes asks w
 |---|---|
 | Reorder | Drag a frame onto another one. |
 | Rename | Double-click the name, or right-click > **Rename**. Enter keeps it, Escape cancels. |
-| Edit textures and event | **Edit** opens the frame in its own window. |
+| Edit textures, event and dispatches | **Edit** opens the frame in its own window. |
 | Duplicate, insert, delete | Right-click the frame. |
 
-A frame's event function is shown next to its name, in red if it isn't a valid name.
+A frame's event function and dispatches are shown under its name, in red if the function isn't a valid name.
 
 Renaming a frame doesn't update scripts that call `SetFrame` with the old name. They report an
 error when they run.

@@ -426,6 +426,21 @@ namespace {
             j["damage"] = payload.damage;
         }
 
+        if constexpr (std::is_same_v<Payload, PayloadFlipbookFinished>) {
+            j["componentIndex"] = payload.componentIndex;
+            j["entryID"] = payload.entryID;
+        }
+
+        if constexpr (std::is_same_v<Payload, PayloadDispatchEntityPlayFlipbook>) {
+            j["componentIndex"] = payload.componentIndex;
+            j["entryID"] = payload.entryID;
+            j["restart"] = payload.restart;
+            j["force"] = payload.force;
+        }
+
+        if constexpr (std::is_same_v<Payload, PayloadDispatchEntityStopFlipbook>)
+            j["componentIndex"] = payload.componentIndex;
+
         if constexpr (std::is_same_v<Payload, PayloadDispatchNoiseAlert>)
             j["target"] = EnumName(kNoiseTargetNames, payload.target);
 
@@ -724,6 +739,21 @@ namespace {
             ReadOptional(j, "targetID", payload.targetID);
             ReadOptional(j, "damage", payload.damage);
         }
+
+        if constexpr (std::is_same_v<Payload, PayloadFlipbookFinished>) {
+            ReadOptional(j, "componentIndex", payload.componentIndex);
+            ReadOptional(j, "entryID", payload.entryID);
+        }
+
+        if constexpr (std::is_same_v<Payload, PayloadDispatchEntityPlayFlipbook>) {
+            ReadOptional(j, "componentIndex", payload.componentIndex);
+            ReadOptional(j, "entryID", payload.entryID);
+            ReadOptional(j, "restart", payload.restart);
+            ReadOptional(j, "force", payload.force);
+        }
+
+        if constexpr (std::is_same_v<Payload, PayloadDispatchEntityStopFlipbook>)
+            ReadOptional(j, "componentIndex", payload.componentIndex);
 
         if constexpr (std::is_same_v<Payload, PayloadDispatchNoiseAlert>)
             ReadOptionalEnum(j, "target", kNoiseTargetNames, payload.target);

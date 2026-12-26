@@ -688,6 +688,14 @@ namespace LevelSystem {
             FlipbookSystem::Update(level, GameTime::deltaTime,
                 [&level](const ID entityID, const std::string& functionName, const std::string& frameName) {
                     return scriptingSystem.DispatchEntityEvent(level, entityID, functionName, frameName);
+                },
+                {
+                    .frameCalls = [&level](const ID entityID, const std::vector<FlipbookFrameCall>& calls) {
+                        EventSystem::RunFlipbookFrameCalls(level, entityID, calls);
+                    },
+                    .finished = [&level](const ID entityID, const ComponentInstanceID flipbookID, const std::uint32_t entryID) {
+                        EventSystem::FireFlipbookFinished(level, entityID, flipbookID, entryID);
+                    },
                 });
         }
 

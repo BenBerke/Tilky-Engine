@@ -16,6 +16,7 @@
 #include "Headers/Engine/AssetFileIndex.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/LevelSerialization.hpp"
+#include "Headers/Objects/FlipbookAsset.hpp"
 #include "Headers/Objects/Prefab.hpp"
 #include "Headers/Objects/SectorPreset.hpp"
 #include "Headers/Objects/UILayouts.hpp"
@@ -30,7 +31,8 @@ namespace TagIdsInUse {
         // Every key a tag ID is saved under, in levels, prefabs, presets and
         // layouts (LevelSerialization, LevelSerializationEvents): object and
         // filter tags, event/dispatch links, direct calls to tagged objects,
-        // relay/reset targets, change tag, locks, component tag fields.
+        // relay/reset targets, change tag, locks, component tag fields,
+        // flipbook frame calls.
         // A key some other number also uses only costs that number.
         constexpr std::array<std::string_view, 8> TAG_KEYS = {
             "tag", "tagId", "tagIds", "tags", "target", "requiredTag", "targetTags", "noStainTag",
@@ -70,7 +72,8 @@ namespace TagIdsInUse {
         bool HoldsTags(const fs::path& file) {
             const std::string extension = file.extension().string();
             return extension == ".bson" || extension == Prefab::kExtension ||
-                   extension == SectorPreset::kExtension || extension == UILayouts::kExtension;
+                   extension == SectorPreset::kExtension || extension == UILayouts::kExtension ||
+                   extension == FlipbookIO::kExtension;
         }
 
         std::vector<TagId> ReadFile(const fs::path& file) {

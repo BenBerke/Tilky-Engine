@@ -11,6 +11,8 @@
 #include <string_view>
 #include <vector>
 
+#include "Types.hpp"
+
 // A sprite animation stored in a .fpk file (BSON). Holds only what the
 // animation looks like; playback state (current frame, timer, speed) lives on
 // each ComponentFlipbook, so many entities can share one file.
@@ -25,6 +27,23 @@ enum class FlipbookLoopMode : int {
     PingPong  // first -> last -> first -> ...
 };
 
+// Whose dispatches a frame runs. An asset is shared by many entities in many
+// levels, so there's no picking one object.
+enum class FlipbookCallTarget : int {
+    SELF,     // the entity playing the flipbook
+    TAGGED,   // every entity, floor and wall with the tag
+    EVENT_TAG // every dispatch listening on the event tag
+};
+
+// Runs dispatches when playback reaches a frame, as an event would.
+struct FlipbookFrameCall {
+    FlipbookCallTarget target = FlipbookCallTarget::SELF;
+    TagId tag = NO_TAG;   // TAGGED: a tag, EVENT_TAG: an event tag
+    std::string dispatch; // SELF, TAGGED: the dispatch's name
+
+    bool operator==(const FlipbookFrameCall&) const = default;
+};
+
 struct FlipbookFrame {
     // Unique within the flipbook. Scripts use it: flipbook:SetFrame("windup").
     std::string name;
@@ -37,6 +56,9 @@ struct FlipbookFrame {
     // Name of a script function called on the owner entity's scripts when
     // playback reaches this frame. Empty = no event.
     std::string eventFunction;
+
+    // Dispatches run when playback reaches this frame, after eventFunction.
+    std::vector<FlipbookFrameCall> calls;
 };
 
 struct FlipbookAsset {

@@ -14,13 +14,18 @@
 #include "Headers/Objects/FlipbookAsset.hpp"
 
 namespace {
-    // A frame event waiting to be fired once every flipbook has advanced.
+    // A frame event (or a finish) waiting to be fired once every flipbook has advanced.
     // Fired afterwards rather than mid-loop: a handler can add components,
     // which would move the flipbook being advanced out from under the loop.
     struct PendingFlipbookEvent {
         ID entityID;
         std::string functionName;
         std::string frameName;
+        std::vector<FlipbookFrameCall> calls;
+
+        // Set: not a frame, this Flipbook finished `finishedEntryID`.
+        ComponentInstanceID finishedID = INVALID_COMPONENT_INSTANCE_ID;
+        std::uint32_t finishedEntryID = 0;
     };
 
     // (entity, function) pairs already reported as missing, so a typo is
@@ -41,9 +46,9 @@ namespace {
     void QueueFrameEvent(std::vector<PendingFlipbookEvent>& events, const ComponentFlipbook& flipbook,
                          const FlipbookAsset& asset) {
         const FlipbookFrame& frame = asset.frames[flipbook.currentFrame];
-        if (frame.eventFunction.empty()) return;
+        if (frame.eventFunction.empty() && frame.calls.empty()) return;
 
-        events.push_back({flipbook.ownerID, frame.eventFunction, frame.name});
+        events.push_back({flipbook.ownerID, frame.eventFunction, frame.name, frame.calls});
     }
 
     std::vector<PendingFlipbookEvent> pendingFlipbookEvents;
@@ -183,7 +188,7 @@ namespace FlipbookSystem {
         }
     }
 
-    void Update(Level& level, const float deltaTime, const EventDispatcher& dispatch) {
+    void Update(Level& level, const float deltaTime, const EventDispatcher& dispatch, const Notices& notices) {
         pendingFlipbookEvents.clear();
 
         for (ComponentFlipbook& flipbook : level.flipbooks.components) {
@@ -228,6 +233,12 @@ namespace FlipbookSystem {
                     flipbook.frameTime -= asset->FrameDuration(flipbook.currentFrame);
 
                     if (!asset->StepFrame(flipbook.currentFrame, flipbook.pingPongDirection, EffectiveLoopMode(entry, *asset))) {
+                        pendingFlipbookEvents.push_back({
+                            .entityID = flipbook.ownerID,
+                            .finishedID = flipbook.instanceID,
+                            .finishedEntryID = entry != nullptr ? entry->id : 0
+                        });
+
                         // Finished: on to its Then Play row, if that can be shown.
                         const FlipbookEntry* next = entry != nullptr ? FindEntry(flipbook, entry->thenPlay) : nullptr;
                         const FlipbookAsset* nextAsset = next != nullptr ? FlipbookLibrary::Get(next->fileName) : nullptr;
@@ -268,12 +279,18 @@ namespace FlipbookSystem {
             }
         }
 
-        if (!dispatch) return;
-
         for (const PendingFlipbookEvent& event : pendingFlipbookEvents) {
-            if (dispatch(event.entityID, event.functionName, event.frameName)) continue;
+            if (event.finishedID != INVALID_COMPONENT_INSTANCE_ID) {
+                if (notices.finished) notices.finished(event.entityID, event.finishedID, event.finishedEntryID);
+                continue;
+            }
 
-            if (reportedMissingEvents.emplace(event.entityID, event.functionName).second)
+            const bool answered = event.functionName.empty() || !dispatch ||
+                                  dispatch(event.entityID, event.functionName, event.frameName);
+
+            if (!event.calls.empty() && notices.frameCalls) notices.frameCalls(event.entityID, event.calls);
+
+            if (!answered && reportedMissingEvents.emplace(event.entityID, event.functionName).second)
                 spdlog::warn(
                     "Flipbook frame '{}' on entity {} calls '{}', but none of the entity's scripts defines it",
                     event.frameName,

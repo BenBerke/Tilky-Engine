@@ -88,7 +88,7 @@ namespace VS {
         // The engine's blocks: what DisplayText makes their text from, in the current language.
         std::string textPattern;   // a localisation key whose text has [name] and [type], or empty: just textName
         std::string textName, textType;
-        std::string textArguments; // " Target {1} Yaw Only {2}"
+        std::string textArguments; // " {1} {2}"
         std::string doc;
     };
 
@@ -103,6 +103,23 @@ namespace VS {
 
     // The picked entry of the block's first dropdown, or nullptr.
     [[nodiscard]] const ChoiceDef* PickedChoice(const Block& block);
+
+    // A block that gives a value, with its dropdown on `choice` if it has one.
+    struct BlockPick {
+        const BlockDef* def = nullptr;
+        const ChoiceDef* choice = nullptr;
+
+        // The type of the value.
+        [[nodiscard]] const std::string& Gives() const { return choice && !choice->gives.empty() ? choice->gives : def->type; }
+    };
+
+    // The blocks one would first think of for a value of this type: Vector3
+    // for a Vector3, "Rigidbody of" for a Rigidbody. Only one: a click on an
+    // empty slot can put it in.
+    [[nodiscard]] std::vector<BlockPick> UsualBlocks(std::string_view type);
+
+    // The block, on the first dropdown entry whose value fits `wanted`. nullopt if none does.
+    [[nodiscard]] std::optional<BlockPick> PickThatGives(const BlockDef& def, std::string_view wanted);
 
     // What's written on the block, with {0}, {1}... where its slots go.
     [[nodiscard]] std::string DisplayText(const BlockDef& def);

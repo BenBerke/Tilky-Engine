@@ -17,6 +17,7 @@
 #include "Headers/Runtime/PhysicsSystem.hpp"
 
 struct Level;
+struct FlipbookFrameCall;
 
 namespace EventSystem {
     // What dispatches need from the scripting side, set by Start.
@@ -150,6 +151,15 @@ namespace EventSystem {
     void FirePathfinderStuck(Level& level, ID entityID);
     void FirePathfinderStartedMoving(Level& level, ID entityID);
     void FirePathfinderStoppedMoving(Level& level, ID entityID);
+
+    // Flipbook Finished events of `entityID`, for its Flipbook `flipbookID`
+    // and that one's list row `entryID` (0 = not in the list). From
+    // FlipbookSystem through LevelSystem, like the next.
+    void FireFlipbookFinished(Level& level, ID entityID, std::uint64_t flipbookID, std::uint32_t entryID);
+
+    // Runs the dispatches a .fpk frame calls, with the entity playing it as
+    // Self and the instigator.
+    void RunFlipbookFrameCalls(Level& level, ID entityID, const std::vector<FlipbookFrameCall>& calls);
 
     // Monster AI events. `otherID` is the instigator: the target (the
     // attacker for Pain and Died), INVALID_ID if none. From MonsterAISystem through

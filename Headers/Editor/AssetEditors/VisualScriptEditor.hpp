@@ -48,6 +48,7 @@ private:
         enum class Kind { Text, Slot, Value, AddInput };
         Kind kind = Kind::Text;
         std::string text;
+        bool isHint = false;   // Slot: an empty text, `text` is the slot's name
         std::size_t index = 0; // Slot: the input. Value: BlockDef::values
         VS::BlockId child = VS::INVALID_ID;
         ImVec2 pos, size;
@@ -148,6 +149,8 @@ private:
         VS::BlockId slotBlock = VS::INVALID_ID;
         std::size_t slotIndex = 0;
         bool openSlotPopup = false;
+        std::string slotSearch;
+        std::optional<VS::Place> menuSlot; // the slot the block menu was opened on
         bool focusLiteral = false; // its text field was just added
         bool openParameterPopup = false; // slotIndex: Block::parameters
         std::vector<std::pair<VS::BlockId, std::size_t>> renaming; // the inputs that follow the name being typed
@@ -207,6 +210,9 @@ private:
     static void ToggleDisabled(Document& document);
     void ApplyView(Document& document);
     void ArrangeBlocks(Document& document);
+    // Puts the block one would expect into an empty slot. False if there is
+    // something to choose, for DrawSlotPopup.
+    static bool FillSlot(Document& document, VS::BlockId id, std::size_t index);
     // A block clicked in the lists, or pulled out of them.
     void TakeBlock(Document& document, const std::string& paletteKey, bool pulled);
     void StartNewBlock(Document& document, const std::string& def);

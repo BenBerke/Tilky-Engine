@@ -5,8 +5,6 @@
 #include <optional>
 #include <ranges>
 
-#include "Headers/Runtime/Scripting/Lua/LuaScriptCompiler.hpp"
-
 namespace VS {
 namespace {
     // Stands for the dropdown in a name.
@@ -271,10 +269,7 @@ namespace {
             // Sin takes radians, Asin a value: a name that isn't right for all of them isn't shown.
             for (std::size_t i = static_cast<std::size_t>(block.firstArgument); i < at; ++i) {
                 const std::string first = block.slots[i].name;
-                if (std::ranges::all_of(members, [&](const Member& member) { return defs[member.def].slots[i].name == first; })) continue;
-                const std::string hole = " {" + std::to_string(i) + "}", named = " " + LuaScriptCompiler::DisplayNameFromIdentifier(first) + hole;
-                if (const std::size_t found = block.textArguments.find(named); found != std::string::npos) block.textArguments.replace(found, named.size(), hole);
-                block.slots[i].name = "value";
+                if (!std::ranges::all_of(members, [&](const Member& member) { return defs[member.def].slots[i].name == first; })) block.slots[i].name = "value";
             }
 
             SlotDef dropdown{.name = "option", .kind = SlotKind::Choice};

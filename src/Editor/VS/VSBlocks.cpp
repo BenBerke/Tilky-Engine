@@ -188,7 +188,7 @@ namespace {
             const std::size_t index = def.slots.size();
             def.slots.push_back({.name = param.name, .type = param.luaType, .defaultInput = DefaultFor(param.luaType),
                                  .optional = variadic || CanBeNil(param.luaType), .variadic = variadic});
-            def.textArguments += (variadic ? " " : " " + LuaScriptCompiler::DisplayNameFromIdentifier(param.name) + " ") + "{" + std::to_string(index) + "}";
+            def.textArguments += " {" + std::to_string(index) + "}";
         }
 
         if (!method.returnType.empty()) {
@@ -353,6 +353,38 @@ const ChoiceDef* PickedChoice(const Block& block) {
         if (choice != def->slots[i].choices.end()) return &*choice;
     }
     return nullptr;
+}
+
+std::vector<BlockPick> UsualBlocks(const std::string_view type) {
+    static const std::vector<std::pair<std::string_view, std::string_view>> language = {
+        {"Vector2", "vector.vector2"}, {"Vector3", "vector.vector3"}, {"Vector4", "vector.vector4"},
+        {"boolean", "logic.operation"}, {"number", "math.arithmetic"}, {"string", "text.join"},
+    };
+    for (const auto& [gives, key] : language) if (gives == type) return {{FindBlockDef(key)}};
+    if (type.empty() || type == "any" || type == "table" || type.ends_with("[]") || FindEnum(type)) return {};
+
+    const auto isType = [type](std::string_view gives) { return NextType(gives) == type && gives.empty(); };
+    std::vector<BlockPick> picks;
+    for (const BlockDef& def : AllBlockDefs()) {
+        // "this entity", or what an Entity has: its Rigidbody, its Sprite.
+        const bool isThis = def.key.starts_with("global."), ofEntity = def.key.starts_with("get.Entity.") && type != "Entity";
+        if (!isThis && !ofEntity) continue;
+        const std::size_t before = picks.size();
+        for (const SlotDef& slot : def.slots)
+            for (const ChoiceDef& choice : slot.choices) if (isType(choice.gives)) picks.push_back({&def, &choice});
+        if (picks.size() == before && isType(def.type)) picks.push_back({&def});
+    }
+    return picks;
+}
+
+std::optional<BlockPick> PickThatGives(const BlockDef& def, const std::string_view wanted) {
+    if (def.kind != BlockKind::Expression) return std::nullopt;
+    for (const SlotDef& slot : def.slots)
+        for (const ChoiceDef& choice : slot.choices)
+            if (const BlockPick pick{&def, &choice}; TypesFit(pick.Gives(), wanted)) return pick;
+    const bool hasDropdown = std::ranges::any_of(def.slots, [](const SlotDef& slot) { return !slot.choices.empty(); });
+    if (hasDropdown || !TypesFit(def.type, wanted)) return std::nullopt;
+    return BlockPick{&def};
 }
 
 std::string DisplayText(const BlockDef& def) {

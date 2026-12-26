@@ -11,6 +11,7 @@
 #include <imgui.h>
 
 #include "Headers/Engine/Local/Local.hpp"
+#include "Headers/Objects/FlipbookAsset.hpp"
 #include "Headers/Objects/Level.hpp"
 #include "Headers/TagRegistry.hpp"
 
@@ -32,8 +33,20 @@ namespace TagExplorer {
 
         using UseIndex = std::unordered_map<TagId, std::vector<Use>>;
 
-        // Every tag a payload's settings name: its filter's tags, and the
-        // `target` / `tag` fields of the payloads that point at a tag.
+        // Whether an event tag field has a tag picked. These fields start as 0,
+        // which is also a real tag's ID, usually the normal tag Player's.
+        bool IsLinkPicked(const TagId tag) {
+            return tag != 0 || TagRegistry::GetKind(tag) == TagRegistry::TagKind::EVENT;
+        }
+
+        // The tag of a direct call to everything tagged.
+        void CallTags(const DirectCall& call, std::vector<TagId>& out) {
+            if (call.target == CallTarget::TAGGED) out.push_back(call.targetTag);
+        }
+
+        // Every tag a payload's settings name: its filter's tags, the
+        // `target` / `tag` fields of the payloads that point at a tag, a
+        // lock's required tag, and a relay's direct call.
         template<typename Payload>
         void PayloadTags(const Payload& payload, std::vector<TagId>& out) {
             std::visit([&out](const auto& p) {
@@ -43,15 +56,27 @@ namespace TagExplorer {
                     out.insert(out.end(), p.filter.tags.begin(), p.filter.tags.end());
 
                 if constexpr (requires { p.target; })
-                    if constexpr (std::is_same_v<std::decay_t<decltype(P::target)>, TagId>) out.push_back(p.target);
+                    if constexpr (std::is_same_v<std::decay_t<decltype(P::target)>, TagId>) {
+                        bool picked = IsLinkPicked(p.target);
+                        // A relay with a direct call leaves its tag at 0.
+                        if constexpr (requires { p.direct; }) picked = picked && (p.target != 0 || !p.direct);
+                        if (picked) out.push_back(p.target);
+                    }
 
                 if constexpr (requires { p.tag; })
                     if constexpr (std::is_same_v<std::decay_t<decltype(P::tag)>, TagId>) out.push_back(p.tag);
+
+                // Doors and lifts: only used while Locked is on.
+                if constexpr (requires { p.locked; p.requiredTag; })
+                    if (p.locked) out.push_back(p.requiredTag);
+
+                if constexpr (requires { p.direct; p.call; })
+                    if (p.direct) CallTags(p.call, out);
             }, payload);
         }
 
         void AddUse(UseIndex& index, const TagId tag, const Use& use) {
-            if (tag == 0) return;
+            if (tag == NO_TAG) return;
 
             std::vector<Use>& uses = index[tag];
 
@@ -71,19 +96,24 @@ namespace TagExplorer {
 
             for (const Event& event : events) {
                 const char* key = GetTranslationKey(event.payload);
-                if (event.useTag) AddUse(index, event.tagId, {kind, id, UseRole::EVENT_LINK, key});
+                if (event.useTag && IsLinkPicked(event.tagId)) AddUse(index, event.tagId, {kind, id, UseRole::EVENT_LINK, key});
 
                 named.clear();
                 PayloadTags(event.payload, named);
+                for (const DirectCall& call : event.calls) CallTags(call, named);
                 for (const TagId tag : named) AddUse(index, tag, {kind, id, UseRole::NAMED_BY, key});
             }
 
             for (const Dispatch& dispatch : dispatches) {
                 const char* key = GetTranslationKey(dispatch.payload);
-                if (dispatch.useTag) AddUse(index, dispatch.tagId, {kind, id, UseRole::DISPATCH_LINK, key});
+                if (dispatch.useTag && IsLinkPicked(dispatch.tagId)) AddUse(index, dispatch.tagId, {kind, id, UseRole::DISPATCH_LINK, key});
 
                 named.clear();
                 PayloadTags(dispatch.payload, named);
+                for (const DispatchFlow& flow : dispatch.flows) {
+                    CallTags(flow.call, named);
+                    if (const FlowHasTag* hasTag = std::get_if<FlowHasTag>(&flow.condition)) named.push_back(hasTag->tag);
+                }
                 for (const TagId tag : named) AddUse(index, tag, {kind, id, UseRole::NAMED_BY, key});
             }
         }
@@ -91,8 +121,11 @@ namespace TagExplorer {
         UseIndex BuildIndex(const Level& level) {
             UseIndex index;
 
-            for (const Wall& wall : level.walls)
+            for (const Wall& wall : level.walls) {
                 IndexObject(index, EventOwnerKind::LINE, wall.id, &wall.tagIds, wall.events, wall.dispatches);
+                for (const TagId tag : wall.collisionFilter.tags)
+                    AddUse(index, tag, {EventOwnerKind::LINE, wall.id, UseRole::NAMED_BY, "collision_filter.title"});
+            }
 
             for (const Sector& sector : level.sectors) {
                 for (size_t i = 0; i < sector.floors.size(); ++i) {
@@ -102,11 +135,35 @@ namespace TagExplorer {
                 }
             }
 
-            for (const Linedef& linedef : level.linedefs)
+            for (const Linedef& linedef : level.linedefs) {
                 IndexObject(index, EventOwnerKind::LINEDEF, linedef.id, nullptr, linedef.events, linedef.dispatches);
+                for (const TagId tag : linedef.collisionFilter.tags)
+                    AddUse(index, tag, {EventOwnerKind::LINEDEF, linedef.id, UseRole::NAMED_BY, "collision_filter.title"});
+            }
 
             for (const Entity& entity : level.entities)
                 IndexObject(index, EventOwnerKind::ENTITY, entity.id, &entity.tagIds, entity.events, entity.dispatches);
+
+            // The tags the frames of its flipbooks call.
+            const auto indexFlipbook = [&index](const ID ownerID, const std::string& fileName) {
+                const FlipbookAsset* asset = FlipbookLibrary::Get(fileName);
+                if (asset == nullptr) return;
+                for (const FlipbookFrame& frame : asset->frames)
+                    for (const FlipbookFrameCall& call : frame.calls)
+                        if (call.target != FlipbookCallTarget::SELF && call.tag != NO_TAG)
+                            AddUse(index, call.tag, {EventOwnerKind::ENTITY, ownerID, UseRole::NAMED_BY, "component.flipbook"});
+            };
+            for (const ComponentFlipbook& flipbook : level.flipbooks.components) {
+                indexFlipbook(flipbook.ownerID, flipbook.flipbookFileName);
+                for (const FlipbookEntry& entry : flipbook.flipbooks) indexFlipbook(flipbook.ownerID, entry.fileName);
+            }
+
+            for (const ComponentMonsterAI& ai : level.monsterAIs.components)
+                for (const TagId tag : ai.targetTags)
+                    AddUse(index, tag, {EventOwnerKind::ENTITY, ai.ownerID, UseRole::NAMED_BY, "component.monster_ai"});
+
+            for (const ComponentParticleEmitter& emitter : level.particleEmitters.components)
+                AddUse(index, emitter.noStainTag, {EventOwnerKind::ENTITY, emitter.ownerID, UseRole::NAMED_BY, "component.particle_emitter"});
 
             IndexObject(index, EventOwnerKind::LEVEL, INVALID_ID, nullptr, level.worldSettings.events, level.worldSettings.dispatches);
 

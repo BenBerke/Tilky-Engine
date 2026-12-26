@@ -2744,6 +2744,9 @@ namespace ImGuiDrawFunctions {
         if constexpr (NeedsMonsterAI<Payload>)
             return kind == EventOwnerKind::ENTITY && LevelManager::CurrentLevel().monsterAIs.Has(ownerID);
 
+        if constexpr (NeedsFlipbook<Payload>)
+            return kind == EventOwnerKind::ENTITY && LevelManager::CurrentLevel().flipbooks.Has(ownerID);
+
         return true;
     }
 
@@ -3535,6 +3538,15 @@ namespace ImGuiDrawFunctions {
         };
     }
 
+    static void DrawFlipbookFinishedSettings(PayloadFlipbookFinished &finished, ID ownerID);
+
+    // Whether a flipbook event or dispatch has anything to pick: several
+    // Flipbooks, a list, or something picked before that's gone.
+    static bool HasFlipbookChoice(const int componentIndex, const std::uint32_t entryID, const ID ownerID) {
+        const auto flipbooks = LevelManager::CurrentLevel().flipbooks.GetAll(ownerID);
+        return flipbooks.size() != 1 || componentIndex > 0 || entryID != 0 || !flipbooks.front()->flipbooks.empty();
+    }
+
     static void DrawEventsEditor(std::vector<Event> &events, const EventOwnerKind kind, const ID ownerID) {
         int eventToRemove = -1;
 
@@ -3584,7 +3596,9 @@ namespace ImGuiDrawFunctions {
                            !std::is_same_v<Payload, PayloadEntityDestroyed> &&
                            !std::is_same_v<Payload, PayloadConditionMet> &&
                            !std::is_same_v<Payload, PayloadOnStart>;
-                }, event.payload);
+                }, event.payload) && (!std::holds_alternative<PayloadFlipbookFinished>(event.payload) ||
+                                      HasFlipbookChoice(std::get<PayloadFlipbookFinished>(event.payload).componentIndex,
+                                                        std::get<PayloadFlipbookFinished>(event.payload).entryID, ownerID));
 
                 if (hasSettings) {
                     EntrySettingsGap();
@@ -3653,6 +3667,9 @@ namespace ImGuiDrawFunctions {
                                 if (ImGui::DragFloat("##FirstDelay", &payload.firstDelay, 0.01f, 0.0f, 0.0f, "%.2f s"))
                                     payload.firstDelay = std::max(0.0f, payload.firstDelay);
                                 Tooltip(Get("editor.tooltip.events.first_delay").c_str());
+                            }
+                            else if constexpr (std::is_same_v<Payload, PayloadFlipbookFinished>) {
+                                DrawFlipbookFinishedSettings(payload, ownerID);
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadLuaSignal>) {
                                 Property(Get("events.signal_name").c_str());
@@ -3857,6 +3874,173 @@ namespace ImGuiDrawFunctions {
                 break;
             }
         }
+    }
+
+    // Which of the owner's Flipbooks, only asked when it has several (or the
+    // picked one is gone). With `anyKey`, -1 is an option. Returns the one
+    // picked, nullptr for any or a missing one.
+    static const ComponentFlipbook *DrawFlipbookWhichRow(int &componentIndex, const ID ownerID, const char *anyKey) {
+        const auto flipbooks = LevelManager::CurrentLevel().flipbooks.GetAll(ownerID);
+        const int count = static_cast<int>(flipbooks.size());
+
+        if (count > 1 || componentIndex >= count) {
+            // Numbered as in the inspector, with what it plays.
+            const auto label = [&](const int index) {
+                if (index < 0 && anyKey != nullptr) return Get(anyKey);
+                if (index < 0 || index >= count) return Get("events.field.missing_component");
+                const std::string name = FlipbookSystem::CurrentName(*flipbooks[index]);
+                return Get("component.flipbook") + " " + std::to_string(index + 1) + (name.empty() ? "" : " (" + name + ")");
+            };
+
+            Property(Get("events.field.which").c_str());
+            if (SearchCombo::Begin("##WhichFlipbook", label(componentIndex).c_str())) {
+                for (int i = anyKey != nullptr ? -1 : 0; i < count; ++i)
+                    if (SearchCombo::Item(label(i).c_str(), i == componentIndex)) componentIndex = i;
+                SearchCombo::End();
+            }
+            Tooltip(Get("editor.tooltip.events.flipbook_which").c_str());
+        }
+
+        // "Any" of one is that one.
+        if (componentIndex < 0) return count == 1 ? flipbooks[0] : nullptr;
+        return componentIndex < count ? flipbooks[componentIndex] : nullptr;
+    }
+
+    // A row of the Flipbook's list, `noneKey` for 0. Left out when there's no
+    // list to pick from, unless a row that's gone is still picked.
+    static void DrawFlipbookEntryRow(std::uint32_t &entryID, const ComponentFlipbook *flipbook, const char *noneKey, const char *tooltipKey) {
+        const FlipbookEntry *picked = flipbook != nullptr ? FlipbookSystem::FindEntry(*flipbook, entryID) : nullptr;
+        if ((flipbook == nullptr || flipbook->flipbooks.empty()) && entryID == 0) return;
+
+        const auto label = [](const FlipbookEntry &entry) { return entry.name.empty() ? Get("component.flipbook.unnamed") : entry.name; };
+
+        Property(Get("component.flipbook").c_str());
+        const std::string preview = picked != nullptr ? label(*picked) : Get(entryID == 0 ? noneKey : "events.field.missing");
+        if (SearchCombo::Begin("##FlipbookEntry", preview.c_str())) {
+            if (SearchCombo::Item(Get(noneKey).c_str(), entryID == 0)) entryID = 0;
+            if (flipbook != nullptr)
+                for (const FlipbookEntry &entry : flipbook->flipbooks)
+                    if (SearchCombo::Item((label(entry) + "##" + std::to_string(entry.id)).c_str(), entry.id == entryID)) entryID = entry.id;
+            SearchCombo::End();
+        }
+        Tooltip(Get(tooltipKey).c_str());
+    }
+
+    static void DrawFlipbookFinishedSettings(PayloadFlipbookFinished &finished, const ID ownerID) {
+        const int oldIndex = finished.componentIndex;
+        const ComponentFlipbook *flipbook = DrawFlipbookWhichRow(finished.componentIndex, ownerID, "events.flipbook.any");
+        if (finished.componentIndex != oldIndex) finished.entryID = 0; // another list's rows
+        DrawFlipbookEntryRow(finished.entryID, flipbook, "events.flipbook.any", "editor.tooltip.events.flipbook_finished_entry");
+
+        // It would never fire.
+        const FlipbookEntry *entry = flipbook != nullptr ? FlipbookSystem::FindEntry(*flipbook, finished.entryID) : nullptr;
+        if (entry != nullptr && FlipbookRowLoopMode(*entry).value_or(FlipbookLoopMode::Once) != FlipbookLoopMode::Once) {
+            Property("");
+            WarningText(Get("events.flipbook.warning.loops").c_str());
+        }
+    }
+
+    static void DrawPlayFlipbookSettings(PayloadDispatchEntityPlayFlipbook &play, const ID ownerID) {
+        const int oldIndex = play.componentIndex;
+        const ComponentFlipbook *flipbook = DrawFlipbookWhichRow(play.componentIndex, ownerID, nullptr);
+        if (play.componentIndex != oldIndex) play.entryID = 0;
+        DrawFlipbookEntryRow(play.entryID, flipbook, "events.flipbook.current", "editor.tooltip.dispatches.flipbook_entry");
+
+        Property(Get("events.flipbook.restart").c_str());
+        ImGui::Checkbox("##Restart", &play.restart);
+        Tooltip(Get("editor.tooltip.dispatches.flipbook_restart").c_str());
+
+        // Only means something with priorities to ignore.
+        if ((flipbook != nullptr && flipbook->usePriority) || play.force) {
+            Property(Get("events.flipbook.force").c_str());
+            ImGui::Checkbox("##Force", &play.force);
+            Tooltip(Get("editor.tooltip.dispatches.flipbook_force").c_str());
+        }
+    }
+
+    constexpr std::pair<FlipbookCallTarget, const char *> kFlipbookCallTargetOptions[] = {
+        {FlipbookCallTarget::SELF, "flipbook_editor.call_target.self"},
+        {FlipbookCallTarget::TAGGED, "flipbook_editor.call_target.tagged"},
+        {FlipbookCallTarget::EVENT_TAG, "flipbook_editor.call_target.event_tag"}
+    };
+
+    bool DrawFlipbookFrameCalls(std::vector<FlipbookFrameCall> &calls, const std::string &flipbookFile) {
+        const std::vector<FlipbookFrameCall> before = calls;
+        const Level &level = LevelManager::CurrentLevel();
+        int toRemove = -1;
+
+        // The entities here that play this file: what "this entity" can be.
+        std::vector<std::pair<EventOwnerKind, ID> > players;
+        for (const ComponentFlipbook &flipbook : level.flipbooks.components)
+            if (flipbook.flipbookFileName == flipbookFile || FlipbookSystem::FindEntryByFile(flipbook, flipbookFile) != nullptr)
+                players.emplace_back(EventOwnerKind::ENTITY, flipbook.ownerID);
+
+        for (size_t i = 0; i < calls.size(); ++i) {
+            FlipbookFrameCall &call = calls[i];
+            ImGui::PushID(static_cast<int>(i));
+
+            if (BeginProperties("##FrameCall")) {
+                Property(Get("events.call").c_str());
+                FieldWidth(WidthBeforeButtons({"x"}));
+                const FlipbookCallTarget oldTarget = call.target;
+                // A tag and an event tag are different lists.
+                if (DrawEnumCombo("##Target", call.target, kFlipbookCallTargetOptions) && call.target != oldTarget) call.tag = NO_TAG;
+                Tooltip(Get("editor.tooltip.flipbook_editor.call_target").c_str());
+
+                ImGui::SameLine();
+                if (SmallDangerButton("x")) toRemove = static_cast<int>(i);
+                Tooltip(Get("editor.tooltip.events.call_remove").c_str());
+
+                if (call.target != FlipbookCallTarget::SELF) {
+                    const bool eventTag = call.target == FlipbookCallTarget::EVENT_TAG;
+                    Property(Get(eventTag ? "events.link_tag" : "flipbook_editor.call_tag").c_str());
+                    bool useTag = call.tag != NO_TAG;
+                    if (DrawTagCombo("##Tag", call.tag, eventTag ? TagRegistry::TagKind::EVENT : TagRegistry::TagKind::NORMAL, &useTag) && !useTag)
+                        call.tag = NO_TAG;
+                }
+
+                if (call.target != FlipbookCallTarget::EVENT_TAG) {
+                    std::vector<std::pair<EventOwnerKind, ID> > targets = players;
+                    if (call.target == FlipbookCallTarget::TAGGED) {
+                        DirectCall tagged;
+                        tagged.target = CallTarget::TAGGED;
+                        tagged.targetTag = call.tag;
+                        targets = EditorCallTargets(level, tagged, EventOwnerKind::ENTITY, INVALID_ID);
+                    }
+                    const std::map<std::string, int> names = CallableNames(level, targets, false);
+
+                    Property(Get("events.call_dispatch").c_str());
+                    const std::string preview = call.dispatch.empty() ? Get("events.call.pick_dispatch") : call.dispatch;
+                    if (SearchCombo::Begin("##Dispatch", preview.c_str(), 0, SearchCombo::Flags_AlwaysSearch | SearchCombo::Flags_TypedText,
+                                           Get("events.call.type_name").c_str())) {
+                        if (SearchCombo::SubmittedText() && !SearchCombo::Text().empty()) call.dispatch = SearchCombo::Text();
+                        for (const auto &[name, count] : names)
+                            if (SearchCombo::Item(name.c_str(), name == call.dispatch)) call.dispatch = name;
+                        if (names.empty()) ImGui::TextDisabled("%s", Get("events.call.no_names").c_str());
+                        SearchCombo::End();
+                    }
+                    Tooltip(Get("editor.tooltip.flipbook_editor.call_dispatch").c_str());
+
+                    // Only what this level can tell; others may answer elsewhere.
+                    if (!call.dispatch.empty() && !targets.empty() && !names.contains(call.dispatch)) {
+                        Property("");
+                        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                        ImGui::TextWrapped("%s", Get("flipbook_editor.call_unanswered").c_str());
+                        ImGui::PopStyleColor();
+                    }
+                }
+                EndProperties();
+            }
+
+            ImGui::PopID();
+        }
+
+        if (toRemove >= 0) calls.erase(calls.begin() + toRemove);
+
+        if (ImGui::Button(Get("flipbook_editor.call_add").c_str(), ImVec2(-FLT_MIN, 0.0f))) calls.emplace_back();
+        Tooltip(Get("editor.tooltip.flipbook_editor.call_add").c_str());
+
+        return calls != before;
     }
 
     // The Call Lua Function card: the owner's scripts (a floor's are its
@@ -4273,7 +4457,8 @@ namespace ImGuiDrawFunctions {
                            !std::is_same_v<Payload, PayloadDispatchResume> &&
                            !std::is_same_v<Payload, PayloadDispatchQuit> &&
                            !std::is_same_v<Payload, PayloadDispatchClearSavedStates>;
-                }, dispatch.payload);
+                }, dispatch.payload) && (!std::holds_alternative<PayloadDispatchEntityStopFlipbook>(dispatch.payload) ||
+                                         HasFlipbookChoice(std::get<PayloadDispatchEntityStopFlipbook>(dispatch.payload).componentIndex, 0, ownerID));
 
                 if (hasSettings) {
                     EntrySettingsGap();
@@ -4527,6 +4712,12 @@ namespace ImGuiDrawFunctions {
                                     payload.damage = std::max(payload.damage, 0.0f);
                                     Tooltip(Get("editor.tooltip.dispatches.monster_ai_damage").c_str());
                                 }
+                            }
+                            else if constexpr (std::is_same_v<Payload, PayloadDispatchEntityPlayFlipbook>) {
+                                DrawPlayFlipbookSettings(payload, ownerID);
+                            }
+                            else if constexpr (std::is_same_v<Payload, PayloadDispatchEntityStopFlipbook>) {
+                                DrawFlipbookWhichRow(payload.componentIndex, ownerID, nullptr);
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadDispatchNoiseAlert>) {
                                 Property(Get("events.noise.target").c_str());

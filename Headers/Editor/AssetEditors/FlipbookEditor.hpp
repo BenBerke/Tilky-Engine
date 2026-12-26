@@ -15,8 +15,8 @@
 // The .fpk editor, opened by double-clicking a flipbook in the Asset Browser.
 // Each open file gets its own window: playback settings, a Play/Stop
 // preview, and the frame list (add, rename, reorder by dragging, duplicate,
-// delete). A frame's Edit button opens its 8 texture slots and event
-// function in a second window. Owned by AssetBrowser, so every editor that
+// delete). A frame's Edit button opens its 8 texture slots, event function
+// and dispatch calls in a second window. Owned by AssetBrowser, so every editor that
 // hosts the browser can show it.
 class FlipbookEditor {
 public:

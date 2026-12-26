@@ -18,6 +18,8 @@
 #include "Headers/Objects/Wall.hpp"
 #include "Headers/Objects/Components.hpp"
 
+struct FlipbookFrameCall;
+
 // ImGuiDrawFunctions.hpp
 // Shared inspector/menu drawing functions for Map Editor and Runtime Editor.
 
@@ -247,6 +249,11 @@ namespace ImGuiDrawFunctions {
     // The 8 directional texture slots, laid out as a compass for 90/45-degree
     // sprites. Shared by the Sprite inspector and the flipbook editor.
     void DrawDirectionalTextureSlots(std::array<std::string, 8>& textures, SideCount sideCount);
+
+    // The dispatches a flipbook frame calls, for the flipbook editor. The
+    // names offered are those of the level's entities playing `flipbookFile`
+    // (or having the tag). True when something changed.
+    bool DrawFlipbookFrameCalls(std::vector<FlipbookFrameCall>& calls, const std::string& flipbookFile);
 
     // ── Prefab instance marks ─────────────────────────────────────────────────
     // Between BeginPrefabFields and EndPrefabFields, each PrefabField scope

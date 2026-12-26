@@ -31,6 +31,33 @@ namespace {
         if (errorMessage != nullptr) *errorMessage = message;
     }
 
+    // File names, never change.
+    constexpr std::pair<FlipbookCallTarget, const char*> CALL_TARGET_NAMES[] = {
+        {FlipbookCallTarget::SELF, "self"},
+        {FlipbookCallTarget::TAGGED, "tagged"},
+        {FlipbookCallTarget::EVENT_TAG, "event_tag"},
+    };
+
+    // "tag" is one of the keys TagIdsInUse looks for.
+    json FrameCallToJson(const FlipbookFrameCall& call) {
+        json data = {{"tag", call.tag}, {"dispatch", call.dispatch}};
+        for (const auto& [target, name] : CALL_TARGET_NAMES)
+            if (target == call.target) data["target"] = name;
+        return data;
+    }
+
+    // False for a target this engine doesn't know.
+    bool FrameCallFromJson(const json& data, FlipbookFrameCall& call) {
+        const std::string targetName = data.value("target", std::string{});
+        const auto it = std::ranges::find_if(CALL_TARGET_NAMES, [&](const auto& entry) { return targetName == entry.second; });
+        if (it == std::end(CALL_TARGET_NAMES)) return false;
+
+        call.target = it->first;
+        call.tag = data.value("tag", NO_TAG);
+        call.dispatch = data.value("dispatch", std::string{});
+        return true;
+    }
+
     json FlipbookToJson(const FlipbookAsset& asset) {
         json frames = json::array();
 
@@ -41,6 +68,9 @@ namespace {
                 {"duration", frame.duration},
                 {"eventFunction", frame.eventFunction},
             });
+
+            // Only where there are any, so other files stay as they were.
+            for (const FlipbookFrameCall& call : frame.calls) frames.back()["calls"].push_back(FrameCallToJson(call));
         }
 
         return json{
@@ -67,6 +97,11 @@ namespace {
             frame.name = frameJson.value("name", std::string{});
             frame.duration = frameJson.value("duration", 0.0f);
             frame.eventFunction = frameJson.value("eventFunction", std::string{});
+
+            for (const json& callJson : frameJson.value("calls", json::array())) {
+                if (FlipbookFrameCall call; FrameCallFromJson(callJson, call)) frame.calls.push_back(std::move(call));
+                else spdlog::warn("Flipbook frame '{}': skipped a call with an unknown target", frame.name);
+            }
 
             if (frameJson.contains("textures")) frame.textures = frameJson.at("textures").get<std::array<std::string, 8>>();
 

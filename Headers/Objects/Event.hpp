@@ -539,6 +539,20 @@ struct PayloadPathfinderStoppedMoving {
     bool operator==(const PayloadPathfinderStoppedMoving&) const = default;
 };
 
+// A flipbook that plays once got to its end, also when it goes on to its Then
+// Play. Never for one that loops or was stopped. The instigator is the entity
+// itself. See FlipbookSystem.
+struct PayloadFlipbookFinished {
+    static constexpr EventOwnerMask owners = OwnerBit(EventOwnerKind::ENTITY);
+    static constexpr bool needsFlipbook = true;
+    transKey translationKey = "event.flipbook_finished";
+    transKey saveName = "flipbook_finished"; // level file name, never change
+    bool operator==(const PayloadFlipbookFinished&) const = default;
+
+    int componentIndex = -1;   // which of the owner's Flipbooks (inspector order), -1 = any
+    std::uint32_t entryID = 0; // FlipbookEntry::id in that component's list, 0 = any
+};
+
 // Monster AI events (see MonsterAISystem). It decides; these are where the
 // user's attack, sound and animation go. The target (the attacker for Pain)
 // is the instigator and what the tag filter checks.
@@ -1325,6 +1339,31 @@ struct PayloadDispatchEntityPathfinder {
     float seconds = 1.0f;     // PAUSE
 };
 
+// Plays a flipbook on the owner, like Flipbook:Play / ForcePlay in Lua.
+struct PayloadDispatchEntityPlayFlipbook {
+    static constexpr EventOwnerMask owners = OwnerBit(EventOwnerKind::ENTITY);
+    static constexpr bool needsFlipbook = true;
+    transKey translationKey = "event.dispatch.entity.play_flipbook";
+    transKey saveName = "dispatch.entity.play_flipbook"; // level file name, never change
+    bool operator==(const PayloadDispatchEntityPlayFlipbook&) const = default;
+
+    int componentIndex = 0;    // which of the owner's Flipbooks (inspector order)
+    std::uint32_t entryID = 0; // FlipbookEntry::id in its list, 0 = the one it's on
+    bool restart = false;      // from the first frame, even if it's already playing
+    bool force = false;        // ignores Use Priority
+};
+
+// Stops the owner's flipbook on its first frame, like Flipbook:Stop in Lua.
+struct PayloadDispatchEntityStopFlipbook {
+    static constexpr EventOwnerMask owners = OwnerBit(EventOwnerKind::ENTITY);
+    static constexpr bool needsFlipbook = true;
+    transKey translationKey = "event.dispatch.entity.stop_flipbook";
+    transKey saveName = "dispatch.entity.stop_flipbook"; // level file name, never change
+    bool operator==(const PayloadDispatchEntityStopFlipbook&) const = default;
+
+    int componentIndex = 0;
+};
+
 // What a Monster AI dispatch does to its owner's Monster AI (its first).
 enum class MonsterAIAction : uint8_t {
     WAKE_ON_PLAYER = 0,     // chase the player
@@ -1581,7 +1620,8 @@ using EventPayload = std::variant<
     PayloadKeyPress, PayloadKeyRelease, PayloadPathfinderArrived,
     PayloadPathfinderBlocked, PayloadPathfinderStuck, PayloadPathfinderStartedMoving, PayloadPathfinderStoppedMoving,
     PayloadMonsterTargetSpotted, PayloadMonsterTargetLost, PayloadMonsterMeleeReady, PayloadMonsterMissileReady,
-    PayloadMonsterPain, PayloadMonsterActive, PayloadMonsterDied>;
+    PayloadMonsterPain, PayloadMonsterActive, PayloadMonsterDied,
+    PayloadFlipbookFinished>;
 
 using DispatchPayload = std::variant<
     PayloadDispatchLineSetColor, PayloadDispatchLineSetTexture, PayloadDispatchLineSetCollision,
@@ -1597,7 +1637,7 @@ using DispatchPayload = std::variant<
     PayloadDispatchChangeTag, PayloadDispatchSpawnPrefab, PayloadDispatchPlaySound, PayloadDispatchShowMessage,
     PayloadDispatchRelay, PayloadDispatchResetEvent, PayloadDispatchLoadLevel, PayloadDispatchSaveGame, PayloadDispatchLoadGame, PayloadDispatchChangeVariable, PayloadDispatchClearSavedStates,
     PayloadDispatchPause, PayloadDispatchResume, PayloadDispatchQuit, PayloadDispatchSetUIText, PayloadDispatchMusic,
-    PayloadDispatchEmitParticles>;
+    PayloadDispatchEmitParticles, PayloadDispatchEntityPlayFlipbook, PayloadDispatchEntityStopFlipbook>;
 
 template <typename Payload>
 [[nodiscard]] constexpr EventOwnerMask GetOwners(const Payload& payload) noexcept {
@@ -1620,6 +1660,10 @@ inline constexpr bool NeedsPathfinder = requires { requires Payload::needsPathfi
 // Payloads that only go on an entity with a Monster AI.
 template <typename Payload>
 inline constexpr bool NeedsMonsterAI = requires { requires Payload::needsMonsterAI; };
+
+// Payloads that only go on an entity with a Flipbook.
+template <typename Payload>
+inline constexpr bool NeedsFlipbook = requires { requires Payload::needsFlipbook; };
 
 template <typename Payload>
 [[nodiscard]] constexpr const char* GetTranslationKey(const Payload& payload) noexcept {

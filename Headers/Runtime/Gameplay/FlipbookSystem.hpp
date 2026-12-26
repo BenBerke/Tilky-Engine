@@ -8,8 +8,11 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "Headers/Objects/Level.hpp"
+
+struct FlipbookFrameCall;
 
 /// Plays every ComponentFlipbook: advances frames and copies the current
 /// frame's textures into the driven sprite - a Sprite on a world entity, or
@@ -21,13 +24,23 @@ namespace FlipbookSystem {
     // false if none of them defines the function.
     using EventDispatcher = std::function<bool(ID entityID, const std::string& functionName, const std::string& frameName)>;
 
+    // The event system's side.
+    struct Notices {
+        // Playback reached a frame that calls dispatches.
+        std::function<void(ID entityID, const std::vector<FlipbookFrameCall>& calls)> frameCalls;
+        // A flipbook that plays once got to its end. `entryID` is its list
+        // row, 0 = a file that isn't in the list.
+        std::function<void(ID entityID, ComponentInstanceID flipbookID, std::uint32_t entryID)> finished;
+    };
+
     // Resets every flipbook, shows its first frame and starts the ones whose
     // file has playOnStart. Call once the level's scripts have started.
     void Start(Level& level);
 
-    // After scripts, before rendering. Fires frame events through `dispatch`
-    // once every flipbook has been advanced.
-    void Update(Level& level, float deltaTime, const EventDispatcher& dispatch);
+    // After scripts, before rendering. Once every flipbook has been advanced,
+    // fires frame events through `dispatch` and `notices`, in the order they
+    // happened.
+    void Update(Level& level, float deltaTime, const EventDispatcher& dispatch, const Notices& notices);
 
     // True if the flipbook's owner is a UI entity (it has a UITransform), so
     // it drives a UI Sprite instead of a Sprite.

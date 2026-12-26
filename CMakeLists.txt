@@ -1013,6 +1013,7 @@ set(TILKY_EDITOR_SOURCES
         Headers/Math/MathFunctions.hpp
         Headers/Objects/Linedef.hpp
         Headers/Engine/Profiler/Profiler.hpp
+        src/Engine/Profiler.cpp
 )
 
 # ============================================================

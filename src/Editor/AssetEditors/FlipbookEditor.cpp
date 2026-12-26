@@ -18,6 +18,7 @@
 #include "Headers/Editor/Widgets/ImGuiDrawFunctions.hpp"
 #include "Headers/Engine/Local/Local.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
+#include "Headers/TagRegistry.hpp"
 #include "External/tracy/profiler/src/profiler/IconsFontAwesome6.h"
 
 namespace fs = std::filesystem;
@@ -155,6 +156,23 @@ namespace {
         ImGui::TextUnformatted(label.c_str());
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-FLT_MIN);
+    }
+
+    // "Footstep()  -> Attack, Wall Hit": what reaching the frame does.
+    std::string FrameEventText(const FlipbookFrame& frame) {
+        std::string text = frame.eventFunction.empty() ? "" : frame.eventFunction + "()";
+
+        std::string calls;
+        for (const FlipbookFrameCall& call : frame.calls) {
+            if (call.target != FlipbookCallTarget::SELF && call.tag == NO_TAG) continue; // none picked
+            const std::string name = call.target == FlipbookCallTarget::EVENT_TAG
+                                         ? TagRegistry::GetName(call.tag).value_or(Get("tags.missing"))
+                                         : call.dispatch;
+            if (!name.empty()) calls += (calls.empty() ? "-> " : ", ") + name;
+        }
+
+        if (!text.empty() && !calls.empty()) text += "  ";
+        return text + calls;
     }
 
     std::string FormatSeconds(const float seconds) {
@@ -518,11 +536,11 @@ void FlipbookEditor::DrawPreview(Document& document) {
     ImGui::SameLine();
     ImGui::TextDisabled("%s", FormatSeconds(asset.FrameDuration(document.previewFrame)).c_str());
 
-    if (!shown.eventFunction.empty()) {
+    if (const std::string eventText = FrameEventText(shown); !eventText.empty()) {
         ImGui::SameLine();
         ImGui::TextColored(FlipbookIO::IsValidEventFunction(shown.eventFunction) ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled)
                                                                                   : FLIPBOOK_ERROR_COLOR,
-                           "%s()", shown.eventFunction.c_str());
+                           "%s", eventText.c_str());
     }
 
     ImGui::Spacing();
@@ -651,14 +669,13 @@ void FlipbookEditor::DrawFrameList(Document& document) {
             drawList->AddText(ImVec2(textX, textTop), ImGui::GetColorU32(ImGuiCol_Text), frame.name.c_str());
 
             // Second line: the frame's own duration (or the fps one, dimmer)
-            // and its event function, red when the name isn't valid.
+            // and what it calls, red when the event function's name isn't valid.
             const std::string seconds = FormatSeconds(document.asset.FrameDuration(i));
             const ImU32 secondsColor = frame.duration > 0.0f ? ImGui::GetColorU32(ImGuiCol_Text, 0.75f)
                                                              : ImGui::GetColorU32(ImGuiCol_TextDisabled);
             drawList->AddText(ImVec2(textX, textTop + lineHeight), secondsColor, seconds.c_str());
 
-            if (!frame.eventFunction.empty()) {
-                const std::string event = frame.eventFunction + "()";
+            if (const std::string event = FrameEventText(frame); !event.empty()) {
                 const ImU32 eventColor = FlipbookIO::IsValidEventFunction(frame.eventFunction)
                                              ? ImGui::GetColorU32(ImGuiCol_TextDisabled)
                                              : ImGui::GetColorU32(FLIPBOOK_ERROR_COLOR);
@@ -832,6 +849,10 @@ void FlipbookEditor::DrawFrameEditorWindow(Document& document) {
             ImGui::TextWrapped("%s", reason.c_str());
             ImGui::PopStyleColor();
         }
+
+        ImGui::Spacing();
+        ImGui::SeparatorText(Get("flipbook_editor.calls").c_str());
+        if (ImGuiDrawFunctions::DrawFlipbookFrameCalls(frame.calls, ReferenceOf(document))) document.dirty = true;
 
         ImGui::Spacing();
         ImGui::SeparatorText(Get("flipbook_editor.textures").c_str());

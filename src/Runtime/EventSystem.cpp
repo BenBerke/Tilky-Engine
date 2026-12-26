@@ -5,6 +5,7 @@
 #include "Headers/Runtime/EventSystem.hpp"
 #include "Headers/Objects/Event.hpp"
 #include "Headers/Objects/EventFields.hpp"
+#include "Headers/Objects/FlipbookAsset.hpp"
 #include "Headers/Objects/Level.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/MapQueries.hpp"
@@ -18,6 +19,7 @@
 #include "Headers/Runtime/Sound/MusicPlayer.hpp"
 #include "Headers/Runtime/ObjectStateSaves.hpp"
 #include "Headers/Runtime/Gameplay/PathfinderSystem.hpp"
+#include "Headers/Runtime/Gameplay/FlipbookSystem.hpp"
 #include "Headers/Runtime/Gameplay/MonsterAISystem.hpp"
 #include "Headers/Runtime/Gameplay/ParticleSystem.hpp"
 #include "Headers/Objects/Prefab.hpp"
@@ -519,6 +521,15 @@ namespace {
             state.remaining = std::max(0.0f, state.remaining - (state.realTime ? realDeltaTime : deltaTime));
             return state.remaining <= 0.0f && state.calls == 0;
         });
+    }
+
+    // The owner's `index`-th Flipbook (inspector order), or nullptr, reported.
+    ComponentFlipbook* FlipbookAt(Level& level, const ID ownerID, const int index, const char* dispatchName) {
+        const auto flipbooks = level.flipbooks.GetAll(ownerID);
+        if (index >= 0 && index < static_cast<int>(flipbooks.size())) return flipbooks[index];
+
+        spdlog::warn("{} dispatch on entity {} skipped: it has no such Flipbook", dispatchName, ownerID);
+        return nullptr;
     }
 
     // Runs the dispatches that aren't cooling down, now or after their delay.
@@ -3760,6 +3771,28 @@ namespace EventSystem {
                     case MonsterAIAction::HURT: MonsterAISystem::Hurt(level, *ai, instigatorID, monsterDispatch.damage); break;
                 }
             },
+            [&](const PayloadDispatchEntityPlayFlipbook& play) {
+                ComponentFlipbook* flipbook = FlipbookAt(level, ownerID, play.componentIndex, "Play Flipbook");
+                if (!flipbook) return;
+
+                if (play.entryID == 0) {
+                    FlipbookSystem::Play(*flipbook, {}, play.restart);
+                    return;
+                }
+
+                const FlipbookEntry* entry = FlipbookSystem::FindEntry(*flipbook, play.entryID);
+                if (!entry) {
+                    spdlog::warn("Play Flipbook dispatch on entity {} skipped: its flipbook is no longer in the list", ownerID);
+                    return;
+                }
+
+                // Held off by priority: it didn't run, so no flow follows.
+                if (!FlipbookSystem::PlayEntry(*flipbook, *entry, play.restart, play.force)) dispatchRefused = true;
+            },
+            [&](const PayloadDispatchEntityStopFlipbook& stop) {
+                if (ComponentFlipbook* flipbook = FlipbookAt(level, ownerID, stop.componentIndex, "Stop Flipbook"))
+                    FlipbookSystem::Stop(*flipbook);
+            },
             [&](const PayloadDispatchNoiseAlert& noise) {
                 const ID noiseTarget = noise.target == NoiseTarget::SELF ? (ownerKind == EventOwnerKind::ENTITY ? ownerID : INVALID_ID)
                                      : noise.target == NoiseTarget::INSTIGATOR ? instigatorID
@@ -4162,6 +4195,42 @@ namespace EventSystem {
     void FirePathfinderStuck(Level& level, const ID entityID) { FireEntityNotice<PayloadPathfinderStuck>(level, entityID, INVALID_ID); }
     void FirePathfinderStartedMoving(Level& level, const ID entityID) { FireEntityNotice<PayloadPathfinderStartedMoving>(level, entityID, INVALID_ID); }
     void FirePathfinderStoppedMoving(Level& level, const ID entityID) { FireEntityNotice<PayloadPathfinderStoppedMoving>(level, entityID, INVALID_ID); }
+
+    void FireFlipbookFinished(Level& level, const ID entityID, const std::uint64_t flipbookID, const std::uint32_t entryID) {
+        if (!running || !IsEnabledEntity(level, entityID)) return;
+
+        int index = -1;
+        const auto flipbooks = level.flipbooks.GetAll(entityID);
+        for (size_t i = 0; i < flipbooks.size(); ++i)
+            if (flipbooks[i]->instanceID == flipbookID) index = static_cast<int>(i);
+        if (index == -1) return; // removed by an event before this one
+
+        FireEvents<PayloadFlipbookFinished>(level, EventOwnerKind::ENTITY, entityID, entityID, EntityTags(level, entityID),
+            [&](const PayloadFlipbookFinished& finished) {
+                return (finished.componentIndex < 0 || finished.componentIndex == index) &&
+                       (finished.entryID == 0 || finished.entryID == entryID);
+            });
+    }
+
+    void RunFlipbookFrameCalls(Level& level, const ID entityID, const std::vector<FlipbookFrameCall>& calls) {
+        for (const FlipbookFrameCall& call : calls) {
+            // Every time: a call before this one can disable the entity.
+            if (!running || !IsEnabledEntity(level, entityID)) return;
+
+            if (call.target != FlipbookCallTarget::SELF && call.tag == NO_TAG) continue; // none picked
+
+            if (call.target == FlipbookCallTarget::EVENT_TAG) {
+                RunDispatches(level, call.tag, entityID);
+                continue;
+            }
+
+            DirectCall direct;
+            direct.target = call.target == FlipbookCallTarget::TAGGED ? CallTarget::TAGGED : CallTarget::SELF;
+            direct.targetTag = call.tag;
+            direct.dispatch = call.dispatch;
+            RunCall(level, direct, EventOwnerKind::ENTITY, entityID, entityID);
+        }
+    }
 
     void FireMonsterTargetSpotted(Level& level, const ID entityID, const ID otherID) { FireEntityNotice<PayloadMonsterTargetSpotted>(level, entityID, otherID); }
     void FireMonsterTargetLost(Level& level, const ID entityID) { FireEntityNotice<PayloadMonsterTargetLost>(level, entityID, INVALID_ID); }
