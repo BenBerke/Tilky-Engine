@@ -58,7 +58,7 @@ It's greyed out for a clip that already stays in place. Neither one moves the en
 
 Press **Add Clip** to turn the component into a list, such as Idle, Walk and Attack. Each row has a
 **Name**, **Animation File**, **Clip**, **Loop**, **Speed** and **Then Play**, and the list has **Start With** and **Use
-Priority**. They work exactly as in a [Flipbook's list](Flipbook.md#several-flipbooks).
+Priority**. Then Play is greyed out unless the clip plays **Once**. They work exactly as in a [Flipbook's list](Flipbook.md#several-flipbooks).
 
 ### Clips from other files
 

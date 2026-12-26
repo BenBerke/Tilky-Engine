@@ -638,7 +638,7 @@ void ModelAnimationEditor::DrawClipSettings(Document& document) {
             SearchCombo::End();
         }
         ImGui::EndDisabled();
-        ImGuiDrawFunctions::Tooltip(Get(travels ? "editor.tooltip.model_animation_editor.root_motion" : "editor.tooltip.model_animation_editor.root_motion_none").c_str());
+        ImGuiDrawFunctions::TooltipEvenDisabled(Get(travels ? "editor.tooltip.model_animation_editor.root_motion" : "editor.tooltip.model_animation_editor.root_motion_none").c_str());
     }
     ImGui::EndTable();
 

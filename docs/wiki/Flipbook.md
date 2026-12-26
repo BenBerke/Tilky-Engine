@@ -56,7 +56,7 @@ Each row has:
 | **Flipbook File** | The `.fpk`. |
 | **Loop** | **Same as File**, or a loop mode that replaces the file's here. |
 | **Speed** | Times the component's own Speed. |
-| **Then Play** | Only for flipbooks that play once: the one that follows when it finishes, e.g. Attack, then Idle. **Nothing** stays on the last frame. |
+| **Then Play** | The one that follows when it finishes, e.g. Attack, then Idle. Greyed out unless **Loop** is Once. **Nothing** stays on the last frame. |
 
 **Start With** picks the one shown when the level starts. Drag a row's header to reorder it. During
 Play, the name of the one being shown is in the accent colour.

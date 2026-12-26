@@ -901,6 +901,10 @@ namespace ImGuiDrawFunctions {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ShowWrappedTooltip(text);
     }
 
+    void TooltipEvenDisabled(const char *text) {
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) ShowWrappedTooltip(text);
+    }
+
     // Runtime-safe inspector window flags:
     // NoNav prevents the window from stealing keyboard focus (WASD stays functional).
     static constexpr ImGuiWindowFlags kInspectorFlags =
@@ -1594,20 +1598,22 @@ namespace ImGuiDrawFunctions {
                     InputOrDrag(LabelRow(Get("component.flipbook.speed")).c_str(), &entry.speed, draggable, 0.01f);
                     Tooltip(Get("editor.tooltip.component.flipbook.row_speed").c_str());
 
-                    if (FlipbookRowLoopMode(entry) == FlipbookLoopMode::Once) {
-                        const FlipbookEntry *next = FlipbookSystem::FindEntry(c, entry.thenPlay);
-                        const std::string nothing = Get("component.flipbook.then_play.nothing");
-                        if (SearchCombo::Begin(LabelRow(Get("component.flipbook.then_play")).c_str(), next != nullptr ? next->name.c_str() : nothing.c_str())) {
-                            if (SearchCombo::Item(nothing.c_str(), next == nullptr)) entry.thenPlay = 0;
-                            for (const FlipbookEntry &other : c.flipbooks) {
-                                if (other.id == entry.id) continue;
-                                const std::string label = (other.name.empty() ? Get("component.flipbook.unnamed") : other.name) + "##" + std::to_string(other.id);
-                                if (SearchCombo::Item(label.c_str(), next == &other)) entry.thenPlay = other.id;
-                            }
-                            SearchCombo::End();
+                    // Greyed out for one that never finishes.
+                    const bool finishes = FlipbookRowLoopMode(entry) == FlipbookLoopMode::Once;
+                    ImGui::BeginDisabled(!finishes);
+                    const FlipbookEntry *next = FlipbookSystem::FindEntry(c, entry.thenPlay);
+                    const std::string nothing = Get("component.flipbook.then_play.nothing");
+                    if (SearchCombo::Begin(LabelRow(Get("component.flipbook.then_play")).c_str(), next != nullptr ? next->name.c_str() : nothing.c_str())) {
+                        if (SearchCombo::Item(nothing.c_str(), next == nullptr)) entry.thenPlay = 0;
+                        for (const FlipbookEntry &other : c.flipbooks) {
+                            if (other.id == entry.id) continue;
+                            const std::string label = (other.name.empty() ? Get("component.flipbook.unnamed") : other.name) + "##" + std::to_string(other.id);
+                            if (SearchCombo::Item(label.c_str(), next == &other)) entry.thenPlay = other.id;
                         }
-                        Tooltip(Get("editor.tooltip.component.flipbook.then_play").c_str());
+                        SearchCombo::End();
                     }
+                    ImGui::EndDisabled();
+                    TooltipEvenDisabled(Get(finishes ? "editor.tooltip.component.flipbook.then_play" : "editor.tooltip.component.flipbook.then_play_loops").c_str());
 
                     for (const std::string &problem : problems) WarningText(problem.c_str());
                     ImGui::TreePop();
@@ -2057,19 +2063,21 @@ namespace ImGuiDrawFunctions {
                     InputOrDrag(LabelRow(Get("component.flipbook.speed")).c_str(), &entry.speed, draggable, 0.01f);
                     Tooltip(Get("editor.tooltip.component.model_animation.row_speed").c_str());
 
-                    if (ModelClipLoopMode(c, entry) == FlipbookLoopMode::Once) {
-                        const ModelAnimationEntry *next = ModelAnimationSystem::FindEntry(c, entry.thenPlay);
-                        const std::string nothing = Get("component.flipbook.then_play.nothing");
-                        if (SearchCombo::Begin(LabelRow(Get("component.flipbook.then_play")).c_str(), next != nullptr ? next->name.c_str() : nothing.c_str())) {
-                            if (SearchCombo::Item(nothing.c_str(), next == nullptr)) entry.thenPlay = 0;
-                            for (const ModelAnimationEntry &other : c.clips)
-                                if (other.id != entry.id &&
-                                    SearchCombo::Item((ModelClipLabel(other) + "##" + std::to_string(other.id)).c_str(), next == &other))
-                                    entry.thenPlay = other.id;
-                            SearchCombo::End();
-                        }
-                        Tooltip(Get("editor.tooltip.component.model_animation.then_play").c_str());
+                    // Greyed out for one that never finishes.
+                    const bool finishes = ModelClipLoopMode(c, entry) == FlipbookLoopMode::Once;
+                    ImGui::BeginDisabled(!finishes);
+                    const ModelAnimationEntry *next = ModelAnimationSystem::FindEntry(c, entry.thenPlay);
+                    const std::string nothing = Get("component.flipbook.then_play.nothing");
+                    if (SearchCombo::Begin(LabelRow(Get("component.flipbook.then_play")).c_str(), next != nullptr ? next->name.c_str() : nothing.c_str())) {
+                        if (SearchCombo::Item(nothing.c_str(), next == nullptr)) entry.thenPlay = 0;
+                        for (const ModelAnimationEntry &other : c.clips)
+                            if (other.id != entry.id &&
+                                SearchCombo::Item((ModelClipLabel(other) + "##" + std::to_string(other.id)).c_str(), next == &other))
+                                entry.thenPlay = other.id;
+                        SearchCombo::End();
                     }
+                    ImGui::EndDisabled();
+                    TooltipEvenDisabled(Get(finishes ? "editor.tooltip.component.model_animation.then_play" : "editor.tooltip.component.model_animation.then_play_loops").c_str());
 
                     if (missing) WarningText(Get("component.model_animation.missing_clip").c_str());
                     ImGui::TreePop();

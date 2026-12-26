@@ -240,6 +240,8 @@ namespace ImGuiDrawFunctions {
     void DrawPersistenceFields(Entity &entity);
     void SmallMetaText(const char* fmt, ...);
     void Tooltip(const char *text);
+    // Also on a greyed out item, to say why it is.
+    void TooltipEvenDisabled(const char *text);
     void BeginSection(const char *label);
     void FieldWidth(float width = 200.0f);
     void EndSection();
