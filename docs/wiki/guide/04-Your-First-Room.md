@@ -10,7 +10,7 @@ Copy the blank level, because it already has a player, a HUD and the menus.
 
 ## Change the room
 
-1. Right-click the room on the map. Its settings open in the inspector, under **Floor 1**.
+1. Press **R** for Sector Mode and right-click the room on the map. Its settings open in the inspector, under **Floor 1**.
 2. Set **Ceiling Height** to `320`.
 3. In the Asset Browser, open **Textures > Floors** and drag a picture onto the texture box in the **Floor** tab.
 4. Do the same in the **Ceiling** tab, with a picture from **Textures > Ceilings**.
@@ -31,7 +31,7 @@ The other drawing tools are on **1** to **6**, and the Editor Panel lists the ke
 
 ## Texture the walls
 
-1. Right-click a wall.
+1. Press **G** for Geometry Mode and right-click a wall.
 2. Under **Textures** in the inspector, drag a picture onto the texture box. `Textures/Brick`, `Stone`, `Metal` and
    `Technology` are good places to start.
 
@@ -44,7 +44,7 @@ Browser.
 
 ## Make a staircase
 
-1. Draw a thin rectangle, 32 deep, along one edge of your room.
+1. Press **R** to go back to Sector Mode, and draw a thin rectangle, 32 deep, along one edge of your room.
 2. Right-click it and set **Floor Height** to `16`.
 3. Draw two more beyond it, with floors at `32` and `48`, then a room at `64`.
 4. Make sure every ceiling is at least 80 above its floor, so the player fits.
@@ -61,6 +61,7 @@ Press **P** and walk up your stairs.
 
 | What you see | What to check |
 |---|---|
+| You can't select something on the map | Each mode only selects its own kind: **R** for rooms, **G** for walls, **E** for entities |
 | You can't walk between two rooms | Zoom in. They have to share an edge, with no gap. |
 | You can't climb a step | It's more than 24 high |
 | You can't fit through an opening | It's less than 56 high or 32 wide |

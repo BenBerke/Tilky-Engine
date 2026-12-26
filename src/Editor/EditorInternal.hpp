@@ -480,12 +480,10 @@ namespace MapEditorInternal {
     extern bool editingWall;
     extern ID selectedWallID;
 
-    // The canvas hover, recomputed every frame by HandleEditorInput() in
-    // every mode: at most one of hoveredWallID, hoveredLinedefID,
-    // hoveredEntityID and hoveredSectorID is set - the object under the
-    // cursor, in the right-click order (entity, wall or linedef, sector),
-    // except that Geometry and Linedef Mode hover their own walls or
-    // linedefs first. All INVALID_ID whenever ImGui has the mouse.
+    // The canvas hover, recomputed every frame by HandleEditorInput(): at
+    // most one of hoveredWallID, hoveredLinedefID, hoveredEntityID and
+    // hoveredSectorID is set - the object of the current mode's kind under
+    // the cursor. All INVALID_ID whenever ImGui has the mouse.
     // Read-only elsewhere, for the hover highlights.
     extern ID hoveredWallID;
     extern ID hoveredEntityID;
@@ -797,18 +795,6 @@ namespace MapEditorInternal {
 
     extern Vector3 hoveredSectorColor;
     extern Vector3 highlightedSectorColor;
-
-    // On: outside Sector Mode the hovered sector gets an outline (Sector
-    // Mode fills it). Off: sectors only hover in Sector Mode.
-    extern bool hoverSectorsInEveryMode;
-
-    // The 2D canvas's layer toggles. A layer that's off is dimmed and ignores
-    // the mouse (hover, clicks, box and paint select, Select All). Hierarchy
-    // rows and everything already selected keep working.
-    extern bool canvasLayerEntities;
-    extern bool canvasLayerWalls;
-    extern bool canvasLayerLinedefs;
-    extern bool canvasLayerSectors;
 
     extern Vector3 snapIndicatorColor;
 
@@ -2379,6 +2365,11 @@ namespace MapEditorInternal {
         ID nextCommentID = 1;
     };
 
+    // Entities remember which sector they're in by its place in the list.
+    // SectorIDsInOrder before that order changes, RemapSectorIndices after.
+    [[nodiscard]] std::vector<ID> SectorIDsInOrder(const Level& level);
+    void RemapSectorIndices(Level& level, const std::vector<ID>& oldOrder);
+
     struct EntitiesSnapshot {
         std::vector<Entity> entities;
         ID nextEntityID = 1;
@@ -2633,7 +2624,7 @@ namespace MapEditorInternal {
     // Makes the hierarchy row just drawn draggable (onto another row to
     // parent it, an entity also onto the Asset Browser). Used by both the Map
     // Editor's and the UI Editor's hierarchies. Defined in MapEditorUI.cpp.
-    void HierarchyRowDragSource(const char* payloadType, ID id, const std::string& label);
+    void HierarchyRowDragSource(const char* payloadType, ID id, const std::string& label, bool nests);
 
     // Small rounded count badge drawn SameLine after a hierarchy section
     // header. Defined in MapEditorUI.cpp.
@@ -2688,12 +2679,13 @@ namespace MapEditorInternal {
         float distance = 0.0f;
     };
 
-    // Everything under the cursor on clickable layers, in pick order: the
-    // current mode's kind first, then the closest, sectors last.
+    // What the current mode can select under the cursor, closest first: only
+    // entities in Entity Mode, sectors in Sector Mode, walls in Geometry Mode
+    // and linedefs in Linedef Mode.
     // Defined in MapEditorInput.cpp.
     [[nodiscard]] std::vector<CanvasPick> CanvasPicksAt(const Vector2& mouseWorld);
 
-    // Right click in any mode: opens the first of CanvasPicksAt. Clicking the
+    // Right click: opens the first of CanvasPicksAt. Clicking the
     // same spot again steps to the next one, and KEYBIND_PICK_MENU lists them
     // instead. Ctrl adds to / removes from the selection of that kind, without
     // stepping. Nothing under the cursor closes the inspector.

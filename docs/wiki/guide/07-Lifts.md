@@ -29,7 +29,7 @@ waits for you to step on, and goes back up.
 
 Press **P**. The lift looks like a raised wall. Press **E** on it, step on, and ride up.
 
-To make it look like a lift, right-click the wall that faces the room and put `Textures/Technology/PLAT1` in its **Bottom**
+To make it look like a lift, press **G** for Geometry Mode, right-click the wall that faces the room and put `Textures/Technology/PLAT1` in its **Bottom**
 tab. Give its floor `Textures/Floors/STEP2`.
 
 ## Other motions
@@ -44,7 +44,7 @@ tab. Give its floor `Textures/Floors/STEP2`.
 
 Tick **Once Only** if it should only ever work one time.
 
-To change a finished lift, right-click the sector and open **Dispatches** under **Floor 1**. The **Lift** dispatch has its
+To change a finished lift, right-click the sector in Sector Mode (**R**) and open **Dispatches** under **Floor 1**. The **Lift** dispatch has its
 speed, wait, sounds and heights.
 
 ## If something goes wrong

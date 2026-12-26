@@ -5,7 +5,7 @@ any sector.
 
 ## Put a preset on a floor
 
-1. Right-click a sector.
+1. In Sector Mode (**R**), right-click a sector.
 2. Click the **⋮** on its **Floor 1** header and choose **Apply Preset**, then pick one.
 
 You can also drag a preset from the **Presets** folder onto the sector. If you select several sectors first, they all
@@ -65,7 +65,7 @@ There are two ways to make one.
 
 1. From **Prefabs > Level Logic**, drag in a **Teleport Trigger** where the player steps on, and a **Teleport Destination** where they
    arrive. Turn the destination to choose which way they face.
-2. Right-click the trigger and find **Destination** under its **Teleporter** script.
+2. In Entity Mode (**E**), right-click the trigger and find **Destination** under its **Teleporter** script.
 3. Click **Pick**, then click the destination on the map.
 
 **With a sector,** if you want a whole pad to teleport: draw the pad, choose **Make Teleporter...** in its floor's **⋮** menu, and

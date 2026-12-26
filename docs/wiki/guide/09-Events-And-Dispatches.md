@@ -77,7 +77,7 @@ Press **P** and use the switch. For a second switch and door, make a new event t
 
 ## Try it: a monster that appears
 
-1. Place an enemy, right-click it and untick **Enabled** at the top of the inspector. It's now missing from the game until
+1. In Entity Mode (**E**), place an enemy, right-click it and untick **Enabled** at the top of the inspector. It's now missing from the game until
    something enables it.
 2. Add an **Enable** dispatch to it, with its **Tag** set to `Trigger 1`.
 3. Drag a **Walk Over Trigger** from **Prefabs/Level Logic** into a doorway. It sends on `Trigger 1`.

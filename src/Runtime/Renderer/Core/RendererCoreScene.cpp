@@ -68,7 +68,8 @@ namespace {
     // subtractive rule as floors and ceilings (light 255 = unlit color).
     // Fake contrast nudges that light by the wall's direction: +contrast for
     // a wall along Z, -contrast along X, smoothly in between (dz^2 - dx^2 of
-    // the unit direction), clamped so it never goes past full or zero light.
+    // the unit direction), clamped so it never goes past zero or full light
+    // (a sector lit above 255 has its own light as the limit).
     // The wall's color times the piece's own (its showing frame's color).
     Vector4 PieceColor(const Wall& wall, const WallPieces::WallPiece& piece) {
         const Vector4 own = wall.Surface(piece.slot).texture.ShownColor();
@@ -89,9 +90,9 @@ namespace {
             const float adjustment = contrast * (dz * dz - dx * dx) / lengthSq;
 
             light = {
-                std::clamp(light.x + adjustment, 0.0f, 255.0f),
-                std::clamp(light.y + adjustment, 0.0f, 255.0f),
-                std::clamp(light.z + adjustment, 0.0f, 255.0f)
+                std::clamp(light.x + adjustment, 0.0f, std::max(light.x, 255.0f)),
+                std::clamp(light.y + adjustment, 0.0f, std::max(light.y, 255.0f)),
+                std::clamp(light.z + adjustment, 0.0f, std::max(light.z, 255.0f))
             };
         }
 

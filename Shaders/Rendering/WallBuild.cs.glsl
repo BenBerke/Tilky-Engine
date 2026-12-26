@@ -389,7 +389,7 @@ vec4 LitWallColor(int slot, int facing) {
 
     if (uWallContrast != 0.0 && lengthSq > 0.0) {
         precise float adjustment = uWallContrast * (dz * dz - dx * dx) / lengthSq;
-        light = clamp(light + adjustment, 0.0, 255.0);
+        light = clamp(light + adjustment, vec3(0.0), max(light, vec3(255.0)));
     }
 
     return vec4(color.xyz - (255.0 - light) / 255.0, color.w);

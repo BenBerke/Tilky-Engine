@@ -80,7 +80,7 @@ Switches belong on walls. After you place one, click **Snap to Wall** in its ins
 
 Copies in your levels stay linked to the prefab file.
 
-- **To change one copy,** right-click it on the map and edit it. The inspector tints the values you changed. Those no
+- **To change one copy,** right-click it on the map in Entity Mode (**E**) and edit it. The inspector tints the values you changed. Those no
   longer follow the prefab; everything else still does.
 - **To change every copy,** double-click the prefab file in the Asset Browser, edit it and press **Ctrl + S**.
 - **To make a new kind of thing,** right-click a prefab in the Asset Browser, choose **Duplicate**, and edit the duplicate.

@@ -29,17 +29,24 @@ You can drag panels around by their tabs. **Window** in the menu bar shows or hi
 
 ## The three modes
 
-The mode decides what your clicks on the map do. If a click seems to do nothing, check the mode first. It's
+The mode decides what your clicks on the map do and what they can select. If a click seems to do nothing, check the mode first. It's
 shown at the bottom left of the window.
 
 | Key | Mode | Use it to |
 |---|---|---|
-| **R** | **Sector Mode** | Draw rooms |
-| **G** | **Geometry Mode** | Move walls and corners |
-| **E** or **T** | **Entity Mode** | Place and move enemies, pickups and the player |
+| **R** | **Sector Mode** | Draw and select rooms |
+| **G** | **Geometry Mode** | Select and move walls and corners. Press **G** again for **Linedef Mode**, which draws and selects linedefs. |
+| **E** or **T** | **Entity Mode** | Place, select and move enemies, pickups and the player |
 
-**Right-click selects in every mode.** Right-click a room, a wall or an entity on the map and its settings
-open in the inspector. Hold **Ctrl** to select several.
+**Right-click selects.** Its settings open in the inspector. Hold **Ctrl** to select several. On the map, each mode
+only selects its own kind: rooms in Sector Mode, walls in Geometry Mode, linedefs in Linedef Mode and entities in Entity
+Mode. So to change a wall, press **G** first.
+
+The **Hierarchy** and the **Scene** panel aren't tied to the mode: a click on a row, or a right-click in the 3D view, selects
+anything.
+
+If several things of the mode's kind are on top of each other, right-click the same spot again to step to the next one, or hold
+**Alt** and right-click for a list.
 
 Hover over almost any setting to see what it does.
 
@@ -53,7 +60,7 @@ Hover over almost any setting to see what it does.
 ## Looking at the level in 3D
 
 In the **Scene** panel, hold the **middle mouse button** to look around, and fly with **W A S D**, **Space** (up) and
-**Left Shift** (down). Right-click selects, as on the map. Scroll over a floor or ceiling to raise or lower it, and press **L**
+**Left Shift** (down). Right-click selects a wall, floor, ceiling or entity, whatever the mode. Scroll over a floor or ceiling to raise or lower it, and press **L**
 to light up dark rooms while you work.
 
 ## Keys worth learning

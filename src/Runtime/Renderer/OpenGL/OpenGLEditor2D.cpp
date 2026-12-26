@@ -464,7 +464,6 @@ void OpenGL::DrawEditor2D(const Editor2D::Frame& frame) {
         SetFloat(program, "uRangeLow", style.viewRangeLow);
         SetFloat(program, "uRangeHigh", style.viewRangeHigh);
         SetFloat(program, "uPlayerHeight", style.playerHeight);
-        SetInt(program, "uSectorLayerOn", style.sectorLayerOn ? 1 : 0);
         SetVec3(program, "uHighlightedSector", style.highlightedSectorColor);
         SetVec3(program, "uHoveredSector", style.hoveredSectorColor);
         glBindSampler(0, editor2DSamplerRepeat);

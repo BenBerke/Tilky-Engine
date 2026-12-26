@@ -77,7 +77,7 @@ A few need explaining:
 A gateway is a wall that leads to another wall somewhere else in the level. You can see, walk and shoot through it, so you can
 build a hut that's bigger inside than outside, or a corridor that never ends. Monsters can't walk through one yet.
 
-1. Right-click a wall and open **Gateway** in the inspector.
+1. In Geometry Mode (**G**), right-click a wall and open **Gateway** in the inspector.
 2. Next to **Leads To**, click **Pick**, then click the other wall on the map.
 3. Tick **Two-way** if the other wall should lead back.
 

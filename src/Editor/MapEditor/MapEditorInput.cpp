@@ -255,11 +255,6 @@ namespace MapEditorInternal {
             const float radius = paintSelectRadius / std::max(editorZoom, 0.0001f);
             const float radiusSq = radius * radius;
 
-            const bool layerOn = currentMode == MODE_GEOMETRY
-                ? (linedefMode ? canvasLayerLinedefs : canvasLayerWalls)
-                : currentMode == MODE_SECTOR ? canvasLayerSectors : canvasLayerEntities;
-            if (!layerOn) return;
-
             switch (currentMode) {
                 case MODE_GEOMETRY:
                     if (linedefMode) {
@@ -1087,8 +1082,6 @@ namespace MapEditorInternal {
             if (!additive) ClearSelectionForMode(boxSelectMode);
 
             if (boxSelectMode == MODE_GEOMETRY && linedefMode) {
-                if (!canvasLayerLinedefs) return;
-
                 for (const Linedef& linedef : level.linedefs) {
                     if (!SegmentTouchesBox(linedef.start, linedef.end, boxMin, boxMax)) continue;
                     if (std::ranges::find(selectedLinedefs, linedef.id) != selectedLinedefs.end()) continue;
@@ -1102,8 +1095,6 @@ namespace MapEditorInternal {
             }
 
             if (boxSelectMode == MODE_GEOMETRY) {
-                if (!canvasLayerWalls) return;
-
                 for (const Wall& wall : level.walls) {
                     if (!SegmentTouchesBox(wall.start, wall.end, boxMin, boxMax)) continue;
                     if (std::find(selectedWalls.begin(), selectedWalls.end(), wall.id) != selectedWalls.end()) continue;
@@ -1118,7 +1109,7 @@ namespace MapEditorInternal {
                 return;
             }
 
-            if (boxSelectMode == MODE_ENTITY && canvasLayerEntities) {
+            if (boxSelectMode == MODE_ENTITY) {
                 for (Entity& entity : level.entities) {
                     // Filtered-out entities can't be clicked either; UI
                     // entities live in the UI Editor's space, not this one.
@@ -1473,8 +1464,10 @@ namespace MapEditorInternal {
         const Level& level = LevelManager::CurrentLevel();
         std::vector<CanvasPick> picks;
 
-        // Last drawn first, so that of two at the same distance the one on top wins.
-        if (canvasLayerEntities) {
+        const float lineRadius = WALL_PICK_RADIUS_PIXELS / std::max(editorZoom, 0.0001f);
+
+        if (currentMode == MODE_ENTITY) {
+            // Last drawn first, so that of two at the same distance the one on top wins.
             for (auto entity = level.entities.rbegin(); entity != level.entities.rend(); ++entity) {
                 if (!EntityPassesFilter(*entity)) continue;
 
@@ -1488,27 +1481,7 @@ namespace MapEditorInternal {
                 picks.push_back({EventOwnerKind::ENTITY, entity->id, std::sqrt(offset.x * offset.x + offset.y * offset.y)});
             }
         }
-
-        const float lineRadius = WALL_PICK_RADIUS_PIXELS / std::max(editorZoom, 0.0001f);
-
-        if (canvasLayerWalls) {
-            for (const Wall& wall : level.walls) {
-                // Filtered out in the Geometry Mode panel: never picked there.
-                if (currentMode == MODE_GEOMETRY && !WallPassesFilter(wall)) continue;
-
-                const float distanceSq = DistancePointToSegmentSq(mouseWorld, wall.start, wall.end);
-                if (distanceSq <= lineRadius * lineRadius) picks.push_back({EventOwnerKind::LINE, wall.id, std::sqrt(distanceSq)});
-            }
-        }
-
-        if (canvasLayerLinedefs) {
-            for (const Linedef& linedef : level.linedefs) {
-                const float distanceSq = DistancePointToSegmentSq(mouseWorld, linedef.start, linedef.end);
-                if (distanceSq <= lineRadius * lineRadius) picks.push_back({EventOwnerKind::LINEDEF, linedef.id, std::sqrt(distanceSq)});
-            }
-        }
-
-        if (canvasLayerSectors) {
+        else if (currentMode == MODE_SECTOR) {
             // The sector the rest of the editor treats as the one at this
             // point goes first; any it's nested in or overlapping follow.
             const ID mainSector = SectorIDAt(mouseWorld);
@@ -1520,17 +1493,23 @@ namespace MapEditorInternal {
                 if (sector->id != mainSector && Geometry::IsPointInPolygon(sector->vertices, sector->innerLoops, mouseWorld))
                     picks.push_back({EventOwnerKind::SECTOR, sector->id, SECTOR_DISTANCE});
         }
+        else if (linedefMode) {
+            for (const Linedef& linedef : level.linedefs) {
+                const float distanceSq = DistancePointToSegmentSq(mouseWorld, linedef.start, linedef.end);
+                if (distanceSq <= lineRadius * lineRadius) picks.push_back({EventOwnerKind::LINEDEF, linedef.id, std::sqrt(distanceSq)});
+            }
+        }
+        else {
+            for (const Wall& wall : level.walls) {
+                // Filtered out in the Geometry Mode panel: never picked.
+                if (!WallPassesFilter(wall)) continue;
 
-        const EventOwnerKind modeKind = currentMode == MODE_ENTITY ? EventOwnerKind::ENTITY
-            : currentMode == MODE_SECTOR ? EventOwnerKind::SECTOR
-            : linedefMode ? EventOwnerKind::LINEDEF : EventOwnerKind::LINE;
+                const float distanceSq = DistancePointToSegmentSq(mouseWorld, wall.start, wall.end);
+                if (distanceSq <= lineRadius * lineRadius) picks.push_back({EventOwnerKind::LINE, wall.id, std::sqrt(distanceSq)});
+            }
+        }
 
-        std::ranges::stable_sort(picks, [modeKind](const CanvasPick& a, const CanvasPick& b) {
-            const bool aMode = a.kind == modeKind;
-            const bool bMode = b.kind == modeKind;
-            if (aMode != bMode) return aMode;
-            return a.distance < b.distance;
-        });
+        std::ranges::stable_sort(picks, {}, &CanvasPick::distance);
 
         return picks;
     }
@@ -2517,8 +2496,8 @@ namespace MapEditorInternal {
     namespace {
         // After the mode's own mouse handling, which has already set
         // hoveredWallID (Geometry Mode) or hoveredLinedefID (Linedef Mode)
-        // by its own rules. Everything else under the cursor is hovered in
-        // the right-click order, in every mode.
+        // by its own rules. Otherwise it's what a right click here would open:
+        // only what the current mode selects.
         void UpdateCanvasHover(const Vector2& mouseWorld, const bool mouseBlockedByImGui) {
             const bool wallsOwnHover = currentMode == MODE_GEOMETRY && !linedefMode;
             const bool linedefsOwnHover = currentMode == MODE_GEOMETRY && linedefMode;
@@ -2539,9 +2518,7 @@ namespace MapEditorInternal {
                     case EventOwnerKind::ENTITY: hoveredEntityID = pick.id; break;
                     case EventOwnerKind::LINE: hoveredWallID = pick.id; break;
                     case EventOwnerKind::LINEDEF: hoveredLinedefID = pick.id; break;
-                    case EventOwnerKind::SECTOR:
-                        if (currentMode == MODE_SECTOR || hoverSectorsInEveryMode) hoveredSectorID = pick.id;
-                        break;
+                    case EventOwnerKind::SECTOR: hoveredSectorID = pick.id; break;
                     default: break;
                 }
             };
@@ -2929,8 +2906,8 @@ namespace MapEditorInternal {
 
             // Right click: whatever the current mode has in progress gets it
             // first (a sector drawing, Snap to Wall picking, a half-drawn
-            // linedef, a drag); otherwise it opens what is under the cursor,
-            // whatever the mode.
+            // linedef, a drag); otherwise it opens the mode's own kind of
+            // object under the cursor.
             if (IsPaintSelectActive(mouseBlockedByImGui)) {}
             else if (InputManager::GetMouseButtonDown(InputManager::MouseButton::RIGHT)) {
                 const bool freehandHasPlacedPoints =

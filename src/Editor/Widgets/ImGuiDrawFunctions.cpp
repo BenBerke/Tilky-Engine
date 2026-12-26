@@ -5639,7 +5639,8 @@ namespace ImGuiDrawFunctions {
                                         // 0-255 like the sector inspector's light.
                                         float color[3] = {payload.dimLight.x / 255.0f, payload.dimLight.y / 255.0f, payload.dimLight.z / 255.0f};
                                         Property(Get("events.light_effect.dim_light").c_str());
-                                        if (ImGui::ColorEdit3("##DimLight", color, CompactColorFlags(ImGui::GetContentRegionAvail().x, 3)))
+                                        if (ImGui::ColorEdit3("##DimLight", color, ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float |
+                                                              CompactColorFlags(ImGui::GetContentRegionAvail().x, 3)))
                                             payload.dimLight = {color[0] * 255.0f, color[1] * 255.0f, color[2] * 255.0f};
                                     }
 
@@ -5691,7 +5692,8 @@ namespace ImGuiDrawFunctions {
                                     // 0-255 like the sector inspector's light.
                                     float color[3] = {payload.light.x / 255.0f, payload.light.y / 255.0f, payload.light.z / 255.0f};
                                     Property(Get("events.light").c_str());
-                                    if (ImGui::ColorEdit3("##Light", color, CompactColorFlags(ImGui::GetContentRegionAvail().x, 3)))
+                                    if (ImGui::ColorEdit3("##Light", color, ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float |
+                                                       CompactColorFlags(ImGui::GetContentRegionAvail().x, 3)))
                                         payload.light = {color[0] * 255.0f, color[1] * 255.0f, color[2] * 255.0f};
                                 }
 
@@ -6876,7 +6878,8 @@ namespace ImGuiDrawFunctions {
 
             if (ImGui::ColorEdit3(
                     "##LightColor", lightColor,
-                    ImGuiColorEditFlags_Uint8 |
+                    ImGuiColorEditFlags_HDR |
+                    ImGuiColorEditFlags_Float |
                     ImGuiColorEditFlags_DisplayRGB |
                     ImGuiColorEditFlags_PickerHueWheel |
                     CompactColorFlags(colorWidth, 3))) {
@@ -7138,7 +7141,7 @@ namespace ImGuiDrawFunctions {
             Property(Get("inspector.color").c_str());
             FieldWidth(ImGui::GetContentRegionAvail().x);
             if (ImGui::ColorEdit3("##LightColor", lightColor,
-                                  ImGuiColorEditFlags_Uint8 | ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_PickerHueWheel)) {
+                                  ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float | ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_PickerHueWheel)) {
                 sector.light = {lightColor[0] * 255.0f, lightColor[1] * 255.0f, lightColor[2] * 255.0f};
             }
             Tooltip(Get("editor.tooltip.sector.light_color").c_str());
@@ -8622,11 +8625,12 @@ namespace ImGuiDrawFunctions {
         return result;
     }
 
-    // A UI colour: RGBA 0..1, filling the value column.
-    static void UIColorRow(const std::string &label, Vector4 &color, const char *tooltipKey) {
+    // A UI colour: RGBA 0..1 (`hdr`: may go above 1), filling the value column.
+    static void UIColorRow(const std::string &label, Vector4 &color, const char *tooltipKey, const bool hdr = false) {
         RowLabel(label.c_str());
         ImGui::ColorEdit4(("##" + label).c_str(), &color.x,
                           ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf | ImGuiColorEditFlags_Float |
+                          (hdr ? ImGuiColorEditFlags_HDR : 0) |
                           CompactColorFlags(ImGui::GetContentRegionAvail().x, 4));
         Tooltip(Get(tooltipKey).c_str());
     }
@@ -8976,7 +8980,7 @@ namespace ImGuiDrawFunctions {
 
         {
             PrefabField prefabField("color");
-            UIColorRow(Get("editor.ui.sprite.color"), sprite.color, "editor.tooltip.ui.sprite.color");
+            UIColorRow(Get("editor.ui.sprite.color"), sprite.color, "editor.tooltip.ui.sprite.color", true);
         }
         {
             PrefabField prefabField("fillWhenEmpty");

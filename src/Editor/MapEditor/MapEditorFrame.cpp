@@ -53,10 +53,6 @@ namespace MapEditorInternal {
             return WorldToScreen(world, cameraPos);
         }
 
-        int LayerAlpha(const int alpha, const bool layerOn) {
-            return layerOn ? alpha : std::min<int>(alpha, filteredAlpha / 2);
-        }
-
         // ---- Labels -------------------------------------------------------
 
         void WorldLabel(const std::string& text, const Vector2& worldPos, const Vector4& rgba01) {
@@ -487,7 +483,6 @@ namespace MapEditorInternal {
 
             frame.style.viewMode = static_cast<int>(textureViewMode);
             frame.style.playerHeight = textureViewMode == TextureViewMode::RoomHeight ? PlayerHeight(level) : 0.0f;
-            frame.style.sectorLayerOn = canvasLayerSectors;
             frame.style.highlightedSectorColor = Rgba01(highlightedSectorColor);
             frame.style.hoveredSectorColor = Rgba01(hoveredSectorColor);
 
@@ -550,8 +545,8 @@ namespace MapEditorInternal {
             frame.style.portalWallColor = Rgba01(portalWallColor);
             frame.style.highlightedWallColor = Rgba01(highlightedWallColor);
             frame.style.hoverColor = {1.0f, 190.0f / 255.0f, 60.0f / 255.0f, 1.0f};
-            frame.style.wallAlpha = static_cast<float>(static_cast<Uint8>(LayerAlpha(255, canvasLayerWalls))) / 255.0f;
-            frame.style.wallFaintAlpha = static_cast<float>(static_cast<Uint8>(LayerAlpha(filteredAlpha, canvasLayerWalls))) / 255.0f;
+            frame.style.wallAlpha = 1.0f;
+            frame.style.wallFaintAlpha = static_cast<float>(static_cast<Uint8>(filteredAlpha)) / 255.0f;
 
             const bool wallOverlay = currentMode == MODE_GEOMETRY && !linedefMode;
 
@@ -628,7 +623,7 @@ namespace MapEditorInternal {
         void BuildLinedefs(Frame& frame) {
             const Level& level = LevelManager::CurrentLevel();
 
-            const int alpha = LayerAlpha(currentMode == MODE_GEOMETRY && linedefMode ? 255 : filteredAlpha, canvasLayerLinedefs);
+            const int alpha = currentMode == MODE_GEOMETRY && linedefMode ? 255 : filteredAlpha;
             frame.style.linedefColor = Rgba01(linedefColor);
             frame.style.linedefEndpointColor = Rgba01(linedefEndpointColor);
             frame.style.linedefAlpha = static_cast<float>(static_cast<Uint8>(alpha)) / 255.0f;
@@ -682,19 +677,6 @@ namespace MapEditorInternal {
         void BuildGeometryEditOverlay(Frame& frame) {
             const Level& level = LevelManager::CurrentLevel();
             canvas.layer = Layer::AfterHighlights;
-
-            // A hovered sector is outlined outside Sector Mode, unless the
-            // inspector already highlights it.
-            if (const Sector* sector = currentMode != MODE_SECTOR ? level.GetSector(hoveredSectorID) : nullptr;
-                sector != nullptr && !(editingSector && std::ranges::find(selectedSectors, sector->id) != selectedSectors.end())) {
-                canvas.SetColor(hoveredSectorColor.x, hoveredSectorColor.y, hoveredSectorColor.z, 255);
-
-                const auto outlineLoop = [](const std::vector<Vector2>& loop) {
-                    for (std::size_t i = 0; i < loop.size(); ++i) canvas.ThickLine(Screen(loop[i]), Screen(loop[(i + 1) % loop.size()]), 3.0f);
-                };
-                outlineLoop(sector->vertices);
-                for (const std::vector<Vector2>& innerLoop : sector->innerLoops) outlineLoop(innerLoop);
-            }
 
             if (currentMode != MODE_GEOMETRY) return;
 
@@ -854,8 +836,8 @@ namespace MapEditorInternal {
             frame.style.spriteEntityColor = Rgba01(spriteEntityColor);
             frame.style.disabledEntityColor = Rgba01(disabledEntityColor);
             frame.style.highlightedEntityColor = Rgba01(highlightedEntityColor);
-            frame.style.entityAlpha = static_cast<float>(static_cast<Uint8>(LayerAlpha(255, canvasLayerEntities))) / 255.0f;
-            frame.style.entityFaintAlpha = static_cast<float>(static_cast<Uint8>(LayerAlpha(filteredAlpha, canvasLayerEntities))) / 255.0f;
+            frame.style.entityAlpha = 1.0f;
+            frame.style.entityFaintAlpha = static_cast<float>(static_cast<Uint8>(filteredAlpha)) / 255.0f;
 
             frame.style.showColliders = showColliderOutlines;
             frame.style.colliderColor = Rgba01(colliderOutlineColor);

@@ -117,7 +117,7 @@ shows how the letters and the 8 viewing angles are laid out.
 
 1. Add an event tag `Boss Dead` in **Project Settings**.
 2. Add a **Door** dispatch to the exit's sector, with **Door Type** on **Open and Stay** and **Tag** on `Boss Dead`.
-3. Right-click the boss in your level, not the prefab, and set the **Tag** of its **Died** event to `Boss Dead`.
+3. In Entity Mode, right-click the boss in your level, not the prefab, and set the **Tag** of its **Died** event to `Boss Dead`.
 
 **Every enemy of one kind.** Use the **Boss Death** prefab.
 

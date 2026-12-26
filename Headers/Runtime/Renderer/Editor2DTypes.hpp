@@ -188,7 +188,6 @@ namespace Editor2D {
         // Sectors
         Vector4 highlightedSectorColor;
         Vector4 hoveredSectorColor;
-        bool sectorLayerOn = true;
         int viewMode = VIEW_OFF;
         float viewRangeLow = 0.0f;
         float viewRangeHigh = 0.0f;

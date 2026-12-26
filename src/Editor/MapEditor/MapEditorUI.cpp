@@ -794,14 +794,14 @@ namespace MapEditorInternal {
     // Entity/Wall/Sector script field. The row's Selectable only fires on a
     // click-release over itself, so dragging a row away never selects it
     // (and never swaps the inspector the user is dropping into).
-    void HierarchyRowDragSource(const char *payloadType, const ID id, const std::string &label) {
+    void HierarchyRowDragSource(const char *payloadType, const ID id, const std::string &label, const bool nests) {
         if (!ImGui::BeginDragDropSource()) return;
 
         const LevelObjectDragPayload payload{id, false};
         ImGui::SetDragDropPayload(payloadType, &payload, sizeof(payload));
 
         ImGui::TextUnformatted(label.c_str());
-        ImGui::TextDisabled("%s", Localisation::Get("editor.hierarchy.drag_hint").c_str());
+        ImGui::TextDisabled("%s", Localisation::Get(nests ? "editor.hierarchy.drag_hint" : "editor.hierarchy.drag_hint_flat").c_str());
         ImGui::EndDragDropSource();
     }
 
@@ -3430,9 +3430,6 @@ namespace {
             );
 
             ImGui::NewLine();
-            ImGui::Checkbox(Get("editor.user_settings.hover_sectors_in_every_mode").c_str(), &hoverSectorsInEveryMode);
-            HoverTooltip(Get("editor.tooltip.user_settings.hover_sectors_in_every_mode").c_str());
-
             DrawGroup(
                 "editor.user_settings.group.geometry",
                 "##GeometryColorSettings",
@@ -5684,6 +5681,7 @@ namespace {
         // First while the UI panel is up, else last: a level's walls would
         // keep it far out of sight.
         const bool uiFirst = uiPanelShown;
+        ScrollHierarchyWhileDragging();
         if (uiFirst) DrawUIHierarchySection(matches, filtering);
 
         // ---- Sectors ------------------------------------------------------
@@ -5694,13 +5692,12 @@ namespace {
                 ImGuiTreeNodeFlags_DefaultOpen
             );
 
-            // Dropped on a sector: its child. On the title: nobody's.
-            std::optional<std::pair<ID, ID>> newParent;
+            // Dropped on the title: nobody's child.
+            std::optional<HierarchyDrop> drop;
             if (const auto dropped = HierarchyDropTarget(HierarchyList::Sectors, [&](const ID id) {
-                    const Sector *sector = level.GetSector(id);
-                    return sector != nullptr && sector->parentID != INVALID_ID;
+                    return CanSetHierarchyParent(level, HierarchyList::Sectors, DraggedHierarchyObjects(level, HierarchyList::Sectors, id), INVALID_ID);
                 }))
-                newParent = {*dropped, INVALID_ID};
+                drop = {*dropped, {}};
 
             DrawCountBadge(static_cast<int>(level.sectors.size()));
 
@@ -5722,6 +5719,7 @@ namespace {
 
                     ImGui::PushID(static_cast<int>(sector.id));
 
+                    const float rowLeft = ImGui::GetCursorScreenPos().x;
                     IndentHierarchyRow(row.depth);
                     DrawHierarchyFoldArrow(HierarchyList::Sectors, sector.id, row.hasChildren, anyParent);
                     DrawHierarchyTypeIcon(ICON_FA_DRAW_POLYGON, "[S]", ImVec4(0.70f, 0.85f, 1.00f, 1.00f));
@@ -5772,12 +5770,11 @@ namespace {
 
                     ScrollToRevealedHierarchyRow(HierarchyList::Sectors, sector.id);
 
-                    HierarchyRowDragSource(HierarchyDragPayload(HierarchyList::Sectors), sector.id, label);
-                    if (const auto dropped = HierarchyDropTarget(HierarchyList::Sectors, [&](const ID id) {
-                            const Sector *child = level.GetSector(id);
-                            return child != nullptr && child->parentID != sector.id && !level.IsSectorAncestor(id, sector.id);
+                    HierarchyRowDragSource(HierarchyDragPayload(HierarchyList::Sectors), sector.id, label, true);
+                    if (const auto dropped = HierarchyRowDropTarget(HierarchyList::Sectors, rows, &row - rows.data(), rowLeft, !filtering, [&](const ID id, const ID parent) {
+                            return CanHaveHierarchyParent(level, HierarchyList::Sectors, DraggedHierarchyObjects(level, HierarchyList::Sectors, id), parent);
                         }))
-                        newParent = {*dropped, sector.id};
+                        drop = dropped;
 
                     if (ImGui::BeginPopupContextItem()) {
                         HierarchyRenameMenuItem(HierarchyList::Sectors, sector.id, sector.name);
@@ -5799,14 +5796,8 @@ namespace {
                 }
             }
 
-            if (newParent.has_value()) {
-                GeometrySnapshot before = CaptureGeometryUndoSnapshot();
-                if (level.SetSectorParent(newParent->first, newParent->second)) {
-                    if (newParent->second != INVALID_ID) SetHierarchyRowFolded(HierarchyList::Sectors, newParent->second, false);
-                    PushGeometryUndoSnapshot(std::move(before), newParent->second != INVALID_ID ? "editor.history.set_parent" : "editor.history.unparent");
-                    hasUnsavedChanges = true;
-                }
-            }
+            if (drop.has_value())
+                MoveHierarchyObjects(level, HierarchyList::Sectors, DraggedHierarchyObjects(level, HierarchyList::Sectors, drop->dragged), drop->place);
         }
 
         // ---- Walls --------------------------------------------------------
@@ -5825,11 +5816,17 @@ namespace {
 
                 (void)HierarchySelectionChanged(HierarchyList::Walls, selectedWalls.empty() ? INVALID_ID : selectedWallID);
 
-                for (const Wall &wall: level.walls) {
+                std::optional<HierarchyDrop> drop;
+                const std::vector<HierarchyRow> rows = FlatHierarchyRows(level.walls);
+
+                for (const HierarchyRow &row: rows) {
+                    const Wall &wall = level.walls[row.index];
                     const std::string label = WallHierarchyLabel(wall);
                     if (!matches(label)) continue;
 
                     ImGui::PushID(static_cast<int>(wall.id));
+
+                    const float rowLeft = ImGui::GetCursorScreenPos().x;
 
                     DrawHierarchyTypeIcon(ICON_FA_GRIP_LINES_VERTICAL, "[W]", ImVec4(1.00f, 0.65f, 0.65f, 1.00f));
 
@@ -5856,11 +5853,16 @@ namespace {
                         // the canvas considers impossible - a primary wall
                         // that isn't in selectedWalls would show handles
                         // for a wall the inspector isn't editing.
-                        // Shift takes the ID range from the previous
-                        // primary, Ctrl toggles, a plain click replaces -
+                        // Shift takes the rows from the previous
+                        // primary's, Ctrl toggles, a plain click replaces -
                         // and both modifier keys count, matching the canvas.
-                        if (GetKeyBind(KEYBIND_RANGE_SELECT))
+                        if (GetKeyBind(KEYBIND_RANGE_SELECT)) {
+                            std::vector<ID> range;
+                            if (!filtering && !selectedWalls.empty()) range = HierarchyRange(rows, level.walls, selectedWallID, wall.id);
+
                             ExtendWallSelectionTo(wall.id);
+                            if (!range.empty()) selectedWalls = std::move(range);
+                        }
                         else if (GetKeyBind(KEYBIND_MULTI_SELECT))
                             ToggleWallSelection(wall.id);
                         else SelectWall(wall.id);
@@ -5868,6 +5870,10 @@ namespace {
 
 
                     ScrollToRevealedHierarchyRow(HierarchyList::Walls, wall.id);
+
+                    HierarchyRowDragSource(HierarchyDragPayload(HierarchyList::Walls), wall.id, label, false);
+                    if (const auto dropped = HierarchyRowDropTarget(HierarchyList::Walls, rows, &row - rows.data(), rowLeft, !filtering, [](ID, ID) { return true; }))
+                        drop = dropped;
 
                     if (ImGui::BeginPopupContextItem()) {
                         HierarchyRenameMenuItem(HierarchyList::Walls, wall.id, wall.name);
@@ -5880,6 +5886,9 @@ namespace {
                 }
 
                 ImGui::Unindent();
+
+                if (drop.has_value())
+                    MoveHierarchyObjects(level, HierarchyList::Walls, DraggedHierarchyObjects(level, HierarchyList::Walls, drop->dragged), drop->place);
 
                 if (wallPendingDelete != INVALID_ID) {
                     DeleteWall(wallPendingDelete);
@@ -5904,11 +5913,17 @@ namespace {
 
                 (void)HierarchySelectionChanged(HierarchyList::Linedefs, selectedLinedefs.empty() ? INVALID_ID : selectedLinedefID);
 
-                for (const Linedef &linedef: level.linedefs) {
+                std::optional<HierarchyDrop> drop;
+                const std::vector<HierarchyRow> rows = FlatHierarchyRows(level.linedefs);
+
+                for (const HierarchyRow &row: rows) {
+                    const Linedef &linedef = level.linedefs[row.index];
                     const std::string label = LinedefHierarchyLabel(linedef);
                     if (!matches(label)) continue;
 
                     ImGui::PushID(static_cast<int>(linedef.id));
+
+                    const float rowLeft = ImGui::GetCursorScreenPos().x;
 
                     DrawHierarchyTypeIcon(ICON_FA_GRIP_LINES_VERTICAL, "[L]", ImVec4(0.53f, 0.81f, 0.98f, 1.00f));
 
@@ -5926,8 +5941,13 @@ namespace {
                         // the canvas uses.
                         ClearSelectionsExcept(EventOwnerKind::LINEDEF);
 
-                        if (GetKeyBind(KEYBIND_RANGE_SELECT))
+                        if (GetKeyBind(KEYBIND_RANGE_SELECT)) {
+                            std::vector<ID> range;
+                            if (!filtering && !selectedLinedefs.empty()) range = HierarchyRange(rows, level.linedefs, selectedLinedefID, linedef.id);
+
                             ExtendLinedefSelectionTo(linedef.id);
+                            if (!range.empty()) selectedLinedefs = std::move(range);
+                        }
                         else if (GetKeyBind(KEYBIND_MULTI_SELECT))
                             ToggleLinedefSelection(linedef.id);
                         else SelectLinedef(linedef.id);
@@ -5935,6 +5955,10 @@ namespace {
 
 
                     ScrollToRevealedHierarchyRow(HierarchyList::Linedefs, linedef.id);
+
+                    HierarchyRowDragSource(HierarchyDragPayload(HierarchyList::Linedefs), linedef.id, label, false);
+                    if (const auto dropped = HierarchyRowDropTarget(HierarchyList::Linedefs, rows, &row - rows.data(), rowLeft, !filtering, [](ID, ID) { return true; }))
+                        drop = dropped;
 
                     if (ImGui::BeginPopupContextItem()) {
                         HierarchyRenameMenuItem(HierarchyList::Linedefs, linedef.id, linedef.name);
@@ -5947,6 +5971,9 @@ namespace {
                 }
 
                 ImGui::Unindent();
+
+                if (drop.has_value())
+                    MoveHierarchyObjects(level, HierarchyList::Linedefs, DraggedHierarchyObjects(level, HierarchyList::Linedefs, drop->dragged), drop->place);
 
                 if (linedefPendingDelete != INVALID_ID) {
                     // Through the selection, so it is one undo step like Delete.
@@ -5974,16 +6001,14 @@ namespace {
             OpenRenamedHierarchyList(HierarchyList::Entities);
             const bool open = ImGui::CollapsingHeader(Get("editor.hierarchy.entities").c_str(), ImGuiTreeNodeFlags_DefaultOpen);
 
-            // Dropped on an entity: its child. On the title: nobody's.
-            std::optional<std::pair<ID, ID>> newParent;
-            const auto canParentTo = [&](const ID parent) {
-                return [&level, parent](const ID id) {
-                    const std::vector<ID> dragged = DraggedHierarchyEntities(level, HierarchyList::Entities, id);
-                    // A UI entity has a list of its own to be dropped on.
-                    return !level.ui_transforms.Has(id) && CanSetEntitiesParent(level, dragged, parent);
-                };
-            };
-            if (const auto dropped = HierarchyDropTarget(HierarchyList::Entities, canParentTo(INVALID_ID))) newParent = {*dropped, INVALID_ID};
+            // Dropped on the title: nobody's child. A UI entity has a list of
+            // its own to be dropped on.
+            std::optional<HierarchyDrop> drop;
+            if (const auto dropped = HierarchyDropTarget(HierarchyList::Entities, [&](const ID id) {
+                    return !level.ui_transforms.Has(id) &&
+                           CanSetHierarchyParent(level, HierarchyList::Entities, DraggedHierarchyObjects(level, HierarchyList::Entities, id), INVALID_ID);
+                }))
+                drop = {*dropped, {}};
 
             DrawCountBadge(count);
 
@@ -6009,6 +6034,7 @@ namespace {
 
                     ImGui::PushID(static_cast<int>(entity.id));
 
+                    const float rowLeft = ImGui::GetCursorScreenPos().x;
                     IndentHierarchyRow(row.depth);
                     DrawHierarchyFoldArrow(HierarchyList::Entities, entity.id, row.hasChildren, anyParent);
                     DrawHierarchyTypeIcon(ICON_FA_CUBE, "[E]", ImVec4(0.70f, 1.00f, 0.70f, 1.00f));
@@ -6051,8 +6077,12 @@ namespace {
 
                     ScrollToRevealedHierarchyRow(HierarchyList::Entities, entity.id);
 
-                    HierarchyRowDragSource(HierarchyDragPayload(HierarchyList::Entities), entity.id, label);
-                    if (const auto dropped = HierarchyDropTarget(HierarchyList::Entities, canParentTo(entity.id))) newParent = {*dropped, entity.id};
+                    HierarchyRowDragSource(HierarchyDragPayload(HierarchyList::Entities), entity.id, label, true);
+                    if (const auto dropped = HierarchyRowDropTarget(HierarchyList::Entities, rows, &row - rows.data(), rowLeft, !filtering, [&](const ID id, const ID parent) {
+                            return !level.ui_transforms.Has(id) &&
+                                   CanHaveHierarchyParent(level, HierarchyList::Entities, DraggedHierarchyObjects(level, HierarchyList::Entities, id), parent);
+                        }))
+                        drop = dropped;
 
                     // On a selected row it's about the whole selection.
                     if (ImGui::BeginPopupContextItem()) {
@@ -6076,7 +6106,7 @@ namespace {
 
                     switch (pendingAction) {
                         case HierarchyAction::ToggleEnabled: ToggleEntitiesEnabled(level, targets, pendingActionEntity); break;
-                        case HierarchyAction::Unparent: SetEntitiesParent(level, HierarchyList::Entities, level.TopmostEntities(targets), INVALID_ID); break;
+                        case HierarchyAction::Unparent: MoveHierarchyObjects(level, HierarchyList::Entities, level.TopmostEntities(targets), {}); break;
                         case HierarchyAction::Duplicate:
                             ClearSelectionsExcept(EventOwnerKind::ENTITY);
                             if (!onSelection) SelectEntity(pendingActionEntity);
@@ -6109,8 +6139,8 @@ namespace {
                 }
             }
 
-            if (newParent.has_value())
-                SetEntitiesParent(level, HierarchyList::Entities, DraggedHierarchyEntities(level, HierarchyList::Entities, newParent->first), newParent->second);
+            if (drop.has_value())
+                MoveHierarchyObjects(level, HierarchyList::Entities, DraggedHierarchyObjects(level, HierarchyList::Entities, drop->dragged), drop->place);
         }
 
         if (!uiFirst) DrawUIHierarchySection(matches, filtering);
@@ -7548,7 +7578,7 @@ namespace MapEditorInternal {
     constexpr float MAP_TOOLBAR_PADDING = 4.0f;
 
     // The toolbar's menus, at most one open at a time.
-    enum class MapToolbarMenu { None, Layers, Grid, Background };
+    enum class MapToolbarMenu { None, Grid, Background };
     MapToolbarMenu openMapToolbarMenu = MapToolbarMenu::None;
 
     // A toolbar button drawn pressed while `active`.
@@ -7635,16 +7665,6 @@ namespace MapEditorInternal {
             SearchCombo::End();
         }
         HoverTooltip(FormatKeyBinds(Get("editor.tooltip.texture_view_mode")).c_str());
-    }
-
-    // What the mouse can reach on the canvas.
-    void DrawCanvasLayerFields() {
-        CheckboxGrid({
-            {"editor.canvas_layers.entities", &canvasLayerEntities, "editor.tooltip.canvas_layers"},
-            {"editor.canvas_layers.walls", &canvasLayerWalls, "editor.tooltip.canvas_layers"},
-            {"editor.canvas_layers.linedefs", &canvasLayerLinedefs, "editor.tooltip.canvas_layers"},
-            {"editor.canvas_layers.sectors", &canvasLayerSectors, "editor.tooltip.canvas_layers"},
-        });
     }
 
     void DrawGridSizeField(const float width, const bool showName) {
@@ -7741,7 +7761,7 @@ namespace MapEditorInternal {
         constexpr float MIN_FIELD_SCALE = 0.3f;
         constexpr float MIN_NAMED_FIELD_SCALE = 0.8f; // narrower fields show only their value
         constexpr float SEPARATOR_WIDTH = 5.0f;
-        constexpr int BUTTON_COUNT = 5;
+        constexpr int BUTTON_COUNT = 4;
         constexpr int SEPARATOR_COUNT = 2;
 
         const ImGuiStyle& style = ImGui::GetStyle();
@@ -7770,13 +7790,9 @@ namespace MapEditorInternal {
             ImGui::Dummy(ImVec2(SEPARATOR_WIDTH, HEIGHT));
         };
 
-        // ---- View: what the map shows, and what the mouse can reach on it
+        // ---- View: what the map shows
         centre(ImGui::GetFrameHeight());
         DrawViewModeCombo(std::floor(VIEW_MODE_WIDTH * fieldScale), showNames);
-
-        next(MAP_TOOLBAR_BUTTON_SIZE);
-        MapToolbarMenuButton(MapToolbarMenu::Layers, "layers", ICON_FA_ARROW_POINTER, "Cl", Get("editor.canvas_layers"),
-                             Get("editor.tooltip.canvas_layers"), &DrawCanvasLayerFields);
 
         separator();
 
@@ -8774,7 +8790,7 @@ namespace MapEditorInternal {
         float lightPicker[3] = {lightValue.x / 255.0f, lightValue.y / 255.0f, lightValue.z / 255.0f};
 
         RowLabel(Get("sector.light_value").c_str());
-        if (ImGui::ColorEdit3("##NewSectorLight", lightPicker, ImGuiColorEditFlags_Uint8 | (PanelColorFlags() & ImGuiColorEditFlags_NoInputs))) {
+        if (ImGui::ColorEdit3("##NewSectorLight", lightPicker, ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float | (PanelColorFlags() & ImGuiColorEditFlags_NoInputs))) {
             lightValue = {lightPicker[0] * 255.0f, lightPicker[1] * 255.0f, lightPicker[2] * 255.0f};
             hasUnsavedChanges = true;
         }

@@ -1207,6 +1207,16 @@ namespace {
         if (params.inheritLowestNeighbourHeights && params.floors.size() == 1)
             InheritLowestNeighbourHeights(result.resultSectors, reconciled, walls);
 
+        // The sectors keep the order they had, which the Hierarchy lets the
+        // user set; new ones go last. (Last here too: the call above needs
+        // them in the same order as `reconciled`.)
+        std::unordered_map<ID, std::size_t> oldPosition;
+        for (std::size_t i = 0; i < oldSectors.size(); ++i) oldPosition[oldSectors[i].id] = i;
+        std::ranges::stable_sort(result.resultSectors, {}, [&](const Sector& sector) {
+            const auto found = oldPosition.find(sector.id);
+            return found != oldPosition.end() ? found->second : oldSectors.size();
+        });
+
         result.resultWalls = std::move(walls);
         result.resultNextWallID = nextWallID;
         result.resultNextSectorID = nextSectorID;

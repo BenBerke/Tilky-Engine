@@ -120,6 +120,7 @@ everything else: the same Inspector as a level entity's, without what only makes
 |---|---|
 | Move or resize without snapping | Hold **Ctrl** (or **Alt**) while dragging. Snapping, the grid and its size are under **View**. |
 | Make an entity a child of another | Drag its row onto the other's in the Hierarchy. Drop it on the list's title to take it out. It stays where it is on the screen. |
+| Change the order | Drag the row between two others. With the same **Draw Order**, what is lower in the list is drawn on top (and a text above an image). |
 | Rename | **F2** |
 | Copy, cut, paste | **Ctrl + C**, **Ctrl + X**, **Ctrl + V**, with the children. Also into another layout or level: there, what a copy points at outside itself is cleared. **Paste Here** in the canvas's right-click menu pastes at the cursor. |
 | Group | **Ctrl + G** puts the selection under a new, empty parent. **Ungroup** takes it apart again. |

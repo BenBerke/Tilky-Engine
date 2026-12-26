@@ -74,7 +74,6 @@ uniform int uViewMode;
 uniform float uRangeLow;
 uniform float uRangeHigh;
 uniform float uPlayerHeight;
-uniform int uSectorLayerOn;
 uniform vec3 uHighlightedSector; // 0..1
 uniform vec3 uHoveredSector;
 
@@ -144,10 +143,9 @@ void main() {
 
     bool selected = (flags & 1u) != 0u;
     bool hovered = (flags & 2u) != 0u;
-    bool layerDimmed = uSectorLayerOn == 0 && !selected;
 
     if (uTextured != 0) {
-        float tint = layerDimmed ? 0.35 : hovered ? 0.5 : selected ? 0.65 : 1.0;
+        float tint = hovered ? 0.5 : selected ? 0.65 : 1.0;
         vColor = vec4(tint, tint, tint, 1.0);
     }
     else {
@@ -159,7 +157,6 @@ void main() {
         vec4 viewColor;
         if (!selected && !hovered && sector.heights.z > 0.5 && ViewModeColor(sector, viewColor)) color = viewColor;
 
-        if (layerDimmed) color.a *= 0.35;
         vColor = color;
     }
 

@@ -31,13 +31,13 @@ You need two rooms with a gap of 32 between them.
 
 Press **P**, walk up to it and press **E**.
 
-To change a texture later, right-click the wall that faces the room and use its **Top** tab. `Textures/Doors` has the
+To change a texture later, press **G** for Geometry Mode, right-click the wall that faces the room and use its **Top** tab. `Textures/Doors` has the
 door pictures, and `DOORTRAK` for the sides.
 
 ## Change how it works
 
-**Make Door** adds a **Door** dispatch to the sector, and that's where the rest of the settings are. Right-click the
-sector and open **Dispatches** under **Floor 1**. There you can change the sounds, the speed, whether enemies can open it
+**Make Door** adds a **Door** dispatch to the sector, and that's where the rest of the settings are. In Sector Mode,
+right-click the sector and open **Dispatches** under **Floor 1**. There you can change the sounds, the speed, whether enemies can open it
 (**Pathfinders Can Open**) and the **Door Type**:
 
 | Door Type | What it does |

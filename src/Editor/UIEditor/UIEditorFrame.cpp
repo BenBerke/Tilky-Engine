@@ -256,8 +256,9 @@ namespace MapEditorInternal {
             if (draw.FillEmpty()) return;
 
             // Inactive sprites aren't drawn in game; shown faded so they can still be found.
+            // The colour may go above 1, which brightens the texture.
             const Vector4 rgba = {
-                std::clamp(color.x, 0.0f, 1.0f), std::clamp(color.y, 0.0f, 1.0f), std::clamp(color.z, 0.0f, 1.0f),
+                std::max(color.x, 0.0f), std::max(color.y, 0.0f), std::max(color.z, 0.0f),
                 std::clamp(color.w, 0.0f, 1.0f) * transform.resolvedOpacity * (sprite.isActive ? 1.0f : 0.25f)
             };
 

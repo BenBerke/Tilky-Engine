@@ -21,7 +21,7 @@ Weapons, ammo, health and armor carry over to the next level. Keys and powerups 
 
 ### Secret exits
 
-By default, exits go to the next level in the list. To send the player somewhere else, right-click the exit and type a level's name in
+By default, exits go to the next level in the list. To send the player somewhere else, right-click the exit in Entity Mode and type a level's name in
 the **Level** field of its **LevelExit** script. The **Secret Exit Switch** and **Secret Exit Trigger** prefabs are meant for this. In the
 secret level itself, set the exit's **Level** to wherever the player should come back.
 

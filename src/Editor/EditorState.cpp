@@ -253,12 +253,6 @@ namespace MapEditorInternal {
 
     bool rememberCameraPosition = true;
 
-    bool hoverSectorsInEveryMode = true;
-    bool canvasLayerEntities = true;
-    bool canvasLayerWalls = true;
-    bool canvasLayerLinedefs = true;
-    bool canvasLayerSectors = true;
-
     float textureFieldSize = DEFAULT_TEXTURE_FIELD_SIZE;
 
     bool hierarchyVisible = true;

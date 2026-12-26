@@ -169,6 +169,11 @@ function Global.Fx.Flash(position, amount)
         rest = sector.light
         flashingFrom[sector.id] = rest
     end
-    sector.light = Vector3(math.min(255, rest.x + amount), math.min(255, rest.y + amount), math.min(255, rest.z + amount * flashBlueShare))
+    -- Up to full light, or the sector's own if it is brighter than that.
+    sector.light = Vector3(
+        math.min(math.max(255, rest.x), rest.x + amount),
+        math.min(math.max(255, rest.y), rest.y + amount),
+        math.min(math.max(255, rest.z), rest.z + amount * flashBlueShare)
+    )
     sector:FadeLight(rest, flashSeconds)
 end

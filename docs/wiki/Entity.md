@@ -22,8 +22,10 @@ UI entities are listed separately in the Hierarchy. They have no Transform, so t
 
 - **F2** renames what is selected. It works for sectors, walls and linedefs too.
 - Drag an entity onto another one to make it a child, and onto the list's title to take it out of
-  its parent. It stays where it is. With several selected, all of them go. Sectors work the same way,
-  one at a time.
+  its parent. It stays where it is. With several selected, all of them go. Sectors work the same way.
+- Drag a row between two others to move it there, in any of the lists. Its children come along. Below
+  the last child of a parent, move the cursor left to drop it outside that parent. Not while
+  searching.
 - The arrow in front of a parent hides or shows its children.
 - Disabled entities are dimmed.
 - Right-click a row for the rest: enable or disable, duplicate, remove from the parent, delete. On a
@@ -33,7 +35,8 @@ UI entities are listed separately in the Hierarchy. They have no Transform, so t
 
 In **Entity Mode**, press `E` to create a world entity under the cursor. Left click selects an
 entity and dragging moves it (Ctrl/Shift click adds to the selection); left clicking empty space
-deselects. Right click opens an entity's settings.
+deselects. Right click opens an entity's settings. The map only selects entities in Entity Mode; the
+Hierarchy and the Scene view select them in any mode.
 
 | Field | What it does |
 |---|---|

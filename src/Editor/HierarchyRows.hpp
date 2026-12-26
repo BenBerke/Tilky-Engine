@@ -13,7 +13,7 @@
 #include "Headers/Objects/Level.hpp"
 
 // The Hierarchy panel's rows with children indented under their parent, and
-// what every list does with a row: folding, renaming, dragging onto a parent.
+// what every list does with a row: folding, renaming, dragging to another place.
 // Shared by its level lists (MapEditorUI.cpp) and its UI list (UIEditorUI.cpp).
 namespace MapEditorInternal {
     enum class HierarchyList { Sectors, Walls, Linedefs, Entities, UIEntities };
@@ -22,8 +22,28 @@ namespace MapEditorInternal {
     // many parents it has above it.
     struct HierarchyRow {
         size_t index = 0;
+        ID id = INVALID_ID;
         int depth = 0;
         bool hasChildren = false;
+    };
+
+    // Where a dragged row goes: under which parent (INVALID_ID: none), and
+    // where among that parent's children.
+    struct HierarchyPlace {
+        enum class Position {
+            Keep,  // wherever its place in the list puts it
+            After, // right below the sibling `after` (INVALID_ID: first)
+            Last
+        };
+
+        ID parent = INVALID_ID;
+        Position position = Position::Keep;
+        ID after = INVALID_ID;
+    };
+
+    struct HierarchyDrop {
+        ID dragged = INVALID_ID;
+        HierarchyPlace place;
     };
 
     // ---- Folding ----------------------------------------------------------
@@ -60,21 +80,33 @@ namespace MapEditorInternal {
     // The Rename entry of a row's right-click menu.
     void HierarchyRenameMenuItem(HierarchyList list, ID id, const std::string& name);
 
-    // ---- Parenting by dragging --------------------------------------------
+    // ---- Moving rows by dragging ------------------------------------------
     // What a row of the list is dragged as. A layout's entities have their
     // own type: the Asset Browser looks dropped ones up in the open level.
     [[nodiscard]] const char* HierarchyDragPayload(HierarchyList list);
-    // After the row (or the list's title) is drawn: the ID dropped on it, if
-    // `accepts` takes it. Others don't highlight the row.
+    // After the list's title is drawn: the ID dropped on it, if `accepts`
+    // takes it. Others don't highlight it.
     std::optional<ID> HierarchyDropTarget(HierarchyList list, const std::function<bool(ID)>& accepts);
-    // The dragged entity, or the whole selection when it's part of it,
+    // After rows[row] is drawn: what was dropped on it. Near its top or bottom
+    // edge that's between two rows, elsewhere on it: its last child. `left`:
+    // the screen x of a row without parents. `accepts`: whether the dragged
+    // row may have that parent.
+    std::optional<HierarchyDrop> HierarchyRowDropTarget(HierarchyList list, const std::vector<HierarchyRow>& rows, std::size_t row, float left,
+                                                        bool canReorder, const std::function<bool(ID dragged, ID parent)>& accepts);
+    // Once per frame in the Hierarchy window: scrolls while a row is dragged
+    // to its top or bottom edge.
+    void ScrollHierarchyWhileDragging();
+
+    // The dragged row's object, or the whole selection when it's part of it,
     // without what has a parent among them.
-    [[nodiscard]] std::vector<ID> DraggedHierarchyEntities(const Level& level, HierarchyList list, ID dragged);
-    // Whether they can all go under `parent` (INVALID_ID: out of their
-    // parents) and that changes something.
-    [[nodiscard]] bool CanSetEntitiesParent(const Level& level, const std::vector<ID>& entities, ID parent);
-    // They stay where they are. One undo step.
-    void SetEntitiesParent(Level& level, HierarchyList list, const std::vector<ID>& entities, ID parent);
+    [[nodiscard]] std::vector<ID> DraggedHierarchyObjects(const Level& level, HierarchyList list, ID dragged);
+    // Whether they can all have this parent (INVALID_ID: none), or have it.
+    [[nodiscard]] bool CanHaveHierarchyParent(const Level& level, HierarchyList list, const std::vector<ID>& objects, ID parent);
+    // The same, and it's a new one for some of them.
+    [[nodiscard]] bool CanSetHierarchyParent(const Level& level, HierarchyList list, const std::vector<ID>& objects, ID parent);
+    // Entities stay where they are in the world or on the screen. One undo
+    // step, none when nothing changes.
+    void MoveHierarchyObjects(Level& level, HierarchyList list, const std::vector<ID>& objects, const HierarchyPlace& place);
 
     // ---- An entity row's right-click menu ----------------------------------
     enum class HierarchyAction { None, ToggleEnabled, Copy, Cut, Paste, Duplicate, Group, Ungroup, Unparent, Delete };
@@ -143,7 +175,7 @@ namespace MapEditorInternal {
         for (size_t i = 0; i < objects.size(); ++i) {
             if (isChild[i] || !shown(objects[i])) continue;
 
-            pending.push_back({i, 0, false});
+            pending.push_back({i, objects[i].id, 0, false});
 
             while (!pending.empty()) {
                 HierarchyRow row = pending.back();
@@ -155,15 +187,26 @@ namespace MapEditorInternal {
                 if (!row.hasChildren || IsHierarchyRowFolded(list, objects[row.index].id)) continue;
 
                 // Backwards: the last one pushed is the next one drawn.
-                for (size_t child = found->second.size(); child-- > 0;) pending.push_back({found->second[child], row.depth + 1, false});
+                for (size_t child = found->second.size(); child-- > 0;) pending.push_back({found->second[child], objects[found->second[child]].id, row.depth + 1, false});
             }
         }
 
         return rows;
     }
 
+    // The rows of a list whose objects have no parents.
+    template <typename T>
+    std::vector<HierarchyRow> FlatHierarchyRows(const std::vector<T> &objects) {
+        std::vector<HierarchyRow> rows;
+        rows.reserve(objects.size());
+        for (size_t i = 0; i < objects.size(); ++i) rows.push_back({i, objects[i].id, 0, false});
+        return rows;
+    }
+
+    [[nodiscard]] inline float HierarchyIndentStep() { return ImGui::GetFontSize() * 1.2f; }
+
     inline void IndentHierarchyRow(const int depth) {
-        if (depth > 0) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + static_cast<float>(depth) * ImGui::GetFontSize() * 1.2f);
+        if (depth > 0) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + static_cast<float>(depth) * HierarchyIndentStep());
     }
 }
 

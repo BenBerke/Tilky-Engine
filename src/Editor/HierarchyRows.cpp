@@ -1,5 +1,6 @@
 #include "HierarchyRows.hpp"
 
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <utility>
@@ -11,6 +12,7 @@
 #include "Headers/Editor/Widgets/ImGuiDrawFunctions.hpp"
 #include "Headers/Engine/Local/Local.hpp"
 #include "Headers/Map/LevelManager.hpp"
+#include "Headers/Map/MapQueries.hpp"
 
 namespace MapEditorInternal {
     namespace {
@@ -40,6 +42,12 @@ namespace MapEditorInternal {
 
         constexpr const char* LAYOUT_ENTITY_PAYLOAD = "TILKY_LAYOUT_ENTITY";
         constexpr const char* SECTOR_ROW_PAYLOAD = "TILKY_SECTOR_ROW";
+        constexpr const char* WALL_ROW_PAYLOAD = "TILKY_WALL_ROW";
+        constexpr const char* LINEDEF_ROW_PAYLOAD = "TILKY_LINEDEF_ROW";
+
+        bool IsEntityList(const HierarchyList list) {
+            return list == HierarchyList::Entities || list == HierarchyList::UIEntities;
+        }
 
         // Where the object of the row keeps its name; nullptr if it's gone.
         std::string* NameOf(Level& level, const HierarchyList list, const ID id) {
@@ -79,6 +87,197 @@ namespace MapEditorInternal {
                 *name = text;
                 PushGeometryUndoSnapshot(std::move(before), label);
             }
+            MarkUnsavedChanges();
+        }
+
+        // The dragged row of this list, if one is being dragged.
+        std::optional<ID> DraggedRow(const HierarchyList list) {
+            const ImGuiPayload* payload = ImGui::GetDragDropPayload();
+            if (payload == nullptr || !payload->IsDataType(HierarchyDragPayload(list))) return std::nullopt;
+
+            LevelObjectDragPayload dragged;
+            std::memcpy(&dragged, payload->Data, sizeof(dragged));
+
+            // One dragged on the map has been moving along with the cursor.
+            return dragged.fromCanvas ? std::nullopt : std::optional(dragged.id);
+        }
+
+        // The place between rows[gap - 1] and rows[gap]. Between a last child
+        // and what follows its parent there are several: the cursor's
+        // distance from the left picks how deep. `depth`: the one it got.
+        HierarchyPlace PlaceBetweenRows(const std::vector<HierarchyRow>& rows, const std::size_t gap, const int wantedDepth, int& depth) {
+            const int shallowest = gap < rows.size() ? rows[gap].depth : 0;
+            const int deepest = std::max(shallowest, gap > 0 ? rows[gap - 1].depth : 0);
+            depth = std::clamp(wantedDepth, shallowest, deepest);
+
+            HierarchyPlace place;
+            place.position = HierarchyPlace::Position::After;
+
+            for (std::size_t i = gap; i-- > 0;) {
+                if (rows[i].depth == depth && place.after == INVALID_ID) place.after = rows[i].id;
+                if (rows[i].depth < depth) {
+                    place.parent = rows[i].id;
+                    break;
+                }
+                if (depth == 0 && place.after != INVALID_ID) break;
+            }
+            return place;
+        }
+
+        struct HierarchyNode {
+            ID id = INVALID_ID;
+            ID parent = INVALID_ID;
+            bool shown = true; // has a row in the list
+        };
+
+        // The order the objects are in once `moved`, which have their new
+        // parent already, are at `place`: indices into `nodes`. Their children
+        // come along, and everything else keeps its order.
+        std::vector<std::size_t> OrderAfterMove(const std::vector<HierarchyNode>& nodes, const std::vector<ID>& moved, const HierarchyPlace& place) {
+            std::unordered_map<ID, ID> parentOf;
+            for (const HierarchyNode& node : nodes) parentOf[node.id] = node.parent;
+
+            const auto isUnder = [&](ID id, const auto& isIt) {
+                for (std::size_t steps = 0; id != INVALID_ID && steps <= nodes.size(); ++steps) {
+                    if (isIt(id)) return true;
+                    const auto found = parentOf.find(id);
+                    if (found == parentOf.end()) return false;
+                    id = found->second;
+                }
+                return false;
+            };
+
+            const std::unordered_set<ID> movedIDs(moved.begin(), moved.end());
+            const auto isMoved = [&](const ID id) { return movedIDs.contains(id); };
+
+            // The sibling to end up below. One that moves itself stands for
+            // the one before it.
+            ID above = INVALID_ID;
+            if (place.position == HierarchyPlace::Position::Last || place.after != INVALID_ID) {
+                for (const HierarchyNode& node : nodes) {
+                    if (node.shown && node.parent == place.parent && !isMoved(node.id)) above = node.id;
+                    if (place.position == HierarchyPlace::Position::After && node.id == place.after) break;
+                }
+            }
+
+            std::vector<std::size_t> order, block;
+            for (std::size_t i = 0; i < nodes.size(); ++i) (isUnder(nodes[i].id, isMoved) ? block : order).push_back(i);
+
+            // Below that sibling's own children, which a UI draws in this
+            // order too, but always above the next sibling.
+            std::size_t position = 0;
+            const ID start = above != INVALID_ID ? above : place.parent;
+            for (std::size_t i = 0; start != INVALID_ID && i < order.size(); ++i) {
+                const ID id = nodes[order[i]].id;
+                if (id == start || (above != INVALID_ID && isUnder(id, [&](const ID it) { return it == above; }))) position = i + 1;
+            }
+
+            bool pastAbove = above == INVALID_ID;
+            for (std::size_t i = 0; i < order.size(); ++i) {
+                const HierarchyNode& node = nodes[order[i]];
+                if (pastAbove && node.shown && node.parent == place.parent) {
+                    // With no sibling above, the first one is the limit both ways.
+                    position = above == INVALID_ID && place.parent == INVALID_ID ? i : std::min(position, i);
+                    break;
+                }
+                if (node.id == above) pastAbove = true;
+            }
+
+            order.insert(order.begin() + static_cast<std::ptrdiff_t>(position), block.begin(), block.end());
+            return order;
+        }
+
+        template <typename T>
+        bool ReorderObjects(std::vector<T>& objects, const std::vector<std::size_t>& order) {
+            if (std::ranges::is_sorted(order)) return false;
+
+            std::vector<T> reordered;
+            reordered.reserve(objects.size());
+            for (const std::size_t index : order) reordered.push_back(std::move(objects[index]));
+            objects = std::move(reordered);
+            return true;
+        }
+
+        // With equal Draw Orders a UI draws in its components' order, which
+        // is the entities' once it has been saved and loaded. This has it so
+        // right away.
+        void SortUIByEntities(Level& level) {
+            std::unordered_map<ID, std::size_t> rank;
+            for (std::size_t i = 0; i < level.entities.size(); ++i) rank[level.entities[i].id] = i;
+
+            const auto lower = [&rank](const auto& a, const auto& b) {
+                if (a.drawLayer != b.drawLayer) return a.drawLayer < b.drawLayer;
+                return rank[a.ownerID] < rank[b.ownerID];
+            };
+            level.ui_sprites.StableSortComponents(lower);
+            level.ui_texts.StableSortComponents(lower);
+        }
+
+        void MoveEntities(Level& level, const HierarchyList list, const std::vector<ID>& entities, const HierarchyPlace& place) {
+            const bool newParent = CanSetHierarchyParent(level, list, entities, place.parent);
+
+            EntitiesSnapshot before = CaptureEntitiesSnapshot();
+            for (const ID id : entities)
+                if (const Entity* entity = level.GetEntity(id); entity != nullptr && entity->parentID != place.parent) level.SetEntityParent(id, place.parent);
+
+            bool reordered = false;
+            if (place.position != HierarchyPlace::Position::Keep) {
+                std::vector<HierarchyNode> nodes;
+                nodes.reserve(level.entities.size());
+                for (const Entity& entity : level.entities)
+                    nodes.push_back({entity.id, entity.parentID, level.ui_transforms.Has(entity.id) == (list == HierarchyList::UIEntities)});
+
+                reordered = ReorderObjects(level.entities, OrderAfterMove(nodes, entities, place));
+                if (reordered && list == HierarchyList::UIEntities) SortUIByEntities(level);
+            }
+            if (!newParent && !reordered) return;
+
+            RefreshSelectedEntity(level);
+            PushEntitiesUndo(std::move(before),
+                             !newParent ? "editor.history.reorder" : place.parent != INVALID_ID ? "editor.history.set_parent" : "editor.history.unparent",
+                             static_cast<int>(entities.size()));
+            MarkUnsavedChanges();
+        }
+
+        void MoveGeometry(Level& level, const HierarchyList list, const std::vector<ID>& objects, const HierarchyPlace& place) {
+            const bool newParent = CanSetHierarchyParent(level, list, objects, place.parent);
+
+            GeometrySnapshot before = CaptureGeometryUndoSnapshot();
+            bool reordered = false;
+
+            const auto reorder = [&](auto& all, const auto& parentOf) {
+                if (place.position == HierarchyPlace::Position::Keep) return;
+
+                std::vector<HierarchyNode> nodes;
+                nodes.reserve(all.size());
+                for (const auto& object : all) nodes.push_back({object.id, parentOf(object), true});
+                reordered = ReorderObjects(all, OrderAfterMove(nodes, objects, place));
+            };
+            const auto noParent = [](const auto&) { return INVALID_ID; };
+
+            if (list == HierarchyList::Sectors) {
+                for (const ID id : objects) level.SetSectorParent(id, place.parent);
+
+                const std::vector<ID> oldOrder = SectorIDsInOrder(level);
+                reorder(level.sectors, [](const Sector& sector) { return sector.parentID; });
+                if (reordered) {
+                    MapQueries::RebuildSectorRuntimeLinks(level);
+                    RemapSectorIndices(level, oldOrder);
+                }
+            }
+            else if (list == HierarchyList::Walls) {
+                reorder(level.walls, noParent);
+                if (reordered) MapQueries::RebuildSectorRuntimeLinks(level);
+            }
+            else {
+                reorder(level.linedefs, noParent);
+                if (reordered) MapQueries::RebuildLinedefIDLookup(level);
+            }
+            if (!newParent && !reordered) return;
+
+            PushGeometryUndoSnapshot(std::move(before),
+                                     !newParent ? "editor.history.reorder" : place.parent != INVALID_ID ? "editor.history.set_parent" : "editor.history.unparent",
+                                     static_cast<int>(objects.size()));
             MarkUnsavedChanges();
         }
 
@@ -232,60 +431,138 @@ namespace MapEditorInternal {
     }
 
     // ---------------------------------------------------------------------
-    // Parenting by dragging
+    // Moving rows by dragging
     // ---------------------------------------------------------------------
 
     const char* HierarchyDragPayload(const HierarchyList list) {
-        if (list == HierarchyList::Sectors) return SECTOR_ROW_PAYLOAD;
-        return list == HierarchyList::UIEntities && uiEditedLayout != 0 ? LAYOUT_ENTITY_PAYLOAD : ENTITY_REF_PAYLOAD;
+        switch (list) {
+            case HierarchyList::Sectors: return SECTOR_ROW_PAYLOAD;
+            case HierarchyList::Walls: return WALL_ROW_PAYLOAD;
+            case HierarchyList::Linedefs: return LINEDEF_ROW_PAYLOAD;
+            default: return list == HierarchyList::UIEntities && uiEditedLayout != 0 ? LAYOUT_ENTITY_PAYLOAD : ENTITY_REF_PAYLOAD;
+        }
     }
 
     std::optional<ID> HierarchyDropTarget(const HierarchyList list, const std::function<bool(ID)>& accepts) {
-        const ImGuiPayload* payload = ImGui::GetDragDropPayload();
-        const char* type = HierarchyDragPayload(list);
-        if (payload == nullptr || !payload->IsDataType(type)) return std::nullopt;
+        const std::optional<ID> dragged = DraggedRow(list);
+        if (!dragged.has_value() || !accepts(*dragged) || !ImGui::BeginDragDropTarget()) return std::nullopt;
 
-        LevelObjectDragPayload dragged;
-        std::memcpy(&dragged, payload->Data, sizeof(dragged));
-
-        // One dragged on the map has been moving along with the cursor.
-        if (dragged.fromCanvas || !accepts(dragged.id) || !ImGui::BeginDragDropTarget()) return std::nullopt;
-
-        const bool dropped = ImGui::AcceptDragDropPayload(type) != nullptr;
+        const bool dropped = ImGui::AcceptDragDropPayload(HierarchyDragPayload(list)) != nullptr;
         ImGui::EndDragDropTarget();
 
-        return dropped ? std::optional(dragged.id) : std::nullopt;
+        return dropped ? dragged : std::nullopt;
     }
 
-    std::vector<ID> DraggedHierarchyEntities(const Level& level, const HierarchyList list, const ID dragged) {
-        const std::vector<ID>& selection = list == HierarchyList::UIEntities ? selectedUIEntities : selectedEntities;
-        if (std::ranges::find(selection, dragged) == selection.end()) return {dragged};
-        return level.TopmostEntities(selection);
-    }
+    std::optional<HierarchyDrop> HierarchyRowDropTarget(const HierarchyList list, const std::vector<HierarchyRow>& rows, const std::size_t row, const float left,
+                                                        const bool canReorder, const std::function<bool(ID dragged, ID parent)>& accepts) {
+        const std::optional<ID> dragged = DraggedRow(list);
+        if (!dragged.has_value()) return std::nullopt;
 
-    bool CanSetEntitiesParent(const Level& level, const std::vector<ID>& entities, const ID parent) {
-        bool changes = false;
+        // The whole width: how far left the cursor is means something.
+        const ImRect rect({left, ImGui::GetItemRectMin().y}, ImGui::GetItemRectMax());
+        const ImVec2 mouse = ImGui::GetMousePos();
+        if (!rect.Contains(mouse)) return std::nullopt;
 
-        for (const ID id : entities) {
-            const Entity* entity = level.GetEntity(id);
-            if (entity == nullptr || !level.CanParentEntity(id, parent)) return false;
-            changes |= entity->parentID != parent;
+        const bool nests = list != HierarchyList::Walls && list != HierarchyList::Linedefs;
+        const float edge = rect.GetHeight() * (nests ? 0.3f : 0.5f);
+
+        std::size_t gap = 0;
+        bool between = false;
+        if (canReorder) {
+            if (mouse.y < rect.Min.y + edge) { gap = row; between = true; }
+            else if (mouse.y >= rect.Max.y - edge) { gap = row + 1; between = true; }
+        }
+        if (!between && !nests) return std::nullopt;
+
+        HierarchyPlace place{rows[row].id, HierarchyPlace::Position::Last};
+        int depth = 0;
+        if (between) place = PlaceBetweenRows(rows, gap, static_cast<int>((mouse.x - left) / HierarchyIndentStep()), depth);
+
+        if (!accepts(*dragged, place.parent) || !ImGui::BeginDragDropTargetCustom(rect, ImGui::GetID("##RowDrop"))) return std::nullopt;
+
+        const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(
+            HierarchyDragPayload(list), between ? ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect : ImGuiDragDropFlags_None);
+        // Read now: ending the target clears a delivered payload.
+        const bool over = payload != nullptr;
+        const bool dropped = over && payload->IsDelivery();
+        ImGui::EndDragDropTarget();
+
+        if (over && between) {
+            // In front: the next row would draw over half of it.
+            const float y = gap == row ? rect.Min.y : rect.Max.y;
+            const float x = left + static_cast<float>(depth) * HierarchyIndentStep();
+            const ImRect& clip = ImGui::GetCurrentWindow()->InnerClipRect;
+            const ImU32 color = ImGui::GetColorU32(ImGuiCol_DragDropTarget);
+
+            ImDrawList* drawList = ImGui::GetForegroundDrawList(ImGui::GetWindowViewport());
+            drawList->PushClipRect(clip.Min, clip.Max);
+            drawList->AddLine({x, y}, {rect.Max.x, y}, color, 2.0f);
+            drawList->AddCircleFilled({x, y}, 3.5f, color);
+            drawList->PopClipRect();
         }
 
-        return changes;
+        return dropped ? std::optional(HierarchyDrop{*dragged, place}) : std::nullopt;
     }
 
-    void SetEntitiesParent(Level& level, const HierarchyList list, const std::vector<ID>& entities, const ID parent) {
-        if (!CanSetEntitiesParent(level, entities, parent)) return;
+    void ScrollHierarchyWhileDragging() {
+        bool dragging = false;
+        for (const HierarchyList list : {HierarchyList::Sectors, HierarchyList::Walls, HierarchyList::Linedefs, HierarchyList::Entities, HierarchyList::UIEntities})
+            dragging |= DraggedRow(list).has_value();
+        if (!dragging) return;
 
-        EntitiesSnapshot before = CaptureEntitiesSnapshot();
-        for (const ID id : entities) level.SetEntityParent(id, parent);
+        const ImRect& inside = ImGui::GetCurrentWindow()->InnerRect;
+        const ImVec2 mouse = ImGui::GetMousePos();
+        if (mouse.x < inside.Min.x || mouse.x > inside.Max.x) return;
 
-        if (parent != INVALID_ID) SetHierarchyRowFolded(list, parent, false);
-        RefreshSelectedEntity(level);
-        PushEntitiesUndo(std::move(before), parent != INVALID_ID ? "editor.history.set_parent" : "editor.history.unparent",
-                         static_cast<int>(entities.size()));
-        MarkUnsavedChanges();
+        // Faster the closer to the edge, and past it.
+        const float zone = ImGui::GetFontSize() * 2.0f;
+        const float into = mouse.y < inside.Min.y + zone ? mouse.y - (inside.Min.y + zone) : mouse.y > inside.Max.y - zone ? mouse.y - (inside.Max.y - zone) : 0.0f;
+        if (into != 0.0f && std::abs(into) < zone * 2.0f) ImGui::SetScrollY(ImGui::GetScrollY() + into * 15.0f * ImGui::GetIO().DeltaTime);
+    }
+
+    std::vector<ID> DraggedHierarchyObjects(const Level& level, const HierarchyList list, const ID dragged) {
+        const std::vector<ID>& selection = list == HierarchyList::UIEntities ? selectedUIEntities
+                                         : list == HierarchyList::Entities   ? selectedEntities
+                                         : list == HierarchyList::Sectors    ? selectedSectors
+                                         : list == HierarchyList::Walls      ? selectedWalls
+                                                                             : selectedLinedefs;
+        if (std::ranges::find(selection, dragged) == selection.end()) return {dragged};
+        if (IsEntityList(list)) return level.TopmostEntities(selection);
+        if (list != HierarchyList::Sectors) return selection;
+
+        std::vector<ID> topmost;
+        for (const ID id : selection)
+            if (std::ranges::none_of(selection, [&](const ID other) { return other != id && level.IsSectorAncestor(other, id); })) topmost.push_back(id);
+        return topmost;
+    }
+
+    bool CanHaveHierarchyParent(const Level& level, const HierarchyList list, const std::vector<ID>& objects, const ID parent) {
+        return std::ranges::all_of(objects, [&](const ID id) {
+            if (IsEntityList(list)) {
+                const Entity* entity = level.GetEntity(id);
+                return entity != nullptr && (entity->parentID == parent || level.CanParentEntity(id, parent));
+            }
+            if (list == HierarchyList::Sectors) return level.GetSector(id) != nullptr && (parent == INVALID_ID || !level.IsSectorAncestor(id, parent));
+            return parent == INVALID_ID;
+        });
+    }
+
+    bool CanSetHierarchyParent(const Level& level, const HierarchyList list, const std::vector<ID>& objects, const ID parent) {
+        if (!CanHaveHierarchyParent(level, list, objects, parent)) return false;
+
+        return std::ranges::any_of(objects, [&](const ID id) {
+            if (IsEntityList(list)) return level.GetEntity(id)->parentID != parent;
+            return list == HierarchyList::Sectors && level.GetSector(id)->parentID != parent;
+        });
+    }
+
+    void MoveHierarchyObjects(Level& level, const HierarchyList list, const std::vector<ID>& objects, const HierarchyPlace& place) {
+        if (objects.empty() || !CanHaveHierarchyParent(level, list, objects, place.parent)) return;
+
+        if (IsEntityList(list)) MoveEntities(level, list, objects, place);
+        else MoveGeometry(level, list, objects, place);
+
+        if (place.parent != INVALID_ID) SetHierarchyRowFolded(list, place.parent, false);
     }
 
     // ---------------------------------------------------------------------
@@ -324,7 +601,7 @@ namespace MapEditorInternal {
             item("editor.hierarchy.group", ComboName(COMBO_UI_GROUP), HierarchyAction::Group);
             if (CanUngroupUIEntities() && IsUIEntitySelected(id)) item("editor.hierarchy.ungroup", {}, HierarchyAction::Ungroup);
         }
-        item("editor.hierarchy.unparent", {}, HierarchyAction::Unparent, CanSetEntitiesParent(level, level.TopmostEntities(targets), INVALID_ID));
+        item("editor.hierarchy.unparent", {}, HierarchyAction::Unparent, CanSetHierarchyParent(level, list, level.TopmostEntities(targets), INVALID_ID));
 
         ImGui::Separator();
 

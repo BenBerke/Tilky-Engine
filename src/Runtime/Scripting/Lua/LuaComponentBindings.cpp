@@ -384,7 +384,7 @@ namespace {
         RegisterType(Type("UISprite", "A UI element's texture.", {
             Prop("isValid", "boolean", true),
             Prop("textureIndex", "string", false, "The image's path relative to Assets, with extension (e.g. \"Textures/UI/icon.png\"). \"\" = a solid rectangle of color, or nothing if fillWhenEmpty is false."),
-            Prop("color", "Vector4", false, "RGBA, each 0..1, multiplied with the texture. Alpha below 1 makes the image see-through."),
+            Prop("color", "Vector4", false, "RGBA, multiplied with the texture. 1 leaves it as it is, above 1 brightens it. Alpha below 1 makes the image see-through."),
             Prop("isActive", "boolean", false, "false = not drawn."),
             Prop("drawOrder", "integer", false, "Higher draws on top of lower, across all UI. UITexts share the same order; with equal numbers the text is on top."),
             Prop("fillWhenEmpty", "boolean", false, "false = nothing is drawn while there's no texture."),

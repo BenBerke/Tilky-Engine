@@ -861,23 +861,21 @@ namespace MapEditorInternal {
         OpenRenamedHierarchyList(HierarchyList::UIEntities);
         const bool open = ImGui::CollapsingHeader((title + "###HierarchyUIEntities").c_str(), ImGuiTreeNodeFlags_DefaultOpen);
 
-        // Dropped on an entity: its child. On the title: nobody's.
-        std::optional<std::pair<ID, ID>> newParent;
-        const auto canParentTo = [&level](const ID parent) {
-            return [&level, parent](const ID id) {
+        // Dropped on the title: nobody's child.
+        std::optional<HierarchyDrop> drop;
+        const auto applyDrop = [&] {
+            if (drop.has_value())
+                MoveHierarchyObjects(level, HierarchyList::UIEntities, DraggedHierarchyObjects(level, HierarchyList::UIEntities, drop->dragged), drop->place);
+        };
+        if (const auto dropped = HierarchyDropTarget(HierarchyList::UIEntities, [&level](const ID id) {
                 return level.ui_transforms.Has(id) &&
-                       CanSetEntitiesParent(level, DraggedHierarchyEntities(level, HierarchyList::UIEntities, id), parent);
-            };
-        };
-        const auto applyNewParent = [&] {
-            if (newParent.has_value())
-                SetEntitiesParent(level, HierarchyList::UIEntities, DraggedHierarchyEntities(level, HierarchyList::UIEntities, newParent->first), newParent->second);
-        };
-        if (const auto dropped = HierarchyDropTarget(HierarchyList::UIEntities, canParentTo(INVALID_ID))) newParent = {*dropped, INVALID_ID};
+                       CanSetHierarchyParent(level, HierarchyList::UIEntities, DraggedHierarchyObjects(level, HierarchyList::UIEntities, id), INVALID_ID);
+            }))
+            drop = {*dropped, {}};
 
         DrawCountBadge(count);
         if (!open) {
-            applyNewParent();
+            applyDrop();
             return;
         }
 
@@ -917,6 +915,7 @@ namespace MapEditorInternal {
             const bool hasText = entity.HasComponent<ComponentUIText>();
             const bool hasSprite = entity.HasComponent<ComponentUISprite>();
 
+            const float rowLeft = ImGui::GetCursorScreenPos().x;
             IndentHierarchyRow(row.depth);
             DrawHierarchyFoldArrow(HierarchyList::UIEntities, entity.id, row.hasChildren, anyParent);
             DrawHierarchyTypeIcon(
@@ -961,8 +960,12 @@ namespace MapEditorInternal {
             ScrollToRevealedHierarchyRow(HierarchyList::UIEntities, entity.id);
             HoverTooltip(FormatKeyBinds(Get("editor.ui.hierarchy.tooltip_entity")).c_str());
 
-            HierarchyRowDragSource(HierarchyDragPayload(HierarchyList::UIEntities), entity.id, label);
-            if (const auto dropped = HierarchyDropTarget(HierarchyList::UIEntities, canParentTo(entity.id))) newParent = {*dropped, entity.id};
+            HierarchyRowDragSource(HierarchyDragPayload(HierarchyList::UIEntities), entity.id, label, true);
+            if (const auto dropped = HierarchyRowDropTarget(HierarchyList::UIEntities, rows, &row - rows.data(), rowLeft, !filtering, [&level](const ID id, const ID parent) {
+                    return level.ui_transforms.Has(id) &&
+                           CanHaveHierarchyParent(level, HierarchyList::UIEntities, DraggedHierarchyObjects(level, HierarchyList::UIEntities, id), parent);
+                }))
+                drop = dropped;
 
             // On a selected row it's about the whole selection.
             if (ImGui::BeginPopupContextItem()) {
@@ -990,7 +993,7 @@ namespace MapEditorInternal {
 
             if (pendingAction == HierarchyAction::ToggleEnabled) ToggleEntitiesEnabled(level, targets, pendingActionEntity);
             else if (pendingAction == HierarchyAction::Unparent)
-                SetEntitiesParent(level, HierarchyList::UIEntities, level.TopmostEntities(targets), INVALID_ID);
+                MoveHierarchyObjects(level, HierarchyList::UIEntities, level.TopmostEntities(targets), {});
             else if (pendingAction == HierarchyAction::Delete && !onSelection) entityPendingDelete = pendingActionEntity;
             else if (pendingAction == HierarchyAction::Paste) PasteUIEntities();
             else {
@@ -1009,7 +1012,7 @@ namespace MapEditorInternal {
             }
         }
 
-        applyNewParent();
+        applyDrop();
 
         if (entityPendingDelete != INVALID_ID) {
             PushEntitiesUndo(CaptureEntitiesSnapshot(), "editor.history.ui_delete");

@@ -204,7 +204,6 @@ void Vulkan::DrawEditor2D(const Editor2D::Frame& frame) {
         SetFloat("uRangeLow", style.viewRangeLow);
         SetFloat("uRangeHigh", style.viewRangeHigh);
         SetFloat("uPlayerHeight", style.playerHeight);
-        SetInt("uSectorLayerOn", style.sectorLayerOn ? 1 : 0);
         SetVec3("uHighlightedSector", style.highlightedSectorColor.x, style.highlightedSectorColor.y, style.highlightedSectorColor.z);
         SetVec3("uHoveredSector", style.hoveredSectorColor.x, style.hoveredSectorColor.y, style.hoveredSectorColor.z);
 

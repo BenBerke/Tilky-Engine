@@ -91,8 +91,6 @@ namespace MapEditorInternal {
     // Entities are drawn as EntityHalfSize rectangles, so that rectangle is
     // what gets picked. Last drawn is on top, so it's asked first.
     Entity* EntityAt(const Vector2& mouseClick) {
-        if (!canvasLayerEntities) return nullptr;
-
         Level& level = LevelManager::CurrentLevel();
 
         for (auto entity = level.entities.rbegin(); entity != level.entities.rend(); ++entity) {
@@ -2154,8 +2152,25 @@ namespace MapEditorInternal {
         return true;
     }
 
+    std::vector<ID> SectorIDsInOrder(const Level& level) {
+        std::vector<ID> ids;
+        ids.reserve(level.sectors.size());
+        for (const Sector& sector : level.sectors) ids.push_back(sector.id);
+        return ids;
+    }
+
+    void RemapSectorIndices(Level& level, const std::vector<ID>& oldOrder) {
+        for (ComponentTransform& transform : level.transforms.components) {
+            if (transform.sectorIndex < 0 || transform.sectorIndex >= static_cast<int>(oldOrder.size())) continue;
+
+            const auto found = level.sectorIDToIndex.find(oldOrder[transform.sectorIndex]);
+            transform.sectorIndex = found != level.sectorIDToIndex.end() ? found->second : -1;
+        }
+    }
+
     void RestoreGeometrySnapshot(const GeometrySnapshot& snapshot) {
         Level& level = LevelManager::CurrentLevel();
+        const std::vector<ID> oldOrder = SectorIDsInOrder(level);
 
         level.walls = snapshot.walls;
         level.sectors = snapshot.sectors;
@@ -2185,6 +2200,7 @@ namespace MapEditorInternal {
         if (selectedSectorID != INVALID_ID) selectedSectors.push_back(selectedSectorID);
 
         MapQueries::RebuildSectorRuntimeLinks(level);
+        RemapSectorIndices(level, oldOrder);
     }
 
     void AddDot(const Vector2& position) {
@@ -2485,8 +2501,6 @@ namespace MapEditorInternal {
     }
 
     ID PickWallAt(const Vector2& mouseWorld) {
-        if (!canvasLayerWalls) return INVALID_ID;
-
         const Level& level = LevelManager::CurrentLevel();
 
         const int index = GetWallAtPoint(mouseWorld);
@@ -2619,8 +2633,6 @@ namespace MapEditorInternal {
     }
 
     ID PickLinedefAt(const Vector2& mouseWorld) {
-        if (!canvasLayerLinedefs) return INVALID_ID;
-
         const Level& level = LevelManager::CurrentLevel();
 
         const float safeZoom = std::max(editorZoom, 0.0001f);
@@ -5725,7 +5737,6 @@ namespace MapEditorInternal {
 
         if (currentMode == MODE_GEOMETRY && linedefMode) {
             ClearLinedefSelection();
-            if (!canvasLayerLinedefs) return;
 
             for (const Linedef& linedef : level.linedefs) {
                 selectedLinedefs.push_back(linedef.id);
@@ -5734,7 +5745,6 @@ namespace MapEditorInternal {
         }
         else if (currentMode == MODE_GEOMETRY) {
             ClearWallSelection();
-            if (!canvasLayerWalls) return;
 
             for (const Wall& wall : level.walls) {
                 if (!WallPassesFilter(wall)) continue;
@@ -5745,7 +5755,6 @@ namespace MapEditorInternal {
         }
         else if (currentMode == MODE_ENTITY) {
             ClearEntitySelection();
-            if (!canvasLayerEntities) return;
 
             for (const Entity& entity : level.entities) {
                 if (!EntityPassesFilter(entity) || level.transforms.Get(entity.id) == nullptr) continue;
@@ -5756,7 +5765,6 @@ namespace MapEditorInternal {
         }
         else if (currentMode == MODE_SECTOR) {
             ClearSectorSelection();
-            if (!canvasLayerSectors) return;
 
             for (const Sector& sector : level.sectors) {
                 if (selectedSectors.empty()) SelectSector(sector.id);
