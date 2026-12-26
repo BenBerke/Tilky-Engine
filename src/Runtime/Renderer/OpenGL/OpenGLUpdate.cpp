@@ -98,7 +98,7 @@ void OpenGL::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     SyncAtlasSampling(); // a preset or Custom field changed since: re-sample (binds the atlas)
     glBindTexture(GL_TEXTURE_2D_ARRAY, atlasTexture);
 
-    glUniform1i(glGetUniformLocation(projectionShader->ID, "uAtlas"), 0);
+    glUniform1i(projectionShader->Uniform("uAtlas"), 0);
 
     // uModelTexture (sampler2D) must never share uAtlas's unit (a
     // sampler2DArray): Mesa, unlike the Windows drivers, then refuses every
@@ -106,15 +106,15 @@ void OpenGL::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     // when the level has models. 1 = OpenGLModel.cpp's MODEL_TEXTURE_UNIT.
     glUniform1i(modelTextureUniform, 1);
 
-    glUniform1i(glGetUniformLocation(projectionShader->ID, "uTextureCount"), static_cast<int>(textureRegions.size()));
+    glUniform1i(projectionShader->Uniform("uTextureCount"), static_cast<int>(textureRegions.size()));
     const Vector4 atlasMip = AtlasMipSettings(atlasSampling);
-    glUniform4f(glGetUniformLocation(projectionShader->ID, "uAtlasMip"), atlasMip.x, atlasMip.y, atlasMip.z, atlasMip.w);
-    glUniform1f(glGetUniformLocation(projectionShader->ID, "uTexelsPerUnit"), ProjectManager::GetTexelsPerUnit());
+    glUniform4f(projectionShader->Uniform("uAtlasMip"), atlasMip.x, atlasMip.y, atlasMip.z, atlasMip.w);
+    glUniform1f(projectionShader->Uniform("uTexelsPerUnit"), ProjectManager::GetTexelsPerUnit());
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, textureRegionSSBO);
 
     glUniform1i(fullbrightUniform, fullbright ? 1 : 0);
-    glUniform1i(glGetUniformLocation(projectionShader->ID, "uNoBackfaceCulling"), CullsBackfaces() ? 0 : 1);
+    glUniform1i(projectionShader->Uniform("uNoBackfaceCulling"), CullsBackfaces() ? 0 : 1);
 
     // The fade needs End above Start, whatever the sliders say mid-drag.
     const RendererSettings& renderer = level.rendererSettings;
@@ -222,11 +222,11 @@ void OpenGL::DrawMaskOnlyPass() {
     if (!AnyMaskOnly() || (ghost && !useEditorCamera)) return;
 
     ZoneScopedN("Draw Only To Mask");
+    ProfileZone("shader_mask");
 
-    const GLuint program = projectionShader->ID;
-    const GLint maskPass = glGetUniformLocation(program, "uMaskPass");
+    const GLint maskPass = projectionShader->Uniform("uMaskPass");
     glUniform1i(maskPass, 1);
-    glUniform1i(glGetUniformLocation(program, "uMaskGhost"), ghost ? 1 : 0);
+    glUniform1i(projectionShader->Uniform("uMaskGhost"), ghost ? 1 : 0);
 
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -483,14 +483,19 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
     SetupSceneShader(level, *camera, renderCameraTransform.position);
     DrawSceneGeometry();
 
-    CollectWallSeenPass();
+    {
+        ProfileZone("automap");
+        CollectWallSeenPass();
+    }
     if (WantsWallSeenPass()) {
         ZoneScopedN("Wall Seen Pass");
+        ProfileZone("automap");
         DrawWallSeenPass(*camera, renderCameraTransform.position);
     }
 
     if (drawGateways) {
         ZoneScopedN("Gateways");
+        ProfileZone("gateways");
 
         // Put back after: the editor overlays below are of this view.
         const bool culling = visibilityCulling;
@@ -617,7 +622,10 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
 #endif
     if (drawUI) DrawLevelUI(level, automapFrame, static_cast<int>(postShaders ? UIPass::NotAffectedByPostShaders : UIPass::All));
 
-    if (postShaders) EndPostFrame();
+    if (postShaders) {
+        ProfileZone("post_shaders");
+        EndPostFrame();
+    }
 }
 
 void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int uiPass) {
@@ -656,7 +664,7 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
             return;
         }
 
-        if (uiVAO == 0 || glIsVertexArray(uiVAO) == GL_FALSE) {
+        if (uiVAO == 0) {
             spdlog::critical("DrawUIRectangle failed: invalid uiVAO {}", uiVAO);
             return;
         }
@@ -672,6 +680,7 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
         // or more, or the first Text.
         const auto drawAutomap = [&] {
             if (automap == nullptr) return;
+            ProfileZone("automap");
             DrawEditor2D(*automap);
             automap = nullptr;
             glDisable(GL_DEPTH_TEST);
@@ -749,6 +758,15 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
         drawAutomap();
 
         glDisable(GL_BLEND);
+
+        // Once a second: asking makes the CPU wait for the driver, and an
+        // error stays until it's asked for.
+        static Uint64 nextErrorCheck = 0;
+        if (const Uint64 now = SDL_GetTicks(); now >= nextErrorCheck) {
+            nextErrorCheck = now + 1000;
+            if (const GLenum error = glGetError(); error != GL_NO_ERROR)
+                spdlog::critical("DrawLevelUI OpenGL error: {}", static_cast<unsigned int>(error));
+        }
     }
 }
 
@@ -765,6 +783,15 @@ void OpenGL::DrawLoadingScreen(Level& uiLevel) {
 
 #ifndef TILKY_STANDALONE
 void OpenGL::BeginImGuiFrame() const {
+    {
+        // ImGui saves the GL state before drawing, and the first question asked
+        // waits for the driver to catch up with the whole frame. Asked here, so
+        // that wait isn't taken for ImGui's own time.
+        ProfileZone("waiting");
+        GLint program = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    }
+
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();

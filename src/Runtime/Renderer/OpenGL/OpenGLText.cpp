@@ -36,7 +36,7 @@ namespace {
         };
 
         glUniformMatrix4fv(
-            glGetUniformLocation(shader.ID, "projection"),
+            shader.Uniform("projection"),
             1,
             GL_FALSE,
             projection
@@ -112,9 +112,9 @@ void OpenGL::BeginTextGpu(const Vector4 color) {
     SetTextProjection(shader, screenWidth, screenHeight);
 
     glActiveTexture(GL_TEXTURE0);
-    glUniform1i(glGetUniformLocation(shader.ID, "text"), 0);
+    glUniform1i(shader.Uniform("text"), 0);
     glUniform4f(
-        glGetUniformLocation(shader.ID, "textColor"),
+        shader.Uniform("textColor"),
         std::clamp(color.x, 0.0f, 1.0f),
         std::clamp(color.y, 0.0f, 1.0f),
         std::clamp(color.z, 0.0f, 1.0f),

@@ -656,11 +656,15 @@ namespace LevelSystem {
 
         // Picks up enabled flags written directly (the runtime editor's
         // checkbox, prefab sync) before any system reads ownerEnabled.
-        level.SyncEntityEnabledStates();
+        {
+            ProfileZone("entities");
+            level.SyncEntityEnabledStates();
+        }
 
         {
             // Before scripts, so their Update sees this frame's hover and press.
             ZoneScopedN("UI Buttons");
+            ProfileZone("ui_buttons");
             UIButtonSystem::Update(level, [&level](const ID entityID, const EventSystem::UIButtonEvent kind) {
                 scriptingSystem.DispatchUIButtonCallback(level, entityID, kind);
             });
@@ -675,18 +679,21 @@ namespace LevelSystem {
         {
             // After scripts, so a move started this frame already moves.
             ZoneScopedN("Sector Movement");
+            ProfileZone("map_movement");
             level.UpdateSectorMovement(GameTime::deltaTime);
         }
 
         {
             // Scaled, so the frames and scrolls hold while timeScale is 0.
             ZoneScopedN("Surface Animations");
+            ProfileZone("animations");
             level.UpdateSurfaceAnimations(GameTime::deltaTime);
         }
 
         {
             // After scripts, so a Play() from this frame's Update shows this frame.
             ZoneScopedN("Flipbooks");
+            ProfileZone("animations");
             FlipbookSystem::Update(level, GameTime::deltaTime,
                 [&level](const ID entityID, const std::string& functionName, const std::string& frameName) {
                     return scriptingSystem.DispatchEntityEvent(level, entityID, functionName, frameName);
@@ -759,6 +766,7 @@ namespace LevelSystem {
 
         // A disabled player takes no input; its velocity is kept for when it's back.
         if (activeController != nullptr && activeController->ownerEnabled) {
+            ProfileZone("player");
             const ID ownerID = activeController->ownerID;
 
             ComponentTransform *playerTransform = level.transforms.Get(ownerID);
@@ -871,6 +879,7 @@ namespace LevelSystem {
 
         {
             ZoneScopedN("Transform setup");
+            ProfileZone("entities");
 
             // Children follow their parents: after scripts, the Pathfinder
             // and physics have moved them this frame, and before Height
@@ -964,6 +973,7 @@ namespace LevelSystem {
         {
             // After every step of the frame, physics' and the step-down above.
             ZoneScopedN("Step Smoothing");
+            ProfileZone("player");
             UpdateStepSmoothing(level, GameTime::deltaTime);
         }
 
@@ -988,6 +998,8 @@ namespace LevelSystem {
             ProfileZone("events");
             EventSystem::Update(level, frameContacts);
         }
+
+        ProfileZone("entities");
 
         for (ComponentTransform &transform: level.transforms.components) transform.isDirty = false;
 

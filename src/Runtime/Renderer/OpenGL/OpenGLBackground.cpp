@@ -64,29 +64,29 @@ void OpenGL::DrawBackground(const ComponentCamera& camera, const SkySettings& sk
     glDisable(GL_BLEND);
 
     backgroundShader->use();
-    const GLuint program = backgroundShader->ID;
+    const Shader& shader = *backgroundShader;
 
-    glUniform1i(glGetUniformLocation(program, "skyMode"), mode);
-    glUniform3f(glGetUniformLocation(program, "cameraForward"), forward.x, forward.y, forward.z);
-    glUniform3f(glGetUniformLocation(program, "cameraRight"), right.x, right.y, right.z);
-    glUniform3f(glGetUniformLocation(program, "cameraUp"), up.x, up.y, up.z);
-    glUniform1f(glGetUniformLocation(program, "tanHalfFovY"), std::tan(CameraSystem::DrawnFov(camera) * Constants::DegToRad * 0.5f));
-    glUniform1f(glGetUniformLocation(program, "aspect"), camera.aspectRatio);
-    glUniform1f(glGetUniformLocation(program, "rotation"), (sky.rotation + sky.spin) * Constants::DegToRad);
-    glUniform1f(glGetUniformLocation(program, "horizonOffset"), sky.horizonOffset * Constants::DegToRad);
-    glUniform3f(glGetUniformLocation(program, "tint"), sky.tint.x / 255.0f, sky.tint.y / 255.0f, sky.tint.z / 255.0f);
-    glUniform3f(glGetUniformLocation(program, "fallbackColor"),
+    glUniform1i(shader.Uniform("skyMode"), mode);
+    glUniform3f(shader.Uniform("cameraForward"), forward.x, forward.y, forward.z);
+    glUniform3f(shader.Uniform("cameraRight"), right.x, right.y, right.z);
+    glUniform3f(shader.Uniform("cameraUp"), up.x, up.y, up.z);
+    glUniform1f(shader.Uniform("tanHalfFovY"), std::tan(CameraSystem::DrawnFov(camera) * Constants::DegToRad * 0.5f));
+    glUniform1f(shader.Uniform("aspect"), camera.aspectRatio);
+    glUniform1f(shader.Uniform("rotation"), (sky.rotation + sky.spin) * Constants::DegToRad);
+    glUniform1f(shader.Uniform("horizonOffset"), sky.horizonOffset * Constants::DegToRad);
+    glUniform3f(shader.Uniform("tint"), sky.tint.x / 255.0f, sky.tint.y / 255.0f, sky.tint.z / 255.0f);
+    glUniform3f(shader.Uniform("fallbackColor"),
                 sky.fallbackColor.x / 255.0f, sky.fallbackColor.y / 255.0f, sky.fallbackColor.z / 255.0f);
-    glUniform2f(glGetUniformLocation(program, "skyTextureSize"), textureSize.x, textureSize.y);
+    glUniform2f(shader.Uniform("skyTextureSize"), textureSize.x, textureSize.y);
     const Vector4 cap = sky.mode == SkyMode::Cylinder ? GetSkyCapColor(sky.texture) : Vector4{};
-    glUniform4f(glGetUniformLocation(program, "skyCapColor"), cap.x, cap.y, cap.z, cap.w);
-    glUniform1i(glGetUniformLocation(program, "upFaceTurns"), sky.upFaceTurns & 3);
-    glUniform1i(glGetUniformLocation(program, "downFaceTurns"), sky.downFaceTurns & 3);
+    glUniform4f(shader.Uniform("skyCapColor"), cap.x, cap.y, cap.z, cap.w);
+    glUniform1i(shader.Uniform("upFaceTurns"), sky.upFaceTurns & 3);
+    glUniform1i(shader.Uniform("downFaceTurns"), sky.downFaceTurns & 3);
 
     // Every sampler gets its own unit even when unused, so none alias.
-    glUniform1i(glGetUniformLocation(program, "skyTexture"), 0);
+    glUniform1i(shader.Uniform("skyTexture"), 0);
     for (int face = 0; face < SKY_FACE_COUNT; ++face)
-        glUniform1i(glGetUniformLocation(program, FACE_UNIFORMS[face]), face + 1);
+        glUniform1i(shader.Uniform(FACE_UNIFORMS[face]), face + 1);
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, sky.mode == SkyMode::Cubemap ? 0 : textureIDs[0]);

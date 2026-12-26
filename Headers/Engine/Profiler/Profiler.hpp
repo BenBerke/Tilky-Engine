@@ -14,9 +14,10 @@
 // something to someone who only makes levels.
 //
 // ProfileZone("walls") times the rest of its scope. The name is an id, shown
-// as "profiler.zone.<id>" from en.json. The same id in several places adds up
-// to one row, and a zone inside another is taken off the outer one, so the
-// rows never count anything twice. Main thread only.
+// as "profiler.zone.<id>" from en.json, explained by "profiler.tooltip.zone.<id>"
+// and put under a header by SECTIONS in Profiler.cpp. The same id in several
+// places adds up to one row, and a zone inside another is taken off the outer
+// one, so the rows never count anything twice. Main thread only.
 #ifndef TILKY_STANDALONE
 #define TILKY_PROFILE_JOIN_INNER(a, b) a##b
 #define TILKY_PROFILE_JOIN(a, b) TILKY_PROFILE_JOIN_INNER(a, b)

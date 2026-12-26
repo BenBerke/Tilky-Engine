@@ -21,6 +21,7 @@
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Renderer/EmbeddedShaders.hpp"
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
+#include "Headers/Engine/Profiler/Profiler.hpp"
 #include "tracy/Tracy.hpp"
 
 using namespace VulkanInternal;
@@ -552,6 +553,7 @@ bool Vulkan::BeginPostFrame() {
     if (stack.empty()) return false;
 
     ZoneScopedN("Begin Post Shaders");
+    ProfileZone("post_shaders");
 
     for (const std::string& shader : stack)
         if (PostShaderProgram* entry = AcquirePostProgram(shader)) {

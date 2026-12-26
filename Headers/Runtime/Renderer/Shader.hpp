@@ -7,7 +7,9 @@
 
 #include <glad/glad.h>
 
+#include <map>
 #include <string>
+#include <string_view>
 #include <fstream> // kept: files including OpenGL.hpp may rely on these
 #include <sstream>
 #include <SDL3/SDL_log.h>
@@ -73,16 +75,36 @@ class Shader {
         glUseProgram(ID);
     }
 
-    void setBool(const std::string &name, const bool value) const {
-        glUniform1i(glGetUniformLocation(ID, name.c_str()), static_cast<int>(value));
-    }
-    void setInt(const std::string &name, const int value) const {
-        glUniform1i(glGetUniformLocation(ID, name.c_str()), value);
-    }
-    void setFloat(const std::string &name, const float value) const {
-        glUniform1f(glGetUniformLocation(ID, name.c_str()), value);
+    // Where a uniform is, -1 if the program has none by that name. The driver
+    // is asked once: with a threaded driver (NVIDIA's), every
+    // glGetUniformLocation makes the CPU wait for all it was given before.
+    GLint Uniform(const std::string_view name) const {
+        if (uniformsOf != ID) {
+            uniforms.clear();
+            uniformsOf = ID;
+        }
+
+        if (const auto it = uniforms.find(name); it != uniforms.end()) return it->second;
+
+        std::string key(name);
+        const GLint location = glGetUniformLocation(ID, key.c_str());
+        uniforms.emplace(std::move(key), location);
+        return location;
     }
 
+    void setBool(const std::string &name, const bool value) const {
+        glUniform1i(Uniform(name), static_cast<int>(value));
+    }
+    void setInt(const std::string &name, const int value) const {
+        glUniform1i(Uniform(name), value);
+    }
+    void setFloat(const std::string &name, const float value) const {
+        glUniform1f(Uniform(name), value);
+    }
+
+private:
+    mutable std::map<std::string, GLint, std::less<>> uniforms;
+    mutable unsigned int uniformsOf = 0; // the program they belong to
 };
 
 #endif //TILKY_ENGINE_SHADER_H

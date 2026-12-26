@@ -310,6 +310,7 @@ void Vulkan::DrawMaskOnlyPass() {
     if (!AnyMaskOnly() || (ghost && !useEditorCamera)) return;
 
     ZoneScopedN("Draw Only To Mask");
+    ProfileZone("shader_mask");
 
     SetInt("uMaskPass", 1);
     SetInt("uMaskGhost", ghost ? 1 : 0);
@@ -544,14 +545,19 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
     SetupSceneShader(level, *camera, renderCameraTransform.position);
     DrawSceneGeometry();
 
-    CollectWallSeenPass();
+    {
+        ProfileZone("automap");
+        CollectWallSeenPass();
+    }
     if (WantsWallSeenPass()) {
         ZoneScopedN("Wall Seen Pass");
+        ProfileZone("automap");
         DrawWallSeenPass(*camera, renderCameraTransform.position);
     }
 
     if (drawGateways) {
         ZoneScopedN("Gateways");
+        ProfileZone("gateways");
 
         // Put back after: the editor overlays below are of this view.
         const bool culling = visibilityCulling;
@@ -677,7 +683,10 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
 #endif
     if (drawUI) DrawLevelUI(level, automapFrame, static_cast<int>(postShaders ? UIPass::NotAffectedByPostShaders : UIPass::All));
 
-    if (postShaders) EndPostFrame();
+    if (postShaders) {
+        ProfileZone("post_shaders");
+        EndPostFrame();
+    }
 }
 
 void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int uiPass) {
@@ -716,6 +725,7 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
         // or more, or the first Text.
         const auto drawAutomap = [&] {
             if (automap == nullptr) return;
+            ProfileZone("automap");
             DrawEditor2D(*automap);
             automap = nullptr;
             state.depthTest = false;

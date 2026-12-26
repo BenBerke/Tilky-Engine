@@ -15,6 +15,7 @@
 #include "Headers/Engine/ThreadPool.hpp"
 
 #include "Headers/Engine/GameTime.hpp"
+#include "Headers/Engine/Profiler/Profiler.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Map/WallPieces.hpp"
@@ -970,6 +971,8 @@ void RendererCore::UpdateVisibleSectors(
 }
 
 void RendererCore::UpdateVisibleSectorsFrom(const Level& level, const int startSector, const Matrix4& viewProjection) {
+    ProfileZone("visibility");
+
     const size_t sectorCount = level.sectors.size();
 
     MapQueries::GetVisibleSectors(

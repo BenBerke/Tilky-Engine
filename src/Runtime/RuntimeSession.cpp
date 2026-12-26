@@ -986,11 +986,16 @@ namespace {
             ApplyGameCursor();
         }
 
-        // Its key only while the game has the mouse; the map stays up while paused.
-        AutomapSystem::Update(level, *renderer, relativeMouseMode);
+        {
+            // Its key only while the game has the mouse; the map stays up while paused.
+            ProfileZone("automap");
+            AutomapSystem::Update(level, *renderer, relativeMouseMode);
+        }
 
         {
             ZoneScopedN("Renderer");
+            // What the zones inside, one per kind of thing drawn, leave over.
+            ProfileZone("render_setup");
 
             renderer->BeginFrame();
 
@@ -999,14 +1004,20 @@ namespace {
             constexpr bool RENDER_UI = true;
             renderer->Update(RENDER_DEBUG, RENDER_UI);
 
-            renderer->BeginImGuiFrame();
-            // Only shown while the game has the mouse and the keys.
-            Profiler::DrawMenu(relativeMouseMode ? ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoFocusOnAppearing : 0);
-            renderer->EndImGuiFrame();
+            {
+                ProfileZone("profiler");
+                renderer->BeginImGuiFrame();
+                // Only shown while the game has the mouse and the keys.
+                Profiler::DrawMenu(relativeMouseMode ? ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoFocusOnAppearing : 0);
+                renderer->EndImGuiFrame();
+            }
 
-            RenderEventMessages(level);
-            RenderDebugText();
-            EditorFunctions::RenderConsole(renderer.get());
+            {
+                ProfileZone("messages");
+                RenderEventMessages(level);
+                RenderDebugText();
+                EditorFunctions::RenderConsole(renderer.get());
+            }
 
             renderer->EndFrame();
         }

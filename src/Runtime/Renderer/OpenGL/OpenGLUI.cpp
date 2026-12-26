@@ -43,7 +43,7 @@ void OpenGL::DrawUIRectangle(
     // An empty texture is a solid rectangle of `color`.
 
     const auto SetUniform2f = [&](const char *name, const float x, const float y) {
-        const GLint location = glGetUniformLocation(uiShader->ID, name);
+        const GLint location = uiShader->Uniform(name);
 
         if (location == -1) {
             spdlog::critical("DrawUIRectangle failed: uniform '{}' was not found", name);
@@ -54,7 +54,7 @@ void OpenGL::DrawUIRectangle(
     };
 
     const auto SetUniform1i = [&](const char *name, const int value) {
-        const GLint location = glGetUniformLocation(uiShader->ID, name);
+        const GLint location = uiShader->Uniform(name);
 
         if (location == -1) {
             spdlog::critical("DrawUIRectangle failed: uniform '{}' was not found", name);
@@ -69,12 +69,12 @@ void OpenGL::DrawUIRectangle(
     SetUniform2f("uPosition", position.x, position.y);
     SetUniform2f("uSize", size.x, size.y);
 
-    const GLint colorLocation = glGetUniformLocation(uiShader->ID, "uColor");
+    const GLint colorLocation = uiShader->Uniform("uColor");
 
     if (colorLocation == -1) spdlog::critical("DrawUIRectangle failed: uniform 'uColor' was not found");
     else glUniform4f(colorLocation, color.x / 255.0f, color.y / 255.0f, color.z / 255.0f, color.w / 255.0f);
 
-    const GLint rotationLocation = glGetUniformLocation(uiShader->ID, "rotation");
+    const GLint rotationLocation = uiShader->Uniform("rotation");
 
     if (rotationLocation == -1) spdlog::critical("DrawUIRectangle failed: uniform 'rotation' was not found");
     else glUniform1f(rotationLocation, static_cast<GLfloat>(rotation * Constants::DegToRad));
@@ -106,12 +106,12 @@ void OpenGL::DrawUIRectangle(
     SetUniform1i("uUseTexture", useTexture ? 1 : 0);
 
     if (useTexture) {
-        if (atlasTexture == 0 || glIsTexture(atlasTexture) == GL_FALSE) {
+        if (atlasTexture == 0) {
             spdlog::critical("DrawUIRectangle failed: invalid atlas texture {}", atlasTexture);
             return;
         }
 
-        if (textureRegionSSBO == 0 || glIsBuffer(textureRegionSSBO) == GL_FALSE) {
+        if (textureRegionSSBO == 0) {
             spdlog::critical("DrawUIRectangle failed: invalid texture-region SSBO {}",textureRegionSSBO);
             return;
         }
@@ -123,7 +123,7 @@ void OpenGL::DrawUIRectangle(
         SetUniform1i("uTextureIndex", textureIndex);
         SetUniform1i("uTextureCount", static_cast<int>(textureRegions.size()));
         const Vector4 atlasMip = AtlasMipSettings(atlasSampling);
-        glUniform4f(glGetUniformLocation(uiShader->ID, "uAtlasMip"), atlasMip.x, atlasMip.y, atlasMip.z, atlasMip.w);
+        glUniform4f(uiShader->Uniform("uAtlasMip"), atlasMip.x, atlasMip.y, atlasMip.z, atlasMip.w);
 
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, textureRegionSSBO);
     }
@@ -131,16 +131,6 @@ void OpenGL::DrawUIRectangle(
     glBindVertexArray(uiVAO);
     glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
     glBindVertexArray(0);
-
-    const GLenum error = glGetError();
-
-    if (error != GL_NO_ERROR) {
-        spdlog::critical(
-            "DrawUIRectangle OpenGL error: {} while drawing texture '{}'",
-            static_cast<unsigned int>(error),
-            texture
-        );
-    }
 
     // Blending is left as the caller set it: the UI pass enables it once for
     // every image, so each one keeps its texture's partial transparency.

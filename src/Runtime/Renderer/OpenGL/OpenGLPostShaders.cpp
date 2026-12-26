@@ -13,6 +13,7 @@
 #include "Headers/Engine/GameTime.hpp"
 #include "Headers/Runtime/Renderer/EmbeddedShaders.hpp"
 #include "Headers/Runtime/RuntimeEditor/EditorFunctions.hpp"
+#include "Headers/Engine/Profiler/Profiler.hpp"
 #include "tracy/Tracy.hpp"
 
 namespace {
@@ -494,6 +495,7 @@ bool OpenGL::BeginPostFrame() {
     if (stack.empty()) return false;
 
     ZoneScopedN("Begin Post Shaders");
+    ProfileZone("post_shaders");
 
     for (const std::string& shader : stack)
         if (const PostShaderProgram* program = AcquirePostProgram(shader)) {
