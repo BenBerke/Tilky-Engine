@@ -156,6 +156,7 @@ private:
         std::vector<std::pair<VS::BlockId, std::size_t>> renaming; // the inputs that follow the name being typed
         bool openBlockMenu = false;
         bool openAddMenu = false;
+        bool menuHovered = false; // the mouse is over one of those two
         ImVec2 addPosition; // on the canvas
         std::string addSearch;
 

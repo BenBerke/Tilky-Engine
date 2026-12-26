@@ -1039,6 +1039,7 @@ set(TILKY_VARIANT_SOURCES
         src/Engine/BuildVariant.cpp
         Headers/Engine/BuildVariant.hpp
         src/Engine/InputManager.cpp
+        src/Engine/Profiler.cpp
         src/Runtime/RuntimeSession.cpp
         src/Runtime/Renderer/OpenGL/OpenGLInit.cpp
         src/Runtime/Renderer/OpenGL/OpenGLUpdate.cpp

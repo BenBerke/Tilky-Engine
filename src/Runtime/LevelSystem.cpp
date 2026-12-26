@@ -18,6 +18,7 @@
 #include <string>
 #include <utility>
 
+#include "Headers/Engine/Profiler/Profiler.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaScripting.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaScriptRuntime.hpp"
 #include "Headers/Map/Gateways.hpp"
@@ -667,6 +668,7 @@ namespace LevelSystem {
 
         {
             ZoneScopedN("Scripts");
+            ProfileZone("scripts");
             scriptingSystem.Update(level);
         }
 
@@ -703,6 +705,8 @@ namespace LevelSystem {
             // After scripts, so a Wake or Hurt from this frame counts, and
             // before the Pathfinders it steers.
             ZoneScopedN("Monster AI");
+            ProfileZone("monsters");
+
             MonsterAISystem::Update(level, GameTime::deltaTime);
         }
 
@@ -710,6 +714,8 @@ namespace LevelSystem {
             // After scripts, so a destination set this frame is used, and
             // before physics, which moves the Rigidbodies it steers.
             ZoneScopedN("Pathfinders");
+            ProfileZone("pathfinders");
+
             PathfinderSystem::Update(level, GameTime::deltaTime, [&level](const ID entityID, const PathfinderSystem::NoticeKind kind, const ID targetID) {
                 scriptingSystem.DispatchPathfinderNotice(level, entityID, kind);
 
@@ -727,6 +733,7 @@ namespace LevelSystem {
             // After scripts, events and sector moves: stains follow this frame's
             // doors, and what was emitted this frame already moves.
             ZoneScopedN("Particles");
+            ProfileZone("particles");
             ParticleSystem::Update(level, GameTime::deltaTime);
         }
 
@@ -800,6 +807,7 @@ namespace LevelSystem {
             //todo TILKY_TODO
             // sort entities where sphere colliders are in the beggining of the vector to optimize for branch prediction
             ZoneScopedN("Physics");
+            ProfileZone("physics");
             // More steps only on frames where something moves fast for
             // its size; one is enough otherwise.
             const int substeps = PhysicsSystem::SubstepCount(level, GameTime::deltaTime, level.worldSettings.maxPhysicsSubsteps);
@@ -842,7 +850,10 @@ namespace LevelSystem {
 
                     if (!r.velocity.IsZero()) transform->AddPosition(r.velocity * subDeltaTime);
                 }
-                PhysicsSystem::Run(level, frameContacts, subDeltaTime);
+                {
+                    ProfileZone("collision");
+                    PhysicsSystem::Run(level, frameContacts, subDeltaTime);
+                }
 
                 if (!gatewayOpenings.empty()) {
                     for (size_t index = 0; index < level.rigidbodies.components.size(); ++index) {
@@ -959,12 +970,14 @@ namespace LevelSystem {
         {
             // After every position and sector change of the frame.
             ZoneScopedN("Sector Occupancy Events");
+            ProfileZone("scripts");
             scriptingSystem.DispatchSectorOccupancyEvents(level);
             scriptingSystem.DispatchSectorChangeEvents(level);
         }
 
         {
             ZoneScopedN("Contact Events");
+            ProfileZone("scripts");
             scriptingSystem.DispatchContactEvents(level, frameContacts);
         }
 
@@ -972,6 +985,7 @@ namespace LevelSystem {
             // After every position and sector change, and before destroys
             // are flushed so a DESTROY dispatch is applied this frame.
             ZoneScopedN("Map Events");
+            ProfileZone("events");
             EventSystem::Update(level, frameContacts);
         }
 

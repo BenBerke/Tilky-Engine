@@ -56,6 +56,7 @@
 #include "Headers/Editor/Widgets/ImGuiDrawFunctions.hpp"
 #include "Headers/Engine/InputManager.hpp"
 #include "Headers/Engine/Local/Local.hpp"
+#include "Headers/Engine/Profiler/Profiler.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/LevelSerialization.hpp"
 #include "Headers/Map/MapQueries.hpp"
@@ -5210,6 +5211,8 @@ namespace {
                 ImGui::MenuItem(Get("editor.layout_menu.history_visible").c_str(), nullptr, &historyVisible);
                 ImGui::MenuItem(Get("editor.layout_menu.tag_explorer_visible").c_str(), nullptr, &tagExplorerVisible);
                 ImGui::MenuItem(Get("editor.layout_menu.comments_visible").c_str(), nullptr, &commentsVisible);
+                ImGui::MenuItem(Get("profiler.title").c_str(), nullptr, &Profiler::visible);
+                HoverTooltip(Get("profiler.tooltip.menu").c_str());
 
                 ImGui::Separator();
 
@@ -8938,6 +8941,7 @@ namespace MapEditorInternal {
         //if (editingEntity || editingSector || editingWall) // This cant work because of sector creation
         if (assetBrowserVisible) DrawAssetBrowserPanel();
         if (historyVisible) DrawHistoryPanel();
+        Profiler::DrawMenu();
 
         // The 2D editor's actions that have no key of their own.
         static const bool paletteCommandsRegistered = [] {

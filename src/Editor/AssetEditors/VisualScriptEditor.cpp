@@ -1341,7 +1341,10 @@ void VisualScriptEditor::HandleMouse(Document& document, const bool hovered, con
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
     }
 
-    if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && document.action == Action::None) {
+    // A right-click also counts while a popup is open, and on the menu itself: it opens again at the mouse.
+    const bool menuHovered = std::exchange(document.menuHovered, false) && Contains(document.canvasMin, document.canvasMax, mouse);
+    const bool canOpenMenu = hovered || menuHovered || ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    if (canOpenMenu && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && document.action == Action::None) {
         const Hit* hit = HitAt(document, mouse, false);
         if (!hit) document.Select(VS::INVALID_ID);
         else if (!document.IsSelected(hit->block)) document.Select(hit->block);
@@ -2085,6 +2088,7 @@ void VisualScriptEditor::DrawBlockMenu(Document& document) {
         ImGui::OpenPopup("##block");
     }
     if (!ImGui::BeginPopup("##block")) return;
+    document.menuHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
 
     if (const VS::Block* block = document.graph.FindBlock(document.selected)) {
@@ -2126,6 +2130,7 @@ void VisualScriptEditor::DrawAddMenu(Document& document) {
     }
     ImGui::SetNextWindowSize(ImVec2(340.0f, 380.0f), ImGuiCond_Always);
     if (!ImGui::BeginPopup("##add")) return;
+    document.menuHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
 
     if (VS::Graph copy; PastableBlocks(copy) && ImGui::Selectable(Get("editor.vs.ui.paste").c_str())) {

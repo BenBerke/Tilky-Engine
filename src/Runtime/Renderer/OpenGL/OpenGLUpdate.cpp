@@ -14,6 +14,8 @@
 #include "imgui_impl_opengl3.h"
 #include "imgui_impl_sdl3.h"
 #endif
+
+#include "Headers/Engine/Profiler/Profiler.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Project/ProjectManager.hpp"
@@ -132,6 +134,7 @@ void OpenGL::DrawSceneGeometry() {
 
     {
         ZoneScopedN("Draw Flats");
+        ProfileZone("flats");
 
         //glEnable(GL_CULL_FACE);
         //glCullFace(GL_BACK);
@@ -151,6 +154,7 @@ void OpenGL::DrawSceneGeometry() {
 
     {
         ZoneScopedN("Draw Walls");
+        ProfileZone("walls");
 
         // Walls can't be backface culled: they're seen from both sides. The
         // pieces were built on the GPU this frame (BuildWallsOnGpu); each
@@ -168,6 +172,7 @@ void OpenGL::DrawSceneGeometry() {
 
     {
         ZoneScopedN("Build GPU Models");
+        ProfileZone("models");
 
         // Opaque geometry: drawn before sprites so their alpha blends over models.
         BuildGpuModels();
@@ -186,6 +191,7 @@ void OpenGL::DrawSceneGeometry() {
 
     {
         ZoneScopedN("Build GPU Sprites");
+        ProfileZone("sprites");
 
         BuildGpuSprites();
         UploadSSBO(spriteSSBO, 2, gpuSprites.data(), gpuSprites.size() * sizeof(GpuSprite));
@@ -453,11 +459,13 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
 
     {
         ZoneScopedN("Background");
+        ProfileZone("sky");
         DrawBackground(*camera, level.sky);
     }
 
     {
         ZoneScopedN("Upload GPU Sectors");
+        ProfileZone("flats");
 
         // Floor data is the same in every view, so it is uploaded once.
         BuildGpuSectors();
@@ -467,7 +475,10 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
     }
 
     // Every view this frame (gateways too) draws these pieces.
-    BuildWallsOnGpu();
+    {
+        ProfileZone("walls");
+        BuildWallsOnGpu();
+    }
 
     SetupSceneShader(level, *camera, renderCameraTransform.position);
     DrawSceneGeometry();
@@ -514,6 +525,8 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
     if (postShaders) {
         // UI ticked "Affected by Post Shaders" goes under them with the world.
         if (drawUI) DrawLevelUI(level, nullptr, static_cast<int>(UIPass::AffectedByPostShaders));
+
+        ProfileZone("post_shaders");
         RunPostShaders(*camera, renderCameraTransform.position);
     }
 
@@ -623,6 +636,7 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
 
     {
         ZoneScopedN("Rendering UI Sprites");
+        ProfileZone("ui");
 
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_CULL_FACE);

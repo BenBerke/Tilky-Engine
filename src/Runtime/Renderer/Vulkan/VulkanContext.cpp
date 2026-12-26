@@ -28,6 +28,7 @@
 #include <vk_mem_alloc.h>
 #endif
 
+#include "Headers/Engine/Profiler/Profiler.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Renderer/WindowIcon.hpp"
@@ -1135,6 +1136,7 @@ VkCommandBuffer Vulkan::Commands() {
     {
         // The GPU still drawing this slot's last frame: the CPU waits here.
         ZoneScopedN("Wait For GPU");
+        ProfileZone("waiting");
         vkWaitForFences(device, 1, &frame.fence, VK_TRUE, UINT64_MAX);
     }
 
@@ -1224,6 +1226,7 @@ bool Vulkan::AcquireWindowImage() {
 
     for (int attempt = 0; attempt < 2; ++attempt) {
         ZoneScopedN("Acquire Swapchain Image");
+        ProfileZone("waiting");
         const VkResult result = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, frame.imageAvailable, VK_NULL_HANDLE, &swapchainImageIndex);
         if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
             if (result == VK_SUBOPTIMAL_KHR) swapchainDirty = true;
@@ -1389,6 +1392,7 @@ void Vulkan::EndFrame() {
     if (present) {
         // With vsync (FIFO) the CPU can wait here.
         ZoneScopedN("Present");
+        ProfileZone("waiting");
         VkPresentInfoKHR presentInfo{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
         presentInfo.waitSemaphoreCount = 1;
         presentInfo.pWaitSemaphores = &renderFinished[swapchainImageIndex];

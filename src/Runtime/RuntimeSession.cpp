@@ -18,6 +18,7 @@
 
 #include <SDL3/SDL.h>
 #include <spdlog/spdlog.h>
+#include <nlohmann/json.hpp>
 #include <tracy/Tracy.hpp>
 
 #ifndef TILKY_STANDALONE
@@ -26,7 +27,7 @@
 
 #include "Headers/Engine/GameTime.hpp"
 #include "Headers/Engine/InputManager.hpp"
-
+#include "Headers/Engine/Profiler/Profiler.hpp"
 
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/LevelSerialization.hpp"
@@ -44,7 +45,6 @@
 #include "Headers/Runtime/ObjectStateSaves.hpp"
 #include "Headers/Runtime/GameSaves.hpp"
 #include "Headers/Objects/UILayouts.hpp"
-#include <nlohmann/json.hpp>
 #include "Headers/Runtime/Sound/AudioSystem.hpp"
 #include "Headers/Runtime/Sound/MusicPlayer.hpp"
 
@@ -878,6 +878,7 @@ namespace {
 
         FinishStartup();
 
+        Profiler::Reset();
         GameTime::Update();
 
         return true;
@@ -969,8 +970,12 @@ namespace {
     void UpdatePlay(Level& level) {
         const ImGuiIO& io = ImGui::GetIO();
 
-        UpdateMouseCapture(io.WantCaptureMouse, true, true);
+        // With the mouse let go, a click on the profiler is the profiler's.
+        UpdateMouseCapture(io.WantCaptureMouse, !Profiler::visible, true);
         SetImGuiControlsCursor(!relativeMouseMode);
+
+        // Not while paused: the profiler holds the last times to be read.
+        if (relativeMouseMode) Profiler::BeginFrame();
 
         if (relativeMouseMode) {
             ZoneScopedN("Level");
@@ -995,6 +1000,8 @@ namespace {
             renderer->Update(RENDER_DEBUG, RENDER_UI);
 
             renderer->BeginImGuiFrame();
+            // Only shown while the game has the mouse and the keys.
+            Profiler::DrawMenu(relativeMouseMode ? ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoFocusOnAppearing : 0);
             renderer->EndImGuiFrame();
 
             RenderEventMessages(level);
@@ -1008,9 +1015,12 @@ namespace {
 
         {
             ZoneScopedN("Audio");
+            ProfileZone("audio");
             AudioSystem::Update(level);
             MusicPlayer::Update(GameTime::unscaledDeltaTime);
         }
+
+        Profiler::EndFrame();
 
         UpdateFpsCounter();
     }

@@ -15,6 +15,7 @@
 #include <spdlog/spdlog.h>
 
 #include "Headers/Engine/Local/Local.hpp"
+#include "Headers/Engine/Profiler/Profiler.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Math/Vector/Vector3Math.hpp"
 #include "Headers/Project/ProjectManager.hpp"
@@ -233,6 +234,7 @@ void Vulkan::DrawSceneGeometry() {
 
     {
         ZoneScopedN("Draw Flats");
+        ProfileZone("flats");
 
         BindStorage(BINDING_FLATS, flatBuffer.address);
 
@@ -246,6 +248,7 @@ void Vulkan::DrawSceneGeometry() {
 
     {
         ZoneScopedN("Draw Walls");
+        ProfileZone("walls");
 
         // Walls can't be backface culled: they're seen from both sides. The
         // pieces were built on the GPU this frame (BuildWallsOnGpu); each
@@ -262,6 +265,7 @@ void Vulkan::DrawSceneGeometry() {
 
     {
         ZoneScopedN("Build GPU Models");
+        ProfileZone("models");
 
         // Opaque geometry: drawn before sprites so their alpha blends over models.
         BuildGpuModels();
@@ -279,6 +283,7 @@ void Vulkan::DrawSceneGeometry() {
 
     {
         ZoneScopedN("Build GPU Sprites");
+        ProfileZone("sprites");
 
         BuildGpuSprites();
         BindStorage(BINDING_SPRITES, UploadFrame(gpuSprites.data(), gpuSprites.size() * sizeof(GpuSprite)));
@@ -515,11 +520,13 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
 
     {
         ZoneScopedN("Background");
+        ProfileZone("sky");
         DrawBackground(*camera, level.sky);
     }
 
     {
         ZoneScopedN("Upload GPU Sectors");
+        ProfileZone("flats");
 
         // Floor data is the same in every view, so it is uploaded once.
         BuildGpuSectors();
@@ -529,7 +536,10 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
     }
 
     // Every view this frame (gateways too) draws these pieces.
-    BuildWallsOnGpu();
+    {
+        ProfileZone("walls");
+        BuildWallsOnGpu();
+    }
 
     SetupSceneShader(level, *camera, renderCameraTransform.position);
     DrawSceneGeometry();
@@ -575,6 +585,8 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
     if (postShaders) {
         // UI ticked "Affected by Post Shaders" goes under them with the world.
         if (drawUI) DrawLevelUI(level, nullptr, static_cast<int>(UIPass::AffectedByPostShaders));
+
+        ProfileZone("post_shaders");
         RunPostShaders(*camera, renderCameraTransform.position);
     }
 
@@ -684,6 +696,7 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
 
     {
         ZoneScopedN("Rendering UI Sprites");
+        ProfileZone("ui");
 
         state.depthTest = false;
         state.cull = false;

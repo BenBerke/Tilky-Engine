@@ -35,6 +35,7 @@
 #include "Headers/Project/AutomapSettings.hpp"
 #include "Headers/Runtime/Renderer/PostShaders.hpp"
 #include "Headers/Engine/FolderWatcher.hpp"
+#include "Headers/Engine/Profiler/Profiler.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
 
 namespace fs = std::filesystem;
@@ -318,6 +319,7 @@ namespace MapEditorInternal {
             };
             historyVisible = settings.value("historyVisible", false);
             tagExplorerVisible = settings.value("tagExplorerVisible", false);
+            Profiler::visible = settings.value("profilerVisible", false);
 #ifndef TILKY_STANDALONE
             commentsVisible = settings.value("commentsVisible", false);
             Comments::showIcons = settings.value("showCommentIcons", true);
@@ -722,6 +724,7 @@ namespace MapEditorInternal {
                 {"uiPreviewHeight", static_cast<int>(uiPreviewSize.y)},
                 {"historyVisible", historyVisible},
                 {"tagExplorerVisible", tagExplorerVisible},
+                {"profilerVisible", Profiler::visible},
 #ifndef TILKY_STANDALONE
                 {"commentsVisible", commentsVisible},
                 {"showCommentIcons", Comments::showIcons},

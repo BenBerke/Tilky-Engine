@@ -9,6 +9,7 @@
 #include "Headers/Editor/Widgets/EditorStyle.hpp"
 #endif
 
+#include "Headers/Engine/Profiler/Profiler.hpp"
 #include "tracy/Tracy.hpp"
 
 void OpenGL::BeginFrame() {
@@ -35,6 +36,7 @@ void OpenGL::EndFrame() {
 
     // With vsync, or a GPU still busy, the CPU waits here.
     ZoneScopedN("Swap Buffers");
+    ProfileZone("waiting");
     SDL_GL_SwapWindow(window);
 }
 
