@@ -2371,6 +2371,8 @@ namespace LevelSerialization {
             {"aspectRatio", c.aspectRatio},
             {"nearPlane", c.nearPlane},
             {"farPlane", c.farPlane},
+            {"positionOffset", Vec3Json(c.positionOffset)},
+            {"rotationOffset", Vec3Json(c.rotationOffset)},
             {"smoothStep", c.smoothStep},
             {"smoothingSpeed", c.smoothingSpeed}
         };
@@ -2386,6 +2388,8 @@ namespace LevelSerialization {
         c.aspectRatio = j.value("aspectRatio", 1680.0f / 960.0f);
         c.nearPlane = j.value("nearPlane", 0.1f);
         c.farPlane = j.value("farPlane", 10000.0f);
+        if (j.contains("positionOffset")) c.positionOffset = Vec3FromJson(j["positionOffset"]);
+        if (j.contains("rotationOffset")) c.rotationOffset = Vec3FromJson(j["rotationOffset"]);
         c.smoothStep = j.value("smoothStep", false);
         // Replaces "smoothingStrength" (an exponential rate, default 4.8),
         // which has no Doom equivalent: old levels get Doom's speed.

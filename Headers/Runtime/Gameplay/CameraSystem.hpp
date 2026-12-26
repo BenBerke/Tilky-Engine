@@ -57,9 +57,10 @@ namespace CameraSystem {
         float pitch = camera.pitch;
         if (camera.viewPitch != 0.0f) pitch = std::clamp(pitch + camera.viewPitch, std::min(pitch, -89.0f), std::max(pitch, 89.0f));
 
-        forward = GetCameraForwardEngineSpace(camera.yaw, pitch);
+        const float yaw = camera.yaw + camera.viewYaw;
+        forward = GetCameraForwardEngineSpace(yaw, pitch);
 
-        const float yawRadians = camera.yaw * Constants::DegToRad;
+        const float yawRadians = yaw * Constants::DegToRad;
         right = {-std::cos(yawRadians), 0.0f, std::sin(yawRadians)};
         up = Vector3Math::Cross(right, forward);
 
@@ -92,7 +93,7 @@ namespace CameraSystem {
         Vector3 drawnForward = camera.forward;
         Vector3 drawnUp = {0.0f, 1.0f, 0.0f};
 
-        if (camera.viewRoll != 0.0f || camera.viewPitch != 0.0f) {
+        if (camera.viewRoll != 0.0f || camera.viewPitch != 0.0f || camera.viewYaw != 0.0f) {
             Vector3 right;
             DrawnBasis(camera, drawnForward, right, drawnUp);
         }

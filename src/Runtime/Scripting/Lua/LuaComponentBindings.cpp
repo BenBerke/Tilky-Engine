@@ -296,6 +296,8 @@ namespace {
             Prop("aspectRatio", "number"),
             Prop("nearPlane", "number"),
             Prop("farPlane", "number"),
+            Prop("positionOffset", "Vector3", false, "Added to where the view is drawn from, on the world axes. Raycast and GetEyePosition don't include it."),
+            Prop("rotationOffset", "Vector3", false, "Degrees added to where the view looks: x up, y yaw, z leans right. yaw, pitch, forward and Raycast don't include it."),
             Prop("forward", "Vector3", true, "Updated when a frame is drawn. Camera:Raycast uses yaw/pitch directly instead."),
             Prop("target", "Vector3", true),
         }, {

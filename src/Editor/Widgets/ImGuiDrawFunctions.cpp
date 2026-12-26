@@ -8958,6 +8958,21 @@ namespace ImGuiDrawFunctions {
                 }
                 EndSection();
 
+                BeginSection(Get("component.camera.offset").c_str());
+                {
+                    PrefabField prefabField("positionOffset");
+                    if (Float3Row(Get("component.camera.position_offset"), "##CameraPositionOffset", &c->positionOffset.x, draggable, 1.0f,
+                                  Get("editor.tooltip.component.camera.position_offset").c_str()).reset)
+                        c->positionOffset = {0.0f, 0.0f, 0.0f};
+                }
+                {
+                    PrefabField prefabField("rotationOffset");
+                    if (Float3Row(Get("component.camera.rotation_offset"), "##CameraRotationOffset", &c->rotationOffset.x, draggable, 1.0f,
+                                  Get("editor.tooltip.component.camera.rotation_offset").c_str()).reset)
+                        c->rotationOffset = {0.0f, 0.0f, 0.0f};
+                }
+                EndSection();
+
                 BeginSection("Gameplay");
                 {
                     PrefabField prefabField("smoothStep");

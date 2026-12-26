@@ -110,6 +110,8 @@ smoothing, the view would jump up. With **Smooth Stepping** on, the view moves t
 | **Aspect Ratio** | `aspectRatio` | `1.75` | Overwritten from the window size while playing. |
 | **Near Plane** | `nearPlane` | `0.1` | |
 | **Far Plane** | `farPlane` | `32768` | |
+| **Position Offset** | `positionOffset` | `0, 0, 0` | Added to where the view is drawn from, on the world axes. It doesn't turn with the camera. |
+| **Rotation Offset** | `rotationOffset` | `0, 0, 0` | Degrees added to where the view looks: X looks up, Y turns (yaw), Z leans to the right. |
 | **Smooth Stepping** | | on | Editor only. |
 | **Smoothing Speed** | | `1` | Editor only. `1` is Doom's speed. |
 
@@ -128,6 +130,8 @@ a script sets them.
 | `aspectRatio` | number | read/write | Overwritten every frame. Treat it as read-only. |
 | `nearPlane` | number | read/write | |
 | `farPlane` | number | read/write | |
+| `positionOffset` | Vector3 | read/write | Added to the drawn view's position, on the world axes. |
+| `rotationOffset` | Vector3 | read/write | Degrees added to the drawn view's direction: `x` up, `y` yaw, `z` leans right. |
 | `forward` | Vector3 | read-only | Unit look direction, updated once per rendered frame. |
 | `target` | Vector3 | read-only | Not kept up to date. Use `forward`. |
 
@@ -156,7 +160,8 @@ Two details:
 - The eye is the **body's** eye. When [Smooth stepping](#smooth-stepping) is gliding the view up a
   step, the drawn view is briefly a little lower than `GetEyePosition()`. The Player Controller's
   [view effects](PlayerController.md#view-effects) only change the drawn view too, so `yaw`, `pitch`,
-  `fov`, `forward` and `Raycast` don't include them. `WorldToScreen` and `ScreenToRay` do.
+  `fov`, `forward` and `Raycast` don't include them. `WorldToScreen` and `ScreenToRay` do. The same
+  goes for **Position Offset** and **Rotation Offset**.
 - `Raycast` skips the camera's own entity. That matters most with `requireCollider = false`, where
   every entity counts as its box (`entity.boxSize`), and the eye is inside your own box.
 

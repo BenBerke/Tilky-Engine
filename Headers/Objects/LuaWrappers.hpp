@@ -1764,6 +1764,30 @@ struct ScriptCamera {
         camera->farPlane = farPlane;
     }
 
+    [[nodiscard]] Vector3 GetPositionOffset() const {
+        const ComponentCamera* camera = GetComponent();
+        if (camera == nullptr) return {0.0f, 0.0f, 0.0f};
+        return camera->positionOffset;
+    }
+
+    void SetPositionOffset(const Vector3& offset) const {
+        ComponentCamera* camera = GetComponent();
+        if (camera == nullptr) return;
+        camera->positionOffset = offset;
+    }
+
+    [[nodiscard]] Vector3 GetRotationOffset() const {
+        const ComponentCamera* camera = GetComponent();
+        if (camera == nullptr) return {0.0f, 0.0f, 0.0f};
+        return camera->rotationOffset;
+    }
+
+    void SetRotationOffset(const Vector3& offset) const {
+        ComponentCamera* camera = GetComponent();
+        if (camera == nullptr) return;
+        camera->rotationOffset = offset;
+    }
+
     [[nodiscard]] Vector3 GetForward() const {
         const ComponentCamera* camera = GetComponent();
         if (camera == nullptr) return {0.0f, 0.0f, 1.0f};
@@ -1793,7 +1817,12 @@ struct ScriptCamera {
         return eye;
     }
 
-    // Unit vector through the middle of the screen. Built from yaw/pitch
+    // The eye the picture is drawn from: Position Offset included.
+    [[nodiscard]] Vector3 GetDrawnEyePosition() const {
+        return GetEyePosition() + GetPositionOffset();
+    }
+
+    // Unit vector the camera aims along. Built from yaw/pitch
     // rather than read from `forward`, which only updates when a frame is drawn.
     [[nodiscard]] Vector3 GetViewForward() const {
         const ComponentCamera* camera = GetComponent();
@@ -1811,7 +1840,7 @@ struct ScriptCamera {
         Vector3 forward, right, up;
         GetViewBasis(*camera, forward, right, up);
 
-        const Vector3 delta = point - GetEyePosition();
+        const Vector3 delta = point - GetDrawnEyePosition();
         const float depth = Vector3Math::Dot(delta, forward);
         if (depth <= Constants::Epsilon) return std::nullopt;
 

@@ -860,14 +860,16 @@ namespace {
     ) {
         // Where the camera looks: before Play adds the entity's rotation
         // (LevelSystem), add it here too, so the gizmo turns with the entity.
-        float yaw = camera.yaw;
-        float pitch = camera.pitch;
-        if (!camera.entityRotationApplied) CameraSystem::AddEntityRotation(entityRotation, yaw, pitch);
+        ComponentCamera drawn = camera;
+        if (!camera.entityRotationApplied) CameraSystem::AddEntityRotation(entityRotation, drawn.yaw, drawn.pitch);
 
-        const Vector3 forward = Vector3Math::Normalized(CameraSystem::GetCameraForwardEngineSpace(yaw, pitch));
-        const float yawRadians = yaw * Constants::DegToRad;
-        const Vector3 left = {std::cos(yawRadians), 0.0f, -std::sin(yawRadians)};
-        const Vector3 up = Vector3Math::Normalized(Vector3Math::Cross(forward, left));
+        drawn.viewPitch = camera.rotationOffset.x;
+        drawn.viewYaw = camera.rotationOffset.y;
+        drawn.viewRoll = camera.rotationOffset.z;
+
+        Vector3 forward, right, up;
+        CameraSystem::DrawnBasis(drawn, forward, right, up);
+        const Vector3 left = right * -1.0f;
 
         const float halfHeight = CAMERA_FRUSTUM_DEPTH * std::tan(camera.fov * Constants::DegToRad * 0.5f);
         const float halfWidth = halfHeight * aspectRatio;
@@ -944,6 +946,8 @@ void RendererCore::BuildGpuEditorGizmos(
             eye.y += controller.EyeHeight();
             break;
         }
+
+        eye += camera.positionOffset;
 
         AddCameraFrustum(gpuEditorGizmos, eye, camera, transform->rotation, aspectRatio);
     }
@@ -1073,8 +1077,9 @@ ComponentTransform RendererCore::ComputeRenderCameraTransform(Level& level, Comp
         float restingEyeHeight = 0.0f; // without the bob; 0 = no active controller
         float side = 0.0f;             // Side Bob, positive to the right
 
-        camera->viewRoll = 0.0f;
-        camera->viewPitch = 0.0f;
+        camera->viewRoll = camera->rotationOffset.z;
+        camera->viewPitch = camera->rotationOffset.x;
+        camera->viewYaw = camera->rotationOffset.y;
         camera->viewFov = 0.0f;
 
         for (const ComponentPlayerController &controller:
@@ -1086,8 +1091,8 @@ ComponentTransform RendererCore::ComputeRenderCameraTransform(Level& level, Comp
                 restingEyeHeight = controller.EyeHeight();
                 side = controller.viewEffects.side;
 
-                camera->viewRoll = controller.viewEffects.roll;
-                camera->viewPitch = controller.viewEffects.pitch;
+                camera->viewRoll += controller.viewEffects.roll;
+                camera->viewPitch += controller.viewEffects.pitch;
                 camera->viewFov = controller.viewEffects.fov;
                 break;
             }
@@ -1148,6 +1153,8 @@ ComponentTransform RendererCore::ComputeRenderCameraTransform(Level& level, Comp
                 }
             }
         }
+
+        renderCameraTransform.position += camera->positionOffset;
     }
 
     return renderCameraTransform;

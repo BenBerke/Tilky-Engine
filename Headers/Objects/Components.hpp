@@ -693,6 +693,12 @@ struct ComponentCamera {
     float nearPlane = 0.1f;
     float farPlane = 32768.0f;
 
+    // Added to where the view is drawn from (world axes) and to where it looks
+    // (degrees: x = pitch, positive up; y = yaw; z = roll, positive leans
+    // right). Only the drawn view moves: the aim stays yaw/pitch.
+    Vector3 positionOffset = {0.0f, 0.0f, 0.0f};
+    Vector3 rotationOffset = {0.0f, 0.0f, 0.0f};
+
     bool smoothStep = true; // When true, smoothly move up/down steps instead of teleporting
     // How fast the view catches up after a step, times Doom's (1 = Doom).
     float smoothingSpeed = 1.0f;
@@ -707,11 +713,12 @@ struct ComponentCamera {
     // start (LevelSystem). Until then the editor's camera gizmo adds it itself.
     bool entityRotationApplied = false;
 
-    // Runtime only: the player's view effects (tilt, sway, landing kick, run
-    // FOV), set by the renderer every frame before it builds the matrices.
+    // Runtime only: rotationOffset plus the player's view effects (tilt, sway,
+    // landing kick, run FOV), set by the renderer every frame before it builds the matrices.
     // Only the drawn view has them: yaw, pitch, fov and forward are the aim.
     float viewRoll = 0.0f;  // degrees, positive leans to the right
     float viewPitch = 0.0f; // degrees, positive looks up
+    float viewYaw = 0.0f;   // degrees added to yaw
     float viewFov = 0.0f;   // degrees added to fov
 
     Vector3 forward = {0.0f, 0.0f, 1.0f};

@@ -319,6 +319,16 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
             &ScriptCamera::SetFarPlane
         ),
 
+        "positionOffset", luau::property(
+            &ScriptCamera::GetPositionOffset,
+            &ScriptCamera::SetPositionOffset
+        ),
+
+        "rotationOffset", luau::property(
+            &ScriptCamera::GetRotationOffset,
+            &ScriptCamera::SetRotationOffset
+        ),
+
         "forward", luau::property(&ScriptCamera::GetForward),
         "target", luau::property(&ScriptCamera::GetTarget),
 
@@ -349,7 +359,7 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
         },
 
         "ScreenToRay", [](const ScriptCamera& self, const float x, const float y) {
-            return std::make_tuple(self.GetEyePosition(), self.ScreenToDirection(x, y));
+            return std::make_tuple(self.GetDrawnEyePosition(), self.ScreenToDirection(x, y));
         }
     );
 }
