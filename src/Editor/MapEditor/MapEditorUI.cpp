@@ -38,6 +38,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -5598,6 +5599,79 @@ namespace {
     //  deferred deletion, copy-ID context menu
     // =========================================================================
 
+    // A row of the hierarchy's sector or entity list: which object, and how
+    // many parents it has above it.
+    struct HierarchyRow {
+        size_t index = 0;
+        int depth = 0;
+    };
+
+    // Every object `shown` takes, in list order, with children right under
+    // their parent. `flat` keeps the plain list order: search results can
+    // leave a parent out.
+    template <typename T, typename Shown>
+    std::vector<HierarchyRow> BuildHierarchyRows(const std::vector<T> &objects, const bool flat, const Shown &shown) {
+        std::vector<HierarchyRow> rows;
+        rows.reserve(objects.size());
+
+        std::unordered_map<ID, std::vector<size_t>> children;
+
+        if (!flat && std::ranges::any_of(objects, [](const T &object) { return object.parentID != INVALID_ID; })) {
+            std::unordered_set<ID> shownIDs;
+            for (const T &object: objects) if (shown(object)) shownIDs.insert(object.id);
+
+            for (size_t i = 0; i < objects.size(); ++i)
+                if (shown(objects[i]) && shownIDs.contains(objects[i].parentID)) children[objects[i].parentID].push_back(i);
+        }
+
+        std::vector<char> isChild(objects.size(), 0);
+        for (const auto &[parentID, indices]: children) for (const size_t index: indices) isChild[index] = 1;
+
+        std::vector<HierarchyRow> pending;
+
+        for (size_t i = 0; i < objects.size(); ++i) {
+            if (isChild[i] || !shown(objects[i])) continue;
+
+            pending.push_back({i, 0});
+
+            while (!pending.empty()) {
+                const HierarchyRow row = pending.back();
+                pending.pop_back();
+                rows.push_back(row);
+
+                const auto found = children.find(objects[row.index].id);
+                if (found == children.end()) continue;
+
+                // Backwards: the last one pushed is the next one drawn.
+                for (size_t child = found->second.size(); child-- > 0;) pending.push_back({found->second[child], row.depth + 1});
+            }
+        }
+
+        return rows;
+    }
+
+    void IndentHierarchyRow(const int depth) {
+        if (depth > 0) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + static_cast<float>(depth) * ImGui::GetFontSize() * 1.2f);
+    }
+
+    // The rows from one object's to another's, both included, as a
+    // Shift-click takes them. Empty when either has no row.
+    template <typename T>
+    std::vector<ID> HierarchyRange(const std::vector<HierarchyRow> &rows, const std::vector<T> &objects, const ID from, const ID to) {
+        const auto rowOf = [&](const ID id) {
+            return std::ranges::find_if(rows, [&](const HierarchyRow &row) { return objects[row.index].id == id; });
+        };
+
+        auto first = rowOf(from);
+        auto last = rowOf(to);
+        if (first == rows.end() || last == rows.end()) return {};
+        if (last < first) std::swap(first, last);
+
+        std::vector<ID> range;
+        for (auto row = first; row <= last; ++row) range.push_back(objects[row->index].id);
+        return range;
+    }
+
     void DrawHierarchyPanel(Level &level) {
         ImGui::Begin(Get("editor.hierarchy").c_str());
 
@@ -5686,12 +5760,16 @@ namespace {
 
                 ID sectorPendingDelete = INVALID_ID;
 
-                for (const Sector &sector: level.sectors) {
+                const std::vector<HierarchyRow> rows = BuildHierarchyRows(level.sectors, filtering, [](const Sector &) { return true; });
+
+                for (const HierarchyRow &row: rows) {
+                    const Sector &sector = level.sectors[row.index];
                     const std::string label = SectorHierarchyLabel(sector);
                     if (!matches(label)) continue;
 
                     ImGui::PushID(static_cast<int>(sector.id));
 
+                    IndentHierarchyRow(row.depth);
                     DrawHierarchyTypeIcon(ICON_FA_DRAW_POLYGON, "[S]", ImVec4(0.70f, 0.85f, 1.00f, 1.00f));
 
                     ImGui::SameLine(0.0f, 6.0f);
@@ -5714,8 +5792,15 @@ namespace {
                         // longer needs the inspector to already be open to
                         // range-select, only a previous primary, which is
                         // what you'd expect after a Ctrl-click.
-                        if (GetKeyBind(KEYBIND_RANGE_SELECT))
+                        if (GetKeyBind(KEYBIND_RANGE_SELECT)) {
+                            // The rows in between, which children under
+                            // their parent put in another order than the IDs.
+                            std::vector<ID> range;
+                            if (!filtering) range = HierarchyRange(rows, level.sectors, selectedSectorID, sector.id);
+
                             ExtendSectorSelectionTo(sector.id);
+                            if (!range.empty()) selectedSectors = std::move(range);
+                        }
                         else if (GetKeyBind(KEYBIND_MULTI_SELECT))
                             ToggleSectorSelection(sector.id);
                         else SelectSector(sector.id);
@@ -5894,14 +5979,18 @@ namespace {
 
                 ID entityPendingDelete = INVALID_ID;
 
-                for (Entity &entity: level.entities) {
-                    if (entity.HasComponent<ComponentUITransform>()) continue;
+                const std::vector<HierarchyRow> rows = BuildHierarchyRows(level.entities, filtering, [&](const Entity &entity) {
+                    return !level.ui_transforms.Has(entity.id);
+                });
 
+                for (const HierarchyRow &row: rows) {
+                    const Entity &entity = level.entities[row.index];
                     const std::string label = entity.name + "  (#" + std::to_string(entity.id) + ")";
                     if (!matches(label)) continue;
 
                     ImGui::PushID(static_cast<int>(entity.id));
 
+                    IndentHierarchyRow(row.depth);
                     DrawHierarchyTypeIcon(ICON_FA_CUBE, "[E]", ImVec4(0.70f, 1.00f, 0.70f, 1.00f));
 
                     ImGui::SameLine(0.0f, 6.0f);
@@ -5913,8 +6002,14 @@ namespace {
                         ClearSelectionsExcept(EventOwnerKind::ENTITY);
 
                         // Same routing as the sector and wall lists above.
-                        if (GetKeyBind(KEYBIND_RANGE_SELECT))
+                        if (GetKeyBind(KEYBIND_RANGE_SELECT)) {
+                            std::vector<ID> range;
+                            if (!filtering && !selectedEntities.empty())
+                                range = HierarchyRange(rows, level.entities, selectedEntity.id, entity.id);
+
                             ExtendEntitySelectionTo(entity.id);
+                            if (!range.empty()) selectedEntities = std::move(range);
+                        }
                         else if (GetKeyBind(KEYBIND_MULTI_SELECT))
                             ToggleEntitySelection(entity.id);
                         else SelectEntity(entity.id);
