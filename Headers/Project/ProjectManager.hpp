@@ -293,6 +293,16 @@ namespace ProjectManager {
     // same one-field patch as SetLastOpenLevelName(). Values below 1 become 1.
     bool SetUIReferenceHeight(float height);
 
+    // Whether the UI grows and shrinks with the window ("uiScaleWithScreen"
+    // in project.tilky; on in new projects, off in ones saved without it): UI
+    // Transform positions and sizes are then pixels at the UI Reference
+    // Height too, as Font Sizes always are.
+    bool GetUIScaleWithScreen();
+
+    // Patches "uiScaleWithScreen" into the loaded project's project.tilky,
+    // the same one-field patch as SetLastOpenLevelName().
+    bool SetUIScaleWithScreen(bool scale);
+
     // Texture pixels per world unit at texture scale 1 ("texelsPerUnit" in
     // project.tilky, default DEFAULT_TEXELS_PER_UNIT). A texture's world size
     // is its pixel size / this, so it keeps its aspect ratio.

@@ -475,6 +475,11 @@ struct Level {
     ComponentStorage<ComponentUISprite> ui_sprites;
     ComponentStorage<ComponentUIText> ui_texts;
     ComponentStorage<ComponentUIButton> ui_buttons;
+    ComponentStorage<ComponentUIToggle> ui_toggles;
+
+    // Runtime only: the screen (or the UI panel's preview) the UI Transforms
+    // were last resolved for, in pixels. Zero before that.
+    Vector2 uiScreenSize = {0.0f, 0.0f};
 
     // Editor-only; unused in the game (see EditorSelectionGroup above).
     Vector2 editorCamPos = {0.0f, 0.0f};
@@ -557,14 +562,16 @@ struct Level {
     [[nodiscard]] bool IsEntityAncestor(ID ancestor, ID entityID) const;
 
     // Whether `parentID` may be `childID`'s parent: both world entities (a
-    // Transform each), not itself or one of its own descendants.
-    // INVALID_ID (no parent) is always allowed for a world entity.
+    // Transform each) or both UI entities (a UI Transform each), not itself
+    // or one of its own descendants. INVALID_ID (no parent) is always allowed.
     [[nodiscard]] bool CanParentEntity(ID childID, ID parentID) const;
 
     // Makes `parentID` the parent of `childID` (INVALID_ID unparents). With
     // keepWorld the child stays where it is; without it its current
     // position, rotation and scale become its values relative to the
-    // parent. False (nothing changed) if CanParentEntity says no.
+    // parent. A UI child's position always counts from its parent, so
+    // keepWorld works out a new one. False (nothing changed) if
+    // CanParentEntity says no.
     bool SetEntityParent(ID childID, ID parentID, bool keepWorld = true);
 
     // Direct children, in entity order.
@@ -765,6 +772,23 @@ struct Level {
         const auto& values = IsGlobalEventVariable(text.variable) ? GlobalEventVariables::Values() : worldSettings.eventVariables;
         const auto it = values.find(text.variable);
         return text.prefix + FormatEventNumber(it != values.end() ? it->second : 0.0f) + text.suffix;
+    }
+
+    // How much of a UI Sprite with a fill is drawn, 0..1: its Fill Amount, or
+    // its variable's value / the max (a missing variable reads as 0).
+    [[nodiscard]] float ShownFillAmount(const ComponentUISprite& sprite) const {
+        const auto valueOf = [this](const EventVariableID id) {
+            const auto& values = IsGlobalEventVariable(id) ? GlobalEventVariables::Values() : worldSettings.eventVariables;
+            const auto it = values.find(id);
+            return it != values.end() ? it->second : 0.0f;
+        };
+
+        float amount = sprite.fillAmount;
+        if (sprite.fillVariable != 0) {
+            const float max = sprite.fillMaxVariable != 0 ? valueOf(sprite.fillMaxVariable) : sprite.fillMax;
+            amount = max > 0.0f ? valueOf(sprite.fillVariable) / max : 0.0f;
+        }
+        return amount > 0.0f ? std::min(amount, 1.0f) : 0.0f; // NaN: 0
     }
 
     // `objectState` / `instigatorState`: what Object State and Instigator

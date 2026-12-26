@@ -693,6 +693,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Map/EntityScaleUpgrade.cpp
 
         src/UISytem.cpp
+        src/UITextLayout.cpp
 
         Headers/Objects/Types.hpp
         Headers/Objects/Entity.hpp
@@ -744,6 +745,7 @@ set(TILKY_RUNTIME_SOURCES
         Headers/Runtime/PhysicsSystem.hpp
         Headers/Runtime/Blockmap.hpp
         Headers/UISystem.hpp
+        Headers/UITextLayout.hpp
         Headers/Math/Quaternion/Quaternion.hpp
         Headers/TagRegistry.hpp
         src/TagRegistry.cpp

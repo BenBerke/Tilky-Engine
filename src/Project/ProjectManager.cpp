@@ -41,6 +41,7 @@ namespace {
     std::string currentLastOpenLevelName;
     std::string currentTemplateId;
     float currentUIReferenceHeight = ProjectManager::DEFAULT_UI_REFERENCE_HEIGHT;
+    bool currentUIScaleWithScreen = false;
     float currentTexelsPerUnit = ProjectManager::DEFAULT_TEXELS_PER_UNIT;
     float currentFixedUpdateRate = ProjectManager::DEFAULT_FIXED_UPDATE_RATE;
     std::string currentRenderer = "opengl";
@@ -214,6 +215,7 @@ namespace ProjectManager {
             projectData["assetsFolder"] = "Assets";
             projectData["engineVersion"] = engineVersion; // set before OpenProject() below so the pinned version is the one launched
             projectData["levels"] = json::array();
+            projectData["uiScaleWithScreen"] = true;
 
             std::ofstream file(dataPath);
 
@@ -310,6 +312,7 @@ namespace ProjectManager {
         }
 
         currentUIReferenceHeight = (std::max)(1.0f, projectData.value("uiReferenceHeight", DEFAULT_UI_REFERENCE_HEIGHT));
+        currentUIScaleWithScreen = projectData.value("uiScaleWithScreen", false);
 
         currentTexelsPerUnit = (std::max)(MIN_TEXELS_PER_UNIT, projectData.value("texelsPerUnit", DEFAULT_TEXELS_PER_UNIT));
 
@@ -664,6 +667,47 @@ namespace ProjectManager {
         outFile.close();
 
         currentUIReferenceHeight = clamped;
+        return true;
+    }
+
+    bool GetUIScaleWithScreen() {
+        return currentUIScaleWithScreen;
+    }
+
+    bool SetUIScaleWithScreen(const bool scale) {
+        if (currentProjectFile.empty()) {
+            spdlog::error("Cannot set UI scaling - no project is currently loaded.");
+            return false;
+        }
+
+        json projectData;
+
+        {
+            std::ifstream inFile(currentProjectFile);
+            if (!inFile.is_open()) {
+                spdlog::error("Cannot set UI scaling - failed to open project file: {}", currentProjectFile.string());
+                return false;
+            }
+
+            try { inFile >> projectData; }
+            catch (const std::exception& e) {
+                spdlog::error("Cannot set UI scaling - failed to parse project file '{}': {}", currentProjectFile.string(), e.what());
+                return false;
+            }
+        }
+
+        projectData["uiScaleWithScreen"] = scale;
+
+        std::ofstream outFile(currentProjectFile);
+        if (!outFile.is_open()) {
+            spdlog::error("Cannot set UI scaling - failed to open project file for writing: {}", currentProjectFile.string());
+            return false;
+        }
+
+        outFile << projectData.dump(4);
+        outFile.close();
+
+        currentUIScaleWithScreen = scale;
         return true;
     }
 

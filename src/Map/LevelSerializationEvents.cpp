@@ -259,6 +259,7 @@ namespace {
         {FieldComponent::UI_SPRITE, "ui_sprite"},
         {FieldComponent::UI_TEXT, "ui_text"},
         {FieldComponent::UI_BUTTON, "ui_button"},
+        {FieldComponent::UI_TOGGLE, "ui_toggle"},
         {FieldComponent::PATHFINDER, "pathfinder"},
         {FieldComponent::MONSTER_AI, "monster_ai"},
         {FieldComponent::PARTICLE_EMITTER, "particle_emitter"},

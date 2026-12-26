@@ -27,7 +27,9 @@ X(ComponentModelAnimation,   CMP_MODEL_ANIMATION,   modelAnimations,    "compone
 #define TILKY_UI_COMPONENTS(X) \
 X(ComponentUITransform,      CMP_UI_TRANSFORM,      ui_transforms,      "component.ui_transform") \
 X(ComponentUISprite,         CMP_UI_SPRITE,         ui_sprites,         "component.ui_sprite") \
-X(ComponentUIText,           CMP_UI_TEXT,           ui_texts,           "component.ui_text") X(ComponentUIButton,         CMP_UI_BUTTON,         ui_buttons,         "component.ui_button")
+X(ComponentUIText,           CMP_UI_TEXT,           ui_texts,           "component.ui_text") \
+X(ComponentUIButton,         CMP_UI_BUTTON,         ui_buttons,         "component.ui_button") \
+X(ComponentUIToggle,         CMP_UI_TOGGLE,         ui_toggles,         "component.ui_toggle")
 
 #define TILKY_COMPONENTS(X) \
 TILKY_NORMAL_COMPONENTS(X) \

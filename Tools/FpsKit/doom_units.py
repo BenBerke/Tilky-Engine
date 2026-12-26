@@ -96,7 +96,7 @@ SET_FIELD_LENGTHS = {
     'particle_emitter': {'offset', 'speedMin', 'speedMax', 'gravity', 'sizeMin', 'sizeMax',
                          'stainSizeMin', 'stainSizeMax'},
 }
-UI_COMPONENTS = {'ui_transform', 'ui_sprite', 'ui_text', 'ui_button', 'flipbook', 'script'}
+UI_COMPONENTS = {'ui_transform', 'ui_sprite', 'ui_text', 'ui_button', 'ui_toggle', 'flipbook', 'script'}
 
 # Dispatch payload fields that are lengths, by the payload's saved type.
 PAYLOAD_LENGTHS = {

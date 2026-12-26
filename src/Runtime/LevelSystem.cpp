@@ -605,6 +605,10 @@ namespace LevelSystem {
         PathfinderSystem::Start(level);
         StartMonsterAI(level);
 
+        // UI Toggles take their variables' values: a script's Start sees the
+        // state they start in. Again below, for what those scripts changed.
+        UIButtonSystem::Start(level);
+
         {
             ZoneScopedN("Scripting System Start");
             if (transfer != nullptr) scriptingSystem.ContinueIntoLevel(level, transfer->restartScripts);

@@ -2099,7 +2099,8 @@ namespace LevelSerialization {
             {"pivot", {c.pivot.x, c.pivot.y}},
             {"position", {c.position.x, c.position.y}},
             {"scale", {c.scale.x, c.scale.y}},
-            {"rotation", c.rotation}
+            {"rotation", c.rotation},
+            {"opacity", c.opacity}
         };
     }
 
@@ -2114,6 +2115,7 @@ namespace LevelSerialization {
         readVector2("position", c.position);
         readVector2("scale", c.scale);
         c.rotation = j.value("rotation", c.rotation);
+        c.opacity = j.value("opacity", c.opacity);
         return true;
     }
 
@@ -2123,7 +2125,20 @@ namespace LevelSerialization {
             {"color", {c.color.x, c.color.y, c.color.z, c.color.w}},
             {"isActive", c.isActive},
             {"drawOrder", c.drawOrder},
-            {"fillWhenEmpty", c.fillWhenEmpty}
+            {"fillWhenEmpty", c.fillWhenEmpty},
+            {"fillMode", static_cast<int>(c.fillMode)},
+            {"fillOrigin", static_cast<int>(c.fillOrigin)},
+            {"fillClockwise", c.fillClockwise},
+            {"fillAmount", c.fillAmount},
+            {"fillVariable", c.fillVariable},
+            {"fillMaxVariable", c.fillMaxVariable},
+            {"fillMax", c.fillMax},
+            {"keepAspect", c.keepAspect},
+            {"tiled", c.tiled},
+            {"tileScale", c.tileScale},
+            {"flipX", c.flipX},
+            {"flipY", c.flipY},
+            {"scrollSpeed", {c.scrollSpeed.x, c.scrollSpeed.y}}
         };
     }
 
@@ -2132,6 +2147,21 @@ namespace LevelSerialization {
         c.isActive = j.value("isActive", true);
         c.drawOrder = j.value("drawOrder", 0);
         c.fillWhenEmpty = j.value("fillWhenEmpty", true);
+
+        c.fillMode = static_cast<UIFillMode>(std::clamp(j.value("fillMode", 0), 0, static_cast<int>(UIFillMode::RADIAL)));
+        c.fillOrigin = static_cast<UIFillOrigin>(std::clamp(j.value("fillOrigin", 0), 0, static_cast<int>(UIFillOrigin::TOP)));
+        c.fillClockwise = j.value("fillClockwise", c.fillClockwise);
+        c.fillAmount = j.value("fillAmount", c.fillAmount);
+        c.fillVariable = j.value("fillVariable", EventVariableID{0});
+        c.fillMaxVariable = j.value("fillMaxVariable", EventVariableID{0});
+        c.fillMax = j.value("fillMax", c.fillMax);
+        c.keepAspect = j.value("keepAspect", c.keepAspect);
+        c.tiled = j.value("tiled", c.tiled);
+        c.tileScale = j.value("tileScale", c.tileScale);
+        c.flipX = j.value("flipX", c.flipX);
+        c.flipY = j.value("flipY", c.flipY);
+        if (const auto it = j.find("scrollSpeed"); it != j.end() && it->is_array() && it->size() == 2)
+            c.scrollSpeed = {(*it)[0].get<float>(), (*it)[1].get<float>()};
 
         if (j.contains("color") && j["color"].is_array() && j["color"].size() == 4) {
             const json& colorJson = j["color"];
@@ -2153,7 +2183,18 @@ namespace LevelSerialization {
             {"color", {c.color.x, c.color.y, c.color.z, c.color.w}},
             {"variable", c.variable},
             {"prefix", c.prefix},
-            {"suffix", c.suffix}
+            {"suffix", c.suffix},
+            {"alignX", static_cast<int>(c.alignX)},
+            {"alignY", static_cast<int>(c.alignY)},
+            {"wordWrap", c.wordWrap},
+            {"shrinkToFit", c.shrinkToFit},
+            {"shadow", c.shadow},
+            {"shadowColor", {c.shadowColor.x, c.shadowColor.y, c.shadowColor.z, c.shadowColor.w}},
+            {"shadowOffset", {c.shadowOffset.x, c.shadowOffset.y}},
+            {"outline", c.outline},
+            {"outlineColor", {c.outlineColor.x, c.outlineColor.y, c.outlineColor.z, c.outlineColor.w}},
+            {"outlineThickness", c.outlineThickness},
+            {"drawOrder", c.drawOrder}
         };
         return j;
     }
@@ -2165,6 +2206,25 @@ namespace LevelSerialization {
         c.variable = j.value("variable", EventVariableID{0});
         c.prefix = j.value("prefix", "");
         c.suffix = j.value("suffix", "");
+
+        c.alignX = static_cast<UITextAlignX>(std::clamp(j.value("alignX", 0), 0, static_cast<int>(UITextAlignX::RIGHT)));
+        c.alignY = static_cast<UITextAlignY>(std::clamp(j.value("alignY", 0), 0, static_cast<int>(UITextAlignY::BOTTOM)));
+        c.wordWrap = j.value("wordWrap", c.wordWrap);
+        c.shrinkToFit = j.value("shrinkToFit", c.shrinkToFit);
+        c.shadow = j.value("shadow", c.shadow);
+        c.outline = j.value("outline", c.outline);
+        c.outlineThickness = j.value("outlineThickness", c.outlineThickness);
+        c.drawOrder = j.value("drawOrder", c.drawOrder); // without one: see LoadComponents
+
+        const auto readColor = [&j](const char* key, Vector4& out) {
+            const auto it = j.find(key);
+            if (it == j.end() || !it->is_array() || it->size() != 4) return;
+            out = {(*it)[0].get<float>(), (*it)[1].get<float>(), (*it)[2].get<float>(), (*it)[3].get<float>()};
+        };
+        readColor("shadowColor", c.shadowColor);
+        readColor("outlineColor", c.outlineColor);
+        if (const auto it = j.find("shadowOffset"); it != j.end() && it->is_array() && it->size() == 2)
+            c.shadowOffset = {(*it)[0].get<float>(), (*it)[1].get<float>()};
 
         if (j.contains("color") && j["color"].is_array() && j["color"].size() == 4) {
             const json& colorJson = j["color"];
@@ -2213,6 +2273,55 @@ namespace LevelSerialization {
         c.disabledTexture = j.value("disabledTexture", "");
         c.hoverSound = j.value("hoverSound", "");
         c.clickSound = j.value("clickSound", "");
+        return true;
+    }
+
+    // One flat field per look (offHoverColor, onNormalTexture...), so a prefab
+    // instance can override each on its own.
+    json ComponentOwnFieldsToJson(const ComponentUIToggle& c) {
+        json j = {
+            {"interactable", c.interactable},
+            {"state", c.state},
+            {"variable", c.variable},
+            {"hoverSound", c.hoverSound},
+            {"clickSound", c.clickSound}
+        };
+
+        const auto writeLooks = [&j](const std::string& prefix, const UIToggleLooks& looks) {
+            const auto write = [&](const char* name, const Vector4& color, const std::string& texture) {
+                j[prefix + name + "Color"] = {color.x, color.y, color.z, color.w};
+                j[prefix + name + "Texture"] = texture;
+            };
+            write("Normal", looks.normalColor, looks.normalTexture);
+            write("Hover", looks.hoverColor, looks.hoverTexture);
+            write("Pressed", looks.pressedColor, looks.pressedTexture);
+            write("Disabled", looks.disabledColor, looks.disabledTexture);
+        };
+        writeLooks("off", c.off);
+        writeLooks("on", c.on);
+        return j;
+    }
+
+    bool ComponentOwnFieldsFromJson(const json& j, ComponentUIToggle& c) {
+        c.interactable = j.value("interactable", true);
+        c.state = j.value("state", false);
+        c.variable = j.value("variable", EventVariableID{0});
+        c.hoverSound = j.value("hoverSound", "");
+        c.clickSound = j.value("clickSound", "");
+
+        const auto readLooks = [&j](const std::string& prefix, UIToggleLooks& looks) {
+            const auto read = [&](const char* name, Vector4& color, std::string& texture) {
+                if (const auto it = j.find(prefix + name + "Color"); it != j.end() && it->is_array() && it->size() == 4)
+                    color = {(*it)[0].get<float>(), (*it)[1].get<float>(), (*it)[2].get<float>(), (*it)[3].get<float>()};
+                texture = j.value(prefix + name + "Texture", "");
+            };
+            read("Normal", looks.normalColor, looks.normalTexture);
+            read("Hover", looks.hoverColor, looks.hoverTexture);
+            read("Pressed", looks.pressedColor, looks.pressedTexture);
+            read("Disabled", looks.disabledColor, looks.disabledTexture);
+        };
+        readLooks("off", c.off);
+        readLooks("on", c.on);
         return true;
     }
 
@@ -2791,6 +2900,33 @@ namespace {
 
     void LoadComponentsFromJson(const json &levelData, Level &level);
 
+    // UI Texts saved before they had a Draw Order were drawn on top of every
+    // image: they get the file's highest one, so they still are.
+    void KeepOldUITextsOnTop(const json& componentsJson, Level& level) {
+        const auto texts = componentsJson.find("uiTexts");
+        if (texts == componentsJson.end()) return;
+
+        int top = 0;
+        for (const ComponentUISprite& sprite : level.ui_sprites.components) top = std::max(top, sprite.drawOrder);
+        if (top == 0) return;
+
+        for (const json& textJson : *texts) {
+            if (textJson.contains("drawOrder")) continue;
+
+            ComponentUIText* text = level.ui_texts.GetInstance(textJson.value("instanceID", INVALID_COMPONENT_INSTANCE_ID));
+            if (text == nullptr) continue;
+            text->drawOrder = top;
+
+            // Kept when the entity is brought up to date with its prefab. If
+            // the prefab's is the same, that also drops the override again.
+            Entity* entity = level.GetEntity(text->ownerID);
+            if (entity == nullptr) continue;
+            for (const PrefabComponentLink& link : entity->prefabLink.components)
+                if (link.componentType == CMP_UI_TEXT && link.instanceID == text->instanceID)
+                    entity->prefabLink.overrides.push_back("uiTexts/" + std::to_string(link.prefabInstanceID) + "/drawOrder");
+        }
+    }
+
     void LoadComponents(const json &levelData, Level &level) {
         LoadComponentsFromJson(levelData, level);
         EnsureWorldTransforms(level);
@@ -2827,7 +2963,9 @@ namespace {
         LoadComponentArray<ComponentUITransform>(componentsJson, "uiTransforms", level, level.ui_transforms, CMP_UI_TRANSFORM);
         LoadComponentArray<ComponentUISprite>(componentsJson, "uiSprites", level, level.ui_sprites, CMP_UI_SPRITE);
         LoadComponentArray<ComponentUIText>(componentsJson, "uiTexts", level, level.ui_texts, CMP_UI_TEXT);
+        KeepOldUITextsOnTop(componentsJson, level);
         LoadComponentArray<ComponentUIButton>(componentsJson, "uiButtons", level, level.ui_buttons, CMP_UI_BUTTON);
+        LoadComponentArray<ComponentUIToggle>(componentsJson, "uiToggles", level, level.ui_toggles, CMP_UI_TOGGLE);
         LoadComponentArray<ComponentPlayerController>(componentsJson, "playerControllers", level, level.playerControllers, CMP_PLAYER_CONTROLLER);
         LoadComponentArray<ComponentCamera>(componentsJson, "cameras", level, level.cameras, CMP_CAMERA);
         LoadComponentArray<ComponentCollider>(componentsJson, "colliders", level, level.colliders, CMP_COLLIDER);
@@ -2890,6 +3028,7 @@ namespace {
         SaveComponentArray(componentsJson, "uiSprites", entities, level.ui_sprites);
         SaveComponentArray(componentsJson, "uiTexts", entities, level.ui_texts);
         SaveComponentArray(componentsJson, "uiButtons", entities, level.ui_buttons);
+        SaveComponentArray(componentsJson, "uiToggles", entities, level.ui_toggles);
         SaveComponentArray(componentsJson, "playerControllers", entities, level.playerControllers);
         SaveComponentArray(componentsJson, "cameras", entities, level.cameras);
         SaveComponentArray(componentsJson, "colliders", entities, level.colliders);

@@ -33,7 +33,7 @@ namespace {
             {"component", {{"transform", "Transform"}, {"sprite", "Sprite"}, {"audiosource", "Audio Source"}, {"playercontroller", "Player Controller"},
                            {"camera", "Camera"}, {"collider", "Collider"}, {"rigidbody", "Rigidbody"}, {"model", "Model"}, {"flipbook", "Flipbook"}, {"modelanimation", "Model Animation"},
                            {"pathfinder", "Pathfinder"}, {"monsterai", "Monster AI"}, {"particleemitter", "Particle Emitter"},
-                           {"uitransform", "UI Transform"}, {"uisprite", "UI Sprite"}, {"uitext", "UI Text"}, {"uibutton", "UI Button"}, {"script", "Script"}}, {"Entity"}},
+                           {"uitransform", "UI Transform"}, {"uisprite", "UI Sprite"}, {"uitext", "UI Text"}, {"uibutton", "UI Button"}, {"uitoggle", "UI Toggle"}, {"script", "Script"}}, {"Entity"}},
             {"press", {{"", "editor.vs.choice.held"}, {"down", "editor.vs.choice.pressed"}, {"up", "editor.vs.choice.released"}}, {"Input"}},
             {"mouse", {{"left", "Left"}, {"middle", "Middle"}, {"right", "Right"}, {"back", "Back"}, {"forward", "Forward"}}, {"Input"}},
             {"state", {{"normal", "Normal"}, {"hover", "Hover"}, {"hovered", "Hovered"}, {"pressed", "Pressed"}, {"disabled", "Disabled"}, {"click", "Click"}}, {"UIButton"}},

@@ -166,7 +166,7 @@ namespace {
             {-size.x * 0.5f, size.y * 0.5f},
         };
 
-        for (int i = 0; i < 4; ++i) outCorners[i] = center + Rotate(localCorners[i], transform.rotation);
+        for (int i = 0; i < 4; ++i) outCorners[i] = center + Rotate(localCorners[i], transform.resolvedRotation);
     }
 
     // Axis-aligned bounds of the rotated rect.
@@ -211,7 +211,7 @@ namespace {
     // clickable.
     bool CanvasPointInsideTransform(const Vector2& canvasPoint, const ComponentUITransform& transform) {
         const Vector2 size = transform.resolvedSize;
-        const Vector2 local = Rotate(canvasPoint - UITransformCenterCanvas(transform), -transform.rotation);
+        const Vector2 local = Rotate(canvasPoint - UITransformCenterCanvas(transform), -transform.resolvedRotation);
 
         const float minHalf = UI_MIN_PICK_SIZE * 0.5f / uiCanvasZoom;
         const float halfX = std::max(std::fabs(size.x) * 0.5f, minHalf);
@@ -221,8 +221,8 @@ namespace {
     }
 
     // Every UI entity, topmost first in the order the canvas draws them:
-    // Text over Sprites, Sprites by Draw Order, and otherwise later components
-    // over earlier ones. Entities with neither are at the bottom.
+    // by Draw Order (UISystem::ForEachInDrawOrder), and otherwise later
+    // components over earlier ones. Entities with neither are at the bottom.
     std::vector<ID> UIEntitiesTopmostFirst(Level& level) {
         std::unordered_map<ID, std::size_t> drawRank;
 
@@ -253,25 +253,46 @@ namespace {
         return hits;
     }
 
-    // The `position` that puts the rect's top-left corner at `topLeft` with
-    // `size` - UISystem::UpdateTransform() solved the other way round.
-    Vector2 PositionForTopLeft(const ComponentUITransform& transform, const Vector2& topLeft, const Vector2& size) {
-        const Vector2 screen = CanvasSize();
-        const Vector2 anchorMinPx = {screen.x * transform.anchorMin.x, screen.y * transform.anchorMin.y};
-        const Vector2 anchorMaxPx = {screen.x * transform.anchorMax.x, screen.y * transform.anchorMax.y};
+    // Moves the element by canvas pixels, whatever its parent's rotation and
+    // the UI scale do to its position.
+    void MoveOnCanvas(const Level& level, ComponentUITransform& transform, const Vector2& delta) {
+        const Vector2 local = Rotate(delta, -UISystem::ParentRectOf(level, transform.ownerID).rotation);
+        const float scale = UISystem::PositionScale(CanvasSize().y);
+        transform.position = {transform.position.x + local.x / scale, transform.position.y + local.y / scale};
+    }
 
-        const bool stretchX = transform.anchorMin.x != transform.anchorMax.x;
-        const bool stretchY = transform.anchorMin.y != transform.anchorMax.y;
+    // How many parents are above the entity.
+    int ParentDepth(const Level& level, const ID id) {
+        int depth = 0;
+        for (const Entity* entity = level.GetEntity(id); entity != nullptr && entity->parentID != INVALID_ID && depth < 256; ++depth)
+            entity = level.GetEntity(entity->parentID);
+        return depth;
+    }
 
-        const Vector2 anchorPoint = {
-            stretchX ? anchorMinPx.x + (anchorMaxPx.x - anchorMinPx.x) * transform.pivot.x : anchorMinPx.x,
-            stretchY ? anchorMinPx.y + (anchorMaxPx.y - anchorMinPx.y) * transform.pivot.y : anchorMinPx.y
-        };
+    // A parent of the entity is selected: whatever is done to the parent
+    // already takes the entity along.
+    bool HasSelectedParent(const Level& level, const ID id) {
+        const Entity* entity = level.GetEntity(id);
+        for (int depth = 0; entity != nullptr && entity->parentID != INVALID_ID && depth < 256; ++depth) {
+            if (IsUIEntitySelected(entity->parentID)) return true;
+            entity = level.GetEntity(entity->parentID);
+        }
+        return false;
+    }
 
-        return {
-            topLeft.x - anchorPoint.x + size.x * transform.pivot.x,
-            topLeft.y - anchorPoint.y + size.y * transform.pivot.y
-        };
+    // The selection without what moves along with something else in it.
+    std::vector<ID> TopmostSelection(const Level& level) {
+        std::vector<ID> ids;
+        for (const ID id : selectedUIEntities)
+            if (!HasSelectedParent(level, id)) ids.push_back(id);
+        return ids;
+    }
+
+    // `ids` with every parent before its children: moving a parent moves
+    // them, so they're placed after it.
+    std::vector<ID> ParentsFirst(const Level& level, std::vector<ID> ids) {
+        std::ranges::stable_sort(ids, {}, [&level](const ID id) { return ParentDepth(level, id); });
+        return ids;
     }
 
     bool IsStretchedX(const ComponentUITransform& transform) { return transform.anchorMin.x != transform.anchorMax.x; }
@@ -299,7 +320,7 @@ namespace {
 
         if (uiSnapToElements) {
             for (const ComponentUITransform& transform : level.ui_transforms.components) {
-                if (IsUIEntitySelected(transform.ownerID)) continue;
+                if (IsUIEntitySelected(transform.ownerID) || HasSelectedParent(level, transform.ownerID)) continue;
 
                 const CanvasRect bounds = TransformBounds(transform);
                 const float min = vertical ? bounds.minX : bounds.minY;
@@ -412,9 +433,11 @@ namespace {
     // Drags
     // ---------------------------------------------------------------------
 
-    void CaptureStartPoses(Level& level) {
+    void CaptureStartPoses(Level& level, const UIDragMode mode) {
         uiDragStartPoses.clear();
-        for (const ID id : selectedUIEntities)
+        // Resize and Rotate are for the primary alone.
+        const std::vector<ID> ids = mode == UIDragMode::Move ? TopmostSelection(level) : std::vector<ID>{selectedUIEntityID};
+        for (const ID id : ids)
             if (const ComponentUITransform* transform = GetUITransform(level, id))
                 uiDragStartPoses.push_back({id, transform->position, transform->scale, transform->rotation});
 
@@ -447,7 +470,7 @@ namespace {
         uiDragMode = mode;
         uiDragPart = part;
         uiDragUndoBefore = CaptureEntitiesSnapshot();
-        CaptureStartPoses(level);
+        CaptureStartPoses(level, mode);
 
         ComponentUITransform* transform = GetUITransform(level, selectedUIEntityID);
         if (transform == nullptr) return;
@@ -463,7 +486,7 @@ namespace {
             const int hx = UI_RESIZE_HANDLE_DIRECTIONS[uiResizeHandle][0];
             const int hy = UI_RESIZE_HANDLE_DIRECTIONS[uiResizeHandle][1];
             const Vector2 localFixed = {-hx * uiResizeStartSize.x * 0.5f, -hy * uiResizeStartSize.y * 0.5f};
-            uiResizeFixedPoint = UITransformCenterCanvas(*transform) + Rotate(localFixed, transform->rotation);
+            uiResizeFixedPoint = UITransformCenterCanvas(*transform) + Rotate(localFixed, transform->resolvedRotation);
         }
     }
 
@@ -507,8 +530,10 @@ namespace {
         }
 
         for (const UIStartPose& pose : uiDragStartPoses)
-            if (ComponentUITransform* transform = GetUITransform(level, pose.id))
-                transform->position = pose.position + delta;
+            if (ComponentUITransform* transform = GetUITransform(level, pose.id)) {
+                transform->position = pose.position;
+                MoveOnCanvas(level, *transform, delta);
+            }
 
         if (const ComponentUITransform* primary = GetUITransform(level, selectedUIEntityID)) {
             char text[64];
@@ -523,7 +548,7 @@ namespace {
 
         const int hx = UI_RESIZE_HANDLE_DIRECTIONS[uiResizeHandle][0];
         const int hy = UI_RESIZE_HANDLE_DIRECTIONS[uiResizeHandle][1];
-        const float rotation = transform->rotation;
+        const float rotation = transform->resolvedRotation;
 
         // The mouse in the rect's own axes, measured from the fixed point.
         const Vector2 local = Rotate(mouseCanvas - uiResizeFixedPoint, -rotation);
@@ -559,14 +584,14 @@ namespace {
         if (IsStretchedY(*transform)) size.y = uiResizeStartSize.y;
 
         const Vector2 center = uiResizeFixedPoint + Rotate({hx * size.x * 0.5f, hy * size.y * 0.5f}, rotation);
-        const Vector2 topLeft = {center.x - size.x * 0.5f, center.y - size.y * 0.5f};
+        const float scale = UISystem::PositionScale(CanvasSize().y);
 
-        if (!IsStretchedX(*transform)) transform->scale.x = size.x;
-        if (!IsStretchedY(*transform)) transform->scale.y = size.y;
-        transform->position = PositionForTopLeft(*transform, topLeft, size);
+        if (!IsStretchedX(*transform)) transform->scale.x = size.x / scale;
+        if (!IsStretchedY(*transform)) transform->scale.y = size.y / scale;
+        UISystem::PlaceCenterAt(*transform, UISystem::ParentRectOf(level, transform->ownerID), center, scale);
 
         char text[64];
-        std::snprintf(text, sizeof(text), "%.0f x %.0f", size.x, size.y);
+        std::snprintf(text, sizeof(text), "%.0f x %.0f", size.x / scale, size.y / scale);
         uiDragReadout = text;
     }
 
@@ -819,8 +844,10 @@ namespace {
                            std::strcmp(undoSteps.back().labelKey, "editor.history.ui_nudge") == 0;
         if (!merge) PushEntitiesUndo(CaptureEntitiesSnapshot(), "editor.history.ui_nudge", static_cast<int>(selectedUIEntities.size()));
 
-        for (const ID id : selectedUIEntities)
-            if (ComponentUITransform* transform = GetUITransform(level, id)) transform->position = transform->position + delta;
+        // In the units Position is in.
+        const float scale = UISystem::PositionScale(CanvasSize().y);
+        for (const ID id : TopmostSelection(level))
+            if (ComponentUITransform* transform = GetUITransform(level, id)) MoveOnCanvas(level, *transform, {delta.x * scale, delta.y * scale});
 
         uiLastNudgeTicks = now;
         uiLastNudgeUndoSize = undoSteps.size();
@@ -862,7 +889,7 @@ namespace {
 
         const std::vector<ID> toDelete = selectedUIEntities;
         SelectUIEntity(INVALID_ID);
-        for (const ID id : toDelete) level.DestroyEntity(id);
+        for (const ID id : toDelete) level.DestroyEntityAndChildren(id); // children go with their parent
 
         MarkUnsavedChanges();
     }
@@ -873,19 +900,14 @@ namespace {
         EntitiesSnapshot before = CaptureEntitiesSnapshot();
 
         // The primary is copied last, so its copy becomes the new primary.
-        std::vector<ID> originals;
-        for (const ID id : selectedUIEntities)
-            if (id != selectedUIEntityID) originals.push_back(id);
-        originals.push_back(selectedUIEntityID);
+        std::vector<ID> originals = TopmostSelection(level);
+        std::ranges::stable_partition(originals, [](const ID id) { return id != selectedUIEntityID; });
 
         std::vector<ID> copies;
         for (const ID id : originals) {
-            const Entity* original = level.GetEntity(id);
-            if (original == nullptr) continue;
-
-            // CreateEntity can grow the entity list, so copy before calling it.
-            Entity copy = *original;
-            const ID copyID = level.CreateEntity(copy);
+            const std::vector<ID> copied = level.CopyEntityWithChildren(id);
+            if (copied.empty()) continue;
+            const ID copyID = copied.front();
 
             if (ComponentUITransform* transform = GetUITransform(level, copyID))
                 transform->position = {transform->position.x + UI_DUPLICATE_OFFSET, transform->position.y + UI_DUPLICATE_OFFSET};
@@ -1011,7 +1033,7 @@ namespace MapEditorInternal {
         Vector2 outward = layout->rotateStem - layout->center;
         const float outwardLength = std::sqrt(outward.x * outward.x + outward.y * outward.y);
         outward = outwardLength > 0.0001f ? Vector2{outward.x / outwardLength, outward.y / outwardLength}
-                                          : Rotate({0.0f, -1.0f}, transform->rotation);
+                                          : Rotate({0.0f, -1.0f}, transform->resolvedRotation);
         layout->rotateHandle = {
             layout->rotateStem.x + outward.x * UI_ROTATE_HANDLE_OFFSET,
             layout->rotateStem.y + outward.y * UI_ROTATE_HANDLE_OFFSET
@@ -1028,7 +1050,7 @@ namespace MapEditorInternal {
             const int hy = UI_RESIZE_HANDLE_DIRECTIONS[i][1];
 
             const Vector2 local = {hx * size.x * 0.5f, hy * size.y * 0.5f};
-            layout->resizeHandles[i] = UICanvasToScreen(centerCanvas + Rotate(local, transform->rotation));
+            layout->resizeHandles[i] = UICanvasToScreen(centerCanvas + Rotate(local, transform->resolvedRotation));
 
             bool shown = !(hx != 0 && stretchX) && !(hy != 0 && stretchY);
             if (hx == 0 && widthOnScreen < UI_MIN_EDGE_HANDLE_LENGTH) shown = false;
@@ -1068,14 +1090,19 @@ namespace MapEditorInternal {
     void AlignSelectedUIEntities(const UIAlignment alignment) {
         Level& level = LevelManager::CurrentLevel();
 
+        // One element aligns to its parent, or the screen without one.
         CanvasRect target{};
-        if (selectedUIEntities.size() == 1) target = {0.0f, 0.0f, CanvasSize().x, CanvasSize().y};
+        if (selectedUIEntities.size() == 1) {
+            const Entity* entity = level.GetEntity(selectedUIEntities.front());
+            const ComponentUITransform* parent = entity != nullptr ? GetUITransform(level, entity->parentID) : nullptr;
+            target = parent != nullptr ? TransformBounds(*parent) : CanvasRect{0.0f, 0.0f, CanvasSize().x, CanvasSize().y};
+        }
         else if (!SelectionBounds(level, target)) return;
 
         EntitiesSnapshot before = CaptureEntitiesSnapshot();
         int moved = 0;
 
-        for (const ID id : selectedUIEntities) {
+        for (const ID id : ParentsFirst(level, selectedUIEntities)) {
             ComponentUITransform* transform = GetUITransform(level, id);
             if (transform == nullptr) continue;
 
@@ -1091,7 +1118,8 @@ namespace MapEditorInternal {
             }
 
             if (delta.x == 0.0f && delta.y == 0.0f) continue;
-            transform->position = transform->position + delta;
+            MoveOnCanvas(level, *transform, delta);
+            UISystem::UpdateAllTransforms(level, CanvasSize().x, CanvasSize().y);
             ++moved;
         }
 
@@ -1104,17 +1132,18 @@ namespace MapEditorInternal {
         Level& level = LevelManager::CurrentLevel();
 
         struct Item {
-            ComponentUITransform* transform;
+            ID id;
             float center;
         };
 
+        const auto centerOf = [horizontally](const ComponentUITransform& transform) {
+            const CanvasRect bounds = TransformBounds(transform);
+            return horizontally ? (bounds.minX + bounds.maxX) * 0.5f : (bounds.minY + bounds.maxY) * 0.5f;
+        };
+
         std::vector<Item> items;
-        for (const ID id : selectedUIEntities) {
-            if (ComponentUITransform* transform = GetUITransform(level, id)) {
-                const CanvasRect bounds = TransformBounds(*transform);
-                items.push_back({transform, horizontally ? (bounds.minX + bounds.maxX) * 0.5f : (bounds.minY + bounds.maxY) * 0.5f});
-            }
-        }
+        for (const ID id : selectedUIEntities)
+            if (const ComponentUITransform* transform = GetUITransform(level, id)) items.push_back({id, centerOf(*transform)});
         if (items.size() < 3) return;
 
         std::ranges::sort(items, {}, &Item::center);
@@ -1125,12 +1154,20 @@ namespace MapEditorInternal {
         const float spacing = (items.back().center - first) / static_cast<float>(items.size() - 1);
         int moved = 0;
 
-        for (std::size_t i = 1; i + 1 < items.size(); ++i) {
-            const float shift = first + spacing * static_cast<float>(i) - items[i].center;
-            if (shift == 0.0f) continue;
+        std::vector<ID> ids;
+        std::unordered_map<ID, float> targets;
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            ids.push_back(items[i].id);
+            targets[items[i].id] = first + spacing * static_cast<float>(i);
+        }
 
-            if (horizontally) items[i].transform->position.x += shift;
-            else items[i].transform->position.y += shift;
+        for (const ID id : ParentsFirst(level, ids)) {
+            ComponentUITransform& transform = *GetUITransform(level, id);
+            const float shift = targets[id] - centerOf(transform);
+            if (std::fabs(shift) < 0.001f) continue;
+
+            MoveOnCanvas(level, transform, horizontally ? Vector2{shift, 0.0f} : Vector2{0.0f, shift});
+            UISystem::UpdateAllTransforms(level, CanvasSize().x, CanvasSize().y);
             ++moved;
         }
 

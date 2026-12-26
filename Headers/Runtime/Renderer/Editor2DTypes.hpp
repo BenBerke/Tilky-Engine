@@ -14,7 +14,9 @@
 //
 // The Gpu* structs are std430 layouts mirrored in Shaders/Editor2D/Editor2D.vs.glsl.
 
+#include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -120,7 +122,7 @@ namespace Editor2D {
     enum class LabelStyle : std::uint8_t {
         WorldLabel, // centred above the anchor, kept on screen
         LengthPill, // centred on the anchor on a dark pill, skipped off screen
-        TopLeft,    // its top-left at the anchor (UI texts)
+        Baseline,   // one line, its baseline at the anchor (UI texts), see Label::alignX
         Tag,        // top-left at the anchor on a dark backdrop, kept on screen
     };
 
@@ -140,6 +142,20 @@ namespace Editor2D {
         std::string font;          // a project font, "" = the default font
         Layer layer = Layer::Count; // drawn after this layer's overlay; Count = after everything
         bool clip = false;          // cut to Frame::clipRect
+        float alignX = 0.0f;        // Baseline: how far along the line the anchor is (0 left end, 1 right end)
+
+        // Drawn between the layer's overlay runs, just before this one
+        // (Frame::PushOrderedLabel). NO_RUN = after the whole layer.
+        static constexpr std::uint32_t NO_RUN = 0xFFFFFFFFu;
+        std::uint32_t beforeRun = NO_RUN;
+    };
+
+    // Which of a layer's labels one draw takes: those whose beforeRun is
+    // `beforeRun`, all of them by default.
+    struct LabelBatch {
+        std::optional<std::uint32_t> beforeRun;
+
+        [[nodiscard]] bool Takes(const Label& label) const { return !beforeRun || label.beforeRun == *beforeRun; }
     };
 
     struct View {
@@ -258,8 +274,11 @@ namespace Editor2D {
         // or texture changes.
         void AddOverlayTriangle(const Layer layer, const GpuOverlayVertex& a, const GpuOverlayVertex& b, const GpuOverlayVertex& c,
                                 const std::string& texture = {}, const bool clampTexture = false, const bool clip = false) {
+            // A label ordered after the last run needs this one to be a new run.
+            const bool labelBetween = !labels.empty() && labels.back().beforeRun == overlayRuns.size();
+
             if (overlayRuns.empty() || overlayRuns.back().layer != layer || overlayRuns.back().texture != texture ||
-                overlayRuns.back().clampTexture != clampTexture || overlayRuns.back().clip != clip) {
+                overlayRuns.back().clampTexture != clampTexture || overlayRuns.back().clip != clip || labelBetween) {
                 overlayRuns.push_back({layer, texture, clampTexture, clip, static_cast<std::uint32_t>(overlayVertices.size()), 0});
             }
 
@@ -267,6 +286,22 @@ namespace Editor2D {
             overlayVertices.push_back(b);
             overlayVertices.push_back(c);
             overlayRuns.back().count += 3;
+        }
+
+        // A label drawn on top of the overlay so far, under what's added next.
+        void PushOrderedLabel(Label label) {
+            label.beforeRun = static_cast<std::uint32_t>(overlayRuns.size());
+            labels.push_back(std::move(label));
+        }
+
+        // The runs `layer` has labels before, in order (NO_RUN last), each once.
+        [[nodiscard]] std::vector<std::uint32_t> LabelRuns(const int layer) const {
+            std::vector<std::uint32_t> runs;
+            for (const Label& label : labels)
+                if (static_cast<int>(label.layer) == layer && (runs.empty() || runs.back() != label.beforeRun)) runs.push_back(label.beforeRun);
+            std::sort(runs.begin(), runs.end());
+            runs.erase(std::unique(runs.begin(), runs.end()), runs.end());
+            return runs;
         }
 
         // Adds `count` entries starting at `first` to the last run when it

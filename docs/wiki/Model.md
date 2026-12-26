@@ -60,7 +60,8 @@ channel is multiplied by `light / 255`. Pixels whose texture alpha is below 0.1 
 ### Animation
 
 A Model shows its file at rest. To play the animations inside the file, add a
-[Model Animation](ModelAnimation.md).
+[Model Animation](ModelAnimation.md). Its page starts with a
+[step-by-step guide](ModelAnimation.md#add-your-first-animation).
 
 ### Collision
 

@@ -672,12 +672,12 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
         // Once a frame: the pass after the post shaders reuses them.
         if (pass != UIPass::NotAffectedByPostShaders) UISystem::UpdateAllTransforms(level, screenWidth, screenHeight);
 
-        // Every Sprite by Draw Order, then every Text. Text drawing switches
+        // Sprites and Texts by Draw Order. Text drawing switches
         // shaders, so the sprite state is set again after it.
         bool spriteStateSet = true;
 
-        // The automap, once: before the first Sprite with a Draw Order of 0
-        // or more, or the first Text.
+        // The automap, once: before the first Sprite
+        // or Text with a Draw Order of 0 or more.
         const auto drawAutomap = [&] {
             if (automap == nullptr) return;
             ProfileZone("automap");
@@ -692,24 +692,10 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
             [&](const ComponentUISprite& sprite) {
                 if (sprite.drawOrder >= 0) drawAutomap();
 
-                // The owner's UI Button state look (white and empty without one).
-                const Vector4 color = {
-                    sprite.color.x * sprite.buttonTint.x, sprite.color.y * sprite.buttonTint.y,
-                    sprite.color.z * sprite.buttonTint.z, sprite.color.w * sprite.buttonTint.w
-                };
+                if (!inPass(sprite.ownerID)) return;
 
-                if (!sprite.isActive || !sprite.ownerEnabled || color.w <= 0.0f) return;
-                if (level.IsUIHidden(sprite.ownerID) || !inPass(sprite.ownerID)) return;
-
-                const std::string& texture = sprite.buttonTexture.empty() ? sprite.texture : sprite.buttonTexture;
-                if (texture.empty() && !sprite.fillWhenEmpty) return;
-
-                const ComponentUITransform* transform = level.ui_transforms.Get(sprite.ownerID);
-
-                if (transform == nullptr) [[unlikely]] {
-                    spdlog::error("UI Sprite does not have UI transform");
-                    return;
-                }
+                const std::optional<UISpriteDraw> draw = PrepareUISprite(level, sprite);
+                if (!draw) return;
 
                 if (!spriteStateSet) {
                     glEnable(GL_BLEND);
@@ -725,20 +711,14 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
                 uiShader->setInt("uMaskGhost", useEditorCamera && !maskFrameActive ? 1 : 0);
                 SetMaskWrites(pass == UIPass::AffectedByPostShaders);
 
-                DrawUIRectangle(
-                    transform->resolvedPosition,
-                    transform->resolvedSize,
-                    {color.x * 255.0f, color.y * 255.0f, color.z * 255.0f, color.w * 255.0f},
-                    transform->rotation,
-                    texture
-                );
+                DrawUIRectangle(draw->image, draw->color255, draw->rotation, *draw->texture);
 
                 SetMaskWrites(false);
                 // Other UI rectangles (the loading screen) have none.
                 uiShader->setInt("uShaderMask", 0);
             },
             [&](const ComponentUIText& text) {
-                drawAutomap();
+                if (text.drawOrder >= 0) drawAutomap();
 
                 if (!text.ownerEnabled || level.IsUIHidden(text.ownerID) || !inPass(text.ownerID)) return;
 

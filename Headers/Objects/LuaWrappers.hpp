@@ -2102,6 +2102,25 @@ struct ScriptUITransform {
         return transform->resolvedSize;
     }
 
+    [[nodiscard]] float GetOpacity() const {
+        const ComponentUITransform* transform = GetComponent();
+        return transform != nullptr ? transform->opacity : 1.0f;
+    }
+
+    void SetOpacity(const float opacity) const {
+        if (ComponentUITransform* transform = GetComponent()) transform->opacity = opacity;
+    }
+
+    [[nodiscard]] float GetResolvedRotation() const {
+        const ComponentUITransform* transform = GetComponent();
+        return transform != nullptr ? transform->resolvedRotation : 0.0f;
+    }
+
+    [[nodiscard]] float GetResolvedOpacity() const {
+        const ComponentUITransform* transform = GetComponent();
+        return transform != nullptr ? transform->resolvedOpacity : 1.0f;
+    }
+
 public:
     // The LevelEpoch this handle was made at: one kept from an earlier
     // level doesn't reach what has the same ID in this one (see Level::GetEntityForHandle).
@@ -2203,6 +2222,32 @@ struct ScriptUIButton {
     [[nodiscard]] ComponentUIButton* GetComponent() const {
         if (level == nullptr || !level->IsEntityHandleCurrent(ownerID, epoch)) return nullptr;
         return level->ui_buttons.GetInstance(instanceID);
+    }
+
+    [[nodiscard]] bool IsValid() const {
+        return GetComponent() != nullptr;
+    }
+
+public:
+    // The LevelEpoch this handle was made at: one kept from an earlier
+    // level doesn't reach what has the same ID in this one (see Level::GetEntityForHandle).
+    std::uint32_t epoch = LevelEpoch::current;
+};
+
+// ---------------------------------------------------------
+// UI Toggle
+// ---------------------------------------------------------
+
+// Bound like ScriptUIButton.
+struct ScriptUIToggle {
+    Level* level = nullptr;
+    ID ownerID = static_cast<ID>(-1);
+    // Which of the owner's UIToggles this is (only the first one works).
+    ComponentInstanceID instanceID = INVALID_COMPONENT_INSTANCE_ID;
+
+    [[nodiscard]] ComponentUIToggle* GetComponent() const {
+        if (level == nullptr || !level->IsEntityHandleCurrent(ownerID, epoch)) return nullptr;
+        return level->ui_toggles.GetInstance(instanceID);
     }
 
     [[nodiscard]] bool IsValid() const {
@@ -2646,6 +2691,10 @@ struct ScriptEntity {
         return LiveLevel() != nullptr && LiveLevel()->ui_buttons.Has(ownerID);
     }
 
+    [[nodiscard]] bool HasUIToggle() const {
+        return LiveLevel() != nullptr && LiveLevel()->ui_toggles.Has(ownerID);
+    }
+
     [[nodiscard]] ScriptTransform GetTransform() const {
         return {LiveLevel(), ownerID};
     }
@@ -2757,6 +2806,11 @@ struct ScriptEntity {
     // The first one, the one that works; GetComponents lists them all.
     [[nodiscard]] ScriptUIButton GetUIButton() const {
         return {LiveLevel(), ownerID, FirstInstance(&Level::ui_buttons)};
+    }
+
+    // The first one, the one that works; GetComponents lists them all.
+    [[nodiscard]] ScriptUIToggle GetUIToggle() const {
+        return {LiveLevel(), ownerID, FirstInstance(&Level::ui_toggles)};
     }
 
     // `level`, or nullptr when this Entity is from an earlier level and

@@ -94,7 +94,7 @@ namespace {
             {"Transform", "component"}, {"Sprite", "component"}, {"AudioSource", "component"}, {"PlayerController", "component"}, {"Camera", "component"},
             {"Collider", "component"}, {"Rigidbody", "component"}, {"Model", "component"}, {"Flipbook", "component"}, {"Pathfinder", "component"},
             {"ModelAnimation", "component"}, {"MonsterAI", "component"}, {"ParticleEmitter", "component"},
-            {"UI", "ui"}, {"UITransform", "ui"}, {"UISprite", "ui"}, {"UIText", "ui"}, {"UIButton", "ui"}, {"Game.MessageBox", "ui"},
+            {"UI", "ui"}, {"UITransform", "ui"}, {"UISprite", "ui"}, {"UIText", "ui"}, {"UIButton", "ui"}, {"UIToggle", "ui"}, {"Game.MessageBox", "ui"},
             {"Wall", "world"}, {"Sector", "world"}, {"SectorFloor", "world"},
             {"Input", "input"}, {"Cursor", "input"}, {"Audio", "audio"}, {"Music", "audio"}, {"Renderer", "rendering"}, {"Game.Sky", "rendering"},
             {"Game", "game"}, {"GameTime", "game"}, {"LevelInfo", "game"}, {"SaveGameInfo", "game"}, {"Saving", "game"}, {"Debug", "game"},

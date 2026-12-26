@@ -9,6 +9,7 @@
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Math/Constants.hpp"
 #include "Headers/Math/Quaternion/QuaternionMath.hpp"
+#include "Headers/UISystem.hpp"
 
 #include <algorithm>
 #include <set>
@@ -154,6 +155,14 @@ namespace {
     void ResetCopiedRuntimeState(ComponentUITransform& transform) {
         transform.resolvedPosition = {};
         transform.resolvedSize = {};
+        transform.resolvedRotation = 0.0f;
+        transform.resolvedOpacity = 1.0f;
+    }
+
+    void ResetCopiedRuntimeState(ComponentUIToggle& toggle) {
+        toggle.hovered = false;
+        toggle.pressed = false;
+        toggle.started = false;
     }
 
     void ResetCopiedRuntimeState(ComponentUIButton& button) {
@@ -294,6 +303,7 @@ ID Level::CreateEntity(Entity& copy) {
     CopyComponents(ui_sprites, copy.id, entity.id, entity.componentsMask, CMP_UI_SPRITE);
     CopyComponents(ui_texts, copy.id, entity.id, entity.componentsMask, CMP_UI_TEXT);
     CopyComponents(ui_buttons, copy.id, entity.id, entity.componentsMask, CMP_UI_BUTTON);
+    CopyComponents(ui_toggles, copy.id, entity.id, entity.componentsMask, CMP_UI_TOGGLE);
 
     // A copied flipbook still names the original's sprite (a UI Sprite on a
     // UI entity). Point it at the copy's sprite in the same position instead.
@@ -399,6 +409,7 @@ void Level::DestroyEntity(const ID entityID) {
     ui_sprites.RemoveAll(entityID);
     ui_texts.RemoveAll(entityID);
     ui_buttons.RemoveAll(entityID);
+    ui_toggles.RemoveAll(entityID);
     ui_transforms.RemoveAll(entityID);
 
     std::erase_if(entities, [entityID](const Entity& entity) {
@@ -454,6 +465,7 @@ void Level::ApplyEntityEnabled(Entity& entity) {
     SetOwnerEnabled(ui_sprites, entity.id, enabled);
     SetOwnerEnabled(ui_texts, entity.id, enabled);
     SetOwnerEnabled(ui_buttons, entity.id, enabled);
+    SetOwnerEnabled(ui_toggles, entity.id, enabled);
 
     // Through the storage, which moves them in or out of physics. That
     // reorders `components` but not the owner's instance list.
@@ -635,9 +647,13 @@ bool Level::IsEntityAncestor(const ID ancestor, const ID entityID) const {
 }
 
 bool Level::CanParentEntity(const ID childID, const ID parentID) const {
-    if (GetEntity(childID) == nullptr || !transforms.Has(childID)) return false;
+    if (GetEntity(childID) == nullptr) return false;
+
+    // World entities with world entities, UI with UI.
+    const bool ui = ui_transforms.Has(childID);
+    if (!ui && !transforms.Has(childID)) return false;
     if (parentID == INVALID_ID) return true;
-    if (GetEntity(parentID) == nullptr || !transforms.Has(parentID)) return false;
+    if (GetEntity(parentID) == nullptr || !(ui ? ui_transforms.Has(parentID) : transforms.Has(parentID))) return false;
 
     // Not itself, and not under itself.
     return !IsEntityAncestor(childID, parentID);
@@ -649,11 +665,20 @@ bool Level::SetEntityParent(const ID childID, const ID parentID, const bool keep
     Entity* entity = GetEntity(childID);
     if (entity->parentID == parentID) return true;
 
-    ComponentTransform& transform = *transforms.Get(childID);
-    entity->parentID = parentID;
+    if (ui_transforms.Has(childID)) {
+        if (keepWorld) UISystem::ReparentInPlace(*this, childID, parentID);
+        else entity->parentID = parentID;
 
-    if (parentID == INVALID_ID) entity->parentLink.linkedParent = INVALID_ID;
+        entity->parentLink.linkedParent = INVALID_ID;
+    }
+    else if (parentID == INVALID_ID) {
+        entity->parentID = INVALID_ID;
+        entity->parentLink.linkedParent = INVALID_ID;
+    }
     else {
+        ComponentTransform& transform = *transforms.Get(childID);
+        entity->parentID = parentID;
+
         const WorldTRS parent = ReadTRS(*transforms.Get(parentID));
 
         if (keepWorld) MeasureLink(*entity, parent, ReadTRS(transform));

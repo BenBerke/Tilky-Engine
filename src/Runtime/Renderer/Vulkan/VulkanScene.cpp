@@ -717,12 +717,12 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
         // Once a frame: the pass after the post shaders reuses them.
         if (pass != UIPass::NotAffectedByPostShaders) UISystem::UpdateAllTransforms(level, screenWidth, screenHeight);
 
-        // Every Sprite by Draw Order, then every Text. Text drawing switches
+        // Sprites and Texts by Draw Order. Text drawing switches
         // programs, so the sprite state is set again after it.
         bool spriteStateSet = true;
 
-        // The automap, once: before the first Sprite with a Draw Order of 0
-        // or more, or the first Text.
+        // The automap, once: before the first Sprite
+        // or Text with a Draw Order of 0 or more.
         const auto drawAutomap = [&] {
             if (automap == nullptr) return;
             ProfileZone("automap");
@@ -737,24 +737,10 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
             [&](const ComponentUISprite& sprite) {
                 if (sprite.drawOrder >= 0) drawAutomap();
 
-                // The owner's UI Button state look (white and empty without one).
-                const Vector4 color = {
-                    sprite.color.x * sprite.buttonTint.x, sprite.color.y * sprite.buttonTint.y,
-                    sprite.color.z * sprite.buttonTint.z, sprite.color.w * sprite.buttonTint.w
-                };
+                if (!inPass(sprite.ownerID)) return;
 
-                if (!sprite.isActive || !sprite.ownerEnabled || color.w <= 0.0f) return;
-                if (level.IsUIHidden(sprite.ownerID) || !inPass(sprite.ownerID)) return;
-
-                const std::string& texture = sprite.buttonTexture.empty() ? sprite.texture : sprite.buttonTexture;
-                if (texture.empty() && !sprite.fillWhenEmpty) return;
-
-                const ComponentUITransform* transform = level.ui_transforms.Get(sprite.ownerID);
-
-                if (transform == nullptr) [[unlikely]] {
-                    spdlog::error("UI Sprite does not have UI transform");
-                    return;
-                }
+                const std::optional<UISpriteDraw> draw = PrepareUISprite(level, sprite);
+                if (!draw) return;
 
                 if (!spriteStateSet) {
                     state.blend = true;
@@ -770,20 +756,14 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
                 SetInt("uMaskGhost", useEditorCamera && !maskFrameActive ? 1 : 0);
                 SetMaskWrites(pass == UIPass::AffectedByPostShaders);
 
-                DrawUIRectangle(
-                    transform->resolvedPosition,
-                    transform->resolvedSize,
-                    {color.x * 255.0f, color.y * 255.0f, color.z * 255.0f, color.w * 255.0f},
-                    transform->rotation,
-                    texture
-                );
+                DrawUIRectangle(draw->image, draw->color255, draw->rotation, *draw->texture);
 
                 SetMaskWrites(false);
                 // Other UI rectangles (the loading screen) have none.
                 SetInt("uShaderMask", 0);
             },
             [&](const ComponentUIText& text) {
-                drawAutomap();
+                if (text.drawOrder >= 0) drawAutomap();
 
                 if (!text.ownerEnabled || level.IsUIHidden(text.ownerID) || !inPass(text.ownerID)) return;
 
@@ -1050,7 +1030,7 @@ void Vulkan::DrawScreenRectangle(const Vector2 position, const Vector2 size, con
     state.blendFunc = Blend::Alpha;
 
     UseProgram(uiProgram.get());
-    DrawUIRectangle(position, size, {color.x * 255.0f, color.y * 255.0f, color.z * 255.0f, color.w * 255.0f}, 0.0f, texture);
+    DrawUIRectangle(UISystem::ImageDraw{position, size}, {color.x * 255.0f, color.y * 255.0f, color.z * 255.0f, color.w * 255.0f}, 0.0f, texture);
 
     state.blend = saved.blend;
     state.blendFunc = saved.blendFunc;
@@ -1059,8 +1039,10 @@ void Vulkan::DrawScreenRectangle(const Vector2 position, const Vector2 size, con
     UseProgram(previous);
 }
 
-void Vulkan::DrawUIRectangle(const Vector2& position, const Vector2& size, const Vector4& color, const float rotation,
-                             const std::string& texture) {
+void Vulkan::DrawUIRectangle(const UISystem::ImageDraw& image, const Vector4& color, const float rotation, const std::string& texture) {
+    const Vector2& position = image.position;
+    const Vector2& size = image.size;
+
     if (size.x <= 0.0f || size.y <= 0.0f) {
         spdlog::critical("DrawUIRectangle failed: invalid size ({}, {}) for texture '{}'", size.x, size.y, texture);
         return;
@@ -1072,6 +1054,14 @@ void Vulkan::DrawUIRectangle(const Vector2& position, const Vector2& size, const
     SetVec2("uSize", size.x, size.y);
     SetVec4("uColor", color.x / 255.0f, color.y / 255.0f, color.z / 255.0f, color.w / 255.0f);
     SetFloat("rotation", rotation * Constants::DegToRad);
+
+    SetVec2("uUVScale", image.uvScale.x, image.uvScale.y);
+    SetVec2("uUVOffset", image.uvOffset.x, image.uvOffset.y);
+    SetInt("uRepeat", image.repeat ? 1 : 0);
+    SetInt("uFillMode", static_cast<int>(image.fillMode));
+    SetInt("uFillOrigin", static_cast<int>(image.fillOrigin));
+    SetInt("uFillClockwise", image.fillClockwise ? 1 : 0);
+    SetFloat("uFillAmount", image.fillAmount);
 
     int textureIndex = -1;
     if (!texture.empty()) textureIndex = GetTextureRegionIndex(texture);

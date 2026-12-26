@@ -6,6 +6,7 @@
 /// Starts, updates, and shuts down the editor or game runtime systems.
 
 #include "Headers/Runtime/RuntimeSession.hpp"
+#include "Headers/UITextLayout.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -530,44 +531,6 @@ namespace {
     // place in the stack so the others slide when one goes. By Message::id.
     std::unordered_map<uint64_t, float> messageBoxTops;
 
-    // `text` split into the lines it's drawn as: at its '\n's, and between
-    // words wherever a line would get wider than `wrapWidth` (0 = never).
-    std::vector<std::string> WrapMessageLines(const std::string& text, const std::string& font, const float pixelSize,
-                                              const float wrapWidth) {
-        std::vector<std::string> lines;
-
-        size_t start = 0;
-        while (true) {
-            const size_t end = text.find('\n', start);
-            const std::string paragraph = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
-
-            if (wrapWidth <= 0.0f) lines.push_back(paragraph);
-            else {
-                std::string line;
-                size_t wordStart = 0;
-                while (wordStart <= paragraph.size()) {
-                    const size_t wordEnd = std::min(paragraph.find(' ', wordStart), paragraph.size());
-                    const std::string word = paragraph.substr(wordStart, wordEnd - wordStart);
-                    wordStart = wordEnd + 1;
-
-                    // A single word wider than the wrap width keeps a line to itself.
-                    const std::string longer = line.empty() ? word : line + " " + word;
-                    if (line.empty() || renderer->MeasureTextLine(font, pixelSize, longer) <= wrapWidth) line = longer;
-                    else {
-                        lines.push_back(line);
-                        line = word;
-                    }
-                }
-                lines.push_back(line);
-            }
-
-            if (end == std::string::npos) break;
-            start = end + 1;
-        }
-
-        return lines;
-    }
-
     // The Show Message dispatches' text, styled by the level's MessageStyle.
     void RenderEventMessages(const Level& level) {
         const std::vector<EventSystem::Message> messages = EventSystem::CurrentMessages();
@@ -598,7 +561,7 @@ namespace {
         std::vector<Laid> laid;
         float stackHeight = 0.0f;
         for (auto it = messages.rbegin(); it != messages.rend(); ++it) {
-            Laid entry{&*it, WrapMessageLines(it->text, style.font, pixelSize, style.wrapWidth * scale)};
+            Laid entry{&*it, UITextLayout::WrapLines(*renderer, it->text, style.font, pixelSize, style.wrapWidth * scale)};
             for (const std::string& line : entry.lines) {
                 entry.lineWidths.push_back(renderer->MeasureTextLine(style.font, pixelSize, line));
                 entry.textWidth = std::max(entry.textWidth, entry.lineWidths.back());
@@ -665,16 +628,10 @@ namespace {
                 if (style.shadow)
                     renderer->DrawTextLine(style.font, pixelSize, line, baseline + style.shadowOffset * scale, shadowColor);
 
-                // The text drawn around a circle of the thickness, with
-                // enough copies that thick outlines stay round.
-                if (style.outline && outline > 0.0f) {
-                    const int copies = std::clamp(static_cast<int>(std::ceil(outline * 3.0f)), 8, 32);
-                    for (int k = 0; k < copies; ++k) {
-                        const float angle = 6.2831853f * static_cast<float>(k) / static_cast<float>(copies);
-                        renderer->DrawTextLine(style.font, pixelSize, line,
-                                               baseline + Vector2{std::cos(angle), std::sin(angle)} * outline, outlineColor);
-                    }
-                }
+                // The text drawn around a circle of the thickness.
+                if (style.outline)
+                    for (const Vector2& offset : UITextLayout::OutlineOffsets(outline))
+                        renderer->DrawTextLine(style.font, pixelSize, line, baseline + offset, outlineColor);
 
                 renderer->DrawTextLine(style.font, pixelSize, line, baseline, textColor);
             }

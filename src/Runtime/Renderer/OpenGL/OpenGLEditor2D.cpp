@@ -187,8 +187,19 @@ void OpenGL::DrawEditor2DOverlay(const Editor2D::Frame& frame, const int layer) 
     const GLuint program = editor2DPrograms[EDITOR2D_OVERLAY];
     bool bound = false;
 
-    for (const Editor2D::OverlayRun& run : frame.overlayRuns) {
+    // The layer's labels, between the runs they were ordered between.
+    const std::vector<std::uint32_t> labelRuns = frame.LabelRuns(layer);
+    size_t nextLabels = 0;
+
+    for (size_t index = 0; index < frame.overlayRuns.size(); ++index) {
+        const Editor2D::OverlayRun& run = frame.overlayRuns[index];
         if (static_cast<int>(run.layer) != layer || run.count == 0) continue;
+
+        for (; nextLabels < labelRuns.size() && labelRuns[nextLabels] <= index; ++nextLabels) {
+            SetEditor2DClip(frame, false);
+            DrawEditor2DLabels(frame, layer, {labelRuns[nextLabels]});
+            bound = false;
+        }
 
         if (!bound) {
             glUseProgram(program);
@@ -208,7 +219,7 @@ void OpenGL::DrawEditor2DOverlay(const Editor2D::Frame& frame, const int layer) 
     }
 
     SetEditor2DClip(frame, false);
-    DrawEditor2DLabels(frame, layer);
+    for (; nextLabels < labelRuns.size(); ++nextLabels) DrawEditor2DLabels(frame, layer, {labelRuns[nextLabels]});
 }
 
 void OpenGL::SetEditor2DClip(const Editor2D::Frame& frame, const bool clip) {
@@ -223,7 +234,7 @@ void OpenGL::SetEditor2DClip(const Editor2D::Frame& frame, const bool clip) {
     glScissor(rect.x, frame.view.height - (rect.y + rect.height), std::max(rect.width, 0), std::max(rect.height, 0));
 }
 
-void OpenGL::DrawEditor2DLabels(const Editor2D::Frame& frame, const int layer) {
+void OpenGL::DrawEditor2DLabels(const Editor2D::Frame& frame, const int layer, const Editor2D::LabelBatch& batch) {
     if (frame.labels.empty() || defaultFontFace == nullptr) return;
 
     struct Placed {
@@ -249,7 +260,7 @@ void OpenGL::DrawEditor2DLabels(const Editor2D::Frame& frame, const int layer) {
     };
 
     for (const Editor2D::Label& label : frame.labels) {
-        if (label.text.empty() || static_cast<int>(label.layer) != layer) continue;
+        if (label.text.empty() || static_cast<int>(label.layer) != layer || !batch.Takes(label)) continue;
 
         const FT_Face face = GetFontFace(label.font);
         if (face == nullptr) continue;
@@ -261,8 +272,9 @@ void OpenGL::DrawEditor2DLabels(const Editor2D::Frame& frame, const int layer) {
         const float descender = static_cast<float>(face->size->metrics.descender) / 64.0f;
         const float textHeight = std::ceil(ascender - descender);
 
-        if (label.style == Editor2D::LabelStyle::TopLeft) {
-            placed.push_back({&label, face, label.anchor.x, label.anchor.y + ascender});
+        if (label.style == Editor2D::LabelStyle::Baseline) {
+            const float x = label.alignX != 0.0f ? label.anchor.x - std::round(MeasureTextLine(label.font, label.pixelSize, label.text) * label.alignX) : label.anchor.x;
+            placed.push_back({&label, face, x, label.anchor.y});
             continue;
         }
 
@@ -546,7 +558,7 @@ void OpenGL::DrawEditor2D(const Editor2D::Frame& frame) {
     }
 
     DrawEditor2DOverlay(frame, static_cast<int>(Layer::Top));
-    DrawEditor2DLabels(frame, static_cast<int>(Layer::Count));
+    DrawEditor2DLabels(frame, static_cast<int>(Layer::Count), {});
 
     glBindSampler(0, 0);
     glBindTexture(GL_TEXTURE_2D, 0);

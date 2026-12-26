@@ -49,6 +49,7 @@ namespace {
     TILKY_PREFAB_TRAITS(ComponentUISprite, CMP_UI_SPRITE, ui_sprites, "uiSprites")
     TILKY_PREFAB_TRAITS(ComponentUIText, CMP_UI_TEXT, ui_texts, "uiTexts")
     TILKY_PREFAB_TRAITS(ComponentUIButton, CMP_UI_BUTTON, ui_buttons, "uiButtons")
+    TILKY_PREFAB_TRAITS(ComponentUIToggle, CMP_UI_TOGGLE, ui_toggles, "uiToggles")
 
 #undef TILKY_PREFAB_TRAITS
 

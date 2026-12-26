@@ -7,7 +7,8 @@ The UI Transform places a UI element on the screen. It is to UI entities what th
 [Image](UISprite.md) and [Text](UIText.md) components draw inside the rectangle it describes.
 
 Its layout model is **anchors + pivot + offset**. Elements can stick to a corner or an edge of the
-screen, or stretch with it, so a HUD keeps its layout at any window size.
+screen, or stretch with it, so a HUD keeps its layout at any window size. Elements can also be put
+inside a [parent](#parents), and then do the same with the parent's rectangle.
 
 ## How it works
 
@@ -16,7 +17,8 @@ All values are in **screen space**:
 - `(0, 0)` is the **top-left** corner of the window and `(1, 1)` the **bottom-right**. Y grows
   **downward**.
 - **Anchors** and **pivot** are fractions from `0` to `1`.
-- **Position** and **scale** are in **pixels**.
+- **Position** and **scale** are in **pixels**, or in pixels at the UI Reference Height with
+  [Scale UI With Screen](#scale-ui-with-screen) on.
 
 The rectangle is recalculated every frame from the current window size.
 
@@ -63,6 +65,40 @@ Those results are readable as `resolvedPosition` (top-left corner) and `resolved
 `rotation` turns the element around its centre, in degrees. It applies to [Images](UISprite.md).
 [Text](UIText.md) ignores it.
 
+### Opacity
+
+`opacity` (`0..1`) is multiplied with the alpha of everything the entity and its children draw, so
+one number fades a whole panel. An invisible button can still be clicked: disable the entity to
+stop that.
+
+### Parents
+
+A UI entity can have another UI entity as its **Parent** (Inspector > **Information**, or
+`entity:SetParent(panel)`). Then:
+
+- Its anchors are fractions of the **parent's rectangle** instead of the screen, so `1, 0` is the
+  parent's top-right corner, and stretched anchors make it as wide as the parent.
+- It moves and turns with the parent, and the parent's opacity fades it.
+- It is disabled and deleted with the parent.
+- The parent's `scale` is its size, so it doesn't make children bigger. Stretch their anchors for
+  that.
+
+Setting a parent, or taking it away, doesn't move the entity on screen (its position is worked out
+again). `SetParent(panel, false)` keeps the numbers instead. Children don't draw above their parent
+by themselves: with equal [Draw Orders](UISprite.md) the later image is on top, so give a panel's
+background a lower Draw Order than what's on it. A UI entity's parent has to be a UI entity of the
+same level or UI layout.
+
+### Scale UI With Screen
+
+**Project Settings > UI > Scale UI With Screen** multiplies every UI Transform's position and size
+by `window height / UI Reference Height`, the same way [Font Size](UIText.md) always works. The UI
+then looks the same at every resolution: `300` pixels wide at the default height of `1080` is `600`
+on a 2160-pixel-tall screen.
+
+It is on for new projects. In projects made before it existed it is off, and positions and sizes
+are plain pixels.
+
 ## In the editor
 
 UI entities are edited in the **UI** panel, a tab beside the Scene (**U** over the Map shows it, **U** again
@@ -73,11 +109,12 @@ goes back). **+ Add** in its toolbar makes one:
 | **Image** | A white 100 × 100 rectangle. Give it a texture in the Inspector. |
 | **Text** | A line of text. |
 | **Button** | A dark rectangle with a label and a [UI Button](UIButton.md). |
+| **Toggle** | A rectangle with a label and a [UI Toggle](UIToggle.md), grey while off and blue while on. |
 | **Empty** | Only the UI Transform, 100 × 100. |
 
 The entities are listed under **UI Entities** in the Hierarchy and edited in the Inspector, like
 everything else: the same Inspector as a level entity's, without what only makes sense in the world
-(**Snap to Wall**, **Height Mode**, **Parent**...). Double-click one in the Hierarchy to frame it.
+(**Snap to Wall**, **Height Mode**...). Double-click one in the Hierarchy to frame it.
 
 The canvas is a game screen of the size picked in the toolbar (1920 × 1080 at first, or any custom
 size). The panel's own size never changes the layout, only how large you see it, so try a few
@@ -95,6 +132,7 @@ An entity field of a script on the level's own UI can point at something in the 
 | **Position** | `position` | `0, 0` | Pixels from the anchor. |
 | **Scale** | `scale` | `1, 1` | **Size in pixels**. The default is a 1 × 1 pixel dot, so set a real size. |
 | **Rotation** | `rotation` | `0` | Degrees. |
+| **Opacity** | `opacity` | `1` | `0..1`, for this entity and its children. |
 | **Resolved Layout** | `resolvedPosition`, `resolvedSize` | | The computed result, read-only. |
 
 **Reset Transform**, in the component's **⋮** menu, puts every field back to its default.
@@ -109,7 +147,7 @@ An entity field of a script on the level's own UI can point at something in the 
 | Click | Select the topmost element under the cursor. Click the same spot again to select the one underneath. |
 | Shift/Ctrl + click | Add the element to the selection, or take it out. |
 | Drag on empty canvas | Box select every element the box touches. |
-| Drag an element, the square or an arrow | Move the selection (an arrow moves along its axis only). |
+| Drag an element, the square or an arrow | Move the selection, with its children (an arrow moves along its axis only). |
 | Drag a corner or edge handle | Resize; the opposite side stays put. Hold Shift to keep the aspect ratio. A stretched axis has no handles: its size comes from the anchors. |
 | Drag the handle above the top edge | Rotate. |
 | Arrow keys | Nudge the selection 1 pixel (10 with Shift). |
@@ -122,8 +160,8 @@ elements (**To Elements**), to the grid and to the safe area while those overlay
 guide shows what it snapped to. Rotation snaps to 15°. Hold Alt to ignore snapping, or turn
 **Snap** off (N). Every key here can be rebound in **User Settings** (UI Editor groups).
 
-**Arrange** aligns the selection's left/centre/right/top/middle/bottom edges: to the screen when
-one element is selected, to their combined bounds when several are. **Distribute** spaces three or
+**Arrange** aligns the selection's left/centre/right/top/middle/bottom edges: to its parent
+(or the screen without one) when one element is selected, to their combined bounds when several are. **Distribute** spaces three or
 more evenly.
 
 ## Scripting
@@ -137,14 +175,20 @@ more evenly.
 | `position` | Vector2 | read/write | Pixels. |
 | `scale` | Vector2 | read/write | Size in pixels. |
 | `rotation` | number | read/write | Degrees. |
+| `opacity` | number | read/write | `0..1`, multiplied with everything the entity and its UI children draw. |
 | `resolvedPosition` | Vector2 | read-only | Final top-left corner on screen, in pixels. Updated when the frame is drawn. |
 | `resolvedSize` | Vector2 | read-only | Final size in pixels. |
+| `resolvedRotation` | number | read-only | Its rotation with its parents' added. |
+| `resolvedOpacity` | number | read-only | Its opacity with its parents' multiplied in. |
 
 Set a whole vector (`ui.position = Vector2(10, 20)`) or one component (`ui.position.x = 10`).
 
 ## Examples
 
 ### Health bar that shrinks
+
+An Image's [Fill](UISprite.md#fill) does this without a script when health is an event variable.
+This one is for health that a script keeps.
 
 ```lua
 -- Scripts/UI/HealthBar.lua (UI entity with an Image, anchored top-left, pivot 0, 0)

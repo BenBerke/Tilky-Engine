@@ -21,7 +21,7 @@
 
 namespace {
     constexpr const char* COMPONENT_TYPE =
-        "Transform|Sprite|AudioSource|PlayerController|Camera|Collider|Rigidbody|Model|Flipbook|ModelAnimation|Pathfinder|MonsterAI|UITransform|UISprite|UIText|UIButton";
+        "Transform|Sprite|AudioSource|PlayerController|Camera|Collider|Rigidbody|Model|Flipbook|ModelAnimation|Pathfinder|MonsterAI|UITransform|UISprite|UIText|UIButton|UIToggle";
 
     // One row per component Lua can add or remove. Its value in the Lua
     // `Component` table is its ComponentType. Script is left out: a script
@@ -58,21 +58,31 @@ namespace {
     // Starts unticked: a script switches to it by setting isActive = true.
     void OnAdded(Level&, ComponentCamera& camera) { camera.isActive = false; }
 
-    // Shows the button's look on its sprite straight away.
-    void OnAdded(Level& level, ComponentUIButton& button) { UIButtonSystem::ApplyLook(level, button); }
+    // Shows the button's or toggle's look on its sprite straight away.
+    void OnAdded(Level& level, ComponentUIButton& button) { UIButtonSystem::ApplyLook(level, button.ownerID); }
+    void OnAdded(Level& level, ComponentUIToggle& toggle) { UIButtonSystem::ApplyLook(level, toggle.ownerID); }
 
     template<typename T>
     void OnRemoving(T&) {}
 
     // The sprite goes back to its own look. Removing the first button makes
     // the next one (if any) the working one; it shows from the next update.
-    void OnRemoving(ComponentUIButton& button) {
-        Level& level = LevelManager::CurrentLevel();
-        if (level.ui_buttons.Get(button.ownerID) != &button) return;
-        if (ComponentUISprite* sprite = level.ui_sprites.Get(button.ownerID)) {
+    // The same for toggles, and a button left without its toggle.
+    void ClearButtonLook(Level& level, const ID entityID) {
+        if (ComponentUISprite* sprite = level.ui_sprites.Get(entityID)) {
             sprite->buttonTint = {1.0f, 1.0f, 1.0f, 1.0f};
             sprite->buttonTexture.clear();
         }
+    }
+
+    void OnRemoving(ComponentUIButton& button) {
+        Level& level = LevelManager::CurrentLevel();
+        if (level.ui_buttons.Get(button.ownerID) == &button && !level.ui_toggles.Has(button.ownerID)) ClearButtonLook(level, button.ownerID);
+    }
+
+    void OnRemoving(ComponentUIToggle& toggle) {
+        Level& level = LevelManager::CurrentLevel();
+        if (level.ui_toggles.Get(toggle.ownerID) == &toggle) ClearButtonLook(level, toggle.ownerID);
     }
 
     void OnRemoving(ComponentAudioSource& audio) { AudioSystem::DestroySource(audio); }
@@ -158,6 +168,7 @@ namespace {
         Kind<ComponentUISprite, ScriptUISprite, &ScriptEntity::GetUISprite>("UISprite", CMP_UI_SPRITE, LuaComponentPlacement::UI),
         Kind<ComponentUIText, ScriptUIText, &ScriptEntity::GetUIText>("UIText", CMP_UI_TEXT, LuaComponentPlacement::UI),
         Kind<ComponentUIButton, ScriptUIButton, &ScriptEntity::GetUIButton>("UIButton", CMP_UI_BUTTON, LuaComponentPlacement::UI),
+        Kind<ComponentUIToggle, ScriptUIToggle, &ScriptEntity::GetUIToggle>("UIToggle", CMP_UI_TOGGLE, LuaComponentPlacement::UI),
     };
 
     // Takes a luau::object, not an int: sol would turn nil (a misspelled
@@ -239,6 +250,8 @@ namespace {
                 {.name = "uiText", .luaType = "UIText?", .readOnly = true, .doc = "nil if this Entity has no UIText."},
                 {.name = "hasUIButton", .luaType = "boolean", .readOnly = true, .doc = "True if this Entity has a UIButton."},
                 {.name = "uiButton", .luaType = "UIButton?", .readOnly = true, .doc = "nil if this Entity has no UIButton."},
+                {.name = "hasUIToggle", .luaType = "boolean", .readOnly = true, .doc = "True if this Entity has a UIToggle."},
+                {.name = "uiToggle", .luaType = "UIToggle?", .readOnly = true, .doc = "nil if this Entity has no UIToggle."},
                 {.name = "hasScript", .luaType = "boolean", .readOnly = true, .doc = "True if any script is attached."},
                 {.name = "tagCount", .luaType = "integer", .readOnly = true, .doc = "How many tags this Entity has."},
                 {.name = "boxSize", .luaType = "Vector3", .readOnly = true,
@@ -260,7 +273,8 @@ namespace {
                 {.name = "SetParent", .params = {{"parent", "Entity?"}, {"keepWorld", "boolean?"}}, .returnType = "boolean",
                  .doc = "Makes this Entity follow `parent`: it moves, turns and scales with it, and is disabled and destroyed with it. nil unparents. "
                         "keepWorld (default true) keeps it where it is; false makes its current position, rotation and scale count from the parent. "
-                        "False (nothing changed) for a UI Entity, or when `parent` is this Entity or one of its children."},
+                        "A UI Entity only goes under a UI Entity: its anchors are then fractions of the parent, and it moves, turns and fades with it. "
+                        "False (nothing changed) when `parent` is this Entity or one of its children, or when only one of the two is a UI Entity."},
                 {.name = "GetParent", .params = {}, .returnType = "Entity?", .doc = "The Entity this one follows, or nil."},
                 {.name = "GetChildren", .params = {}, .returnType = "Entity[]", .doc = "The Entities whose parent is this one (not their children), in level order."},
                 {.name = "AddComponent", .params = {{"component", "Component|string"}}, .returnType = std::string(COMPONENT_TYPE) + "|Behaviour",
@@ -556,6 +570,18 @@ void LuaScriptSystem::RegisterEntityBindings(luau::state& lua) {
                 if (!entity.HasUIButton()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, entity.GetUIButton());
+            }
+        ),
+
+        "hasUIToggle",
+        luau::property(&ScriptEntity::HasUIToggle),
+
+        "uiToggle",
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
+                if (!entity.HasUIToggle()) return luau::lua_nil;
+
+                return LuaWrapperCache::Get(state, entity.GetUIToggle());
             }
         ),
 

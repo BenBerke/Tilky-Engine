@@ -2,6 +2,7 @@
 // Created by berke on 10/26/2026.
 //
 
+#include "Headers/Runtime/Gameplay/UIButtonSystem.hpp"
 #include "Headers/Runtime/EventSystem.hpp"
 #include "Headers/Objects/Event.hpp"
 #include "Headers/Objects/EventFields.hpp"
@@ -2987,6 +2988,7 @@ namespace {
                 if (field == "position") { Access(c->position, read, write); return true; }
                 if (field == "scale") { Access(c->scale, read, write); return true; }
                 if (field == "rotation") { Access(c->rotation, read, write); return true; }
+                if (field == "opacity") { Access(c->opacity, read, write); return true; }
                 return false;
             }
             case FieldComponent::UI_SPRITE: {
@@ -2995,6 +2997,9 @@ namespace {
                 if (field == "texture") { Access(c->texture, read, write); return true; }
                 if (field == "color") { Access(c->color, read, write); return true; }
                 if (field == "isActive") { Access(c->isActive, read, write); return true; }
+                if (field == "fillAmount") { Access(c->fillAmount, read, write); return true; }
+                if (field == "scrollSpeed") { Access(c->scrollSpeed, read, write); return true; }
+                if (field == "drawOrder") { Access(c->drawOrder, read, write); return true; }
                 return false;
             }
             case FieldComponent::UI_TEXT: {
@@ -3005,6 +3010,19 @@ namespace {
                 if (field == "suffix") { Access(c->suffix, read, write); return true; }
                 if (field == "fontSize") { Access(c->fontSize, read, write); return true; }
                 if (field == "color") { Access(c->color, read, write); return true; }
+                if (field == "drawOrder") { Access(c->drawOrder, read, write); return true; }
+                return false;
+            }
+            case FieldComponent::UI_TOGGLE: {
+                ComponentUIToggle* c = NthComponent(level.ui_toggles, owner, index);
+                if (!c) return false;
+                if (field == "state") {
+                    bool state = c->state;
+                    Access(state, read, write);
+                    if (write) UIButtonSystem::SetToggleState(level, *c, state);
+                    return true;
+                }
+                if (field == "interactable") { Access(c->interactable, read, write); return true; }
                 return false;
             }
             case FieldComponent::UI_BUTTON: {
@@ -4177,19 +4195,30 @@ namespace EventSystem {
         }
     }
 
+    // The player, the UI events' instigator: the first enabled entity with
+    // the Player tag.
+    static ID UIInstigator(const Level& level) {
+        if (const std::optional<TagId> playerTag = TagRegistry::Find(TagRegistry::PLAYER_TAG))
+            for (const Entity& entity : level.entities)
+                if (level.IsEntityActive(entity) && std::ranges::find(entity.tagIds, *playerTag) != entity.tagIds.end()) return entity.id;
+        return INVALID_ID;
+    }
+
+    void FireUIToggleEvent(Level& level, const ID entityID, const bool state) {
+        if (!running || !IsEnabledEntity(level, entityID)) return;
+
+        const ID playerID = UIInstigator(level);
+        const std::vector<TagId> tags = EntityTags(level, playerID);
+        const RealTimeChainScope scope(true);
+
+        if (state) FireEvents<PayloadUIToggleSetTrue>(level, EventOwnerKind::ENTITY, entityID, playerID, tags);
+        else FireEvents<PayloadUIToggleSetFalse>(level, EventOwnerKind::ENTITY, entityID, playerID, tags);
+    }
+
     void FireUIButtonEvent(Level& level, const ID entityID, const UIButtonEvent kind) {
         if (!running || !IsEnabledEntity(level, entityID)) return;
 
-        // The player: the first enabled entity with the Player tag.
-        ID playerID = INVALID_ID;
-        if (const std::optional<TagId> playerTag = TagRegistry::Find(TagRegistry::PLAYER_TAG)) {
-            for (const Entity& entity : level.entities) {
-                if (!level.IsEntityActive(entity) || std::ranges::find(entity.tagIds, *playerTag) == entity.tagIds.end()) continue;
-                playerID = entity.id;
-                break;
-            }
-        }
-
+        const ID playerID = UIInstigator(level);
         const std::vector<TagId> tags = EntityTags(level, playerID);
         const RealTimeChainScope scope(true);
 

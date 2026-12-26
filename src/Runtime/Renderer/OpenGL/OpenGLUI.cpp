@@ -14,7 +14,7 @@ void OpenGL::DrawScreenRectangle(const Vector2 position, const Vector2 size, con
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     uiShader->use();
-    DrawUIRectangle(position, size, {color.x * 255.0f, color.y * 255.0f, color.z * 255.0f, color.w * 255.0f}, 0.0f, texture);
+    DrawUIRectangle(UISystem::ImageDraw{position, size}, {color.x * 255.0f, color.y * 255.0f, color.z * 255.0f, color.w * 255.0f}, 0.0f, texture);
 
     if (!blendWasEnabled) glDisable(GL_BLEND);
     if (cullWasEnabled) glEnable(GL_CULL_FACE);
@@ -22,13 +22,15 @@ void OpenGL::DrawScreenRectangle(const Vector2 position, const Vector2 size, con
 }
 
 void OpenGL::DrawUIRectangle(
-    const Vector2& position,
-    const Vector2& size,
+    const UISystem::ImageDraw& image,
     const Vector4& color,
     const float rotation,
     const std::string& texture
 ) const {
     using namespace OpenGLRendererInternal;
+
+    const Vector2& position = image.position;
+    const Vector2& size = image.size;
 
     if (size.x <= 0.0f || size.y <= 0.0f) {
         spdlog::critical(
@@ -68,6 +70,14 @@ void OpenGL::DrawUIRectangle(
 
     SetUniform2f("uPosition", position.x, position.y);
     SetUniform2f("uSize", size.x, size.y);
+
+    SetUniform2f("uUVScale", image.uvScale.x, image.uvScale.y);
+    SetUniform2f("uUVOffset", image.uvOffset.x, image.uvOffset.y);
+    SetUniform1i("uRepeat", image.repeat ? 1 : 0);
+    SetUniform1i("uFillMode", static_cast<int>(image.fillMode));
+    SetUniform1i("uFillOrigin", static_cast<int>(image.fillOrigin));
+    SetUniform1i("uFillClockwise", image.fillClockwise ? 1 : 0);
+    glUniform1f(uiShader->Uniform("uFillAmount"), image.fillAmount);
 
     const GLint colorLocation = uiShader->Uniform("uColor");
 

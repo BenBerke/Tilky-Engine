@@ -13,9 +13,9 @@ area is the rectangle of the entity's [UI Transform](UITransform.md), rotation i
   cursor is locked or hidden, buttons are skipped completely. Any hover or press they had is
   dropped without events.
 - **The topmost button wins.** When buttons overlap, only the one drawn on top reacts. It also
-  blocks the ones under it, even if it isn't interactable. Text is drawn over images, images follow
-  their [Draw Order](UISprite.md), and otherwise later components are over earlier ones, the same
-  order the UI Editor shows.
+  blocks the ones under it, even if it isn't interactable. Images and texts follow their
+  [Draw Order](UISprite.md), and otherwise later components are over earlier ones, the same order
+  the UI Editor shows.
 - **A click happens when the left mouse button goes down** on the button. The release comes when
   the button is let go, wherever the cursor is by then.
 - **Buttons work while the game is paused** (`GameTime.timeScale` 0, for example after
@@ -23,7 +23,9 @@ area is the rectangle of the entity's [UI Transform](UITransform.md), rotation i
   seconds, so they still run while paused.
 - **Interactable** off: no events or callbacks, and the button shows its **Disabled** look.
 - A disabled entity's button does nothing and doesn't block clicks.
-- Only the entity's **first** Button does anything. The inspector says so on any others.
+- Only the entity's **first** Button does anything. The inspector says so on any others. For a
+  button that stays on or off, use a [Toggle](UIToggle.md); a Button on the same entity then does
+  nothing.
 
 ## States
 
@@ -93,10 +95,11 @@ Pause, Resume and Quit can go on any object, not only on UI entities.
 ### Example: a pause menu's Resume button
 
 1. Make a **Pause Panel** UI entity with an Image.
-2. Inside the panel's area, make a **Resume** UI entity with an Image, a Text and a Button.
+2. Make a **Resume** UI entity with an Image, a Text and a Button, and set its **Parent** to
+   **Pause Panel**.
 3. On **Resume**, add a **Button Click** event linked to the event tag `close_pause`.
-4. On **Pause Panel** and on **Resume**, add a **Disable Entity** dispatch linked to
-   `close_pause`. UI entities aren't nested, so hiding the panel doesn't hide the button.
+4. On **Pause Panel**, add a **Disable Entity** dispatch linked to `close_pause`. The button is
+   its child, so it goes too.
 5. In **World Settings**, add a **Resume Game** dispatch linked to `close_pause`. On the level it
    always runs; on an entity that is being disabled by the same click it could be skipped.
 
@@ -105,17 +108,14 @@ Closing the menu needs no script. Hiding it at the start and opening it with a k
 ```lua
 -- Scripts/UI/PauseKey.lua (on any entity)
 public Entity pausePanel = nil
-public Entity resumeButton = nil
 
 function Start()
     pausePanel.enabled = false
-    resumeButton.enabled = false
 end
 
 function Update()
     if Input.GetKeyDown(Key.Escape) and not pausePanel.enabled then
         pausePanel.enabled = true
-        resumeButton.enabled = true
         Game.Pause()
     end
 end

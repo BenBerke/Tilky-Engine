@@ -20,6 +20,7 @@
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Renderer/Editor2DTypes.hpp"
 #include "Headers/UISystem.hpp"
+#include "Headers/UITextLayout.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -157,7 +158,7 @@ namespace MapEditorInternal {
             const Vector2 size = transform.resolvedSize;
             const Vector2 centerCanvas = {transform.resolvedPosition.x + size.x * 0.5f, transform.resolvedPosition.y + size.y * 0.5f};
 
-            const float rad = transform.rotation * Constants::DegToRad;
+            const float rad = transform.resolvedRotation * Constants::DegToRad;
             const float cosA = std::cos(rad);
             const float sinA = std::sin(rad);
 
@@ -175,28 +176,103 @@ namespace MapEditorInternal {
         }
 
         void TextEntity(Frame& frame, const ComponentUIText& text, const std::string& shown, const ComponentUITransform& transform) {
-            if (shown.empty() || text.color.w <= 0.0f) return;
+            if (shown.empty() || canvasRenderer == nullptr) return;
 
-            const float windowScale = uiPreviewSize.y / std::max(1.0f, ProjectManager::GetUIReferenceHeight());
-            const float pixelSize = text.fontSize * windowScale * uiCanvasZoom;
+            // Laid out at the size the game draws it at, then zoomed, so lines
+            // break where they do in the game at every zoom.
+            const UITextLayout::Layout layout = UITextLayout::LayOut(*canvasRenderer, text, shown, transform.resolvedSize,
+                                                                     UISystem::TextScale(uiPreviewSize.y));
+            const float pixelSize = layout.pixelSize * uiCanvasZoom;
             if (!(pixelSize >= 0.5f)) return;
 
             // Whole-byte colours, as the editor's old SDL_ttf text had.
             const auto channel = [](const float value) { return static_cast<float>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f)) / 255.0f; };
 
-            const float padding = UI_TEXT_PADDING * windowScale;
-            const Vector2 screenPos = UICanvasToScreen({transform.resolvedPosition.x + padding, transform.resolvedPosition.y + padding});
+            UITextLayout::ForEachCopy(layout, text, transform.resolvedOpacity, [&](const UITextLayout::Line& line, const Vector2& offset, const Vector4& color) {
+                if (line.text.empty()) return;
 
-            Editor2D::Label label;
-            label.text = shown;
-            label.anchor = screenPos;
-            label.color = {channel(text.color.x), channel(text.color.y), channel(text.color.z), channel(text.color.w)};
-            label.pixelSize = static_cast<float>(std::clamp(static_cast<int>(std::lround(pixelSize)), 1, 512));
-            label.style = Editor2D::LabelStyle::TopLeft;
-            label.font = text.font;
-            label.layer = Layer::AfterSectors;
-            label.clip = true;
-            frame.labels.push_back(std::move(label));
+                Editor2D::Label label;
+                label.text = line.text;
+                label.anchor = UICanvasToScreen({transform.resolvedPosition.x + line.anchor.x + offset.x,
+                                                 transform.resolvedPosition.y + line.anchor.y + offset.y});
+                label.color = {channel(color.x), channel(color.y), channel(color.z), channel(color.w)};
+                label.pixelSize = static_cast<float>(std::clamp(static_cast<int>(std::lround(pixelSize)), 1, 512));
+                label.style = Editor2D::LabelStyle::Baseline;
+                label.alignX = layout.alignX;
+                label.font = text.font;
+                label.layer = Layer::AfterSectors;
+                label.clip = true;
+                frame.PushOrderedLabel(std::move(label));
+            });
+        }
+
+        // The tint and texture the entity's UI Toggle or UI Button starts the
+        // game with. false without either.
+        bool ButtonLook(const Level& level, const ID entityID, Vector4& tint, std::string& texture) {
+            if (const ComponentUIToggle* toggle = level.ui_toggles.Get(entityID)) {
+                ComponentUIToggle shown = *toggle;
+                if (shown.variable != 0) {
+                    const auto& values = IsGlobalEventVariable(shown.variable) ? GlobalEventVariables::Values() : level.worldSettings.eventVariables;
+                    if (const auto it = values.find(shown.variable); it != values.end()) shown.state = it->second != 0.0f;
+                }
+                tint = UIButtonSystem::StateColor(shown);
+                texture = UIButtonSystem::StateTexture(shown);
+                return true;
+            }
+
+            if (const ComponentUIButton* button = level.ui_buttons.Get(entityID)) {
+                tint = UIButtonSystem::StateColor(*button);
+                texture = UIButtonSystem::StateTexture(*button);
+                return true;
+            }
+
+            return false;
+        }
+
+        void SpriteEntity(const Level& level, const ComponentUISprite& sprite, const ComponentUITransform& transform) {
+            Vector4 color = sprite.color;
+            std::string textureName = sprite.texture;
+
+            if (level.ui_sprites.Get(sprite.ownerID) == &sprite) {
+                Vector4 tint;
+                std::string stateTexture;
+                if (ButtonLook(level, sprite.ownerID, tint, stateTexture)) {
+                    color = {color.x * tint.x, color.y * tint.y, color.z * tint.z, color.w * tint.w};
+                    if (!stateTexture.empty()) textureName = stateTexture;
+                }
+            }
+
+            if (textureName.empty() && !sprite.fillWhenEmpty) return;
+
+            Vector2 textureSize;
+            if (!textureName.empty()) {
+                const EditorTextureCache::Texture* texture = GetEditorTexture(textureName);
+                if (texture == nullptr) return;
+                textureSize = {static_cast<float>(texture->width), static_cast<float>(texture->height)};
+            }
+
+            // Scrolling stands still here.
+            const UISystem::ImageDraw draw = UISystem::LayoutImage(level, sprite, transform, textureSize, 0.0);
+            if (draw.FillEmpty()) return;
+
+            // Inactive sprites aren't drawn in game; shown faded so they can still be found.
+            const Vector4 rgba = {
+                std::clamp(color.x, 0.0f, 1.0f), std::clamp(color.y, 0.0f, 1.0f), std::clamp(color.z, 0.0f, 1.0f),
+                std::clamp(color.w, 0.0f, 1.0f) * transform.resolvedOpacity * (sprite.isActive ? 1.0f : 0.25f)
+            };
+
+            const Vector2 center = {draw.position.x + draw.size.x * 0.5f, draw.position.y + draw.size.y * 0.5f};
+            const auto vertex = [&](const Vector2& at) -> Editor2D::GpuOverlayVertex {
+                const Vector2 point = {draw.position.x + draw.size.x * at.x, draw.position.y + draw.size.y * at.y};
+                const Vector2 onScreen = UICanvasToScreen(UISystem::RotateAround(point, center, transform.resolvedRotation));
+                return {{onScreen.x, onScreen.y, at.x * draw.uvScale.x + draw.uvOffset.x, at.y * draw.uvScale.y + draw.uvOffset.y}, rgba};
+            };
+
+            // A texture that fails to load leaves the sprite out (the renderer skips the run).
+            const std::vector<Vector2> triangles = UISystem::FillTriangles(draw);
+            for (std::size_t i = 0; i + 2 < triangles.size(); i += 3)
+                canvas.frame->AddOverlayTriangle(canvas.layer, vertex(triangles[i]), vertex(triangles[i + 1]), vertex(triangles[i + 2]),
+                                                 textureName, !draw.repeat, canvas.clip);
         }
 
         std::unordered_map<ID, const ComponentUITransform*> Content(Frame& frame, const Level& level) {
@@ -208,43 +284,17 @@ namespace MapEditorInternal {
             canvas.clip = true;
             canvas.SetBlend(true);
 
-            UISystem::ForEachSpriteInDrawOrder(level, [&](const ComponentUISprite& sprite) {
-                const auto transformIt = transformsByOwner.find(sprite.ownerID);
-                if (transformIt == transformsByOwner.end()) return;
-
-                // A UI Button's first sprite shows the look the game starts it with.
-                Vector4 color = sprite.color;
-                const std::string* textureName = &sprite.texture;
-                const ComponentUIButton* button = level.ui_buttons.Get(sprite.ownerID);
-                if (button != nullptr && level.ui_sprites.Get(sprite.ownerID) == &sprite) {
-                    const Vector4& stateColor = UIButtonSystem::StateColor(*button);
-                    color = {color.x * stateColor.x, color.y * stateColor.y, color.z * stateColor.z, color.w * stateColor.w};
-                    if (const std::string& stateTexture = UIButtonSystem::StateTexture(*button); !stateTexture.empty()) textureName = &stateTexture;
-                }
-
-                if (textureName->empty() && !sprite.fillWhenEmpty) return;
-                if (!textureName->empty() && GetEditorTexture(*textureName) == nullptr) return;
-
-                const ScreenQuad quad = ComputeScreenQuad(*transformIt->second);
-
-                // Inactive sprites aren't drawn in game; shown faded so they can still be found.
-                const Vector4 tint = {
-                    std::clamp(color.x, 0.0f, 1.0f), std::clamp(color.y, 0.0f, 1.0f), std::clamp(color.z, 0.0f, 1.0f),
-                    std::clamp(color.w, 0.0f, 1.0f) * (sprite.isActive ? 1.0f : 0.25f)
-                };
-
-                // A texture that fails to load leaves the sprite out (the renderer skips the run).
-                canvas.TexturedQuad(quad.corners, *textureName, tint);
-            });
+            UISystem::ForEachInDrawOrder(level,
+                [&](const ComponentUISprite& sprite) {
+                    if (const auto it = transformsByOwner.find(sprite.ownerID); it != transformsByOwner.end()) SpriteEntity(level, sprite, *it->second);
+                },
+                [&](const ComponentUIText& text) {
+                    if (const auto it = transformsByOwner.find(text.ownerID); it != transformsByOwner.end())
+                        TextEntity(frame, text, level.ShownUIText(text), *it->second);
+                });
 
             canvas.SetBlend(false);
             canvas.clip = false;
-
-            for (const ComponentUIText& text : level.ui_texts.components) {
-                const auto transformIt = transformsByOwner.find(text.ownerID);
-                if (transformIt == transformsByOwner.end()) continue;
-                TextEntity(frame, text, level.ShownUIText(text), *transformIt->second);
-            }
 
             return transformsByOwner;
         }
@@ -290,7 +340,7 @@ namespace MapEditorInternal {
             for (int i = 0; i < 4; ++i) canvas.ThickLine(quad.corners[i], quad.corners[(i + 1) % 4], primary ? 2.0f : 1.5f);
         }
 
-        void EntityGizmo(const ScreenQuad& quad, const ComponentUITransform& transform) {
+        void EntityGizmo(const Level& level, const ScreenQuad& quad, const ComponentUITransform& transform) {
             UIGizmoLayout layout;
             if (!GetUIGizmoLayout(&layout)) return;
 
@@ -304,11 +354,13 @@ namespace MapEditorInternal {
             canvas.FillRect({quad.pivotMarkerScreen.x - pivotRadius, quad.pivotMarkerScreen.y - pivotRadius, pivotRadius * 2.0f, pivotRadius * 2.0f});
 
             canvas.SetColor(255, 150, 60, 255);
-            const Vector2 screenRes = ScreenResolution();
-            const Vector2 anchorMinScreen = UICanvasToScreen({transform.anchorMin.x * screenRes.x, transform.anchorMin.y * screenRes.y});
-            const Vector2 anchorMaxScreen = UICanvasToScreen({transform.anchorMax.x * screenRes.x, transform.anchorMax.y * screenRes.y});
-            for (const Vector2& anchorPoint : {anchorMinScreen, anchorMaxScreen})
+            // On the screen, or on the parent with one.
+            const UISystem::ParentRect parent = UISystem::ParentRectOf(level, transform.ownerID);
+            for (const Vector2& anchor : {transform.anchorMin, transform.anchorMax}) {
+                const Vector2 point = {parent.position.x + anchor.x * parent.size.x, parent.position.y + anchor.y * parent.size.y};
+                const Vector2 anchorPoint = UICanvasToScreen(UISystem::RotateAround(point, parent.Center(), parent.rotation));
                 canvas.Rect({anchorPoint.x - 4.0f, anchorPoint.y - 4.0f, 8.0f, 8.0f});
+            }
 
             constexpr float squareHalf = 7.0f; // UI_GIZMO_SQUARE_HALF in UIEditorInput.cpp
             GizmoArrow({layout.center.x + squareHalf, layout.center.y}, layout.xTip, colorFor(UI_GIZMO_MOVE_X, gizmoXColor));
@@ -441,7 +493,7 @@ namespace MapEditorInternal {
             if (primary) primaryTransform = &transform;
             EntityOutline(ComputeScreenQuad(transform), IsUIEntitySelected(transform.ownerID), primary, transform.ownerID == hoveredUIEntityID);
         }
-        if (primaryTransform != nullptr) EntityGizmo(ComputeScreenQuad(*primaryTransform), *primaryTransform);
+        if (primaryTransform != nullptr) EntityGizmo(level, ComputeScreenQuad(*primaryTransform), *primaryTransform);
         canvas.SetBlend(false);
 
         BoxSelection();

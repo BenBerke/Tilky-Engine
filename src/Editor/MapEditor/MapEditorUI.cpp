@@ -10,6 +10,7 @@
 #include "Headers/Runtime/SaveSystem.hpp"
 #include "Headers/Runtime/Sound/SoundManager.hpp"
 #include "../EditorInternal.hpp"
+#include "../HierarchyRows.hpp"
 #include "Headers/Editor/MapEditor/TagExplorer.hpp"
 #include "Headers/Editor/MapEditor/Comments.hpp"
 #include "Headers/Editor/MapEditor/ObjExport.hpp"
@@ -4314,6 +4315,12 @@ namespace {
                 ShowNotification(Get("editor.project.ui_reference_height_failed").c_str(), /*isError=*/true);
             HoverTooltip(Get("editor.tooltip.project.ui_reference_height").c_str());
 
+            bool scaleWithScreen = ProjectManager::GetUIScaleWithScreen();
+            if (ImGui::Checkbox(Get("editor.project.ui_scale_with_screen").c_str(), &scaleWithScreen) &&
+                !ProjectManager::SetUIScaleWithScreen(scaleWithScreen))
+                ShowNotification(Get("editor.project.ui_scale_with_screen_failed").c_str(), /*isError=*/true);
+            HoverTooltip(Get("editor.tooltip.project.ui_scale_with_screen").c_str());
+
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
@@ -4639,7 +4646,7 @@ namespace {
         "welcome", "panels", "map_navigation", "modes", "sectors", "drawing",
         "selecting", "deleting_sectors", "geometry", "walls_and_textures",
         "number_fields", "inspector_tips", "asset_browser", "creating_files",
-        "entities", "prefabs", "events", "tags_and_variables", "scene_view",
+        "entities", "model_animations", "prefabs", "events", "tags_and_variables", "scene_view",
         "scene_texture_tools", "grid", "editing_shortcuts", "selection_groups",
         "comments", "command_palette", "undo", "levels_and_play", "settings",
         "key_bindings", "linedefs", "sector_presets", "ui_editor", "export",
@@ -5599,61 +5606,6 @@ namespace {
     //  deferred deletion, copy-ID context menu
     // =========================================================================
 
-    // A row of the hierarchy's sector or entity list: which object, and how
-    // many parents it has above it.
-    struct HierarchyRow {
-        size_t index = 0;
-        int depth = 0;
-    };
-
-    // Every object `shown` takes, in list order, with children right under
-    // their parent. `flat` keeps the plain list order: search results can
-    // leave a parent out.
-    template <typename T, typename Shown>
-    std::vector<HierarchyRow> BuildHierarchyRows(const std::vector<T> &objects, const bool flat, const Shown &shown) {
-        std::vector<HierarchyRow> rows;
-        rows.reserve(objects.size());
-
-        std::unordered_map<ID, std::vector<size_t>> children;
-
-        if (!flat && std::ranges::any_of(objects, [](const T &object) { return object.parentID != INVALID_ID; })) {
-            std::unordered_set<ID> shownIDs;
-            for (const T &object: objects) if (shown(object)) shownIDs.insert(object.id);
-
-            for (size_t i = 0; i < objects.size(); ++i)
-                if (shown(objects[i]) && shownIDs.contains(objects[i].parentID)) children[objects[i].parentID].push_back(i);
-        }
-
-        std::vector<char> isChild(objects.size(), 0);
-        for (const auto &[parentID, indices]: children) for (const size_t index: indices) isChild[index] = 1;
-
-        std::vector<HierarchyRow> pending;
-
-        for (size_t i = 0; i < objects.size(); ++i) {
-            if (isChild[i] || !shown(objects[i])) continue;
-
-            pending.push_back({i, 0});
-
-            while (!pending.empty()) {
-                const HierarchyRow row = pending.back();
-                pending.pop_back();
-                rows.push_back(row);
-
-                const auto found = children.find(objects[row.index].id);
-                if (found == children.end()) continue;
-
-                // Backwards: the last one pushed is the next one drawn.
-                for (size_t child = found->second.size(); child-- > 0;) pending.push_back({found->second[child], row.depth + 1});
-            }
-        }
-
-        return rows;
-    }
-
-    void IndentHierarchyRow(const int depth) {
-        if (depth > 0) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + static_cast<float>(depth) * ImGui::GetFontSize() * 1.2f);
-    }
-
     // The rows from one object's to another's, both included, as a
     // Shift-click takes them. Empty when either has no row.
     template <typename T>
@@ -5745,7 +5697,7 @@ namespace {
         // First while the UI panel is up, else last: a level's walls would
         // keep it far out of sight.
         const bool uiFirst = uiPanelShown;
-        if (uiFirst) DrawUIHierarchySection(matches);
+        if (uiFirst) DrawUIHierarchySection(matches, filtering);
 
         // ---- Sectors ------------------------------------------------------
         {
@@ -6054,7 +6006,7 @@ namespace {
             }
         }
 
-        if (!uiFirst) DrawUIHierarchySection(matches);
+        if (!uiFirst) DrawUIHierarchySection(matches, filtering);
 
         // Dots deliberately have no hierarchy section: they are internal
         // snap anchors, not user-facing objects (see EditorInternal.hpp).

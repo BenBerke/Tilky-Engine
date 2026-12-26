@@ -340,16 +340,45 @@ namespace {
                    "Feed them to Game.Raycast."),
         }));
 
-        RegisterType(Type("UITransform", "Anchor/pivot-based transform for UI elements.", {
+        RegisterType(Type("UITransform", "Anchor/pivot-based transform for UI elements. With a UI entity as its parent (Entity:SetParent), the anchors are fractions of the parent instead of the screen.", {
             Prop("isValid", "boolean", true),
             Prop("anchorMin", "Vector2"),
             Prop("anchorMax", "Vector2"),
             Prop("pivot", "Vector2"),
-            Prop("position", "Vector2"),
-            Prop("scale", "Vector2"),
-            Prop("rotation", "number"),
+            Prop("position", "Vector2", false, "Offset from the anchor in pixels, or in pixels at the UI Reference Height when the project's Scale UI With Screen is on."),
+            Prop("scale", "Vector2", false, "Size, in the same pixels as position. Ignored on an axis whose anchors are apart."),
+            Prop("rotation", "number", false, "Degrees, on top of the parent's."),
+            Prop("opacity", "number", false, "0..1, multiplied with everything this Entity and its UI children draw."),
             Prop("resolvedPosition", "Vector2", true, "Final on-screen position after anchor/pivot resolution."),
             Prop("resolvedSize", "Vector2", true),
+            Prop("resolvedRotation", "number", true, "Its rotation with its parents' added."),
+            Prop("resolvedOpacity", "number", true, "Its opacity with its parents' multiplied in."),
+        }));
+
+        RegisterType(Type("UIFillMode", "Enum: None, Horizontal, Vertical or Radial - see UISprite.fillMode.", {
+            Prop("None", "integer", true),
+            Prop("Horizontal", "integer", true),
+            Prop("Vertical", "integer", true),
+            Prop("Radial", "integer", true),
+        }));
+
+        RegisterType(Type("UIFillOrigin", "Enum: Left, Right, Bottom or Top - see UISprite.fillOrigin.", {
+            Prop("Left", "integer", true),
+            Prop("Right", "integer", true),
+            Prop("Bottom", "integer", true),
+            Prop("Top", "integer", true),
+        }));
+
+        RegisterType(Type("UITextAlignX", "Enum: Left, Center or Right - see UIText.alignX.", {
+            Prop("Left", "integer", true),
+            Prop("Center", "integer", true),
+            Prop("Right", "integer", true),
+        }));
+
+        RegisterType(Type("UITextAlignY", "Enum: Top, Middle or Bottom - see UIText.alignY.", {
+            Prop("Top", "integer", true),
+            Prop("Middle", "integer", true),
+            Prop("Bottom", "integer", true),
         }));
 
         RegisterType(Type("UISprite", "A UI element's texture.", {
@@ -357,8 +386,19 @@ namespace {
             Prop("textureIndex", "string", false, "The image's path relative to Assets, with extension (e.g. \"Textures/UI/icon.png\"). \"\" = a solid rectangle of color, or nothing if fillWhenEmpty is false."),
             Prop("color", "Vector4", false, "RGBA, each 0..1, multiplied with the texture. Alpha below 1 makes the image see-through."),
             Prop("isActive", "boolean", false, "false = not drawn."),
-            Prop("drawOrder", "integer", false, "Higher draws on top of lower, across all UI. Text is always on top of every image."),
+            Prop("drawOrder", "integer", false, "Higher draws on top of lower, across all UI. UITexts share the same order; with equal numbers the text is on top."),
             Prop("fillWhenEmpty", "boolean", false, "false = nothing is drawn while there's no texture."),
+            Prop("fillMode", "UIFillMode", false, "Draws only part of the image, for bars and cooldowns: Horizontal, Vertical or Radial. None = all of it."),
+            Prop("fillOrigin", "UIFillOrigin", false, "The side the fill starts from: Left or Right for Horizontal, Bottom or Top for Vertical, any for Radial."),
+            Prop("fillClockwise", "boolean", false, "Which way a Radial fill goes round."),
+            Prop("fillAmount", "number", false, "How much is drawn, 0..1. Not used while the fill follows an event variable (Fill From Variable, set in the editor)."),
+            Prop("fillMax", "number", false, "The variable's value that is a full image, when the fill follows an event variable without a max variable."),
+            Prop("keepAspect", "boolean", false, "Draws the texture in its own proportions, centred in the rectangle. Not used while tiled."),
+            Prop("tiled", "boolean", false, "Repeats the texture instead of stretching it."),
+            Prop("tileScale", "number", false, "The size of one tile, times the texture's own size."),
+            Prop("flipX", "boolean", false, "Mirrors the texture left to right."),
+            Prop("flipY", "boolean", false, "Mirrors the texture top to bottom."),
+            Prop("scrollSpeed", "Vector2", false, "Slides the texture, in textures per second, right and down. Goes on while the game is paused."),
         }));
 
         RegisterType(Type("UIButton", "Makes a UI element clickable. Each state tints the Entity's first UISprite and can swap its texture.", {
@@ -378,6 +418,32 @@ namespace {
             Prop("clickSound", "string", false, "Played when it is clicked, while interactable. \"\" = none."),
         }));
 
+        RegisterType(Type("UIToggle", "A button that stays on or off. A click flips state. It gets the same callbacks as a UIButton, and has two sets of looks, off and on. Each tints the Entity's first UISprite and can swap its texture.", {
+            Prop("isValid", "boolean", true),
+            Prop("state", "boolean", false, "On (true) or off. Setting it writes its event variable (1 or 0) and, when it changed, fires the Toggle Set True / Toggle Set False events."),
+            Prop("interactable", "boolean", false, "false = no events or callbacks from the mouse, drawn with the disabled look. state still works from Lua. It still blocks clicks to buttons under it."),
+            Prop("isHovered", "boolean", true, "The cursor is over it, and it is the topmost button there."),
+            Prop("isPressed", "boolean", true, "Clicked, and the left mouse button hasn't been let go yet."),
+            Prop("offNormalColor", "Vector4", false, "While off: RGBA, each 0..1, multiplied with the UISprite's color when nothing is happening."),
+            Prop("offHoverColor", "Vector4", false, "While off, with the cursor over it."),
+            Prop("offPressedColor", "Vector4", false, "While off and held down."),
+            Prop("offDisabledColor", "Vector4", false, "While off, with interactable false."),
+            Prop("offNormalTexture", "string", false, "Drawn instead of the UISprite's texture while off. \"\" = the sprite's own texture."),
+            Prop("offHoverTexture", "string", false, "\"\" = offNormalTexture."),
+            Prop("offPressedTexture", "string", false, "\"\" = offNormalTexture."),
+            Prop("offDisabledTexture", "string", false, "\"\" = offNormalTexture."),
+            Prop("onNormalColor", "Vector4", false, "While on: RGBA, each 0..1, multiplied with the UISprite's color when nothing is happening."),
+            Prop("onHoverColor", "Vector4", false, "While on, with the cursor over it."),
+            Prop("onPressedColor", "Vector4", false, "While on and held down."),
+            Prop("onDisabledColor", "Vector4", false, "While on, with interactable false."),
+            Prop("onNormalTexture", "string", false, "Drawn instead of the UISprite's texture while on. \"\" = the off texture."),
+            Prop("onHoverTexture", "string", false, "\"\" = onNormalTexture, or the off texture without one."),
+            Prop("onPressedTexture", "string", false, "\"\" = onNormalTexture, or the off texture without one."),
+            Prop("onDisabledTexture", "string", false, "\"\" = onNormalTexture, or the off texture without one."),
+            Prop("hoverSound", "string", false, "Played when the cursor comes onto it, while interactable. The sound's path relative to Assets, with extension. \"\" = none."),
+            Prop("clickSound", "string", false, "Played when it is clicked, while interactable. \"\" = none."),
+        }));
+
         RegisterType(Type("UIText", "A UI element's text label.", {
             Prop("isValid", "boolean", true),
             Prop("text", "string", false, "UTF-8. A new line (\\n) starts a new line of text. Not shown while the text shows an event variable (set in the editor): it is shown again if the variable is removed."),
@@ -386,6 +452,17 @@ namespace {
             Prop("font", "string", false, "The font file's path relative to Assets, with extension (e.g. \"Fonts/title.ttf\"). \"\" = the engine's default font."),
             Prop("fontSize", "number", false, "Glyph size in pixels at the project's UI Reference Height; scales with the window height. 0 or less hides the text."),
             Prop("color", "Vector4", false, "RGBA, each 0..1. Alpha below 1 makes the text see-through."),
+            Prop("drawOrder", "integer", false, "Higher draws on top of lower, in one order with the UISprites. With equal numbers the text is on top."),
+            Prop("alignX", "UITextAlignX", false, "Where the lines sit in the rectangle: Left, Center or Right."),
+            Prop("alignY", "UITextAlignY", false, "Where the text sits in the rectangle: Top, Middle or Bottom."),
+            Prop("wordWrap", "boolean", false, "Starts a new line between words where one would be wider than the rectangle."),
+            Prop("shrinkToFit", "boolean", false, "Draws at the largest size up to fontSize that fits the rectangle."),
+            Prop("shadow", "boolean", false, "Draws a shadow under the text."),
+            Prop("shadowColor", "Vector4", false, "RGBA, each 0..1. Its alpha is multiplied with the text's."),
+            Prop("shadowOffset", "Vector2", false, "Right and down, in pixels at the UI Reference Height."),
+            Prop("outline", "boolean", false, "Draws an outline around the text."),
+            Prop("outlineColor", "Vector4", false, "RGBA, each 0..1. Its alpha is multiplied with the text's."),
+            Prop("outlineThickness", "number", false, "In pixels at the UI Reference Height."),
         }));
 
         RegisterType(Type("HeightMode", "Enum: Free, Floor or Ceiling - see Transform.heightMode.", {

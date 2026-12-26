@@ -6,23 +6,38 @@ A Text component draws text on the HUD: scores, ammo counts, messages, timers.
 
 ## How it works
 
-- The text starts at the **top-left** corner of the entity's [UI Transform](UITransform.md)
-  rectangle, inset from the left and top edges (8 pixels at the
+- The text sits in the entity's [UI Transform](UITransform.md) rectangle, at the **top-left** unless
+  its [alignment](#alignment-and-wrapping) says otherwise, inset from the edges (8 pixels at the
   [UI Reference Height](#size-and-the-ui-reference-height)).
 - It is drawn in its **Color** (white by default), in its **Font** (the engine's default font,
   Noto Sans, when none is set) at its **Font Size**.
 - **Color** is RGBA, each channel `0..1`, like a [Sprite](Sprite.md)'s. Unlike sprites and UI
   images, text really is blended: an alpha of `0.5` makes it half see-through, and `0` hides it.
   Sector light never affects it.
-- The UI Transform's size is only used to find that corner: text isn't scaled to fit, isn't wrapped
-  and isn't clipped. Long text runs past the rectangle.
+- Long text runs past the rectangle, unless **Word Wrap** or **Shrink to Fit** is on. It is never
+  clipped.
 - A new line (`\n`, or Enter in the inspector) starts a new line of text, one line height below.
 - The UI Transform's `rotation` doesn't turn text.
-- Text is drawn after every [Image](UISprite.md), so it always appears on top.
+- **Draw Order** is shared with the [Images](UISprite.md): higher draws on top of lower, and with
+  equal numbers the text is on top. To cover a text with a popup, give the popup's image a higher
+  Draw Order than the text.
+- Texts made before Draw Order existed were always on top of every image, so when an old level or UI
+  layout is opened they get the highest Draw Order any image in that file has.
 
-Because only the top-left corner matters, the easiest way to place text is with the **pivot** at
-`0, 0` and the anchor where you want the text to start. Centring text isn't automatic: the width of
-the text isn't known to scripts.
+### Alignment and wrapping
+
+- **Horizontal** (Left, Center, Right) and **Vertical** (Top, Middle, Bottom) place the text in the
+  rectangle. Each line is aligned by itself. For a button's label, use Center and Middle.
+- **Word Wrap** starts a new line between words where one would be wider than the rectangle. A
+  single word wider than it still runs past.
+- **Shrink to Fit** draws the text at the largest size, up to its Font Size, that fits the
+  rectangle. With Word Wrap on, it wraps first and shrinks only when the lines don't fit.
+
+### Shadow and outline
+
+**Shadow** draws a copy of the text under it, moved right and down by **Shadow Offset**. **Outline**
+draws a line around the letters, **Thickness** wide. Both are in pixels at the UI Reference Height
+and fade with the text's own alpha.
 
 ### Fonts
 
@@ -57,8 +72,10 @@ drawn size = Font Size × window height / UI Reference Height
 
 So with the defaults, a Font Size of `48` is 48 pixels tall in a 1080-pixel-tall window and 24
 pixels in a 540-pixel one: text keeps its size relative to the screen. The 8-pixel inset scales
-the same way. UI Transform positions and sizes are still plain pixels and do **not** scale, so
-very different window sizes can move text relative to its rectangle's other edges.
+the same way. UI Transform positions and sizes scale too when the project has
+[Scale UI With Screen](UITransform.md#scale-ui-with-screen) on (new projects do). Without it they
+are plain pixels, so very different window sizes can move text relative to its rectangle's other
+edges.
 
 A Font Size of `0` hides the text. The largest drawn size is 512 pixels.
 
@@ -75,6 +92,12 @@ In the **UI Editor**: **Add Text Component**.
 | **Font** | `font` | empty (default font) | A `.ttf` / `.otf` from the Asset Browser. See [Fonts](#fonts). |
 | **Font Size** | `fontSize` | `48` | Pixels at the UI Reference Height. See [Size](#size-and-the-ui-reference-height). |
 | **Color** | `color` | `1, 1, 1, 1` | RGBA, `0..1`. Alpha below `1` makes the text see-through. |
+| **Draw Order** | `drawOrder` | `0` | Shared with the Images. Higher draws on top of lower. |
+| **Horizontal**, **Vertical** | `alignX`, `alignY` | Left, Top | See [Alignment](#alignment-and-wrapping). |
+| **Word Wrap** | `wordWrap` | off | |
+| **Shrink to Fit** | `shrinkToFit` | off | |
+| **Shadow**, **Shadow Color**, **Shadow Offset** | `shadow`, `shadowColor`, `shadowOffset` | off | See [Shadow and outline](#shadow-and-outline). |
+| **Outline**, **Outline Color**, **Thickness** | `outline`, `outlineColor`, `outlineThickness` | off | |
 
 ## Scripting
 
@@ -85,6 +108,14 @@ In the **UI Editor**: **Add Text Component**.
 | `font` | string | read/write | Font path relative to `Assets`, with its extension, e.g. `"Fonts/title.ttf"`. `""` = the default font. |
 | `fontSize` | number | read/write | Pixels at the project's UI Reference Height. `0` or less hides the text. |
 | `color` | Vector4 | read/write | RGBA, each `0..1`. `color.w` is the alpha. |
+| `drawOrder` | integer | read/write | Shared with `UISprite.drawOrder`. |
+| `alignX` | UITextAlignX | read/write | `UITextAlignX.Left`, `Center` or `Right`. |
+| `alignY` | UITextAlignY | read/write | `UITextAlignY.Top`, `Middle` or `Bottom`. |
+| `wordWrap`, `shrinkToFit` | boolean | read/write | |
+| `shadow`, `outline` | boolean | read/write | |
+| `shadowColor`, `outlineColor` | Vector4 | read/write | RGBA, each `0..1`. |
+| `shadowOffset` | Vector2 | read/write | Pixels at the UI Reference Height, right and down. |
+| `outlineThickness` | number | read/write | Pixels at the UI Reference Height. |
 
 ```lua
 -- A title that's bigger and uses its own font.

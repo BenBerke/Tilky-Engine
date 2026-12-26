@@ -10,6 +10,92 @@ A Model Animation plays the animations inside a 3D model file on one of the enti
 Both kinds of animation work: whole parts that move, turn or grow, and characters whose skin is bent
 by a skeleton (bones). Shape keys (morph targets) don't.
 
+New to this? Start with [Add your first animation](#add-your-first-animation). If something looks wrong,
+see [When it doesn't work](#when-it-doesnt-work).
+
+## Add your first animation
+
+You need a 3D model file with animations inside. No model yet? See
+[Getting animations from Mixamo](#getting-animations-from-mixamo) or
+[Exporting from Blender](#exporting-from-blender).
+
+### 1. Make it play
+
+1. Put the model file in your project's `Assets` folder, for example `Assets/Models/Zombie.glb`.
+2. In the Asset Browser, right-click it and choose **Create Model Animation**. This makes
+   `Zombie.modelanim` next to it and opens it.
+3. Pick a **Clip** and press **Play** in that window to check that it moves. Then close the window.
+4. Drag `Zombie.glb` from the Asset Browser into your level. This makes an entity with a
+   [Model](Model.md).
+5. Select the entity, press **Add Component** and pick **Model Animation**.
+6. Drag `Zombie.modelanim` onto its **Animation File**, and pick the **Clip** to play.
+7. Play the level. The model stands still in the editor and moves in the game.
+
+### 2. Add a second clip
+
+1. Press **Add Clip**. The component becomes a list, with a row for each clip.
+2. Open the new row and pick its **Clip**, such as Attack. For an animation from another file, drag its
+   `.modelanim` onto the row's **Animation File**.
+3. For something that happens once, set **Loop** to **Once** and **Then Play** to the clip to go back
+   to, such as Idle.
+4. **Start With** is the clip the level starts with.
+
+### 3. Switch between them
+
+**Without code:** use the **Play Model Animation** dispatch and pick a clip. For example, a
+**Key Press** event on the entity can play Attack. See
+[Events and Dispatches](guide/09-Events-And-Dispatches.md).
+
+**With a script** on the same entity, use the row's **Name**:
+
+```lua
+function Update()
+    if Input.GetKeyDown(Key.E) then
+        entity.modelAnimation:Play("Attack")
+    end
+end
+```
+
+With Attack set as in step 2, it plays once and goes back to Idle by itself.
+
+### 4. Make something happen at the right moment
+
+To play a sound when the foot lands or deal damage when the sword hits, open the `.modelanim`, drag
+along the timeline to that moment and press **Add Call Here**. See [Calls](#calls).
+
+## Getting animations
+
+### Getting animations from Mixamo
+
+[Mixamo](https://www.mixamo.com) has free characters and animations. It gives you one file per
+animation.
+
+1. Pick a character, then an animation.
+2. Press **Download** and choose **FBX Binary** as the format.
+3. For the **first** one, choose **With Skin**. This file has the character in it, and it's the one to
+   drag into your level.
+4. For **every other** animation of that character, choose **Without Skin**. These files hold only the
+   movement, so they're much smaller.
+5. Put them all in `Assets`, and give each one its own `.modelanim`: right-click it and choose **Create
+   Model Animation**.
+6. Drag each new `.modelanim` onto the **Add Clip** button of the character's Model Animation.
+
+You can leave Mixamo's own **In Place** box off: the engine keeps walks in place by itself. See
+[Root motion](#root-motion).
+
+### Exporting from Blender
+
+1. Make each animation its own **Action**, and give it a clear name. That name becomes the clip's name.
+2. Choose **File > Export > glTF 2.0**.
+3. Set **Format** to **glTF Binary (.glb)**, which keeps everything in one file.
+4. Leave **Animation** on, with **Animation Mode** on **Actions**, so every action is exported as its
+   own clip.
+5. If your mesh has modifiers other than the armature, turn on **Apply Modifiers**.
+6. Export into your project's `Assets` folder.
+
+To change an animation later, export over the same file. Your clip settings and calls are kept as long
+as the action keeps its name.
+
 ## How it works
 
 ### Clips
@@ -148,6 +234,22 @@ Renaming or moving a model or a `.modelanim` in the Asset Browser updates what u
 | **Speed** | `speed` | `1` | Playback rate. `2` is twice as fast, `0` freezes it. |
 | **Model** | | First model | Which of the entity's models to move. Only shown when there are several. |
 | **Play On Start** | | on | Starts playing when the level starts. |
+
+## When it doesn't work
+
+| What you see | Why, and what to do |
+|---|---|
+| The model doesn't move in the editor | Animations only play in the game. To see one without playing, open its `.modelanim`. |
+| It doesn't move in the game either | Check that **Play On Start** is on, or that something plays a clip. **Speed** `0` also freezes it. |
+| "This model file has no animation clips" | It was exported without them. In Blender, leave **Animation** on. |
+| "This entity's Model doesn't have the same bones" | The clip was made for another skeleton. Clips only work on models whose bones have the same names. |
+| It slides or snaps back when it loops | The clip's **Root Motion** is **As Authored**. Set it to **In Place**. |
+| It walks on the spot | That's normal: the animation never moves the entity. Move it with a script, a [Pathfinder](Pathfinder.md) or a [Player Controller](PlayerController.md). |
+| **Then Play** is greyed out | The clip loops, so it never finishes. Set its **Loop** to **Once**. |
+| The next clip never comes | Something else keeps restarting this one, such as a script calling `Play(name, true)` every frame. |
+| Another clip can't interrupt it | **Use Priority** is on and the playing one is higher in the list. Move the other one up, or use `ForcePlay`. |
+| The model is a stick figure | The file has only movement (*Without Skin*). Use the character's own file as the Model. |
+| A face doesn't move | Shape keys (morph targets) aren't supported. |
 
 ## Scripting
 

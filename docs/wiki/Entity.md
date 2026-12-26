@@ -13,7 +13,7 @@ There are two kinds of entity:
 | Kind | Starts with | Used for |
 |---|---|---|
 | World entity | a [Transform](Transform.md) | Anything that exists in the 3D level. |
-| UI entity | a [UI Transform](UITransform.md) | HUD elements drawn on top of the screen: [Image](UISprite.md), [Text](UIText.md) and [Button](UIButton.md). |
+| UI entity | a [UI Transform](UITransform.md) | HUD elements drawn on top of the screen: [Image](UISprite.md), [Text](UIText.md), [Button](UIButton.md) and [Toggle](UIToggle.md). |
 
 UI entities are listed separately in the Hierarchy. They have no Transform, so they are never
 "inside" a sector, never collide and `entity:GetSector()` returns `nil` for them.
@@ -97,6 +97,7 @@ except Transform and UI Transform). The property returns the **first** one, and
 | `hasUISprite` | `uiSprite` | [UI Sprite](UISprite.md) |
 | `hasUIText` | `uiText` | [UI Text](UIText.md) |
 | `hasUIButton` | `uiButton` | [UI Button](UIButton.md) |
+| `hasUIToggle` | `uiToggle` | [UI Toggle](UIToggle.md) |
 
 Scripts can add and remove them with `AddComponent` and `RemoveComponent`. See
 [Adding and removing components](#adding-and-removing-components).
@@ -115,7 +116,7 @@ Scripts can add and remove them with `AddComponent` and `RemoveComponent`. See
 | `AddTag(tag)` | boolean | Gives the entity `tag`. `false` if it already had it. See [Tags](#tags). |
 | `RemoveTag(tag)` | boolean | Takes `tag` away. `false` if it didn't have it. See [Tags](#tags). |
 | `GetSector()` | Sector or `nil` | The sector the entity stands in, or `nil` outside the map or without a Transform. See [Sector occupancy](Sector.md#occupancy). |
-| `SetParent(parent, keepWorld)` | boolean | Makes the entity follow `parent` (`nil` unparents). `keepWorld` (default `true`) keeps it where it is; `false` makes its current position, rotation and scale count from the parent. `false` for a UI entity, or when `parent` is the entity itself or one of its children. See [Parenting](#parenting). |
+| `SetParent(parent, keepWorld)` | boolean | Makes the entity follow `parent` (`nil` unparents). `keepWorld` (default `true`) keeps it where it is; `false` makes its current position, rotation and scale count from the parent. A UI entity goes under a UI entity only, see [UI parents](UITransform.md#parents). `false` when only one of the two is a UI entity, or when `parent` is the entity itself or one of its children. See [Parenting](#parenting). |
 | `GetParent()` | Entity or `nil` | The entity this one follows. |
 | `GetChildren()` | Entity[] | The entities whose parent is this one (not their children). |
 | `AddComponent(component)` | the component | Adds a new component, e.g. `Component.Sprite`, after any it already has, and returns it. With a script name (`"EnemyAI"`) it adds that script and returns its `Behaviour`. See [Adding and removing components](#adding-and-removing-components) and [Adding scripts](#adding-scripts). |
@@ -215,8 +216,8 @@ field in the inspector, or `entity:SetParent(other)` from a script.
   or with `Destroy`) deletes them too, each getting `OnDestroy`. Undo brings them all back.
 - **Copy/Paste**, **Duplicate** and `Game.CreateEntity(entity)` copy the children with it.
   **Persist Between Levels** carries an entity's children with it.
-- An entity can't be the parent of itself or of one of its own parents. UI entities can't have a
-  parent or be one.
+- An entity can't be the parent of itself or of one of its own parents. A UI entity's
+  parent has to be a UI entity, see [UI parents](UITransform.md#parents).
 
 ## Destroying entities
 
@@ -256,7 +257,7 @@ its values as you type `Component.`:
 
 | World entities | UI entities |
 |---|---|
-| `Component.Transform`, `Component.Sprite`, `Component.Model`, `Component.Flipbook`, `Component.ModelAnimation`, `Component.AudioSource`, `Component.PlayerController`, `Component.Camera`, `Component.Collider`, `Component.Rigidbody`, `Component.Pathfinder`, `Component.MonsterAI` | `Component.UITransform`, `Component.UISprite`, `Component.UIText`, `Component.UIButton`, `Component.Flipbook` |
+| `Component.Transform`, `Component.Sprite`, `Component.Model`, `Component.Flipbook`, `Component.ModelAnimation`, `Component.AudioSource`, `Component.PlayerController`, `Component.Camera`, `Component.Collider`, `Component.Rigidbody`, `Component.Pathfinder`, `Component.MonsterAI` | `Component.UITransform`, `Component.UISprite`, `Component.UIText`, `Component.UIButton`, `Component.UIToggle`, `Component.Flipbook` |
 
 `Component.Flipbook` is the only one that goes on both: on a UI entity it animates a UI Sprite.
 

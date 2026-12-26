@@ -80,6 +80,10 @@ namespace {
         for (const ComponentUIButton& button : level.ui_buttons.components)
             for (const std::string* texture : {&button.normalTexture, &button.hoverTexture, &button.pressedTexture, &button.disabledTexture})
                 add(*texture);
+        for (const ComponentUIToggle& toggle : level.ui_toggles.components)
+            for (const UIToggleLooks* looks : {&toggle.off, &toggle.on})
+                for (const std::string* texture : {&looks->normalTexture, &looks->hoverTexture, &looks->pressedTexture, &looks->disabledTexture})
+                    add(*texture);
         add(level.worldSettings.messageStyle.backgroundTexture);
         return names;
     }

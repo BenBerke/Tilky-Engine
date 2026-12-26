@@ -37,7 +37,6 @@ namespace ImGuiDrawFunctions { struct MakeDoorRequest; struct MakeDoorTextures; 
 namespace MapEditorInternal {
     inline constexpr float UI_FONT_SIZE = 34.0f;
     inline constexpr float LABEL_FONT_SIZE = 15.0f;
-    inline constexpr float UI_TEXT_PADDING = 8.0f;
 
     // The 2D map canvas's size: the Map panel's (the window's until it was
     // first drawn). Canvas ("screen") coordinates start at the canvas's
@@ -1199,8 +1198,8 @@ namespace MapEditorInternal {
     // `defaultDockID`: where it goes the first time it is ever shown.
     void DrawUIPanel(ImGuiID defaultDockID);
     // The edited UI's entities, as a section of the Hierarchy panel.
-    // `matches` is the panel's search filter.
-    void DrawUIHierarchySection(const std::function<bool(const std::string&)>& matches);
+    // `matches` is the panel's search filter, `filtering` whether it has text.
+    void DrawUIHierarchySection(const std::function<bool(const std::string&)>& matches, bool filtering);
     // The selected UI entity, drawn into the editor's one Inspector window.
     void DrawUISelectionInspector(const std::string& windowTitle);
     // Before another level replaces the open one: entity IDs start over.

@@ -123,13 +123,8 @@ public:
 
     void DrawScreenRectangle(Vector2 position, Vector2 size, Vector4 color, const std::string& texture) override;
 
-    void DrawUIRectangle(
-        const Vector2 &position,
-        const Vector2 &size,
-        const Vector4 &color,
-        float rotation,
-        const std::string &texture
-    ) const;
+    // `color` 0..255, `rotation` in degrees.
+    void DrawUIRectangle(const UISystem::ImageDraw& image, const Vector4& color, float rotation, const std::string& texture) const;
 
     [[nodiscard]] SDL_Window* GetWindow() const override {
         return window;
@@ -537,7 +532,7 @@ private:
     bool UpdateScreenSize();
     void DrawEditor2DOverlay(const Editor2D::Frame& frame, int layer);
     // The labels of one Layer (Layer::Count = those drawn after everything).
-    void DrawEditor2DLabels(const Editor2D::Frame& frame, int layer);
+    void DrawEditor2DLabels(const Editor2D::Frame& frame, int layer, const Editor2D::LabelBatch& batch);
     void SetEditor2DClip(const Editor2D::Frame& frame, bool clip);
     GLuint Editor2DTexture(const std::string& fileName);
 

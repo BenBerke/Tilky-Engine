@@ -49,6 +49,9 @@ enum ComponentType {
     CMP_PARTICLE_EMITTER,
     CMP_MODEL_ANIMATION,
 
+    // A UI component. Here for the same reason.
+    CMP_UI_TOGGLE,
+
     CMP_COUNT,
 };
 
@@ -101,9 +104,70 @@ struct ComponentUIButton {
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
 };
 
+// How a UI Toggle looks in one state (off or on): the colour and texture of
+// each mouse state, as a UI Button's.
+struct UIToggleLooks {
+    // RGBA, each 0..1, multiplied with the first UI Sprite's colour.
+    Vector4 normalColor = {1.0f, 1.0f, 1.0f, 1.0f};
+    Vector4 hoverColor = {0.9f, 0.9f, 0.9f, 1.0f};
+    Vector4 pressedColor = {0.7f, 0.7f, 0.7f, 1.0f};
+    Vector4 disabledColor = {0.7f, 0.7f, 0.7f, 0.5f};
+
+    // Shown instead of the first UI Sprite's texture. See
+    // UIButtonSystem::StateTexture for what an empty one falls back to.
+    std::string normalTexture;
+    std::string hoverTexture;
+    std::string pressedTexture;
+    std::string disabledTexture;
+};
+
+// A UI Button that stays on or off: a click flips `state`. It works and is
+// clicked like a UI Button (same callbacks and events), and also fires the
+// Toggle Set True / Toggle Set False events whenever its state changes. Only
+// an entity's first UI Toggle does anything; with one, its UI Button does
+// nothing. See UIButtonSystem.
+struct ComponentUIToggle {
+    ID ownerID = static_cast<ID>(-1);
+    ComponentInstanceID instanceID = INVALID_COMPONENT_INSTANCE_ID;
+    // Persist Between Levels (Entity::persistent): when the next level has an
+    // entity with the same persistence key, this component takes its values.
+    bool takeFromLevelCopy = false;
+
+    // false = no events or callbacks from the mouse, drawn with the disabled
+    // look. It still blocks clicks to buttons under it.
+    bool interactable = true;
+
+    // On or off. With a variable, only the value it has while there is none.
+    bool state = false;
+
+    // An event variable (level or global; 0 = none) that is 1 while on and 0
+    // while off. The link goes both ways: when something else changes the
+    // variable, the toggle follows (anything but 0 is on).
+    EventVariableID variable = 0;
+
+    UIToggleLooks off;
+    UIToggleLooks on;
+
+    // Played (2D) when the cursor comes onto it / it is clicked, only while
+    // interactable. Empty: none.
+    std::string hoverSound;
+    std::string clickSound;
+
+    // Runtime only, not saved.
+    bool hovered = false; // the cursor is over it, and it's the topmost button there
+    bool pressed = false; // clicked, and the mouse button isn't released yet
+    bool started = false; // it took its variable's value and `announcedState` is set
+    bool announcedState = false; // the state its events last told of
+    bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
+};
+
 // UI Text's Font Size when nothing else is set: the size all text used
 // before Font Size existed, at the default 1080 UI Reference Height.
 inline constexpr float DEFAULT_UI_FONT_SIZE = 48.0f;
+
+// Where a UI Text sits in its rectangle.
+enum class UITextAlignX : std::uint8_t { LEFT, CENTER, RIGHT };
+enum class UITextAlignY : std::uint8_t { TOP, MIDDLE, BOTTOM };
 
 struct ComponentUIText {
     ID ownerID = static_cast<ID>(-1);
@@ -132,11 +196,40 @@ struct ComponentUIText {
     std::string prefix;
     std::string suffix;
 
+    // Where the text sits in the UI Transform's rectangle.
+    UITextAlignX alignX = UITextAlignX::LEFT;
+    UITextAlignY alignY = UITextAlignY::TOP;
+
+    // Starts a new line between words where one would be wider than the rectangle.
+    bool wordWrap = false;
+    // Draws at the largest size up to `fontSize` whose lines all fit the rectangle.
+    bool shrinkToFit = false;
+
+    // Offset and thickness are pixels at the UI Reference Height, like the
+    // font size. The colours' alphas are multiplied with the text's.
+    bool shadow = false;
+    bool outline = false;
+    Vector4 shadowColor = {0.0f, 0.0f, 0.0f, 0.75f};
+    Vector2 shadowOffset = {2.0f, 2.0f};
+    Vector4 outlineColor = {0.0f, 0.0f, 0.0f, 1.0f};
+    float outlineThickness = 2.0f;
+
+    // The same order the UI Sprites draw in (ComponentUISprite::drawOrder);
+    // with equal numbers a Text is on top of the Sprites.
+    int drawOrder = 0;
+
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
 
     // Runtime only, not saved: see UI_LEVEL_DRAW_LAYER.
     std::uint32_t drawLayer = UI_LEVEL_DRAW_LAYER;
 };
+
+// Which part of a UI Sprite is drawn, for bars and cooldowns.
+enum class UIFillMode : std::uint8_t { NONE, HORIZONTAL, VERTICAL, RADIAL };
+
+// The side a fill starts from: LEFT or RIGHT for a horizontal one, BOTTOM or
+// TOP for a vertical one, any for a radial one.
+enum class UIFillOrigin : std::uint8_t { LEFT, RIGHT, BOTTOM, TOP };
 
 struct ComponentUISprite {
     ID ownerID = static_cast<ID>(-1);
@@ -159,9 +252,40 @@ struct ComponentUISprite {
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
 
     // Higher draws on top of lower, across all UI, whichever UI layout each
-    // one is in. Equal numbers keep the layout order. Text is always on top of
-    // every Sprite. See UISystem::ForEachSpriteInDrawOrder.
+    // one is in. UI Texts share the order, and are on top of the Sprites with
+    // the same number. Otherwise equal numbers keep the layout order. See
+    // UISystem::ForEachInDrawOrder.
     int drawOrder = 0;
+
+    // How much of the image is drawn, 0..1, unless the mode is NONE.
+    UIFillMode fillMode = UIFillMode::NONE;
+    UIFillOrigin fillOrigin = UIFillOrigin::LEFT;
+    bool fillClockwise = true; // RADIAL only
+    float fillAmount = 1.0f;
+
+    // An event variable (level or global; 0 = none): the fill is its value /
+    // the max instead of `fillAmount`. The max is `fillMaxVariable`'s value,
+    // or `fillMax` without one. See Level::ShownFillAmount.
+    EventVariableID fillVariable = 0;
+    EventVariableID fillMaxVariable = 0;
+    float fillMax = 100.0f;
+
+    // Draws the texture in its own proportions, as big as fits the rectangle
+    // and centred in it. Not while tiled.
+    bool keepAspect = false;
+
+    // Repeats the texture instead of stretching it, from the top-left corner.
+    // Each tile is the texture's pixel size x tileScale (x the UI scale, see
+    // ProjectManager::GetUIScaleWithScreen).
+    bool tiled = false;
+    float tileScale = 1.0f;
+
+    bool flipX = false;
+    bool flipY = false;
+
+    // Slides the texture, in textures per second, right and down. Runs in
+    // real time, so it moves while the game is paused.
+    Vector2 scrollSpeed = {0.0f, 0.0f};
 
     // Runtime only, not saved: the owner's UI Button state look, written by
     // UIButtonSystem. The tint multiplies `color`; a non-empty texture is
@@ -190,8 +314,17 @@ struct ComponentUITransform {
     Vector2 scale = {1.0f, 1.0f};
     float rotation = 0.0f;
 
+    // 0..1, multiplied with everything the entity and its children draw.
+    float opacity = 1.0f;
+
+    // Where it is on screen, worked out by UISystem. With a parent the anchors
+    // are fractions of the parent's rectangle instead of the screen's, and the
+    // parent's rotation and opacity are included. The position is the top-left
+    // corner before the rotation, which turns it around its centre.
     Vector2 resolvedPosition = {};
     Vector2 resolvedSize = {};
+    float resolvedRotation = 0.0f;
+    float resolvedOpacity = 1.0f;
 };
 
 // endregion

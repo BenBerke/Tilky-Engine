@@ -192,6 +192,11 @@ namespace LevelManager {
             for (std::string* texture : {&button.normalTexture, &button.hoverTexture, &button.pressedTexture, &button.disabledTexture})
                 if (*texture == oldReference) *texture = newReference;
 
+        for (ComponentUIToggle& toggle : level.ui_toggles.components)
+            for (UIToggleLooks* looks : {&toggle.off, &toggle.on})
+                for (std::string* texture : {&looks->normalTexture, &looks->hoverTexture, &looks->pressedTexture, &looks->disabledTexture})
+                    if (*texture == oldReference) *texture = newReference;
+
         if (level.worldSettings.messageStyle.backgroundTexture == oldReference)
             level.worldSettings.messageStyle.backgroundTexture = newReference;
 
@@ -247,6 +252,11 @@ namespace LevelManager {
         for (ComponentUIButton& button : level.ui_buttons.components) {
             rename(button.hoverSound);
             rename(button.clickSound);
+        }
+
+        for (ComponentUIToggle& toggle : level.ui_toggles.components) {
+            rename(toggle.hoverSound);
+            rename(toggle.clickSound);
         }
     }
 

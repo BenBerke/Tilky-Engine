@@ -440,7 +440,7 @@ struct PayloadLuaSignal {
     TagFilter filter{TagType::ALL, {}};
 };
 
-// UI Button events: on a UI entity with a UI Button only (`needsUIButton`),
+// UI Button events: on a UI entity with a UI Button or a UI Toggle only (`needsUIButton`),
 // while the cursor is unlocked and visible. The instigator is the player
 // (the first enabled entity with the Player tag), so the filter checks its
 // tags. They work while the game is paused, and their dispatches' delays and
@@ -487,6 +487,32 @@ struct PayloadUIButtonHoverExit {
     transKey translationKey = "event.ui_button.hover_exit";
     transKey saveName = "ui_button.hover_exit"; // level file name, never change
     bool operator==(const PayloadUIButtonHoverExit&) const = default;
+
+    TagFilter filter{TagType::ALL, {}};
+};
+
+// UI Toggle events: on a UI entity with a UI Toggle only (`needsUIToggle`),
+// whenever its state changes: a click, Lua, a dispatch or its variable. Not
+// at the level's start. Otherwise like the UI Button events.
+
+// The toggle was turned on.
+struct PayloadUIToggleSetTrue {
+    static constexpr EventOwnerMask owners = OwnerBit(EventOwnerKind::ENTITY);
+    static constexpr bool needsUIToggle = true;
+    transKey translationKey = "event.ui_toggle.set_true";
+    transKey saveName = "ui_toggle.set_true"; // level file name, never change
+    bool operator==(const PayloadUIToggleSetTrue&) const = default;
+
+    TagFilter filter{TagType::ALL, {}};
+};
+
+// The toggle was turned off.
+struct PayloadUIToggleSetFalse {
+    static constexpr EventOwnerMask owners = OwnerBit(EventOwnerKind::ENTITY);
+    static constexpr bool needsUIToggle = true;
+    transKey translationKey = "event.ui_toggle.set_false";
+    transKey saveName = "ui_toggle.set_false"; // level file name, never change
+    bool operator==(const PayloadUIToggleSetFalse&) const = default;
 
     TagFilter filter{TagType::ALL, {}};
 };
@@ -1217,7 +1243,8 @@ enum class FieldComponent : uint8_t {
     MONSTER_AI = 15,
     PARTICLE_EMITTER = 16,
     WALL = 17, // the owner wall itself (a Set Field on a wall)
-    MODEL_ANIMATION = 18
+    MODEL_ANIMATION = 18,
+    UI_TOGGLE = 19
 };
 
 // What a field holds. Numbers, vectors and colours can change over time.
@@ -1659,7 +1686,8 @@ using EventPayload = std::variant<
     PayloadPathfinderBlocked, PayloadPathfinderStuck, PayloadPathfinderStartedMoving, PayloadPathfinderStoppedMoving,
     PayloadMonsterTargetSpotted, PayloadMonsterTargetLost, PayloadMonsterMeleeReady, PayloadMonsterMissileReady,
     PayloadMonsterPain, PayloadMonsterActive, PayloadMonsterDied,
-    PayloadFlipbookFinished, PayloadModelAnimationFinished>;
+    PayloadFlipbookFinished, PayloadModelAnimationFinished,
+    PayloadUIToggleSetTrue, PayloadUIToggleSetFalse>;
 
 using DispatchPayload = std::variant<
     PayloadDispatchLineSetColor, PayloadDispatchLineSetTexture, PayloadDispatchLineSetCollision,
@@ -1688,9 +1716,13 @@ template <typename Payload>
     return (GetOwners(payload) & OwnerBit(kind)) != 0;
 }
 
-// Payloads that only go on a UI entity with a UI Button (the UI Button events).
+// Payloads that only go on a UI entity with a UI Button or a UI Toggle (the UI Button events).
 template <typename Payload>
 inline constexpr bool NeedsUIButton = requires { requires Payload::needsUIButton; };
+
+// Payloads that only go on a UI entity with a UI Toggle.
+template <typename Payload>
+inline constexpr bool NeedsUIToggle = requires { requires Payload::needsUIToggle; };
 
 // Payloads that only go on an entity with a Pathfinder.
 template <typename Payload>

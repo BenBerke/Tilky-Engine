@@ -1446,55 +1446,50 @@ namespace RendererGpu::Models {
 // UI
 // ============================================================================
 
-void RendererCore::ForEachUIDraw(
-    Level& level,
-    const std::function<void(const ComponentUITransform& transform, const Vector4& color255, const std::string& texture)>& sprite,
-    const std::function<void(const ComponentUIText& text, const ComponentUITransform& transform)>& text
-) {
-    // Every Sprite by Draw Order, then every Text.
-    UISystem::ForEachInDrawOrder(level,
-        [&](const ComponentUISprite& uiSprite) {
-            // The owner's UI Button state look (white and empty without one).
-            const Vector4 color = {
-                uiSprite.color.x * uiSprite.buttonTint.x, uiSprite.color.y * uiSprite.buttonTint.y,
-                uiSprite.color.z * uiSprite.buttonTint.z, uiSprite.color.w * uiSprite.buttonTint.w
-            };
+std::optional<RendererCore::UISpriteDraw> RendererCore::PrepareUISprite(const Level& level, const ComponentUISprite& sprite) const {
+    if (!sprite.isActive || !sprite.ownerEnabled || level.IsUIHidden(sprite.ownerID)) return std::nullopt;
 
-            if (!uiSprite.isActive || !uiSprite.ownerEnabled || color.w <= 0.0f) return;
-            if (level.IsUIHidden(uiSprite.ownerID)) return;
+    const std::string& texture = sprite.buttonTexture.empty() ? sprite.texture : sprite.buttonTexture;
+    if (texture.empty() && !sprite.fillWhenEmpty) return std::nullopt;
 
-            const std::string& texture = uiSprite.buttonTexture.empty() ? uiSprite.texture : uiSprite.buttonTexture;
-            if (texture.empty() && !uiSprite.fillWhenEmpty) return;
+    const ComponentUITransform* transform = level.ui_transforms.Get(sprite.ownerID);
+    if (transform == nullptr) [[unlikely]] {
+        spdlog::error("UI Sprite does not have UI transform");
+        return std::nullopt;
+    }
 
-            const ComponentUITransform* transform = level.ui_transforms.Get(uiSprite.ownerID);
+    UISpriteDraw draw;
+    draw.texture = &texture;
+    draw.rotation = transform->resolvedRotation;
 
-            if (transform == nullptr) [[unlikely]] {
-                spdlog::error("UI Sprite does not have UI transform");
-                return;
-            }
+    // With the owner's UI Button or UI Toggle look (white without one).
+    draw.color255 = {
+        sprite.color.x * sprite.buttonTint.x * 255.0f, sprite.color.y * sprite.buttonTint.y * 255.0f,
+        sprite.color.z * sprite.buttonTint.z * 255.0f, sprite.color.w * sprite.buttonTint.w * transform->resolvedOpacity * 255.0f
+    };
+    if (draw.color255.w <= 0.0f) return std::nullopt;
 
-            sprite(*transform, {color.x * 255.0f, color.y * 255.0f, color.z * 255.0f, color.w * 255.0f}, texture);
-        },
-        [&](const ComponentUIText& uiText) {
-            if (!uiText.ownerEnabled || level.IsUIHidden(uiText.ownerID)) return;
+    // The texture's own size, for its proportions and tiles.
+    Vector2 textureSize = {0.0f, 0.0f};
+    if (!texture.empty()) {
+        const int index = GetTextureRegionIndex(texture);
+        if (index >= 0 && index < static_cast<int>(textureRegions.size())) {
+            const Vector4& data = textureRegions[static_cast<size_t>(index)].data;
+            textureSize = {data.z, data.w};
+        }
+    }
 
-            const ComponentUITransform* transform = level.ui_transforms.Get(uiText.ownerID);
-
-            if (transform == nullptr) [[unlikely]] {
-                spdlog::error("UI Text does not have UI transform");
-                return;
-            }
-
-            text(uiText, *transform);
-        });
+    draw.image = UISystem::LayoutImage(level, sprite, *transform, textureSize, GameTime::unscaledTime);
+    if (draw.image.FillEmpty()) return std::nullopt;
+    return draw;
 }
 
 // ============================================================================
 // 2D editor labels
 // ============================================================================
 
-void RendererCore::LayoutEditor2DLabels(const Editor2D::Frame& frame, const int layer, std::vector<PlacedEditor2DLabel>& placed,
-                                        std::vector<Editor2D::GpuOverlayVertex>& pills) {
+void RendererCore::LayoutEditor2DLabels(const Editor2D::Frame& frame, const int layer, const Editor2D::LabelBatch& batch,
+                                        std::vector<PlacedEditor2DLabel>& placed, std::vector<Editor2D::GpuOverlayVertex>& pills) {
     placed.clear();
     pills.clear();
 
@@ -1514,7 +1509,7 @@ void RendererCore::LayoutEditor2DLabels(const Editor2D::Frame& frame, const int 
     };
 
     for (const Editor2D::Label& label : frame.labels) {
-        if (label.text.empty() || static_cast<int>(label.layer) != layer) continue;
+        if (label.text.empty() || static_cast<int>(label.layer) != layer || !batch.Takes(label)) continue;
 
         const FT_Face face = GetFontFace(label.font);
         if (face == nullptr) continue;
@@ -1526,8 +1521,9 @@ void RendererCore::LayoutEditor2DLabels(const Editor2D::Frame& frame, const int 
         const float descender = static_cast<float>(face->size->metrics.descender) / 64.0f;
         const float textHeight = std::ceil(ascender - descender);
 
-        if (label.style == Editor2D::LabelStyle::TopLeft) {
-            placed.push_back({&label, face, label.anchor.x, label.anchor.y + ascender});
+        if (label.style == Editor2D::LabelStyle::Baseline) {
+            const float x = label.alignX != 0.0f ? label.anchor.x - std::round(MeasureTextLine(label.font, label.pixelSize, label.text) * label.alignX) : label.anchor.x;
+            placed.push_back({&label, face, x, label.anchor.y});
             continue;
         }
 

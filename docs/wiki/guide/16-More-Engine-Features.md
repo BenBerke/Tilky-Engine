@@ -24,7 +24,9 @@ This page is a reference. Skim it to see what's possible, and come back when you
 | **Target Spotted**, **Target Lost**, **Melee Ready**, **Missile Ready**, **Pain**, **Active**, **Died** | Its **Monster AI** does something |
 | **Pathfinder Arrived**, **Blocked**, **Stuck**, **Started Moving**, **Stopped Moving** | Its **Pathfinder** does something |
 | **Flipbook Finished** | A flipbook that plays once gets to its end |
-| **Button Click**, **Button Release**, **Button Hover Enter**, **Button Hover Exit** | For UI buttons |
+| **Model Animation Finished** | A 3D model's clip that plays once gets to its end |
+| **Button Click**, **Button Release**, **Button Hover Enter**, **Button Hover Exit** | For UI buttons and toggles |
+| **Toggle Set True**, **Toggle Set False** | A UI toggle was turned on or off |
 
 **Sector floors** have **Entity Enter**, **Entity Exit**, **Entity Stays In Sector**, **Entity Grounded** and **Move Finished**.
 
@@ -45,7 +47,7 @@ This page is a reference. Skim it to see what's possible, and come back when you
 |---|---|
 | **Sectors** | Door, Lift, Raise Stairs, Move to Height, Move floor to ceiling, Move ceiling to floor, Stop Movement, Set Light, Light Effect, Set Texture, Teleport Entities Inside |
 | **Walls and linedefs** | Set Color, Set Texture, Set Collision, Enable / Disable Linedef, Teleport Entity |
-| **Entities** | Enable, Disable, Destroy, Teleport, Move To, Change Velocity, Add / Remove Tag, Enable / Disable Component, Set Sprite, Play Flipbook, Stop Flipbook, Set Field, Pathfinder, Monster AI |
+| **Entities** | Enable, Disable, Destroy, Teleport, Move To, Change Velocity, Add / Remove Tag, Enable / Disable Component, Set Sprite, Play Flipbook, Stop Flipbook, Play Model Animation, Stop Model Animation, Set Field, Pathfinder, Monster AI |
 | **UI** | Set UI Text, Show Message |
 | **Making things** | Spawn Prefab, Emit Particles, Play Sound, Music, Noise Alert |
 | **The game** | Load Level, Save Game, Load Game, Clear Saved States, Pause Game, Resume Game, Quit Game |

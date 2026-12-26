@@ -13,6 +13,8 @@
 #include <spdlog/spdlog.h>
 
 #include "Headers/Project/ProjectManager.hpp"
+#include "Headers/UISystem.hpp"
+#include "Headers/UITextLayout.hpp"
 
 namespace {
     constexpr char32_t REPLACEMENT_CHARACTER = 0xFFFD;
@@ -481,28 +483,30 @@ void RendererCore::RenderUIText(
     const std::string& shown,
     const ComponentUITransform& transform
 ) {
-    if (shown.empty() || text.color.w <= 0.0f) return;
-
-    const float referenceHeight = std::max(1.0f, ProjectManager::GetUIReferenceHeight());
-    const float windowScale = static_cast<float>(screenHeight) / referenceHeight;
-
-    const unsigned pixelSize = PixelSizeFor(text.fontSize * windowScale);
-    if (pixelSize == 0) return;
+    if (shown.empty() || text.color.w <= 0.0f || transform.resolvedOpacity <= 0.0f) return;
 
     const FT_Face face = GetFontFace(text.font);
     if (face == nullptr) return;
 
-    SetFontPixelSize(face, pixelSize);
-    const float ascender = static_cast<float>(face->size->metrics.ascender) / 64.0f;
-    const float padding = RendererGpu::UI_TEXT_PADDING * windowScale;
+    const UITextLayout::Layout layout = UITextLayout::LayOut(
+        *this, text, shown, transform.resolvedSize, UISystem::TextScale(static_cast<float>(screenHeight)));
 
-    RenderTextString(
-        face,
-        pixelSize,
-        shown,
-        transform.resolvedPosition.x + padding,
-        transform.resolvedPosition.y + padding + ascender,
-        1.0f,
-        text.color
-    );
+    const unsigned pixelSize = PixelSizeFor(layout.pixelSize);
+    if (pixelSize == 0) return;
+
+    UITextLayout::ForEachCopy(layout, text, transform.resolvedOpacity,
+        [&](const UITextLayout::Line& line, const Vector2& offset, const Vector4& color) {
+            if (line.text.empty() || color.w <= 0.0f) return;
+
+            const float left = layout.alignX != 0.0f ? line.anchor.x - std::round(MeasureTextLine(text.font, layout.pixelSize, line.text) * layout.alignX) : line.anchor.x;
+            RenderTextString(
+                face,
+                pixelSize,
+                line.text,
+                transform.resolvedPosition.x + left + offset.x,
+                transform.resolvedPosition.y + line.anchor.y + offset.y,
+                1.0f,
+                color
+            );
+        });
 }

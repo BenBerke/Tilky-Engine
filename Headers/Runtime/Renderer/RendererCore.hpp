@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -34,10 +35,12 @@
 #include "Headers/Map/Gateways.hpp"
 #include "Headers/Objects/Components.hpp"
 #include "Headers/Objects/Level.hpp"
+#include "Headers/UISystem.hpp"
 
 namespace Editor2D {
     struct Frame;
     struct Label;
+    struct LabelBatch;
     struct GpuOverlayVertex;
 }
 
@@ -67,7 +70,6 @@ namespace RendererGpu {
     // Pixel size RenderTextRaw's scale 1 stands for (the console and debug text).
     inline constexpr float UI_FONT_SIZE = 48.0f;
     // Inset of UI Text from its rectangle's top-left, at the project's UI Reference Height.
-    inline constexpr float UI_TEXT_PADDING = 8.0f;
 
     // Glyphs are rasterized the first time they're drawn, into single-channel
     // GLYPH_PAGE_SIZE square atlas pages. When GLYPH_MAX_PAGES are full the
@@ -804,12 +806,17 @@ protected:
 
     // ---- UI ----
 
-    // Every visible UI Sprite (color 0..255, the texture it shows) and UI
-    // Text, in draw order.
-    static void ForEachUIDraw(
-        Level& level,
-        const std::function<void(const ComponentUITransform& transform, const Vector4& color255, const std::string& texture)>& sprite,
-        const std::function<void(const ComponentUIText& text, const ComponentUITransform& transform)>& text);
+    // What DrawUIRectangle draws for a UI Sprite.
+    struct UISpriteDraw {
+        UISystem::ImageDraw image;
+        Vector4 color255;
+        float rotation = 0.0f; // degrees
+        const std::string* texture = nullptr; // empty = a solid rectangle
+    };
+
+    // The sprite with its state look, parent and fill worked out. nullopt if
+    // there's nothing to draw (disabled, hidden, see-through, an empty fill).
+    std::optional<UISpriteDraw> PrepareUISprite(const Level& level, const ComponentUISprite& sprite) const;
 
     // ---- 2D editor labels ----
 
@@ -821,9 +828,9 @@ protected:
     };
 
     // Where each of `layer`'s labels goes, and the backdrops (pills, tags)
-    // drawn under them.
-    void LayoutEditor2DLabels(const Editor2D::Frame& frame, int layer, std::vector<PlacedEditor2DLabel>& placed,
-                              std::vector<Editor2D::GpuOverlayVertex>& backdrops);
+    // drawn under them. Only the ones `batch` takes.
+    void LayoutEditor2DLabels(const Editor2D::Frame& frame, int layer, const Editor2D::LabelBatch& batch,
+                              std::vector<PlacedEditor2DLabel>& placed, std::vector<Editor2D::GpuOverlayVertex>& backdrops);
     // The background image's tiles as one quad; false when there's nothing to draw.
     static bool BuildEditor2DBackground(const Editor2D::Frame& frame, const GPUTexture& texture, std::vector<Editor2D::GpuOverlayVertex>& quad);
 };

@@ -115,6 +115,11 @@ void ApplyTo(ComponentUIButton& button) {
     button.clickSound = settings.buttonClickSound;
 }
 
+void ApplyTo(ComponentUIToggle& toggle) {
+    toggle.hoverSound = settings.buttonHoverSound;
+    toggle.clickSound = settings.buttonClickSound;
+}
+
 bool RenameSoundReference(const std::string& oldReference, const std::string& newReference) {
     return Rename(Kind::SOUND, oldReference, newReference);
 }

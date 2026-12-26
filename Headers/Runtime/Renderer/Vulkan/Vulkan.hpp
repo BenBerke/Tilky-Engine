@@ -660,7 +660,7 @@ private:
     void DrawBackground(const ComponentCamera& camera, const SkySettings& sky);
     const Image* SkyTexture(const std::string& fileName, Vector2* outSize);
     void DrawNoCameraScreen();
-    void DrawUIRectangle(const Vector2& position, const Vector2& size, const Vector4& color, float rotation, const std::string& texture);
+    void DrawUIRectangle(const UISystem::ImageDraw& image, const Vector4& color, float rotation, const std::string& texture);
     bool InitScenePrograms();
 
     // ---- Post shaders (VulkanPostShaders.cpp, see PostShaders.hpp) ----
@@ -779,7 +779,7 @@ private:
     // ---- VulkanEditor2D.cpp ----
     bool InitEditor2D();
     void DrawEditor2DOverlay(const Editor2D::Frame& frame, int layer, const VkDeviceAddress buffers[]);
-    void DrawEditor2DLabels(const Editor2D::Frame& frame, int layer);
+    void DrawEditor2DLabels(const Editor2D::Frame& frame, int layer, const Editor2D::LabelBatch& batch);
     void SetEditor2DClip(const Editor2D::Frame& frame, bool clip);
     const Image* Editor2DTexture(const std::string& fileName);
 

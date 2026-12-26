@@ -16,11 +16,47 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <type_traits>
+#include <utility>
 
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Objects/UILayouts.hpp"
 
 namespace {
+    // A property that reads and writes a component's own field.
+    template<typename Script, auto Field>
+    auto FieldProperty() {
+        using Component = std::remove_pointer_t<decltype(std::declval<Script>().GetComponent())>;
+        using Value = std::remove_cvref_t<decltype(std::declval<Component>().*Field)>;
+
+        return luau::property(
+            [](const Script& self) -> Value {
+                const Component* component = self.GetComponent();
+                return component != nullptr ? component->*Field : Component{}.*Field;
+            },
+            [](const Script& self, const Value value) {
+                if (Component* component = self.GetComponent()) component->*Field = value;
+            });
+    }
+
+    // The same for an enum, as the number Lua's enum table has. A number
+    // that isn't one of 0..Last is the first one.
+    template<typename Script, auto Field, auto Last>
+    auto EnumProperty() {
+        using Component = std::remove_pointer_t<decltype(std::declval<Script>().GetComponent())>;
+        using Enum = decltype(Last);
+
+        return luau::property(
+            [](const Script& self) -> int {
+                const Component* component = self.GetComponent();
+                return static_cast<int>(component != nullptr ? component->*Field : Component{}.*Field);
+            },
+            [](const Script& self, const int value) {
+                if (Component* component = self.GetComponent())
+                    component->*Field = value >= 0 && value <= static_cast<int>(Last) ? static_cast<Enum>(value) : Enum{};
+            });
+    }
+
     // The UI layout `name` (its file name) that the current level shows.
     std::uint64_t LevelLayoutNamed(const Level& level, const std::string& name, const char* function) {
         const UILayouts::Info* info = UILayouts::FindByName(name);
@@ -50,6 +86,25 @@ namespace {
 }
 
 void LuaScriptSystem::RegisterUIComponentBindings(luau::state& lua) {
+    lua.new_enum("UIFillMode",
+                 "None", static_cast<int>(UIFillMode::NONE),
+                 "Horizontal", static_cast<int>(UIFillMode::HORIZONTAL),
+                 "Vertical", static_cast<int>(UIFillMode::VERTICAL),
+                 "Radial", static_cast<int>(UIFillMode::RADIAL));
+    lua.new_enum("UIFillOrigin",
+                 "Left", static_cast<int>(UIFillOrigin::LEFT),
+                 "Right", static_cast<int>(UIFillOrigin::RIGHT),
+                 "Bottom", static_cast<int>(UIFillOrigin::BOTTOM),
+                 "Top", static_cast<int>(UIFillOrigin::TOP));
+    lua.new_enum("UITextAlignX",
+                 "Left", static_cast<int>(UITextAlignX::LEFT),
+                 "Center", static_cast<int>(UITextAlignX::CENTER),
+                 "Right", static_cast<int>(UITextAlignX::RIGHT));
+    lua.new_enum("UITextAlignY",
+                 "Top", static_cast<int>(UITextAlignY::TOP),
+                 "Middle", static_cast<int>(UITextAlignY::MIDDLE),
+                 "Bottom", static_cast<int>(UITextAlignY::BOTTOM));
+
     lua.new_usertype<ScriptUITransform>(
         "UITransform",
 
@@ -85,8 +140,15 @@ void LuaScriptSystem::RegisterUIComponentBindings(luau::state& lua) {
             &ScriptUITransform::SetRotation
         ),
 
+        "opacity", luau::property(
+            &ScriptUITransform::GetOpacity,
+            &ScriptUITransform::SetOpacity
+        ),
+
         "resolvedPosition", luau::property(&ScriptUITransform::GetResolvedPosition),
-        "resolvedSize", luau::property(&ScriptUITransform::GetResolvedSize)
+        "resolvedSize", luau::property(&ScriptUITransform::GetResolvedSize),
+        "resolvedRotation", luau::property(&ScriptUITransform::GetResolvedRotation),
+        "resolvedOpacity", luau::property(&ScriptUITransform::GetResolvedOpacity)
     );
 
     lua.new_usertype<ScriptUISprite>(
@@ -117,7 +179,19 @@ void LuaScriptSystem::RegisterUIComponentBindings(luau::state& lua) {
         "fillWhenEmpty", luau::property(
             &ScriptUISprite::GetFillWhenEmpty,
             &ScriptUISprite::SetFillWhenEmpty
-        )
+        ),
+
+        "fillMode", EnumProperty<ScriptUISprite, &ComponentUISprite::fillMode, UIFillMode::RADIAL>(),
+        "fillOrigin", EnumProperty<ScriptUISprite, &ComponentUISprite::fillOrigin, UIFillOrigin::TOP>(),
+        "fillClockwise", FieldProperty<ScriptUISprite, &ComponentUISprite::fillClockwise>(),
+        "fillAmount", FieldProperty<ScriptUISprite, &ComponentUISprite::fillAmount>(),
+        "fillMax", FieldProperty<ScriptUISprite, &ComponentUISprite::fillMax>(),
+        "keepAspect", FieldProperty<ScriptUISprite, &ComponentUISprite::keepAspect>(),
+        "tiled", FieldProperty<ScriptUISprite, &ComponentUISprite::tiled>(),
+        "tileScale", FieldProperty<ScriptUISprite, &ComponentUISprite::tileScale>(),
+        "flipX", FieldProperty<ScriptUISprite, &ComponentUISprite::flipX>(),
+        "flipY", FieldProperty<ScriptUISprite, &ComponentUISprite::flipY>(),
+        "scrollSpeed", FieldProperty<ScriptUISprite, &ComponentUISprite::scrollSpeed>()
     );
 
     {
@@ -132,7 +206,7 @@ void LuaScriptSystem::RegisterUIComponentBindings(luau::state& lua) {
                     ComponentUIButton* button = self.GetComponent();
                     if (button == nullptr) return;
                     button->*field = value;
-                    UIButtonSystem::ApplyLook(*self.level, *button);
+                    UIButtonSystem::ApplyLook(*self.level, self.ownerID);
                 });
         };
 
@@ -146,7 +220,7 @@ void LuaScriptSystem::RegisterUIComponentBindings(luau::state& lua) {
                     ComponentUIButton* button = self.GetComponent();
                     if (button == nullptr) return;
                     button->*field = value;
-                    UIButtonSystem::ApplyLook(*self.level, *button);
+                    UIButtonSystem::ApplyLook(*self.level, self.ownerID);
                 });
         };
 
@@ -160,7 +234,7 @@ void LuaScriptSystem::RegisterUIComponentBindings(luau::state& lua) {
                     ComponentUIButton* button = self.GetComponent();
                     if (button == nullptr) return;
                     button->*field = value;
-                    UIButtonSystem::ApplyLook(*self.level, *button);
+                    UIButtonSystem::ApplyLook(*self.level, self.ownerID);
                 });
         };
 
@@ -191,6 +265,83 @@ void LuaScriptSystem::RegisterUIComponentBindings(luau::state& lua) {
 
             "hoverSound", textureField(&ComponentUIButton::hoverSound),
             "clickSound", textureField(&ComponentUIButton::clickSound)
+        );
+    }
+
+    {
+        // Reads and writes what `at` finds in the toggle; a change shows on
+        // the sprite straight away.
+        const auto property = [](const auto at) {
+            using Value = std::remove_cvref_t<decltype(at(std::declval<ComponentUIToggle&>()))>;
+            return luau::property(
+                [at](const ScriptUIToggle& self) -> Value {
+                    ComponentUIToggle* toggle = self.GetComponent();
+                    if (toggle != nullptr) return at(*toggle);
+                    ComponentUIToggle defaults;
+                    return at(defaults);
+                },
+                [at](const ScriptUIToggle& self, const Value& value) {
+                    ComponentUIToggle* toggle = self.GetComponent();
+                    if (toggle == nullptr) return;
+                    at(*toggle) = value;
+                    UIButtonSystem::ApplyLook(*self.level, self.ownerID);
+                });
+        };
+        const auto field = [&property](auto ComponentUIToggle::* member) {
+            return property([member](ComponentUIToggle& toggle) -> auto& { return toggle.*member; });
+        };
+        const auto look = [&property](UIToggleLooks ComponentUIToggle::* looks, auto UIToggleLooks::* member) {
+            return property([looks, member](ComponentUIToggle& toggle) -> auto& { return toggle.*looks.*member; });
+        };
+        const auto readOnly = [](bool ComponentUIToggle::* member) {
+            return luau::readonly_property([member](const ScriptUIToggle& self) {
+                const ComponentUIToggle* toggle = self.GetComponent();
+                return toggle != nullptr && toggle->*member;
+            });
+        };
+
+        constexpr auto off = &ComponentUIToggle::off;
+        constexpr auto on = &ComponentUIToggle::on;
+
+        lua.new_usertype<ScriptUIToggle>(
+            "UIToggle",
+
+            "isValid", luau::property(&ScriptUIToggle::IsValid),
+
+            // Writes the variable too.
+            "state", luau::property(
+                [](const ScriptUIToggle& self) {
+                    const ComponentUIToggle* toggle = self.GetComponent();
+                    return toggle != nullptr && toggle->state;
+                },
+                [](const ScriptUIToggle& self, const bool state) {
+                    if (ComponentUIToggle* toggle = self.GetComponent()) UIButtonSystem::SetToggleState(*self.level, *toggle, state);
+                }),
+
+            "interactable", field(&ComponentUIToggle::interactable),
+            "isHovered", readOnly(&ComponentUIToggle::hovered),
+            "isPressed", readOnly(&ComponentUIToggle::pressed),
+
+            "offNormalColor", look(off, &UIToggleLooks::normalColor),
+            "offHoverColor", look(off, &UIToggleLooks::hoverColor),
+            "offPressedColor", look(off, &UIToggleLooks::pressedColor),
+            "offDisabledColor", look(off, &UIToggleLooks::disabledColor),
+            "offNormalTexture", look(off, &UIToggleLooks::normalTexture),
+            "offHoverTexture", look(off, &UIToggleLooks::hoverTexture),
+            "offPressedTexture", look(off, &UIToggleLooks::pressedTexture),
+            "offDisabledTexture", look(off, &UIToggleLooks::disabledTexture),
+
+            "onNormalColor", look(on, &UIToggleLooks::normalColor),
+            "onHoverColor", look(on, &UIToggleLooks::hoverColor),
+            "onPressedColor", look(on, &UIToggleLooks::pressedColor),
+            "onDisabledColor", look(on, &UIToggleLooks::disabledColor),
+            "onNormalTexture", look(on, &UIToggleLooks::normalTexture),
+            "onHoverTexture", look(on, &UIToggleLooks::hoverTexture),
+            "onPressedTexture", look(on, &UIToggleLooks::pressedTexture),
+            "onDisabledTexture", look(on, &UIToggleLooks::disabledTexture),
+
+            "hoverSound", field(&ComponentUIToggle::hoverSound),
+            "clickSound", field(&ComponentUIToggle::clickSound)
         );
     }
 
@@ -227,7 +378,19 @@ void LuaScriptSystem::RegisterUIComponentBindings(luau::state& lua) {
         "color", luau::property(
             &ScriptUIText::GetColor,
             &ScriptUIText::SetColor
-        )
+        ),
+
+        "drawOrder", FieldProperty<ScriptUIText, &ComponentUIText::drawOrder>(),
+        "alignX", EnumProperty<ScriptUIText, &ComponentUIText::alignX, UITextAlignX::RIGHT>(),
+        "alignY", EnumProperty<ScriptUIText, &ComponentUIText::alignY, UITextAlignY::BOTTOM>(),
+        "wordWrap", FieldProperty<ScriptUIText, &ComponentUIText::wordWrap>(),
+        "shrinkToFit", FieldProperty<ScriptUIText, &ComponentUIText::shrinkToFit>(),
+        "shadow", FieldProperty<ScriptUIText, &ComponentUIText::shadow>(),
+        "shadowColor", FieldProperty<ScriptUIText, &ComponentUIText::shadowColor>(),
+        "shadowOffset", FieldProperty<ScriptUIText, &ComponentUIText::shadowOffset>(),
+        "outline", FieldProperty<ScriptUIText, &ComponentUIText::outline>(),
+        "outlineColor", FieldProperty<ScriptUIText, &ComponentUIText::outlineColor>(),
+        "outlineThickness", FieldProperty<ScriptUIText, &ComponentUIText::outlineThickness>()
     );
 
     RegisterUILayoutMetadata();

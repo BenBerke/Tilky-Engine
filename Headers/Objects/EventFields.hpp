@@ -108,22 +108,30 @@ inline constexpr EventFieldInfo EVENT_FIELDS[] = {
     {FieldComponent::UI_TRANSFORM, "position", "events.field.position", FieldValueKind::VECTOR2},
     {FieldComponent::UI_TRANSFORM, "scale", "events.field.scale", FieldValueKind::VECTOR2},
     {FieldComponent::UI_TRANSFORM, "rotation", "events.field.rotation", FieldValueKind::FLOAT},
+    {FieldComponent::UI_TRANSFORM, "opacity", "editor.ui.transform.opacity", FieldValueKind::FLOAT},
 
     {FieldComponent::UI_SPRITE, "texture", "events.field.texture", FieldValueKind::TEXTURE},
     {FieldComponent::UI_SPRITE, "color", "events.field.color", FieldValueKind::COLOR},
     {FieldComponent::UI_SPRITE, "isActive", "events.field.is_active", FieldValueKind::BOOL},
+    {FieldComponent::UI_SPRITE, "fillAmount", "editor.ui.sprite.fill_amount", FieldValueKind::FLOAT},
+    {FieldComponent::UI_SPRITE, "scrollSpeed", "editor.ui.sprite.scroll_speed", FieldValueKind::VECTOR2},
+    {FieldComponent::UI_SPRITE, "drawOrder", "editor.ui.sprite.draw_order", FieldValueKind::INT},
 
     {FieldComponent::UI_TEXT, "text", "events.field.text", FieldValueKind::STRING},
     {FieldComponent::UI_TEXT, "prefix", "events.field.prefix", FieldValueKind::STRING},
     {FieldComponent::UI_TEXT, "suffix", "events.field.suffix", FieldValueKind::STRING},
     {FieldComponent::UI_TEXT, "fontSize", "events.field.font_size", FieldValueKind::FLOAT},
     {FieldComponent::UI_TEXT, "color", "events.field.color", FieldValueKind::COLOR},
+    {FieldComponent::UI_TEXT, "drawOrder", "editor.ui.sprite.draw_order", FieldValueKind::INT},
 
     {FieldComponent::UI_BUTTON, "interactable", "events.field.interactable", FieldValueKind::BOOL},
     {FieldComponent::UI_BUTTON, "normalColor", "events.field.normal_color", FieldValueKind::COLOR},
     {FieldComponent::UI_BUTTON, "hoverColor", "events.field.hover_color", FieldValueKind::COLOR},
     {FieldComponent::UI_BUTTON, "pressedColor", "events.field.pressed_color", FieldValueKind::COLOR},
     {FieldComponent::UI_BUTTON, "disabledColor", "events.field.disabled_color", FieldValueKind::COLOR},
+
+    {FieldComponent::UI_TOGGLE, "state", "editor.ui.toggle.state", FieldValueKind::BOOL},
+    {FieldComponent::UI_TOGGLE, "interactable", "events.field.interactable", FieldValueKind::BOOL},
 
     {FieldComponent::PATHFINDER, "isActive", "events.field.is_active", FieldValueKind::BOOL},
     {FieldComponent::PATHFINDER, "speed", "events.field.speed", FieldValueKind::FLOAT},

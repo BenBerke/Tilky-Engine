@@ -15,13 +15,10 @@ void main() {
     float s = sin(rotation);
     float c = cos(rotation);
 
-    vec2 rotatedLocalPos;
-    rotatedLocalPos.x = aLocalPos.x * c - aLocalPos.y * s;
-    rotatedLocalPos.y = aLocalPos.x * s + aLocalPos.y * c;
-
-    vec2 local01 = rotatedLocalPos + vec2(0.5);
-
-    vec2 pixelPos = uPosition + local01 * uSize;
+    // Turned in pixels, around the rectangle's centre: turning the unit
+    // square and stretching it afterwards would skew anything not square.
+    vec2 fromCenter = aLocalPos * uSize;
+    vec2 pixelPos = uPosition + uSize * 0.5 + vec2(fromCenter.x * c - fromCenter.y * s, fromCenter.x * s + fromCenter.y * c);
 
     vec2 ndc;
     ndc.x = (pixelPos.x / uScreenSize.x) * 2.0 - 1.0;

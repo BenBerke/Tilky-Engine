@@ -122,7 +122,7 @@ namespace {
             script.publicValues.clear();
             script.schemaHash = 0;
         }
-        else if constexpr (std::is_same_v<T, ComponentUIText> || std::is_same_v<T, ComponentUIButton>) {
+        else if constexpr (std::is_same_v<T, ComponentUIText> || std::is_same_v<T, ComponentUIButton> || std::is_same_v<T, ComponentUIToggle>) {
             if (T *component = entity.AddComponent<T>()) DefaultAssets::ApplyTo(*component);
         }
         else if (!IsSingleComponent<T> || !entity.HasComponent<T>()) entity.AddComponent<T>();
@@ -2955,6 +2955,7 @@ namespace ImGuiDrawFunctions {
         {FieldComponent::UI_SPRITE, "component.ui_sprite"},
         {FieldComponent::UI_TEXT, "component.ui_text"},
         {FieldComponent::UI_BUTTON, "component.ui_button"},
+        {FieldComponent::UI_TOGGLE, "component.ui_toggle"},
         {FieldComponent::PATHFINDER, "component.pathfinder"},
         {FieldComponent::MONSTER_AI, "component.monster_ai"},
         {FieldComponent::PARTICLE_EMITTER, "component.particle_emitter"},
@@ -3219,14 +3220,19 @@ namespace ImGuiDrawFunctions {
     }
 
     // Whether the owner can have a `Payload`: the owner kind fits, the UI
-    // Button events only go on an entity with a UI Button, and the Pathfinder
+    // Button events only go on an entity with a UI Button or UI Toggle, Toggle
+    // events on one with a UI Toggle, and the Pathfinder
     // event and dispatch only on one with a Pathfinder.
     template<typename Payload>
     static bool PayloadAllowedOn(const EventOwnerKind kind, const ID ownerID) {
         if ((Payload::owners & OwnerBit(kind)) == 0) return false;
 
         if constexpr (NeedsUIButton<Payload>)
-            return kind == EventOwnerKind::ENTITY && LevelManager::CurrentLevel().ui_buttons.Has(ownerID);
+            return kind == EventOwnerKind::ENTITY && (LevelManager::CurrentLevel().ui_buttons.Has(ownerID) ||
+                                                      LevelManager::CurrentLevel().ui_toggles.Has(ownerID));
+
+        if constexpr (NeedsUIToggle<Payload>)
+            return kind == EventOwnerKind::ENTITY && LevelManager::CurrentLevel().ui_toggles.Has(ownerID);
 
         if constexpr (NeedsPathfinder<Payload>)
             return kind == EventOwnerKind::ENTITY && LevelManager::CurrentLevel().pathfinders.Has(ownerID);
@@ -3546,7 +3552,9 @@ namespace ImGuiDrawFunctions {
                                std::is_same_v<Payload, PayloadMonsterTargetLost>) return nullptr;
             else if constexpr (std::is_same_v<Payload, PayloadUIButtonClick> || std::is_same_v<Payload, PayloadUIButtonRelease> ||
                                std::is_same_v<Payload, PayloadUIButtonHoverEnter> ||
-                               std::is_same_v<Payload, PayloadUIButtonHoverExit>) return "events.call.instigator.player";
+                               std::is_same_v<Payload, PayloadUIButtonHoverExit> ||
+                               std::is_same_v<Payload, PayloadUIToggleSetTrue> ||
+                               std::is_same_v<Payload, PayloadUIToggleSetFalse>) return "events.call.instigator.player";
             else if constexpr (std::is_same_v<Payload, PayloadTimer> || std::is_same_v<Payload, PayloadConditionMet> ||
                                std::is_same_v<Payload, PayloadOnStart> ||
                                std::is_same_v<Payload, PayloadKeyPress> || std::is_same_v<Payload, PayloadKeyRelease> ||
@@ -4232,6 +4240,7 @@ namespace ImGuiDrawFunctions {
             case FieldComponent::UI_SPRITE: return static_cast<int>(level.ui_sprites.InstancesOf(owner).size());
             case FieldComponent::UI_TEXT: return static_cast<int>(level.ui_texts.InstancesOf(owner).size());
             case FieldComponent::UI_BUTTON: return static_cast<int>(level.ui_buttons.InstancesOf(owner).size());
+            case FieldComponent::UI_TOGGLE: return static_cast<int>(level.ui_toggles.InstancesOf(owner).size());
             case FieldComponent::PATHFINDER: return static_cast<int>(level.pathfinders.InstancesOf(owner).size());
             case FieldComponent::MONSTER_AI: return static_cast<int>(level.monsterAIs.InstancesOf(owner).size());
             case FieldComponent::PARTICLE_EMITTER: return static_cast<int>(level.particleEmitters.InstancesOf(owner).size());
@@ -7983,7 +7992,8 @@ namespace ImGuiDrawFunctions {
 
     // The Parent field, like a sector's Parent Sector: picked from the list
     // or with Pick. Attaching keeps the entity where it is; from then on it
-    // follows the parent (Level::UpdateEntityParenting).
+    // follows the parent (Level::UpdateEntityParenting, or
+    // UISystem::UpdateAllTransforms for a UI entity under a UI entity).
     static void DrawEntityParentField(Entity &entity) {
         ImGui::PushID("EntityParent");
 
@@ -8007,10 +8017,12 @@ namespace ImGuiDrawFunctions {
 
         const bool parentPicked = DrawLevelObjectRefField(
             Get("entity.parent_field").c_str(), requestedParent, parentPreview,
-            MapEditorInternal::ObjectPickKind::ENTITY, "editor.tooltip.entity.parent",
+            MapEditorInternal::ObjectPickKind::ENTITY,
+            entity.HasComponent<ComponentUITransform>() ? "editor.tooltip.ui.parent" : "editor.tooltip.entity.parent",
             [&level, entityID](ID &id, bool &changed) {
                 for (const Entity &candidate : level.entities) {
-                    // UI entities, the entity itself and its descendants can't be one.
+                    // Not the entity itself, its descendants, or one of the other
+                    // kind (UI entities only go under UI entities).
                     if (!level.CanParentEntity(entityID, candidate.id)) continue;
 
                     if (SearchCombo::Item(DescribeEntity(candidate).c_str(), candidate.id == id)) {
@@ -8314,6 +8326,7 @@ namespace ImGuiDrawFunctions {
                         c->position = defaults.position;
                         c->rotation = defaults.rotation;
                         c->scale = defaults.scale;
+                        c->opacity = defaults.opacity;
                         c->anchorMin = defaults.anchorMin;
                         c->anchorMax = defaults.anchorMax;
                         c->pivot = defaults.pivot;
@@ -8547,9 +8560,9 @@ namespace ImGuiDrawFunctions {
                 PrefabField prefabField("tags");
                 DrawTagsEditor(entity.tagIds);
             }
-            // Parent: world entities only. Per instance, never a prefab
-            // field, and not inside a prefab (it has nothing to follow).
-            if (entity.componentsMask.test(static_cast<size_t>(CMP_TRANSFORM)) && !LevelManager::IsCurrentLevelScoped())
+            // Parent. Per instance, never a prefab field, and not inside a
+            // prefab (it has nothing to follow). A UI layout's entities have one.
+            if (!LevelManager::IsCurrentLevelScoped() || (uiEntity && MapEditorInternal::UIEditedLayout() == &LevelManager::CurrentLevel()))
                 DrawEntityParentField(entity);
             {
                 PrefabField prefabField("state");
@@ -8734,6 +8747,13 @@ namespace ImGuiDrawFunctions {
         if (ResetIconButton("##UIRotation")) transform.rotation = 0.0f;
 
         {
+            PrefabField prefabField("opacity");
+            ImGui::SliderFloat(LabelRow(Get("editor.ui.transform.opacity")).c_str(), &transform.opacity, 0.0f, 1.0f, "%.2f",
+                               ImGuiSliderFlags_AlwaysClamp);
+            Tooltip(Get("editor.ui.transform.tooltip_opacity").c_str());
+        }
+
+        {
             // No limits: a negative scale flips the element. In pixels, so whole steps.
             PrefabField prefabField("scale");
             if (Float2Row(Get("editor.ui.transform.scale"), "##UIScale", &transform.scale.x, 1.0f, 0.0f, 0.0f, "%.1f",
@@ -8787,6 +8807,144 @@ namespace ImGuiDrawFunctions {
         EndSection();
     }
 
+    constexpr std::pair<UIFillMode, const char *> kUIFillModeOptions[] = {
+        {UIFillMode::NONE, "editor.ui.sprite.fill.none"},
+        {UIFillMode::HORIZONTAL, "editor.ui.sprite.fill.horizontal"},
+        {UIFillMode::VERTICAL, "editor.ui.sprite.fill.vertical"},
+        {UIFillMode::RADIAL, "editor.ui.sprite.fill.radial"}
+    };
+
+    constexpr std::pair<UIFillOrigin, const char *> kUIFillHorizontalOrigins[] = {
+        {UIFillOrigin::LEFT, "editor.ui.sprite.origin.left"},
+        {UIFillOrigin::RIGHT, "editor.ui.sprite.origin.right"}
+    };
+
+    constexpr std::pair<UIFillOrigin, const char *> kUIFillVerticalOrigins[] = {
+        {UIFillOrigin::BOTTOM, "editor.ui.sprite.origin.bottom"},
+        {UIFillOrigin::TOP, "editor.ui.sprite.origin.top"}
+    };
+
+    constexpr std::pair<UIFillOrigin, const char *> kUIFillRadialOrigins[] = {
+        {UIFillOrigin::TOP, "editor.ui.sprite.origin.top"},
+        {UIFillOrigin::RIGHT, "editor.ui.sprite.origin.right"},
+        {UIFillOrigin::BOTTOM, "editor.ui.sprite.origin.bottom"},
+        {UIFillOrigin::LEFT, "editor.ui.sprite.origin.left"}
+    };
+
+    constexpr std::pair<UITextAlignX, const char *> kUITextAlignXOptions[] = {
+        {UITextAlignX::LEFT, "editor.ui.text.align.left"},
+        {UITextAlignX::CENTER, "editor.ui.text.align.center"},
+        {UITextAlignX::RIGHT, "editor.ui.text.align.right"}
+    };
+
+    constexpr std::pair<UITextAlignY, const char *> kUITextAlignYOptions[] = {
+        {UITextAlignY::TOP, "editor.ui.text.align.top"},
+        {UITextAlignY::MIDDLE, "editor.ui.text.align.middle"},
+        {UITextAlignY::BOTTOM, "editor.ui.text.align.bottom"}
+    };
+
+    static void DrawUIDrawOrder(int &drawOrder) {
+        PrefabField prefabField("drawOrder");
+        ImGui::DragInt(LabelRow(Get("editor.ui.sprite.draw_order")).c_str(), &drawOrder, 0.1f);
+        Tooltip(Get("editor.tooltip.ui.sprite.draw_order").c_str());
+    }
+
+    // How much of the image is drawn: a mode, where it starts and an amount,
+    // typed or from variables.
+    static void DrawUISpriteFill(ComponentUISprite &sprite) {
+        BeginSection(Get("editor.ui.sprite.fill").c_str());
+        {
+            PrefabField prefabField("fillMode");
+            if (DrawEnumCombo(LabelRow(Get("editor.ui.sprite.fill_mode")).c_str(), sprite.fillMode, kUIFillModeOptions))
+                sprite.fillOrigin = sprite.fillMode == UIFillMode::VERTICAL ? UIFillOrigin::BOTTOM
+                                  : sprite.fillMode == UIFillMode::RADIAL ? UIFillOrigin::TOP : UIFillOrigin::LEFT;
+            Tooltip(Get("editor.tooltip.ui.sprite.fill_mode").c_str());
+        }
+
+        if (sprite.fillMode != UIFillMode::NONE) {
+            {
+                PrefabField prefabField("fillOrigin");
+                const std::string label = LabelRow(Get("editor.ui.sprite.fill_origin"));
+                if (sprite.fillMode == UIFillMode::HORIZONTAL) DrawEnumCombo(label.c_str(), sprite.fillOrigin, kUIFillHorizontalOrigins);
+                else if (sprite.fillMode == UIFillMode::VERTICAL) DrawEnumCombo(label.c_str(), sprite.fillOrigin, kUIFillVerticalOrigins);
+                else DrawEnumCombo(label.c_str(), sprite.fillOrigin, kUIFillRadialOrigins);
+                Tooltip(Get("editor.tooltip.ui.sprite.fill_origin").c_str());
+            }
+            if (sprite.fillMode == UIFillMode::RADIAL) {
+                PrefabField prefabField("fillClockwise");
+                CheckboxRow(Get("editor.ui.sprite.fill_clockwise").c_str(), &sprite.fillClockwise);
+                Tooltip(Get("editor.tooltip.ui.sprite.fill_clockwise").c_str());
+            }
+
+            if (sprite.fillVariable == 0) {
+                PrefabField prefabField("fillAmount");
+                ImGui::SliderFloat(LabelRow(Get("editor.ui.sprite.fill_amount")).c_str(), &sprite.fillAmount, 0.0f, 1.0f, "%.2f",
+                                   ImGuiSliderFlags_AlwaysClamp);
+                Tooltip(Get("editor.tooltip.ui.sprite.fill_amount").c_str());
+            }
+            {
+                PrefabField prefabField("fillVariable");
+                RowLabel(Get("editor.ui.sprite.fill_variable").c_str());
+                DrawEventVariablePicker("##FillVariable", sprite.fillVariable, -FLT_MIN);
+                Tooltip(Get("editor.tooltip.ui.sprite.fill_variable").c_str());
+            }
+            if (sprite.fillVariable != 0) {
+                {
+                    PrefabField prefabField("fillMaxVariable");
+                    RowLabel(Get("editor.ui.sprite.fill_max_variable").c_str());
+                    DrawEventVariablePicker("##FillMaxVariable", sprite.fillMaxVariable, -FLT_MIN);
+                    Tooltip(Get("editor.tooltip.ui.sprite.fill_max_variable").c_str());
+                }
+                if (sprite.fillMaxVariable == 0) {
+                    PrefabField prefabField("fillMax");
+                    ImGui::DragFloat(LabelRow(Get("editor.ui.sprite.fill_max")).c_str(), &sprite.fillMax, 1.0f, 0.0f, 0.0f, "%.2f");
+                    Tooltip(Get("editor.tooltip.ui.sprite.fill_max").c_str());
+                }
+                SmallMetaText("%s %.0f%%", Get("editor.ui.text.shows").c_str(), LevelManager::CurrentLevel().ShownFillAmount(sprite) * 100.0f);
+            }
+        }
+        EndSection();
+    }
+
+    // How the texture is put on the rectangle.
+    static void DrawUISpriteImageFields(ComponentUISprite &sprite) {
+        BeginSection(Get("editor.ui.sprite.image").c_str());
+        ImGui::BeginDisabled(sprite.tiled);
+        {
+            PrefabField prefabField("keepAspect");
+            CheckboxRow(Get("editor.ui.sprite.keep_aspect").c_str(), &sprite.keepAspect);
+            Tooltip(Get("editor.tooltip.ui.sprite.keep_aspect").c_str());
+        }
+        ImGui::EndDisabled();
+        {
+            PrefabField prefabField("tiled");
+            CheckboxRow(Get("editor.ui.sprite.tiled").c_str(), &sprite.tiled);
+            Tooltip(Get("editor.tooltip.ui.sprite.tiled").c_str());
+        }
+        if (sprite.tiled) {
+            PrefabField prefabField("tileScale");
+            ImGui::DragFloat(LabelRow(Get("editor.ui.sprite.tile_scale")).c_str(), &sprite.tileScale, 0.01f, 0.01f, 100.0f, "%.2f",
+                             ImGuiSliderFlags_AlwaysClamp);
+            Tooltip(Get("editor.tooltip.ui.sprite.tile_scale").c_str());
+        }
+        {
+            PrefabField prefabField("flipX");
+            CheckboxRow(Get("editor.ui.sprite.flip_x").c_str(), &sprite.flipX);
+            Tooltip(Get("editor.tooltip.ui.sprite.flip_x").c_str());
+        }
+        {
+            PrefabField prefabField("flipY");
+            CheckboxRow(Get("editor.ui.sprite.flip_y").c_str(), &sprite.flipY);
+            Tooltip(Get("editor.tooltip.ui.sprite.flip_y").c_str());
+        }
+        {
+            PrefabField prefabField("scrollSpeed");
+            if (Float2Row(Get("editor.ui.sprite.scroll_speed"), "##ScrollSpeed", &sprite.scrollSpeed.x, 0.01f, 0.0f, 0.0f, "%.2f",
+                          "editor.tooltip.ui.sprite.scroll_speed").reset) sprite.scrollSpeed = {0.0f, 0.0f};
+        }
+        EndSection();
+    }
+
     // `transform` is the owner's, for Set Native Size; may be null.
     static void DrawUISpriteFields(ComponentUISprite &sprite, ComponentUITransform *transform) {
         {
@@ -8825,11 +8983,72 @@ namespace ImGuiDrawFunctions {
             CheckboxRow(Get("editor.ui.sprite.fill_when_empty").c_str(), &sprite.fillWhenEmpty);
             Tooltip(Get("editor.tooltip.ui.sprite.fill_when_empty").c_str());
         }
+        DrawUIDrawOrder(sprite.drawOrder);
+
+        DrawUISpriteFill(sprite);
+        DrawUISpriteImageFields(sprite);
+    }
+
+    // Where the text sits in its rectangle, and how it stands out.
+    static void DrawUITextStyleFields(ComponentUIText &text) {
+        BeginSection(Get("editor.ui.text.layout").c_str());
         {
-            PrefabField prefabField("drawOrder");
-            ImGui::DragInt(LabelRow(Get("editor.ui.sprite.draw_order")).c_str(), &sprite.drawOrder, 0.1f);
-            Tooltip(Get("editor.tooltip.ui.sprite.draw_order").c_str());
+            PrefabField prefabField("alignX");
+            DrawEnumCombo(LabelRow(Get("editor.ui.text.align_x")).c_str(), text.alignX, kUITextAlignXOptions);
+            Tooltip(Get("editor.tooltip.ui.text.align_x").c_str());
         }
+        {
+            PrefabField prefabField("alignY");
+            DrawEnumCombo(LabelRow(Get("editor.ui.text.align_y")).c_str(), text.alignY, kUITextAlignYOptions);
+            Tooltip(Get("editor.tooltip.ui.text.align_y").c_str());
+        }
+        {
+            PrefabField prefabField("wordWrap");
+            CheckboxRow(Get("editor.ui.text.word_wrap").c_str(), &text.wordWrap);
+            Tooltip(Get("editor.tooltip.ui.text.word_wrap").c_str());
+        }
+        {
+            PrefabField prefabField("shrinkToFit");
+            CheckboxRow(Get("editor.ui.text.shrink_to_fit").c_str(), &text.shrinkToFit);
+            Tooltip(Get("editor.tooltip.ui.text.shrink_to_fit").c_str());
+        }
+        EndSection();
+
+        BeginSection(Get("editor.ui.text.effects").c_str());
+        {
+            PrefabField prefabField("shadow");
+            CheckboxRow(Get("editor.ui.text.shadow").c_str(), &text.shadow);
+            Tooltip(Get("editor.tooltip.ui.text.shadow").c_str());
+        }
+        if (text.shadow) {
+            {
+                PrefabField prefabField("shadowColor");
+                UIColorRow(Get("editor.ui.text.shadow_color"), text.shadowColor, "editor.tooltip.ui.text.shadow_color");
+            }
+            {
+                PrefabField prefabField("shadowOffset");
+                if (Float2Row(Get("editor.ui.text.shadow_offset"), "##ShadowOffset", &text.shadowOffset.x, 0.1f, 0.0f, 0.0f, "%.1f",
+                              "editor.tooltip.ui.text.shadow_offset").reset) text.shadowOffset = ComponentUIText{}.shadowOffset;
+            }
+        }
+        {
+            PrefabField prefabField("outline");
+            CheckboxRow(Get("editor.ui.text.outline").c_str(), &text.outline);
+            Tooltip(Get("editor.tooltip.ui.text.outline").c_str());
+        }
+        if (text.outline) {
+            {
+                PrefabField prefabField("outlineColor");
+                UIColorRow(Get("editor.ui.text.outline_color"), text.outlineColor, "editor.tooltip.ui.text.outline_color");
+            }
+            {
+                PrefabField prefabField("outlineThickness");
+                ImGui::DragFloat(LabelRow(Get("editor.ui.text.outline_thickness")).c_str(), &text.outlineThickness, 0.05f, 0.0f, 50.0f, "%.1f",
+                                 ImGuiSliderFlags_AlwaysClamp);
+                Tooltip(Get("editor.tooltip.ui.text.outline_thickness").c_str());
+            }
+        }
+        EndSection();
     }
 
     static void DrawUITextFields(ComponentUIText &text) {
@@ -8860,6 +9079,9 @@ namespace ImGuiDrawFunctions {
             PrefabField prefabField("color");
             UIColorRow(Get("editor.ui.text.color"), text.color, "editor.tooltip.ui.text.color");
         }
+        DrawUIDrawOrder(text.drawOrder);
+
+        DrawUITextStyleFields(text);
 
         // Instead of the text above: prefix + a variable's value + suffix.
         BeginSection(Get("editor.ui.text.variable_section").c_str());
@@ -8890,7 +9112,8 @@ namespace ImGuiDrawFunctions {
 
     // One state's tint and texture.
     static void DrawUIButtonState(const char *labelKey, const char *tooltipKey, const char *colorField, Vector4 &color,
-                                  const char *textureField, std::string &texture) {
+                                  const char *textureField, std::string &texture,
+                                  const char *textureTooltipKey = "editor.tooltip.ui.button.texture") {
         ImGui::PushID(colorField);
         BeginSection(Get(labelKey).c_str());
         {
@@ -8901,14 +9124,31 @@ namespace ImGuiDrawFunctions {
             PrefabField prefabField(textureField);
             RowLabel(Get("editor.ui.button.texture").c_str());
             MapEditorInternal::DrawTextureThumbnailField(texture, MapEditorInternal::textureFieldSize,
-                                                         Get("editor.tooltip.ui.button.texture").c_str());
+                                                         Get(textureTooltipKey).c_str());
         }
         EndSection();
         ImGui::PopID();
     }
 
+    // A button's or toggle's.
+    static void DrawUIButtonSounds(std::string &hoverSound, std::string &clickSound) {
+        BeginSection(Get("editor.ui.button.sounds").c_str());
+        {
+            PrefabField prefabField("hoverSound");
+            MapEditorInternal::DrawAssetField(Get("editor.ui.button.hover_sound").c_str(), hoverSound, AssetKind::Sound);
+            Tooltip(Get("editor.tooltip.ui.button.hover_sound").c_str());
+        }
+        {
+            PrefabField prefabField("clickSound");
+            MapEditorInternal::DrawAssetField(Get("editor.ui.button.click_sound").c_str(), clickSound, AssetKind::Sound);
+            Tooltip(Get("editor.tooltip.ui.button.click_sound").c_str());
+        }
+        EndSection();
+    }
+
     static void DrawUIButtonFields(Entity &entity, ComponentUIButton &button) {
-        if (LevelManager::CurrentLevel().ui_buttons.Get(entity.id) != &button) WarningText(Get("editor.ui.button.not_first").c_str());
+        if (LevelManager::CurrentLevel().ui_toggles.Has(entity.id)) WarningText(Get("editor.ui.button.has_toggle").c_str());
+        else if (LevelManager::CurrentLevel().ui_buttons.Get(entity.id) != &button) WarningText(Get("editor.ui.button.not_first").c_str());
         else if (!entity.HasComponent<ComponentUISprite>()) WarningText(Get("editor.ui.button.no_sprite").c_str());
 
         {
@@ -8926,18 +9166,75 @@ namespace ImGuiDrawFunctions {
         DrawUIButtonState("editor.ui.button.disabled", "editor.tooltip.ui.button.disabled",
                           "disabledColor", button.disabledColor, "disabledTexture", button.disabledTexture);
 
-        BeginSection(Get("editor.ui.button.sounds").c_str());
+        DrawUIButtonSounds(button.hoverSound, button.clickSound);
+    }
+
+    // One of a toggle's two sets of looks. `jsonNames`: the colour and texture
+    // fields' names in the level file, state by state.
+    static void DrawUIToggleLooks(const char *titleKey, UIToggleLooks &looks, const std::array<const char *, 8> &jsonNames,
+                                  const char *textureNoteKey) {
+        ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+        if (!MiniHeader(Get(titleKey).c_str())) return;
+
+        if (textureNoteKey != nullptr) {
+            ImGui::PushTextWrapPos(0.0f);
+            SmallMetaText("%s", Get(textureNoteKey).c_str());
+            ImGui::PopTextWrapPos();
+        }
+
+        const char *textureTooltip = "editor.tooltip.ui.toggle.texture";
+        DrawUIButtonState("editor.ui.button.normal", "editor.tooltip.ui.button.normal",
+                          jsonNames[0], looks.normalColor, jsonNames[1], looks.normalTexture, textureTooltip);
+        DrawUIButtonState("editor.ui.button.hover", "editor.tooltip.ui.toggle.hover",
+                          jsonNames[2], looks.hoverColor, jsonNames[3], looks.hoverTexture, textureTooltip);
+        DrawUIButtonState("editor.ui.button.pressed", "editor.tooltip.ui.toggle.pressed",
+                          jsonNames[4], looks.pressedColor, jsonNames[5], looks.pressedTexture, textureTooltip);
+        DrawUIButtonState("editor.ui.button.disabled", "editor.tooltip.ui.button.disabled",
+                          jsonNames[6], looks.disabledColor, jsonNames[7], looks.disabledTexture, textureTooltip);
+        ImGui::TreePop();
+    }
+
+    static void DrawUIToggleFields(Entity &entity, ComponentUIToggle &toggle) {
+        Level &level = LevelManager::CurrentLevel();
+
+        if (level.ui_toggles.Get(entity.id) != &toggle) WarningText(Get("editor.ui.toggle.not_first").c_str());
+        else if (!entity.HasComponent<ComponentUISprite>()) WarningText(Get("editor.ui.toggle.no_sprite").c_str());
+
         {
-            PrefabField prefabField("hoverSound");
-            MapEditorInternal::DrawAssetField(Get("editor.ui.button.hover_sound").c_str(), button.hoverSound, AssetKind::Sound);
-            Tooltip(Get("editor.tooltip.ui.button.hover_sound").c_str());
+            PrefabField prefabField("interactable");
+            CheckboxRow(Get("editor.ui.button.interactable").c_str(), &toggle.interactable);
+            Tooltip(Get("editor.tooltip.ui.toggle.interactable").c_str());
+        }
+
+        // With a variable the level starts with the variable's value, so
+        // that's what shows.
+        const float *value = toggle.variable != 0 ? level.GetEventVariableValue(toggle.variable) : nullptr;
+        {
+            PrefabField prefabField("state");
+            if (value != nullptr) {
+                bool shown = *value != 0.0f;
+                ImGui::BeginDisabled();
+                CheckboxRow(Get("editor.ui.toggle.state").c_str(), &shown);
+                ImGui::EndDisabled();
+            }
+            else CheckboxRow(Get("editor.ui.toggle.state").c_str(), &toggle.state);
+            Tooltip(Get(value != nullptr ? "editor.tooltip.ui.toggle.state_from_variable" : "editor.tooltip.ui.toggle.state").c_str());
         }
         {
-            PrefabField prefabField("clickSound");
-            MapEditorInternal::DrawAssetField(Get("editor.ui.button.click_sound").c_str(), button.clickSound, AssetKind::Sound);
-            Tooltip(Get("editor.tooltip.ui.button.click_sound").c_str());
+            PrefabField prefabField("variable");
+            RowLabel(Get("editor.ui.toggle.variable").c_str());
+            DrawEventVariablePicker("##ToggleVariable", toggle.variable, -FLT_MIN);
+            Tooltip(Get("editor.tooltip.ui.toggle.variable").c_str());
         }
-        EndSection();
+
+        DrawUIToggleLooks("editor.ui.toggle.off", toggle.off,
+                          {"offNormalColor", "offNormalTexture", "offHoverColor", "offHoverTexture",
+                           "offPressedColor", "offPressedTexture", "offDisabledColor", "offDisabledTexture"}, nullptr);
+        DrawUIToggleLooks("editor.ui.toggle.on", toggle.on,
+                          {"onNormalColor", "onNormalTexture", "onHoverColor", "onHoverTexture",
+                           "onPressedColor", "onPressedTexture", "onDisabledColor", "onDisabledTexture"}, "editor.ui.toggle.on_textures");
+
+        DrawUIButtonSounds(toggle.hoverSound, toggle.clickSound);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -9020,6 +9317,9 @@ namespace ImGuiDrawFunctions {
         }
         else if (componentType == CMP_UI_BUTTON) {
             if (auto *c = entity.GetComponentInstance<ComponentUIButton>(instanceID)) DrawUIButtonFields(entity, *c);
+        }
+        else if (componentType == CMP_UI_TOGGLE) {
+            if (auto *c = entity.GetComponentInstance<ComponentUIToggle>(instanceID)) DrawUIToggleFields(entity, *c);
         }
 
         // ════════════════════════════════════════════════════════════════════

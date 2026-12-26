@@ -62,8 +62,19 @@ void Vulkan::SetEditor2DClip(const Editor2D::Frame& frame, const bool clip) {
 void Vulkan::DrawEditor2DOverlay(const Editor2D::Frame& frame, const int layer, const VkDeviceAddress buffers[]) {
     bool bound = false;
 
-    for (const Editor2D::OverlayRun& run : frame.overlayRuns) {
+    // The layer's labels, between the runs they were ordered between.
+    const std::vector<std::uint32_t> labelRuns = frame.LabelRuns(layer);
+    size_t nextLabels = 0;
+
+    for (size_t index = 0; index < frame.overlayRuns.size(); ++index) {
+        const Editor2D::OverlayRun& run = frame.overlayRuns[index];
         if (static_cast<int>(run.layer) != layer || run.count == 0) continue;
+
+        for (; nextLabels < labelRuns.size() && labelRuns[nextLabels] <= index; ++nextLabels) {
+            SetEditor2DClip(frame, false);
+            DrawEditor2DLabels(frame, layer, {labelRuns[nextLabels]});
+            bound = false;
+        }
 
         if (!bound) {
             UseProgram(editor2DPrograms[PASS_OVERLAY].get());
@@ -82,15 +93,15 @@ void Vulkan::DrawEditor2DOverlay(const Editor2D::Frame& frame, const int layer, 
     }
 
     SetEditor2DClip(frame, false);
-    DrawEditor2DLabels(frame, layer);
+    for (; nextLabels < labelRuns.size(); ++nextLabels) DrawEditor2DLabels(frame, layer, {labelRuns[nextLabels]});
 }
 
-void Vulkan::DrawEditor2DLabels(const Editor2D::Frame& frame, const int layer) {
+void Vulkan::DrawEditor2DLabels(const Editor2D::Frame& frame, const int layer, const Editor2D::LabelBatch& batch) {
     if (frame.labels.empty() || defaultFontFace == nullptr) return;
 
     std::vector<PlacedEditor2DLabel> placed;
     std::vector<Editor2D::GpuOverlayVertex> backdrops;
-    LayoutEditor2DLabels(frame, layer, placed, backdrops);
+    LayoutEditor2DLabels(frame, layer, batch, placed, backdrops);
 
     if (!backdrops.empty()) {
         UseProgram(editor2DPrograms[PASS_OVERLAY].get());
@@ -283,7 +294,7 @@ void Vulkan::DrawEditor2D(const Editor2D::Frame& frame) {
     }
 
     DrawEditor2DOverlay(frame, static_cast<int>(Layer::Top), buffers);
-    DrawEditor2DLabels(frame, static_cast<int>(Layer::Count));
+    DrawEditor2DLabels(frame, static_cast<int>(Layer::Count), {});
 
     state.blendFunc = Blend::Alpha;
     wireframe = savedWireframe;

@@ -68,6 +68,29 @@ layout(location = 1) out vec4 MaskColor;
 uniform int uShaderMask;
 uniform int uMaskGhost;
 
+// UISystem::ImageDraw. vUV is 0..1 across the rectangle, from its top left.
+uniform vec2 uUVScale;
+uniform vec2 uUVOffset;
+uniform int uRepeat;
+uniform int uFillMode;      // UIFillMode: 0 none, 1 horizontal, 2 vertical, 3 radial
+uniform int uFillOrigin;    // UIFillOrigin: 0 left, 1 right, 2 bottom, 3 top
+uniform int uFillClockwise;
+uniform float uFillAmount;
+
+bool InsideFill(vec2 at) {
+    if (uFillMode == 1) return uFillOrigin == 1 ? at.x >= 1.0 - uFillAmount : at.x <= uFillAmount;
+    if (uFillMode == 2) return uFillOrigin == 3 ? at.y <= uFillAmount : at.y >= 1.0 - uFillAmount;
+    if (uFillMode != 3) return true;
+
+    // Turns clockwise from the top (y goes down), then from the origin.
+    vec2 ray = at - vec2(0.5);
+    float turns = (ray.x == 0.0 && ray.y == 0.0) ? 0.0 : atan(ray.x, -ray.y) / 6.28318530718;
+    float start = uFillOrigin == 3 ? 0.0 : (uFillOrigin == 1 ? 0.25 : (uFillOrigin == 2 ? 0.5 : 0.75));
+    turns -= start;
+    if (uFillClockwise == 0) turns = -turns;
+    return fract(turns) < uFillAmount;
+}
+
 vec4 SampleAtlas(int textureIndex, vec2 uv) {
     if (textureIndex < 0 || textureIndex >= uTextureCount) {
         return vec4(1.0, 0.0, 1.0, 1.0); // magenta = invalid texture
@@ -79,19 +102,24 @@ vec4 SampleAtlas(int textureIndex, vec2 uv) {
         return vec4(1.0, 0.0, 1.0, 1.0); // magenta = unloaded texture
     }
 
-    return SampleAtlasGrad(region, clamp(uv, vec2(0.0), vec2(1.0)), dFdx(uv), dFdy(uv));
+    // Derivatives of the coordinates before they wrap: the jump between two
+    // repeats would pick the smallest mip level along the seam.
+    vec2 wrapped = uRepeat != 0 ? fract(uv) : clamp(uv, vec2(0.0), vec2(1.0));
+    return SampleAtlasGrad(region, wrapped, dFdx(uv), dFdy(uv));
 }
 
 void main() {
     vec4 baseColor = vec4(1.0);
 
     if (uUseTexture == 1) {
-        baseColor = SampleAtlas(uTextureIndex, vUV);
+        baseColor = SampleAtlas(uTextureIndex, vUV * uUVScale + uUVOffset);
 
         if (baseColor.a < 0.1) {
             discard;
         }
     }
+
+    if (!InsideFill(vUV)) discard;
 
     FragColor = baseColor * uColor;
     MaskColor = vec4(float(uShaderMask & 255) / 255.0, 0.0, 0.0, 1.0);

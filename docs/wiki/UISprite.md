@@ -8,8 +8,8 @@ icons, a logo. It fills the rectangle of the entity's [UI Transform](UITransform
 ## How it works
 
 - The texture is stretched to fill the UI Transform's rectangle exactly (`resolvedPosition`,
-  `resolvedSize`). For an undistorted picture, give the UI Transform the same aspect ratio as the
-  image.
+  `resolvedSize`). For an undistorted picture, turn on **Keep Aspect**, or give the UI Transform
+  the same aspect ratio as the image.
 - It turns with the UI Transform's `rotation`.
 - It isn't affected by any sector's light. The texture's own transparency is kept.
 - **Color** multiplies the texture. Its alpha makes the whole image see-through: `0.5` is half
@@ -17,12 +17,12 @@ icons, a logo. It fills the rectangle of the entity's [UI Transform](UITransform
 - With no texture, the Image is a solid rectangle of its **Color**: panels, bars, fades. Turn
   **Fill When Empty** off and it draws nothing until it has a texture, for an image a script fills
   in later. The UI Editor shows it only as an outline, when hovered or selected.
-- **Draw Order** decides which image is on top: higher draws over lower, across all UI, whichever
-  UI layout each image is in. With equal numbers, UI layouts draw in their World Settings order and
+- **Draw Order** decides what is on top: higher draws over lower, across all UI, whichever UI layout
+  each image is in. [Texts](UIText.md) are in the same order; with equal numbers a text is on top of
+  the images. Otherwise, with equal numbers, UI layouts draw in their World Settings order and
   the level's own UI is on top. Images spawned from a script count as the level's own UI, so give
   them a negative Draw Order to put them under a HUD.
-- Images are drawn before [Text](UIText.md), so text is always on top of every image, whatever the
-  Draw Order.
+- The UI Transform's **Opacity**, and its parents', are multiplied with the alpha.
 - An inactive image (**Is Active** off) isn't drawn in the game. The UI Editor still shows it,
   faded, so you can find and select it.
 - Like every image in `Assets`, it is packed into the texture atlas when the level loads.
@@ -38,9 +38,46 @@ In the **UI Editor**, the component shows up as **Sprite** (**Add Sprite Compone
 | **Color** | `color` | RGBA, `0..1`, default `1, 1, 1, 1`. Multiplied with the texture; alpha below `1` makes it see-through. |
 | **Is Active** | `isActive` | On by default. Off = not drawn in the game. |
 | **Draw Order** | `drawOrder` | Whole number, default `0`. Higher draws on top of lower. Negative numbers are fine. |
+| **Fill Mode**, **Fill From**, **Clockwise**, **Fill Amount** | `fillMode`, `fillOrigin`, `fillClockwise`, `fillAmount` | See [Fill](#fill). |
+| **Fill From Variable**, **Max From Variable**, **Max** | `fillMax` (the variables are set in the editor) | See [Fill](#fill). |
+| **Keep Aspect** | `keepAspect` | Draws the texture in its own proportions, as big as fits, in the middle of the rectangle. |
+| **Tiled**, **Tile Scale** | `tiled`, `tileScale` | Repeats the texture from the top-left corner instead of stretching it. Tile Scale `1` is the texture's own size in pixels (scaled too with **Scale UI With Screen**). |
+| **Flip X / Flip Y** | `flipX`, `flipY` | Mirrors the texture. |
+| **Scroll Speed** | `scrollSpeed` | Slides the texture right and down, in textures per second. Runs in real time, also while the game is paused. The UI panel shows it standing still. |
 
 **Set Native Size** sizes the UI Transform to the texture's own pixel size (not while the anchors
 stretch it).
+
+## Fill
+
+A fill draws only part of the image, for health bars, progress bars and cooldowns. The rest is cut
+off, not squashed.
+
+| Fill Mode | Fill From |
+|---|---|
+| **Horizontal** | Left or Right |
+| **Vertical** | Bottom or Top |
+| **Radial** | Any side; it goes round the centre, **Clockwise** or not |
+
+**Fill Amount** is how much is drawn, from `0` (nothing) to `1` (all of it).
+
+**Fill From Variable** follows an event variable instead: the fill is its value divided by **Max
+From Variable**'s value, or by the number **Max** without one. A health bar is then an Image with
+Fill Mode Horizontal and Fill From Variable `Health`, and needs no script.
+
+```lua
+-- Scripts/UI/Cooldown.lua (UI entity with an Image, Fill Mode Radial)
+public number seconds = 5
+
+local left = 0
+
+public function Begin() left = seconds end
+
+function Update()
+    left = math.max(0, left - GameTime.deltaTime)
+    entity.uiSprite.fillAmount = left / seconds
+end
+```
 
 ## Scripting
 
@@ -52,6 +89,14 @@ stretch it).
 | `color` | Vector4 | read/write | RGBA, each `0..1`. `color.w` is the alpha. A colour read from `color` is a copy, so change it and assign it back. |
 | `drawOrder` | integer | read/write | Higher draws on top of lower, across all UI. Takes effect on the next frame. |
 | `fillWhenEmpty` | boolean | read/write | `false` draws nothing while there's no texture. |
+| `fillMode` | UIFillMode | read/write | `UIFillMode.None`, `Horizontal`, `Vertical` or `Radial`. |
+| `fillOrigin` | UIFillOrigin | read/write | `UIFillOrigin.Left`, `Right`, `Bottom` or `Top`. |
+| `fillClockwise` | boolean | read/write | Radial only. |
+| `fillAmount` | number | read/write | `0..1`. Not used with Fill From Variable. |
+| `fillMax` | number | read/write | The variable's value that is a full image. |
+| `keepAspect`, `tiled`, `flipX`, `flipY` | boolean | read/write | |
+| `tileScale` | number | read/write | |
+| `scrollSpeed` | Vector2 | read/write | Textures per second, right and down. |
 
 Switching images from a script works like any other texture change: any image in `Assets` can be
 used (see the note on the [Sprite](Sprite.md) page).

@@ -512,14 +512,14 @@ namespace {
                 "The script keeps running: Start doesn't run again."}},
 
             {&ScriptInstance::onClickFunction, {"OnClick", CallbackOwner::Entity, {},
-                "UI Button: called when the left mouse button goes down on this entity's button. "
+                "UI Button or UI Toggle: called when the left mouse button goes down on this entity's button. "
                 "Only while the cursor is unlocked and visible, and the button is interactable."}},
             {&ScriptInstance::onReleaseFunction, {"OnRelease", CallbackOwner::Entity, {},
-                "UI Button: called when the left mouse button is let go after a click on this button, wherever the cursor is by then."}},
+                "UI Button or UI Toggle: called when the left mouse button is let go after a click on this button, wherever the cursor is by then."}},
             {&ScriptInstance::onHoverEnterFunction, {"OnHoverEnter", CallbackOwner::Entity, {},
-                "UI Button: called when the cursor comes onto this button (the topmost one under it)."}},
+                "UI Button or UI Toggle: called when the cursor comes onto this button (the topmost one under it)."}},
             {&ScriptInstance::onHoverExitFunction, {"OnHoverExit", CallbackOwner::Entity, {},
-                "UI Button: called when the cursor leaves this button, or another button comes on top of it there."}},
+                "UI Button or UI Toggle: called when the cursor leaves this button, or another button comes on top of it there."}},
 
             {&ScriptInstance::onPathfinderArrivedFunction, {"OnPathfinderArrived", CallbackOwner::Entity, {},
                 "Pathfinder: called each time this entity's Pathfinder gets to its destination (within Range when ranged). "
@@ -3309,7 +3309,8 @@ namespace {
                 EncodeInstanceHandle<ScriptCamera>(L, at, "Camera", out) ||
                 EncodeInstanceHandle<ScriptUISprite>(L, at, "UISprite", out) ||
                 EncodeInstanceHandle<ScriptUIText>(L, at, "UIText", out) ||
-                EncodeInstanceHandle<ScriptUIButton>(L, at, "UIButton", out))
+                EncodeInstanceHandle<ScriptUIButton>(L, at, "UIButton", out) ||
+                EncodeInstanceHandle<ScriptUIToggle>(L, at, "UIToggle", out))
                 return out;
 
             Warn("a value of an engine type saves don't know");
@@ -3494,6 +3495,7 @@ namespace {
             if (kind == "UISprite") { PushInstanceHandle<ScriptUISprite>(L, level, value); return true; }
             if (kind == "UIText") { PushInstanceHandle<ScriptUIText>(L, level, value); return true; }
             if (kind == "UIButton") { PushInstanceHandle<ScriptUIButton>(L, level, value); return true; }
+            if (kind == "UIToggle") { PushInstanceHandle<ScriptUIToggle>(L, level, value); return true; }
 
             return false;
         }

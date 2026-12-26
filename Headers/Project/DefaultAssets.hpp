@@ -16,6 +16,7 @@ struct PayloadDispatchSectorLift;
 struct TeleportSettings;
 struct ComponentUIText;
 struct ComponentUIButton;
+struct ComponentUIToggle;
 
 namespace DefaultAssets {
     // ProjectSettings.json key, never change.
@@ -63,6 +64,7 @@ namespace DefaultAssets {
     void ApplyTo(TeleportSettings& teleport);
     void ApplyTo(ComponentUIText& text);
     void ApplyTo(ComponentUIButton& button);
+    void ApplyTo(ComponentUIToggle& toggle); // the button sounds
 
     // An asset was renamed or moved. True if a default named it.
     bool RenameSoundReference(const std::string& oldReference, const std::string& newReference);

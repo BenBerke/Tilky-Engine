@@ -11,6 +11,8 @@
 #include "misc/cpp/imgui_stdlib.h"
 
 #include "src/Editor/EditorInternal.hpp"
+#include "src/Editor/HierarchyRows.hpp"
+#include "Headers/UISystem.hpp"
 #include "Headers/Editor/Widgets/SearchCombo.hpp"
 #include "Headers/Editor/Widgets/CommandPalette.hpp"
 #include "Headers/Project/DefaultAssets.hpp"
@@ -239,7 +241,7 @@ namespace {
 
     // The `position` that puts the pivot of an element with `transform`'s
     // anchors on `canvasPoint`: position is measured from the anchor point
-    // (see UISystem::UpdateTransform), and the pivot sits on anchor point + position.
+    // (see UISystem::ResolveTransform), and the pivot sits on anchor point + position.
     Vector2 PositionAtCanvasPoint(const ComponentUITransform& transform, const Vector2 canvasPoint) {
         const float width = uiPreviewSize.x;
         const float height = uiPreviewSize.y;
@@ -247,10 +249,11 @@ namespace {
             (transform.anchorMin.x + transform.anchorMax.x) * 0.5f * width,
             (transform.anchorMin.y + transform.anchorMax.y) * 0.5f * height
         };
-        return {canvasPoint.x - anchorPoint.x, canvasPoint.y - anchorPoint.y};
+        const float scale = UISystem::PositionScale(height);
+        return {(canvasPoint.x - anchorPoint.x) / scale, (canvasPoint.y - anchorPoint.y) / scale};
     }
 
-    enum class NewUIElement { Image, Text, Button, Empty };
+    enum class NewUIElement { Image, Text, Button, Toggle, Empty };
 
     // A new UI entity centred on `canvasPoint`, with what its kind needs to
     // show up at once, selected. One undo step. `texture` and `size` are for
@@ -271,6 +274,14 @@ namespace {
                     text->text = shown;
                 }
             };
+            // A label in the middle of a button or toggle.
+            const auto addLabel = [&](const std::string& shown) {
+                addText(shown);
+                if (ComponentUIText* text = entity->GetComponent<ComponentUIText>()) {
+                    text->alignX = UITextAlignX::CENTER;
+                    text->alignY = UITextAlignY::MIDDLE;
+                }
+            };
 
             switch (kind) {
                 case NewUIElement::Image:
@@ -284,14 +295,29 @@ namespace {
                     break;
                 case NewUIElement::Button:
                     entity->name = "Button";
-                    // Text has no alignment, it starts at the top-left corner:
-                    // the size that puts this label in the middle.
-                    newSize = {170.0f, 85.0f};
+                    newSize = {200.0f, 80.0f};
                     // Dark enough for the white label to be read on. The
                     // button's state colours multiply it.
                     if (ComponentUISprite* sprite = entity->AddComponent<ComponentUISprite>()) sprite->color = {0.20f, 0.38f, 0.62f, 1.0f};
                     if (ComponentUIButton* button = entity->AddComponent<ComponentUIButton>()) DefaultAssets::ApplyTo(*button);
-                    addText("Button");
+                    addLabel("Button");
+                    break;
+                case NewUIElement::Toggle:
+                    entity->name = "Toggle";
+                    newSize = {200.0f, 80.0f};
+                    // Grey while off, blue while on: the toggle's colours
+                    // multiply the white image's.
+                    entity->AddComponent<ComponentUISprite>();
+                    if (ComponentUIToggle* toggle = entity->AddComponent<ComponentUIToggle>()) {
+                        DefaultAssets::ApplyTo(*toggle);
+                        const auto tint = [](UIToggleLooks& looks, const Vector3& color) {
+                            for (Vector4* each : {&looks.normalColor, &looks.hoverColor, &looks.pressedColor, &looks.disabledColor})
+                                *each = {each->x * color.x, each->y * color.y, each->z * color.z, each->w};
+                        };
+                        tint(toggle->off, {0.30f, 0.31f, 0.34f});
+                        tint(toggle->on, {0.20f, 0.45f, 0.75f});
+                    }
+                    addLabel("Toggle");
                     break;
                 case NewUIElement::Empty:
                     entity->name = "UI Entity";
@@ -315,7 +341,8 @@ namespace {
         if (const EditorTextureCache::Texture* loaded = GetEditorTexture(texture); loaded != nullptr && loaded->width > 0 && loaded->height > 0) {
             const float width = static_cast<float>(loaded->width);
             const float height = static_cast<float>(loaded->height);
-            const float fit = std::min({1.0f, uiPreviewSize.x / width, uiPreviewSize.y / height});
+            const float scale = UISystem::PositionScale(uiPreviewSize.y);
+            const float fit = std::min({1.0f, uiPreviewSize.x / (width * scale), uiPreviewSize.y / (height * scale)});
             size = Vector2{width * fit, height * fit};
         }
 
@@ -333,6 +360,7 @@ namespace {
             {"editor.ui.create.image", "editor.ui.create.tooltip.image", NewUIElement::Image},
             {"editor.ui.create.text", "editor.ui.create.tooltip.text", NewUIElement::Text},
             {"editor.ui.create.button", "editor.ui.create.tooltip.button", NewUIElement::Button},
+            {"editor.ui.create.toggle", "editor.ui.create.tooltip.toggle", NewUIElement::Toggle},
             {"editor.ui.create.empty", "editor.ui.create.tooltip.empty", NewUIElement::Empty},
         };
 
@@ -777,7 +805,7 @@ namespace MapEditorInternal {
         else RecordInspectorEdit(level, uiInspectorEdit);
     }
 
-    void DrawUIHierarchySection(const std::function<bool(const std::string&)>& matches) {
+    void DrawUIHierarchySection(const std::function<bool(const std::string&)>& matches, const bool filtering) {
         UIEditedLevelScope editedScope;
         Level& level = LevelManager::CurrentLevel();
 
@@ -802,8 +830,12 @@ namespace MapEditorInternal {
 
         ID entityPendingDelete = INVALID_ID;
 
-        for (Entity& entity : level.entities) {
-            if (!entity.HasComponent<ComponentUITransform>()) continue;
+        const std::vector<HierarchyRow> rows = BuildHierarchyRows(level.entities, filtering, [&](const Entity& entity) {
+            return level.ui_transforms.Has(entity.id);
+        });
+
+        for (const HierarchyRow& row : rows) {
+            Entity& entity = level.entities[row.index];
 
             const std::string label = (entity.name.empty() ? Get("editor.ui.hierarchy.unnamed") : entity.name) +
                                       "  (#" + std::to_string(entity.id) + ")";
@@ -814,6 +846,7 @@ namespace MapEditorInternal {
             const bool hasText = entity.HasComponent<ComponentUIText>();
             const bool hasSprite = entity.HasComponent<ComponentUISprite>();
 
+            IndentHierarchyRow(row.depth);
             DrawHierarchyTypeIcon(
                 hasText && hasSprite ? ICON_FA_LAYER_GROUP : hasText ? ICON_FA_FONT : hasSprite ? ICON_FA_IMAGE : ICON_FA_SQUARE,
                 hasText && hasSprite ? "[T+S]" : hasText ? "[T]" : hasSprite ? "[S]" : "[UI]",

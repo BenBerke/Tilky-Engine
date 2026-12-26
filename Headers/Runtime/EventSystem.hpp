@@ -138,6 +138,10 @@ namespace EventSystem {
     // delays and cooldowns in real time, so they work while paused.
     void FireUIButtonEvent(Level& level, ID entityID, UIButtonEvent kind);
 
+    // Fires the entity's Toggle Set True (`state`) or Toggle Set False events,
+    // the same way.
+    void FireUIToggleEvent(Level& level, ID entityID, bool state);
+
     // Fires the entity's Entity Destroyed events. Call before it is removed.
     void FireEntityDestroyed(Level& level, ID entityID);
 

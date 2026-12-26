@@ -22,7 +22,7 @@ them for public fields.
 | [`OnLevelLoaded()`](#onlevelloaded) | ✓ | | This entity was carried into a new level |
 | [`OnSaveGame(data)`](#onsavegame--onloadgame) | ✓ | ✓ | The game is being saved with `Game.SaveGame` |
 | [`OnLoadGame(data)`](#onsavegame--onloadgame) | ✓ | ✓ | A saved game was loaded, instead of `Start` |
-| [`OnClick()`](#onclick--onrelease--onhoverenter--onhoverexit) | ✓ | | The left mouse button went down on this entity's [UI Button](UIButton.md) |
+| [`OnClick()`](#onclick--onrelease--onhoverenter--onhoverexit) | ✓ | | The left mouse button went down on this entity's [UI Button](UIButton.md) or [UI Toggle](UIToggle.md) |
 | [`OnRelease()`](#onclick--onrelease--onhoverenter--onhoverexit) | ✓ | | The left mouse button was let go after a click on it |
 | [`OnHoverEnter()`](#onclick--onrelease--onhoverenter--onhoverexit) | ✓ | | The cursor came onto the button |
 | [`OnHoverExit()`](#onclick--onrelease--onhoverenter--onhoverexit) | ✓ | | The cursor left the button |
@@ -431,7 +431,7 @@ function OnHoverEnter() end
 function OnHoverExit() end
 ```
 
-Called on the scripts of a UI entity with a [UI Button](UIButton.md).
+Called on the scripts of a UI entity with a [UI Button](UIButton.md) or a [UI Toggle](UIToggle.md).
 
 - `OnClick` fires when the left mouse button goes down on the button. `OnRelease` fires when it
   is let go after that, wherever the cursor is by then.
