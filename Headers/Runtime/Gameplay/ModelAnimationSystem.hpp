@@ -41,10 +41,14 @@ namespace ModelAnimationSystem {
     // The clips of the file's model, nullptr when either can't be read.
     const ModelRig* RigOf(const std::string& animationFile);
 
+    // The .modelanim a row's clip is from, or the component's without a row.
+    const std::string& FileOf(const ComponentModelAnimation& animation, const ModelAnimationEntry* entry);
+
     // --- The component's list, as in FlipbookSystem --------------------------
 
     const ModelAnimationEntry* FindEntry(const ComponentModelAnimation& animation, std::uint32_t entryID);
     const ModelAnimationEntry* FindEntryByName(const ComponentModelAnimation& animation, std::string_view name);
+    // Only among the clips from the file being played.
     const ModelAnimationEntry* FindEntryByClip(const ComponentModelAnimation& animation, std::string_view clip);
     const ModelAnimationEntry* StartEntry(const ComponentModelAnimation& animation);
     const ModelAnimationEntry* CurrentEntry(const ComponentModelAnimation& animation);
@@ -62,7 +66,7 @@ namespace ModelAnimationSystem {
 
     // --- Playback control, shared by the Lua API -----------------------------
 
-    // Plays `clip` (empty = the current one). Does nothing if it is already
+    // Plays `clip` of the current file (empty = the current clip). Does nothing if it is already
     // playing, unless `restart`. Ignores priority; a clip that's in the list
     // plays with its row's settings.
     void Play(ComponentModelAnimation& animation, const std::string& clip, bool restart);

@@ -2506,7 +2506,7 @@ namespace LevelSerialization {
         json rows = json::array();
         for (const ModelAnimationEntry& entry : c.clips)
             rows.push_back({
-                {"id", entry.id}, {"name", entry.name}, {"clip", entry.clip}, {"loopMode", entry.loopMode},
+                {"id", entry.id}, {"name", entry.name}, {"file", entry.animationFile}, {"clip", entry.clip}, {"loopMode", entry.loopMode},
                 {"speed", entry.speed}, {"thenPlay", entry.thenPlay}
             });
 
@@ -2530,6 +2530,10 @@ namespace LevelSerialization {
             ModelAnimationEntry entry;
             entry.id = row.value("id", 0u);
             entry.name = row.value("name", std::string{});
+            // Rows used to share the component's file.
+            if (row.contains("file")) entry.animationFile = row.value("file", std::string{});
+            else entry.animationFile = row.value("animationFile", std::string{});
+            if (entry.animationFile.empty() && !row.contains("file")) entry.animationFile = c.animationFile;
             entry.clip = row.value("clip", std::string{});
             entry.loopMode = std::clamp(row.value("loopMode", FLIPBOOK_LOOP_SAME_AS_FILE), FLIPBOOK_LOOP_SAME_AS_FILE, 2);
             entry.speed = row.value("speed", 1.0f);

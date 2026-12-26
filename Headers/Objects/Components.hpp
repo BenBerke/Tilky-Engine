@@ -1131,6 +1131,9 @@ struct ModelAnimationEntry {
     // Unique within the component and never 0, as in FlipbookEntry.
     std::uint32_t id = 0;
     std::string name; // what scripts call it
+    // The .modelanim its clip is from. It can be for another model, when the
+    // bones have the same names.
+    std::string animationFile;
     std::string clip; // its name in the model file, empty = the model's first
     int loopMode = FLIPBOOK_LOOP_SAME_AS_FILE;
     float speed = 1.0f;         // times the component's and the clip's
@@ -1146,7 +1149,9 @@ struct ComponentModelAnimation {
     // entity with the same persistence key, this component takes its values.
     bool takeFromLevelCopy = false;
 
-    std::string animationFile; // Assets-relative .modelanim reference
+    // Assets-relative .modelanim reference. With a list: the current row's
+    // (before the start, the one it starts with).
+    std::string animationFile;
     std::string clip;          // without a list: the clip to play, empty = the model's first
 
     // Empty: just `clip`. Higher rows have priority over lower ones.

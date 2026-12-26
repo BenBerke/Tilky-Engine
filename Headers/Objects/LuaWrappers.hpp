@@ -1162,7 +1162,7 @@ struct ScriptModelAnimation {
 
         if (type != luau::type::string) throw luau::error("ModelAnimation:Play: expected a clip's name or number");
 
-        const std::string name = which.as<std::string>();
+        std::string name = which.as<std::string>();
         if (const ModelAnimationEntry* entry = ModelAnimationSystem::FindEntryByName(*animation, name))
             return ModelAnimationSystem::PlayEntry(*animation, *entry, restart, force);
 
@@ -1171,6 +1171,7 @@ struct ScriptModelAnimation {
             Report(state, "ModelAnimation:Play: the model has no clip called '" + name + "'");
             return false;
         }
+        if (!name.empty()) name = rig->clips[rig->FindClip(name)].name; // it can go by its label
 
         ModelAnimationSystem::Play(*animation, name, restart);
         return true;
@@ -1187,7 +1188,13 @@ struct ScriptModelAnimation {
         if (type != luau::type::string) throw luau::error("ModelAnimation:IsPlaying: expected a clip's name or number");
 
         const std::string name = which.as<std::string>();
-        return name == ModelAnimationSystem::CurrentName(*animation) || name == ModelAnimationSystem::CurrentClip(*animation);
+        const std::string clip = ModelAnimationSystem::CurrentClip(*animation);
+        if (name == ModelAnimationSystem::CurrentName(*animation) || name == clip) return true;
+
+        // By its label, as Play takes it.
+        const ModelRig* rig = ModelAnimationSystem::RigOf(animation->animationFile);
+        const int index = rig != nullptr ? rig->FindClip(name) : -1;
+        return index != -1 && rig->clips[index].name == clip;
     }
 
     // 1-based. Nothing for a clip that isn't in the list.

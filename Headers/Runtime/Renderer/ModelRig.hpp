@@ -41,6 +41,9 @@ struct ModelRig {
 
     struct Clip {
         std::string name; // unique in the model, never empty
+        // What people see. The name, except for Mixamo's: it calls every clip
+        // "mixamo.com", so those are called after their file.
+        std::string label;
         float length = 0.0f; // seconds
         std::vector<Channel> channels;
 
@@ -70,10 +73,20 @@ struct ModelRig {
 
     [[nodiscard]] bool HasBones() const { return !skins.empty(); }
 
+    // The file holds only movement (Mixamo's "Without Skin"): its parts are
+    // sticks along the skeleton, made up so there's something to see.
+    bool skeletonOnly = false;
+
+    // Which nodes are moved by any clip, either themselves or through the
+    // helper nodes Assimp puts above an .fbx file's.
+    [[nodiscard]] std::vector<bool> AnimatedNodes() const;
+    // One of those helpers: its name isn't in the model file.
+    [[nodiscard]] static bool IsHelper(const Node& node);
+
     // Fills in every clip's travelNode. Once the rest is there.
     void FindTravel();
 
-    // -1 when there's none.
+    // By name, or else by label. -1 when there's none.
     [[nodiscard]] int FindClip(std::string_view name) const;
 
     [[nodiscard]] std::vector<ModelNodePose> RestPose() const;
@@ -89,6 +102,28 @@ struct ModelRig {
     [[nodiscard]] ModelPose Place(const std::vector<ModelNodePose>& pose) const;
 };
 
+// Plays one model's clips on another whose bones have the same names.
+struct ModelRetarget {
+    // Most of the clips' bones are there. Nothing plays otherwise.
+    bool fits = false;
+
+    // The source's pose, as one of the target's. Every bone keeps the target's
+    // own length, so the body's shape stays.
+    [[nodiscard]] std::vector<ModelNodePose> Apply(const ModelRig& source, const ModelRig& target, const std::vector<ModelNodePose>& pose) const;
+
+    static ModelRetarget Make(const ModelRig& source, const ModelRig& target);
+
+private:
+    struct Match {
+        int source = -1; // -1 = no such bone
+        // Nothing above it is matched: it carries the body (the hips), so it
+        // goes where the clip puts it.
+        bool carries = false;
+    };
+    std::vector<Match> matches; // one per target node
+    float size = 1.0f; // the target's bones, compared with the source's
+};
+
 // Rigs by model reference (relative to Assets, with extension). Loaded on
 // first use and kept, so entities sharing a model share one.
 namespace ModelRigs {
@@ -101,6 +136,10 @@ namespace ModelRigs {
 
     // The renderer just read the model: no need to read it again.
     void Provide(const std::string& modelReference, ModelRig rig);
+
+    // How `source`'s clips go on `target`. nullptr unless both are loaded.
+    // Void after any of the calls below.
+    const ModelRetarget* Retarget(const std::string& source, const std::string& target);
 
     void Invalidate(const std::string& modelReference);
 

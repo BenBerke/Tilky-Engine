@@ -1,8 +1,10 @@
 #include "Headers/Runtime/Renderer/ModelRig.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -114,6 +116,55 @@ namespace {
         return loaded;
     }
 
+    // By source, then target.
+    std::map<std::pair<std::string, std::string>, ModelRetarget>& Retargets() {
+        static std::map<std::pair<std::string, std::string>, ModelRetarget> made;
+        return made;
+    }
+
+    struct BoneRotation {
+        float q[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    };
+
+    BoneRotation RotationOf(const ModelNodePose& pose) {
+        BoneRotation rotation;
+        std::copy_n(pose.rotation, 4, rotation.q);
+        return rotation;
+    }
+
+    BoneRotation Turn(const BoneRotation& first, const BoneRotation& second) {
+        const float* a = first.q;
+        const float* b = second.q;
+        return {{a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+                 a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]}};
+    }
+
+    BoneRotation TurnBack(const BoneRotation& rotation) {
+        return {{-rotation.q[0], -rotation.q[1], -rotation.q[2], rotation.q[3]}};
+    }
+
+    // Tools disagree on how to write the same bone: "mixamorig:LeftArm",
+    // "mixamorig1:LeftArm", "mixamorigLeftArm".
+    std::string PlainBoneName(const std::string& name) {
+        std::string plain;
+        for (const char c : name.substr(name.find_last_of(':') + 1))
+            if (std::isalnum(static_cast<unsigned char>(c))) plain += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+
+        constexpr std::string_view MIXAMO = "mixamorig";
+        if (!plain.starts_with(MIXAMO)) return plain;
+        size_t start = MIXAMO.size();
+        while (start < plain.size() && std::isdigit(static_cast<unsigned char>(plain[start]))) ++start;
+        return plain.substr(start);
+    }
+
+    // Where every node is at rest, in the file's own units.
+    std::vector<Matrix4> RestPlaces(const ModelRig& rig) {
+        std::vector<Matrix4> places(rig.nodes.size());
+        for (size_t i = 0; i < places.size(); ++i)
+            places[i] = rig.nodes[i].parent >= 0 ? places[rig.nodes[i].parent] * rig.nodes[i].rest : rig.nodes[i].rest;
+        return places;
+    }
+
     std::optional<fs::file_time_type> WriteTime(const std::string& modelReference) {
         std::error_code error;
         const fs::file_time_type time = fs::last_write_time(ModelLoader::ResolveModelPath(modelReference), error);
@@ -122,8 +173,24 @@ namespace {
 }
 
 int ModelRig::FindClip(const std::string_view name) const {
-    const auto it = std::ranges::find(clips, name, &Clip::name);
+    auto it = std::ranges::find(clips, name, &Clip::name);
+    if (it == clips.end()) it = std::ranges::find(clips, name, &Clip::label);
     return it == clips.end() ? -1 : static_cast<int>(it - clips.begin());
+}
+
+bool ModelRig::IsHelper(const Node& node) {
+    return node.name.find("_$AssimpFbx$_") != std::string::npos;
+}
+
+std::vector<bool> ModelRig::AnimatedNodes() const {
+    std::vector<bool> animated(nodes.size(), false);
+    for (const Clip& clip : clips)
+        for (const Channel& channel : clip.channels) animated[channel.node] = true;
+
+    // Parents come first, so this goes down a whole chain of helpers.
+    for (size_t i = 0; i < nodes.size(); ++i)
+        if (const int parent = nodes[i].parent; parent >= 0 && animated[parent] && IsHelper(nodes[parent])) animated[i] = true;
+    return animated;
 }
 
 std::vector<ModelNodePose> ModelRig::RestPose() const {
@@ -205,6 +272,7 @@ void ModelRig::FindTravel() {
     for (const std::vector<Joint>& skin : skins)
         for (const Joint& joint : skin)
             if (joint.node >= 0) isJoint[joint.node] = true;
+    if (skeletonOnly) isJoint = AnimatedNodes();
 
     // How many joints hang under each node, itself included. Parents come first.
     std::vector<int> jointsUnder(nodes.size(), 0);
@@ -260,6 +328,123 @@ void ModelRig::FindTravel() {
     }
 }
 
+ModelRetarget ModelRetarget::Make(const ModelRig& source, const ModelRig& target) {
+    // Above the bones are only the file's own containers (an "Armature"), which
+    // aren't matched: what they do to the body ends up in the hips.
+    std::vector<bool> isBone(target.nodes.size(), !target.HasBones());
+    for (const std::vector<ModelRig::Joint>& skin : target.skins)
+        for (const ModelRig::Joint& joint : skin)
+            if (joint.node >= 0) isBone[joint.node] = true;
+    for (size_t i = 0; i < isBone.size(); ++i)
+        if (const int parent = target.nodes[i].parent; parent >= 0 && isBone[parent]) isBone[i] = true;
+
+    std::unordered_map<std::string, int> exact, plain;
+    const std::vector<bool> animated = source.AnimatedNodes();
+    int moving = 0;
+    for (size_t i = 0; i < source.nodes.size(); ++i) {
+        if (!animated[i] || ModelRig::IsHelper(source.nodes[i])) continue;
+        ++moving;
+        exact.emplace(source.nodes[i].name, static_cast<int>(i));
+        plain.emplace(PlainBoneName(source.nodes[i].name), static_cast<int>(i));
+    }
+
+    ModelRetarget made;
+    made.matches.resize(target.nodes.size());
+    std::vector<bool> used(source.nodes.size(), false);
+    int bones = 0, matched = 0;
+
+    const std::vector<Matrix4> sourceRest = RestPlaces(source);
+    const std::vector<Matrix4> targetRest = RestPlaces(target);
+    const auto distance = [](const Matrix4& a, const Matrix4& b) {
+        return std::hypot(static_cast<double>(a.m[0][3]) - b.m[0][3], static_cast<double>(a.m[1][3]) - b.m[1][3], static_cast<double>(a.m[2][3]) - b.m[2][3]);
+    };
+    double sourceLength = 0.0, targetLength = 0.0;
+
+    for (size_t i = 0; i < target.nodes.size(); ++i) {
+        if (!isBone[i] || ModelRig::IsHelper(target.nodes[i])) continue;
+        ++bones;
+
+        auto found = exact.find(target.nodes[i].name);
+        if (found == exact.end()) {
+            const std::string name = PlainBoneName(target.nodes[i].name);
+            if (name.empty() || (found = plain.find(name)) == plain.end()) continue;
+        }
+        if (used[found->second]) continue;
+        used[found->second] = true;
+        ++matched;
+
+        int above = target.nodes[i].parent;
+        while (above >= 0 && made.matches[above].source == -1) above = target.nodes[above].parent;
+        made.matches[i] = {found->second, above < 0};
+
+        if (above < 0) continue;
+        sourceLength += distance(sourceRest[found->second], sourceRest[made.matches[above].source]);
+        targetLength += distance(targetRest[i], targetRest[above]);
+    }
+
+    if (sourceLength > 0.0 && targetLength > 0.0) made.size = static_cast<float>(targetLength / sourceLength);
+    // Half of them, so one without fingers still gets a clip that moves them.
+    made.fits = matched > 0 && matched * 2 >= std::min(moving, bones);
+    return made;
+}
+
+std::vector<ModelNodePose> ModelRetarget::Apply(const ModelRig& source, const ModelRig& target, const std::vector<ModelNodePose>& pose) const {
+    std::vector<ModelNodePose> result = target.RestPose();
+    if (matches.size() != target.nodes.size() || pose.size() != source.nodes.size()) return result;
+
+    // Every bone ends up turned the way the source's is, seen from outside the
+    // model. For the same skeleton that's copying it, and it also holds when a
+    // file has other nodes in between.
+    std::vector<BoneRotation> sourceTurned(source.nodes.size());
+    std::vector<Matrix4> sourcePlaces(source.nodes.size());
+    std::vector<bool> moved(source.nodes.size());
+    std::vector<bool> carried(source.nodes.size()); // moved by anything above it
+    for (size_t i = 0; i < source.nodes.size(); ++i) {
+        const int parent = source.nodes[i].parent;
+        const Matrix4 local = pose[i].animated ? ToMatrix(pose[i]) : source.nodes[i].rest;
+        sourceTurned[i] = parent >= 0 ? Turn(sourceTurned[parent], RotationOf(pose[i])) : RotationOf(pose[i]);
+        sourcePlaces[i] = parent >= 0 ? sourcePlaces[parent] * local : local;
+        moved[i] = pose[i].animated || (parent >= 0 && moved[parent] && ModelRig::IsHelper(source.nodes[parent]));
+        carried[i] = pose[i].animated || (parent >= 0 && carried[parent]);
+    }
+
+    std::vector<BoneRotation> targetTurned(target.nodes.size());
+    std::vector<Matrix4> targetPlaces(target.nodes.size()); // of what's above a carrying bone, so at rest
+    for (size_t i = 0; i < target.nodes.size(); ++i) {
+        const int parent = target.nodes[i].parent;
+        const Match& match = matches[i];
+        ModelNodePose& node = result[i];
+        const auto turnedAbove = parent >= 0 ? targetTurned[parent] : BoneRotation{};
+
+        if (match.source != -1 && (match.carries ? carried[match.source] : moved[match.source])) {
+            node.animated = true;
+            const BoneRotation local = Turn(TurnBack(turnedAbove), sourceTurned[match.source]);
+            std::copy_n(local.q, 4, node.rotation);
+
+            const ModelNodePose& from = pose[match.source];
+            const ModelNodePose& rest = source.nodes[match.source].restPose;
+            for (int axis = 0; axis < 3; ++axis) {
+                if (std::abs(rest.scale[axis]) > 1e-8f) node.scale[axis] *= from.scale[axis] / rest.scale[axis];
+                // Parts without a skin can slide, a skeleton's bones can't.
+                if (!target.HasBones()) node.position[axis] += (from.position[axis] - rest.position[axis]) * size;
+            }
+
+            if (target.HasBones() && match.carries) {
+                const Matrix4& place = sourcePlaces[match.source];
+                const float at[3] = {place.m[0][3] * size, place.m[1][3] * size, place.m[2][3] * size};
+                const std::optional<Matrix4> back = parent >= 0 ? Matrix4::Invert(targetPlaces[parent]) : std::optional(Matrix4::Identity());
+                for (int row = 0; back.has_value() && row < 3; ++row)
+                    node.position[row] = back->m[row][0] * at[0] + back->m[row][1] * at[1] + back->m[row][2] * at[2] + back->m[row][3];
+            }
+        }
+
+        targetTurned[i] = Turn(turnedAbove, RotationOf(node));
+        const Matrix4 local = node.animated ? ToMatrix(node) : target.nodes[i].rest;
+        targetPlaces[i] = parent >= 0 ? targetPlaces[parent] * local : local;
+    }
+    return result;
+}
+
 namespace {
     const ModelRig* KeepRig(const std::string& modelReference, const ModelCache::Result& loaded) {
         LoadedRig entry;
@@ -289,15 +474,27 @@ namespace ModelRigs {
         return KeepRig(modelReference, ModelCache::Get(modelReference));
     }
 
+    const ModelRetarget* Retarget(const std::string& source, const std::string& target) {
+        if (const auto made = Retargets().find({source, target}); made != Retargets().end()) return &made->second;
+
+        const auto from = LoadedRigs().find(source);
+        const auto to = LoadedRigs().find(target);
+        if (from == LoadedRigs().end() || to == LoadedRigs().end() || from->second.rig == nullptr || to->second.rig == nullptr) return nullptr;
+        return &Retargets().emplace(std::pair(source, target), ModelRetarget::Make(*from->second.rig, *to->second.rig)).first->second;
+    }
+
     void Provide(const std::string& modelReference, ModelRig rig) {
+        std::erase_if(Retargets(), [&](const auto& made) { return made.first.first == modelReference || made.first.second == modelReference; });
         LoadedRigs()[modelReference] = {std::make_unique<ModelRig>(std::move(rig)), WriteTime(modelReference)};
     }
 
     void Invalidate(const std::string& modelReference) {
         LoadedRigs().erase(modelReference);
+        Retargets().clear();
     }
 
     void ForgetChanged() {
+        Retargets().clear();
         std::erase_if(LoadedRigs(), [](const auto& entry) {
             return entry.second.rig == nullptr || entry.second.writeTime != WriteTime(entry.first);
         });

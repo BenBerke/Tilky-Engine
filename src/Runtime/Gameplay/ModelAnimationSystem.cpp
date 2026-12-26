@@ -46,11 +46,16 @@ namespace {
         animation.poseDirty = true;
     }
 
-    // Shows `clip` from its start, as list row `entryID` (0 = none).
+    // Shows `clip` of the current file from its start, as list row `entryID` (0 = none).
     void SwitchToClip(ComponentModelAnimation& animation, const std::uint32_t entryID, const std::string& clip) {
         animation.currentEntryID = entryID;
         animation.currentClip = clip;
         RewindClip(animation);
+    }
+
+    void SwitchToEntry(ComponentModelAnimation& animation, const ModelAnimationEntry& entry) {
+        animation.animationFile = entry.animationFile;
+        SwitchToClip(animation, entry.id, entry.clip);
     }
 
     void PlayClipFromStart(ComponentModelAnimation& animation) {
@@ -61,7 +66,8 @@ namespace {
 
     void SwitchToStartClip(ComponentModelAnimation& animation) {
         const ModelAnimationEntry* entry = ModelAnimationSystem::StartEntry(animation);
-        SwitchToClip(animation, entry != nullptr ? entry->id : 0, entry != nullptr ? entry->clip : animation.clip);
+        if (entry != nullptr) SwitchToEntry(animation, *entry);
+        else SwitchToClip(animation, 0, animation.clip);
         // Nothing was shown before it.
         animation.shownPose.clear();
     }
@@ -91,6 +97,10 @@ namespace ModelAnimationSystem {
         return asset != nullptr ? ModelRigs::Get(asset->model) : nullptr;
     }
 
+    const std::string& FileOf(const ComponentModelAnimation& animation, const ModelAnimationEntry* entry) {
+        return entry != nullptr ? entry->animationFile : animation.animationFile;
+    }
+
     const ModelAnimationEntry* FindEntry(const ComponentModelAnimation& animation, const std::uint32_t entryID) {
         if (entryID == 0) return nullptr;
         const auto it = std::ranges::find(animation.clips, entryID, &ModelAnimationEntry::id);
@@ -104,7 +114,9 @@ namespace ModelAnimationSystem {
 
     const ModelAnimationEntry* FindEntryByClip(const ComponentModelAnimation& animation, const std::string_view clip) {
         if (clip.empty()) return nullptr;
-        const auto it = std::ranges::find(animation.clips, clip, &ModelAnimationEntry::clip);
+        const auto it = std::ranges::find_if(animation.clips, [&](const ModelAnimationEntry& entry) {
+            return entry.clip == clip && entry.animationFile == animation.animationFile;
+        });
         return it == animation.clips.end() ? nullptr : &*it;
     }
 
@@ -125,13 +137,17 @@ namespace ModelAnimationSystem {
         }
         if (!clip.empty()) return clip;
 
-        const ModelRig* rig = RigOf(animation.animationFile);
+        const ModelRig* rig = RigOf(FileOf(animation, CurrentEntry(animation)));
         return rig != nullptr && !rig->clips.empty() ? rig->clips.front().name : std::string{};
     }
 
     std::string CurrentName(const ComponentModelAnimation& animation) {
         if (const ModelAnimationEntry* entry = CurrentEntry(animation)) return entry->name;
-        return CurrentClip(animation);
+
+        const std::string clip = CurrentClip(animation);
+        const ModelRig* rig = RigOf(animation.animationFile);
+        const int index = rig != nullptr ? rig->FindClip(clip) : -1;
+        return index != -1 ? rig->clips[index].label : clip;
     }
 
     bool IsBlocked(const ComponentModelAnimation& animation, const ModelAnimationEntry& entry) {
@@ -141,7 +157,7 @@ namespace ModelAnimationSystem {
         if (current == nullptr || current->id == entry.id) return false;
 
         // Only something that ends by itself holds others off.
-        const ModelAnimationAsset* asset = ModelAnimationLibrary::Get(animation.animationFile);
+        const ModelAnimationAsset* asset = ModelAnimationLibrary::Get(FileOf(animation, current));
         if (asset == nullptr || EffectiveClipLoopMode(current, asset->SettingsOf(CurrentClip(animation))) != FlipbookLoopMode::Once) return false;
 
         for (const ModelAnimationEntry& row : animation.clips) {
@@ -160,11 +176,16 @@ namespace ModelAnimationSystem {
         ModelRigs::ForgetChanged();
 
         // Every model that isn't read yet, side by side: the first Update needs them.
-        for (const ComponentModelAnimation& animation : level.modelAnimations.components)
-            if (const ModelAnimationAsset* asset = ModelAnimationLibrary::Get(animation.animationFile)) {
-                bool loading = false;
-                ModelRigs::Find(asset->model, loading);
-            }
+        const auto readAhead = [](const std::string& model) {
+            bool loading = false;
+            ModelRigs::Find(model, loading);
+        };
+        for (const ComponentModelAnimation& animation : level.modelAnimations.components) {
+            if (const ModelAnimationAsset* asset = ModelAnimationLibrary::Get(animation.animationFile)) readAhead(asset->model);
+            for (const ModelAnimationEntry& entry : animation.clips)
+                if (const ModelAnimationAsset* asset = ModelAnimationLibrary::Get(entry.animationFile)) readAhead(asset->model);
+            if (const ComponentModel* model = FindDrivenModel(level, animation)) readAhead(model->fileName);
+        }
 
         for (ComponentModelAnimation& animation : level.modelAnimations.components) {
             if (!animation.started) SwitchToStartClip(animation);
@@ -190,13 +211,13 @@ namespace ModelAnimationSystem {
                 if (animation.playOnStart) PlayClipFromStart(animation);
             }
 
-            const ModelAnimationAsset* asset = ModelAnimationLibrary::Get(animation.animationFile);
+            const ModelAnimationEntry* entry = CurrentEntry(animation);
+            const ModelAnimationAsset* asset = ModelAnimationLibrary::Get(FileOf(animation, entry));
             const ModelRig* rig = asset != nullptr ? ModelRigs::Get(asset->model) : nullptr;
             if (rig == nullptr) continue;
 
             std::string clip = CurrentClip(animation);
             int clipIndex = rig->FindClip(clip);
-            const ModelAnimationEntry* entry = CurrentEntry(animation);
 
             if (clipIndex == -1 && !clip.empty() && reportedMissingClips.emplace(animation.ownerID, clip).second)
                 spdlog::warn("Model Animation on entity {}: '{}' has no clip called '{}'", animation.ownerID, asset->model, clip);
@@ -228,20 +249,25 @@ namespace ModelAnimationSystem {
                         .finishedEntryID = entry != nullptr ? entry->id : 0
                     });
 
-                    // On to its Then Play row, if the model has that clip.
+                    // On to its Then Play row, if that clip is there.
                     const ModelAnimationEntry* next = entry != nullptr ? FindEntry(animation, entry->thenPlay) : nullptr;
-                    const std::string nextClip = next == nullptr ? std::string{} : next->clip.empty() ? rig->clips.front().name : next->clip;
-                    const int nextIndex = next != nullptr ? rig->FindClip(nextClip) : -1;
+                    const ModelAnimationAsset* nextAsset = next != nullptr ? ModelAnimationLibrary::Get(FileOf(animation, next)) : nullptr;
+                    const ModelRig* nextRig = nextAsset != nullptr ? ModelRigs::Get(nextAsset->model) : nullptr;
+                    const bool nextHasClips = nextRig != nullptr && !nextRig->clips.empty();
+                    const std::string nextClip = !nextHasClips ? std::string{} : next->clip.empty() ? nextRig->clips.front().name : next->clip;
+                    const int nextIndex = nextHasClips ? nextRig->FindClip(nextClip) : -1;
                     if (nextIndex == -1) {
                         animation.playing = false;
                         break;
                     }
 
-                    SwitchToClip(animation, next->id, next->clip);
+                    SwitchToEntry(animation, *next);
                     animation.playing = true;
                     animation.atStart = true;
                     seconds = left / speed;
                     entry = next;
+                    asset = nextAsset;
+                    rig = nextRig;
                     clip = nextClip;
                     clipIndex = nextIndex;
                 }
@@ -258,26 +284,34 @@ namespace ModelAnimationSystem {
             ComponentModel* model = FindDrivenModel(level, animation);
             if (model == nullptr) continue;
 
-            // The clips only fit the model they came with.
+            // Clips from another model's file go on this one bone by bone.
+            const ModelRig* shown = rig;
+            const ModelRetarget* retarget = nullptr;
             if (model->fileName != asset->model) {
-                model->pose.clear();
-                continue;
+                shown = ModelRigs::Get(model->fileName);
+                retarget = shown != nullptr ? ModelRigs::Retarget(asset->model, model->fileName) : nullptr;
+                if (retarget == nullptr || !retarget->fits) {
+                    model->pose.clear();
+                    animation.shownPose.clear();
+                    continue;
+                }
             }
 
-            if (!animation.poseDirty && animation.blendLength <= 0.0f && model->pose.parts.size() == rig->partNodes.size()) continue;
+            if (!animation.poseDirty && animation.blendLength <= 0.0f && model->pose.parts.size() == shown->partNodes.size()) continue;
             animation.poseDirty = false;
 
             std::vector<ModelNodePose> pose = rig->Sample(clipIndex, animation.time, asset->SettingsOf(clip).rootMotion == ModelRootMotion::InPlace);
+            if (retarget != nullptr) pose = retarget->Apply(*rig, *shown, pose);
             if (animation.blendLength > 0.0f) {
                 const float amount = animation.blendElapsed / animation.blendLength;
-                pose = rig->Blend(animation.blendFrom, pose, amount * amount * (3.0f - 2.0f * std::min(amount, 1.0f)));
+                pose = shown->Blend(animation.blendFrom, pose, amount * amount * (3.0f - 2.0f * std::min(amount, 1.0f)));
                 if (amount >= 1.0f) {
                     animation.blendLength = 0.0f;
                     animation.blendFrom.clear();
                 }
             }
 
-            model->pose = rig->Place(pose);
+            model->pose = shown->Place(pose);
             animation.shownPose = std::move(pose);
         }
 
@@ -322,7 +356,7 @@ namespace ModelAnimationSystem {
         if (animation.playing) return;
 
         // A Once clip that already finished plays again from the start.
-        if (const ModelAnimationAsset* asset = ModelAnimationLibrary::Get(animation.animationFile);
+        if (const ModelAnimationAsset* asset = ModelAnimationLibrary::Get(FileOf(animation, CurrentEntry(animation)));
             asset != nullptr && EffectiveClipLoopMode(CurrentEntry(animation), asset->SettingsOf(CurrentClip(animation))) == FlipbookLoopMode::Once &&
             animation.time >= ClipLength(animation)) {
             PlayClipFromStart(animation);
@@ -340,7 +374,7 @@ namespace ModelAnimationSystem {
         if (!animation.started || animation.currentEntryID != entry.id || animation.currentClip != entry.clip) {
             if (!animation.started) animation.shownPose.clear();
             animation.started = true;
-            SwitchToClip(animation, entry.id, entry.clip);
+            SwitchToEntry(animation, entry);
             PlayClipFromStart(animation);
             return true;
         }
@@ -377,7 +411,7 @@ namespace ModelAnimationSystem {
     }
 
     float ClipLength(const ComponentModelAnimation& animation) {
-        const ModelRig* rig = RigOf(animation.animationFile);
+        const ModelRig* rig = RigOf(FileOf(animation, CurrentEntry(animation)));
         const int index = rig != nullptr ? rig->FindClip(CurrentClip(animation)) : -1;
         return index != -1 ? rig->clips[index].length : 0.0f;
     }

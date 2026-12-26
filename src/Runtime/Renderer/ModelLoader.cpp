@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstring>
 #include <cctype>
+#include <cmath>
 #include <limits>
 #include <thread>
 #include <unordered_map>
@@ -283,7 +284,7 @@ namespace {
     }
 
     // The clips in the file, as movements of the rig's nodes.
-    void CollectClips(const aiScene& scene, ModelRig& rig) {
+    void CollectClips(const aiScene& scene, const std::string& fileStem, ModelRig& rig) {
         std::unordered_map<std::string, int> nodeByName;
         for (size_t i = 0; i < rig.nodes.size(); ++i) nodeByName.emplace(rig.nodes[i].name, static_cast<int>(i));
 
@@ -323,8 +324,83 @@ namespace {
             clip.name = base;
             for (int number = 2; rig.FindClip(clip.name) != -1; ++number) clip.name = base + " " + std::to_string(number);
 
+            const std::string label = base.find("mixamo.com") != std::string::npos ? fileStem : clip.name;
+            clip.label = label;
+            for (int number = 2; rig.FindClip(clip.label) != -1; ++number) clip.label = label + " " + std::to_string(number);
+
             rig.clips.push_back(std::move(clip));
         }
+    }
+
+    // A file with only movement: a stick from every bone to the ones it carries.
+    void AddSkeletonSticks(ModelLoader::ModelData& model) {
+        ModelRig& rig = model.rig;
+        const std::vector<bool> animated = rig.AnimatedNodes();
+
+        std::vector<Matrix4> places(rig.nodes.size());
+        for (size_t i = 0; i < places.size(); ++i)
+            places[i] = rig.nodes[i].parent >= 0 ? places[rig.nodes[i].parent] * rig.nodes[i].rest : rig.nodes[i].rest;
+
+        std::vector<ModelLoader::ModelMesh> sticks(rig.nodes.size());
+        for (size_t i = 0; i < rig.nodes.size(); ++i) {
+            if (ModelRig::IsHelper(rig.nodes[i])) continue;
+            int from = rig.nodes[i].parent;
+            while (from >= 0 && ModelRig::IsHelper(rig.nodes[from])) from = rig.nodes[from].parent;
+            if (from < 0 || !animated[from]) continue;
+
+            const std::optional<Matrix4> back = Matrix4::Invert(places[from]);
+            if (!back.has_value()) continue;
+            const Matrix4 local = *back * places[i];
+            const Vector3 end = {local.m[0][3], local.m[1][3], local.m[2][3]};
+            const float length = std::sqrt(end.x * end.x + end.y * end.y + end.z * end.z);
+            if (length <= 1e-6f) continue;
+
+            // Two directions across it.
+            const Vector3 along = {end.x / length, end.y / length, end.z / length};
+            const Vector3 helper = std::abs(along.y) < 0.9f ? Vector3{0.0f, 1.0f, 0.0f} : Vector3{1.0f, 0.0f, 0.0f};
+            const auto cross = [](const Vector3& a, const Vector3& b) {
+                return Vector3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+            };
+            Vector3 side = cross(along, helper);
+            const float sideLength = std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z);
+            side = {side.x / sideLength, side.y / sideLength, side.z / sideLength};
+            const Vector3 other = cross(along, side);
+
+            // Thickest near its start, as Blender draws them.
+            const float width = length * 0.1f;
+            Vector3 ring[4];
+            for (int corner = 0; corner < 4; ++corner) {
+                const float a = corner == 0 ? width : corner == 2 ? -width : 0.0f;
+                const float b = corner == 1 ? width : corner == 3 ? -width : 0.0f;
+                ring[corner] = {end.x * 0.15f + side.x * a + other.x * b, end.y * 0.15f + side.y * a + other.y * b, end.z * 0.15f + side.z * a + other.z * b};
+            }
+
+            const auto triangle = [&](const Vector3& a, const Vector3& b, const Vector3& c) {
+                Vector3 normal = cross({b.x - a.x, b.y - a.y, b.z - a.z}, {c.x - a.x, c.y - a.y, c.z - a.z});
+                const float size = std::max(std::sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z), 1e-20f);
+                for (const Vector3& point : {a, b, c}) {
+                    sticks[from].indices.push_back(static_cast<std::uint32_t>(sticks[from].vertices.size()));
+                    sticks[from].vertices.push_back({{point.x, point.y, point.z}, {normal.x / size, normal.y / size, normal.z / size}, {0.0f, 0.0f}});
+                }
+            };
+            for (int corner = 0; corner < 4; ++corner) {
+                triangle(Vector3{}, ring[(corner + 1) % 4], ring[corner]);
+                triangle(end, ring[corner], ring[(corner + 1) % 4]);
+            }
+        }
+
+        for (size_t i = 0; i < sticks.size(); ++i) {
+            if (sticks[i].vertices.empty()) continue;
+            model.draws.push_back({static_cast<unsigned>(model.meshes.size()), places[i]});
+            model.meshes.push_back(std::move(sticks[i]));
+            rig.partNodes.push_back(static_cast<int>(i));
+        }
+
+        if (model.draws.empty()) return;
+        rig.skeletonOnly = true;
+        model.materials.assign(1, {});
+        model.materials.front().baseColor = {0.75f, 0.75f, 0.78f, 1.0f};
+        model.textures.clear();
     }
 
     // Assimp reads a glTF's STEP keys (which hold, then snap) as smooth ones,
@@ -594,7 +670,8 @@ namespace ModelLoader {
 
         const aiScene* scene = importer.ReadFile(PathToUtf8(modelPath), IMPORT_FLAGS);
 
-        if (scene == nullptr || scene->mRootNode == nullptr || (scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE) != 0) {
+        // Assimp calls a file without meshes incomplete, but its clips are all there.
+        if (scene == nullptr || scene->mRootNode == nullptr || ((scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE) != 0 && scene->mNumAnimations == 0)) {
             errorMessage = "Assimp could not import " + PathToUtf8(modelPath) + ": " + importer.GetErrorString();
             return std::nullopt;
         }
@@ -674,6 +751,8 @@ namespace ModelLoader {
         }
 
         CollectDraws(*scene->mRootNode, -1, Matrix4::Identity(), meshRemap, model.draws, model.rig);
+        CollectClips(*scene, PathToUtf8(modelPath.stem()), model.rig);
+        if (model.draws.empty() && !model.rig.clips.empty()) AddSkeletonSticks(model);
 
         if (model.draws.empty()) {
             errorMessage = "Model " + PathToUtf8(modelPath) + " contains no triangle meshes";
@@ -686,7 +765,6 @@ namespace ModelLoader {
         for (const ModelDraw& draw : model.draws) model.rig.partSkins.push_back(model.meshes[draw.meshIndex].skinIndex);
 
         model.rig.normalization = NormalizeToUnitBox(model);
-        CollectClips(*scene, model.rig);
         ReadGltfStepKeys(modelPath, model.rig);
         model.rig.FindTravel();
 

@@ -309,9 +309,14 @@ void ModelAnimationEditor::DrawModelAndClip(Document& document) {
         return;
     }
 
-    if (SearchCombo::Begin(ImGuiDrawFunctions::LabelRow(Get("component.model_animation.clip")).c_str(), document.clip.c_str())) {
+    // The movement alone, so the preview is a stick figure.
+    if (rig.skeletonOnly) ImGui::TextDisabled("%s", Get("model_animation_editor.skeleton_only").c_str());
+
+    const int shown = rig.FindClip(document.clip);
+    if (SearchCombo::Begin(ImGuiDrawFunctions::LabelRow(Get("component.model_animation.clip")).c_str(),
+                           (shown != -1 ? rig.clips[shown].label : document.clip).c_str())) {
         for (const ModelRig::Clip& clip : rig.clips)
-            if (SearchCombo::Item((clip.name + "  (" + ClipSeconds(clip.length) + ")##" + clip.name).c_str(), clip.name == document.clip))
+            if (SearchCombo::Item((clip.label + "  (" + ClipSeconds(clip.length) + ")##" + clip.name).c_str(), clip.name == document.clip))
                 ShowClip(document, clip.name);
         SearchCombo::End();
     }
@@ -585,7 +590,8 @@ void ModelAnimationEditor::DrawCall(Document& document, const float length) {
 
 void ModelAnimationEditor::DrawClipSettings(Document& document) {
     ImGui::Spacing();
-    ImGui::SeparatorText((Get("model_animation_editor.settings") + ": " + document.clip).c_str());
+    const int shownClip = document.scene.Rig().FindClip(document.clip);
+    ImGui::SeparatorText((Get("model_animation_editor.settings") + ": " + (shownClip != -1 ? document.scene.Rig().clips[shownClip].label : document.clip)).c_str());
     if (!BeginClipTable("##clip_settings")) return;
 
     // Written into the file only once something is changed.
@@ -616,7 +622,7 @@ void ModelAnimationEditor::DrawClipSettings(Document& document) {
     // Greyed out for a clip that doesn't go anywhere.
     const ModelRig& rig = document.scene.Rig();
     bool rootMotionChanged = false;
-    if (rig.HasBones()) {
+    if (rig.HasBones() || rig.skeletonOnly) {
         static constexpr const char* ROOT_MOTION_KEYS[] = {"model_animation_editor.root_motion.in_place", "model_animation_editor.root_motion.as_authored"};
         const int clip = rig.FindClip(document.clip);
         const bool travels = clip != -1 && rig.clips[clip].travelNode != -1;

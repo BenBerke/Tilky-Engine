@@ -1654,9 +1654,50 @@ namespace ImGuiDrawFunctions {
         return clip.empty() && rig != nullptr && !rig->clips.empty() ? rig->clips.front().name : clip;
     }
 
+    // What people see for it: Mixamo calls every clip "mixamo.com".
+    static std::string ModelClipShownName(const std::string &clip, const ModelRig *rig) {
+        const std::string name = ModelClipOrFirst(clip, rig);
+        const int index = rig != nullptr ? rig->FindClip(name) : -1;
+        return index != -1 ? rig->clips[index].label : name;
+    }
+
+    // A .modelanim a component or a row uses, with what's wrong with it.
+    struct ModelClipSource {
+        const ModelAnimationAsset *asset = nullptr;
+        const ModelRig *rig = nullptr;
+        bool loading = false;
+        bool otherBones = false; // `driven` can't play its clips
+        std::string problem;
+    };
+
+    static ModelClipSource FindModelClipSource(const std::string &file, const ComponentModel *driven) {
+        ModelClipSource source;
+        if (file.empty()) return source;
+
+        source.asset = ModelAnimationLibrary::Get(file);
+        if (source.asset == nullptr) {
+            source.problem = Get("component.model_animation.missing_file");
+            return source;
+        }
+        source.rig = ModelRigs::Find(source.asset->model, source.loading);
+        if (source.rig == nullptr) {
+            if (!source.loading) source.problem = Get("component.model_animation.missing_model");
+            return source;
+        }
+        if (source.rig->clips.empty()) source.problem = Get("component.model_animation.no_clips");
+        else if (driven != nullptr && !driven->fileName.empty() && driven->fileName != source.asset->model) {
+            bool drivenLoading = false;
+            if (ModelRigs::Find(driven->fileName, drivenLoading) == nullptr) return source;
+            const ModelRetarget *retarget = ModelRigs::Retarget(source.asset->model, driven->fileName);
+            source.otherBones = retarget != nullptr && !retarget->fits;
+            if (source.otherBones) source.problem = Get("component.model_animation.other_bones") + " " + source.asset->model;
+        }
+        return source;
+    }
+
     static FlipbookLoopMode ModelClipLoopMode(const ComponentModelAnimation &c, const ModelAnimationEntry &entry) {
         if (entry.loopMode != FLIPBOOK_LOOP_SAME_AS_FILE) return static_cast<FlipbookLoopMode>(entry.loopMode);
-        const ModelAnimationAsset *asset = ModelAnimationLibrary::Get(c.animationFile);
+        const ModelAnimationAsset *asset = ModelAnimationLibrary::Get(ModelAnimationSystem::FileOf(c, &entry));
         bool loading = false;
         return asset != nullptr ? asset->SettingsOf(ModelClipOrFirst(entry.clip, ModelRigs::Find(asset->model, loading))).loopMode : FlipbookLoopMode::Loop;
     }
@@ -1668,21 +1709,66 @@ namespace ImGuiDrawFunctions {
         return unique;
     }
 
-    static ModelAnimationEntry &AddModelClipRow(ComponentModelAnimation &c, const std::string &clip) {
+    static ModelAnimationEntry &AddModelClipRow(ComponentModelAnimation &c, const std::string &file, const std::string &clip, const ModelRig *rig) {
         ModelAnimationEntry entry;
         for (const ModelAnimationEntry &other : c.clips) entry.id = std::max(entry.id, other.id);
         ++entry.id;
+        entry.animationFile = file;
         entry.clip = clip;
-        entry.name = UniqueModelClipName(c, clip, entry.id);
+        entry.name = UniqueModelClipName(c, ModelClipShownName(clip, rig), entry.id);
         c.clips.push_back(std::move(entry));
         return c.clips.back();
     }
 
-    static void SetModelClipOfRow(ComponentModelAnimation &c, ModelAnimationEntry &entry, const std::string &clip) {
-        // A name nobody typed follows the clip.
-        const bool follows = entry.name.empty() || entry.name == UniqueModelClipName(c, entry.clip, entry.id);
+    // A name nobody typed: it's the clip's, or the row's file's.
+    static bool ModelClipNameFollows(const ComponentModelAnimation &c, const ModelAnimationEntry &entry, const ModelRig *rig) {
+        const std::string file = std::filesystem::path(entry.animationFile).stem().string();
+        return entry.name.empty() || entry.name == UniqueModelClipName(c, ModelClipShownName(entry.clip, rig), entry.id) ||
+               entry.name == UniqueModelClipName(c, entry.clip, entry.id) || (!file.empty() && entry.name == UniqueModelClipName(c, file, entry.id));
+    }
+
+    static void SetModelClipOfRow(ComponentModelAnimation &c, ModelAnimationEntry &entry, const std::string &clip, const ModelRig *rig) {
+        const bool follows = ModelClipNameFollows(c, entry, rig);
         entry.clip = clip;
-        if (follows) entry.name = UniqueModelClipName(c, clip, entry.id);
+        if (follows) entry.name = UniqueModelClipName(c, ModelClipShownName(clip, rig), entry.id);
+    }
+
+    // Goes to the new file's first clip, unless it has the same one.
+    static void SetModelClipFileOfRow(ComponentModelAnimation &c, ModelAnimationEntry &entry, const std::string &file, const ModelRig *oldRig) {
+        const bool follows = ModelClipNameFollows(c, entry, oldRig);
+        entry.animationFile = file;
+
+        const ModelClipSource source = FindModelClipSource(file, nullptr);
+        if (source.rig == nullptr || source.rig->FindClip(entry.clip) == -1) entry.clip.clear();
+        if (!follows) return;
+        // Not read yet: the file's own name will do.
+        const std::string name = file.empty() || (source.rig != nullptr && source.rig->clips.size() > 1)
+                                     ? ModelClipShownName(entry.clip, source.rig)
+                                     : std::filesystem::path(file).stem().string();
+        if (!name.empty()) entry.name = UniqueModelClipName(c, name, entry.id);
+    }
+
+    // The .modelanim and what's wrong with it. True when another was picked.
+    static bool ModelClipFileField(std::string &file, const ModelClipSource &source, ComponentModel *driven, const bool offerCreate) {
+        const std::string before = file;
+        MapEditorInternal::DrawAssetField(Get("component.model_animation.file_name").c_str(), file, AssetKind::ModelAnimation);
+        Tooltip(Get("editor.tooltip.component.model_animation.file_name").c_str());
+
+        if (!file.empty()) {
+            if (ImGui::SmallButton(Get("component.model_animation.open_editor").c_str()))
+                MapEditorInternal::assetBrowser.RequestOpenModelAnimation(ProjectManager::GetAssetsPath() / file);
+        }
+        else if (offerCreate && driven != nullptr && !driven->fileName.empty()) {
+            if (ImGui::SmallButton(Get("component.model_animation.create").c_str()))
+                file = MapEditorInternal::assetBrowser.CreateModelAnimationFor(driven->fileName);
+            Tooltip(Get("editor.tooltip.component.model_animation.create").c_str());
+        }
+
+        if (source.loading) ImGui::TextDisabled("%s", Get("component.model_animation.loading").c_str());
+        if (!source.problem.empty()) WarningText(source.problem.c_str());
+        if (driven != nullptr && source.rig != nullptr && (source.otherBones || driven->fileName.empty()))
+            if (ImGui::SmallButton(Get("component.model_animation.use_model").c_str())) driven->fileName = source.asset->model;
+        return file != before;
     }
 
     // The model's clips to pick from. True when another was picked.
@@ -1691,11 +1777,11 @@ namespace ImGuiDrawFunctions {
         const bool missing = rig != nullptr && !shown.empty() && rig->FindClip(shown) == -1;
         bool changed = false;
         if (SearchCombo::Begin(LabelRow(Get("component.model_animation.clip")).c_str(),
-                               (missing ? shown + " " + Get("events.field.missing") : shown).c_str())) {
+                               (missing ? shown + " " + Get("events.field.missing") : ModelClipShownName(clip, rig)).c_str())) {
             for (size_t i = 0; rig != nullptr && i < rig->clips.size(); ++i) {
                 char length[24];
                 snprintf(length, sizeof(length), "  (%.2f s)##", rig->clips[i].length);
-                if (!SearchCombo::Item((rig->clips[i].name + length + std::to_string(i)).c_str(), rig->clips[i].name == shown)) continue;
+                if (!SearchCombo::Item((rig->clips[i].label + length + std::to_string(i)).c_str(), rig->clips[i].name == shown)) continue;
                 clip = rig->clips[i].name;
                 changed = true;
             }
@@ -1805,7 +1891,7 @@ namespace ImGuiDrawFunctions {
         }
         else if (action.kind == FlipbookRowAction::Kind::Duplicate) {
             ModelAnimationEntry copy = c.clips[action.index];
-            copy.id = AddModelClipRow(c, copy.clip).id;
+            copy.id = AddModelClipRow(c, copy.animationFile, copy.clip, nullptr).id;
             c.clips.pop_back();
             copy.name = UniqueModelClipName(c, copy.name, copy.id);
             c.clips.insert(at(action.index + 1), std::move(copy));
@@ -1822,14 +1908,17 @@ namespace ImGuiDrawFunctions {
     // As TidyFlipbookList: a list that says nothing more than its one clip isn't kept.
     static void TidyModelClipList(ComponentModelAnimation &c) {
         if (c.started || c.clips.empty()) return;
-        if (const ModelAnimationEntry *start = ModelAnimationSystem::StartEntry(c)) c.clip = start->clip;
+        if (const ModelAnimationEntry *start = ModelAnimationSystem::StartEntry(c)) {
+            c.animationFile = start->animationFile;
+            c.clip = start->clip;
+        }
 
         const ModelAnimationEntry &first = c.clips.front();
-        if (c.clips.size() == 1 && first.name == first.clip && first.loopMode == FLIPBOOK_LOOP_SAME_AS_FILE && first.speed == 1.0f) {
-            c.clips.clear();
-            c.startWith = 0;
-            c.usePriority = false;
-        }
+        if (c.clips.size() > 1 || first.loopMode != FLIPBOOK_LOOP_SAME_AS_FILE || first.speed != 1.0f) return;
+        if (first.name != first.clip && first.name != ModelClipShownName(first.clip, FindModelClipSource(first.animationFile, nullptr).rig)) return;
+        c.clips.clear();
+        c.startWith = 0;
+        c.usePriority = false;
     }
 
     static void DrawModelAnimationInspector(Entity &entity, ComponentModelAnimation &c, const bool draggable) {
@@ -1842,49 +1931,29 @@ namespace ImGuiDrawFunctions {
         BeginSection(Get("component.model_animation").c_str());
         if (driven == nullptr) WarningText(Get("component.model_animation.no_model").c_str());
 
-        {
-            PrefabField prefabField("animationFile");
-            std::string fileName = c.animationFile;
-            if (MapEditorInternal::DrawAssetField(Get("component.model_animation.file_name").c_str(), fileName, AssetKind::ModelAnimation))
-                c.animationFile = fileName;
-            Tooltip(Get("editor.tooltip.component.model_animation.file_name").c_str());
-
-            if (!c.animationFile.empty()) {
-                if (ImGui::SmallButton(Get("component.model_animation.open_editor").c_str()))
-                    MapEditorInternal::assetBrowser.RequestOpenModelAnimation(ProjectManager::GetAssetsPath() / c.animationFile);
-            }
-            else if (driven != nullptr && !driven->fileName.empty()) {
-                if (ImGui::SmallButton(Get("component.model_animation.create").c_str()))
-                    c.animationFile = MapEditorInternal::assetBrowser.CreateModelAnimationFor(driven->fileName);
-                Tooltip(Get("editor.tooltip.component.model_animation.create").c_str());
-            }
-        }
-
-        const ModelAnimationAsset *asset = ModelAnimationLibrary::Get(c.animationFile);
-        bool modelLoading = false;
-        const ModelRig *rig = asset != nullptr ? ModelRigs::Find(asset->model, modelLoading) : nullptr;
-
-        if (!c.animationFile.empty()) {
-            if (asset == nullptr) WarningText(Get("component.model_animation.missing_file").c_str());
-            else if (modelLoading) ImGui::TextDisabled("%s", Get("component.model_animation.loading").c_str());
-            else if (rig == nullptr) WarningText(Get("component.model_animation.missing_model").c_str());
-            else {
-                if (driven != nullptr && driven->fileName != asset->model) {
-                    WarningText((Get("component.model_animation.other_model") + " " + asset->model).c_str());
-                    if (ImGui::SmallButton(Get("component.model_animation.use_model").c_str())) driven->fileName = asset->model;
-                }
-                if (rig->clips.empty()) WarningText(Get("component.model_animation.no_clips").c_str());
-            }
-        }
-
         const bool list = c.clips.size() > 1;
+
+        if (!list) {
+            PrefabField prefabField(c.clips.empty() ? "animationFile" : "clips");
+            std::string file = c.clips.empty() ? c.animationFile : c.clips.front().animationFile;
+            const ModelClipSource source = FindModelClipSource(file, driven);
+            if (ModelClipFileField(file, source, driven, true)) {
+                if (c.clips.empty()) c.animationFile = file;
+                else SetModelClipFileOfRow(c, c.clips.front(), file, source.rig);
+            }
+        }
+
+        // The one file's. With a list, the last row's: what + Add Clip goes on with.
+        const std::string lastFile = c.clips.empty() ? c.animationFile : c.clips.back().animationFile;
+        const ModelClipSource last = FindModelClipSource(lastFile, driven);
+        const ModelRig *rig = last.rig;
 
         if (!list && rig != nullptr && !rig->clips.empty()) {
             // One clip: just its fields. It becomes a list row when it needs more.
             PrefabField prefabField(c.clips.empty() ? "clip" : "clips");
 
             // The last row left of a list keeps the name scripts may use.
-            if (!c.clips.empty() && c.clips.front().name != c.clips.front().clip) {
+            if (!c.clips.empty() && c.clips.front().name != c.clips.front().clip && c.clips.front().name != ModelClipShownName(c.clips.front().clip, rig)) {
                 RowLabel(Get("component.flipbook.name").c_str());
                 ImGui::InputText("##name", &c.clips.front().name);
                 Tooltip(Get("editor.tooltip.component.model_animation.name").c_str());
@@ -1893,12 +1962,12 @@ namespace ImGuiDrawFunctions {
             std::string clip = c.clips.empty() ? c.clip : c.clips.front().clip;
             if (ModelClipCombo(clip, rig)) {
                 if (c.clips.empty()) c.clip = clip;
-                else SetModelClipOfRow(c, c.clips.front(), clip);
+                else SetModelClipOfRow(c, c.clips.front(), clip, rig);
             }
 
             int loopMode = c.clips.empty() ? FLIPBOOK_LOOP_SAME_AS_FILE : c.clips.front().loopMode;
-            if (ModelClipLoopCombo(loopMode, ModelClipOrFirst(clip, rig), asset)) {
-                if (c.clips.empty()) c.startWith = AddModelClipRow(c, ModelClipOrFirst(clip, rig)).id;
+            if (ModelClipLoopCombo(loopMode, ModelClipOrFirst(clip, rig), last.asset)) {
+                if (c.clips.empty()) c.startWith = AddModelClipRow(c, lastFile, ModelClipOrFirst(clip, rig), rig).id;
                 c.clips.front().loopMode = loopMode;
             }
         }
@@ -1966,8 +2035,9 @@ namespace ImGuiDrawFunctions {
                     addedRow = 0;
                 }
 
-                const bool missing = rig != nullptr && !entry.clip.empty() && rig->FindClip(entry.clip) == -1;
-                if (ModelClipRowHeader(c, i, missing, action)) {
+                const ModelClipSource source = FindModelClipSource(entry.animationFile, driven);
+                const bool missing = source.rig != nullptr && !entry.clip.empty() && source.rig->FindClip(entry.clip) == -1;
+                if (ModelClipRowHeader(c, i, missing || entry.animationFile.empty() || !source.problem.empty(), action)) {
                     RowLabel(Get("component.flipbook.name").c_str());
                     ImGui::InputText("##name", &entry.name);
                     Tooltip(Get("editor.tooltip.component.model_animation.name").c_str());
@@ -1977,9 +2047,12 @@ namespace ImGuiDrawFunctions {
                         }))
                         WarningText(Get("component.model_animation.name_taken").c_str());
 
+                    std::string file = entry.animationFile;
+                    if (ModelClipFileField(file, source, driven, false)) SetModelClipFileOfRow(c, entry, file, source.rig);
+
                     std::string clip = entry.clip;
-                    if (ModelClipCombo(clip, rig)) SetModelClipOfRow(c, entry, clip);
-                    ModelClipLoopCombo(entry.loopMode, ModelClipOrFirst(entry.clip, rig), asset);
+                    if (ModelClipCombo(clip, source.rig)) SetModelClipOfRow(c, entry, clip, source.rig);
+                    ModelClipLoopCombo(entry.loopMode, ModelClipOrFirst(entry.clip, source.rig), source.asset);
 
                     InputOrDrag(LabelRow(Get("component.flipbook.speed")).c_str(), &entry.speed, draggable, 0.01f);
                     Tooltip(Get("editor.tooltip.component.model_animation.row_speed").c_str());
@@ -2006,18 +2079,38 @@ namespace ImGuiDrawFunctions {
 
             ApplyModelClipRowAction(c, action);
 
+            const auto addRow = [&](const std::string &file, const std::string &clip, const ModelRig *clipRig) {
+                if (c.clips.empty()) c.startWith = AddModelClipRow(c, lastFile, ModelClipOrFirst(c.clip, rig), rig).id;
+                ModelAnimationEntry &added = AddModelClipRow(c, file, clip, clipRig);
+                addedRow = added.id;
+                addedTo = c.instanceID;
+                return &added;
+            };
+
             if (list || (rig != nullptr && !rig->clips.empty())) {
                 if (ImGui::Button(("+ " + Get("component.model_animation.add")).c_str(), ImVec2(-FLT_MIN, 0.0f))) {
-                    if (c.clips.empty()) c.startWith = AddModelClipRow(c, ModelClipOrFirst(c.clip, rig)).id;
-                    // The model's next clip that isn't in the list yet.
+                    // From the same file: its next clip that isn't in the list yet.
+                    const auto listed = [&](const std::string &clip) {
+                        if (c.clips.empty()) return clip == ModelClipOrFirst(c.clip, rig);
+                        return std::ranges::any_of(c.clips, [&](const ModelAnimationEntry &entry) {
+                            return entry.animationFile == lastFile && ModelClipOrFirst(entry.clip, rig) == clip;
+                        });
+                    };
                     std::string next = ModelClipOrFirst({}, rig);
                     if (rig != nullptr)
                         for (const ModelRig::Clip &clip : rig->clips)
-                            if (ModelAnimationSystem::FindEntryByClip(c, clip.name) == nullptr) { next = clip.name; break; }
-                    addedRow = AddModelClipRow(c, next).id;
-                    addedTo = c.instanceID;
+                            if (!listed(clip.name)) { next = clip.name; break; }
+                    addRow(lastFile, next, rig);
                 }
                 Tooltip(Get("editor.tooltip.component.model_animation.add").c_str());
+
+                if (ImGui::BeginDragDropTarget()) {
+                    if (const ImGuiPayload *dropped = ImGui::AcceptDragDropPayload(AssetBrowser::DragDropPayloadTypeFor(AssetKind::ModelAnimation))) {
+                        const std::string file = AssetBrowser::ToAssetReference(static_cast<const char *>(dropped->Data), AssetKind::ModelAnimation);
+                        SetModelClipFileOfRow(c, *addRow({}, {}, nullptr), file, nullptr);
+                    }
+                    ImGui::EndDragDropTarget();
+                }
             }
         }
 

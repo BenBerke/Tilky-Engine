@@ -160,14 +160,18 @@ namespace TagExplorer {
             }
 
             // And those its model animation's clips call.
-            for (const ComponentModelAnimation& animation : level.modelAnimations.components) {
-                const ModelAnimationAsset* asset = ModelAnimationLibrary::Get(animation.animationFile);
-                if (asset == nullptr) continue;
+            const auto indexModelAnimation = [&](const ID ownerID, const std::string& fileName) {
+                const ModelAnimationAsset* asset = ModelAnimationLibrary::Get(fileName);
+                if (asset == nullptr) return;
                 for (const ModelClipSettings& clip : asset->clips)
                     for (const ModelClipCall& moment : clip.calls)
                         for (const FlipbookFrameCall& call : moment.calls)
                             if (call.target != FlipbookCallTarget::SELF && call.tag != NO_TAG)
-                                AddUse(index, call.tag, {EventOwnerKind::ENTITY, animation.ownerID, UseRole::NAMED_BY, "component.model_animation"});
+                                AddUse(index, call.tag, {EventOwnerKind::ENTITY, ownerID, UseRole::NAMED_BY, "component.model_animation"});
+            };
+            for (const ComponentModelAnimation& animation : level.modelAnimations.components) {
+                indexModelAnimation(animation.ownerID, animation.animationFile);
+                for (const ModelAnimationEntry& entry : animation.clips) indexModelAnimation(animation.ownerID, entry.animationFile);
             }
 
             for (const ComponentMonsterAI& ai : level.monsterAIs.components)

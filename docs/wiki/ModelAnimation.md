@@ -33,8 +33,8 @@ clip it has:
 | **Root Motion** | In Place | Only on models with bones. See [Root motion](#root-motion). |
 | **Calls** | none | What happens at chosen moments. See [Calls](#calls). |
 
-The entity's Model has to show the same model file as the `.modelanim`. If it doesn't, nothing plays
-and the inspector offers to fix it.
+The entity's Model can show the same model file as the `.modelanim`, or another one with the same
+bones. See [Clips from other files](#clips-from-other-files).
 
 ### Root motion
 
@@ -57,8 +57,35 @@ It's greyed out for a clip that already stays in place. Neither one moves the en
 ### Several clips
 
 Press **Add Clip** to turn the component into a list, such as Idle, Walk and Attack. Each row has a
-**Name**, **Clip**, **Loop**, **Speed** and **Then Play**, and the list has **Start With** and **Use
+**Name**, **Animation File**, **Clip**, **Loop**, **Speed** and **Then Play**, and the list has **Start With** and **Use
 Priority**. They work exactly as in a [Flipbook's list](Flipbook.md#several-flipbooks).
+
+### Clips from other files
+
+Sites such as Mixamo give you one file per animation. Each row of the list can take its clip from its
+own `.modelanim`:
+
+| Name | Animation File | Clip |
+|---|---|---|
+| Idle | `Zombie.modelanim` | Idle |
+| Walk | `ZombieWalk.modelanim` | ZombieWalk |
+| Dance | `Dance.modelanim` | Dance |
+
+The entity keeps its own look, and only the movement comes from the other file. Blending, priority,
+Then Play, calls and scripts work across all rows, and many entities can share one file.
+
+- **The bones have to match by name.** Mixamo's characters match each other. If fewer than half do, the
+  clip doesn't play and the inspector says so.
+- Each character keeps its own bone lengths, so its shape doesn't change. On a very differently built
+  character the feet can slide or float a little.
+- Parts without bones, such as a robot's, are matched by their name too.
+- Files with **only movement** (Mixamo's *Without Skin*) work. As a model they look like a stick figure.
+- Mixamo calls every clip `mixamo.com`. The editor shows the model file's name instead, and scripts can
+  use either.
+
+To add one: put the file in your Assets, right-click it and choose **Create Model Animation**, and
+drag the new `.modelanim` onto the component's **Add Clip** button. Pressing **Add Clip** instead adds
+the next clip of the last row's file.
 
 ### When it runs
 
@@ -115,7 +142,7 @@ Renaming or moving a model or a `.modelanim` in the Asset Browser updates what u
 
 | Field | Lua | Default | Notes |
 |---|---|---|---|
-| **Animation File** | `fileName` | empty | Drag a `.modelanim` from the Asset Browser. |
+| **Animation File** | `fileName` | empty | Drag a `.modelanim` from the Asset Browser. With a list, each row has its own. |
 | **Clip** | `clip` | the model's first | Which one to play. |
 | **Loop** | | Same as File | How it plays on this entity. |
 | **Speed** | `speed` | `1` | Playback rate. `2` is twice as fast, `0` freezes it. |
@@ -128,7 +155,7 @@ Renaming or moving a model or a `.modelanim` in the Asset Browser updates what u
 |---|---|---|---|
 | `isValid` | boolean | read-only | `false` if the entity or its Model Animation is gone. |
 | `isPlaying` | boolean | read-only | `false` when paused, stopped, or a Once clip has finished. |
-| `fileName` | string | read/write | The `.modelanim` path. Changing it goes to the model's first clip, without changing whether it plays. |
+| `fileName` | string | read/write | The current clip's `.modelanim` path. Changing it goes to that file's first clip, without changing whether it plays. |
 | `speed` | number | read/write | Playback rate. |
 | `time` | number | read/write | Seconds into the clip. Setting it jumps there without running calls. |
 | `length` | number | read-only | How long the current clip is, in seconds. |
@@ -139,7 +166,7 @@ Renaming or moving a model or a `.modelanim` in the Asset Browser updates what u
 | Method | Description |
 |---|---|
 | `Play()` | Plays the current clip, carrying on from where it is. |
-| `Play(name)`, `Play(number)` | Plays a clip from the list, or any clip of the model by its name. Does nothing if it's already playing, so it's safe to call every frame. Returns `false` if one with priority held it off. |
+| `Play(name)`, `Play(number)` | Plays a clip from the list, or any clip of the current file by its name. Does nothing if it's already playing, so it's safe to call every frame. Returns `false` if one with priority held it off. |
 | `Play(name, true)` | Plays it from its start, even if it's already playing. |
 | `ForcePlay(name)` | Like `Play`, but ignores priority. |
 | `IsPlaying(name)` | Whether that clip is the one playing. Also takes a number. |
