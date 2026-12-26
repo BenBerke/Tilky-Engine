@@ -169,6 +169,11 @@ namespace {
         if (!BeginToolbarPopup("##UIViewPopup")) return;
 
         ImGui::Checkbox(Get("editor.ui.canvas.grid").c_str(), &showUIGrid);
+        ImGui::BeginDisabled(!showUIGrid);
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
+        if (ImGui::InputInt(Get("editor.ui.canvas.grid_size").c_str(), &uiGridStep, 8, 32))
+            uiGridStep = std::clamp(uiGridStep, MIN_UI_GRID_STEP, MAX_UI_GRID_STEP);
+        ImGui::EndDisabled();
         ImGui::Checkbox(Get("editor.ui.canvas.center_lines").c_str(), &showUICenterLines);
         ImGui::Checkbox(Get("editor.ui.canvas.safe_area").c_str(), &showUISafeArea);
 
@@ -232,6 +237,20 @@ namespace {
         HoverTooltip(Get("editor.ui.arrange.tooltip_distribute").c_str());
         ImGui::EndDisabled();
 
+        if (ImGui::Button(Get("editor.ui.arrange.to_front").c_str())) MoveSelectedUIEntitiesInDrawOrder(true);
+        HoverTooltip(Get("editor.ui.arrange.tooltip_draw_order").c_str());
+        ImGui::SameLine();
+        if (ImGui::Button(Get("editor.ui.arrange.to_back").c_str())) MoveSelectedUIEntitiesInDrawOrder(false);
+        HoverTooltip(Get("editor.ui.arrange.tooltip_draw_order").c_str());
+
+        if (ImGui::Button(Get("editor.hierarchy.group").c_str())) GroupSelectedUIEntities();
+        HoverTooltip(FormatKeyBinds(Get("editor.ui.arrange.tooltip_group")).c_str());
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!CanUngroupUIEntities());
+        if (ImGui::Button(Get("editor.hierarchy.ungroup").c_str())) UngroupSelectedUIEntities();
+        HoverTooltip(Get("editor.ui.arrange.tooltip_ungroup").c_str());
+        ImGui::EndDisabled();
+
         ImGui::EndPopup();
     }
 
@@ -257,9 +276,10 @@ namespace {
 
     // A new UI entity centred on `canvasPoint`, with what its kind needs to
     // show up at once, selected. One undo step. `texture` and `size` are for
-    // an Image made from a dropped texture.
+    // an Image made from a dropped texture. With a `parent` it goes in the
+    // middle of that instead.
     void CreateUIEntityAt(const NewUIElement kind, const Vector2 canvasPoint, const std::string& texture = {},
-                          const std::optional<Vector2> size = std::nullopt) {
+                          const std::optional<Vector2> size = std::nullopt, const ID parent = INVALID_ID) {
         Level& level = LevelManager::CurrentLevel();
 
         EntitiesSnapshot before = CaptureEntitiesSnapshot();
@@ -328,6 +348,10 @@ namespace {
         if (ComponentUITransform* transform = level.ui_transforms.Get(id)) {
             transform->scale = size.value_or(newSize);
             transform->position = PositionAtCanvasPoint(*transform, canvasPoint);
+
+            if (parent != INVALID_ID && level.SetEntityParent(id, parent, false))
+                UISystem::PlaceCenterAt(*transform, UISystem::ParentRectOf(level, id), UISystem::CenterOf(*level.ui_transforms.Get(parent)),
+                                        UISystem::PositionScale(uiPreviewSize.y));
         }
 
         PushEntitiesUndo(std::move(before), "editor.history.ui_add");
@@ -350,7 +374,8 @@ namespace {
     }
 
     // The kinds, in the + Add menu and the canvas's right-click menu.
-    void DrawCreateMenuItems(const Vector2 canvasPoint) {
+    // With a `parent`, picking one makes a child of it.
+    void DrawCreateMenuItems(const Vector2 canvasPoint, const ID parent = INVALID_ID) {
         struct Kind {
             const char* labelKey;
             const char* tooltipKey;
@@ -365,7 +390,7 @@ namespace {
         };
 
         for (const Kind& kind : kinds) {
-            if (ImGui::MenuItem(Get(kind.labelKey).c_str())) CreateUIEntityAt(kind.element, canvasPoint);
+            if (ImGui::MenuItem(Get(kind.labelKey).c_str())) CreateUIEntityAt(kind.element, canvasPoint, {}, std::nullopt, parent);
             HoverTooltip(Get(kind.tooltipKey).c_str());
         }
     }
@@ -401,8 +426,25 @@ namespace {
 
         if (menuOnElement && !selectedUIEntities.empty()) {
             ImGui::Separator();
+            if (ImGui::MenuItem(Get("editor.hierarchy.cut").c_str(), ComboName(COMBO_UI_CUT).c_str())) CutSelectedUIEntities();
+            if (ImGui::MenuItem(Get("editor.hierarchy.copy").c_str(), ComboName(COMBO_UI_COPY).c_str())) CopySelectedUIEntities();
+        }
+        else ImGui::Separator();
+
+        // Ctrl+V puts it where it was; here it's wanted at the click.
+        if (ImGui::MenuItem(Get("editor.ui.context.paste_here").c_str(), nullptr, false, CanPasteUIEntities())) PasteUIEntities(menuCanvasPoint);
+
+        if (menuOnElement && !selectedUIEntities.empty()) {
             if (ImGui::MenuItem(Get("editor.ui.context.duplicate").c_str(), ComboName(COMBO_UI_DUPLICATE).c_str()))
                 DuplicateSelectedUIEntities();
+
+            ImGui::Separator();
+            if (ImGui::MenuItem(Get("editor.hierarchy.group").c_str(), ComboName(COMBO_UI_GROUP).c_str())) GroupSelectedUIEntities();
+            if (CanUngroupUIEntities() && ImGui::MenuItem(Get("editor.hierarchy.ungroup").c_str())) UngroupSelectedUIEntities();
+            if (ImGui::MenuItem(Get("editor.ui.arrange.to_front").c_str())) MoveSelectedUIEntitiesInDrawOrder(true);
+            if (ImGui::MenuItem(Get("editor.ui.arrange.to_back").c_str())) MoveSelectedUIEntitiesInDrawOrder(false);
+
+            ImGui::Separator();
             if (ImGui::MenuItem(Get("editor.ui.context.frame").c_str(), KeyBindName(KEYBIND_UI_FOCUS_SELECTION).c_str()))
                 FrameUISelection();
             if (ImGui::MenuItem(Get("editor.ui.context.delete").c_str(), KeyBindName(KEYBIND_UI_DELETE).c_str()))
@@ -816,9 +858,28 @@ namespace MapEditorInternal {
         const std::string title = Get("editor.hierarchy.ui_entities") + ": " +
                                   (uiEditedLayout == 0 ? Get("editor.ui.layout.level_ui") : LayoutLabel(uiEditedLayout));
 
+        OpenRenamedHierarchyList(HierarchyList::UIEntities);
         const bool open = ImGui::CollapsingHeader((title + "###HierarchyUIEntities").c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+
+        // Dropped on an entity: its child. On the title: nobody's.
+        std::optional<std::pair<ID, ID>> newParent;
+        const auto canParentTo = [&level](const ID parent) {
+            return [&level, parent](const ID id) {
+                return level.ui_transforms.Has(id) &&
+                       CanSetEntitiesParent(level, DraggedHierarchyEntities(level, HierarchyList::UIEntities, id), parent);
+            };
+        };
+        const auto applyNewParent = [&] {
+            if (newParent.has_value())
+                SetEntitiesParent(level, HierarchyList::UIEntities, DraggedHierarchyEntities(level, HierarchyList::UIEntities, newParent->first), newParent->second);
+        };
+        if (const auto dropped = HierarchyDropTarget(HierarchyList::UIEntities, canParentTo(INVALID_ID))) newParent = {*dropped, INVALID_ID};
+
         DrawCountBadge(count);
-        if (!open) return;
+        if (!open) {
+            applyNewParent();
+            return;
+        }
 
         ImGui::Indent();
 
@@ -830,11 +891,21 @@ namespace MapEditorInternal {
 
         ID entityPendingDelete = INVALID_ID;
 
-        const std::vector<HierarchyRow> rows = BuildHierarchyRows(level.entities, filtering, [&](const Entity& entity) {
+        HierarchyAction pendingAction = HierarchyAction::None;
+        ID pendingActionEntity = INVALID_ID;
+
+        if (HierarchySelectionChanged(HierarchyList::UIEntities, selectedUIEntityID))
+            UnfoldHierarchyParents(HierarchyList::UIEntities, level.entities, selectedUIEntityID);
+
+        const std::vector<HierarchyRow> rows = BuildHierarchyRows(HierarchyList::UIEntities, level.entities, filtering, [&](const Entity& entity) {
             return level.ui_transforms.Has(entity.id);
         });
+        const bool anyParent = std::ranges::any_of(rows, &HierarchyRow::hasChildren);
 
+        const std::size_t entityCount = level.entities.size();
         for (const HierarchyRow& row : rows) {
+            // Create Child, below, grows the list: the rest waits a frame.
+            if (level.entities.size() != entityCount) break;
             Entity& entity = level.entities[row.index];
 
             const std::string label = (entity.name.empty() ? Get("editor.ui.hierarchy.unnamed") : entity.name) +
@@ -847,6 +918,7 @@ namespace MapEditorInternal {
             const bool hasSprite = entity.HasComponent<ComponentUISprite>();
 
             IndentHierarchyRow(row.depth);
+            DrawHierarchyFoldArrow(HierarchyList::UIEntities, entity.id, row.hasChildren, anyParent);
             DrawHierarchyTypeIcon(
                 hasText && hasSprite ? ICON_FA_LAYER_GROUP : hasText ? ICON_FA_FONT : hasSprite ? ICON_FA_IMAGE : ICON_FA_SQUARE,
                 hasText && hasSprite ? "[T+S]" : hasText ? "[T]" : hasSprite ? "[S]" : "[UI]",
@@ -854,31 +926,56 @@ namespace MapEditorInternal {
             );
             ImGui::SameLine(0.0f, 6.0f);
 
-            if (ImGui::Selectable(label.c_str(), IsUIEntitySelected(entity.id), ImGuiSelectableFlags_AllowDoubleClick)) {
-                if (GetKeyBind(KEYBIND_UI_ADD_TO_SELECTION)) ToggleUIEntitySelection(entity.id);
+            if (DrawHierarchyRename(level, HierarchyList::UIEntities, entity.id)) {
+                ImGui::PopID();
+                continue;
+            }
+
+            const bool selected = IsUIEntitySelected(entity.id);
+
+            // Dimmed while it, or a parent, is disabled.
+            const bool dimmed = !level.IsEntityActive(entity);
+            if (dimmed) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+            const bool clicked = ImGui::Selectable(label.c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick);
+            if (dimmed) ImGui::PopStyleColor();
+
+            if (clicked) {
+                std::vector<ID> range;
+                if (GetKeyBind(KEYBIND_RANGE_SELECT) && !filtering) range = HierarchyRange(rows, level.entities, selectedUIEntityID, entity.id);
+
+                if (!range.empty()) {
+                    selectedUIEntities = std::move(range);
+                    selectedUIEntityID = entity.id;
+                }
+                else if (GetKeyBind(KEYBIND_MULTI_SELECT) || GetKeyBind(KEYBIND_UI_ADD_TO_SELECTION)) ToggleUIEntitySelection(entity.id);
                 else SelectUIEntity(entity.id);
+
+                // Delete, Ctrl+D and the like are about what was just clicked.
+                if (uiPanelShown) keyboardPanel = EditorPanel::UI;
 
                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
                     ShowUIPanel();
                     FrameUISelection();
                 }
             }
+            ScrollToRevealedHierarchyRow(HierarchyList::UIEntities, entity.id);
             HoverTooltip(FormatKeyBinds(Get("editor.ui.hierarchy.tooltip_entity")).c_str());
 
-            // Dropped on the Asset Browser it becomes a prefab, which looks
-            // the entity up in the open level.
-            if (uiEditedLayout == 0) HierarchyRowDragSource(ENTITY_REF_PAYLOAD, entity.id, label);
+            HierarchyRowDragSource(HierarchyDragPayload(HierarchyList::UIEntities), entity.id, label);
+            if (const auto dropped = HierarchyDropTarget(HierarchyList::UIEntities, canParentTo(entity.id))) newParent = {*dropped, entity.id};
 
+            // On a selected row it's about the whole selection.
             if (ImGui::BeginPopupContextItem()) {
-                if (ImGui::MenuItem(Get("editor.delete").c_str())) entityPendingDelete = entity.id;
-
-                ImGui::Separator();
-
-                if (ImGui::MenuItem(Get("common.copy_id").c_str())) {
-                    ImGui::SetClipboardText(std::to_string(entity.id).c_str());
-                    ImGuiDrawFunctions::ShowNotification(Get("editor.notification.entity_id_copied").c_str());
+                const std::vector<ID> targets = selected ? selectedUIEntities : std::vector<ID>{entity.id};
+                const HierarchyAction action = DrawHierarchyEntityMenu(level, HierarchyList::UIEntities, entity, targets, [&entity] {
+                    if (!ImGui::BeginMenu(Get("editor.hierarchy.create_child").c_str())) return;
+                    DrawCreateMenuItems({}, entity.id);
+                    ImGui::EndMenu();
+                });
+                if (action != HierarchyAction::None) {
+                    pendingAction = action;
+                    pendingActionEntity = entity.id;
                 }
-
                 ImGui::EndPopup();
             }
 
@@ -886,6 +983,33 @@ namespace MapEditorInternal {
         }
 
         ImGui::Unindent();
+
+        if (pendingAction != HierarchyAction::None) {
+            const bool onSelection = IsUIEntitySelected(pendingActionEntity);
+            const std::vector<ID> targets = onSelection ? selectedUIEntities : std::vector<ID>{pendingActionEntity};
+
+            if (pendingAction == HierarchyAction::ToggleEnabled) ToggleEntitiesEnabled(level, targets, pendingActionEntity);
+            else if (pendingAction == HierarchyAction::Unparent)
+                SetEntitiesParent(level, HierarchyList::UIEntities, level.TopmostEntities(targets), INVALID_ID);
+            else if (pendingAction == HierarchyAction::Delete && !onSelection) entityPendingDelete = pendingActionEntity;
+            else if (pendingAction == HierarchyAction::Paste) PasteUIEntities();
+            else {
+                // The rest is the canvas's, for its selection.
+                if (!onSelection) SelectUIEntity(pendingActionEntity);
+
+                switch (pendingAction) {
+                    case HierarchyAction::Copy: CopySelectedUIEntities(); break;
+                    case HierarchyAction::Cut: CutSelectedUIEntities(); break;
+                    case HierarchyAction::Duplicate: DuplicateSelectedUIEntities(); break;
+                    case HierarchyAction::Group: GroupSelectedUIEntities(); break;
+                    case HierarchyAction::Ungroup: UngroupSelectedUIEntities(); break;
+                    case HierarchyAction::Delete: DeleteSelectedUIEntities(); break;
+                    default: break;
+                }
+            }
+        }
+
+        applyNewParent();
 
         if (entityPendingDelete != INVALID_ID) {
             PushEntitiesUndo(CaptureEntitiesSnapshot(), "editor.history.ui_delete");

@@ -317,6 +317,7 @@ namespace MapEditorInternal {
                 static_cast<float>(std::clamp(settings.value("uiPreviewWidth", 1920), MIN_UI_PREVIEW_SIZE, MAX_UI_PREVIEW_SIZE)),
                 static_cast<float>(std::clamp(settings.value("uiPreviewHeight", 1080), MIN_UI_PREVIEW_SIZE, MAX_UI_PREVIEW_SIZE))
             };
+            uiGridStep = std::clamp(settings.value("uiGridStep", DEFAULT_UI_GRID_STEP), MIN_UI_GRID_STEP, MAX_UI_GRID_STEP);
             historyVisible = settings.value("historyVisible", false);
             tagExplorerVisible = settings.value("tagExplorerVisible", false);
             Profiler::visible = settings.value("profilerVisible", false);
@@ -417,6 +418,19 @@ namespace MapEditorInternal {
                 if (!keysIt->contains(KEY_BIND_INFO[KEYBIND_PAN_HOLD].saveName))
                     for (SDL_Scancode& key : keyBindings[KEYBIND_FINISH_SHAPE])
                         if (key == SDL_SCANCODE_SPACE) key = SDL_SCANCODE_UNKNOWN;
+
+                // Ignore Snapping on the UI canvas was both Alts; it's Ctrl
+                // (the Map's key) or Alt now. A file from before the rename
+                // key existed that still has the old default gets the new one.
+                if (!keysIt->contains(KEY_BIND_INFO[KEYBIND_RENAME].saveName)) {
+                    constexpr SDL_Scancode oldDefault[KEYBIND_SLOTS] = {
+                        SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_LALT,
+                        SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_RALT
+                    };
+                    if (std::ranges::equal(keyBindings[KEYBIND_UI_DISABLE_SNAP], oldDefault))
+                        for (int slot = 0; slot < KEYBIND_SLOTS; ++slot)
+                            keyBindings[KEYBIND_UI_DISABLE_SNAP][slot] = KeyBindDefault(KEYBIND_UI_DISABLE_SNAP, slot);
+                }
             }
 
             // Same for the combos, six slots each. Older files have four (two
@@ -722,6 +736,7 @@ namespace MapEditorInternal {
                 {"uiPanelVisible", uiPanelVisible},
                 {"uiPreviewWidth", static_cast<int>(uiPreviewSize.x)},
                 {"uiPreviewHeight", static_cast<int>(uiPreviewSize.y)},
+                {"uiGridStep", uiGridStep},
                 {"historyVisible", historyVisible},
                 {"tagExplorerVisible", tagExplorerVisible},
                 {"profilerVisible", Profiler::visible},

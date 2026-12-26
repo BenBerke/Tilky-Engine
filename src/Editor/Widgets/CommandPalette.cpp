@@ -54,6 +54,9 @@ namespace CommandPalette {
                 case KEYBIND_RT_SELECT_BY_TEXTURE: case KEYBIND_RT_SELECT_CONNECTED: case KEYBIND_RT_CONNECTED_BY_HEIGHT:
                 case KEYBIND_RT_FINE_SCROLL: case KEYBIND_RT_BRIGHTNESS_SCROLL:
                 case KEYBIND_UI_BIG_NUDGE: case KEYBIND_UI_DISABLE_SNAP: case KEYBIND_UI_ADD_TO_SELECTION: case KEYBIND_UI_KEEP_ASPECT:
+                // Not held, but the palette would send it to the Map first,
+                // away from what is selected in the UI panel.
+                case KEYBIND_RENAME:
                     return true;
                 default:
                     return false;

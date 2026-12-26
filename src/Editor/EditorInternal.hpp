@@ -645,7 +645,10 @@ namespace MapEditorInternal {
 
     // The canvas grid overlay's spacing and the safe area overlay's margin,
     // which snapping uses too.
-    constexpr float UI_CANVAS_GRID_STEP = 32.0f;
+    constexpr int DEFAULT_UI_GRID_STEP = 32;
+    constexpr int MIN_UI_GRID_STEP = 2;
+    constexpr int MAX_UI_GRID_STEP = 512;
+    extern int uiGridStep; // a user setting
     constexpr float UI_SAFE_AREA_FRACTION = 0.05f;
 
     // ---- UI canvas gizmo (UIEditorInput.cpp, drawn by UIEditorDraw.cpp) ----
@@ -720,6 +723,31 @@ namespace MapEditorInternal {
     void ZoomUICanvas(float factor);
     void DeleteSelectedUIEntities();
     void DuplicateSelectedUIEntities();
+
+    // The UI clipboard: the selection with its children, for the edited UI or
+    // another one (another layout, another level). It holds copies, so the
+    // originals can go.
+    void CopySelectedUIEntities();
+    void CutSelectedUIEntities();
+    [[nodiscard]] bool CanPasteUIEntities();
+    // Where they were copied from, a little further with every paste into the
+    // same UI, or centred on `canvasPoint`.
+    void PasteUIEntities(std::optional<Vector2> canvasPoint = std::nullopt);
+    // The level the clipboard was copied from is gone: what the copies point
+    // at outside themselves means nothing in the next one.
+    void ForgetUIClipboardOrigin();
+
+    // Puts the selection under a new, empty UI entity as big as it is.
+    void GroupSelectedUIEntities();
+    // The children of each selected plain group (nothing but a UI Transform)
+    // go to its parent, and the group goes.
+    void UngroupSelectedUIEntities();
+    [[nodiscard]] bool CanUngroupUIEntities();
+
+    // The selection's images and texts, children included, draw above
+    // (or below) everything else in the edited UI. Their order among
+    // themselves stays.
+    void MoveSelectedUIEntitiesInDrawOrder(bool toFront);
 
     // True once per right click on the canvas, with where it was (canvas
     // space) and whether it was on an element (which is now selected).
@@ -1952,6 +1980,9 @@ namespace MapEditorInternal {
         KEYBIND_UI_KEEP_ASPECT,     // held while resizing
         KEYBIND_UI_MAXIMIZE,
 
+        // Every editor.
+        KEYBIND_RENAME,             // the selected object, in the Hierarchy
+
         KEYBIND_COUNT
     };
 
@@ -2094,6 +2125,10 @@ namespace MapEditorInternal {
         COMBO_UI_REDO,
         COMBO_UI_DUPLICATE,
         COMBO_UI_SELECT_ALL,
+        COMBO_UI_COPY,
+        COMBO_UI_CUT,
+        COMBO_UI_PASTE,
+        COMBO_UI_GROUP,
 
         COMBO_COUNT
     };
@@ -2120,6 +2155,8 @@ namespace MapEditorInternal {
     // The asset browser calls this every frame it has keyboard focus: its
     // Ctrl+C/X/V/D are for its files, so no combo reacts to them.
     void AssetBrowserHasKeyboard();
+    // It had it this frame or the last.
+    [[nodiscard]] bool DoesAssetBrowserHaveKeyboard();
 
     // The command palette runs an action by pressing it: the next
     // GetKeyBindDown / GetComboDown asking for it is true once, as if its
@@ -2593,9 +2630,9 @@ namespace MapEditorInternal {
         bool fromCanvas = false;
     };
 
-    // Makes the hierarchy row just drawn draggable (an entity onto the Asset
-    // Browser). Used by both the Map Editor's and the UI
-    // Editor's hierarchies. Defined in MapEditorUI.cpp.
+    // Makes the hierarchy row just drawn draggable (onto another row to
+    // parent it, an entity also onto the Asset Browser). Used by both the Map
+    // Editor's and the UI Editor's hierarchies. Defined in MapEditorUI.cpp.
     void HierarchyRowDragSource(const char* payloadType, ID id, const std::string& label);
 
     // Small rounded count badge drawn SameLine after a hierarchy section

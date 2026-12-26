@@ -73,7 +73,7 @@ namespace MapEditorInternal {
         void Grid() {
             if (!showUIGrid) return;
 
-            const float stepScreen = UI_CANVAS_GRID_STEP * uiCanvasZoom;
+            const float stepScreen = static_cast<float>(uiGridStep) * uiCanvasZoom;
             if (stepScreen < 4.0f) return;
 
             const Vector2 topLeft = UICanvasToScreen({0.0f, 0.0f});

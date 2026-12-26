@@ -10,12 +10,16 @@
 #include "src/Editor/EditorInternal.hpp"
 #include "Headers/Objects/Entity.hpp"
 #include "Headers/Objects/Components.hpp"
+#include "Headers/Objects/EntityTransfer.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
+#include <optional>
 #include <unordered_map>
+#include <unordered_set>
 
 /// This script is responsible for handling keyboard/mouse input inside the UI Editor.
 ///
@@ -91,6 +95,12 @@ namespace {
     // A press on an element: what a click (no drag) does on release.
     ID uiPendingClickEntity = INVALID_ID;
     bool uiPendingClickCycles = false;
+    // Pressed with the add-to-selection key: a click toggles this one, while
+    // a drag moves without touching the rest of the selection (Ctrl is also
+    // the key that turns snapping off).
+    bool uiPendingClickAdds = false;
+    ID uiPendingToggle = INVALID_ID;
+    UIGizmoPart uiPendingDragPart = UI_GIZMO_BODY;
 
     // Clicking the same spot again selects the next element under it.
     Vector2 uiLastClickScreen{-1000.0f, -1000.0f};
@@ -364,7 +374,7 @@ namespace {
 
         if (showUIGrid)
             for (const float value : values)
-                consider(value, std::round(value / UI_CANVAS_GRID_STEP) * UI_CANVAS_GRID_STEP, false);
+                consider(value, std::round(value / static_cast<float>(uiGridStep)) * static_cast<float>(uiGridStep), false);
 
         if (!found) return 0.0f;
 
@@ -643,6 +653,9 @@ namespace {
         uiDragStartMouseCanvas = mouseCanvas;
         uiPendingClickEntity = INVALID_ID;
         uiPendingClickCycles = false;
+        uiPendingClickAdds = false;
+        uiPendingToggle = INVALID_ID;
+        uiPendingDragPart = UI_GIZMO_BODY;
 
         const UIGizmoPart part = PickUIGizmoPart(mouseScreen);
         if (part == UI_GIZMO_ROTATE) {
@@ -654,23 +667,28 @@ namespace {
             return;
         }
         // With the add-to-selection key held, a click on the move gizmo
-        // toggles the element under it instead.
+        // toggles the element under it instead; a drag still moves.
         const bool addingToSelection = GetKeyBind(KEYBIND_UI_ADD_TO_SELECTION);
-        if (!addingToSelection && (part == UI_GIZMO_MOVE_X || part == UI_GIZMO_MOVE_Y || part == UI_GIZMO_MOVE_FREE)) {
+        const bool onMoveGizmo = part == UI_GIZMO_MOVE_X || part == UI_GIZMO_MOVE_Y || part == UI_GIZMO_MOVE_FREE;
+        if (!addingToSelection && onMoveGizmo) {
             BeginDrag(level, UIDragMode::Move, part);
             return;
         }
 
         const std::vector<ID> stack = UIEntitiesAtCanvasPoint(level, mouseCanvas);
 
-        // Empty canvas: a click clears the selection, a drag box selects.
-        if (stack.empty()) {
+        if (addingToSelection && onMoveGizmo) {
+            uiPendingClickAdds = true;
+            uiPendingToggle = stack.empty() ? INVALID_ID : stack.front();
+            uiPendingClickEntity = selectedUIEntityID;
+            uiPendingDragPart = part;
             uiDragMode = UIDragMode::PendingClick;
             return;
         }
 
-        if (addingToSelection) {
-            ToggleUIEntitySelection(stack.front());
+        // Empty canvas: a click clears the selection, a drag box selects.
+        if (stack.empty()) {
+            uiDragMode = UIDragMode::PendingClick;
             return;
         }
 
@@ -682,7 +700,13 @@ namespace {
             for (const ID id : stack)
                 if (IsUIEntitySelected(id)) { pressed = id; break; }
 
-        if (pressed == INVALID_ID) {
+        if (addingToSelection) {
+            // Nothing changes until it's clear whether this is a click.
+            uiPendingClickAdds = true;
+            uiPendingToggle = stack.front();
+            if (pressed == INVALID_ID) pressed = stack.front();
+        }
+        else if (pressed == INVALID_ID) {
             SelectUIEntity(stack.front());
             pressed = stack.front();
         }
@@ -700,7 +724,8 @@ namespace {
     void HandleClick(Level& level, const Vector2& mouseScreen, const Vector2& mouseCanvas) {
         const std::vector<ID> stack = UIEntitiesAtCanvasPoint(level, mouseCanvas);
 
-        if (uiPendingClickEntity == INVALID_ID) {
+        if (uiPendingClickAdds) ToggleUIEntitySelection(uiPendingToggle);
+        else if (uiPendingClickEntity == INVALID_ID) {
             if (!GetKeyBind(KEYBIND_UI_ADD_TO_SELECTION)) SelectUIEntity(INVALID_ID);
         }
         else if (uiPendingClickCycles) {
@@ -721,7 +746,10 @@ namespace {
         if (InputManager::GetMouseButton(InputManager::MouseButton::LEFT)) {
             if (uiDragMode == UIDragMode::PendingClick &&
                 !NearScreenPoint(mouseScreen, uiDragStartMouseScreen, UI_CLICK_DRAG_THRESHOLD)) {
-                if (uiPendingClickEntity != INVALID_ID) BeginDrag(level, UIDragMode::Move, UI_GIZMO_BODY);
+                if (uiPendingClickEntity != INVALID_ID) {
+                    if (!IsUIEntitySelected(uiPendingClickEntity)) SelectUIEntity(uiPendingClickEntity);
+                    BeginDrag(level, UIDragMode::Move, uiPendingDragPart);
+                }
                 else uiDragMode = UIDragMode::BoxSelect;
             }
 
@@ -882,10 +910,10 @@ namespace {
     }
 
     // Not DeleteSelection: in MapEditorInternal that name is the Map's.
-    void DeleteUISelection(Level& level) {
+    void DeleteUISelection(Level& level, const char* historyLabel = "editor.history.ui_delete") {
         if (selectedUIEntities.empty()) return;
 
-        PushEntitiesUndo(CaptureEntitiesSnapshot(), "editor.history.ui_delete", static_cast<int>(selectedUIEntities.size()));
+        PushEntitiesUndo(CaptureEntitiesSnapshot(), historyLabel, static_cast<int>(selectedUIEntities.size()));
 
         const std::vector<ID> toDelete = selectedUIEntities;
         SelectUIEntity(INVALID_ID);
@@ -924,6 +952,219 @@ namespace {
         MarkUnsavedChanges();
     }
 
+    // ---------------------------------------------------------------------
+    // Clipboard
+    // ---------------------------------------------------------------------
+
+    struct UIClipboard {
+        struct Root {
+            ID id;
+            Vector2 center; // on the canvas
+            float rotation;
+        };
+
+        EntityTransfer::Bundle bundle;
+        std::vector<Root> roots; // what was selected, in the level's order
+        std::uint64_t layout = 0; // the UI it is from
+        bool originOpen = true;   // that UI's level is still open
+        bool cut = false;
+        int pastes = 0;
+    };
+    std::optional<UIClipboard> uiClipboard;
+
+    // The selection without what comes along with a parent in it, in the
+    // level's order, which is what equal Draw Orders are drawn in.
+    std::vector<ID> TopmostSelectionInOrder(const Level& level) {
+        std::vector<ID> ids;
+        for (const Entity& entity : level.entities)
+            if (IsUIEntitySelected(entity.id) && !HasSelectedParent(level, entity.id)) ids.push_back(entity.id);
+        return ids;
+    }
+
+    void CopyUISelection(const Level& level, const bool cut) {
+        const std::vector<ID> ids = TopmostSelectionInOrder(level);
+        if (ids.empty()) return;
+
+        UIClipboard clipboard;
+        clipboard.bundle = EntityTransfer::Copy(level, level.WithEntityDescendants(ids));
+        clipboard.layout = uiEditedLayout;
+        clipboard.cut = cut;
+
+        for (const ID id : ids)
+            if (const ComponentUITransform* transform = level.ui_transforms.Get(id))
+                clipboard.roots.push_back({id, UISystem::CenterOf(*transform), transform->resolvedRotation});
+
+        uiClipboard = std::move(clipboard);
+    }
+
+    // What the copies point at outside themselves is another UI's: its IDs
+    // mean something else where they are pasted.
+    void ClearOutsideReferences(EntityTransfer::Bundle& bundle) {
+        std::unordered_set<ID> kept;
+        for (const Entity& entity : bundle.entities) kept.insert(entity.id);
+
+        EntityTransfer::ReferenceVisitor visitor;
+        visitor.entity = [&kept](ID& id) { if (!kept.contains(id)) id = INVALID_ID; };
+        visitor.component = [&kept](int, ID& owner, std::uint64_t& instance) {
+            if (kept.contains(owner)) return;
+            owner = INVALID_ID;
+            instance = 0;
+        };
+        visitor.sector = visitor.wall = visitor.linedef = [](ID& id) { id = INVALID_ID; };
+
+        EntityTransfer::VisitBundle(bundle, visitor);
+    }
+
+    void PasteUISelection(Level& level, const std::optional<Vector2> canvasPoint) {
+        if (!uiClipboard.has_value()) return;
+
+        const bool sameUI = uiClipboard->originOpen && uiClipboard->layout == uiEditedLayout;
+
+        EntityTransfer::Bundle bundle = uiClipboard->bundle;
+        if (!sameUI) ClearOutsideReferences(bundle);
+
+        EntitiesSnapshot before = CaptureEntitiesSnapshot();
+        const EntityTransfer::IdMap map = EntityTransfer::InsertAsNew(level, bundle);
+
+        // A parent that is gone by now.
+        for (const UIClipboard::Root& root : uiClipboard->roots)
+            if (Entity* entity = level.GetEntity(map.entities.at(root.id)); entity != nullptr && !level.ui_transforms.Has(entity->parentID))
+                entity->parentID = INVALID_ID;
+
+        const auto update = [&level] { UISystem::UpdateAllTransforms(level, CanvasSize().x, CanvasSize().y); };
+        update();
+
+        // Where they were on the canvas, whatever they are under now.
+        const float scale = UISystem::PositionScale(CanvasSize().y);
+        selectedUIEntities.clear();
+
+        for (const UIClipboard::Root& root : uiClipboard->roots) {
+            const ID id = map.entities.at(root.id);
+            selectedUIEntities.push_back(id);
+
+            const UISystem::ParentRect parent = UISystem::ParentRectOf(level, id);
+            ComponentUITransform& transform = *GetUITransform(level, id);
+            if (level.GetEntity(id)->parentID == INVALID_ID) transform.rotation = root.rotation - parent.rotation;
+            UISystem::PlaceCenterAt(transform, parent, root.center, scale);
+        }
+        selectedUIEntityID = selectedUIEntities.back();
+        update();
+
+        Vector2 delta{};
+        if (canvasPoint.has_value()) {
+            if (CanvasRect bounds{}; SelectionBounds(level, bounds))
+                delta = {canvasPoint->x - (bounds.minX + bounds.maxX) * 0.5f, canvasPoint->y - (bounds.minY + bounds.maxY) * 0.5f};
+        }
+        else {
+            // Not right on top of what is there already.
+            const int steps = uiClipboard->pastes + (sameUI && !uiClipboard->cut ? 1 : 0);
+            delta.x = delta.y = UI_DUPLICATE_OFFSET * scale * static_cast<float>(steps);
+            ++uiClipboard->pastes;
+        }
+
+        for (const ID id : selectedUIEntities) MoveOnCanvas(level, *GetUITransform(level, id), delta);
+        update();
+
+        PushEntitiesUndo(std::move(before), "editor.history.ui_paste", static_cast<int>(selectedUIEntities.size()));
+        MarkUnsavedChanges();
+    }
+
+    // ---------------------------------------------------------------------
+    // Groups
+    // ---------------------------------------------------------------------
+
+    void GroupSelection(Level& level) {
+        const std::vector<ID> ids = TopmostSelectionInOrder(level);
+        CanvasRect bounds{};
+        if (ids.empty() || !SelectionBounds(level, bounds)) return;
+
+        // Where they all are already, else out in the open.
+        ID parent = level.GetEntity(ids.front())->parentID;
+        for (const ID id : ids)
+            if (level.GetEntity(id)->parentID != parent) parent = INVALID_ID;
+
+        EntitiesSnapshot before = CaptureEntitiesSnapshot();
+
+        const ID groupID = level.CreateEntity(true);
+        level.GetEntity(groupID)->name = "Group";
+        level.SetEntityParent(groupID, parent, false);
+
+        const float scale = UISystem::PositionScale(CanvasSize().y);
+        const UISystem::ParentRect parentRect = UISystem::ParentRectOf(level, groupID);
+        ComponentUITransform& transform = *GetUITransform(level, groupID);
+        transform.scale = {(bounds.maxX - bounds.minX) / scale, (bounds.maxY - bounds.minY) / scale};
+        transform.rotation = -parentRect.rotation; // the bounds are straight on the canvas
+        UISystem::PlaceCenterAt(transform, parentRect, {(bounds.minX + bounds.maxX) * 0.5f, (bounds.minY + bounds.maxY) * 0.5f}, scale);
+        UISystem::UpdateAllTransforms(level, CanvasSize().x, CanvasSize().y);
+
+        for (const ID id : ids) level.SetEntityParent(id, groupID);
+
+        PushEntitiesUndo(std::move(before), "editor.history.ui_group", static_cast<int>(ids.size()));
+        SelectUIEntity(groupID);
+        MarkUnsavedChanges();
+    }
+
+    // Nothing but a UI Transform with children: going without it loses nothing.
+    bool IsPlainGroup(const Level& level, const ID id) {
+        const Entity* entity = level.GetEntity(id);
+        return entity != nullptr && entity->componentsMask.count() == 1 && level.ui_transforms.Has(id) &&
+               entity->events.empty() && entity->dispatches.empty() && !level.GetEntityChildren(id).empty();
+    }
+
+    void UngroupSelection(Level& level) {
+        EntitiesSnapshot before = CaptureEntitiesSnapshot();
+        std::vector<ID> freed;
+        int groups = 0;
+
+        for (const ID id : TopmostSelectionInOrder(level)) {
+            if (!IsPlainGroup(level, id)) continue;
+
+            const ID parent = level.GetEntity(id)->parentID;
+            for (const ID child : level.GetEntityChildren(id)) {
+                level.SetEntityParent(child, parent);
+                freed.push_back(child);
+            }
+            level.DestroyEntity(id);
+            ++groups;
+        }
+
+        if (groups == 0) return;
+
+        selectedUIEntities = freed;
+        selectedUIEntityID = freed.back();
+        PushEntitiesUndo(std::move(before), "editor.history.ui_ungroup", groups);
+        MarkUnsavedChanges();
+    }
+
+    void MoveSelectionInDrawOrder(Level& level, const bool toFront) {
+        const std::vector<ID> ids = level.WithEntityDescendants(TopmostSelectionInOrder(level));
+        const std::unordered_set<ID> moving(ids.begin(), ids.end());
+
+        struct Range {
+            int min = std::numeric_limits<int>::max();
+            int max = std::numeric_limits<int>::min();
+            void Add(const int value) { min = std::min(min, value); max = std::max(max, value); }
+            [[nodiscard]] bool Empty() const { return min > max; }
+        };
+        Range moved, others;
+
+        const auto measure = [&](const auto& component) { (moving.contains(component.ownerID) ? moved : others).Add(component.drawOrder); };
+        for (const ComponentUISprite& sprite : level.ui_sprites.components) measure(sprite);
+        for (const ComponentUIText& text : level.ui_texts.components) measure(text);
+        if (moved.Empty() || others.Empty()) return;
+
+        const int shift = toFront ? others.max + 1 - moved.min : others.min - 1 - moved.max;
+        if (toFront ? shift <= 0 : shift >= 0) return; // there already
+
+        EntitiesSnapshot before = CaptureEntitiesSnapshot();
+        for (ComponentUISprite& sprite : level.ui_sprites.components) if (moving.contains(sprite.ownerID)) sprite.drawOrder += shift;
+        for (ComponentUIText& text : level.ui_texts.components) if (moving.contains(text.ownerID)) text.drawOrder += shift;
+
+        PushEntitiesUndo(std::move(before), toFront ? "editor.history.ui_to_front" : "editor.history.ui_to_back",
+                         static_cast<int>(selectedUIEntities.size()));
+        MarkUnsavedChanges();
+    }
+
     void SelectAllUIEntities(Level& level) {
         SelectUIEntity(INVALID_ID);
 
@@ -944,6 +1185,10 @@ namespace {
             if (GetKeyBindDown(KEYBIND_UI_DELETE)) DeleteUISelection(level);
             if (GetComboDown(COMBO_UI_DUPLICATE)) DuplicateSelection(level);
             if (GetComboDown(COMBO_UI_SELECT_ALL)) SelectAllUIEntities(level);
+            if (GetComboDown(COMBO_UI_COPY)) CopyUISelection(level, false);
+            if (GetComboDown(COMBO_UI_CUT)) CutSelectedUIEntities();
+            if (GetComboDown(COMBO_UI_PASTE)) PasteUISelection(level, std::nullopt);
+            if (GetComboDown(COMBO_UI_GROUP)) GroupSelection(level);
         }
 
         if (GetComboDown(COMBO_UI_UNDO)) UIEditorUndo();
@@ -1203,6 +1448,46 @@ namespace MapEditorInternal {
 
     void DuplicateSelectedUIEntities() {
         DuplicateSelection(LevelManager::CurrentLevel());
+    }
+
+    void CopySelectedUIEntities() {
+        CopyUISelection(LevelManager::CurrentLevel(), false);
+    }
+
+    void CutSelectedUIEntities() {
+        if (selectedUIEntities.empty()) return;
+
+        CopyUISelection(LevelManager::CurrentLevel(), true);
+        DeleteUISelection(LevelManager::CurrentLevel(), "editor.history.ui_cut");
+    }
+
+    bool CanPasteUIEntities() {
+        return uiClipboard.has_value();
+    }
+
+    void PasteUIEntities(const std::optional<Vector2> canvasPoint) {
+        PasteUISelection(LevelManager::CurrentLevel(), canvasPoint);
+    }
+
+    void ForgetUIClipboardOrigin() {
+        if (uiClipboard.has_value() && uiClipboard->layout == 0) uiClipboard->originOpen = false;
+    }
+
+    void GroupSelectedUIEntities() {
+        GroupSelection(LevelManager::CurrentLevel());
+    }
+
+    void UngroupSelectedUIEntities() {
+        UngroupSelection(LevelManager::CurrentLevel());
+    }
+
+    bool CanUngroupUIEntities() {
+        const Level& level = LevelManager::CurrentLevel();
+        return std::ranges::any_of(selectedUIEntities, [&level](const ID id) { return IsPlainGroup(level, id); });
+    }
+
+    void MoveSelectedUIEntitiesInDrawOrder(const bool toFront) {
+        MoveSelectionInDrawOrder(LevelManager::CurrentLevel(), toFront);
     }
 
     bool ConsumeUICanvasContextMenuRequest(Vector2* canvasPoint, bool* onElement) {

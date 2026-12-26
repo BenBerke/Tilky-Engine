@@ -16,11 +16,12 @@ Every screen in the kit is a **UI layout**. Double-click one in the **UI Layouts
 ## Using the UI panel
 
 - **+ Add** makes an image, a text or a button. You can also drop a texture on the canvas.
-- Drag things to move them, and drag their handles to resize them.
+- Drag things to move them, and drag their handles to resize them. Hold **Ctrl** while dragging to ignore snapping.
+- Press **F2** to rename, and **Ctrl + G** to group what is selected.
 - Pick a screen size in the panel's toolbar to check how the layout looks on other screens.
 - Press **Ctrl + S** to save the layout.
 
-Pictures with a higher **Draw Order** are drawn on top, across all the layouts on the screen. Text is always above every picture.
+Pictures with a higher **Draw Order** are drawn on top, across all the layouts on the screen. Text counts too, and is above a picture with the same Draw Order.
 
 Many things in a layout start disabled, because the game shows them later. Look for them in the **Hierarchy**.
 

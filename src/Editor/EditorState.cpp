@@ -174,6 +174,7 @@ namespace MapEditorInternal {
     bool uiCanvasFit = true;
 
     bool showUIGrid = false;
+    int uiGridStep = DEFAULT_UI_GRID_STEP;
     bool showUICenterLines = true;
     bool showUISafeArea = false;
 
@@ -391,10 +392,12 @@ namespace MapEditorInternal {
         {"ui_zoom_in",          "editor.key.ui_zoom_in",          "editor.key_group.ui_editor", KEYSCOPE_UI, {SDL_SCANCODE_EQUALS, SDL_SCANCODE_KP_PLUS}},
         {"ui_zoom_out",         "editor.key.ui_zoom_out",         "editor.key_group.ui_editor", KEYSCOPE_UI, {SDL_SCANCODE_MINUS, SDL_SCANCODE_KP_MINUS}},
         {"ui_toggle_snap",      "editor.key.ui_toggle_snap",      "editor.key_group.ui_editor", KEYSCOPE_UI, {SDL_SCANCODE_N}},
-        {"ui_disable_snap",     "editor.key.ui_disable_snap",     "editor.key_group.ui_editor", KEYSCOPE_UI, {SDL_SCANCODE_LALT, SDL_SCANCODE_RALT}},
+        {"ui_disable_snap",     "editor.key.ui_disable_snap",     "editor.key_group.ui_editor", KEYSCOPE_UI, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_LALT}},
         {"ui_add_to_selection", "editor.key.ui_add_to_selection", "editor.key_group.ui_editor", KEYSCOPE_UI, {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_LCTRL}},
         {"ui_keep_aspect",      "editor.key.ui_keep_aspect",      "editor.key_group.ui_editor", KEYSCOPE_UI, {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT}},
         {"ui_maximize",         "editor.key.ui_maximize",         "editor.key_group.ui_editor", KEYSCOPE_UI, {SDL_SCANCODE_M}},
+
+        {"rename",              "editor.key.rename",              "editor.key_group.all_editors", KEYSCOPE_MAP, {SDL_SCANCODE_F2}},
     };
 
     SDL_Scancode keyBindings[KEYBIND_COUNT][KEYBIND_SLOTS] = {};
@@ -471,6 +474,10 @@ namespace MapEditorInternal {
         {"ui_redo_shift",    "editor.combo.ui_redo",          "editor.key_group.ui_shortcuts",      KEYSCOPE_UI,      {SDL_SCANCODE_LCTRL, SDL_SCANCODE_LSHIFT, SDL_SCANCODE_Z, SDL_SCANCODE_RCTRL, SDL_SCANCODE_RSHIFT, SDL_SCANCODE_Z}},
         {"ui_duplicate",     "editor.combo.ui_duplicate",     "editor.key_group.ui_shortcuts",      KEYSCOPE_UI,      {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_D, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_D}},
         {"ui_select_all",    "editor.combo.ui_select_all",    "editor.key_group.ui_shortcuts",      KEYSCOPE_UI,      {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_A, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_A}},
+        {"ui_copy", "editor.combo.ui_copy", "editor.key_group.ui_shortcuts", KEYSCOPE_UI, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_C}},
+        {"ui_cut", "editor.combo.ui_cut", "editor.key_group.ui_shortcuts", KEYSCOPE_UI, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_X, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_X}},
+        {"ui_paste", "editor.combo.ui_paste", "editor.key_group.ui_shortcuts", KEYSCOPE_UI, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_V}},
+        {"ui_group", "editor.combo.ui_group", "editor.key_group.ui_shortcuts", KEYSCOPE_UI, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_G, SDL_SCANCODE_RCTRL, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_G}},
     };
 
     SDL_Scancode comboBindings[COMBO_COUNT][COMBO_SLOTS] = {};
@@ -676,11 +683,15 @@ namespace MapEditorInternal {
         assetBrowserKeyboardFrame = InputManager::FrameNumber();
     }
 
+    bool DoesAssetBrowserHaveKeyboard() {
+        // Input can run before the browser is drawn, so last frame counts too.
+        return assetBrowserKeyboardFrame != 0 && InputManager::FrameNumber() - assetBrowserKeyboardFrame <= 1;
+    }
+
     bool GetComboDown(const EditorCombo combo) {
         if (TakePress(pressedCombo, combo, COMBO_COUNT)) return true;
 
-        // Input can run before the browser is drawn, so last frame counts too.
-        if (assetBrowserKeyboardFrame != 0 && InputManager::FrameNumber() - assetBrowserKeyboardFrame <= 1 &&
+        if (DoesAssetBrowserHaveKeyboard() &&
             (InputManager::GetKey(SDL_SCANCODE_LCTRL) || InputManager::GetKey(SDL_SCANCODE_RCTRL)) &&
             (InputManager::GetKeyDown(SDL_SCANCODE_C) || InputManager::GetKeyDown(SDL_SCANCODE_X) ||
              InputManager::GetKeyDown(SDL_SCANCODE_V) || InputManager::GetKeyDown(SDL_SCANCODE_D) ||

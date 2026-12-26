@@ -801,6 +801,7 @@ namespace MapEditorInternal {
         ImGui::SetDragDropPayload(payloadType, &payload, sizeof(payload));
 
         ImGui::TextUnformatted(label.c_str());
+        ImGui::TextDisabled("%s", Localisation::Get("editor.hierarchy.drag_hint").c_str());
         ImGui::EndDragDropSource();
     }
 
@@ -5606,26 +5607,12 @@ namespace {
     //  deferred deletion, copy-ID context menu
     // =========================================================================
 
-    // The rows from one object's to another's, both included, as a
-    // Shift-click takes them. Empty when either has no row.
-    template <typename T>
-    std::vector<ID> HierarchyRange(const std::vector<HierarchyRow> &rows, const std::vector<T> &objects, const ID from, const ID to) {
-        const auto rowOf = [&](const ID id) {
-            return std::ranges::find_if(rows, [&](const HierarchyRow &row) { return objects[row.index].id == id; });
-        };
-
-        auto first = rowOf(from);
-        auto last = rowOf(to);
-        if (first == rows.end() || last == rows.end()) return {};
-        if (last < first) std::swap(first, last);
-
-        std::vector<ID> range;
-        for (auto row = first; row <= last; ++row) range.push_back(objects[row->index].id);
-        return range;
-    }
-
     void DrawHierarchyPanel(Level &level) {
         ImGui::Begin(Get("editor.hierarchy").c_str());
+
+        // A search could be hiding the row.
+        const bool hadFocus = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+        if (HandleHierarchyRenameKey(level) && !hadFocus) hierarchySearchBuf[0] = '\0';
 
         // Search bar
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - 4.0f);
@@ -5701,10 +5688,20 @@ namespace {
 
         // ---- Sectors ------------------------------------------------------
         {
+            OpenRenamedHierarchyList(HierarchyList::Sectors);
             const bool open = ImGui::CollapsingHeader(
                 Get("editor.hierarchy.sectors").c_str(),
                 ImGuiTreeNodeFlags_DefaultOpen
             );
+
+            // Dropped on a sector: its child. On the title: nobody's.
+            std::optional<std::pair<ID, ID>> newParent;
+            if (const auto dropped = HierarchyDropTarget(HierarchyList::Sectors, [&](const ID id) {
+                    const Sector *sector = level.GetSector(id);
+                    return sector != nullptr && sector->parentID != INVALID_ID;
+                }))
+                newParent = {*dropped, INVALID_ID};
+
             DrawCountBadge(static_cast<int>(level.sectors.size()));
 
             if (open) {
@@ -5712,7 +5709,11 @@ namespace {
 
                 ID sectorPendingDelete = INVALID_ID;
 
-                const std::vector<HierarchyRow> rows = BuildHierarchyRows(level.sectors, filtering, [](const Sector &) { return true; });
+                if (HierarchySelectionChanged(HierarchyList::Sectors, selectedSectors.empty() ? INVALID_ID : selectedSectorID))
+                    UnfoldHierarchyParents(HierarchyList::Sectors, level.sectors, selectedSectorID);
+
+                const std::vector<HierarchyRow> rows = BuildHierarchyRows(HierarchyList::Sectors, level.sectors, filtering, [](const Sector &) { return true; });
+                const bool anyParent = std::ranges::any_of(rows, &HierarchyRow::hasChildren);
 
                 for (const HierarchyRow &row: rows) {
                     const Sector &sector = level.sectors[row.index];
@@ -5722,9 +5723,15 @@ namespace {
                     ImGui::PushID(static_cast<int>(sector.id));
 
                     IndentHierarchyRow(row.depth);
+                    DrawHierarchyFoldArrow(HierarchyList::Sectors, sector.id, row.hasChildren, anyParent);
                     DrawHierarchyTypeIcon(ICON_FA_DRAW_POLYGON, "[S]", ImVec4(0.70f, 0.85f, 1.00f, 1.00f));
 
                     ImGui::SameLine(0.0f, 6.0f);
+
+                    if (DrawHierarchyRename(level, HierarchyList::Sectors, sector.id)) {
+                        ImGui::PopID();
+                        continue;
+                    }
 
                     const auto selectedIt = std::find(selectedSectors.begin(), selectedSectors.end(), sector.id);
 
@@ -5763,7 +5770,17 @@ namespace {
                     }
 
 
+                    ScrollToRevealedHierarchyRow(HierarchyList::Sectors, sector.id);
+
+                    HierarchyRowDragSource(HierarchyDragPayload(HierarchyList::Sectors), sector.id, label);
+                    if (const auto dropped = HierarchyDropTarget(HierarchyList::Sectors, [&](const ID id) {
+                            const Sector *child = level.GetSector(id);
+                            return child != nullptr && child->parentID != sector.id && !level.IsSectorAncestor(id, sector.id);
+                        }))
+                        newParent = {*dropped, sector.id};
+
                     if (ImGui::BeginPopupContextItem()) {
+                        HierarchyRenameMenuItem(HierarchyList::Sectors, sector.id, sector.name);
                         if (ImGui::MenuItem(Get("editor.delete").c_str()))
                             sectorPendingDelete = sector.id;
                         ImGui::EndPopup();
@@ -5781,10 +5798,20 @@ namespace {
                     hasUnsavedChanges = true;
                 }
             }
+
+            if (newParent.has_value()) {
+                GeometrySnapshot before = CaptureGeometryUndoSnapshot();
+                if (level.SetSectorParent(newParent->first, newParent->second)) {
+                    if (newParent->second != INVALID_ID) SetHierarchyRowFolded(HierarchyList::Sectors, newParent->second, false);
+                    PushGeometryUndoSnapshot(std::move(before), newParent->second != INVALID_ID ? "editor.history.set_parent" : "editor.history.unparent");
+                    hasUnsavedChanges = true;
+                }
+            }
         }
 
         // ---- Walls --------------------------------------------------------
         {
+            OpenRenamedHierarchyList(HierarchyList::Walls);
             const bool open = ImGui::CollapsingHeader(
                 "Walls",
                 ImGuiTreeNodeFlags_DefaultOpen
@@ -5796,6 +5823,8 @@ namespace {
 
                 ID wallPendingDelete = INVALID_ID;
 
+                (void)HierarchySelectionChanged(HierarchyList::Walls, selectedWalls.empty() ? INVALID_ID : selectedWallID);
+
                 for (const Wall &wall: level.walls) {
                     const std::string label = WallHierarchyLabel(wall);
                     if (!matches(label)) continue;
@@ -5805,6 +5834,11 @@ namespace {
                     DrawHierarchyTypeIcon(ICON_FA_GRIP_LINES_VERTICAL, "[W]", ImVec4(1.00f, 0.65f, 0.65f, 1.00f));
 
                     ImGui::SameLine(0.0f, 6.0f);
+
+                    if (DrawHierarchyRename(level, HierarchyList::Walls, wall.id)) {
+                        ImGui::PopID();
+                        continue;
+                    }
 
                     const auto selectedIt = std::find(selectedWalls.begin(), selectedWalls.end(), wall.id);
 
@@ -5833,7 +5867,10 @@ namespace {
                     }
 
 
+                    ScrollToRevealedHierarchyRow(HierarchyList::Walls, wall.id);
+
                     if (ImGui::BeginPopupContextItem()) {
+                        HierarchyRenameMenuItem(HierarchyList::Walls, wall.id, wall.name);
                         if (ImGui::MenuItem(Get("editor.delete").c_str()))
                             wallPendingDelete = wall.id;
                         ImGui::EndPopup();
@@ -5853,6 +5890,7 @@ namespace {
 
         // ---- Linedefs -----------------------------------------------------
         {
+            OpenRenamedHierarchyList(HierarchyList::Linedefs);
             const bool open = ImGui::CollapsingHeader(
                 "Linedefs",
                 ImGuiTreeNodeFlags_DefaultOpen
@@ -5864,6 +5902,8 @@ namespace {
 
                 ID linedefPendingDelete = INVALID_ID;
 
+                (void)HierarchySelectionChanged(HierarchyList::Linedefs, selectedLinedefs.empty() ? INVALID_ID : selectedLinedefID);
+
                 for (const Linedef &linedef: level.linedefs) {
                     const std::string label = LinedefHierarchyLabel(linedef);
                     if (!matches(label)) continue;
@@ -5873,6 +5913,11 @@ namespace {
                     DrawHierarchyTypeIcon(ICON_FA_GRIP_LINES_VERTICAL, "[L]", ImVec4(0.53f, 0.81f, 0.98f, 1.00f));
 
                     ImGui::SameLine(0.0f, 6.0f);
+
+                    if (DrawHierarchyRename(level, HierarchyList::Linedefs, linedef.id)) {
+                        ImGui::PopID();
+                        continue;
+                    }
 
                     const bool selected = std::ranges::find(selectedLinedefs, linedef.id) != selectedLinedefs.end();
                     if (ImGui::Selectable(label.c_str(), selected)) {
@@ -5889,7 +5934,10 @@ namespace {
                     }
 
 
+                    ScrollToRevealedHierarchyRow(HierarchyList::Linedefs, linedef.id);
+
                     if (ImGui::BeginPopupContextItem()) {
+                        HierarchyRenameMenuItem(HierarchyList::Linedefs, linedef.id, linedef.name);
                         if (ImGui::MenuItem(Get("editor.delete").c_str()))
                             linedefPendingDelete = linedef.id;
                         ImGui::EndPopup();
@@ -5923,17 +5971,36 @@ namespace {
             for (Entity &entity: level.entities)
                 if (!entity.HasComponent<ComponentUITransform>()) ++count;
 
+            OpenRenamedHierarchyList(HierarchyList::Entities);
             const bool open = ImGui::CollapsingHeader(Get("editor.hierarchy.entities").c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+
+            // Dropped on an entity: its child. On the title: nobody's.
+            std::optional<std::pair<ID, ID>> newParent;
+            const auto canParentTo = [&](const ID parent) {
+                return [&level, parent](const ID id) {
+                    const std::vector<ID> dragged = DraggedHierarchyEntities(level, HierarchyList::Entities, id);
+                    // A UI entity has a list of its own to be dropped on.
+                    return !level.ui_transforms.Has(id) && CanSetEntitiesParent(level, dragged, parent);
+                };
+            };
+            if (const auto dropped = HierarchyDropTarget(HierarchyList::Entities, canParentTo(INVALID_ID))) newParent = {*dropped, INVALID_ID};
+
             DrawCountBadge(count);
 
             if (open) {
                 ImGui::Indent();
 
                 ID entityPendingDelete = INVALID_ID;
+                HierarchyAction pendingAction = HierarchyAction::None;
+                ID pendingActionEntity = INVALID_ID;
 
-                const std::vector<HierarchyRow> rows = BuildHierarchyRows(level.entities, filtering, [&](const Entity &entity) {
+                if (HierarchySelectionChanged(HierarchyList::Entities, selectedEntities.empty() ? INVALID_ID : selectedEntity.id))
+                    UnfoldHierarchyParents(HierarchyList::Entities, level.entities, selectedEntity.id);
+
+                const std::vector<HierarchyRow> rows = BuildHierarchyRows(HierarchyList::Entities, level.entities, filtering, [&](const Entity &entity) {
                     return !level.ui_transforms.Has(entity.id);
                 });
+                const bool anyParent = std::ranges::any_of(rows, &HierarchyRow::hasChildren);
 
                 for (const HierarchyRow &row: rows) {
                     const Entity &entity = level.entities[row.index];
@@ -5943,14 +6010,27 @@ namespace {
                     ImGui::PushID(static_cast<int>(entity.id));
 
                     IndentHierarchyRow(row.depth);
+                    DrawHierarchyFoldArrow(HierarchyList::Entities, entity.id, row.hasChildren, anyParent);
                     DrawHierarchyTypeIcon(ICON_FA_CUBE, "[E]", ImVec4(0.70f, 1.00f, 0.70f, 1.00f));
 
                     ImGui::SameLine(0.0f, 6.0f);
 
+                    if (DrawHierarchyRename(level, HierarchyList::Entities, entity.id)) {
+                        ImGui::PopID();
+                        continue;
+                    }
+
                     const auto selectedIt = std::find(selectedEntities.begin(), selectedEntities.end(), entity.id);
 
                     const bool selected = selectedIt != selectedEntities.end();
-                    if (ImGui::Selectable(label.c_str(), selected)) {
+
+                    // Dimmed while it, or a parent, is disabled.
+                    const bool dimmed = !level.IsEntityActive(entity);
+                    if (dimmed) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+                    const bool clicked = ImGui::Selectable(label.c_str(), selected);
+                    if (dimmed) ImGui::PopStyleColor();
+
+                    if (clicked) {
                         ClearSelectionsExcept(EventOwnerKind::ENTITY);
 
                         // Same routing as the sector and wall lists above.
@@ -5969,22 +6049,19 @@ namespace {
                         editingEntity = !selectedEntities.empty();
                     }
 
-                    HierarchyRowDragSource(ENTITY_REF_PAYLOAD, entity.id, label);
+                    ScrollToRevealedHierarchyRow(HierarchyList::Entities, entity.id);
 
+                    HierarchyRowDragSource(HierarchyDragPayload(HierarchyList::Entities), entity.id, label);
+                    if (const auto dropped = HierarchyDropTarget(HierarchyList::Entities, canParentTo(entity.id))) newParent = {*dropped, entity.id};
+
+                    // On a selected row it's about the whole selection.
                     if (ImGui::BeginPopupContextItem()) {
-                        if (ImGui::MenuItem(Get("editor.delete").c_str()))
-                            entityPendingDelete = entity.id;
-
-                        ImGui::Separator();
-
-                        if (ImGui::MenuItem(Get("common.copy_id").c_str())) {
-                            char buf[32];
-                            std::snprintf(buf, sizeof(buf), "%u",
-                                          static_cast<unsigned>(entity.id));
-                            ImGui::SetClipboardText(buf);
-                            ShowNotification(Get("editor.notification.entity_id_copied").c_str());
+                        const std::vector<ID> targets = selected ? selectedEntities : std::vector<ID>{entity.id};
+                        if (const HierarchyAction action = DrawHierarchyEntityMenu(level, HierarchyList::Entities, entity, targets);
+                            action != HierarchyAction::None) {
+                            pendingAction = action;
+                            pendingActionEntity = entity.id;
                         }
-
                         ImGui::EndPopup();
                     }
 
@@ -5992,6 +6069,33 @@ namespace {
                 }
 
                 ImGui::Unindent();
+
+                if (pendingAction != HierarchyAction::None) {
+                    const bool onSelection = std::ranges::find(selectedEntities, pendingActionEntity) != selectedEntities.end();
+                    const std::vector<ID> targets = onSelection ? selectedEntities : std::vector<ID>{pendingActionEntity};
+
+                    switch (pendingAction) {
+                        case HierarchyAction::ToggleEnabled: ToggleEntitiesEnabled(level, targets, pendingActionEntity); break;
+                        case HierarchyAction::Unparent: SetEntitiesParent(level, HierarchyList::Entities, level.TopmostEntities(targets), INVALID_ID); break;
+                        case HierarchyAction::Duplicate:
+                            ClearSelectionsExcept(EventOwnerKind::ENTITY);
+                            if (!onSelection) SelectEntity(pendingActionEntity);
+                            DuplicateSelectedEntities();
+                            editingEntity = !selectedEntities.empty();
+                            break;
+                        case HierarchyAction::Delete:
+                            if (targets.size() == 1) {
+                                entityPendingDelete = pendingActionEntity;
+                                break;
+                            }
+                            // Like the Delete key, but only the entities.
+                            ClearSelectionsExcept(EventOwnerKind::ENTITY);
+                            DeleteSelection(level);
+                            hasUnsavedChanges = true;
+                            break;
+                        default: break;
+                    }
+                }
 
                 if (entityPendingDelete != INVALID_ID) {
                     if (editingEntity && selectedEntity.id == entityPendingDelete) {
@@ -6004,6 +6108,9 @@ namespace {
                     hasUnsavedChanges = true;
                 }
             }
+
+            if (newParent.has_value())
+                SetEntitiesParent(level, HierarchyList::Entities, DraggedHierarchyEntities(level, HierarchyList::Entities, newParent->first), newParent->second);
         }
 
         if (!uiFirst) DrawUIHierarchySection(matches, filtering);
@@ -7370,6 +7477,8 @@ namespace MapEditorInternal {
         ClearSectorSelection();
         ClearEntitySelection();
         ForgetLevelUISelection();
+        ForgetHierarchyState();
+        ForgetUIClipboardOrigin();
 
         hasUnsavedChanges = false;
 

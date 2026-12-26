@@ -116,6 +116,15 @@ The entities are listed under **UI Entities** in the Hierarchy and edited in the
 everything else: the same Inspector as a level entity's, without what only makes sense in the world
 (**Snap to Wall**, **Height Mode**...). Double-click one in the Hierarchy to frame it.
 
+| To | Do this |
+|---|---|
+| Move or resize without snapping | Hold **Ctrl** (or **Alt**) while dragging. Snapping, the grid and its size are under **View**. |
+| Make an entity a child of another | Drag its row onto the other's in the Hierarchy. Drop it on the list's title to take it out. It stays where it is on the screen. |
+| Rename | **F2** |
+| Copy, cut, paste | **Ctrl + C**, **Ctrl + X**, **Ctrl + V**, with the children. Also into another layout or level: there, what a copy points at outside itself is cleared. **Paste Here** in the canvas's right-click menu pastes at the cursor. |
+| Group | **Ctrl + G** puts the selection under a new, empty parent. **Ungroup** takes it apart again. |
+| Draw above or below everything else | **Arrange > Bring to Front** or **Send to Back**, which change the **Draw Order** |
+
 The canvas is a game screen of the size picked in the toolbar (1920 × 1080 at first, or any custom
 size). The panel's own size never changes the layout, only how large you see it, so try a few
 sizes to check the UI on other screens. It is only a preview: it doesn't set the game's resolution.

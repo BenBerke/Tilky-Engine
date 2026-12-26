@@ -1009,6 +1009,7 @@ set(TILKY_EDITOR_SOURCES
         src/Runtime/RuntimeEditor/TransformGizmo.cpp
         src/Runtime/RuntimeEditor/MultiEdit.cpp
 
+        src/Editor/HierarchyRows.cpp
         src/Editor/UIEditor/UIEditorUI.cpp
         src/Editor/UIEditor/UIEditorInput.cpp
         src/Editor/UIEditor/UIEditorDraw.cpp

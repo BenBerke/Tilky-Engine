@@ -18,6 +18,17 @@ There are two kinds of entity:
 UI entities are listed separately in the Hierarchy. They have no Transform, so they are never
 "inside" a sector, never collide and `entity:GetSector()` returns `nil` for them.
 
+## In the Hierarchy
+
+- **F2** renames what is selected. It works for sectors, walls and linedefs too.
+- Drag an entity onto another one to make it a child, and onto the list's title to take it out of
+  its parent. It stays where it is. With several selected, all of them go. Sectors work the same way,
+  one at a time.
+- The arrow in front of a parent hides or shows its children.
+- Disabled entities are dimmed.
+- Right-click a row for the rest: enable or disable, duplicate, remove from the parent, delete. On a
+  selected row it acts on the whole selection.
+
 ## In the editor
 
 In **Entity Mode**, press `E` to create a world entity under the cursor. Left click selects an
