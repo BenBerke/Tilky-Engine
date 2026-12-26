@@ -5,6 +5,7 @@
 #include "Headers/Runtime/Renderer/Vulkan/Vulkan.hpp"
 #include "Headers/Engine/AssetFSImage.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cstring>
 #include <ranges>
@@ -14,6 +15,7 @@
 
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Objects/Components.hpp"
+#include "Headers/Runtime/Renderer/ModelCache.hpp"
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
 
 using namespace VulkanInternal;
@@ -39,31 +41,45 @@ namespace {
     }
 }
 
-VulkanInternal::ModelAsset* Vulkan::AcquireModelAsset(const std::string& fileName) {
-    if (const auto existing = modelAssets.find(fileName); existing != modelAssets.end()) return &existing->second;
+bool Vulkan::UploadImageRows(const unsigned char* pixels, const int firstRow, const int rows, Image& image) {
+    const VkDeviceSize rowBytes = static_cast<VkDeviceSize>(image.width) * 4;
+    Buffer staging;
+    if (!CreateBuffer(rowBytes * rows, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, staging)) return false;
+    std::memcpy(staging.mapped, pixels + firstRow * rowBytes, rowBytes * rows);
 
-    if (failedModelFiles.contains(fileName)) return nullptr;
+    // A copy can't happen inside rendering, which picks up again at the next draw.
+    VkCommandBuffer commands = Commands();
+    EndRendering();
 
-    std::string errorMessage;
-    std::optional<ModelLoader::ModelData> model = ModelLoader::Load(fileName, errorMessage);
-
-    if (!model.has_value()) {
-        spdlog::error("Failed to load model '{}': {}", fileName, errorMessage);
-        failedModelFiles.insert(fileName);
-        return nullptr;
+    if (firstRow == 0) {
+        Transition(commands, image.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        image.layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     }
 
-    ModelAsset asset;
+    VkBufferImageCopy copy{};
+    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.imageOffset = {0, firstRow, 0};
+    copy.imageExtent = {static_cast<uint32_t>(image.width), static_cast<uint32_t>(rows), 1};
+    vkCmdCopyBufferToImage(commands, staging.buffer, image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+    DeferDestroyBuffer(staging);
 
-    for (const ModelLoader::ModelTextureSource& source : model->textures) {
-        Image image;
+    if (firstRow + rows == image.height) {
+        if (image.mips > 1) GenerateMips(commands, image);
+        else Transition(commands, image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
+    return true;
+}
+
+bool Vulkan::UploadModelTextures(const std::string& fileName, ModelUpload& upload) {
+    const std::vector<ModelLoader::ModelTextureSource>& sources = upload.model->textures;
+
+    while (upload.nextRow > 0 || upload.textures.size() < sources.size()) {
+        const ModelLoader::ModelTextureSource& source = sources[upload.nextRow > 0 ? upload.textures.size() - 1 : upload.textures.size()];
         bool loaded = false;
 
-        if (!source.rgbaPixels.empty()) {
-            loaded = UploadImage(source.rgbaPixels.data(), source.width, source.height, VK_FORMAT_R8G8B8A8_UNORM,
-                                 MipCount(source.width, source.height), image);
-        }
-        else {
+        if (source.rgbaPixels.empty()) {
+            // ModelLoader::DecodeTextures couldn't: try again, to say why not.
+            Image& image = upload.textures.emplace_back();
             SDL_Surface* loadedSurface = nullptr;
 
             if (!source.encodedData.empty()) {
@@ -84,13 +100,74 @@ VulkanInternal::ModelAsset* Vulkan::AcquireModelAsset(const std::string& fileNam
                 SDL_DestroySurface(surface);
             }
         }
+        else if (!useEditorCamera && upload.nextRow == 0) {
+            loaded = UploadImage(source.rgbaPixels.data(), source.width, source.height, VK_FORMAT_R8G8B8A8_UNORM,
+                                 MipCount(source.width, source.height), upload.textures.emplace_back());
+        }
+        else {
+            if (useEditorCamera && modelUploadBudget == 0) return false;
+
+            if (upload.nextRow == 0) {
+                constexpr VkImageUsageFlags USAGE = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+                if (!CreateImage(source.width, source.height, 1, MipCount(source.width, source.height), VK_FORMAT_R8G8B8A8_UNORM, USAGE,
+                                 VK_IMAGE_ASPECT_COLOR_BIT, false, upload.textures.emplace_back()))
+                    continue; // drawn without it
+            }
+
+            const size_t rowBytes = static_cast<size_t>(source.width) * 4;
+            int rows = source.height - upload.nextRow;
+            if (useEditorCamera) {
+                rows = static_cast<int>(std::clamp<size_t>(modelUploadBudget / rowBytes, 1, static_cast<size_t>(rows)));
+                modelUploadBudget -= std::min(modelUploadBudget, rows * rowBytes);
+            }
+
+            if (!UploadImageRows(source.rgbaPixels.data(), upload.nextRow, rows, upload.textures.back())) {
+                DeferDestroyImage(upload.textures.back());
+                upload.nextRow = 0;
+                continue;
+            }
+            upload.nextRow += rows;
+            if (upload.nextRow < source.height) continue;
+            upload.nextRow = 0;
+            loaded = true;
+        }
 
         if (loaded) {
+            Image& image = upload.textures.back();
             image.slot = AllocateTextureSlot(false);
             WriteTextureSlot(image, false);
         }
-        asset.textures.push_back(image);
     }
+    return true;
+}
+
+VulkanInternal::ModelAsset* Vulkan::AcquireModelAsset(const std::string& fileName) {
+    if (const auto existing = modelAssets.find(fileName); existing != modelAssets.end()) return &existing->second;
+
+    if (failedModelFiles.contains(fileName)) return nullptr;
+
+    // The editor carries on without the model until it's read and its textures
+    // are in; the game waits.
+    auto upload = modelUploads.find(fileName);
+    if (upload == modelUploads.end()) {
+        const std::optional<ModelCache::Result> loadedModel = useEditorCamera ? ModelCache::Find(fileName) : ModelCache::Get(fileName);
+        if (!loadedModel.has_value()) return nullptr;
+
+        if (loadedModel->model == nullptr) {
+            spdlog::error("Failed to load model '{}': {}", fileName, loadedModel->error);
+            failedModelFiles.insert(fileName);
+            return nullptr;
+        }
+        upload = modelUploads.emplace(fileName, ModelUpload{loadedModel->model}).first;
+    }
+
+    upload->second.lastUsedTicks = SDL_GetTicks();
+    if (!UploadModelTextures(fileName, upload->second)) return nullptr;
+
+    const std::shared_ptr<const ModelLoader::ModelData> model = std::move(upload->second.model);
+    ModelAsset asset;
+    asset.textures = std::move(upload->second.textures);
+    modelUploads.erase(upload);
 
     for (const ModelLoader::ModelMaterial& material : model->materials) {
         ModelMaterial gpuMaterial;
@@ -136,7 +213,7 @@ VulkanInternal::ModelAsset* Vulkan::AcquireModelAsset(const std::string& fileNam
                  asset.draws.size(), asset.materials.size(), asset.textures.size());
 
     if (model->rig.HasBones()) asset.restPose = model->rig.Place(model->rig.RestPose());
-    ModelRigs::Provide(fileName, std::move(model->rig));
+    ModelRigs::Provide(fileName, model->rig);
 
     return &modelAssets.emplace(fileName, std::move(asset)).first->second;
 }
@@ -163,13 +240,25 @@ void Vulkan::ReleaseUnusedModelAssets(const Uint64 nowTicks) {
         DestroyModelAsset(it->second);
         it = modelAssets.erase(it);
     }
+
+    // Its last entity went before it was all in.
+    std::erase_if(modelUploads, [&](auto& entry) {
+        if (nowTicks < entry.second.lastUsedTicks + Models::MODEL_UNUSED_LIFETIME_MS) return false;
+        for (Image& texture : entry.second.textures) DeferDestroyImage(texture);
+        return true;
+    });
 }
 
 void Vulkan::DestroyAllModelAssets() {
     for (ModelAsset& asset : modelAssets | std::views::values) DestroyModelAsset(asset);
 
+    for (ModelUpload& upload : modelUploads | std::views::values)
+        for (Image& texture : upload.textures) DeferDestroyImage(texture);
+
     modelAssets.clear();
+    modelUploads.clear();
     failedModelFiles.clear();
+    ModelCache::Shutdown();
     gpuModelInstances.clear();
     modelBatches.clear();
     modelInstanceAddress = 0;
@@ -181,6 +270,7 @@ void Vulkan::BuildGpuModels() {
     // SAMPLER_MODEL follows the level's setting (SyncLevelSamplers; OpenGL re-sets its textures).
 
     const Uint64 nowTicks = SDL_GetTicks();
+    modelUploadBudget = Models::MODEL_UPLOAD_BYTES_PER_FRAME;
 
     modelBatches.clear();
     modelPartPoses.clear();
@@ -192,6 +282,14 @@ void Vulkan::BuildGpuModels() {
     // for every entity that uses its file.
     std::unordered_map<const ModelAsset*, size_t> batchIndexByAsset;
     std::vector<std::vector<GpuModelInstance>> instancesByBatch;
+
+    // The game waits for its models: have them read side by side.
+    if (!useEditorCamera)
+        for (const ComponentModel& modelComponent : level.models.components) {
+            const std::string& file = modelComponent.fileName;
+            if (file.empty() || !modelComponent.ownerEnabled || modelAssets.contains(file) || failedModelFiles.contains(file)) continue;
+            if (!IsEntityCulled(*level.transforms.Get(modelComponent.ownerID))) ModelCache::Find(file);
+        }
 
     for (const ComponentModel& modelComponent : level.models.components) {
         if (modelComponent.fileName.empty()) continue;
@@ -245,6 +343,7 @@ void Vulkan::BuildGpuModels() {
     }
 
     ReleaseUnusedModelAssets(nowTicks);
+    ModelCache::ReleaseUnused();
 
     // This frame's copy (each frame in flight needs its own).
     modelInstanceAddress = UploadFrame(gpuModelInstances.data(), gpuModelInstances.size() * sizeof(GpuModelInstance));

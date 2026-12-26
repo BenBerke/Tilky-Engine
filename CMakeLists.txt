@@ -206,6 +206,12 @@ find_package(SDL3_image REQUIRED CONFIG)
 find_package(Freetype REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(assimp CONFIG REQUIRED)
+# Its Debug version reads a model several times slower. MSVC can't mix the two
+# (different C++ runtimes), MinGW and Linux can.
+get_target_property(TILKY_ASSIMP_RELEASE assimp::assimp IMPORTED_LOCATION_RELEASE)
+if(NOT MSVC AND TILKY_ASSIMP_RELEASE)
+    set_target_properties(assimp::assimp PROPERTIES MAP_IMPORTED_CONFIG_DEBUG Release)
+endif()
 
 # Vulkan renderer: volk loads Vulkan at runtime (no link against vulkan-1),
 # vk-bootstrap picks the device, VMA allocates, glslang turns the GLSL
@@ -331,6 +337,20 @@ set_source_files_properties(
         SKIP_PRECOMPILE_HEADERS ON
         COMPILE_OPTIONS "${TILKY_MIDI_SOURCE_OPTIONS}"
 )
+
+# Loading a model and drawing its picture is per-vertex and per-pixel work:
+# several times slower unoptimized, so these are optimized in Debug too.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set_source_files_properties(
+            src/Runtime/Renderer/ModelCache.cpp
+            src/Runtime/Renderer/ModelLoader.cpp
+            src/Runtime/Renderer/ModelRig.cpp
+            src/Editor/AssetBrowser/ModelPreview.cpp
+            PROPERTIES
+            SKIP_PRECOMPILE_HEADERS ON
+            COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>"
+    )
+endif()
 
 # ============================================================
 # Luau (the scripting language)
@@ -731,6 +751,7 @@ set(TILKY_RUNTIME_SOURCES
         src/GlobalEventVariables.cpp
 
         src/Runtime/Renderer/OpenGL/OpenGLModel.cpp
+        src/Runtime/Renderer/ModelCache.cpp
         src/Runtime/Renderer/ModelLoader.cpp
         src/Runtime/Renderer/ModelRig.cpp
         Headers/Runtime/Renderer/ModelLoader.hpp

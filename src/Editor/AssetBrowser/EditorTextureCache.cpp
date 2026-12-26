@@ -23,6 +23,7 @@
 
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Renderer/IRenderer.hpp"
+#include "Headers/Runtime/Renderer/ModelCache.hpp"
 
 namespace {
     constexpr std::chrono::milliseconds UPLOAD_BUDGET{4};
@@ -214,6 +215,7 @@ namespace EditorTextureCache {
     }
 
     void Update() {
+        ModelCache::ReleaseUnused();
         if (textureRenderer == nullptr) return;
 
         {

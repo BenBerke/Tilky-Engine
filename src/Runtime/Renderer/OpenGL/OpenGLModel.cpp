@@ -9,6 +9,8 @@
 #include "Headers/Runtime/Renderer/OpenGL/OpenGL.hpp"
 #include "Headers/Engine/AssetFSImage.hpp"
 
+#include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -20,6 +22,7 @@
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Objects/Components.hpp"
 #include "Headers/Objects/Sector.hpp"
+#include "Headers/Runtime/Renderer/ModelCache.hpp"
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
 
 namespace {
@@ -41,6 +44,16 @@ namespace {
     // Texture unit the model texture is sampled from; unit 0 is the atlas.
     constexpr GLint MODEL_TEXTURE_UNIT = 1;
 
+    // Bound, and with room for its mipmaps: drivers take 100 ms and more to
+    // make those for a big texture that has to be reallocated for them.
+    GLuint CreateEmptyTexture(const int width, const int height) {
+        GLuint texture = 0;
+        glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexStorage2D(GL_TEXTURE_2D, static_cast<GLsizei>(std::bit_width(static_cast<unsigned>(std::max({width, height, 1})))), GL_RGBA8, width, height);
+        return texture;
+    }
+
     GLuint UploadRgbaTexture(
         const void* pixels,
         const int width,
@@ -48,14 +61,12 @@ namespace {
         const int rowLengthPixels,
         const TextureSampling& setting
     ) {
-        GLuint texture = 0;
-        glGenTextures(1, &texture);
-        glBindTexture(GL_TEXTURE_2D, texture);
+        const GLuint texture = CreateEmptyTexture(width, height);
 
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLengthPixels);
 
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
 
         glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -69,14 +80,12 @@ namespace {
         return texture;
     }
 
+    // For one ModelLoader::DecodeTextures couldn't decode: tries again, and says why not.
     GLuint CreateModelTexture(
         const ModelLoader::ModelTextureSource& source,
         const TextureSampling& setting,
         const std::string& modelFileName
     ) {
-        if (!source.rgbaPixels.empty())
-            return UploadRgbaTexture(source.rgbaPixels.data(), source.width, source.height, source.width, setting);
-
         SDL_Surface* loadedSurface = nullptr;
 
         if (!source.encodedData.empty()) {
@@ -262,24 +271,68 @@ namespace {
     }
 }
 
+bool OpenGL::UploadModelTextures(const std::string& fileName, OpenGLRendererInternal::GpuModelUpload& upload) {
+    const std::vector<ModelLoader::ModelTextureSource>& sources = upload.model->textures;
+
+    while (upload.nextRow > 0 || upload.textures.size() < sources.size()) {
+        const ModelLoader::ModelTextureSource& source = sources[upload.nextRow > 0 ? upload.textures.size() - 1 : upload.textures.size()];
+        if (source.rgbaPixels.empty()) {
+            upload.textures.push_back(CreateModelTexture(source, modelTextureSetting, fileName));
+            continue;
+        }
+        if (useEditorCamera && modelUploadBudget == 0) return false;
+
+        if (upload.nextRow == 0) upload.textures.push_back(CreateEmptyTexture(source.width, source.height));
+        else glBindTexture(GL_TEXTURE_2D, upload.textures.back());
+
+        const size_t rowBytes = static_cast<size_t>(source.width) * 4;
+        int rows = source.height - upload.nextRow;
+        if (useEditorCamera) {
+            rows = static_cast<int>(std::clamp<size_t>(modelUploadBudget / rowBytes, 1, static_cast<size_t>(rows)));
+            modelUploadBudget -= std::min(modelUploadBudget, std::max<size_t>(rows * rowBytes, 1));
+        }
+
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, upload.nextRow, source.width, rows, GL_RGBA, GL_UNSIGNED_BYTE,
+                        source.rgbaPixels.data() + upload.nextRow * rowBytes);
+        upload.nextRow += rows;
+
+        if (upload.nextRow == source.height) {
+            // Model UVs routinely leave 0..1 to tile a texture across a surface.
+            ApplyTextureSampling(modelTextureSetting, GL_TEXTURE_2D, true);
+            upload.nextRow = 0;
+        }
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+    return true;
+}
+
 OpenGL::GpuModelAsset* OpenGL::AcquireModelAsset(const std::string& fileName) {
     if (const auto existing = modelAssets.find(fileName); existing != modelAssets.end()) return &existing->second;
 
     if (failedModelFiles.contains(fileName)) return nullptr;
 
-    std::string errorMessage;
-    std::optional<ModelLoader::ModelData> model = ModelLoader::Load(fileName, errorMessage);
+    // The editor carries on without the model until it's read and its textures
+    // are in; the game waits.
+    auto upload = modelUploads.find(fileName);
+    if (upload == modelUploads.end()) {
+        const std::optional<ModelCache::Result> loadedModel = useEditorCamera ? ModelCache::Find(fileName) : ModelCache::Get(fileName);
+        if (!loadedModel.has_value()) return nullptr;
 
-    if (!model.has_value()) {
-        spdlog::error("Failed to load model '{}': {}", fileName, errorMessage);
-        failedModelFiles.insert(fileName);
-        return nullptr;
+        if (loadedModel->model == nullptr) {
+            spdlog::error("Failed to load model '{}': {}", fileName, loadedModel->error);
+            failedModelFiles.insert(fileName);
+            return nullptr;
+        }
+        upload = modelUploads.emplace(fileName, OpenGLRendererInternal::GpuModelUpload{loadedModel->model}).first;
     }
 
-    GpuModelAsset asset;
+    upload->second.lastUsedTicks = SDL_GetTicks();
+    if (!UploadModelTextures(fileName, upload->second)) return nullptr;
 
-    for (const ModelLoader::ModelTextureSource& source : model->textures)
-        asset.textures.push_back(CreateModelTexture(source, modelTextureSetting, fileName));
+    const std::shared_ptr<const ModelLoader::ModelData> model = std::move(upload->second.model);
+    GpuModelAsset asset;
+    asset.textures = std::move(upload->second.textures);
+    modelUploads.erase(upload);
 
     for (const ModelLoader::ModelMaterial& material : model->materials) {
         OpenGLRendererInternal::GpuModelMaterial gpuMaterial;
@@ -307,7 +360,7 @@ OpenGL::GpuModelAsset* OpenGL::AcquireModelAsset(const std::string& fileName) {
     );
 
     if (model->rig.HasBones()) asset.restPose = model->rig.Place(model->rig.RestPose());
-    ModelRigs::Provide(fileName, std::move(model->rig));
+    ModelRigs::Provide(fileName, model->rig);
 
     return &modelAssets.emplace(fileName, std::move(asset)).first->second;
 }
@@ -324,6 +377,13 @@ void OpenGL::ReleaseUnusedModelAssets(const Uint64 nowTicks) {
         DestroyModelAsset(it->second);
         it = modelAssets.erase(it);
     }
+
+    // Its last entity went before it was all in.
+    std::erase_if(modelUploads, [&](auto& entry) {
+        if (nowTicks < entry.second.lastUsedTicks + MODEL_UNUSED_LIFETIME_MS) return false;
+        glDeleteTextures(static_cast<GLsizei>(entry.second.textures.size()), entry.second.textures.data());
+        return true;
+    });
 }
 
 void OpenGL::ApplyModelTextureSampling(const TextureSampling& setting) {
@@ -338,14 +398,26 @@ void OpenGL::ApplyModelTextureSampling(const TextureSampling& setting) {
         }
     }
 
+    for (const OpenGLRendererInternal::GpuModelUpload& upload : modelUploads | std::views::values)
+        for (size_t i = 0; i + (upload.nextRow > 0 ? 1 : 0) < upload.textures.size(); ++i) {
+            if (upload.textures[i] == 0) continue;
+            glBindTexture(GL_TEXTURE_2D, upload.textures[i]);
+            ApplyTextureSampling(setting, GL_TEXTURE_2D, true);
+        }
+
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 void OpenGL::DestroyAllModelAssets() {
     for (GpuModelAsset& asset : modelAssets | std::views::values) DestroyModelAsset(asset);
 
+    for (const OpenGLRendererInternal::GpuModelUpload& upload : modelUploads | std::views::values)
+        glDeleteTextures(static_cast<GLsizei>(upload.textures.size()), upload.textures.data());
+
     modelAssets.clear();
+    modelUploads.clear();
     failedModelFiles.clear();
+    ModelCache::Shutdown();
 
     gpuModelInstances.clear();
     uploadedModelInstances.clear();
@@ -372,6 +444,7 @@ void OpenGL::BuildGpuModels() {
     if (sampling != modelTextureSetting) ApplyModelTextureSampling(sampling);
 
     const Uint64 nowTicks = SDL_GetTicks();
+    modelUploadBudget = Models::MODEL_UPLOAD_BYTES_PER_FRAME;
 
     modelBatches.clear();
     modelPartPoses.clear();
@@ -383,6 +456,14 @@ void OpenGL::BuildGpuModels() {
     // for every entity that uses its file.
     std::unordered_map<const GpuModelAsset*, size_t> batchIndexByAsset;
     std::vector<std::vector<GpuModelInstance>> instancesByBatch;
+
+    // The game waits for its models: have them read side by side.
+    if (!useEditorCamera)
+        for (const ComponentModel& modelComponent : level.models.components) {
+            const std::string& file = modelComponent.fileName;
+            if (file.empty() || !modelComponent.ownerEnabled || modelAssets.contains(file) || failedModelFiles.contains(file)) continue;
+            if (!IsEntityCulled(*level.transforms.Get(modelComponent.ownerID))) ModelCache::Find(file);
+        }
 
     for (const ComponentModel& modelComponent : level.models.components) {
         if (modelComponent.fileName.empty()) continue;
@@ -436,6 +517,7 @@ void OpenGL::BuildGpuModels() {
     }
 
     ReleaseUnusedModelAssets(nowTicks);
+    ModelCache::ReleaseUnused();
 
     if (!modelBones.empty()) {
         if (modelBoneSSBO == 0) glGenBuffers(1, &modelBoneSSBO);

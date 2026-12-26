@@ -52,6 +52,7 @@ private:
         ModelPreview::Scene scene;
         std::string loadedModel;
         std::string modelError;
+        bool modelLoading = false; // in the background
         std::filesystem::file_time_type modelTime{};
         double nextModelCheck = 0.0;
 

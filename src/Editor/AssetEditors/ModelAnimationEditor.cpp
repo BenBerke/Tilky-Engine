@@ -164,24 +164,32 @@ std::string ModelAnimationEditor::ReferenceOf(const Document& document) {
 
 void ModelAnimationEditor::UpdateModel(Document& document) {
     const bool changed = document.asset.model != document.loadedModel;
-    if (!changed && ImGui::GetTime() < document.nextModelCheck) return;
-    document.nextModelCheck = ImGui::GetTime() + 1.0;
+    if (changed || ImGui::GetTime() >= document.nextModelCheck) {
+        document.nextModelCheck = ImGui::GetTime() + 1.0;
 
-    std::error_code error;
-    const fs::file_time_type time = document.asset.model.empty()
-                                        ? fs::file_time_type{}
-                                        : fs::last_write_time(ProjectManager::GetAssetsPath() / document.asset.model, error);
-    if (!changed && time == document.modelTime) return;
+        std::error_code error;
+        const fs::file_time_type time = document.asset.model.empty()
+                                            ? fs::file_time_type{}
+                                            : fs::last_write_time(ProjectManager::GetAssetsPath() / document.asset.model, error);
+        if (changed || time != document.modelTime) {
+            // The inspector's list of clips is out of date too.
+            if (!changed) ModelRigs::Invalidate(document.asset.model);
 
-    // The inspector's list of clips is out of date too.
-    if (!changed) ModelRigs::Invalidate(document.asset.model);
+            document.loadedModel = document.asset.model;
+            document.modelTime = time;
+            document.modelError.clear();
+            document.scene = {};
+            document.modelLoading = true;
+        }
+    }
+    if (!document.modelLoading) return;
 
-    document.loadedModel = document.asset.model;
-    document.modelTime = time;
-    document.modelError.clear();
-    document.scene = {};
-    if (!document.asset.model.empty() && !document.scene.Load(document.asset.model, document.modelError) && document.modelError.empty())
-        document.modelError = Get("model_animation_editor.model_failed");
+    if (!document.asset.model.empty()) {
+        const std::optional<bool> loaded = document.scene.TryLoad(document.asset.model, document.modelError);
+        if (!loaded.has_value()) return;
+        if (!*loaded && document.modelError.empty()) document.modelError = Get("model_animation_editor.model_failed");
+    }
+    document.modelLoading = false;
 
     const ModelRig& rig = document.scene.Rig();
     ShowClip(document, rig.FindClip(document.clip) != -1 ? document.clip : rig.clips.empty() ? std::string{} : rig.clips.front().name);
@@ -283,6 +291,10 @@ void ModelAnimationEditor::DrawModelAndClip(Document& document) {
     const ModelRig& rig = document.scene.Rig();
     if (document.asset.model.empty()) {
         ImGui::TextDisabled("%s", Get("model_animation_editor.no_model").c_str());
+        return;
+    }
+    if (document.modelLoading) {
+        ImGui::TextDisabled("%s", Get("component.model_animation.loading").c_str());
         return;
     }
     if (!document.modelError.empty()) {

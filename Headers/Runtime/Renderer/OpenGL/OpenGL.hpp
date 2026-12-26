@@ -26,6 +26,10 @@
 
 struct Texture;
 
+namespace ModelLoader {
+    struct ModelData;
+}
+
 namespace OpenGLRendererInternal {
     // The GPU structs and constants are shared with every backend.
     using namespace RendererGpu;
@@ -61,6 +65,15 @@ namespace OpenGLRendererInternal {
         std::vector<GLuint> textures;
         std::vector<GpuModelDraw> draws;
         ModelPose restPose; // only filled when the model has bones
+        Uint64 lastUsedTicks = 0;
+    };
+
+    // A model on its way to the graphics card. The editor sends its textures a
+    // few megabytes per frame: a big one at once is a visible pause.
+    struct GpuModelUpload {
+        std::shared_ptr<const ModelLoader::ModelData> model;
+        std::vector<GLuint> textures; // the last one is unfinished while nextRow isn't 0
+        int nextRow = 0;
         Uint64 lastUsedTicks = 0;
     };
 
@@ -277,6 +290,12 @@ private:
     void BuildGpuModels();
     void DrawGpuModels() const;
     GpuModelAsset* AcquireModelAsset(const std::string& fileName);
+
+    std::unordered_map<std::string, OpenGLRendererInternal::GpuModelUpload> modelUploads;
+    int framesUntilThreadStall = 3; // see EndFrame
+    size_t modelUploadBudget = 0; // bytes of texture left for this frame
+    // False when it has to go on next frame.
+    bool UploadModelTextures(const std::string& fileName, OpenGLRendererInternal::GpuModelUpload& upload);
     void ReleaseUnusedModelAssets(Uint64 nowTicks);
     void ApplyModelTextureSampling(const TextureSampling& setting);
     void SyncAtlasSampling(); // OpenGLTexture.cpp

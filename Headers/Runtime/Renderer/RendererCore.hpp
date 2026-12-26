@@ -333,6 +333,10 @@ namespace RendererGpu {
         // swapping between two models does not reload them from disk every time.
         inline constexpr Uint64 MODEL_UNUSED_LIFETIME_MS = 5000;
 
+        // How much of a new model's textures the editor sends to the graphics
+        // card per frame: a big one at once is a visible pause.
+        inline constexpr size_t MODEL_UPLOAD_BYTES_PER_FRAME = 8 * 1024 * 1024;
+
         void ToColumnMajor(const Matrix4& matrix, float out[16]);
         // Inverse transpose of the upper 3x3, column major.
         void ToNormalMatrix(const Matrix4& matrix, float out[9]);

@@ -46,6 +46,7 @@
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Engine/InputManager.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
+#include "Headers/Runtime/Renderer/ModelCache.hpp"
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
 #include "Headers/Runtime/Renderer/PostShaders.hpp"
 #include "Headers/Runtime/Sound/SoundDecoders.hpp"
@@ -2963,10 +2964,8 @@ namespace {
     }
 
     void AddModelInfo(const fs::path& path, std::vector<std::string>& lines) {
-        std::string error;
-        const std::optional<ModelLoader::ModelData> model =
-            ModelLoader::Load(AssetBrowser::ToAssetReference(path, AssetKind::Model), error);
-        if (!model.has_value()) {
+        const std::shared_ptr<const ModelLoader::ModelData> model = ModelCache::Get(AssetBrowser::ToAssetReference(path, AssetKind::Model)).model;
+        if (model == nullptr) {
             lines.push_back(Loc("editor.asset_browser.info.model_unreadable"));
             return;
         }
@@ -3171,6 +3170,17 @@ const char* AssetBrowser::DragDropPayloadTypeFor(const AssetKind kind) {
         case AssetKind::Icon:    return "TILKY_ASSET_ICON";
         default:                 return "TILKY_ASSET_OTHER";
     }
+}
+
+// Whether a drag is one of this browser's entries, so its data is a path.
+// Other drags hold something else: an entity, or a window being docked, whose
+// data is a pointer.
+static bool HoldsEntryPath(const ImGuiPayload& payload) {
+    if (payload.Data == nullptr) return false;
+    if (payload.IsDataType(kMoveEntryPayloadType)) return true;
+    for (int kind = 0; kind <= static_cast<int>(AssetKind::Other); ++kind)
+        if (payload.IsDataType(AssetBrowser::DragDropPayloadTypeFor(static_cast<AssetKind>(kind)))) return true;
+    return false;
 }
 
 const char* AssetBrowser::MoveEntryPayloadType() {
@@ -4556,8 +4566,7 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
     // Nor is one that's being dragged as part of the selection (an entity
     // dropped on it still becomes a prefab there).
     const ImGuiPayload* dragPayload = ImGui::GetDragDropPayload();
-    const bool isDraggedAlong = dragPayload != nullptr && !dragPayload->IsDataType(MapEditorInternal::ENTITY_REF_PAYLOAD) &&
-                                dragPayload->Data != nullptr && isSelected && IsSelected(fs::path(static_cast<const char*>(dragPayload->Data)));
+    const bool isDraggedAlong = dragPayload != nullptr && HoldsEntryPath(*dragPayload) && isSelected && IsSelected(fs::path(static_cast<const char*>(dragPayload->Data)));
     const bool isDropHighlighted = isDirectory && !isDraggedAlong && DrawMoveDropTarget(entry.GetPath());
 
     if (ImGui::BeginPopupContextItem()) {

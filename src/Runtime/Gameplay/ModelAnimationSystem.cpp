@@ -159,6 +159,13 @@ namespace ModelAnimationSystem {
         ModelAnimationLibrary::Clear();
         ModelRigs::ForgetChanged();
 
+        // Every model that isn't read yet, side by side: the first Update needs them.
+        for (const ComponentModelAnimation& animation : level.modelAnimations.components)
+            if (const ModelAnimationAsset* asset = ModelAnimationLibrary::Get(animation.animationFile)) {
+                bool loading = false;
+                ModelRigs::Find(asset->model, loading);
+            }
+
         for (ComponentModelAnimation& animation : level.modelAnimations.components) {
             if (!animation.started) SwitchToStartClip(animation);
             RewindClip(animation);

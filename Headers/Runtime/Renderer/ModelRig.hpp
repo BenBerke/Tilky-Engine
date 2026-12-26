@@ -95,6 +95,10 @@ namespace ModelRigs {
     // nullptr when the model can't be read (logged once).
     const ModelRig* Get(const std::string& modelReference);
 
+    // Doesn't wait: nullptr with `loading` set while the model is read in the
+    // background.
+    const ModelRig* Find(const std::string& modelReference, bool& loading);
+
     // The renderer just read the model: no need to read it again.
     void Provide(const std::string& modelReference, ModelRig rig);
 

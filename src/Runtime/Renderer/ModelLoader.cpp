@@ -5,9 +5,11 @@
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <cctype>
 #include <limits>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -19,11 +21,14 @@
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 
+#include <SDL3_image/SDL_image.h>
 #include <spdlog/spdlog.h>
 #include <nlohmann/json.hpp>
 
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Engine/AssetFS.hpp"
+#include "Headers/Engine/AssetFSImage.hpp"
+#include "Headers/Engine/CpuThreads.hpp"
 
 namespace fs = std::filesystem;
 
@@ -467,9 +472,47 @@ namespace {
 
         return index;
     }
+
+    void DecodeTexture(ModelLoader::ModelTextureSource& source) {
+        if (!source.rgbaPixels.empty()) return;
+
+        SDL_Surface* loaded = nullptr;
+        if (!source.encodedData.empty()) {
+            SDL_IOStream* stream = SDL_IOFromConstMem(source.encodedData.data(), source.encodedData.size());
+            loaded = stream != nullptr ? IMG_Load_IO(stream, true) : nullptr;
+        }
+        else loaded = AssetFS::IsPacked() ? AssetFS::LoadImage(source.filePath) : IMG_Load(ModelLoader::PathToUtf8(source.filePath).c_str());
+        if (loaded == nullptr) return;
+
+        // Straight into the vector: a big texture is slow to copy twice.
+        std::vector<unsigned char> pixels(static_cast<size_t>(loaded->w) * loaded->h * 4);
+        SDL_Surface* target = SDL_CreateSurfaceFrom(loaded->w, loaded->h, SDL_PIXELFORMAT_RGBA32, pixels.data(), loaded->w * 4);
+        const bool converted = target != nullptr && SDL_SetSurfaceBlendMode(loaded, SDL_BLENDMODE_NONE) &&
+                               SDL_BlitSurface(loaded, nullptr, target, nullptr);
+        if (converted) {
+            source.width = loaded->w;
+            source.height = loaded->h;
+            source.rgbaPixels = std::move(pixels);
+            source.encodedData = {};
+            source.filePath.clear();
+        }
+        SDL_DestroySurface(target);
+        SDL_DestroySurface(loaded);
+    }
 }
 
 namespace ModelLoader {
+    void DecodeTextures(ModelData& model) {
+        std::atomic<size_t> next = 0;
+        const auto decode = [&] {
+            for (size_t i = next++; i < model.textures.size(); i = next++) DecodeTexture(model.textures[i]);
+        };
+
+        std::vector<std::jthread> helpers; // joined at the end
+        for (unsigned i = 1; i < std::min(CpuThreads::ForJob(model.textures.size()), 4u); ++i) helpers.emplace_back(decode);
+        decode();
+    }
+
     const std::vector<std::string>& SupportedExtensions() {
         static const std::vector<std::string> extensions = {
             ".obj", ".fbx", ".gltf", ".glb", ".dae", ".3ds", ".ply", ".stl"

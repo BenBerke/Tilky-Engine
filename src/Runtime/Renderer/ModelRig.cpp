@@ -9,6 +9,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include "Headers/Runtime/Renderer/ModelCache.hpp"
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
 
 namespace fs = std::filesystem;
@@ -259,22 +260,33 @@ void ModelRig::FindTravel() {
     }
 }
 
+namespace {
+    const ModelRig* KeepRig(const std::string& modelReference, const ModelCache::Result& loaded) {
+        LoadedRig entry;
+        entry.writeTime = WriteTime(modelReference);
+        if (loaded.model != nullptr) entry.rig = std::make_unique<ModelRig>(loaded.model->rig);
+        else spdlog::error("Model animations of '{}' could not be loaded: {}", modelReference, loaded.error);
+
+        return LoadedRigs().emplace(modelReference, std::move(entry)).first->second.rig.get();
+    }
+}
+
 namespace ModelRigs {
+    const ModelRig* Find(const std::string& modelReference, bool& loading) {
+        loading = false;
+        if (modelReference.empty()) return nullptr;
+        if (const auto found = LoadedRigs().find(modelReference); found != LoadedRigs().end()) return found->second.rig.get();
+
+        const std::optional<ModelCache::Result> loaded = ModelCache::Find(modelReference);
+        loading = !loaded.has_value();
+        return loading ? nullptr : KeepRig(modelReference, *loaded);
+    }
+
     const ModelRig* Get(const std::string& modelReference) {
         if (modelReference.empty()) return nullptr;
 
-        auto& loaded = LoadedRigs();
-        if (const auto found = loaded.find(modelReference); found != loaded.end()) return found->second.rig.get();
-
-        LoadedRig entry;
-        entry.writeTime = WriteTime(modelReference);
-
-        std::string error;
-        if (std::optional<ModelLoader::ModelData> model = ModelLoader::Load(modelReference, error))
-            entry.rig = std::make_unique<ModelRig>(std::move(model->rig));
-        else spdlog::error("Model animations of '{}' could not be loaded: {}", modelReference, error);
-
-        return loaded.emplace(modelReference, std::move(entry)).first->second.rig.get();
+        if (const auto found = LoadedRigs().find(modelReference); found != LoadedRigs().end()) return found->second.rig.get();
+        return KeepRig(modelReference, ModelCache::Get(modelReference));
     }
 
     void Provide(const std::string& modelReference, ModelRig rig) {

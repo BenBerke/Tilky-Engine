@@ -1657,7 +1657,8 @@ namespace ImGuiDrawFunctions {
     static FlipbookLoopMode ModelClipLoopMode(const ComponentModelAnimation &c, const ModelAnimationEntry &entry) {
         if (entry.loopMode != FLIPBOOK_LOOP_SAME_AS_FILE) return static_cast<FlipbookLoopMode>(entry.loopMode);
         const ModelAnimationAsset *asset = ModelAnimationLibrary::Get(c.animationFile);
-        return asset != nullptr ? asset->SettingsOf(ModelClipOrFirst(entry.clip, ModelRigs::Get(asset->model))).loopMode : FlipbookLoopMode::Loop;
+        bool loading = false;
+        return asset != nullptr ? asset->SettingsOf(ModelClipOrFirst(entry.clip, ModelRigs::Find(asset->model, loading))).loopMode : FlipbookLoopMode::Loop;
     }
 
     static std::string UniqueModelClipName(const ComponentModelAnimation &c, const std::string &name, const std::uint32_t ownID) {
@@ -1860,10 +1861,12 @@ namespace ImGuiDrawFunctions {
         }
 
         const ModelAnimationAsset *asset = ModelAnimationLibrary::Get(c.animationFile);
-        const ModelRig *rig = asset != nullptr ? ModelRigs::Get(asset->model) : nullptr;
+        bool modelLoading = false;
+        const ModelRig *rig = asset != nullptr ? ModelRigs::Find(asset->model, modelLoading) : nullptr;
 
         if (!c.animationFile.empty()) {
             if (asset == nullptr) WarningText(Get("component.model_animation.missing_file").c_str());
+            else if (modelLoading) ImGui::TextDisabled("%s", Get("component.model_animation.loading").c_str());
             else if (rig == nullptr) WarningText(Get("component.model_animation.missing_model").c_str());
             else {
                 if (driven != nullptr && driven->fileName != asset->model) {

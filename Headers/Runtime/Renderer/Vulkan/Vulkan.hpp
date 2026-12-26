@@ -40,6 +40,10 @@ struct VmaAllocation_T;
 typedef VmaAllocator_T* VmaAllocator;
 typedef VmaAllocation_T* VmaAllocation;
 
+namespace ModelLoader {
+    struct ModelData;
+}
+
 namespace VulkanInternal {
     inline constexpr int FRAMES_IN_FLIGHT = 2;
 
@@ -207,6 +211,14 @@ namespace VulkanInternal {
         std::vector<Image> textures;
         std::vector<ModelDraw> draws;
         ModelPose restPose; // only filled when the model has bones
+        Uint64 lastUsedTicks = 0;
+    };
+
+    // A model on its way to the graphics card, over several frames in the editor.
+    struct ModelUpload {
+        std::shared_ptr<const ModelLoader::ModelData> model;
+        std::vector<Image> textures; // the last one is unfinished while nextRow isn't 0
+        int nextRow = 0;
         Uint64 lastUsedTicks = 0;
     };
 
@@ -754,6 +766,12 @@ private:
     void BuildGpuModels();
     void DrawGpuModels();
     VulkanInternal::ModelAsset* AcquireModelAsset(const std::string& fileName);
+    std::unordered_map<std::string, VulkanInternal::ModelUpload> modelUploads;
+    size_t modelUploadBudget = 0; // bytes of texture left for this frame
+    // False when it has to go on next frame.
+    bool UploadModelTextures(const std::string& fileName, VulkanInternal::ModelUpload& upload);
+    // The next rows of the image, in this frame's commands. False when that failed.
+    bool UploadImageRows(const unsigned char* pixels, int firstRow, int rows, VulkanInternal::Image& image);
     void ReleaseUnusedModelAssets(Uint64 nowTicks);
     void DestroyModelAsset(VulkanInternal::ModelAsset& asset);
     void DestroyAllModelAssets();

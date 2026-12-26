@@ -1168,6 +1168,7 @@
   "component.model_animation.missing_clip": "The model has no clip with this name, so this shows it at rest.",
   "component.model_animation.other_model": "It won't play: this entity's Model shows another file. These clips are for",
   "component.model_animation.use_model": "Use That Model",
+  "component.model_animation.loading": "Loading the model...",
   "component.model_animation.no_clips": "This model file has no animation clips. Export it with its animations.",
   "component.pathfinder": "Pathfinder",
   "component.pathfinder.not_first": "Only this entity's first Pathfinder moves it. This one does nothing.",

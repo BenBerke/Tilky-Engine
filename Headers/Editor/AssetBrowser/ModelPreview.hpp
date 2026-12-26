@@ -1,11 +1,16 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 struct ModelPose;
 struct ModelRig;
+
+namespace ModelLoader {
+    struct ModelData;
+}
 
 // Asset Browser thumbnails of 3D models (model files, and prefabs with a
 // Model component). Drawn on the CPU, so it works the same on every renderer
@@ -40,6 +45,9 @@ namespace ModelPreview {
         Scene& operator=(Scene&&) noexcept;
 
         bool Load(const std::string& modelReference, std::string& errorMessage);
+        // Reads it in the background: std::nullopt while that goes on, then
+        // whether it could be. Call again until then.
+        std::optional<bool> TryLoad(const std::string& modelReference, std::string& errorMessage);
         [[nodiscard]] const ModelRig& Rig() const;
 
         // Points `view` at the box around everywhere the clip takes the
@@ -53,6 +61,8 @@ namespace ModelPreview {
                   std::vector<unsigned char>& outRGBA, std::string& errorMessage);
 
     private:
+        bool Show(std::shared_ptr<const ModelLoader::ModelData> model);
+
         struct Data;
         std::unique_ptr<Data> data;
     };

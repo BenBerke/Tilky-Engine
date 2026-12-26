@@ -1,5 +1,6 @@
 #include "Headers/Runtime/Renderer/OpenGL/OpenGL.hpp"
 
+#include <thread>
 #include <spdlog/spdlog.h>
 
 #ifndef TILKY_STANDALONE
@@ -29,6 +30,11 @@ void OpenGL::BeginFrame() {
 }
 
 void OpenGL::EndFrame() {
+    // NVIDIA's driver stalls for about 200 ms, once, when the program starts a
+    // thread after drawing has begun. Have that while the program is still
+    // starting, not when a model or a song first loads.
+    if (framesUntilThreadStall > 0 && --framesUntilThreadStall == 0) std::thread([] {}).join();
+
     if (window == nullptr) {
         spdlog::error("OpenGL::EndFrame called with null window");
         return;

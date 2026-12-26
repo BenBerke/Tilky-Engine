@@ -115,7 +115,12 @@ namespace ModelLoader {
         const std::filesystem::path& assetsRoot
     );
 
+    // Reads the file every time: use ModelCache instead.
     std::optional<ModelData> Load(const std::string& fileName, std::string& errorMessage);
+
+    // Turns every texture into rgbaPixels, side by side on a few threads. One
+    // that can't be decoded stays as it is.
+    void DecodeTextures(ModelData& model);
 
     // Lists every color texture and extra file modelPath needs, whether each
     // one exists, and where. Returns false only when the model itself can not

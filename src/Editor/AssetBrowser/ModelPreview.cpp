@@ -12,6 +12,7 @@
 #include <optional>
 #include <unordered_map>
 
+#include "Headers/Runtime/Renderer/ModelCache.hpp"
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
 
 namespace {
@@ -35,6 +36,9 @@ namespace {
         int width = 0;
         int height = 0;
         std::vector<unsigned char> pixels;
+        const unsigned char* shared = nullptr; // instead of `pixels`: the model's own
+
+        [[nodiscard]] const unsigned char* Data() const { return shared != nullptr ? shared : pixels.data(); }
     };
 
     std::optional<Image> FromSurface(SDL_Surface* surface) {
@@ -63,7 +67,7 @@ namespace {
     std::optional<Image> DecodeTexture(const ModelLoader::ModelTextureSource& source) {
         if (!source.rgbaPixels.empty() && source.width > 0 && source.height > 0 &&
             source.rgbaPixels.size() >= static_cast<size_t>(source.width) * source.height * 4)
-            return Image{source.width, source.height, source.rgbaPixels};
+            return Image{source.width, source.height, {}, source.rgbaPixels.data()};
 
         if (!source.encodedData.empty()) {
             SDL_IOStream* stream = SDL_IOFromConstMem(source.encodedData.data(), source.encodedData.size());
@@ -98,7 +102,7 @@ namespace {
 
 namespace ModelPreview {
     struct Scene::Data {
-        ModelLoader::ModelData model;
+        std::shared_ptr<const ModelLoader::ModelData> model;
         // Decoded the first time a triangle needs one.
         std::vector<std::optional<Image>> textures;
         std::vector<bool> decoded;
@@ -111,30 +115,42 @@ namespace ModelPreview {
 
     bool Scene::Load(const std::string& modelReference, std::string& errorMessage) {
         data.reset();
-        std::optional<ModelLoader::ModelData> model = ModelLoader::Load(modelReference, errorMessage);
-        if (!model.has_value()) return false;
+        ModelCache::Result loaded = ModelCache::Get(modelReference, false);
+        errorMessage = std::move(loaded.error);
+        return Show(std::move(loaded.model));
+    }
 
+    std::optional<bool> Scene::TryLoad(const std::string& modelReference, std::string& errorMessage) {
+        data.reset();
+        std::optional<ModelCache::Result> loaded = ModelCache::Find(modelReference);
+        if (!loaded.has_value()) return std::nullopt;
+        errorMessage = std::move(loaded->error);
+        return Show(std::move(loaded->model));
+    }
+
+    bool Scene::Show(std::shared_ptr<const ModelLoader::ModelData> model) {
+        if (model == nullptr) return false;
         data = std::make_unique<Data>();
-        data->model = std::move(*model);
-        data->textures.resize(data->model.textures.size());
-        data->decoded.resize(data->model.textures.size(), false);
+        data->textures.resize(model->textures.size());
+        data->decoded.resize(model->textures.size(), false);
+        data->model = std::move(model);
         return true;
     }
 
     const ModelRig& Scene::Rig() const {
         static const ModelRig none;
-        return data != nullptr ? data->model.rig : none;
+        return data != nullptr ? data->model->rig : none;
     }
 
     void Scene::Frame(const int clip, const bool inPlace, View& view) const {
         if (data == nullptr) return;
-        const ModelRig& rig = data->model.rig;
+        const ModelRig& rig = data->model->rig;
 
         // A few vertices that stick out furthest are enough for a mesh's
         // extent, per bone when it bends: each follows its strongest one.
-        std::vector<std::vector<size_t>> outer(data->model.meshes.size());
+        std::vector<std::vector<size_t>> outer(data->model->meshes.size());
         for (size_t m = 0; m < outer.size(); ++m) {
-            const ModelLoader::ModelMesh& mesh = data->model.meshes[m];
+            const ModelLoader::ModelMesh& mesh = data->model->meshes[m];
             std::unordered_map<int, std::array<size_t, 6>> byBone;
             for (size_t v = 0; v < mesh.vertices.size(); ++v) {
                 std::array<size_t, 6>& extremes = byBone.try_emplace(mesh.skin.empty() ? 0 : mesh.skin[v].bones[0], std::array{v, v, v, v, v, v}).first->second;
@@ -155,10 +171,10 @@ namespace ModelPreview {
             const ModelPose pose = rig.Place(
                 moves ? rig.Sample(clip, rig.clips[clip].length * static_cast<float>(sample) / SAMPLES, inPlace) : rig.RestPose());
 
-            for (size_t d = 0; d < data->model.draws.size() && d < pose.parts.size(); ++d) {
-                const unsigned index = data->model.draws[d].meshIndex;
+            for (size_t d = 0; d < data->model->draws.size() && d < pose.parts.size(); ++d) {
+                const unsigned index = data->model->draws[d].meshIndex;
                 if (index >= outer.size()) continue;
-                const ModelLoader::ModelMesh& mesh = data->model.meshes[index];
+                const ModelLoader::ModelMesh& mesh = data->model->meshes[index];
                 for (const size_t v : outer[index]) {
                     const ModelBone placed = PlacementOf(pose, d, mesh, v);
                     const auto& m = placed.rows;
@@ -193,7 +209,7 @@ namespace ModelPreview {
                      std::vector<unsigned char>& outRGBA, std::string& errorMessage) {
         outRGBA.clear();
         if (data == nullptr || size <= 0) return false;
-        const ModelLoader::ModelData* model = &data->model;
+        const ModelLoader::ModelData* model = data->model.get();
         const ModelPose placed = pose.parts.size() == model->draws.size() ? pose : model->rig.Place(model->rig.RestPose());
         const int SUPERSAMPLE = smoothEdges ? 2 : 1;
 
@@ -328,8 +344,9 @@ namespace ModelPreview {
             const int y1 = std::min(resolution - 1, static_cast<int>(std::ceil(std::max({a.y, b.y, c.y}))));
             if (x0 > x1 || y0 > y1) continue;
 
-            ModelLoader::ModelMaterial material;
-            if (triangle.materialIndex < model->materials.size()) material = model->materials[triangle.materialIndex];
+            static const ModelLoader::ModelMaterial NO_MATERIAL;
+            const ModelLoader::ModelMaterial& material =
+                triangle.materialIndex < model->materials.size() ? model->materials[triangle.materialIndex] : NO_MATERIAL;
             const Image* texture = textureOf(material.textureIndex);
 
             // Smooth normals when the model has them, else the face's.
@@ -361,7 +378,7 @@ namespace ModelPreview {
 
                         const int tx = std::clamp(static_cast<int>(u * static_cast<float>(texture->width)), 0, texture->width - 1);
                         const int ty = std::clamp(static_cast<int>(v * static_cast<float>(texture->height)), 0, texture->height - 1);
-                        const unsigned char* texel = texture->pixels.data() + (static_cast<size_t>(ty) * texture->width + tx) * 4;
+                        const unsigned char* texel = texture->Data() + (static_cast<size_t>(ty) * texture->width + tx) * 4;
 
                         if (texel[3] < 128) continue; // cut-out, as alpha-tested
                         r *= static_cast<float>(texel[0]) / 255.0f;
