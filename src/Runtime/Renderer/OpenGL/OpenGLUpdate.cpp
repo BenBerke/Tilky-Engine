@@ -95,7 +95,6 @@ void OpenGL::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     glUniform4f(clipPlaneUniform, 0.0f, 0.0f, 0.0f, 1.0f);
 
     glActiveTexture(GL_TEXTURE0);
-    SyncAtlasSampling(); // a preset or Custom field changed since: re-sample (binds the atlas)
     glBindTexture(GL_TEXTURE_2D_ARRAY, atlasTexture);
 
     glUniform1i(projectionShader->Uniform("uAtlas"), 0);
@@ -107,8 +106,6 @@ void OpenGL::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     glUniform1i(modelTextureUniform, 1);
 
     glUniform1i(projectionShader->Uniform("uTextureCount"), static_cast<int>(textureRegions.size()));
-    const Vector4 atlasMip = AtlasMipSettings(atlasSampling);
-    glUniform4f(projectionShader->Uniform("uAtlasMip"), atlasMip.x, atlasMip.y, atlasMip.z, atlasMip.w);
     glUniform1f(projectionShader->Uniform("uTexelsPerUnit"), ProjectManager::GetTexelsPerUnit());
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, textureRegionSSBO);
@@ -132,6 +129,8 @@ void OpenGL::DrawSceneGeometry() {
     // The world writes the shader mask (when a post shader reads it).
     SetMaskWrites(true);
 
+    const GLint atlasMip = projectionShader->Uniform("uAtlasMip");
+
     {
         ZoneScopedN("Draw Flats");
         ProfileZone("flats");
@@ -148,6 +147,7 @@ void OpenGL::DrawSceneGeometry() {
         glDepthMask(GL_TRUE);
         glDepthFunc(GL_GREATER);
         glUniform1i(renderModeUniform, RENDER_FLAT);
+        UseAtlasSampling(TextureUse::Flats, atlasMip);
 
         DrawFlats();
     }
@@ -166,6 +166,7 @@ void OpenGL::DrawSceneGeometry() {
         glDepthMask(GL_TRUE);
         glDepthFunc(GL_GREATER);
         glUniform1i(renderModeUniform, RENDER_WALL);
+        UseAtlasSampling(TextureUse::Walls, atlasMip);
         DrawWallPieces();
         glDisable(GL_BLEND);
     }
@@ -202,25 +203,16 @@ void OpenGL::DrawSceneGeometry() {
         glDepthFunc(GL_GEQUAL);
         glDepthMask(GL_TRUE);
 
-        DrawSprites();
+        glUniform1i(renderModeUniform, RENDER_SPRITE);
+        UseAtlasSampling(TextureUse::Sprites, atlasMip);
+
+        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, spriteCount);
         glDisable(GL_BLEND);
     }
 
     DrawMaskOnlyPass();
+    EndAtlasSampling();
     SetMaskWrites(false);
-}
-
-void OpenGL::DrawSprites() {
-    const GLint mipUniform = projectionShader->Uniform("uAtlasMip");
-
-    glUniform1i(renderModeUniform, OpenGLRendererInternal::RENDER_SPRITE);
-    BeginSpriteSampling(mipUniform);
-    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, spriteCount);
-
-    // Back to walls and flats, which the mask pass draws after this.
-    EndSpriteSampling();
-    const Vector4 atlasMip = AtlasMipSettings(atlasSampling);
-    glUniform4f(mipUniform, atlasMip.x, atlasMip.y, atlasMip.z, atlasMip.w);
 }
 
 void OpenGL::DrawMaskOnlyPass() {
@@ -244,10 +236,14 @@ void OpenGL::DrawMaskOnlyPass() {
     glDepthMask(GL_FALSE);
     glDepthFunc(GL_GEQUAL);
 
+    const GLint atlasMip = projectionShader->Uniform("uAtlasMip");
+
     glUniform1i(renderModeUniform, RENDER_FLAT);
+    UseAtlasSampling(TextureUse::Flats, atlasMip);
     DrawFlats();
 
     glUniform1i(renderModeUniform, RENDER_WALL);
+    UseAtlasSampling(TextureUse::Walls, atlasMip);
     DrawWallPieces();
 
     glEnable(GL_CULL_FACE);
@@ -255,7 +251,9 @@ void OpenGL::DrawMaskOnlyPass() {
     DrawGpuModels();
     glDisable(GL_CULL_FACE);
 
-    DrawSprites();
+    glUniform1i(renderModeUniform, RENDER_SPRITE);
+    UseAtlasSampling(TextureUse::Sprites, atlasMip);
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, spriteCount);
 
     glUniform1i(maskPass, 0);
     glDisable(GL_BLEND);

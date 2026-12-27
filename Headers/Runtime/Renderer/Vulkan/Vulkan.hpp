@@ -424,9 +424,12 @@ private:
         SAMPLER_LINEAR_REPEAT,    // the 2D canvas
         SAMPLER_LINEAR_CLAMP,     // the 2D canvas, glyphs
         SAMPLER_NEAREST_CLAMP,    // panel images
-        SAMPLER_ATLAS,            // the level's wall and flat setting, clamped (SyncLevelSamplers)
-        SAMPLER_MODEL,            // the level's wall and flat setting, its wraps (models)
-        SAMPLER_SPRITES,          // the level's sprite setting, clamped (sprites, UI images)
+        // The level's texture settings (SyncLevelSamplers), in TextureUse's
+        // order. The first three are for the atlas, clamped.
+        SAMPLER_WALLS,
+        SAMPLER_FLATS,
+        SAMPLER_SPRITES,          // and UI images
+        SAMPLER_MODELS,           // with the setting's wraps
         SAMPLER_COUNT
     };
     std::array<VkSampler, SAMPLER_COUNT> samplers{};
@@ -508,11 +511,10 @@ private:
     Buffer textureRegionBuffer; // binding 5
     Buffer flatBuffer;          // binding 1, rebuilt when the flat layout changes
     Buffer atlasStaging;        // one page, while the atlas is being filled
-    // What SAMPLER_ATLAS and SAMPLER_MODEL, and SAMPLER_SPRITES, were made
-    // from. Commands() remakes them, between frames, when a texture setting of
-    // the level changes.
-    TextureSampling levelSampling;
-    TextureSampling spriteSampling;
+    // What the samplers from SAMPLER_WALLS on were made from, by TextureUse.
+    // Commands() remakes them, between frames, when a texture setting of the
+    // level changes.
+    std::array<TextureSampling, TEXTURE_USE_COUNT> levelSamplings;
     bool levelSamplersMade = false;
     bool samplerAnisotropySupported = false;
     float maxSamplerAnisotropy = 1.0f;
@@ -789,8 +791,9 @@ private:
     // ---- VulkanTextures.cpp ----
     [[nodiscard]] const Image* StandaloneImage(unsigned id) const;
     void DestroyPanelTargets();
-    uint32_t AtlasSampler() const { return SAMPLER_ATLAS; }
-    void DrawSprites(); // VulkanScene.cpp
+    // The atlas as the level's setting for `use` (not Models) has it, for the
+    // program in use. VulkanScene.cpp.
+    void UseAtlasSampling(TextureUse use);
 
     // Vulkan.cpp variant parts.
     bool InitImGui();

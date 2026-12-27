@@ -797,21 +797,33 @@ namespace {
         return custom;
     }
 
-    // One texture setting: its preset and, if saved, Custom's fields.
-    void LoadTextureSetting(const json &object, const char *presetKey, const char *customKey, RendererTextureSettings &preset,
-                            std::optional<CustomRendererSettings> &custom) {
-        preset = EnumFromJson(object, presetKey, PIXEL_ART_SHIMMERY, PIXEL_ART_SHIMMERY, CUSTOM);
-        // Retired presets that drew exactly like these: they look the same.
-        if (preset == RETRO) preset = PIXEL_ART_SMOOTH_DISTANCE;
-        else if (preset == LOW_RES) preset = REALISTIC_NORMAL;
+    // A TextureFilterSetting's two keys, by TextureUse. The walls' are the
+    // oldest: levels from before the others existed used them for everything.
+    struct TextureFilterKeys {
+        const char *preset;
+        const char *custom;
+    };
+    constexpr std::array<TextureFilterKeys, TEXTURE_USE_COUNT> TEXTURE_FILTER_KEYS = {{
+        {"textureSetting", "customSettings"},
+        {"flatTextureSetting", "flatCustomSettings"},
+        {"spriteTextureSetting", "spriteCustomSettings"},
+        {"modelTextureSetting", "modelCustomSettings"},
+    }};
 
-        custom.reset();
-        if (object.contains(customKey) && object[customKey].is_object())
-            custom = CustomRendererSettingsFromJson(object[customKey]);
-        else if (preset == CUSTOM) {
-            custom.emplace();
-            custom->UseBackend(ProjectRendererBackend());
+    TextureFilterSetting TextureFilterFromJson(const json &object, const TextureFilterKeys &keys) {
+        TextureFilterSetting setting;
+        setting.preset = EnumFromJson(object, keys.preset, PIXEL_ART_SHIMMERY, PIXEL_ART_SHIMMERY, CUSTOM);
+        // Retired presets that drew exactly like these: they look the same.
+        if (setting.preset == RETRO) setting.preset = PIXEL_ART_SMOOTH_DISTANCE;
+        else if (setting.preset == LOW_RES) setting.preset = REALISTIC_NORMAL;
+
+        if (object.contains(keys.custom) && object[keys.custom].is_object())
+            setting.custom = CustomRendererSettingsFromJson(object[keys.custom]);
+        else if (setting.preset == CUSTOM) {
+            setting.custom.emplace();
+            setting.custom->UseBackend(ProjectRendererBackend());
         }
+        return setting;
     }
 
     void LoadLevelStats(const json &levelData, Level &level) {
@@ -874,15 +886,10 @@ namespace {
             const json &rendererSettingsJson = levelStatsJson["rendererSettings"];
             RendererSettings &rendererSettings = level.rendererSettings;
 
-            LoadTextureSetting(rendererSettingsJson, "textureSetting", "customSettings", rendererSettings.textureSetting,
-                               rendererSettings.customSettings);
-            // Levels from before sprites had their own setting used one for everything.
-            if (rendererSettingsJson.contains("spriteTextureSetting"))
-                LoadTextureSetting(rendererSettingsJson, "spriteTextureSetting", "spriteCustomSettings",
-                                   rendererSettings.spriteTextureSetting, rendererSettings.spriteCustomSettings);
-            else {
-                rendererSettings.spriteTextureSetting = rendererSettings.textureSetting;
-                rendererSettings.spriteCustomSettings = rendererSettings.customSettings;
+            for (size_t use = 0; use < TEXTURE_USE_COUNT; ++use) {
+                const bool saved = use == 0 || rendererSettingsJson.contains(TEXTURE_FILTER_KEYS[use].preset);
+                rendererSettings.textureFilters[use] = saved ? TextureFilterFromJson(rendererSettingsJson, TEXTURE_FILTER_KEYS[use])
+                                                             : rendererSettings.Filter(TextureUse::Walls);
             }
             rendererSettings.wallContrast = std::clamp(
                 rendererSettingsJson.value("wallContrast", RendererSettings{}.wallContrast),
@@ -938,8 +945,6 @@ namespace {
             },
             {
                 "rendererSettings", {
-                    {"textureSetting", rendererSettings.textureSetting},
-                    {"spriteTextureSetting", rendererSettings.spriteTextureSetting},
                     {"wallContrast", rendererSettings.wallContrast},
                     {"distanceLightStart", rendererSettings.distanceLightStart},
                     {"distanceLightEnd", rendererSettings.distanceLightEnd},
@@ -953,12 +958,12 @@ namespace {
             {"sky", SaveSky(level.sky)}
         };
 
-        if (rendererSettings.customSettings)
-            levelData["levelStats"]["rendererSettings"]["customSettings"] =
-                CustomRendererSettingsToJson(*rendererSettings.customSettings);
-        if (rendererSettings.spriteCustomSettings)
-            levelData["levelStats"]["rendererSettings"]["spriteCustomSettings"] =
-                CustomRendererSettingsToJson(*rendererSettings.spriteCustomSettings);
+        json &rendererJson = levelData["levelStats"]["rendererSettings"];
+        for (size_t use = 0; use < TEXTURE_USE_COUNT; ++use) {
+            const TextureFilterSetting &setting = rendererSettings.textureFilters[use];
+            rendererJson[TEXTURE_FILTER_KEYS[use].preset] = setting.preset;
+            if (setting.custom) rendererJson[TEXTURE_FILTER_KEYS[use].custom] = CustomRendererSettingsToJson(*setting.custom);
+        }
 
         SaveEventsAndDispatches(levelData["levelStats"]["worldSettings"], worldSettings.events, worldSettings.dispatches);
     }

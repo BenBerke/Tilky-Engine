@@ -13,8 +13,7 @@ Every change shows in the editor's 3D view straight away, and in Play.
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Walls and Flats**: [**Texture Filtering Preset**](#texture-filtering-preset) | Pixel Art - Sharp | How textures on walls, floors, ceilings and models are drawn when they're bigger or smaller on screen than their pixels. |
-| **Sprites**: [**Texture Filtering Preset**](#texture-filtering-preset) | Pixel Art - Sharp | The same, for sprites, particles, stains and UI images. |
+| **Walls**, **Flats**, **Sprites**, **Models**: [**Texture Filtering Preset**](#texture-filtering-preset) | Pixel Art - Sharp | How textures are drawn when they're bigger or smaller on screen than their pixels. Each of the four has its own. |
 | **Wall Contrast** | 16 | Makes corners easier to see in even light. Walls running along Z are this much brighter than their sector, walls along X this much darker, and angled walls in between. In sector light units (0-255). 0 to 64; 0 turns it off. |
 | **Distance Light Start** | 256 | How far from the camera, in units, surfaces start to get darker. Everything closer is at full light. |
 | **Distance Light End** | 1536 | How far from the camera surfaces reach their darkest. Keep it above Start: if it isn't, the renderer uses Start + 1. |
@@ -52,10 +51,18 @@ many texture pixels share one screen pixel. The preset decides how both cases ar
 The "smaller copies" are *mipmaps*: the engine makes half-size, quarter-size and smaller versions of each texture,
 and uses a small one for a surface that's far away. That's what stops the shimmering.
 
-There are two of these, with the same settings: **Walls and Flats** (walls, floors, ceilings and models) and
-**Sprites** (sprites, particles, stains and UI images, such as a weapon on the HUD). So walls can be smooth while
-sprites keep sharp pixels, or the other way around. A level from an older version, which had one preset for
-everything, opens with that preset in both and looks the same.
+There are four of these, each on its own, so walls can be smooth while sprites keep sharp pixels, or the other way
+around:
+
+| Section | Used for |
+|---|---|
+| **Walls** | Walls |
+| **Flats** | Floors and ceilings |
+| **Sprites** | Sprites, particles, stains and UI images, such as a weapon on the HUD |
+| **Models** | 3D models |
+
+A level from an older version, which had one preset for everything, opens with that preset in all four and looks
+the same.
 
 Smooth filtering blends a sprite's edge with the see-through pixels around it, which softens its outline.
 
@@ -79,7 +86,7 @@ smaller copies.
 In a project that uses OpenGL there are also **Base Level** and **Max Level**: the first and last copy the texture
 has. Switching the project to Vulkan resets them.
 
-When **Walls and Flats** is Custom, a **Models** part shows settings that only change models:
+Custom in the **Models** section has a few more:
 
 | Setting | What it does |
 |---|---|

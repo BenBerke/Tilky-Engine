@@ -235,14 +235,28 @@ struct CustomRendererSettings {
     }
 };
 
-struct RendererSettings {
-    // Walls and flats, and models.
-    RendererTextureSettings textureSetting = PIXEL_ART_SHIMMERY;
-    std::optional<CustomRendererSettings> customSettings;
+// What a level filters textures for, each with its own setting.
+enum class TextureUse : uint8_t {
+    Walls,
+    Flats,   // floors and ceilings
+    Sprites, // with particles, stains and UI images
+    Models,
 
-    // Sprites (with particles and stains) and UI images.
-    RendererTextureSettings spriteTextureSetting = PIXEL_ART_SHIMMERY;
-    std::optional<CustomRendererSettings> spriteCustomSettings;
+    COUNT
+};
+
+constexpr size_t TEXTURE_USE_COUNT = static_cast<size_t>(TextureUse::COUNT);
+
+struct TextureFilterSetting {
+    RendererTextureSettings preset = PIXEL_ART_SHIMMERY;
+    std::optional<CustomRendererSettings> custom;
+};
+
+struct RendererSettings {
+    std::array<TextureFilterSetting, TEXTURE_USE_COUNT> textureFilters; // by TextureUse
+
+    [[nodiscard]] TextureFilterSetting& Filter(const TextureUse use) { return textureFilters[static_cast<size_t>(use)]; }
+    [[nodiscard]] const TextureFilterSetting& Filter(const TextureUse use) const { return textureFilters[static_cast<size_t>(use)]; }
 
     // Fake contrast, in sector light units (0-255): walls running along Z
     // are lit this much brighter than their sector, walls along X this much
@@ -296,12 +310,11 @@ struct TextureSampling {
     bool operator==(const TextureSampling&) const = default;
 };
 
-inline TextureSampling ResolveTextureSampling(const RendererTextureSettings preset,
-                                              const std::optional<CustomRendererSettings>& customSettings) {
+inline TextureSampling ResolveTextureSampling(const TextureFilterSetting& setting) {
     using Custom = CustomRendererSettings;
     TextureSampling sampling;
 
-    switch (preset) {
+    switch (setting.preset) {
         case PIXEL_ART_LESS_MOIRE:
             sampling.mipmaps = true;
             sampling.mipmapMode = Custom::MipmapMode::NEAREST;
@@ -319,7 +332,7 @@ inline TextureSampling ResolveTextureSampling(const RendererTextureSettings pres
             sampling.mipmapMode = Custom::MipmapMode::LINEAR;
             break;
         case CUSTOM: {
-            const Custom custom = customSettings.value_or(Custom{});
+            const Custom custom = setting.custom.value_or(Custom{});
             sampling.mipmaps = custom.generateMipmaps && custom.mipmapMode != Custom::MipmapMode::NONE;
             sampling.magLinear = custom.magFilter == Custom::FilterMode::LINEAR;
             sampling.minLinear = custom.minFilter == Custom::FilterMode::LINEAR;
@@ -363,14 +376,8 @@ inline TextureSampling ResolveTextureSampling(const RendererTextureSettings pres
     return sampling;
 }
 
-// Walls, flats and models.
-inline TextureSampling ResolveTextureSampling(const RendererSettings& settings) {
-    return ResolveTextureSampling(settings.textureSetting, settings.customSettings);
-}
-
-// Sprites and UI images.
-inline TextureSampling ResolveSpriteSampling(const RendererSettings& settings) {
-    return ResolveTextureSampling(settings.spriteTextureSetting, settings.spriteCustomSettings);
+inline TextureSampling ResolveTextureSampling(const RendererSettings& settings, const TextureUse use) {
+    return ResolveTextureSampling(settings.Filter(use));
 }
 
 constexpr int MAX_GATEWAY_DEPTH = 8;

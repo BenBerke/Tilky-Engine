@@ -467,7 +467,7 @@ bool RendererCore::BuildTextureAtlasFromLevel() {
 
     // The engine keeps the atlas between Play sessions; it only has to be
     // rebuilt when an image, the image order or the sampling changed.
-    size_t signature = std::hash<int>{}(static_cast<int>(level.rendererSettings.textureSetting));
+    size_t signature = std::hash<int>{}(static_cast<int>(level.rendererSettings.Filter(TextureUse::Walls).preset));
 
     const auto combine = [&signature](const size_t value) {
         signature ^= value + 0x9e3779b97f4a7c15ULL + (signature << 6) + (signature >> 2);
@@ -651,7 +651,7 @@ bool RendererCore::BuildTextureAtlasFromLevel() {
         UploadAtlasPage(currentPage, atlasPixels.data());
     }
 
-    FinishAtlasGpu(ResolveTextureSampling(level.rendererSettings));
+    FinishAtlasGpu(ResolveTextureSampling(level.rendererSettings, TextureUse::Walls));
 
     atlasSignature = signature;
 
@@ -911,7 +911,7 @@ void RendererCore::ServiceLateTextures() {
         return;
     }
 
-    if (added) RefreshAtlasGpu(ResolveTextureSampling(level.rendererSettings));
+    if (added) RefreshAtlasGpu(ResolveTextureSampling(level.rendererSettings, TextureUse::Walls));
 }
 
 // Decodes an image to RGBA8 once and keeps it until the file changes on disk,

@@ -440,7 +440,7 @@ void OpenGL::BuildGpuModels() {
     Level& level = LevelManager::CurrentLevel();
 
     // Before acquiring, so newly loaded textures already use the current setting.
-    const TextureSampling sampling = ResolveTextureSampling(level.rendererSettings);
+    const TextureSampling sampling = ResolveTextureSampling(level.rendererSettings, TextureUse::Models);
     if (sampling != modelTextureSetting) ApplyModelTextureSampling(sampling);
 
     const Uint64 nowTicks = SDL_GetTicks();

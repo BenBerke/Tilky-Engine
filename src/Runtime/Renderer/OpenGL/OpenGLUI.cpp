@@ -132,7 +132,7 @@ void OpenGL::DrawUIRectangle(
         SetUniform1i("uAtlas", 0);
         SetUniform1i("uTextureIndex", textureIndex);
         SetUniform1i("uTextureCount", static_cast<int>(textureRegions.size()));
-        BeginSpriteSampling(uiShader->Uniform("uAtlasMip"));
+        UseAtlasSampling(TextureUse::Sprites, uiShader->Uniform("uAtlasMip"));
 
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, textureRegionSSBO);
     }
@@ -140,7 +140,7 @@ void OpenGL::DrawUIRectangle(
     glBindVertexArray(uiVAO);
     glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
     glBindVertexArray(0);
-    if (useTexture) EndSpriteSampling();
+    if (useTexture) EndAtlasSampling();
 
     // Blending is left as the caller set it: the UI pass enables it once for
     // every image, so each one keeps its texture's partial transparency.

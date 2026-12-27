@@ -194,6 +194,14 @@ void Vulkan::SetSceneCamera(const ComponentCamera& camera, const Vector3& eye) {
     SetFloat("uTanHalfFovY", std::tan(CameraSystem::DrawnFov(camera) * Constants::DegToRad * 0.5f));
 }
 
+void Vulkan::UseAtlasSampling(const TextureUse use) {
+    const size_t index = static_cast<size_t>(use);
+    const Vector4 mip = AtlasMipSettings(levelSamplings[index]);
+
+    SetTexture("uAtlas", atlas.image != VK_NULL_HANDLE ? &atlas : nullptr, SAMPLER_WALLS + static_cast<uint32_t>(index));
+    SetVec4("uAtlasMip", mip.x, mip.y, mip.z, mip.w);
+}
+
 void Vulkan::SetupSceneShader(const Level& level, const ComponentCamera& camera, const Vector3& eye) {
     ZoneScopedN("Shader Setup");
 
@@ -207,10 +215,7 @@ void Vulkan::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     // Not a view through a gateway (that one sets its plane after this).
     SetVec4("uClipPlane", 0.0f, 0.0f, 0.0f, 1.0f);
 
-    SetTexture("uAtlas", atlas.image != VK_NULL_HANDLE ? &atlas : nullptr, AtlasSampler());
     SetInt("uTextureCount", static_cast<int>(textureRegions.size()));
-    const Vector4 atlasMip = AtlasMipSettings(levelSampling);
-    SetVec4("uAtlasMip", atlasMip.x, atlasMip.y, atlasMip.z, atlasMip.w);
     SetFloat("uTexelsPerUnit", ProjectManager::GetTexelsPerUnit());
 
     BindStorage(BINDING_TEXTURE_REGIONS, textureRegionBuffer.address);
@@ -242,6 +247,7 @@ void Vulkan::DrawSceneGeometry() {
         state.depthWrite = true;
         state.depthCompare = VK_COMPARE_OP_GREATER;
         SetInt("renderMode", RENDER_FLAT);
+        UseAtlasSampling(TextureUse::Flats);
 
         DrawFlats();
     }
@@ -259,6 +265,7 @@ void Vulkan::DrawSceneGeometry() {
         state.depthWrite = true;
         state.depthCompare = VK_COMPARE_OP_GREATER;
         SetInt("renderMode", RENDER_WALL);
+        UseAtlasSampling(TextureUse::Walls);
         DrawWallPieces();
         state.blend = false;
     }
@@ -293,27 +300,14 @@ void Vulkan::DrawSceneGeometry() {
         state.depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
         state.depthWrite = true;
 
-        DrawSprites();
+        SetInt("renderMode", RENDER_SPRITE);
+        UseAtlasSampling(TextureUse::Sprites);
+        Draw(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, 4, static_cast<uint32_t>(spriteCount));
         state.blend = false;
     }
 
     DrawMaskOnlyPass();
     SetMaskWrites(false);
-}
-
-void Vulkan::DrawSprites() {
-    const Image* atlasImage = atlas.image != VK_NULL_HANDLE ? &atlas : nullptr;
-    const Vector4 spriteMip = AtlasMipSettings(spriteSampling);
-    const Vector4 atlasMip = AtlasMipSettings(levelSampling);
-
-    SetInt("renderMode", RENDER_SPRITE);
-    SetTexture("uAtlas", atlasImage, SAMPLER_SPRITES);
-    SetVec4("uAtlasMip", spriteMip.x, spriteMip.y, spriteMip.z, spriteMip.w);
-    Draw(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, 4, static_cast<uint32_t>(spriteCount));
-
-    // Back to walls and flats, which the mask pass draws after this.
-    SetTexture("uAtlas", atlasImage, AtlasSampler());
-    SetVec4("uAtlasMip", atlasMip.x, atlasMip.y, atlasMip.z, atlasMip.w);
 }
 
 void Vulkan::DrawMaskOnlyPass() {
@@ -335,16 +329,20 @@ void Vulkan::DrawMaskOnlyPass() {
     state.depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
 
     SetInt("renderMode", RENDER_FLAT);
+    UseAtlasSampling(TextureUse::Flats);
     DrawFlats();
 
     SetInt("renderMode", RENDER_WALL);
+    UseAtlasSampling(TextureUse::Walls);
     DrawWallPieces();
 
     state.cull = true;
     DrawGpuModels();
     state.cull = false;
 
-    DrawSprites();
+    SetInt("renderMode", RENDER_SPRITE);
+    UseAtlasSampling(TextureUse::Sprites);
+    Draw(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, 4, static_cast<uint32_t>(spriteCount));
 
     SetInt("uMaskPass", 0);
     state.blend = false;
@@ -1099,11 +1097,9 @@ void Vulkan::DrawUIRectangle(const UISystem::ImageDraw& image, const Vector4& co
             return;
         }
 
-        SetTexture("uAtlas", &atlas, SAMPLER_SPRITES);
+        UseAtlasSampling(TextureUse::Sprites);
         SetInt("uTextureIndex", textureIndex);
         SetInt("uTextureCount", static_cast<int>(textureRegions.size()));
-        const Vector4 atlasMip = AtlasMipSettings(spriteSampling);
-        SetVec4("uAtlasMip", atlasMip.x, atlasMip.y, atlasMip.z, atlasMip.w);
         BindStorage(BINDING_TEXTURE_REGIONS, textureRegionBuffer.address);
     }
 
