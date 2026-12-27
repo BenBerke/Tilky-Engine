@@ -33,6 +33,8 @@ namespace {
     constexpr int PREVIEW_CELLS = 128; // the lit preview's pixels each way
     constexpr float PREVIEW_LIGHT_HEIGHT = 0.35f; // of the preview's width, above it
     constexpr float PREVIEW_AMBIENT = 0.2f;
+    constexpr float PREVIEW_EYE_HEIGHT = 0.5f; // a height map is seen from here, in the same units
+    constexpr int PREVIEW_HEIGHT_STEPS = 24;
 
     void MaterialRow(const char* labelKey, const char* tooltipKey) {
         ImGui::TableNextRow();
@@ -210,11 +212,12 @@ bool MaterialEditor::PreviewPicture::Update(const std::string& newName) {
 }
 
 // The picture as a Light over it would show it, shaded as Rendering.fs.glsl's
-// ReadLook, AddLights and ApplyGlow do for a wall looked at straight on.
+// ShiftByHeight, ReadLook, AddLights and ApplyGlow do for a wall looked at straight on.
 void MaterialEditor::DrawLitPicture(Document& document, const float x, const float y, const float width, const float height) {
     const MaterialAsset& asset = document.asset;
     bool changed = document.normalMap.Update(asset.normalMap);
     changed |= document.glowMap.Update(asset.glowMap);
+    changed |= document.heightMap.Update(asset.heightMap);
 
     if (changed || document.lit.empty() || !(document.litAsset == asset) || document.litX != document.lightX || document.litY != document.lightY) {
         document.litAsset = asset;
@@ -227,9 +230,34 @@ void MaterialEditor::DrawLitPicture(Document& document, const float x, const flo
         const float color[3] = {asset.color.x, asset.color.y, asset.color.z};
         const bool glows = asset.glowStrength > 0.0f && (asset.glowMap.empty() || !document.glowMap.pixels.empty());
 
+        // A height map alone needs no light.
+        const bool lightOver = !asset.normalMap.empty() || asset.specularStrength > 0.0f || asset.glowStrength > 0.0f;
+
+        // How far into the picture its deepest goes, as a part of the picture's size.
+        const bool deep = !document.heightMap.pixels.empty() && asset.heightDepth > 0.0f;
+        const float texels = asset.heightDepth * ProjectManager::GetTexelsPerUnit();
+        const float depthX = texels / static_cast<float>(std::max(document.picture.width, 1));
+        const float depthY = texels / static_cast<float>(std::max(document.picture.height, 1));
+
         for (int row = 0; row < PREVIEW_CELLS; ++row)
             for (int column = 0; column < PREVIEW_CELLS; ++column) {
-                const size_t cell = static_cast<size_t>(row) * PREVIEW_CELLS + column;
+                size_t cell = static_cast<size_t>(row) * PREVIEW_CELLS + column;
+
+                // As ShiftByHeight, seen from where the mouse is.
+                if (deep) {
+                    const float across = (static_cast<float>(column) + 0.5f) / PREVIEW_CELLS;
+                    const float down = (static_cast<float>(row) + 0.5f) / PREVIEW_CELLS;
+                    const float travelX = (across - document.lightX) / PREVIEW_EYE_HEIGHT * depthX;
+                    const float travelY = (down - document.lightY) / PREVIEW_EYE_HEIGHT * depthY;
+                    const auto wrapped = [](const float place) {
+                        return std::clamp(static_cast<int>((place - std::floor(place)) * PREVIEW_CELLS), 0, PREVIEW_CELLS - 1);
+                    };
+                    for (int step = 0; step <= PREVIEW_HEIGHT_STEPS; ++step) {
+                        const float t = static_cast<float>(step) / PREVIEW_HEIGHT_STEPS;
+                        cell = static_cast<size_t>(wrapped(down + travelY * t)) * PREVIEW_CELLS + wrapped(across + travelX * t);
+                        if (1.0f - static_cast<float>(document.heightMap.pixels[cell * 4]) / 255.0f <= t) break;
+                    }
+                }
 
                 float nx = 0.0f, ny = 0.0f, nz = 1.0f; // right, up, out
                 if (bumped) {
@@ -267,14 +295,14 @@ void MaterialEditor::DrawLitPicture(Document& document, const float x, const flo
                 int out[3];
                 for (int channel = 0; channel < 3; ++channel) {
                     const float surface = static_cast<float>(pixel[channel]) / 255.0f * color[channel];
-                    float lit = surface * (PREVIEW_AMBIENT + direct) + highlight;
+                    float lit = lightOver ? surface * (PREVIEW_AMBIENT + direct) + highlight : surface;
                     if (glows) {
                         const float glow = glowPixel != nullptr ? static_cast<float>(glowPixel[channel]) * static_cast<float>(glowPixel[3]) / (255.0f * 255.0f) : surface;
                         lit = std::max(lit, glow * asset.glowStrength);
                     }
                     out[channel] = static_cast<int>(std::clamp(lit, 0.0f, 1.0f) * 255.0f + 0.5f);
                 }
-                document.lit[cell] = IM_COL32(out[0], out[1], out[2], pixel[3]);
+                document.lit[static_cast<size_t>(row) * PREVIEW_CELLS + column] = IM_COL32(out[0], out[1], out[2], pixel[3]);
             }
     }
 
@@ -312,8 +340,10 @@ void MaterialEditor::DrawPreview(Document& document) {
             drawList->AddRectFilled(ImVec2(x, y), ImVec2(x + CHECKER, y + CHECKER), IM_COL32(62, 62, 70, 255));
     drawList->PopClipRect();
 
-    // Bumps and highlights only show under a light, and a glow in the dark, so then there are both.
-    const bool lit = !document.asset.normalMap.empty() || document.asset.specularStrength > 0.0f || document.asset.glowStrength > 0.0f;
+    // Bumps and highlights only show under a light, a glow in the dark, and
+    // depth from the side, so then the mouse moves the light and the eye.
+    const bool lightOver = !document.asset.normalMap.empty() || document.asset.specularStrength > 0.0f || document.asset.glowStrength > 0.0f;
+    const bool lit = lightOver || !document.asset.heightMap.empty();
     if (lit && document.picture.Update(document.asset.texture)) document.lit.clear();
 
     const EditorTextureCache::Texture* picture =
@@ -347,7 +377,7 @@ void MaterialEditor::DrawPreview(Document& document) {
     drawList->AddRect(min, max, ImGui::GetColorU32(ImGuiCol_Border));
 
     if (lit) {
-        const std::string& hint = Get("material_editor.preview_light");
+        const std::string& hint = Get(document.asset.heightMap.empty() ? "material_editor.preview_light" : lightOver ? "material_editor.preview_both" : "material_editor.preview_side");
         const float gap = (ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(hint.c_str()).x) * 0.5f;
         if (gap > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gap);
         ImGui::TextDisabled("%s", hint.c_str());
@@ -419,6 +449,21 @@ void MaterialEditor::DrawFields(Document& document) {
 
     MaterialRow("material_editor.glow_strength", "material_editor.tooltip.glow_strength");
     changed |= ImGui::SliderFloat("##GlowStrength", &asset.glowStrength, 0.0f, MaterialAsset::MAX_GLOW_STRENGTH, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+
+    MaterialRow("material_editor.height_map", "material_editor.tooltip.height_map");
+    if (std::string texture = asset.heightMap; MapEditorInternal::DrawTextureThumbnailField(texture, 64.0f, nullptr, {})) {
+        if (MaterialIO::IsMaterial(texture)) {
+            const std::optional<MaterialAsset> other = MaterialLibrary::Get(texture);
+            texture = other ? other->heightMap : std::string{};
+        }
+        asset.heightMap = texture;
+        changed = true;
+    }
+
+    ImGui::BeginDisabled(asset.heightMap.empty());
+    MaterialRow("material_editor.height_depth", "material_editor.tooltip.height_depth");
+    changed |= ImGui::SliderFloat("##HeightDepth", &asset.heightDepth, 0.0f, MaterialAsset::MAX_HEIGHT_DEPTH, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::EndDisabled();
 
     ImGui::EndTable();
 

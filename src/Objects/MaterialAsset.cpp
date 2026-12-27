@@ -90,6 +90,9 @@ namespace MaterialIO {
             asset.glowMap = data.value("glowMap", std::string{});
             if (IsMaterial(asset.glowMap)) asset.glowMap.clear();
             asset.glowStrength = std::clamp(data.value("glowStrength", defaults.glowStrength), 0.0f, MaterialAsset::MAX_GLOW_STRENGTH);
+            asset.heightMap = data.value("heightMap", std::string{});
+            if (IsMaterial(asset.heightMap)) asset.heightMap.clear();
+            asset.heightDepth = std::clamp(data.value("heightDepth", defaults.heightDepth), 0.0f, MaterialAsset::MAX_HEIGHT_DEPTH);
             outAsset = std::move(asset);
         }
         catch (const std::exception& e) {
@@ -112,7 +115,9 @@ namespace MaterialIO {
                                       {"specularStrength", asset.specularStrength},
                                       {"shininess", asset.shininess},
                                       {"glowMap", asset.glowMap},
-                                      {"glowStrength", asset.glowStrength}});
+                                      {"glowStrength", asset.glowStrength},
+                                      {"heightMap", asset.heightMap},
+                                      {"heightDepth", asset.heightDepth}});
         }
         catch (const std::exception& e) {
             SetMaterialError(errorMessage, "Failed to encode material " + file.string() + ": " + e.what());

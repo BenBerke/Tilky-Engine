@@ -929,12 +929,13 @@ bool RendererCore::PlaceMaterial(const std::string& name) {
     const float glowRegion = regionOf(material->glowMap);
     // Without its map nothing glows, rather than all of it.
     const float glowStrength = material->glowMap.empty() || glowRegion > 0.0f ? material->glowStrength : 0.0f;
+    const float heightRegion = material->heightDepth > 0.0f ? regionOf(material->heightMap) : 0.0f;
 
     const RendererGpu::GPUTextureRegion entry{
         {color.x, color.y, color.z, 1.0f},
         {normalRegion, material->normalStrength, material->normalFlipY ? -material->normalStrength : material->normalStrength, 0.0f},
         {material->SpecularExponent(), material->specularStrength, glowStrength, glowRegion},
-        {}
+        {heightRegion, material->heightDepth, 0.0f, 0.0f}
     };
 
     // Changed: in the place it has, so nothing that holds its index notices.
@@ -953,10 +954,10 @@ bool RendererCore::PlaceMaterial(const std::string& name) {
     return true;
 }
 
-// Its normal or glow map isn't in the atlas, and is worth a try (ServiceLateTextures).
+// Its normal, glow or height map isn't in the atlas, and is worth a try (ServiceLateTextures).
 bool RendererCore::MapMissing(const std::string& name) const {
     const std::optional<MaterialAsset> material = MaterialLibrary::Get(name);
-    return material && std::ranges::any_of(std::array{&material->normalMap, &material->glowMap}, [&](const std::string* map) {
+    return material && std::ranges::any_of(std::array{&material->normalMap, &material->glowMap, &material->heightMap}, [&](const std::string* map) {
                return !map->empty() && !textureRegionIndexByName.contains(*map) && !unresolvedLevelTextures.contains(*map);
            });
 }

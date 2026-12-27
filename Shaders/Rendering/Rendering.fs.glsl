@@ -80,7 +80,7 @@ struct TextureRegion {
     vec4 data;
     vec4 skyCap; // RendererGpu::GPUTextureRegion::skyCap
     // x = the first mip level's entry (textureRegions[uTextureCount + x]), y = level count.
-    // w = 0, or a material's entry in the same list + 1 (uvRect.rgb = its colour, the rest: ReadLook, ReadGlow).
+    // w = 0, or a material's entry in the same list + 1 (uvRect.rgb = its colour, the rest: ReadLook, ReadGlow, ShiftByHeight).
     vec4 mip;
 };
 
@@ -151,7 +151,8 @@ vec4 FinishWorldColor(vec4 color) {
     return vec4(0.0);
 }
 
-vec4 SampleTexture(int textureIndex, vec2 uv, bool repeatUV) {
+// Derivatives of the unwrapped uv, so the repeat seams don't pick a tiny mip.
+vec4 SampleTextureGrad(int textureIndex, vec2 uv, bool repeatUV, vec2 duvdx, vec2 duvdy) {
     if (textureIndex < 0 || textureIndex >= uTextureCount) {
         return vec4(0.0, 0.0, 0.0, 1.0);
     }
@@ -162,9 +163,83 @@ vec4 SampleTexture(int textureIndex, vec2 uv, bool repeatUV) {
         return vec4(1.0);
     }
 
-    // Derivatives of the unwrapped uv, so the repeat seams don't pick a tiny mip.
     vec2 localUV = repeatUV ? fract(uv) : clamp(uv, vec2(0.0), vec2(1.0));
-    return SampleAtlasGrad(region, localUV, dFdx(uv), dFdy(uv));
+    return SampleAtlasGrad(region, localUV, duvdx, duvdy);
+}
+
+vec4 SampleTexture(int textureIndex, vec2 uv, bool repeatUV) {
+    return SampleTextureGrad(textureIndex, uv, repeatUV, dFdx(uv), dFdy(uv));
+}
+
+// ── Height maps ─────────────────────────────────────────────────────────────
+
+const int HEIGHT_STEPS_MIN = 8;
+const int HEIGHT_STEPS_MAX = 32;
+const int HEIGHT_REFINE_STEPS = 5;
+const float HEIGHT_LEAST_COSINE = 0.2; // seen flatter than this, it looks less deep rather than smeared
+const float HEIGHT_FADE_START = 128.0; // times its depth away from the camera
+const float HEIGHT_FADE_END = 256.0;
+
+// Where the line of sight meets a wall or flat whose material (.mat) has a
+// height map (parallax occlusion mapping): the uv to read its pictures at.
+// `duvdx`, `duvdy` are uv's own and stay right for those reads, as the
+// result's jump wherever one part hides another.
+vec2 ShiftByHeight(int textureIndex, vec2 uv, vec2 duvdx, vec2 duvdy, vec3 normal) {
+    if (textureIndex < 0 || textureIndex >= uTextureCount || textureRegions[textureIndex].mip.w < 0.5) return uv;
+
+    TextureRegion material = textureRegions[uTextureCount + int(textureRegions[textureIndex].mip.w) - 1];
+    int map = int(material.mip.x) - 1;
+    if (map < 0) return uv;
+
+    vec3 ray = vWorldPos - uCameraWorldPos;
+    vec3 dPdx = dFdx(ray), dPdy = dFdy(ray);
+
+    float cameraDistance = length(ray);
+    float depth = material.mip.y;
+    depth *= 1.0 - smoothstep(depth * HEIGHT_FADE_START, depth * HEIGHT_FADE_END, cameraDistance);
+    if (depth <= 0.0 || cameraDistance <= 0.0) return uv;
+
+    // How far the picture moves along the line of sight, from the surface to
+    // the deepest it goes, however it's flipped, scaled or sloped.
+    vec3 acrossY = cross(dPdy, normal), acrossX = cross(normal, dPdx);
+    float area = dot(dPdx, acrossY);
+    if (area == 0.0) return uv;
+    vec2 travel = (duvdx * dot(acrossY, ray) + duvdy * dot(acrossX, ray)) / area;
+    travel *= depth / max(abs(dot(ray, normal)), cameraDistance * HEIGHT_LEAST_COSINE);
+
+    // One mip level for the whole way: the nearest.
+    TextureRegion region = textureRegions[map];
+    vec2 dx = duvdx * region.data.zw, dy = duvdy * region.data.zw;
+    float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-20)) + uAtlasMip.y;
+    float level = uAtlasMip.x < 0.5 ? 0.0 : clamp(floor(clamp(lod, uAtlasMip.z, uAtlasMip.w) + 0.5), 0.0, max(region.mip.y - 1.0, 0.0));
+    TextureRegion levelRegion = textureRegions[uTextureCount + int(region.mip.x) + int(level)];
+    vec2 first = levelRegion.uvRect.xy, size = levelRegion.uvRect.zw - first;
+    float page = levelRegion.data.y, filterLod = lod > 0.0 ? 1.0 : 0.0;
+
+    // White is the surface, black the deepest.
+#define DEPTH_AT(t) (1.0 - textureLod(uAtlas, vec3(first + fract(uv + travel * (t)) * size, page), filterLod).r)
+    if (DEPTH_AT(0.0) <= 0.0) return uv;
+
+    // A step per pixel of the map it passes.
+    float pixels = length(travel * region.data.zw) * exp2(-level);
+    int steps = int(clamp(ceil(pixels), float(HEIGHT_STEPS_MIN), float(HEIGHT_STEPS_MAX)));
+
+    float above = 0.0, below = 1.0;
+    for (int i = 1; i < steps; ++i) {
+        float t = float(i) / float(steps);
+        if (DEPTH_AT(t) <= t) {
+            below = t;
+            break;
+        }
+        above = t;
+    }
+    for (int i = 0; i < HEIGHT_REFINE_STEPS; ++i) {
+        float t = (above + below) * 0.5;
+        if (DEPTH_AT(t) <= t) below = t;
+        else above = t;
+    }
+#undef DEPTH_AT
+    return uv + travel * below;
 }
 
 // ── Sky surfaces ────────────────────────────────────────────────────────────
@@ -439,7 +514,7 @@ const Look PLAIN_LOOK = Look(vec3(0.0), vec3(0.0), false, 0.0, 1.0);
 
 // Before any discard: it takes derivatives. `normal` is the surface's, 0 for
 // a sprite that turns to the camera.
-Look ReadLook(int textureIndex, vec2 uv, bool repeatUV, vec3 normal) {
+Look ReadLook(int textureIndex, vec2 uv, bool repeatUV, vec2 duvdx, vec2 duvdy, vec3 normal) {
     Look look = PLAIN_LOOK;
 
     int list = int(vLightNormal.w);
@@ -451,7 +526,6 @@ Look ReadLook(int textureIndex, vec2 uv, bool repeatUV, vec3 normal) {
     if (map < 0 && material.skyCap.y <= 0.0) return look;
 
     vec3 dPdx = dFdx(vWorldPos), dPdy = dFdy(vWorldPos);
-    vec2 duvdx = dFdx(uv), duvdy = dFdy(uv);
 
     vec3 face = normal;
     if (dot(face, face) < 0.000001) {
@@ -580,8 +654,8 @@ vec4 AddLights(vec4 lit, vec3 surface, vec3 normal, bool applyWallAO, Look look)
 }
 
 // What of this pixel a material (.mat) keeps bright, `surface` being its
-// texture's colour. Before any discard: it takes derivatives.
-vec3 ReadGlow(int textureIndex, vec2 uv, bool repeatUV, vec3 surface) {
+// texture's colour.
+vec3 ReadGlow(int textureIndex, vec2 uv, bool repeatUV, vec2 duvdx, vec2 duvdy, vec3 surface) {
     if (textureIndex < 0 || textureIndex >= uTextureCount || textureRegions[textureIndex].mip.w < 0.5) return vec3(0.0);
 
     TextureRegion material = textureRegions[uTextureCount + int(textureRegions[textureIndex].mip.w) - 1];
@@ -590,7 +664,7 @@ vec3 ReadGlow(int textureIndex, vec2 uv, bool repeatUV, vec3 surface) {
     int map = int(material.skyCap.w) - 1;
     if (map >= 0) {
         vec2 localUV = repeatUV ? fract(uv) : clamp(uv, vec2(0.0), vec2(1.0));
-        vec4 glow = SamplePicture(textureRegions[map], localUV, dFdx(uv), dFdy(uv));
+        vec4 glow = SamplePicture(textureRegions[map], localUV, duvdx, duvdy);
         surface = glow.rgb * glow.a;
     }
     return surface * material.skyCap.z * max(vLightTint, vec3(0.0));
@@ -673,9 +747,11 @@ void main() {
             return;
         }
 
-        vec4 texColor = SampleTexture(vFlatTextureIndex, vFlatUV, true);
-        Look look = ReadLook(vFlatTextureIndex, vFlatUV, true, vLightNormal.xyz);
-        vec3 glow = ReadGlow(vFlatTextureIndex, vFlatUV, true, texColor.rgb);
+        vec2 dx = dFdx(vFlatUV), dy = dFdy(vFlatUV);
+        vec2 uv = ShiftByHeight(vFlatTextureIndex, vFlatUV, dx, dy, vLightNormal.xyz);
+        vec4 texColor = SampleTextureGrad(vFlatTextureIndex, uv, true, dx, dy);
+        Look look = ReadLook(vFlatTextureIndex, uv, true, dx, dy, vLightNormal.xyz);
+        vec3 glow = ReadGlow(vFlatTextureIndex, uv, true, dx, dy, texColor.rgb);
 
         if (texColor.a < 0.1) discard;
 
@@ -688,9 +764,11 @@ void main() {
             return;
         }
 
-        vec4 texColor = SampleTexture(vTextureIndex, vWallUV, true);
-        Look look = ReadLook(vTextureIndex, vWallUV, true, vLightNormal.xyz);
-        vec3 glow = ReadGlow(vTextureIndex, vWallUV, true, texColor.rgb);
+        vec2 dx = dFdx(vWallUV), dy = dFdy(vWallUV);
+        vec2 uv = ShiftByHeight(vTextureIndex, vWallUV, dx, dy, vLightNormal.xyz);
+        vec4 texColor = SampleTextureGrad(vTextureIndex, uv, true, dx, dy);
+        Look look = ReadLook(vTextureIndex, uv, true, dx, dy, vLightNormal.xyz);
+        vec3 glow = ReadGlow(vTextureIndex, uv, true, dx, dy, texColor.rgb);
 
         if (texColor.a < 0.1) discard;
 
@@ -706,9 +784,10 @@ void main() {
             return;
         }
 
-        vec4 texColor = SampleTexture(vSpriteTextureIndex, vSpriteUV, false);
-        Look look = ReadLook(vSpriteTextureIndex, vSpriteUV, false, vLightNormal.xyz);
-        vec3 glow = ReadGlow(vSpriteTextureIndex, vSpriteUV, false, texColor.rgb);
+        vec2 dx = dFdx(vSpriteUV), dy = dFdy(vSpriteUV);
+        vec4 texColor = SampleTextureGrad(vSpriteTextureIndex, vSpriteUV, false, dx, dy);
+        Look look = ReadLook(vSpriteTextureIndex, vSpriteUV, false, dx, dy, vLightNormal.xyz);
+        vec3 glow = ReadGlow(vSpriteTextureIndex, vSpriteUV, false, dx, dy, texColor.rgb);
 
         if (texColor.a < 0.1) discard;
 

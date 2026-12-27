@@ -58,8 +58,9 @@ private:
         PreviewPicture picture;
         PreviewPicture normalMap;
         PreviewPicture glowMap;
+        PreviewPicture heightMap;
         MaterialAsset litAsset;
-        float lightX = 0.3f; // 0..1 across the preview, follows the mouse
+        float lightX = 0.3f; // 0..1 across the preview, follows the mouse; a height map is seen from there too
         float lightY = 0.25f;
         float litX = -1.0f;
         float litY = -1.0f;

@@ -1,7 +1,7 @@
 # Material (.mat)
 
 A material is a small file that holds a picture and how it looks. Use one when you want the same
-picture in another color, bumps or highlights that react to Lights, parts that glow, or want to change how many walls and sprites look from one place.
+picture in another color, bumps or highlights that react to Lights, parts that glow, bricks that seem to stick out, or want to change how many walls and sprites look from one place.
 
 Materials are optional. A plain `.png` works everywhere, and most textures never need one.
 
@@ -30,6 +30,8 @@ small badge, and **Show: Materials** lists only them.
 | **Shininess** | Low is a wide, soft highlight. High is a small, sharp one. |
 | **Glow Map** | A picture of the parts that stay bright in the dark, in the color they glow. Black doesn't glow. |
 | **Glow Strength** | How bright they stay, 0 to 2. 0 is off, 1 is as the picture is. |
+| **Height Map** | A black and white picture of how deep each part is. White is the surface, black is the deepest. Empty is flat. |
+| **Depth** | How deep black looks, in world units, 0 to 16. 0 is off. |
 
 Everything else stays on the wall, floor or sprite: offset, scale, flip, scrolling and how
 see-through it is. One brick material fits every wall.
@@ -54,6 +56,22 @@ everywhere except the parts that glow.
 - With no glow map, **Glow Strength** makes the whole texture glow. Good for lava and fireballs.
 - It doesn't light up what is around it. Put a [Light](Light.md) next to it for that.
 - In a bright room a strength of 1 changes little: the surface is already bright.
+
+## Depth
+
+A normal map only changes how light falls on a flat wall. A height map also shifts the texture as
+you move, so bricks seem to stick out and hide the gaps behind them (parallax occlusion mapping).
+
+- It needs no Light. It goes well with a normal map made from the same picture.
+- It works on walls, floors and ceilings. Sprites and UI images stay flat.
+- Keep **Depth** small, about 2 to 4. Corners and wall ends keep their straight outline, which
+  shows more the deeper it is.
+- Everything looks pushed in, never out: white parts stay where the wall is.
+- It only changes the look. Players and shots still hit the flat wall, and sprites, blood stains and
+  shadows lie on it.
+- It fades out with distance, from 128 to 256 times its **Depth** away. A Depth of 3 is flat 768 units away.
+- It costs more than the other settings, on the pixels near the camera. Use it where it shows.
+- For pixel art, give the height map the same chunky pixels as the texture.
 
 ## Good to know
 

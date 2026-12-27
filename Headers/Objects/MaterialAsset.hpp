@@ -30,12 +30,17 @@ struct MaterialAsset {
     std::string glowMap; // a picture of what glows and in which colour, black = doesn't; empty = all of texture
     float glowStrength = 0.0f; // 0..MAX_GLOW_STRENGTH, 0 = nothing glows
 
+    // Walls, floors and ceilings only. Needs no Light.
+    std::string heightMap; // white = the surface, black = the deepest; empty = flat
+    float heightDepth = 3.0f; // world units black looks deep, 0..MAX_HEIGHT_DEPTH
+
     static constexpr float MAX_NORMAL_STRENGTH = 2.0f;
     static constexpr float MAX_GLOW_STRENGTH = 2.0f;
+    static constexpr float MAX_HEIGHT_DEPTH = 16.0f;
 
     // Every field that names a picture. Some may be empty.
-    [[nodiscard]] std::array<std::string*, 3> Pictures() { return {&texture, &normalMap, &glowMap}; }
-    [[nodiscard]] std::array<const std::string*, 3> Pictures() const { return {&texture, &normalMap, &glowMap}; }
+    [[nodiscard]] std::array<std::string*, 4> Pictures() { return {&texture, &normalMap, &glowMap, &heightMap}; }
+    [[nodiscard]] std::array<const std::string*, 4> Pictures() const { return {&texture, &normalMap, &glowMap, &heightMap}; }
 
     // A picture was moved or renamed. True when this named it.
     bool RenamePicture(const std::string& oldReference, const std::string& newReference) {
@@ -55,7 +60,8 @@ struct MaterialAsset {
         return texture == other.texture && color.x == other.color.x && color.y == other.color.y && color.z == other.color.z &&
                normalMap == other.normalMap && normalStrength == other.normalStrength && normalFlipY == other.normalFlipY &&
                specularStrength == other.specularStrength && shininess == other.shininess &&
-               glowMap == other.glowMap && glowStrength == other.glowStrength;
+               glowMap == other.glowMap && glowStrength == other.glowStrength &&
+               heightMap == other.heightMap && heightDepth == other.heightDepth;
     }
 };
 
@@ -69,7 +75,7 @@ namespace MaterialIO {
     bool Save(const std::filesystem::path& file, const MaterialAsset& asset, std::string* errorMessage = nullptr);
 
     // A picture was moved or renamed: rewrites every .mat in the project
-    // that names it, also as its normal or glow map. Returns how many.
+    // that names it, also as its normal, glow or height map. Returns how many.
     int RenameTextureReferenceInProject(const std::string& oldReference, const std::string& newReference);
 }
 
