@@ -38,6 +38,7 @@ flat in vec2 vSurfaceSize; // a sprite: the x and z it stands at
 in vec3 vModelNormal;
 in vec2 vModelUV;
 
+flat in vec2 vSpriteFace; // a Sprite that turns to the camera: the way to it on the map, else 0
 flat in vec4 vLightNormal; // xyz = the way the surface faces (0: any side), w = its light list
 in vec3 vLightTint;        // the surface's colour before the sector's light
 
@@ -562,6 +563,25 @@ Look ReadLook(int textureIndex, vec2 uv, bool repeatUV, vec2 duvdx, vec2 duvdy, 
     return look;
 }
 
+// How much of the side of a camera-facing Sprite that shows is lit, from 1 with
+// the light on the camera's side to 0 with it behind. As if it were a round
+// body, so from beside it's about a third.
+float SpriteSideLight(vec3 light) {
+    if (dot(vSpriteFace, vSpriteFace) < 0.5) return 1.0;
+
+    // A light above it, or in it such as a torch's own, reaches every side.
+    const float INSIDE = 12.0;
+    vec2 away = light.xz - vSurfaceSize;
+    float height = light.y - vWorldPos.y;
+    float apart = length(away);
+    float sideways = apart / sqrt(apart * apart + height * height + INSIDE * INSIDE);
+    if (sideways < 0.0001) return 1.0;
+
+    float ahead = clamp(dot(away / apart, vSpriteFace), -1.0, 1.0);
+    float body = (sqrt(1.0 - ahead * ahead) + (3.14159265 - acos(ahead)) * ahead) / 3.14159265;
+    return mix(1.0, max(body, 0.0), sideways);
+}
+
 // `lit` plus the Lights shining on this pixel of a surface whose texture is
 // `surface`. They add to the sector's light and don't fade with the
 // distance to the camera, so a lamp shows in the dark from afar.
@@ -611,6 +631,7 @@ vec4 AddLights(vec4 lit, vec3 surface, vec3 normal, bool applyWallAO, Look look)
                 direct = facing ? min(bump, direct * 8.0) : bump / dot(look.face, from);
             }
         }
+        if (!facing) direct *= SpriteSideLight(light.positionRange.xyz);
         strength *= direct;
 
         float outer = light.directionOuter.w;

@@ -342,9 +342,12 @@ out vec3 vModelNormal;
 out vec2 vModelUV;
 
 // For Lights (Rendering.fs.glsl's AddLights). xyz = the way the surface faces,
-// 0 = lit the same from every side (billboards) and for models, which use
+// 0 = no fixed side (a camera-facing sprite, see vSpriteFace) and for models, which use
 // vModelNormal; w = its light list, -1 for none.
 flat out vec4 vLightNormal;
+// A Sprite that turns to the camera: the way to the camera on the map, which
+// is the side of it that shows. 0 for everything else, particles too.
+flat out vec2 vSpriteFace;
 // The surface's colour before the sector's light.
 out vec3 vLightTint;
 uniform int uLightListCount; // 0 = the level has no lit Light
@@ -707,10 +710,14 @@ void renderSprite() {
     hookState = sprite.flags.z;
     vShaderMask = sprite.flags.w;
     hookNormal = normalize(cross(spriteRight, spriteUp));
-    // A flat picture is lit on the side being looked at; one turning with the
-    // camera would change as the camera moves.
+    // A flat picture is lit on the side being looked at. One that turns to the
+    // camera is lit as a round body, by where the light stands around it.
     if ((sprite.flags.x & SPRITE_STATIC) != 0)
         vLightNormal.xyz = dot(hookNormal, uCameraWorldPos - spriteWorldPos) < 0.0 ? -hookNormal : hookNormal;
+    else if ((sprite.flags.x & SPRITE_SIZE_FROM_TEXTURE) != 0) {
+        vec2 toCamera = uCameraWorldPos.xz - spriteWorldPos.xz;
+        if (dot(toCamera, toCamera) > 0.000001) vSpriteFace = normalize(toCamera);
+    }
 
     vWallUV = vec2(0.0);
     vFlatUV = vec2(0.0);
@@ -1381,6 +1388,7 @@ void main() {
     vHookColor = vec4(1.0);
     vShaderMask = 0;
     vLightNormal = vec4(0.0, 0.0, 0.0, -1.0);
+    vSpriteFace = vec2(0.0);
     vLightTint = vec3(0.0);
 #ifdef HAS_WALL_INDEX
     vWallIndex = 0;

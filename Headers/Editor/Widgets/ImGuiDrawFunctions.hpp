@@ -299,6 +299,8 @@ namespace ImGuiDrawFunctions {
     // can add and remove entities, so references to any end there.
     [[nodiscard]] bool HasPrefabAction();
     void RunPrefabAction();
+    // What the picked action is called in the undo history.
+    [[nodiscard]] const char* PrefabActionLabelKey();
 
     // ── Runtime-only HUD overlay ──────────────────────────────────────────────
     // Compact keybind hint shown only in Runtime Editor.

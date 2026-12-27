@@ -620,6 +620,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/Gameplay/MonsterAISystem.cpp
         src/Runtime/Gameplay/UIButtonSystem.cpp
         src/Runtime/Gameplay/AutomapSystem.cpp
+        src/Runtime/Gameplay/PlayerCamera.cpp
 
         src/Runtime/RuntimeSession.cpp
         src/Runtime/LevelSystem.cpp

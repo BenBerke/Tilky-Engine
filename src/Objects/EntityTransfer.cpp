@@ -181,6 +181,7 @@ namespace EntityTransfer {
         for (ComponentModelAnimation& animation : bundle.modelAnimations) VisitModelAnimation(visitor, animation);
 
         for (ComponentPathfinder& pathfinder : bundle.pathfinders) VisitEntity(visitor, pathfinder.targetEntityID);
+        for (ComponentPlayerController& controller : bundle.playerControllers) VisitEntity(visitor, controller.cameraEntityID);
     }
 
     void VisitEntities(Level& level, const std::vector<ID>& entityIDs, const ReferenceVisitor& visitor) {
@@ -206,6 +207,9 @@ namespace EntityTransfer {
 
         for (ComponentPathfinder& pathfinder : level.pathfinders.components)
             if (owners.contains(pathfinder.ownerID)) VisitEntity(visitor, pathfinder.targetEntityID);
+
+        for (ComponentPlayerController& controller : level.playerControllers.components)
+            if (owners.contains(controller.ownerID)) VisitEntity(visitor, controller.cameraEntityID);
     }
 
     void VisitGeometry(Level& level, const ReferenceVisitor& visitor) {

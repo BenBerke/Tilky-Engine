@@ -254,6 +254,9 @@ namespace {
         else if constexpr (std::is_same_v<T, ComponentPathfinder>) {
             component.targetEntityID = map.Entity(component.targetEntityID);
         }
+        else if constexpr (std::is_same_v<T, ComponentPlayerController>) {
+            component.cameraEntityID = map.Entity(component.cameraEntityID);
+        }
     }
 
     void RemapEvents(std::vector<Event>& events, std::vector<Dispatch>& dispatches, const IdMap& map) {

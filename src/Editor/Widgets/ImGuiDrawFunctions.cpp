@@ -17,6 +17,7 @@
 // • DrawRuntimeHUD: compact transparent overlay with keybind hints
 
 #include "Headers/Editor/Widgets/EditorStyle.hpp"
+#include "Headers/Runtime/Gameplay/PlayerCamera.hpp"
 #include "Headers/Editor/Widgets/ImGuiDrawFunctions.hpp"
 #include "Headers/Editor/Widgets/SearchCombo.hpp"
 #include "Headers/Engine/AssetFileIndex.hpp"
@@ -7620,10 +7621,10 @@ namespace ImGuiDrawFunctions {
     namespace {
         constexpr ImU32 PREFAB_OVERRIDE_BAR = IM_COL32(60, 150, 255, 255);
 
-        // A prefab action picked in the inspector. Run by RunPrefabAction once
+        // A prefab action picked in the inspector (or another one that adds entities). Run by RunPrefabAction once
         // the window is drawn: it can add and remove entities and components.
         struct PrefabAction {
-            enum class Kind { None, RevertPath, ApplyPath, RevertComponent, ApplyComponent, RestoreComponent, RevertAll, ApplyAll, Unpack, ApplyEntity, RestoreEntity };
+            enum class Kind { None, RevertPath, ApplyPath, RevertComponent, ApplyComponent, RestoreComponent, RevertAll, ApplyAll, Unpack, ApplyEntity, RestoreEntity, CreateCameraEntity };
             Kind kind = Kind::None;
             ID entityID = INVALID_ID;
             std::string path;
@@ -7664,6 +7665,9 @@ namespace ImGuiDrawFunctions {
                 case PrefabAction::Kind::Unpack: Prefab::Unpack(level, *entity); break;
                 case PrefabAction::Kind::ApplyEntity: ok = Prefab::ApplyAddedEntity(level, action.entityID, &error); break;
                 case PrefabAction::Kind::RestoreEntity: Prefab::RestoreEntity(level, *entity, static_cast<ID>(action.instanceID)); break;
+                case PrefabAction::Kind::CreateCameraEntity:
+                    PlayerCamera::CreateCameraEntity(level, action.entityID, action.instanceID, Get("component.player_controller.camera_entity.name"));
+                    break;
                 case PrefabAction::Kind::None: break;
             }
 
@@ -7839,6 +7843,11 @@ namespace ImGuiDrawFunctions {
     bool HasPrefabAction() { return pendingPrefabAction.kind != PrefabAction::Kind::None; }
 
     void RunPrefabAction() { RunPendingPrefabAction(); }
+
+    const char *PrefabActionLabelKey() {
+        return pendingPrefabAction.kind == PrefabAction::Kind::CreateCameraEntity ? "editor.history.create_camera_entity"
+                                                                                  : "editor.history.prefab_action";
+    }
 
     // The ⋮ menu button: three dots drawn by hand, so no icon font is needed.
     bool MenuDotsButton(const char *id, const float size) {
@@ -9676,7 +9685,7 @@ namespace ImGuiDrawFunctions {
                     }
                     {
                         PrefabField prefabField("crouchSpeed");
-                        InputOrDrag(LabelRow(Get("component.player_controller.crouch_speed")).c_str(), &c->crouchSpeed, draggable, 0.01f);
+                        InputOrDrag(LabelRow(Get("component.player_controller.crouch_speed")).c_str(), &c->crouchSpeed, draggable);
                         Tooltip(Get("editor.tooltip.component.player_controller.crouch_speed").c_str());
                     }
                     {
@@ -9690,6 +9699,48 @@ namespace ImGuiDrawFunctions {
 
                 BeginSection("Camera");
                 {
+                    PrefabField prefabField("cameraEntityID");
+                    Level &level = LevelManager::CurrentLevel();
+                    const Entity *cameraEntity = c->cameraEntityID == INVALID_ID ? nullptr : level.GetEntity(c->cameraEntityID);
+                    const ID selfID = entity.id;
+                    // Any entity with a Camera that the player isn't, and isn't under.
+                    const auto accept = [&level, selfID](const ID id) {
+                        return level.cameras.Has(id) && !level.IsEntityAncestor(id, selfID);
+                    };
+
+                    if (DrawLevelObjectRefField(
+                        Get("component.player_controller.camera_entity").c_str(), c->cameraEntityID,
+                        cameraEntity != nullptr ? DescribeEntity(*cameraEntity) : "(None)",
+                        MapEditorInternal::ObjectPickKind::ENTITY, "editor.tooltip.component.player_controller.camera_entity",
+                        [&level, &accept](ID &id, bool &changed) {
+                            for (const Entity &candidate : level.entities) {
+                                if (!accept(candidate.id)) continue;
+                                if (SearchCombo::Item(DescribeEntity(candidate).c_str(), candidate.id == id)) {
+                                    id = candidate.id;
+                                    changed = true;
+                                }
+                            }
+                        },
+                        accept, "editor.object_pick.needs_camera"))
+                        c->cameraMeasured = false;
+                }
+
+                const bool usesCameraEntity = PlayerCamera::UsesCameraEntity(LevelManager::CurrentLevel(), *c);
+                if (usesCameraEntity) {
+                    // A leftover one on the player would still be the view while it's active.
+                    if (entity.HasComponent<ComponentCamera>())
+                        ImGui::TextWrapped("%s", Get("component.player_controller.camera_entity.extra_camera").c_str());
+                }
+                else if (c->cameraEntityID != INVALID_ID) {
+                    ImGui::TextWrapped("%s", Get("component.player_controller.camera_entity.unusable").c_str());
+                }
+                else {
+                    if (ImGui::Button(Get("component.player_controller.camera_entity.create").c_str()))
+                        pendingPrefabAction = {PrefabAction::Kind::CreateCameraEntity, entity.id, {}, -1, c->instanceID};
+                    Tooltip(Get("editor.tooltip.component.player_controller.camera_entity.create").c_str());
+                }
+
+                if (!usesCameraEntity) {
                     PrefabField prefabField("eyeHeight");
                     InputOrDrag(LabelRow(Get("component.player_controller.eye_height")).c_str(), &c->eyeHeight, draggable);
                     Tooltip(Get("editor.tooltip.component.player_controller.eye_height").c_str());

@@ -47,6 +47,16 @@ doesn't light the floor below, unless the floor between them is see-through.
 Without **Cast Shadows**, a Light also lights what is behind a pillar or round a corner in a room it reaches.
 A Light doesn't shine through gateways.
 
+## Sprites
+
+You see the side of a sprite that is towards you, so that is the side that is lit. An enemy between you and a
+lamp is dark, one with the lamp behind you is bright, and one with the lamp beside it is about a third as bright.
+Walk around it and its light changes. A lamp above a sprite, or a torch it carries, lights it from every side.
+
+A sprite with **Static** on is flat, so it is lit like a wall: from beside it gets nothing.
+
+Particles are lit the same from every side.
+
 ## Shadows
 
 Turn on **Cast Shadows** and walls, floors, ceilings, models and sprites block the light. It is off by default.

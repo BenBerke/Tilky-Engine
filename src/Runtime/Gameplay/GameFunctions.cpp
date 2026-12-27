@@ -625,8 +625,18 @@ namespace {
             // Straight through the active colliders, so entities without one
             // cost nothing. Every collider on an entity counts, each at its
             // own offset.
+            const auto receivesRay = [&](const ID entityID) {
+                if (tags.triggerReceivers == RayType::GENERAL) return false;
+
+                const Entity* entity = level.GetEntity(entityID);
+                return entity != nullptr && std::ranges::any_of(entity->events, [&](const Event& event) {
+                    const auto* receive = std::get_if<PayloadReceiveRay>(&event.payload);
+                    return receive != nullptr && receive->rayType == tags.triggerReceivers;
+                });
+            };
+
             const auto testCollider = [&](const ComponentCollider& collider) {
-                if (collider.isTrigger || collider.ownerID == ignoredEntity) return;
+                if (collider.ownerID == ignoredEntity || (collider.isTrigger && !receivesRay(collider.ownerID))) return;
 
                 const ComponentTransform* transform = level.transforms.Get(collider.ownerID);
                 const Vector3 base = collider.Base(*transform);

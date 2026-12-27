@@ -282,7 +282,10 @@ namespace {
             Prop("alwaysRun", "boolean", false, "When true, the player runs without the run key, and holding it walks."),
             Prop("canJump", "boolean", false, "When false, the jump key does nothing."),
             Prop("jumpPower", "number"),
-            Prop("eyeHeight", "number"),
+            Prop("eyeHeight", "number", false, "Not used while cameraEntity is set: cameraOffset.y is the height then."),
+            Prop("cameraEntity", "Entity?", false, "The entity with the Camera the player sees through, kept in the player's eye. nil when the Camera is on the player itself. "
+                                                   "Setting it takes where that entity is now as its place on the player."),
+            Prop("cameraOffset", "Vector3", false, "Where cameraEntity sits from the player, turning with the view: y up, z ahead, x to the left. Starts as where it was placed."),
             Prop("viewBob", "boolean", false, "Doom's view bob: the camera rises and falls while walking on the ground."),
             Prop("viewBobAmount", "number", false, "How far the view bob moves the camera up and down, in world units. Doom: 8."),
             Prop("viewBobSpeed", "number", false, "View bobs a second. Doom: 1.75."),
@@ -293,7 +296,7 @@ namespace {
             Prop("canCrouch", "boolean", false, "When true, the crouch key lowers the view and the collider."),
             Prop("toggleCrouch", "boolean", false, "When true, one press crouches and the next stands up."),
             Prop("crouchHeight", "number", false, "Height while crouched, as a share of the standing height (eyes and colliders)."),
-            Prop("crouchSpeed", "number", false, "Movement speeds are multiplied by this while crouched."),
+            Prop("crouchSpeed", "number", false, "Top speed while crouched, in every direction, in units per second. The run key doesn't change it."),
             Prop("crouchTime", "number", false, "Seconds to go all the way down or up."),
             Prop("strafeTilt", "boolean", false, "The view leans to the side the player is moving to."),
             Prop("strafeTiltAmount", "number", false, "Degrees of lean at strafeSpeed. Negative leans the other way."),
@@ -340,13 +343,14 @@ namespace {
         }, {
             Method("Raycast", {Param("length", "number?"), Param("requireCollider", "boolean?"), Param("rayType", "RayType?"),
                                Param("requiredTags", "string[]?"), Param("ignoredTags", "string[]?")}, "table",
-                   "Shoots a ray from GetEyePosition() through the middle of the screen, ignoring this camera's own entity. "
+                   "Shoots a ray from GetEyePosition() through the middle of the screen, ignoring this camera's own entity (for a player's cameraEntity, the player). "
                    "length defaults to farPlane, requireCollider to false. A rayType other than RayType.General (the default) "
-                   "fires the Receive Ray events of what it hits, with this camera's entity as the instigator. "
+                   "fires the Receive Ray events of what it hits, with this camera's entity (or that player) as the instigator. "
                    "requiredTags and ignoredTags work as in Game.Raycast. "
                    "Returns nil on a miss, else the same table as Game.Raycast."),
             Method("GetEyePosition", {}, "Vector3",
-                   "Where the camera sees from: the Transform position, raised by eyeHeight when the entity has an active PlayerController."),
+                   "Where the camera sees from: the Transform position, raised by eyeHeight when the entity has an active PlayerController. "
+                   "For a player's cameraEntity, the player's eye without the view bob and smooth steps."),
             Method("WorldToScreen", {Param("point", "Vector3")}, "Vector2?",
                    "Where `point` appears on screen, normalized: (0, 0) top-left, (1, 1) bottom-right, like UITransform anchors. "
                    "Values outside 0..1 are off screen. nil when the point is behind the camera."),

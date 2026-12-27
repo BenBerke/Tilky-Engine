@@ -173,8 +173,8 @@ local function ThrowGrenade()
 end
 
 -- A dead monster or a Ray Ignore thing in front of a switch. The Player Controller's own Use
--- ray stops at the first entity's box, and these have one even without a collider, so the
--- switch behind never hears it. Doom's use goes through them, so when one comes first,
+-- ray stops at the first entity with a collider, so behind one of these that has one, the
+-- switch never hears it. Doom's use goes through them, so when one comes first,
 -- everything like it in the way is moved aside for a moment and the same Use ray goes on
 -- from where the Player Controller's stopped. When none is in the way this does nothing:
 -- the Player Controller's ray already did it.

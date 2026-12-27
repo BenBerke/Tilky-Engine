@@ -733,11 +733,16 @@ struct ComponentPlayerController {
     bool canCrouch = false;
     bool toggleCrouch = false;
     float crouchHeight = 0.5f;  // share of the standing height
-    float crouchSpeed = 0.5f;  // multiplies the movement speeds
+    float crouchSpeed = 291.67f;  // top speed in every direction, running or not; half of runningSpeed
     float crouchTime = 0.17f;  // seconds, all the way down or up
 
     // Eye height above the current floor.
     float eyeHeight = 41.0f; // Doom's VIEWHEIGHT
+    // An entity with a Camera to see through instead of one on the player. The
+    // controller keeps it in the player's eye, where it was placed from the
+    // player (eyeHeight isn't used), so its children go with the view. See
+    // PlayerCamera.
+    ID cameraEntityID = static_cast<ID>(-1);
 
     // Doom's view bob: while on the ground the camera rises and falls by up
     // to viewBobAmount, growing with the square of the speed until `speed`.
@@ -781,7 +786,8 @@ struct ComponentPlayerController {
     float friction = 3.445f;
     float airControl = .3f; // multiplies friction while airborne; Doom: 0
 
-    // Pressing useKey casts a ray of useRayType from the eye along the view,
+    // Pressing useKey casts a ray of useRayType from the eye along the view
+    // (entities need a collider to be hit, a trigger only with Receive Ray),
     // up to useReach, firing the Receive Ray events of what it hits.
     SDL_Scancode useKey = SDL_SCANCODE_E;
     float useReach = 64.0f; // Doom's USERANGE
@@ -830,8 +836,16 @@ struct ComponentPlayerController {
         float fov = 0.0f;
     } viewEffects;
 
+    // Runtime only: where the camera entity was placed from the player, x and
+    // z in the view's directions (z ahead, -x to the right). Measured the
+    // first time it is put in place.
+    Vector3 cameraOffset = {0.0f, 0.0f, 0.0f};
+    bool cameraMeasured = false;
+
     // The eye's height above the feet, crouching included, without the bob.
-    [[nodiscard]] float EyeHeight() const { return eyeHeight * crouchScale; }
+    [[nodiscard]] float EyeHeight() const {
+        return (cameraMeasured && cameraEntityID != static_cast<ID>(-1) ? cameraOffset.y : eyeHeight) * crouchScale;
+    }
 };
 
 struct ComponentCamera {

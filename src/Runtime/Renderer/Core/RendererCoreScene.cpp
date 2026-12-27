@@ -24,6 +24,7 @@
 #include "Headers/Objects/Sector.hpp"
 #include "Headers/Objects/Wall.hpp"
 #include "Headers/Runtime/Gameplay/CameraSystem.hpp"
+#include "Headers/Runtime/Gameplay/PlayerCamera.hpp"
 #include "Headers/Runtime/Gameplay/ParticleSystem.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
 #include "Headers/Runtime/Renderer/Editor2DTypes.hpp"
@@ -1272,7 +1273,9 @@ void RendererCore::BuildGpuEditorGizmos(
             break;
         }
 
-        eye += camera.positionOffset;
+        // A running player's camera entity is where the view is drawn already.
+        const ComponentPlayerController* placer = PlayerCamera::ControllerOf(level, camera.ownerID);
+        if (placer == nullptr || !placer->cameraMeasured) eye += camera.positionOffset;
 
         AddCameraFrustum(gpuEditorGizmos, eye, camera, transform->rotation, aspectRatio);
     }
@@ -1400,97 +1403,10 @@ RendererCore::FrameCamera RendererCore::ResolveFrameCamera(Level& level, Compone
 }
 
 ComponentTransform RendererCore::ComputeRenderCameraTransform(Level& level, ComponentCamera& cameraRef, const ComponentTransform& cameraTransformRef) {
-    ComponentCamera* camera = &cameraRef;
-    const ComponentTransform* cameraTransform = &cameraTransformRef;
+    if (useEditorCamera) return cameraTransformRef;
 
-    ComponentTransform renderCameraTransform = *cameraTransform;
-
-    if (!useEditorCamera) {
-        float eyeHeight = 0.0f;
-        float restingEyeHeight = 0.0f; // without the bob; 0 = no active controller
-        float side = 0.0f;             // Side Bob, positive to the right
-
-        camera->viewRoll = camera->rotationOffset.z;
-        camera->viewPitch = camera->rotationOffset.x;
-        camera->viewYaw = camera->rotationOffset.y;
-        camera->viewFov = 0.0f;
-
-        for (const ComponentPlayerController &controller:
-             level.playerControllers.components) {
-            if (!controller.isActive) continue;
-
-            if (controller.ownerID == camera->ownerID) {
-                eyeHeight = controller.EyeHeight() + (controller.viewBob ? controller.viewBobOffset : 0.0f);
-                restingEyeHeight = controller.EyeHeight();
-                side = controller.viewEffects.side;
-
-                camera->viewRoll += controller.viewEffects.roll;
-                camera->viewPitch += controller.viewEffects.pitch;
-                camera->viewFov = controller.viewEffects.fov;
-                break;
-            }
-        }
-
-        // Smooth Stepping: how far the view still trails the body after a
-        // step, worked out each frame by LevelSystem::UpdateStepSmoothing.
-        const float stepOffset = camera->smoothStep ? camera->stepOffsetY : 0.0f;
-
-        renderCameraTransform.position.y = cameraTransform->position.y + stepOffset + eyeHeight;
-
-        if (side != 0.0f) {
-            const float yawRadians = camera->yaw * Constants::DegToRad;
-            const Vector3 feet = cameraTransform->position;
-            Vector3 move = {-std::cos(yawRadians) * side, 0.0f, std::sin(yawRadians) * side};
-
-            // The body goes through a gateway when its middle does: an eye
-            // swinging through first would see the void behind the opening.
-            if (Gateways::AnyLinked(level)) {
-                std::vector<Gateways::Opening> openings;
-                Gateways::Collect(level, openings);
-
-                const Gateways::Opening* crossed = nullptr;
-                float moveT = 0.0f;
-                if (Gateways::FindCrossing(openings, feet, feet + move, crossed, moveT)) move = move * (moveT * 0.95f);
-            }
-
-            renderCameraTransform.position.x += move.x;
-            renderCameraTransform.position.z += move.z;
-        }
-
-        // Doom's P_CalcHeight: the view stays 4 units under the ceiling, so a
-        // crusher or a closing door squeezing the player doesn't show the
-        // room above. 4 is for Doom's 41 eye; other eye heights scale it.
-        // Only a player's eye: a free camera keeps the height it was given.
-        if (restingEyeHeight > 0.0f) {
-            constexpr float DOOM_VIEW_HEIGHT = 41.0f;
-            constexpr float DOOM_CEILING_MARGIN = 4.0f;
-
-            const Vector3 feet = cameraTransform->position;
-            const Sector* sector = cameraTransform->sectorIndex >= 0 &&
-                                   cameraTransform->sectorIndex < static_cast<int>(level.sectors.size())
-                ? &level.sectors[cameraTransform->sectorIndex] : nullptr;
-
-            if (sector != nullptr && sector->id == cameraTransform->sectorId) {
-                const Vector2 point = {feet.x, feet.z};
-                const int floorIndex = MapQueries::FindFloorAtHeight(*sector, point, feet.y);
-
-                const float ceiling = floorIndex >= 0 && floorIndex < static_cast<int>(sector->floors.size())
-                    ? MapQueries::SurfaceHeightAt(*sector, sector->floors[floorIndex].ceiling, point)
-                    : 0.0f;
-
-                // Feet above the ceiling (noclip flying over the map) aren't
-                // in this room at all: leave the view alone.
-                if (floorIndex >= 0 && floorIndex < static_cast<int>(sector->floors.size()) && feet.y < ceiling) {
-                    const float margin = DOOM_CEILING_MARGIN * restingEyeHeight / DOOM_VIEW_HEIGHT;
-                    renderCameraTransform.position.y = std::min(renderCameraTransform.position.y, ceiling - margin);
-                }
-            }
-        }
-
-        renderCameraTransform.position += camera->positionOffset;
-    }
-
-    return renderCameraTransform;
+    // The player's eye, with the view bob, smooth steps and view effects.
+    return PlayerCamera::DrawnView(level, cameraRef, cameraTransformRef);
 }
 
 // ============================================================================

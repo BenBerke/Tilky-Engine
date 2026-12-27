@@ -29,6 +29,7 @@
 #include "Headers/Math/Vector/Vector3Math.hpp"
 #include "Headers/Math/Quaternion/QuaternionMath.hpp"
 #include "Headers/Runtime/Gameplay/CameraSystem.hpp"
+#include "Headers/Runtime/Gameplay/PlayerCamera.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaScriptRuntime.hpp"
 #include "Headers/Runtime/Gameplay/FlipbookSystem.hpp"
 #include "Headers/Runtime/Gameplay/ModelAnimationSystem.hpp"
@@ -1814,6 +1815,38 @@ struct ScriptPlayerController {
         return pc->currentSpeed;
     }
 
+    // INVALID_ENTITY_ID without a camera entity that still exists.
+    [[nodiscard]] ID GetCameraEntityID() const {
+        const ComponentPlayerController* pc = GetComponent();
+        return pc != nullptr && level->GetEntity(pc->cameraEntityID) != nullptr ? pc->cameraEntityID : INVALID_ENTITY_ID;
+    }
+
+    // Where it is now becomes its place on the player.
+    void SetCameraEntityID(const ID cameraID) const {
+        ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr || pc->cameraEntityID == cameraID) return;
+
+        if (cameraID != INVALID_ENTITY_ID && (!level->cameras.Has(cameraID) || level->IsEntityAncestor(cameraID, ownerID))) {
+            spdlog::warn("PlayerController.cameraEntity: entity {} needs a Camera, and can't be the player or its parent", cameraID);
+            return;
+        }
+
+        pc->cameraEntityID = cameraID;
+        pc->cameraMeasured = false;
+    }
+
+    [[nodiscard]] Vector3 GetCameraOffset() const {
+        const ComponentPlayerController* pc = GetComponent();
+        return pc != nullptr ? pc->cameraOffset : Vector3{0.0f, 0.0f, 0.0f};
+    }
+
+    void SetCameraOffset(const Vector3& offset) const {
+        ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr || pc->cameraEntityID == INVALID_ENTITY_ID) return;
+        pc->cameraOffset = offset;
+        pc->cameraMeasured = true;
+    }
+
     [[nodiscard]] float GetCurrentEyeHeight() const {
         const ComponentPlayerController* pc = GetComponent();
         if (pc == nullptr) return 0.0f;
@@ -1968,20 +2001,20 @@ struct ScriptCamera {
     }
 
     // Where the camera sees from: the owner's Transform, raised by the eye
-    // height of an active PlayerController on the same entity. This is the
-    // body's eye, without the renderer's stair smoothing.
+    // height of an active PlayerController on the same entity, or the eye of
+    // the player it is the camera entity of. Without the drawn view's stair
+    // smoothing and bob.
     [[nodiscard]] Vector3 GetEyePosition() const {
         if (level == nullptr) return {0.0f, 0.0f, 0.0f};
 
-        const ComponentTransform* transform = level->transforms.Get(ownerID);
-        if (transform == nullptr) return {0.0f, 0.0f, 0.0f};
+        const ComponentCamera* camera = GetComponent();
+        return camera != nullptr ? PlayerCamera::EyePosition(*level, *camera) : Vector3{0.0f, 0.0f, 0.0f};
+    }
 
-        Vector3 eye = transform->position;
-
-        for (const ComponentPlayerController* controller : level->playerControllers.GetAll(ownerID))
-            if (controller->isActive) eye.y += controller->EyeHeight();
-
-        return eye;
+    // Who a ray from this camera ignores and is cast by: the player, for its camera entity.
+    [[nodiscard]] ID GetBodyID() const {
+        const ComponentCamera* camera = GetComponent();
+        return camera != nullptr ? PlayerCamera::BodyOf(*level, *camera) : ownerID;
     }
 
     // The eye the picture is drawn from: Position Offset included.

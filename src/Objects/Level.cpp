@@ -812,6 +812,11 @@ std::vector<ID> Level::CopyEntityWithChildren(const ID originalID) {
     const auto copyOf = [&copied](ID& id) {
         if (const auto it = copied.find(id); it != copied.end()) id = it->second;
     };
+
+    // A copied player sees through its own copy of the camera entity.
+    for (const ID id : copies)
+        for (ComponentPlayerController* controller : playerControllers.GetAll(id)) copyOf(controller->cameraEntityID);
+
     bool linkedChildren = false;
     for (const ID id : copies) {
         PrefabLink& link = GetEntity(id)->prefabLink;

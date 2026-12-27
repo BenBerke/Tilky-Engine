@@ -177,6 +177,18 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
             &ScriptPlayerController::SetEyeHeight
         ),
 
+        "cameraEntity", luau::property(
+            [](const ScriptPlayerController& self, const luau::this_state state) -> luau::object {
+                const ID cameraID = self.GetCameraEntityID();
+                if (cameraID == INVALID_ENTITY_ID) return luau::make_object(state, luau::lua_nil);
+                return luau::make_object(state, ScriptEntity{self.level, cameraID});
+            },
+            [](const ScriptPlayerController& self, const luau::optional<ScriptEntity> entity) {
+                self.SetCameraEntityID(entity && entity->GetEntity() != nullptr ? entity->ownerID : INVALID_ENTITY_ID);
+            }
+        ),
+        "cameraOffset", luau::property(&ScriptPlayerController::GetCameraOffset, &ScriptPlayerController::SetCameraOffset),
+
         "strafeSpeed", luau::property(
             &ScriptPlayerController::GetStrafeSpeed,
             &ScriptPlayerController::SetStrafeSpeed
@@ -343,7 +355,7 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
                 self.GetEyePosition(),
                 self.GetViewForward(),
                 length.value_or(camera->farPlane),
-                self.ownerID,
+                self.GetBodyID(),
                 requireCollider.value_or(false),
                 LuaRayHit::ToRayType(rayType, "Camera:Raycast"),
                 LuaRayHit::ToTagFilter(requiredTags, ignoredTags)

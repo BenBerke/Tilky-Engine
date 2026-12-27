@@ -26,6 +26,7 @@ in vec2 vSurfaceCoord;
 flat in vec2 vSurfaceSize;
 in vec3 vModelNormal;
 in vec2 vModelUV;
+flat in vec2 vSpriteFace;
 flat in vec4 vLightNormal;
 in vec3 vLightTint;
 

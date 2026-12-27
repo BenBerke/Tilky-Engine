@@ -40,10 +40,12 @@ The view is placed at the camera entity's [Transform](Transform.md) position:
 - If the **same entity** also has an active [Player Controller](PlayerController.md), the view is
   raised by the controller's **Eye Height**. A player stands with its position at the
   bottom of its collider, so this puts the eye at head height.
+- If it is a Player Controller's [Camera Entity](PlayerController.md#camera-entity), the controller moves
+  and turns its entity with the player's view.
 - Otherwise the view is **exactly** at the Transform position. For a standalone camera, put its
   Transform at the height you want to see from.
 
-The Transform's rotation is **not** used. The camera has its own direction.
+The Transform's rotation is only added to `yaw` and `pitch` when the level starts. After that the camera has its own direction.
 
 ### Which way it looks
 
@@ -151,7 +153,7 @@ The methods below don't have that delay: they read `yaw` and `pitch` when you ca
 | Method | Returns | Description |
 |---|---|---|
 | `Raycast([length], [requireCollider], [rayType], [requiredTags], [ignoredTags])` | table or `nil` | Shoots a ray from the eye through the middle of the screen (the crosshair), ignoring the camera's own entity. `length` defaults to `farPlane`, `requireCollider` to `false` and `rayType` to `RayType.General` (see [Ray types](Game.md#ray-types)). `requiredTags` and `ignoredTags` are lists of tag names that choose which entities it can hit (see [Filtering by tag](Game.md#filtering-by-tag)). Returns the same hit table as [`Game.Raycast`](Game.md#raycast), or `nil` on a miss. |
-| `GetEyePosition()` | Vector3 | Where the camera sees from: the Transform position, raised by **Eye Height** when the entity has an active Player Controller. See [Where the camera is](#where-the-camera-is). |
+| `GetEyePosition()` | Vector3 | Where the camera sees from: the Transform position, raised by **Eye Height** when the entity has an active Player Controller. For a player's Camera Entity, the player's eye without the view bob. See [Where the camera is](#where-the-camera-is). |
 | `WorldToScreen(point)` | Vector2 or `nil` | Where a world `point` shows up on screen, from `(0, 0)` top-left to `(1, 1)` bottom-right, the same space as UI anchors. Values outside `0`–`1` are off screen. `nil` when the point is behind the camera. |
 | `ScreenToRay(x, y)` | Vector3, Vector3 | The ray through a screen point (same `0`–`1` space): returns `origin, direction`, ready for `Game.Raycast`. `ScreenToRay(0.5, 0.5)` is the ray `Raycast` uses. |
 

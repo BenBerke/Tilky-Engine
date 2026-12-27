@@ -5634,8 +5634,19 @@ namespace MapEditorInternal {
         if (!ImGuiDrawFunctions::HasPrefabAction()) return false;
 
         EntitiesSnapshot before = CaptureEntitiesSnapshot();
+        std::unordered_set<ID> floorSnapOffBefore = LevelManager::CurrentLevel().floorSnapOff;
+        const char* labelKey = ImGuiDrawFunctions::PrefabActionLabelKey();
         ImGuiDrawFunctions::RunPrefabAction();
-        PushEntitiesUndo(std::move(before), "editor.history.prefab_action");
+
+        UndoStep step;
+        step.kind = UNDO_ENTITIES;
+        step.labelKey = labelKey;
+        step.count = 1;
+        step.entities = std::move(before);
+        // A created camera entity starts with Snap to Floor off. Undone, its
+        // ID is free again, and the next entity must not get the flag with it.
+        step.floorSnapOff = std::move(floorSnapOffBefore);
+        PushUndoStep(std::move(step));
         return true;
     }
 

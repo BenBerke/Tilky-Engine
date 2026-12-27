@@ -972,20 +972,25 @@ inline void MakeDecorations() {
 
 inline void MakeLevelLogic() {
     // A flat picture of a switch that goes on a wall (Snap to Wall in the inspector).
-    // You press it with Use, then something happens. It has no collider, so it doesn't
-    // stick out of the wall: the Use ray hits an entity's Transform box without one.
+    // You press it with Use, then something happens. Its collider is a trigger, so it doesn't
+    // stick out of the wall: the Use ray hits one that has a Receive Ray event.
     // The picture is drawn at its true size (scale z is the drawn height, the width
     // follows the picture) and `raisePx` above the entity's feet; the box reaches from
     // the floor to the picture's top, so the switch is pressable wherever you aim at it.
     const auto useSwitch = [](const Str& name, const float widthPx, const float heightPx, const float raisePx,
                               const Str& offTexture, const Str& onTexture, const Str& sound,
                               const std::function<void(Entity&, std::vector<DirectCall>&)>& extra, const uint32_t maxTriggers) {
-        MakePrefab("Prefabs/Level Logic/" + name + ".prefab", false, [&](Level&, Entity& e) {
+        MakePrefab("Prefabs/Level Logic/" + name + ".prefab", false, [&](Level& level, Entity& e) {
             auto* sprite = AddSprite(e, widthPx, heightPx, false);
             sprite->isStatic = true;
             sprite->textureFileNames.fill(offTexture);
             sprite->offset.y = raisePx * 0.25f;
             e.GetComponent<ComponentTransform>()->scale.y = (raisePx + heightPx) * 0.25f;
+
+            const Vector3 scale = e.GetComponent<ComponentTransform>()->scale;
+            auto* collider = AddCapsule(level, e, 1.0f, 1.0f, true);
+            collider->type = COLLIDERTYPE_BOX;
+            collider->scale = {widthPx * 0.25f / scale.x, (raisePx + heightPx) * 0.25f / scale.y, widthPx * 0.25f / scale.z};
 
             PayloadReceiveRay use;
             use.rayType = RayType::INTERACT;

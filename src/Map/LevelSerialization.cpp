@@ -2396,6 +2396,7 @@ namespace LevelSerialization {
             {"alwaysRun", c.alwaysRun},
             {"canJump", c.canJump},
             {"eyeHeight", c.eyeHeight},
+            {"cameraEntityID", c.cameraEntityID},
             {"viewBob", c.viewBob},
             {"viewBobAmount", c.viewBobAmount},
             {"viewBobSpeed", c.viewBobSpeed},
@@ -2408,6 +2409,7 @@ namespace LevelSerialization {
             {"toggleCrouch", c.toggleCrouch},
             {"crouchHeight", c.crouchHeight},
             {"crouchSpeed", c.crouchSpeed},
+            {"crouchSpeedInUnits", true},
             {"crouchTime", c.crouchTime},
             {"strafeTilt", c.strafeTilt},
             {"strafeTiltAmount", c.strafeTiltAmount},
@@ -2466,6 +2468,7 @@ namespace LevelSerialization {
         c.canJump = j.value("canJump", true);
         c.jumpPower = j.value("jumpPower", 100.0f);
         c.eyeHeight = j.value("eyeHeight", 12.0f);
+        c.cameraEntityID = j.value("cameraEntityID", INVALID_ID);
         // Off for files from before the view bob, so they look the same.
         c.viewBob = j.value("viewBob", false);
         c.viewBobAmount = j.value("viewBobAmount", 8.0f);
@@ -2480,7 +2483,9 @@ namespace LevelSerialization {
         c.canCrouch = j.value("canCrouch", c.canCrouch);
         c.toggleCrouch = j.value("toggleCrouch", c.toggleCrouch);
         c.crouchHeight = j.value("crouchHeight", c.crouchHeight);
-        c.crouchSpeed = j.value("crouchSpeed", c.crouchSpeed);
+        // It used to multiply the movement speeds: the one the player normally had.
+        c.crouchSpeed = j.value("crouchSpeedInUnits", false) ? j.value("crouchSpeed", c.crouchSpeed)
+                                                             : j.value("crouchSpeed", 0.5f) * (c.alwaysRun ? c.runningSpeed : c.speed);
         c.crouchTime = j.value("crouchTime", c.crouchTime);
         c.strafeTilt = j.value("strafeTilt", c.strafeTilt);
         c.strafeTiltAmount = j.value("strafeTiltAmount", c.strafeTiltAmount);

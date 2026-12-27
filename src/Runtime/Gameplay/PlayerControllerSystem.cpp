@@ -234,10 +234,13 @@ namespace PlayerControllerSystem {
         const bool running = (InputManager::GetKey(controller.run) != controller.alwaysRun) &&
                              (!controller.canOnlyRunForwards || InputManager::GetKey(controller.forward));
 
-        const float crouchSlowdown = 1.0f + (controller.crouchSpeed - 1.0f) * controller.crouchAmount;
+        // Going down, both speeds ease into Crouch Speed.
+        const auto crouched = [&controller](const float standing) {
+            return standing + (controller.crouchSpeed - standing) * controller.crouchAmount;
+        };
 
-        controller.currentSpeed = (running ? controller.runningSpeed : controller.speed) * crouchSlowdown;
-        const float currentStrafeSpeed = (running ? controller.runningStrafeSpeed : controller.strafeSpeed) * crouchSlowdown;
+        controller.currentSpeed = crouched(running ? controller.runningSpeed : controller.speed);
+        const float currentStrafeSpeed = crouched(running ? controller.runningStrafeSpeed : controller.strafeSpeed);
 
         float turned = 0.0f; // degrees to the right this frame
 
