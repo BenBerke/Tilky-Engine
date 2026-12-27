@@ -592,6 +592,7 @@ bool Vulkan::InitSamplers() {
     // can't be left empty here: the sampler binding isn't partially bound).
     samplers[SAMPLER_ATLAS] = MakeSampler(device, VK_FILTER_NEAREST, VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, 0.0f, clamp, clamp);
     samplers[SAMPLER_MODEL] = MakeSampler(device, VK_FILTER_NEAREST, VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, 0.0f, repeat, repeat);
+    samplers[SAMPLER_SPRITES] = MakeSampler(device, VK_FILTER_NEAREST, VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, 0.0f, clamp, clamp);
     levelSamplersMade = false;
 
     std::vector<VkDescriptorImageInfo> infos;
@@ -610,15 +611,16 @@ bool Vulkan::InitSamplers() {
     return true;
 }
 
-// SAMPLER_ATLAS and SAMPLER_MODEL from the level's texture setting. Called
-// with no frame open (Commands): the sampler binding can't be updated while
+// SAMPLER_ATLAS, SAMPLER_MODEL and SAMPLER_SPRITES from the level's texture
+// settings. Called with no frame open (Commands): the sampler binding can't be updated while
 // a command buffer that uses it is pending, so this waits for the GPU, which
 // only happens when the setting changes.
 void Vulkan::SyncLevelSamplers() {
     using Mip = CustomRendererSettings::MipmapMode;
     if (bindlessSet == VK_NULL_HANDLE || samplers[SAMPLER_ATLAS] == VK_NULL_HANDLE) return;
     const TextureSampling sampling = ResolveTextureSampling(LevelManager::CurrentLevel().rendererSettings);
-    if (levelSamplersMade && sampling == levelSampling) return;
+    const TextureSampling sprites = ResolveSpriteSampling(LevelManager::CurrentLevel().rendererSettings);
+    if (levelSamplersMade && sampling == levelSampling && sprites == spriteSampling) return;
 
     VkSamplerCreateInfo info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     info.magFilter = sampling.magLinear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
@@ -650,6 +652,9 @@ void Vulkan::SyncLevelSamplers() {
     atlasInfo.anisotropyEnable = VK_FALSE;
     atlasInfo.maxAnisotropy = 1.0f;
     atlasInfo.addressModeU = atlasInfo.addressModeV = atlasInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    VkSamplerCreateInfo spriteInfo = atlasInfo;
+    spriteInfo.magFilter = sprites.magLinear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    spriteInfo.minFilter = sprites.minLinear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
     VkSamplerCreateInfo modelInfo = info;
     modelInfo.addressModeU = WrapToVk(sampling.wrapU, mirrorClampToEdgeSupported);
     modelInfo.addressModeV = WrapToVk(sampling.wrapV, mirrorClampToEdgeSupported);
@@ -657,11 +662,15 @@ void Vulkan::SyncLevelSamplers() {
 
     VkSampler atlasSampler = VK_NULL_HANDLE;
     VkSampler modelSampler = VK_NULL_HANDLE;
+    VkSampler spriteSampler = VK_NULL_HANDLE;
     if (vkCreateSampler(device, &atlasInfo, nullptr, &atlasSampler) != VK_SUCCESS ||
-        vkCreateSampler(device, &modelInfo, nullptr, &modelSampler) != VK_SUCCESS) {
+        vkCreateSampler(device, &modelInfo, nullptr, &modelSampler) != VK_SUCCESS ||
+        vkCreateSampler(device, &spriteInfo, nullptr, &spriteSampler) != VK_SUCCESS) {
         if (atlasSampler != VK_NULL_HANDLE) vkDestroySampler(device, atlasSampler, nullptr);
-        spdlog::error("Vulkan: making the samplers for the level's texture setting failed");
+        if (modelSampler != VK_NULL_HANDLE) vkDestroySampler(device, modelSampler, nullptr);
+        spdlog::error("Vulkan: making the samplers for the level's texture settings failed");
         levelSampling = sampling; // don't retry every frame
+        spriteSampling = sprites;
         levelSamplersMade = true;
         return;
     }
@@ -670,23 +679,28 @@ void Vulkan::SyncLevelSamplers() {
 
     vkDestroySampler(device, samplers[SAMPLER_ATLAS], nullptr);
     vkDestroySampler(device, samplers[SAMPLER_MODEL], nullptr);
+    vkDestroySampler(device, samplers[SAMPLER_SPRITES], nullptr);
     samplers[SAMPLER_ATLAS] = atlasSampler;
     samplers[SAMPLER_MODEL] = modelSampler;
+    samplers[SAMPLER_SPRITES] = spriteSampler;
 
-    const VkDescriptorImageInfo infos[2] = {
+    // The three slots are next to each other.
+    const VkDescriptorImageInfo infos[3] = {
         {atlasSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
         {modelSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
+        {spriteSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
     };
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     write.dstSet = bindlessSet;
     write.dstBinding = BINDING_SAMPLERS;
     write.dstArrayElement = SAMPLER_ATLAS;
-    write.descriptorCount = 2;
+    write.descriptorCount = 3;
     write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
     write.pImageInfo = infos;
     vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
 
     levelSampling = sampling;
+    spriteSampling = sprites;
     levelSamplersMade = true;
 }
 

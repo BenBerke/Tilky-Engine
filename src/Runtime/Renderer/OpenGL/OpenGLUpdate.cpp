@@ -202,14 +202,25 @@ void OpenGL::DrawSceneGeometry() {
         glDepthFunc(GL_GEQUAL);
         glDepthMask(GL_TRUE);
 
-        glUniform1i(renderModeUniform, RENDER_SPRITE);
-
-        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, spriteCount);
+        DrawSprites();
         glDisable(GL_BLEND);
     }
 
     DrawMaskOnlyPass();
     SetMaskWrites(false);
+}
+
+void OpenGL::DrawSprites() {
+    const GLint mipUniform = projectionShader->Uniform("uAtlasMip");
+
+    glUniform1i(renderModeUniform, OpenGLRendererInternal::RENDER_SPRITE);
+    BeginSpriteSampling(mipUniform);
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, spriteCount);
+
+    // Back to walls and flats, which the mask pass draws after this.
+    EndSpriteSampling();
+    const Vector4 atlasMip = AtlasMipSettings(atlasSampling);
+    glUniform4f(mipUniform, atlasMip.x, atlasMip.y, atlasMip.z, atlasMip.w);
 }
 
 void OpenGL::DrawMaskOnlyPass() {
@@ -244,8 +255,7 @@ void OpenGL::DrawMaskOnlyPass() {
     DrawGpuModels();
     glDisable(GL_CULL_FACE);
 
-    glUniform1i(renderModeUniform, RENDER_SPRITE);
-    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, spriteCount);
+    DrawSprites();
 
     glUniform1i(maskPass, 0);
     glDisable(GL_BLEND);

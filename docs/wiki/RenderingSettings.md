@@ -13,7 +13,8 @@ Every change shows in the editor's 3D view straight away, and in Play.
 
 | Setting | Default | What it does |
 |---|---|---|
-| [**Texture Filtering Preset**](#texture-filtering-preset) | Pixel Art - Sharp | How textures are drawn when they're bigger or smaller on screen than their pixels. |
+| **Walls and Flats**: [**Texture Filtering Preset**](#texture-filtering-preset) | Pixel Art - Sharp | How textures on walls, floors, ceilings and models are drawn when they're bigger or smaller on screen than their pixels. |
+| **Sprites**: [**Texture Filtering Preset**](#texture-filtering-preset) | Pixel Art - Sharp | The same, for sprites, particles, stains and UI images. |
 | **Wall Contrast** | 16 | Makes corners easier to see in even light. Walls running along Z are this much brighter than their sector, walls along X this much darker, and angled walls in between. In sector light units (0-255). 0 to 64; 0 turns it off. |
 | **Distance Light Start** | 256 | How far from the camera, in units, surfaces start to get darker. Everything closer is at full light. |
 | **Distance Light End** | 1536 | How far from the camera surfaces reach their darkest. Keep it above Start: if it isn't, the renderer uses Start + 1. |
@@ -51,7 +52,12 @@ many texture pixels share one screen pixel. The preset decides how both cases ar
 The "smaller copies" are *mipmaps*: the engine makes half-size, quarter-size and smaller versions of each texture,
 and uses a small one for a surface that's far away. That's what stops the shimmering.
 
-The preset is used for walls, floors, ceilings, sprites and models alike.
+There are two of these, with the same settings: **Walls and Flats** (walls, floors, ceilings and models) and
+**Sprites** (sprites, particles, stains and UI images, such as a weapon on the HUD). So walls can be smooth while
+sprites keep sharp pixels, or the other way around. A level from an older version, which had one preset for
+everything, opens with that preset in both and looks the same.
+
+Smooth filtering blends a sprite's edge with the see-through pixels around it, which softens its outline.
 
 Older versions also had **PS1-Style Retro** and **Low-Resolution Soft**. They drew exactly like Pixel Art - Smooth
 Distance and Realistic, so they were removed. A level saved with one of them opens with its twin and looks the same.
@@ -67,22 +73,23 @@ smaller copies.
 | **Magnification Filter** | Up close: **Nearest** keeps sharp pixels, **Linear** blends them. |
 | **Minification Filter** | Far away: **Nearest** or **Linear**, the same way. |
 | **Mipmap Mode** | **None** never uses the smaller copies, **Nearest** picks the closest one, **Linear** blends the two closest. |
-| **Wrap U**, **Wrap V** | **Models only.** What a model's texture shows past its edge: Repeat, Mirrored Repeat, Clamp to Edge, Clamp to Border or Mirror Once, then Clamp. Walls, floors, ceilings and sprites always tile, whatever these say. |
-| **Anisotropic Filtering** | Keeps textures seen at a steep angle, such as long floors, sharp in the distance. 1x is off. Limited by the graphics card. |
 | **Mipmap Bias** | Negative keeps textures sharp for longer, positive blurs them sooner. Has no effect on macOS. |
 | **Min Mipmap Level**, **Max Mipmap Level** | The most and least detailed copies that may be used. 0 is the full texture. |
 
-Under them, a section for the project's renderer only:
+In a project that uses OpenGL there are also **Base Level** and **Max Level**: the first and last copy the texture
+has. Switching the project to Vulkan resets them.
 
-- **OpenGL:** **Base Level** and **Max Level** (the first and last copy the texture has), and **Border Color**.
-- **Vulkan:** **Border Color**: transparent black, opaque black or opaque white.
+When **Walls and Flats** is Custom, a **Models** part shows settings that only change models:
 
-The border colour is what a model shows past its texture's edge when a Wrap is **Clamp to Border**. Switching the
-project to the other renderer resets this section.
+| Setting | What it does |
+|---|---|
+| **Wrap U**, **Wrap V** | What a model's texture shows past its edge: Repeat, Mirrored Repeat, Clamp to Edge, Clamp to Border or Mirror Once, then Clamp. |
+| **Anisotropic Filtering** | Keeps a model's textures sharp when seen at a steep angle. 1x is off. Limited by the graphics card. |
+| **Border Color** | What a model shows past its texture's edge when a Wrap is **Clamp to Border**. Any colour with OpenGL; transparent black, opaque black or opaque white with Vulkan. Switching the project to the other renderer resets it. |
 
 **To match a preset**, set Custom the same way and it draws exactly like it. Realistic is Linear, Linear, Linear
-with mipmaps; Pixel Art - Sharp is Nearest, Nearest, None. Then change one thing, such as Anisotropic Filtering 16x
-for sharp, smooth far floors.
+with mipmaps; Pixel Art - Sharp is Nearest, Nearest, None. Then change one thing, such as a negative
+Mipmap Bias for sharper far floors.
 
 ## Sky
 

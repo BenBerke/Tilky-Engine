@@ -260,6 +260,11 @@ private:
     // What the atlas was last sampled with: SyncAtlasSampling re-applies the
     // level's setting when it changes (a preset or a Custom field edited).
     TextureSampling atlasSampling;
+    // The sprites' and UI images' filters: a sampler object, which overrides
+    // the atlas texture's own (walls and flats) while bound. Made and updated
+    // when used, which UI drawing (const) does too.
+    mutable GLuint spriteSampler = 0;
+    mutable TextureSampling spriteSampling;
 
     std::vector<GpuModelInstance> gpuModelInstances;
     std::vector<GpuModelInstance> uploadedModelInstances;
@@ -294,6 +299,11 @@ private:
     void ReleaseUnusedModelAssets(Uint64 nowTicks);
     void ApplyModelTextureSampling(const TextureSampling& setting);
     void SyncAtlasSampling(); // OpenGLTexture.cpp
+    // The atlas on unit 0 as the level's sprite setting has it, for the
+    // program in use, until EndSpriteSampling. `mipUniform` is its uAtlasMip.
+    void BeginSpriteSampling(GLint mipUniform) const;
+    static void EndSpriteSampling();
+    void DrawSprites(); // OpenGLUpdate.cpp
     void DestroyAllModelAssets();
 
     void RefreshFlatTrianglesIfLayoutChanged();

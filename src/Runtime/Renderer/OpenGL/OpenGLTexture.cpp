@@ -110,7 +110,34 @@ void OpenGL::SyncAtlasSampling() {
     atlasSampling = sampling;
 }
 
+void OpenGL::BeginSpriteSampling(const GLint mipUniform) const {
+    const TextureSampling sampling = ResolveSpriteSampling(LevelManager::CurrentLevel().rendererSettings);
+
+    if (spriteSampler == 0 || sampling != spriteSampling) {
+        if (spriteSampler == 0) {
+            glGenSamplers(1, &spriteSampler);
+            glSamplerParameteri(spriteSampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glSamplerParameteri(spriteSampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
+        // Only the two filters: the shaders pick the mips (see ApplyAtlasSampling).
+        glSamplerParameteri(spriteSampler, GL_TEXTURE_MIN_FILTER, sampling.minLinear ? GL_LINEAR : GL_NEAREST);
+        glSamplerParameteri(spriteSampler, GL_TEXTURE_MAG_FILTER, sampling.magLinear ? GL_LINEAR : GL_NEAREST);
+        spriteSampling = sampling;
+    }
+
+    glBindSampler(0, spriteSampler);
+    const Vector4 mip = AtlasMipSettings(spriteSampling);
+    glUniform4f(mipUniform, mip.x, mip.y, mip.z, mip.w);
+}
+
+void OpenGL::EndSpriteSampling() { glBindSampler(0, 0); }
+
 void OpenGL::DestroyAtlasGpu() {
+    if (spriteSampler != 0) {
+        glDeleteSamplers(1, &spriteSampler);
+        spriteSampler = 0;
+    }
+
     if (atlasTexture != 0) {
         glDeleteTextures(1, &atlasTexture);
         atlasTexture = 0;

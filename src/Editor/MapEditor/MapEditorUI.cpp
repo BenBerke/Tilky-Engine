@@ -2132,7 +2132,8 @@ namespace {
         return changed;
     }
 
-    // Rows for the Custom texture filtering preset, under its combo. The
+    // Rows for a Custom texture filtering preset, under its combo: what walls,
+    // flats and sprites all use (DrawModelTextureSettings has the rest). The
     // backend part shows the project renderer's member of the union.
     void DrawCustomTextureSettings(CustomRendererSettings &custom) {
         using Custom = CustomRendererSettings;
@@ -2160,35 +2161,6 @@ namespace {
                            {Custom::MipmapMode::NEAREST, "settings.rendering.custom.filter.nearest"},
                            {Custom::MipmapMode::LINEAR, "settings.rendering.custom.filter.linear"},
                        });
-
-        const struct {
-            const char *id;
-            const char *labelKey;
-            Custom::WrapMode &value;
-        } addresses[] = {
-            {"##CustomAddressU", "settings.rendering.custom.address_u", custom.addressU},
-            {"##CustomAddressV", "settings.rendering.custom.address_v", custom.addressV},
-        };
-        for (const auto &address: addresses)
-            EnumSettingRow(address.id, address.labelKey, "settings.rendering.custom.tooltip.address", address.value, {
-                               {Custom::WrapMode::REPEAT, "settings.rendering.custom.wrap.repeat"},
-                               {Custom::WrapMode::MIRROR_REPEAT, "settings.rendering.custom.wrap.mirror_repeat"},
-                               {Custom::WrapMode::CLAMP_TO_EDGE, "settings.rendering.custom.wrap.clamp_to_edge"},
-                               {Custom::WrapMode::CLAMP_TO_BORDER, "settings.rendering.custom.wrap.clamp_to_border"},
-                               {Custom::WrapMode::MIRROR_CLAMP_TO_EDGE, "settings.rendering.custom.wrap.mirror_clamp_to_edge"},
-                           });
-
-        {
-            // GPU limits, when something has filled them in; otherwise common caps.
-            const float maxAnisotropy = custom.supportAniostropy && custom.maxAniostropy > 1.0f ? custom.maxAniostropy : 16.0f;
-            const std::string tooltip = Get("settings.rendering.custom.tooltip.anisotropy");
-            SettingRow(Get("settings.rendering.custom.anisotropy"), tooltip.c_str(), true);
-            if (ImGui::SliderFloat("##CustomAnisotropy", &custom.aniostropy, 1.0f, maxAnisotropy, "%.0fx")) {
-                custom.aniostropy = std::clamp(custom.aniostropy, 1.0f, maxAnisotropy);
-                hasUnsavedChanges = true;
-            }
-            HoverTooltip(tooltip.c_str());
-        }
 
         {
             const float maxLodBias = custom.maxLodBias > 0.0f ? custom.maxLodBias : 16.0f;
@@ -2222,18 +2194,7 @@ namespace {
             HoverTooltip(tooltip.c_str());
         }
 
-        if (custom.backendType == RendererBackend::VULKAN) {
-            Custom::Vulkan &vk = custom.backend.vk;
-            SettingRow(Get("settings.rendering.custom.vulkan"), Get("settings.rendering.custom.tooltip.vulkan").c_str(), true);
-            ImGui::Separator();
-
-            EnumSettingRow("##CustomVkBorderColor", "settings.rendering.custom.border_color", "settings.rendering.custom.tooltip.border_color",
-                           vk.borderColor, {
-                               {VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK, "settings.rendering.custom.border.float_transparent_black"},
-                               {VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK, "settings.rendering.custom.border.float_opaque_black"},
-                               {VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE, "settings.rendering.custom.border.float_opaque_white"},
-                           });
-        } else {
+        if (custom.backendType == RendererBackend::OPENGL) {
             Custom::OpenGL &gl = custom.backend.gl;
             SettingRow(Get("settings.rendering.custom.opengl"), Get("settings.rendering.custom.tooltip.opengl").c_str(), true);
             ImGui::Separator();
@@ -2258,22 +2219,81 @@ namespace {
                 }
                 HoverTooltip(tooltip.c_str());
             }
-
-            {
-                const std::string tooltip = Get("settings.rendering.custom.tooltip.border_color");
-                SettingRow(Get("settings.rendering.custom.border_color"), tooltip.c_str(), true);
-                if (ImGui::ColorEdit4("##CustomGlBorderColor", gl.borderColor)) hasUnsavedChanges = true;
-                HoverTooltip(tooltip.c_str());
-            }
         }
     }
 
-    void DrawRenderingSettings(Level &level) {
-        if (!BeginSettingsTable("##Rendering")) return;
+    // A small header with only a triangle, for a part of a settings section.
+    bool SettingsMiniHeader(const char *id, const char *titleKey) {
+        constexpr ImVec4 none{0.0f, 0.0f, 0.0f, 0.0f};
+        ImGui::PushStyleColor(ImGuiCol_Header, none);
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, none);
+        ImGui::PushStyleColor(ImGuiCol_HeaderActive, none);
+        const bool open = ImGui::TreeNodeEx((Get(titleKey) + "###" + id).c_str(),
+                                            ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth |
+                                                ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_NoTreePushOnOpen);
+        ImGui::PopStyleColor(3);
+        return open;
+    }
+
+    // The settings only a model's texture uses, from the walls' and flats' Custom.
+    void DrawModelTextureSettings(CustomRendererSettings &custom) {
+        using Custom = CustomRendererSettings;
+
+        const struct {
+            const char *id;
+            const char *labelKey;
+            Custom::WrapMode &value;
+        } addresses[] = {
+            {"##CustomAddressU", "settings.rendering.custom.address_u", custom.addressU},
+            {"##CustomAddressV", "settings.rendering.custom.address_v", custom.addressV},
+        };
+        for (const auto &address: addresses)
+            EnumSettingRow(address.id, address.labelKey, "settings.rendering.custom.tooltip.address", address.value, {
+                               {Custom::WrapMode::REPEAT, "settings.rendering.custom.wrap.repeat"},
+                               {Custom::WrapMode::MIRROR_REPEAT, "settings.rendering.custom.wrap.mirror_repeat"},
+                               {Custom::WrapMode::CLAMP_TO_EDGE, "settings.rendering.custom.wrap.clamp_to_edge"},
+                               {Custom::WrapMode::CLAMP_TO_BORDER, "settings.rendering.custom.wrap.clamp_to_border"},
+                               {Custom::WrapMode::MIRROR_CLAMP_TO_EDGE, "settings.rendering.custom.wrap.mirror_clamp_to_edge"},
+                           });
 
         {
-            RendererTextureSettings &textureSetting = level.rendererSettings.textureSetting;
+            // GPU limits, when something has filled them in; otherwise common caps.
+            const float maxAnisotropy = custom.supportAniostropy && custom.maxAniostropy > 1.0f ? custom.maxAniostropy : 16.0f;
+            const std::string tooltip = Get("settings.rendering.custom.tooltip.anisotropy");
+            SettingRow(Get("settings.rendering.custom.anisotropy"), tooltip.c_str(), true);
+            if (ImGui::SliderFloat("##CustomAnisotropy", &custom.aniostropy, 1.0f, maxAnisotropy, "%.0fx")) {
+                custom.aniostropy = std::clamp(custom.aniostropy, 1.0f, maxAnisotropy);
+                hasUnsavedChanges = true;
+            }
+            HoverTooltip(tooltip.c_str());
+        }
 
+        if (custom.backendType == RendererBackend::VULKAN) {
+            Custom::Vulkan &vk = custom.backend.vk;
+            EnumSettingRow("##CustomVkBorderColor", "settings.rendering.custom.border_color", "settings.rendering.custom.tooltip.border_color",
+                           vk.borderColor, {
+                               {VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK, "settings.rendering.custom.border.float_transparent_black"},
+                               {VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK, "settings.rendering.custom.border.float_opaque_black"},
+                               {VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE, "settings.rendering.custom.border.float_opaque_white"},
+                           });
+        } else {
+            Custom::OpenGL &gl = custom.backend.gl;
+            const std::string tooltip = Get("settings.rendering.custom.tooltip.border_color");
+            SettingRow(Get("settings.rendering.custom.border_color"), tooltip.c_str(), true);
+            if (ImGui::ColorEdit4("##CustomGlBorderColor", gl.borderColor)) hasUnsavedChanges = true;
+            HoverTooltip(tooltip.c_str());
+        }
+    }
+
+    // The walls' and flats' texture filtering or the sprites': the same fields.
+    void DrawTextureFiltering(const char *id, const char *titleKey, const char *hintKey, RendererTextureSettings &preset,
+                              std::optional<CustomRendererSettings> &custom) {
+        if (!SettingsMiniHeader(id, titleKey)) return;
+
+        ImGui::PushID(id);
+        HintText(Get(hintKey).c_str());
+
+        if (BeginSettingsTable("##TextureFiltering")) {
             struct TexturePresetOption {
                 RendererTextureSettings value;
                 const char *labelKey;
@@ -2289,26 +2309,26 @@ namespace {
                  "settings.rendering.tooltip.texture_preset.pixel_art_smooth_distance"},
                 {REALISTIC_NORMAL, "settings.rendering.texture_preset.realistic_normal",
                  "settings.rendering.tooltip.texture_preset.realistic_normal"},
-                  {CUSTOM, "settings.rendering.texture_preset.custom", "settings.rendering.tooltip.texture_preset.custom"}
+                {CUSTOM, "settings.rendering.texture_preset.custom", "settings.rendering.tooltip.texture_preset.custom"}
             };
 
             const TexturePresetOption *selectedPreset = &presets[0];
-            for (const TexturePresetOption &preset: presets)
-                if (preset.value == textureSetting) selectedPreset = &preset;
+            for (const TexturePresetOption &option: presets)
+                if (option.value == preset) selectedPreset = &option;
 
             const std::string tooltip = Get("settings.rendering.tooltip.texture_preset");
             SettingRow(Get("settings.rendering.texture_preset"), tooltip.c_str());
 
             if (SearchCombo::Begin("##TexturePreset", Get(selectedPreset->labelKey).c_str())) {
-                for (const TexturePresetOption &preset: presets) {
-                    const bool selected = preset.value == textureSetting;
+                for (const TexturePresetOption &option: presets) {
+                    const bool selected = option.value == preset;
 
-                    if (SearchCombo::Item(Get(preset.labelKey).c_str(), selected)) {
-                        textureSetting = preset.value;
-                        selectedPreset = &preset;
+                    if (SearchCombo::Item(Get(option.labelKey).c_str(), selected)) {
+                        preset = option.value;
+                        selectedPreset = &option;
                         hasUnsavedChanges = true;
                     }
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Get(preset.tooltipKey).c_str());
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Get(option.tooltipKey).c_str());
                 }
 
                 SearchCombo::End();
@@ -2318,7 +2338,6 @@ namespace {
             // What the picked preset does, under its combo.
             if (selectedPreset->value != CUSTOM) HintText(Get(selectedPreset->tooltipKey).c_str());
             else {
-                std::optional<CustomRendererSettings> &custom = level.rendererSettings.customSettings;
                 if (!custom) {
                     custom.emplace();
                     hasUnsavedChanges = true;
@@ -2326,9 +2345,32 @@ namespace {
                 custom->UseBackend(RendererBackendFromName(ProjectManager::GetRenderer()));
                 DrawCustomTextureSettings(*custom);
             }
+            EndSettingsTable();
         }
 
-        ImGui::NewLine();
+        ImGui::PopID();
+        ImGui::Spacing();
+    }
+
+    void DrawRenderingSettings(Level &level) {
+        RendererSettings &renderer = level.rendererSettings;
+
+        DrawTextureFiltering("WallFiltering", "settings.rendering.filtering.walls", "settings.rendering.filtering.walls.hint",
+                             renderer.textureSetting, renderer.customSettings);
+        DrawTextureFiltering("SpriteFiltering", "settings.rendering.filtering.sprites", "settings.rendering.filtering.sprites.hint",
+                             renderer.spriteTextureSetting, renderer.spriteCustomSettings);
+
+        if (renderer.textureSetting == CUSTOM && renderer.customSettings &&
+            SettingsMiniHeader("ModelTextures", "settings.rendering.filtering.models")) {
+            HintText(Get("settings.rendering.filtering.models.hint").c_str());
+            if (BeginSettingsTable("##ModelTextures")) {
+                DrawModelTextureSettings(*renderer.customSettings);
+                EndSettingsTable();
+            }
+        }
+
+        ImGui::Separator();
+        if (!BeginSettingsTable("##Rendering")) return;
 
         {
             const std::string tooltip = Get("settings.rendering.tooltip.wall_contrast");

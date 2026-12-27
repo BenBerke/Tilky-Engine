@@ -797,6 +797,23 @@ namespace {
         return custom;
     }
 
+    // One texture setting: its preset and, if saved, Custom's fields.
+    void LoadTextureSetting(const json &object, const char *presetKey, const char *customKey, RendererTextureSettings &preset,
+                            std::optional<CustomRendererSettings> &custom) {
+        preset = EnumFromJson(object, presetKey, PIXEL_ART_SHIMMERY, PIXEL_ART_SHIMMERY, CUSTOM);
+        // Retired presets that drew exactly like these: they look the same.
+        if (preset == RETRO) preset = PIXEL_ART_SMOOTH_DISTANCE;
+        else if (preset == LOW_RES) preset = REALISTIC_NORMAL;
+
+        custom.reset();
+        if (object.contains(customKey) && object[customKey].is_object())
+            custom = CustomRendererSettingsFromJson(object[customKey]);
+        else if (preset == CUSTOM) {
+            custom.emplace();
+            custom->UseBackend(ProjectRendererBackend());
+        }
+    }
+
     void LoadLevelStats(const json &levelData, Level &level) {
         if (!levelData.contains("levelStats") ||
             !levelData["levelStats"].is_object()) {
@@ -857,17 +874,15 @@ namespace {
             const json &rendererSettingsJson = levelStatsJson["rendererSettings"];
             RendererSettings &rendererSettings = level.rendererSettings;
 
-            rendererSettings.textureSetting = EnumFromJson(rendererSettingsJson, "textureSetting", PIXEL_ART_SHIMMERY,
-                                                           PIXEL_ART_SHIMMERY, CUSTOM);
-            // Retired presets that drew exactly like these: they look the same.
-            if (rendererSettings.textureSetting == RETRO) rendererSettings.textureSetting = PIXEL_ART_SMOOTH_DISTANCE;
-            else if (rendererSettings.textureSetting == LOW_RES) rendererSettings.textureSetting = REALISTIC_NORMAL;
-            rendererSettings.customSettings.reset();
-            if (rendererSettingsJson.contains("customSettings") && rendererSettingsJson["customSettings"].is_object())
-                rendererSettings.customSettings = CustomRendererSettingsFromJson(rendererSettingsJson["customSettings"]);
-            else if (rendererSettings.textureSetting == CUSTOM) {
-                rendererSettings.customSettings.emplace();
-                rendererSettings.customSettings->UseBackend(ProjectRendererBackend());
+            LoadTextureSetting(rendererSettingsJson, "textureSetting", "customSettings", rendererSettings.textureSetting,
+                               rendererSettings.customSettings);
+            // Levels from before sprites had their own setting used one for everything.
+            if (rendererSettingsJson.contains("spriteTextureSetting"))
+                LoadTextureSetting(rendererSettingsJson, "spriteTextureSetting", "spriteCustomSettings",
+                                   rendererSettings.spriteTextureSetting, rendererSettings.spriteCustomSettings);
+            else {
+                rendererSettings.spriteTextureSetting = rendererSettings.textureSetting;
+                rendererSettings.spriteCustomSettings = rendererSettings.customSettings;
             }
             rendererSettings.wallContrast = std::clamp(
                 rendererSettingsJson.value("wallContrast", RendererSettings{}.wallContrast),
@@ -924,6 +939,7 @@ namespace {
             {
                 "rendererSettings", {
                     {"textureSetting", rendererSettings.textureSetting},
+                    {"spriteTextureSetting", rendererSettings.spriteTextureSetting},
                     {"wallContrast", rendererSettings.wallContrast},
                     {"distanceLightStart", rendererSettings.distanceLightStart},
                     {"distanceLightEnd", rendererSettings.distanceLightEnd},
@@ -940,6 +956,9 @@ namespace {
         if (rendererSettings.customSettings)
             levelData["levelStats"]["rendererSettings"]["customSettings"] =
                 CustomRendererSettingsToJson(*rendererSettings.customSettings);
+        if (rendererSettings.spriteCustomSettings)
+            levelData["levelStats"]["rendererSettings"]["spriteCustomSettings"] =
+                CustomRendererSettingsToJson(*rendererSettings.spriteCustomSettings);
 
         SaveEventsAndDispatches(levelData["levelStats"]["worldSettings"], worldSettings.events, worldSettings.dispatches);
     }

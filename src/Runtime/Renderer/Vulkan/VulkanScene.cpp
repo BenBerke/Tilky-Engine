@@ -293,13 +293,27 @@ void Vulkan::DrawSceneGeometry() {
         state.depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
         state.depthWrite = true;
 
-        SetInt("renderMode", RENDER_SPRITE);
-        Draw(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, 4, static_cast<uint32_t>(spriteCount));
+        DrawSprites();
         state.blend = false;
     }
 
     DrawMaskOnlyPass();
     SetMaskWrites(false);
+}
+
+void Vulkan::DrawSprites() {
+    const Image* atlasImage = atlas.image != VK_NULL_HANDLE ? &atlas : nullptr;
+    const Vector4 spriteMip = AtlasMipSettings(spriteSampling);
+    const Vector4 atlasMip = AtlasMipSettings(levelSampling);
+
+    SetInt("renderMode", RENDER_SPRITE);
+    SetTexture("uAtlas", atlasImage, SAMPLER_SPRITES);
+    SetVec4("uAtlasMip", spriteMip.x, spriteMip.y, spriteMip.z, spriteMip.w);
+    Draw(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, 4, static_cast<uint32_t>(spriteCount));
+
+    // Back to walls and flats, which the mask pass draws after this.
+    SetTexture("uAtlas", atlasImage, AtlasSampler());
+    SetVec4("uAtlasMip", atlasMip.x, atlasMip.y, atlasMip.z, atlasMip.w);
 }
 
 void Vulkan::DrawMaskOnlyPass() {
@@ -330,8 +344,7 @@ void Vulkan::DrawMaskOnlyPass() {
     DrawGpuModels();
     state.cull = false;
 
-    SetInt("renderMode", RENDER_SPRITE);
-    Draw(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, 4, static_cast<uint32_t>(spriteCount));
+    DrawSprites();
 
     SetInt("uMaskPass", 0);
     state.blend = false;
@@ -1086,10 +1099,10 @@ void Vulkan::DrawUIRectangle(const UISystem::ImageDraw& image, const Vector4& co
             return;
         }
 
-        SetTexture("uAtlas", &atlas, AtlasSampler());
+        SetTexture("uAtlas", &atlas, SAMPLER_SPRITES);
         SetInt("uTextureIndex", textureIndex);
         SetInt("uTextureCount", static_cast<int>(textureRegions.size()));
-        const Vector4 atlasMip = AtlasMipSettings(levelSampling);
+        const Vector4 atlasMip = AtlasMipSettings(spriteSampling);
         SetVec4("uAtlasMip", atlasMip.x, atlasMip.y, atlasMip.z, atlasMip.w);
         BindStorage(BINDING_TEXTURE_REGIONS, textureRegionBuffer.address);
     }
