@@ -92,13 +92,18 @@ namespace {
         return names;
     }
 
-    // The same with each material's picture in its place: the files the atlas needs.
+    // The same with each material's pictures in its place: the files the atlas needs.
     std::vector<std::string> CollectLevelImageFileNames(const Level& level) {
         std::vector<std::string> names;
         std::set<std::string> listed;
-        for (const std::string& name : CollectLevelTextureNames(level))
-            if (std::string picture = MaterialLibrary::PictureOf(name); !picture.empty() && listed.insert(picture).second)
-                names.push_back(std::move(picture));
+        const auto add = [&](const std::string& picture) {
+            if (!picture.empty() && listed.insert(picture).second) names.push_back(picture);
+        };
+        for (const std::string& name : CollectLevelTextureNames(level)) {
+            if (!MaterialIO::IsMaterial(name)) add(name);
+            else if (const std::optional<MaterialAsset> material = MaterialLibrary::Get(name))
+                for (const std::string* picture : material->Pictures()) add(*picture);
+        }
         return names;
     }
 
@@ -898,8 +903,8 @@ std::vector<RendererGpu::GPUTextureRegion> RendererCore::AtlasRegionBuffer() con
     return buffer;
 }
 
-// A material's own region: its picture's, plus its colour in an entry of the
-// level list (GPUTextureRegion::mip.w). False when its picture isn't in the
+// A material's own region: its picture's, plus the rest of it in an entry of
+// the level list (GPUTextureRegion::mip.w). False when its picture isn't in the
 // atlas, or it has none.
 bool RendererCore::PlaceMaterial(const std::string& name) {
     const std::optional<MaterialAsset> material = MaterialLibrary::Get(name);
@@ -914,7 +919,23 @@ bool RendererCore::PlaceMaterial(const std::string& name) {
     const Vector3 color = material->color;
     RendererGpu::GPUTextureRegion region = textureRegions[static_cast<size_t>(picture->second)];
     region.skyCap = {region.skyCap.x * color.x, region.skyCap.y * color.y, region.skyCap.z * color.z, region.skyCap.w};
-    const RendererGpu::GPUTextureRegion entry{{color.x, color.y, color.z, 1.0f}, {}, {}, {}};
+
+    // Its other pictures' regions + 1, 0 for one that isn't in the atlas (yet, MapMissing).
+    const auto regionOf = [&](const std::string& map) {
+        const auto found = textureRegionIndexByName.find(map);
+        return found != textureRegionIndexByName.end() ? static_cast<float>(found->second + 1) : 0.0f;
+    };
+    const float normalRegion = material->normalStrength > 0.0f ? regionOf(material->normalMap) : 0.0f;
+    const float glowRegion = regionOf(material->glowMap);
+    // Without its map nothing glows, rather than all of it.
+    const float glowStrength = material->glowMap.empty() || glowRegion > 0.0f ? material->glowStrength : 0.0f;
+
+    const RendererGpu::GPUTextureRegion entry{
+        {color.x, color.y, color.z, 1.0f},
+        {normalRegion, material->normalStrength, material->normalFlipY ? -material->normalStrength : material->normalStrength, 0.0f},
+        {material->SpecularExponent(), material->specularStrength, glowStrength, glowRegion},
+        {}
+    };
 
     // Changed: in the place it has, so nothing that holds its index notices.
     if (const auto placed = textureRegionIndexByName.find(name); placed != textureRegionIndexByName.end()) {
@@ -930,6 +951,14 @@ bool RendererCore::PlaceMaterial(const std::string& name) {
     textureRegions.push_back(region);
     textureRegionIndexByName[name] = static_cast<int>(textureRegions.size()) - 1;
     return true;
+}
+
+// Its normal or glow map isn't in the atlas, and is worth a try (ServiceLateTextures).
+bool RendererCore::MapMissing(const std::string& name) const {
+    const std::optional<MaterialAsset> material = MaterialLibrary::Get(name);
+    return material && std::ranges::any_of(std::array{&material->normalMap, &material->glowMap}, [&](const std::string* map) {
+               return !map->empty() && !textureRegionIndexByName.contains(*map) && !unresolvedLevelTextures.contains(*map);
+           });
 }
 
 // The materials that may be drawn, ahead of their first frame: the level's,
@@ -950,12 +979,15 @@ bool RendererCore::AddLevelMaterials() {
 
     bool added = false;
     for (const std::string& name : atlasMaterials)
-        if (!textureRegionIndexByName.contains(name) && PlaceMaterial(name)) added = true;
+        if (!textureRegionIndexByName.contains(name) && PlaceMaterial(name)) {
+            added = true;
+            if (MapMissing(name)) missedTextures.insert(name);
+        }
     return added;
 }
 
-// A material was edited: its region and colour again. One whose new picture
-// isn't in the atlas goes through the late textures below.
+// A material was edited: its region and the rest again. One whose new picture
+// or map isn't in the atlas goes through the late textures below.
 bool RendererCore::UpdateChangedMaterials() {
     if (atlasMaterialsGeneration == MaterialLibrary::Generation()) return false;
     atlasMaterialsGeneration = MaterialLibrary::Generation();
@@ -965,7 +997,7 @@ bool RendererCore::UpdateChangedMaterials() {
     bool changed = false;
     for (const std::string& name : atlasMaterials) {
         changed = true;
-        if (!PlaceMaterial(name)) missedTextures.insert(name);
+        if (!PlaceMaterial(name) || MapMissing(name)) missedTextures.insert(name);
     }
     if (changed) ++atlasMaterialsVersion;
     return changed;
@@ -1003,8 +1035,9 @@ void RendererCore::ServiceLateTextures() {
     });
     for (const std::string& name : materials) {
         atlasMaterials.insert(name);
-        if (std::string picture = MaterialLibrary::PictureOf(name); !picture.empty() && std::ranges::find(names, picture) == names.end())
-            names.push_back(std::move(picture));
+        if (const std::optional<MaterialAsset> material = MaterialLibrary::Get(name))
+            for (const std::string* picture : material->Pictures())
+                if (!picture->empty() && std::ranges::find(names, *picture) == names.end()) names.push_back(*picture);
     }
     // A game with every image in the atlas already.
     if (!lateTexturesEnabled) names.clear();
@@ -1051,6 +1084,9 @@ void RendererCore::ServiceLateTextures() {
         spdlog::info("The atlas's spare room is used up: rebuilding it with the late textures");
         atlasSignature = 0;
         if (!BuildTextureAtlasFromLevel()) spdlog::error("Failed to rebuild the texture atlas");
+        // Didn't fit: not again every frame.
+        for (const std::string& fileName : names)
+            if (!backgroundAtlas && !textureRegionIndexByName.contains(fileName)) unresolvedLevelTextures.insert(fileName);
         return;
     }
 
@@ -1398,7 +1434,9 @@ void RendererCore::UpdateMaterialTextures() {
 
         std::string error;
         const DecodedImage* image = path.empty() ? nullptr : GetDecodedImage(path, &error);
-        DestroyTextureGpu(texture.id);
+        // Dropped, not kept: a colour being dragged comes here every frame, and
+        // EditorTextureCache asks for the id again after this.
+        DropTextureGpu(texture.id);
         texture = {};
         if (image == nullptr) return true; // no picture (yet); its slot stays empty
 

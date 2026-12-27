@@ -54,6 +54,13 @@ void Vulkan::DestroyTextureGpu(const unsigned id) {
     freeStandaloneIds.push_back(id);
 }
 
+void Vulkan::DropTextureGpu(const unsigned id) {
+    if (id == 0 || id > standaloneTextures.size() || standaloneTextures[id - 1].image == VK_NULL_HANDLE) return;
+
+    DeferDestroyImage(standaloneTextures[id - 1]);
+    freeStandaloneIds.push_back(id);
+}
+
 ImTextureID Vulkan::TextureImGuiID(const unsigned id) const {
     if (id == 0 || id > standaloneTextures.size()) return ImTextureID{};
 

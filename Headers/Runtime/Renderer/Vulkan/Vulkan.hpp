@@ -341,6 +341,7 @@ protected:
 
     unsigned UploadTextureGpu(const void* pixels, int width, int height) override;
     void DestroyTextureGpu(unsigned id) override;
+    void DropTextureGpu(unsigned id) override;
     [[nodiscard]] ImTextureID TextureImGuiID(unsigned id) const override;
 
     void AddGlyphPageGpu() override;

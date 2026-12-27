@@ -80,7 +80,7 @@ struct TextureRegion {
     vec4 data;
     vec4 skyCap; // RendererGpu::GPUTextureRegion::skyCap
     // x = the first mip level's entry (textureRegions[uTextureCount + x]), y = level count.
-    // w = 0, or a material's entry in the same list + 1 (uvRect.rgb = its colour).
+    // w = 0, or a material's entry in the same list + 1 (uvRect.rgb = its colour, the rest: ReadLook, ReadGlow).
     vec4 mip;
 };
 
@@ -426,10 +426,72 @@ float LightShadow(SceneLight light, vec3 toLight, vec3 normal, bool facing) {
     return lit / 9.0;
 }
 
+// What a material (.mat) says about how Lights fall on this pixel.
+struct Look {
+    vec3 normal;    // the way the pixel faces, bumps and all
+    vec3 face;      // the way the surface does, also a sprite's that turns to the camera
+    bool bumped;    // it has a normal map
+    float specular; // how bright a highlight is, 0 = none
+    float exponent; // how fast it falls off
+};
+
+const Look PLAIN_LOOK = Look(vec3(0.0), vec3(0.0), false, 0.0, 1.0);
+
+// Before any discard: it takes derivatives. `normal` is the surface's, 0 for
+// a sprite that turns to the camera.
+Look ReadLook(int textureIndex, vec2 uv, bool repeatUV, vec3 normal) {
+    Look look = PLAIN_LOOK;
+
+    int list = int(vLightNormal.w);
+    if (uFullbright != 0 || list < 0 || list >= uLightListCount || sceneLightLists[list * 2 + 1] == 0) return look;
+    if (textureIndex < 0 || textureIndex >= uTextureCount || textureRegions[textureIndex].mip.w < 0.5) return look;
+
+    TextureRegion material = textureRegions[uTextureCount + int(textureRegions[textureIndex].mip.w) - 1];
+    int map = int(material.data.x) - 1;
+    if (map < 0 && material.skyCap.y <= 0.0) return look;
+
+    vec3 dPdx = dFdx(vWorldPos), dPdy = dFdy(vWorldPos);
+    vec2 duvdx = dFdx(uv), duvdy = dFdy(uv);
+
+    vec3 face = normal;
+    if (dot(face, face) < 0.000001) {
+        face = cross(dPdx, dPdy);
+        float size = dot(face, face);
+        if (size <= 0.0) return look;
+        face *= inversesqrt(size);
+        if (dot(face, uCameraWorldPos - vWorldPos) < 0.0) face = -face;
+    }
+
+    look.normal = face;
+    look.face = face;
+    look.specular = material.skyCap.y;
+    look.exponent = material.skyCap.x;
+    if (map < 0) return look;
+
+    // The ways the picture's right and down go on the surface, however it's
+    // flipped, scaled or sloped.
+    vec3 acrossY = cross(dPdy, face), acrossX = cross(face, dPdx);
+    float turn = dot(dPdx, acrossY) < 0.0 ? -1.0 : 1.0;
+    vec3 right = (acrossY * duvdx.x + acrossX * duvdy.x) * turn;
+    vec3 down = (acrossY * duvdx.y + acrossX * duvdy.y) * turn;
+    float rightSize = dot(right, right), downSize = dot(down, down);
+    if (rightSize <= 0.0 || downSize <= 0.0) return look;
+
+    // Red = right, green = up. 128 is exactly flat.
+    vec2 localUV = repeatUV ? fract(uv) : clamp(uv, vec2(0.0), vec2(1.0));
+    vec2 lean = clamp((SamplePicture(textureRegions[map], localUV, duvdx, duvdy).rg * 255.0 - 128.0) / 127.0, -1.0, 1.0);
+    float outward = sqrt(max(1.0 - dot(lean, lean), 0.0025));
+    lean *= material.data.yz;
+
+    look.normal = normalize(right * inversesqrt(rightSize) * lean.x - down * inversesqrt(downSize) * lean.y + face * outward);
+    look.bumped = true;
+    return look;
+}
+
 // `lit` plus the Lights shining on this pixel of a surface whose texture is
 // `surface`. They add to the sector's light and don't fade with the
 // distance to the camera, so a lamp shows in the dark from afar.
-vec4 AddLights(vec4 lit, vec3 surface, vec3 normal, bool applyWallAO) {
+vec4 AddLights(vec4 lit, vec3 surface, vec3 normal, bool applyWallAO, Look look) {
     int list = int(vLightNormal.w);
     if (uFullbright != 0 || list < 0 || list >= uLightListCount) return lit;
 
@@ -439,6 +501,8 @@ vec4 AddLights(vec4 lit, vec3 surface, vec3 normal, bool applyWallAO) {
 
     bool facing = dot(normal, normal) > 0.000001;
     vec3 total = vec3(0.0);
+    vec3 highlights = vec3(0.0);
+    vec3 toCamera = look.specular > 0.0 ? normalize(uCameraWorldPos - vWorldPos) : vec3(0.0);
 
     for (int i = 0; i < count; ++i) {
         SceneLight light = sceneLights[sceneLightLists[first + i]];
@@ -454,25 +518,88 @@ vec4 AddLights(vec4 lit, vec3 surface, vec3 normal, bool applyWallAO) {
         float fade = 1.0 - distanceSquared / rangeSquared;
         float strength = fade * fade;
 
-        if (facing) strength *= max(dot(normal, toLight), 0.0);
+        float reached = strength; // whichever way the surface faces
+        vec3 from = toLight;
+
+        float direct = facing ? max(dot(normal, toLight), 0.0) : 1.0;
+        if (look.bumped || look.specular > 0.0) {
+            // A sprite that turns to the camera is lit from behind as well:
+            // its light always comes from the front a little.
+            if (!facing) {
+                float ahead = dot(look.face, toLight);
+                from = normalize(toLight + look.face * (max(abs(ahead), 0.5) - ahead));
+            }
+
+            // A bump never catches a light that is behind its surface, and
+            // where it's flat this is just `direct`.
+            if (look.bumped) {
+                float bump = max(dot(look.normal, from), 0.0);
+                direct = facing ? min(bump, direct * 8.0) : bump / dot(look.face, from);
+            }
+        }
+        strength *= direct;
 
         float outer = light.directionOuter.w;
         if (outer > -1.5) {
             float inner = max(light.colorInner.w, outer + 0.0001);
-            strength *= smoothstep(outer, inner, dot(-toLight, light.directionOuter.xyz));
+            float cone = smoothstep(outer, inner, dot(-toLight, light.directionOuter.xyz));
+            strength *= cone;
+            reached *= cone;
         }
 
-        if (uLightSteps > 0) strength = floor(strength * float(uLightSteps) + 0.5) / float(uLightSteps);
+        float highlight = 0.0;
+        if (look.specular > 0.0 && direct > 0.0) {
+            vec3 halfway = from + toCamera;
+            float aligned = max(dot(look.normal, halfway), 0.0) * inversesqrt(max(dot(halfway, halfway), 0.000001));
+            highlight = reached * look.specular * pow(aligned, look.exponent) * min(direct * 8.0, 1.0);
+        }
 
-        if (strength > 0.0) strength *= LightShadow(light, toLight, normal, facing);
+        if (uLightSteps > 0) {
+            strength = floor(strength * float(uLightSteps) + 0.5) / float(uLightSteps);
+            highlight = floor(highlight * float(uLightSteps) + 0.5) / float(uLightSteps);
+        }
+
+        if (strength > 0.0 || highlight > 0.0) {
+            float shadow = LightShadow(light, toLight, normal, facing);
+            strength *= shadow;
+            highlight *= shadow;
+        }
 
         total += light.colorInner.rgb * strength;
+        highlights += light.colorInner.rgb * highlight;
     }
 
-    if (applyWallAO) total *= GetWallAmbientOcclusion();
+    if (applyWallAO) {
+        float edges = GetWallAmbientOcclusion();
+        total *= edges;
+        highlights *= edges;
+    }
 
     // A dark sector's own light can be below zero.
-    return vec4(max(lit.rgb, vec3(0.0)) + surface * max(vLightTint, vec3(0.0)) * total, lit.a);
+    return vec4(max(lit.rgb, vec3(0.0)) + surface * max(vLightTint, vec3(0.0)) * total + highlights, lit.a);
+}
+
+// What of this pixel a material (.mat) keeps bright, `surface` being its
+// texture's colour. Before any discard: it takes derivatives.
+vec3 ReadGlow(int textureIndex, vec2 uv, bool repeatUV, vec3 surface) {
+    if (textureIndex < 0 || textureIndex >= uTextureCount || textureRegions[textureIndex].mip.w < 0.5) return vec3(0.0);
+
+    TextureRegion material = textureRegions[uTextureCount + int(textureRegions[textureIndex].mip.w) - 1];
+    if (material.skyCap.z <= 0.0) return vec3(0.0);
+
+    int map = int(material.skyCap.w) - 1;
+    if (map >= 0) {
+        vec2 localUV = repeatUV ? fract(uv) : clamp(uv, vec2(0.0), vec2(1.0));
+        vec4 glow = SamplePicture(textureRegions[map], localUV, dFdx(uv), dFdy(uv));
+        surface = glow.rgb * glow.a;
+    }
+    return surface * material.skyCap.z * max(vLightTint, vec3(0.0));
+}
+
+// Never darker than its glow: not by the sector, the distance or an edge. In
+// the light a glow of 1 changes nothing.
+vec4 ApplyGlow(vec4 lit, vec3 glow) {
+    return vec4(max(lit.rgb, glow), lit.a);
 }
 
 vec3 LitModelNormal() {
@@ -547,10 +674,12 @@ void main() {
         }
 
         vec4 texColor = SampleTexture(vFlatTextureIndex, vFlatUV, true);
+        Look look = ReadLook(vFlatTextureIndex, vFlatUV, true, vLightNormal.xyz);
+        vec3 glow = ReadGlow(vFlatTextureIndex, vFlatUV, true, texColor.rgb);
 
         if (texColor.a < 0.1) discard;
 
-        FragColor = FinishWorldColor(ApplySurfaceMetaData(AddLights(ApplyLighting(texColor * vColor * vHookColor, false), texColor.rgb, vLightNormal.xyz, false)));
+        FragColor = FinishWorldColor(ApplySurfaceMetaData(ApplyGlow(AddLights(ApplyLighting(texColor * vColor * vHookColor, false), texColor.rgb, vLightNormal.xyz, false, look), glow)));
         return;
     }
     else if (renderMode == RENDER_WALL) {
@@ -560,10 +689,12 @@ void main() {
         }
 
         vec4 texColor = SampleTexture(vTextureIndex, vWallUV, true);
+        Look look = ReadLook(vTextureIndex, vWallUV, true, vLightNormal.xyz);
+        vec3 glow = ReadGlow(vTextureIndex, vWallUV, true, texColor.rgb);
 
         if (texColor.a < 0.1) discard;
 
-        FragColor = FinishWorldColor(ApplySurfaceMetaData(AddLights(ApplyLighting(texColor * vColor * vHookColor, true), texColor.rgb, vLightNormal.xyz, true)));
+        FragColor = FinishWorldColor(ApplySurfaceMetaData(ApplyGlow(AddLights(ApplyLighting(texColor * vColor * vHookColor, true), texColor.rgb, vLightNormal.xyz, true, look), glow)));
         return;
     }
     else if (renderMode == RENDER_SPRITE) {
@@ -576,10 +707,12 @@ void main() {
         }
 
         vec4 texColor = SampleTexture(vSpriteTextureIndex, vSpriteUV, false);
+        Look look = ReadLook(vSpriteTextureIndex, vSpriteUV, false, vLightNormal.xyz);
+        vec3 glow = ReadGlow(vSpriteTextureIndex, vSpriteUV, false, texColor.rgb);
 
         if (texColor.a < 0.1) discard;
 
-        FragColor = FinishWorldColor(ApplySurfaceMetaData(AddLights(ApplyLighting(texColor * vColor * vHookColor, false), texColor.rgb, vLightNormal.xyz, false)));
+        FragColor = FinishWorldColor(ApplySurfaceMetaData(ApplyGlow(AddLights(ApplyLighting(texColor * vColor * vHookColor, false), texColor.rgb, vLightNormal.xyz, false, look), glow)));
         return;
     }
     else if (renderMode == RENDER_MODEL) {
@@ -589,7 +722,7 @@ void main() {
         if (color.a < 0.1) discard;
 
         vec4 lit = ApplyLighting(vec4(color.rgb * vColor.rgb * vHookColor.rgb * GetModelShade(), color.a * vHookColor.a), false);
-        FragColor = FinishWorldColor(ApplySurfaceMetaData(AddLights(lit, color.rgb, LitModelNormal(), false)));
+        FragColor = FinishWorldColor(ApplySurfaceMetaData(AddLights(lit, color.rgb, LitModelNormal(), false, PLAIN_LOOK)));
         return;
     }
     else if (renderMode == RENDER_COLLIDER || renderMode == RENDER_EDITOR_GIZMO || renderMode == RENDER_GATEWAY) {

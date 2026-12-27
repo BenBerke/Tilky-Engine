@@ -351,7 +351,10 @@ namespace RendererGpu {
         // x = its first mip level's entry in the level list (stored after the
         // regions in the same buffer: index uTextureCount + x), y = level count.
         // z = 1 when some of it is see-through.
-        // w = 0, or a material's entry in the same list + 1: uvRect.rgb = its colour.
+        // w = 0, or a material's entry in the same list + 1: uvRect.rgb = its colour,
+        // data.x = its normal map's region + 1 (0 = none), data.y, z = that one's
+        // strength across and up, skyCap.x, y = its highlight's power and strength,
+        // skyCap.z = how much it glows (0 = not), w = its glow map's region + 1 (0 = all of it).
         // A level entry uses uvRect and data.y (page) only.
         Vector4 mip;
     };
@@ -464,6 +467,8 @@ protected:
     // A standalone RGBA8 texture, mipmapped and repeating. Returns its id (not 0).
     virtual unsigned UploadTextureGpu(const void* pixels, int width, int height) = 0;
     virtual void DestroyTextureGpu(unsigned id) = 0;
+    // For one whose ImGui id nobody keeps past this frame.
+    virtual void DropTextureGpu(const unsigned id) { DestroyTextureGpu(id); }
     [[nodiscard]] virtual ImTextureID TextureImGuiID(unsigned id) const = 0;
 
     // The glyph atlas: GLYPH_PAGE_SIZE square single-channel pages, cleared to 0.
@@ -574,6 +579,7 @@ protected:
 
     // Materials (.mat) have a region of their own beside their picture's.
     bool PlaceMaterial(const std::string& name);
+    [[nodiscard]] bool MapMissing(const std::string& name) const;
     bool AddLevelMaterials();      // true when it added one
     bool UpdateChangedMaterials(); // true when one changed
     std::set<std::string> atlasMaterials; // every one the atlas should hold, also ones without a picture

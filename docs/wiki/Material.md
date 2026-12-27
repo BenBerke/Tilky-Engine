@@ -1,7 +1,7 @@
 # Material (.mat)
 
 A material is a small file that holds a picture and how it looks. Use one when you want the same
-picture in another color, or want to change how many walls and sprites look from one place.
+picture in another color, bumps or highlights that react to Lights, parts that glow, or want to change how many walls and sprites look from one place.
 
 Materials are optional. A plain `.png` works everywhere, and most textures never need one.
 
@@ -23,9 +23,37 @@ small badge, and **Show: Materials** lists only them.
 |---|---|
 | **Texture** | The picture. It stays its own file, so you can keep editing it in your paint program. |
 | **Color** | Multiplies the picture. White leaves it as it is. The wall's or sprite's own color goes on top. |
+| **Normal Map** | A picture of the texture's bumps, usually blue and purple. Empty is flat. |
+| **Normal Strength** | How deep the bumps look, 0 to 2. |
+| **Flip Up/Down** | Tick it if bumps look like dents. Normal maps made for DirectX have up and down swapped. |
+| **Specular Strength** | How bright a Light's highlight is, 0 to 1. 0 is none. |
+| **Shininess** | Low is a wide, soft highlight. High is a small, sharp one. |
+| **Glow Map** | A picture of the parts that stay bright in the dark, in the color they glow. Black doesn't glow. |
+| **Glow Strength** | How bright they stay, 0 to 2. 0 is off, 1 is as the picture is. |
 
 Everything else stays on the wall, floor or sprite: offset, scale, flip, scrolling and how
 see-through it is. One brick material fits every wall.
+
+## Bumps and highlights
+
+A normal map and a highlight only show where a [Light](Light.md) shines. The sector's own light has
+no direction, so a room without a Light looks the same as with the plain picture.
+
+- The preview puts a light over the material. Move the mouse over it to move the light.
+- A normal map can have another size than the texture. For pixel art, give it the same chunky
+  pixels, or the light looks too smooth on it.
+- A sprite that turns to face the camera takes its bumps with it.
+- UI images and skies show only the texture and the color.
+
+## Glow
+
+Use a glow map for screens, buttons, lava cracks and monster eyes. Draw a picture that is black
+everywhere except the parts that glow.
+
+- It needs no Light. The glowing parts ignore the sector's darkness, and the darkening with distance.
+- With no glow map, **Glow Strength** makes the whole texture glow. Good for lava and fireballs.
+- It doesn't light up what is around it. Put a [Light](Light.md) next to it for that.
+- In a bright room a strength of 1 changes little: the surface is already bright.
 
 ## Good to know
 

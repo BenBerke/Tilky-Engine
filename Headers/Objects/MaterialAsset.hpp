@@ -1,6 +1,8 @@
 #ifndef TILKY_ENGINE_MATERIALASSET_HPP
 #define TILKY_ENGINE_MATERIALASSET_HPP
 
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -17,8 +19,43 @@ struct MaterialAsset {
     std::string texture; // the picture, Assets-relative with its extension. Never another .mat
     Vector3 color = {1.0f, 1.0f, 1.0f}; // multiplies the picture; how see-through it is stays with its user
 
+    // How Lights fall on it. Nothing else has a direction, so without a Light it looks the same.
+    std::string normalMap; // a picture of its bumps, named like texture; empty = flat
+    float normalStrength = 1.0f; // 0..MAX_NORMAL_STRENGTH
+    bool normalFlipY = false; // made for DirectX: its green goes down, not up
+    float specularStrength = 0.0f; // 0..1, how bright a Light's highlight is
+    float shininess = 0.5f; // 0..1, how small and sharp the highlight is
+
+    // What stays bright however dark it is.
+    std::string glowMap; // a picture of what glows and in which colour, black = doesn't; empty = all of texture
+    float glowStrength = 0.0f; // 0..MAX_GLOW_STRENGTH, 0 = nothing glows
+
+    static constexpr float MAX_NORMAL_STRENGTH = 2.0f;
+    static constexpr float MAX_GLOW_STRENGTH = 2.0f;
+
+    // Every field that names a picture. Some may be empty.
+    [[nodiscard]] std::array<std::string*, 3> Pictures() { return {&texture, &normalMap, &glowMap}; }
+    [[nodiscard]] std::array<const std::string*, 3> Pictures() const { return {&texture, &normalMap, &glowMap}; }
+
+    // A picture was moved or renamed. True when this named it.
+    bool RenamePicture(const std::string& oldReference, const std::string& newReference) {
+        bool named = false;
+        for (std::string* picture : Pictures()) {
+            if (*picture != oldReference) continue;
+            *picture = newReference;
+            named = true;
+        }
+        return named;
+    }
+
+    // The power the highlight falls off with (Blinn-Phong): 2 to 2048.
+    [[nodiscard]] float SpecularExponent() const { return std::exp2(1.0f + 10.0f * shininess); }
+
     bool operator==(const MaterialAsset& other) const {
-        return texture == other.texture && color.x == other.color.x && color.y == other.color.y && color.z == other.color.z;
+        return texture == other.texture && color.x == other.color.x && color.y == other.color.y && color.z == other.color.z &&
+               normalMap == other.normalMap && normalStrength == other.normalStrength && normalFlipY == other.normalFlipY &&
+               specularStrength == other.specularStrength && shininess == other.shininess &&
+               glowMap == other.glowMap && glowStrength == other.glowStrength;
     }
 };
 
@@ -31,8 +68,8 @@ namespace MaterialIO {
     bool Load(const std::filesystem::path& file, MaterialAsset& outAsset, std::string* errorMessage = nullptr);
     bool Save(const std::filesystem::path& file, const MaterialAsset& asset, std::string* errorMessage = nullptr);
 
-    // The picture was moved or renamed: rewrites every .mat in the project
-    // that names it. Returns how many.
+    // A picture was moved or renamed: rewrites every .mat in the project
+    // that names it, also as its normal or glow map. Returns how many.
     int RenameTextureReferenceInProject(const std::string& oldReference, const std::string& newReference);
 }
 

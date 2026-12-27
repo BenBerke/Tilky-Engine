@@ -79,6 +79,17 @@ namespace MaterialIO {
 
             if (const json color = data.value("color", json::array()); color.size() == 3)
                 asset.color = {color[0].get<float>(), color[1].get<float>(), color[2].get<float>()};
+
+            const MaterialAsset defaults;
+            asset.normalMap = data.value("normalMap", std::string{});
+            if (IsMaterial(asset.normalMap)) asset.normalMap.clear();
+            asset.normalStrength = std::clamp(data.value("normalStrength", defaults.normalStrength), 0.0f, MaterialAsset::MAX_NORMAL_STRENGTH);
+            asset.normalFlipY = data.value("normalFlipY", defaults.normalFlipY);
+            asset.specularStrength = std::clamp(data.value("specularStrength", defaults.specularStrength), 0.0f, 1.0f);
+            asset.shininess = std::clamp(data.value("shininess", defaults.shininess), 0.0f, 1.0f);
+            asset.glowMap = data.value("glowMap", std::string{});
+            if (IsMaterial(asset.glowMap)) asset.glowMap.clear();
+            asset.glowStrength = std::clamp(data.value("glowStrength", defaults.glowStrength), 0.0f, MaterialAsset::MAX_GLOW_STRENGTH);
             outAsset = std::move(asset);
         }
         catch (const std::exception& e) {
@@ -94,7 +105,14 @@ namespace MaterialIO {
         try {
             bsonData = json::to_bson({{"version", MATERIAL_FORMAT_VERSION},
                                       {"texture", asset.texture},
-                                      {"color", json::array({asset.color.x, asset.color.y, asset.color.z})}});
+                                      {"color", json::array({asset.color.x, asset.color.y, asset.color.z})},
+                                      {"normalMap", asset.normalMap},
+                                      {"normalStrength", asset.normalStrength},
+                                      {"normalFlipY", asset.normalFlipY},
+                                      {"specularStrength", asset.specularStrength},
+                                      {"shininess", asset.shininess},
+                                      {"glowMap", asset.glowMap},
+                                      {"glowStrength", asset.glowStrength}});
         }
         catch (const std::exception& e) {
             SetMaterialError(errorMessage, "Failed to encode material " + file.string() + ": " + e.what());
@@ -132,9 +150,8 @@ namespace MaterialIO {
                 spdlog::warn("Texture rename: skipped a material that could not be read: {}", error);
                 continue;
             }
-            if (asset.texture != oldReference) continue;
+            if (!asset.RenamePicture(oldReference, newReference)) continue;
 
-            asset.texture = newReference;
             if (!Save(file, asset, &error)) {
                 spdlog::error("Texture rename: {}", error);
                 continue;

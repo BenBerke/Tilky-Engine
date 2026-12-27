@@ -22,7 +22,7 @@ Reference pages for everything you can place in a level and everything a Lua scr
 | [Entity](Entity.md) | Anything placed in a level: the player, an enemy, a pickup, a HUD label. It is a name, tags and a set of components. |
 | [Sector](Sector.md) | A room: a 2D shape on the map with floors, ceilings and a light. Sectors can have scripts too. |
 | [Wall](Wall.md) | One edge of a sector. It has a texture and a colour, and it can be a solid wall or an opening to the next sector. |
-| [Material](Material.md) | A `.mat` file: a picture and its color, used anywhere a picture is. |
+| [Material](Material.md) | A `.mat` file: a picture, its color, bumps, highlights and glow, used anywhere a picture is. |
 
 ## Components
 

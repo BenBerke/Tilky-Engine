@@ -1350,14 +1350,12 @@ void ApplyVertexHook() {
     v.state = hookState;
     v.ceiling = hookCeiling;
 
-    // What Lights shine on goes through it too, as the colour, so a tint it
-    // gives also tints them.
-    if (uLightListCount > 0) {
-        VertexData tint = v;
-        tint.color.rgb = vLightTint;
-        Vertex(tint);
-        vLightTint = tint.color.rgb;
-    }
+    // What Lights shine on, and what glows, goes through it too, as the
+    // colour, so a tint it gives also tints them.
+    VertexData tint = v;
+    tint.color.rgb = vLightTint;
+    Vertex(tint);
+    vLightTint = tint.color.rgb;
 
     Vertex(v);
 

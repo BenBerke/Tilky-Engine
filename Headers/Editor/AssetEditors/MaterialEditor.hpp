@@ -1,6 +1,7 @@
 #ifndef TILKY_ENGINE_MATERIALEDITOR_HPP
 #define TILKY_ENGINE_MATERIALEDITOR_HPP
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -24,10 +25,21 @@ public:
     // The Asset Browser moved or renamed a .mat: keep editing it there.
     void OnFileMoved(const std::filesystem::path& oldAbsolutePath, const std::filesystem::path& newAbsolutePath);
 
-    // The same for a picture: open files name it too, unsaved ones included.
+    // The same for a picture: open files name them too, unsaved ones included.
     void RenameTextureReference(const std::string& oldReference, const std::string& newReference);
 
 private:
+    // An image scaled to PREVIEW_CELLS squared, RGBA8. Empty when it can't be read.
+    struct PreviewPicture {
+        std::string name;
+        std::filesystem::file_time_type writeTime{};
+        std::vector<unsigned char> pixels;
+        int width = 0; // the file's
+        int height = 0;
+
+        bool Update(const std::string& newName); // true when it changed
+    };
+
     struct Document {
         int id = 0; // keeps ImGui window IDs apart
         std::filesystem::path path;
@@ -40,10 +52,23 @@ private:
         bool open = true;
         bool focusRequested = true;
         bool closePromptRequested = false;
+
+        // The preview with a light over it: its pictures at the preview's
+        // size, and what it was last worked out for.
+        PreviewPicture picture;
+        PreviewPicture normalMap;
+        PreviewPicture glowMap;
+        MaterialAsset litAsset;
+        float lightX = 0.3f; // 0..1 across the preview, follows the mouse
+        float lightY = 0.25f;
+        float litX = -1.0f;
+        float litY = -1.0f;
+        std::vector<std::uint32_t> lit; // PREVIEW_CELLS squared, ImGui's colours
     };
 
     void DrawDocumentWindow(Document& document);
-    void DrawPreview(const Document& document);
+    void DrawPreview(Document& document);
+    static void DrawLitPicture(Document& document, float x, float y, float width, float height);
     void DrawFields(Document& document);
     void DrawClosePrompt(Document& document);
     bool Save(Document& document);
