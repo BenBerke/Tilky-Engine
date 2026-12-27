@@ -2439,13 +2439,9 @@ namespace {
         {
             const std::string tooltip = Get("settings.rendering.tooltip.shadow_resolution");
             SettingRow(Get("settings.rendering.shadow_resolution"), tooltip.c_str());
-            if (SearchCombo::Begin("##ShadowResolution", std::to_string(level.rendererSettings.shadowResolution).c_str())) {
-                for (int size = MIN_SHADOW_RESOLUTION; size <= MAX_SHADOW_RESOLUTION; size *= 2)
-                    if (SearchCombo::Item(std::to_string(size).c_str(), level.rendererSettings.shadowResolution == size)) {
-                        level.rendererSettings.shadowResolution = size;
-                        hasUnsavedChanges = true;
-                    }
-                SearchCombo::End();
+            if (ImGui::DragInt("##ShadowResolution", &level.rendererSettings.shadowResolution, 4.0f, MIN_SHADOW_RESOLUTION, MAX_SHADOW_RESOLUTION)) {
+                level.rendererSettings.shadowResolution = std::clamp(level.rendererSettings.shadowResolution, MIN_SHADOW_RESOLUTION, MAX_SHADOW_RESOLUTION);
+                hasUnsavedChanges = true;
             }
             HoverTooltip(tooltip.c_str());
         }

@@ -525,7 +525,7 @@ void Vulkan::DrawPostTriangle() {
     state.depthTest = false;
     state.depthWrite = false;
     state.blend = false;
-    state.cull = false;
+    state.cull = VK_CULL_MODE_NONE;
     state.stencilTest = false;
     state.scissorTest = false;
     state.polygonOffset = false;

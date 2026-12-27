@@ -1198,7 +1198,7 @@ bool Vulkan::PrepareDraw(const VkPrimitiveTopology topology) {
     const VkRect2D scissor = ToVulkanRect(state.scissorTest ? state.scissor : full, target.width, target.height);
     vkCmdSetScissor(commands, 0, 1, &scissor);
 
-    vkCmdSetCullMode(commands, state.cull ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE);
+    vkCmdSetCullMode(commands, state.cull);
     vkCmdSetFrontFace(commands, VK_FRONT_FACE_COUNTER_CLOCKWISE);
     vkCmdSetDepthTestEnable(commands, state.depthTest ? VK_TRUE : VK_FALSE);
     // GL writes no depth while its test is off.

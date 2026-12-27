@@ -603,6 +603,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Objects/Event.cpp
         src/Objects/Dispatch.cpp
         src/Objects/FlipbookAsset.cpp
+        src/Objects/MaterialAsset.cpp
         src/Objects/ModelAnimationAsset.cpp
         src/Objects/Prefab.cpp
         src/Objects/SectorPreset.cpp
@@ -976,6 +977,7 @@ set(TILKY_EDITOR_SOURCES
         src/Editor/AssetBrowser/ModelPreview.cpp
         src/Editor/AssetBrowser/AssetBrowser.cpp
         src/Editor/AssetEditors/FlipbookEditor.cpp
+        src/Editor/AssetEditors/MaterialEditor.cpp
         src/Editor/AssetEditors/ModelAnimationEditor.cpp
         src/Editor/AssetEditors/PrefabEditor.cpp
         src/Editor/AssetEditors/VisualScriptEditor.cpp

@@ -19,6 +19,7 @@
 #include "Headers/Engine/AssetFS.hpp"
 #include "Headers/Engine/AssetFSImage.hpp"
 #include "Headers/Engine/AssetFileIndex.hpp"
+#include "Headers/Objects/MaterialAsset.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Renderer/EmbeddedShaders.hpp"
 #include "Headers/Runtime/RuntimeEditor/EditorFunctions.hpp"
@@ -1018,8 +1019,10 @@ std::set<std::string> TextureAssets() {
 
 bool LoadTextureImage(const std::string& texture, const bool bottomRowFirst, TextureImage& out, std::string& error) {
     out = {};
-    const fs::path path = ProjectManager::GetAssetsPath() / fs::path(texture).lexically_normal();
-    if (texture.empty() || !AssetFS::IsFile(path)) {
+    // A material here is just its picture.
+    const std::string picture = MaterialLibrary::PictureOf(texture);
+    const fs::path path = ProjectManager::GetAssetsPath() / fs::path(picture).lexically_normal();
+    if (picture.empty() || !AssetFS::IsFile(path)) {
         error = "there's no such image in Assets";
         return false;
     }

@@ -1349,7 +1349,7 @@ void Vulkan::BeginFrame() {
     state.depthTest = true;
     state.depthCompare = VK_COMPARE_OP_GREATER;
     state.depthWrite = true;
-    state.cull = false;
+    state.cull = VK_CULL_MODE_NONE;
     state.stencilWriteMask = 0xFF;
 
     BeginRendering(true, {1.0f, 1.0f, 1.0f, 1.0f}, true);

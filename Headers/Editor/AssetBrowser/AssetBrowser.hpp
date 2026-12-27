@@ -19,6 +19,7 @@
 #include "Headers/Editor/CodeEditor/ScriptTypeCheck.hpp"
 
 #include "Headers/Editor/AssetEditors/FlipbookEditor.hpp"
+#include "Headers/Editor/AssetEditors/MaterialEditor.hpp"
 #include "Headers/Editor/AssetEditors/ModelAnimationEditor.hpp"
 #include "Headers/Editor/AssetEditors/VisualScriptEditor.hpp"
 #include "Headers/Editor/AssetEditors/PrefabEditor.hpp"
@@ -208,7 +209,8 @@ private:
     mutable std::optional<std::vector<std::string>> infoLines;
 };
 
-// Texture-kind files - .png/.jpg/.jpeg, see the extension registry in
+// Texture-kind files - .png/.jpg/.jpeg and materials (.mat), which are
+// taken wherever a picture is - see the extension registry in
 // AssetBrowser.cpp. Named for the asset's purpose (matching
 // AssetKind::Texture) rather than "PngEntry": the existing engine already
 // treats all three extensions identically as textures, and giving jpg/jpeg
@@ -217,6 +219,7 @@ class TextureEntry final : public GenericFileEntry {
 public:
     TextureEntry(std::filesystem::path absolutePath, std::filesystem::path relativePath, std::string displayName);
 
+    void OnDoubleClick(AssetBrowser& browser) override;
     void DrawContextMenu(AssetBrowser& browser) override;
     [[nodiscard]] AssetEntryType GetType() const override { return AssetEntryType::Texture; }
     [[nodiscard]] std::optional<std::string> GetThumbnailReference() const override { return textureReference; }
@@ -473,7 +476,13 @@ public:
     // already showing it). Every editor that hosts this browser draws the
     // windows with DrawFlipbookEditorWindows().
     void RequestOpenFlipbook(const std::filesystem::path& absolutePath);
-    void DrawFlipbookEditorWindows(); // and the model animation editor's
+    void DrawFlipbookEditorWindows(); // and the model animation and material editors'
+
+    // The same for a .mat.
+    void RequestOpenMaterial(const std::filesystem::path& absolutePath);
+    // Makes one for the picture next to it and opens it. Returns its
+    // reference, empty if it couldn't be written.
+    std::string CreateMaterialFor(const std::string& textureReference);
 
     // The same for a .modelanim.
     void RequestOpenModelAnimation(const std::filesystem::path& absolutePath);
@@ -760,6 +769,7 @@ private:
 
     FlipbookEditor flipbookEditor;
     ModelAnimationEditor modelAnimationEditor;
+    MaterialEditor materialEditor;
     VisualScriptEditor visualScriptEditor; // drawn with the script windows
     PrefabEditor prefabEditor;
 
@@ -987,6 +997,7 @@ private:
     using PendingCopy = std::vector<CopyItem>;
     std::optional<PendingCopy> pendingCopy;
     std::string pendingModelAnimation; // the model to make a .modelanim for
+    std::string pendingMaterial;       // the picture to make a .mat for
 
     // An entity dragged from a hierarchy or the canvas and dropped on the
     // browser: saved as a prefab into `destinationDirectory` by

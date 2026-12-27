@@ -541,6 +541,15 @@ enum class ShadowMode : std::uint8_t {
     OUTLINE = 2 // its own shape, away from each Light with castShadows
 };
 
+// Which of a Model's triangles aren't drawn. Its shadow doesn't go by this.
+enum class ModelCulling : std::uint8_t {
+    BACKFACE = 0,  // the ones seen from behind
+    FRONTFACE = 1, // the ones seen from the front: only the inside shows
+    BOTH = 2,      // all of them
+    NONE = 3       // for thin things like leaves and cloth
+};
+inline constexpr int MODEL_CULLING_COUNT = 4;
+
 struct ComponentModel {
     ID ownerID = static_cast<ID>(-1);
     ComponentInstanceID instanceID = INVALID_COMPONENT_INSTANCE_ID;
@@ -558,9 +567,7 @@ struct ComponentModel {
     // sector light), as a sprite's colour is. No alpha: models are opaque.
     Vector3 color = {1.0f, 1.0f, 1.0f};
 
-    // Off: triangles seen from behind are drawn too, for thin things like
-    // leaves and cloth.
-    bool backfaceCulling = true;
+    ModelCulling culling = ModelCulling::BACKFACE;
 
     ShadowMode shadow = ShadowMode::OUTLINE;
 

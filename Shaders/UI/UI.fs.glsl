@@ -14,6 +14,7 @@ struct TextureRegion {
     vec4 data;
     vec4 skyCap; // RendererGpu::GPUTextureRegion::skyCap
     // x = the first mip level's entry (textureRegions[uTextureCount + x]), y = level count.
+    // w = 0, or a material's entry in the same list + 1 (uvRect.rgb = its colour).
     vec4 mip;
 };
 
@@ -36,7 +37,7 @@ vec4 SampleAtlasLevel(TextureRegion region, int level, vec2 uv, float filterLod)
 }
 
 // `uv` 0..1 across the image (already wrapped or clamped), derivatives in the same units.
-vec4 SampleAtlasGrad(TextureRegion region, vec2 uv, vec2 duvdx, vec2 duvdy) {
+vec4 SamplePicture(TextureRegion region, vec2 uv, vec2 duvdx, vec2 duvdy) {
     vec2 dx = duvdx * region.data.zw;
     vec2 dy = duvdy * region.data.zw;
     float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-20)) + uAtlasMip.y;
@@ -55,6 +56,13 @@ vec4 SampleAtlasGrad(TextureRegion region, vec2 uv, vec2 duvdx, vec2 duvdy) {
     vec4 color = SampleAtlasLevel(region, lower, uv, filterLod);
     if (blend <= 0.002) return color;
     return mix(color, SampleAtlasLevel(region, min(lower + 1, int(lastLevel)), uv, filterLod), blend);
+}
+
+// The same with the material's colour, if it is one.
+vec4 SampleAtlasGrad(TextureRegion region, vec2 uv, vec2 duvdx, vec2 duvdy) {
+    vec4 color = SamplePicture(region, uv, duvdx, duvdy);
+    if (region.mip.w > 0.5) color.rgb *= textureRegions[uTextureCount + int(region.mip.w) - 1].uvRect.rgb;
+    return color;
 }
 
 layout(location = 0) out vec4 FragColor;

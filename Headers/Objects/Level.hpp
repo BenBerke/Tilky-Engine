@@ -304,7 +304,7 @@ struct RendererSettings {
     // Off: walls, or flats (floors and ceilings), are drawn from behind too.
     // The Scene view goes by its own toggle instead
     // (IRenderer::SetEditorBackfaceCulling), and Models by
-    // ComponentModel::backfaceCulling.
+    // ComponentModel::culling.
     bool wallBackfaceCulling = true;
     bool flatBackfaceCulling = true;
 };

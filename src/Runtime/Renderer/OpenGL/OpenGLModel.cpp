@@ -453,9 +453,9 @@ void OpenGL::BuildGpuModels() {
     ClearMaskOnly(MaskSource::Models);
 
     // Entities are grouped per asset so each mesh is drawn once, instanced,
-    // for every entity that uses its file. Ones without backface culling
-    // ([0]) need a draw of their own.
-    std::unordered_map<const GpuModelAsset*, size_t> batchIndexByAsset[2];
+    // for every entity that uses its file. Each ModelCulling
+    // needs a draw of its own.
+    std::unordered_map<const GpuModelAsset*, size_t> batchIndexByAsset[MODEL_CULLING_COUNT];
     std::vector<std::vector<GpuModelInstance>> instancesByBatch;
 
     // The game waits for its models: have them read side by side.
@@ -491,13 +491,13 @@ void OpenGL::BuildGpuModels() {
         // One whose parts are moved (a Model Animation) is drawn by itself.
         const bool posed = modelComponent.pose.parts.size() == asset->draws.size();
         size_t batchIndex = modelBatches.size();
-        if (!posed) batchIndex = batchIndexByAsset[modelComponent.backfaceCulling ? 1 : 0].try_emplace(asset, batchIndex).first->second;
+        if (!posed) batchIndex = batchIndexByAsset[static_cast<int>(modelComponent.culling)].try_emplace(asset, batchIndex).first->second;
 
         if (batchIndex == modelBatches.size()) {
             // Bones place a model at rest too.
             const ModelPose& pose = posed ? modelComponent.pose : asset->restPose;
             modelBatches.push_back({asset, 0, 0, pose.parts.empty() ? -1 : static_cast<int>(modelPartPoses.size()), static_cast<int>(modelBones.size()),
-                                    modelComponent.backfaceCulling});
+                                    modelComponent.culling});
             instancesByBatch.emplace_back();
             modelPartPoses.insert(modelPartPoses.end(), pose.parts.begin(), pose.parts.end());
             modelBones.insert(modelBones.end(), pose.bones.begin(), pose.bones.end());
@@ -569,12 +569,16 @@ void OpenGL::DrawGpuModels() const {
 
     glActiveTexture(GL_TEXTURE0 + MODEL_TEXTURE_UNIT);
 
-    glCullFace(GL_BACK);
-
     for (const GpuModelBatch& batch : modelBatches) {
-        // Light is blocked from either side.
-        if (batch.cullBackfaces && shadowPass == nullptr) glEnable(GL_CULL_FACE);
-        else glDisable(GL_CULL_FACE);
+        // Light is blocked from either side, whatever the culling.
+        const ModelCulling culling = shadowPass == nullptr ? batch.culling : ModelCulling::NONE;
+        if (culling == ModelCulling::BOTH) continue;
+
+        if (culling == ModelCulling::NONE) glDisable(GL_CULL_FACE);
+        else {
+            glEnable(GL_CULL_FACE);
+            glCullFace(culling == ModelCulling::FRONTFACE ? GL_FRONT : GL_BACK);
+        }
 
         glUniform1i(modelInstanceOffsetUniform, batch.firstInstance);
 

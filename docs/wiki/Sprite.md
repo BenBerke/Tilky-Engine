@@ -119,7 +119,7 @@ appear on the opposite sides from what you expected, swap E with W (and NE with 
 > outside `0..7` is ignored: getters return `""` and setters do nothing.
 
 Texture paths are the same strings the inspector stores, relative to `Assets` with the extension,
-e.g. `"Textures/Monsters/imp_front.png"`.
+e.g. `"Textures/Monsters/imp_front.png"`. A [material](Material.md) (`.mat`) works the same way.
 
 > **Any image in `Assets` can be switched to.** When the level loads, the engine packs every
 > `.png`, `.jpg` and `.jpeg` file under `Assets` into the texture atlas, so a script can switch to

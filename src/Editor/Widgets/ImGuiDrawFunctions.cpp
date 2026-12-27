@@ -10060,9 +10060,16 @@ namespace ImGuiDrawFunctions {
                 }
 
                 {
-                    PrefabField prefabField("backfaceCulling");
-                    CheckboxRow(Get("component.model.backface_culling").c_str(), &c->backfaceCulling);
-                    Tooltip(Get("editor.tooltip.component.model.backface_culling").c_str());
+                    PrefabField prefabField("culling");
+                    const std::string labels[MODEL_CULLING_COUNT] = {Get("component.model.culling.backface"), Get("component.model.culling.frontface"),
+                                                                     Get("component.model.culling.both"), Get("component.model.culling.none")};
+                    const int value = static_cast<int>(c->culling);
+                    if (SearchCombo::Begin(LabelRow(Get("component.model.culling")).c_str(), labels[value].c_str())) {
+                        for (int i = 0; i < MODEL_CULLING_COUNT; ++i)
+                            if (SearchCombo::Item(labels[i].c_str(), value == i)) c->culling = static_cast<ModelCulling>(i);
+                        SearchCombo::End();
+                    }
+                    Tooltip(Get("editor.tooltip.component.model.culling").c_str());
                 }
 
                 DrawShadowModeRow(c->shadow);

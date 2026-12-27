@@ -85,7 +85,7 @@ namespace OpenGLRendererInternal {
         GLsizei instanceCount = 0;
         int firstPose = -1; // into modelPartPoses, one per draw; -1 = placed by the draws themselves
         int firstBone = 0;  // into modelBones, where the pose's bones start
-        bool cullBackfaces = true; // ComponentModel::backfaceCulling
+        ModelCulling culling = ModelCulling::BACKFACE;
     };
 
     // Filtering, mipmaps, anisotropy and LOD range for the texture bound to

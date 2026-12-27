@@ -16,6 +16,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -340,6 +341,7 @@ namespace RendererGpu {
         // the textures whose file changed.
         std::filesystem::path path;
         std::filesystem::file_time_type writeTime{};
+        Vector3 tint = {1.0f, 1.0f, 1.0f}; // a material's colour, already in the pixels
     };
 
     struct GPUTextureRegion {
@@ -349,6 +351,7 @@ namespace RendererGpu {
         // x = its first mip level's entry in the level list (stored after the
         // regions in the same buffer: index uTextureCount + x), y = level count.
         // z = 1 when some of it is see-through.
+        // w = 0, or a material's entry in the same list + 1: uvRect.rgb = its colour.
         // A level entry uses uvRect and data.y (page) only.
         Vector4 mip;
     };
@@ -399,6 +402,7 @@ namespace RendererGpu {
 class RendererCore : public IRenderer {
 public:
     int CreateTexture(const std::string& fileName) override;
+    void UpdateMaterialTextures() override;
 
     void RefreshTexturesFromLevel() override;
     void RefreshTexturesIfLevelNeedsNew() override;
@@ -568,6 +572,15 @@ protected:
     [[nodiscard]] static Vector4 AtlasMipSettings(const TextureSampling& sampling);
     void ServiceLateTextures();
 
+    // Materials (.mat) have a region of their own beside their picture's.
+    bool PlaceMaterial(const std::string& name);
+    bool AddLevelMaterials();      // true when it added one
+    bool UpdateChangedMaterials(); // true when one changed
+    std::set<std::string> atlasMaterials; // every one the atlas should hold, also ones without a picture
+    std::uint64_t atlasMaterialsGeneration = 0; // MaterialLibrary::Generation() they're from
+    std::uint32_t atlasMaterialsVersion = 0;    // for the shadows: a picture's holes may have changed
+    std::uint64_t materialTexturesGeneration = 0;
+
     // A model that failed to load may have been imported or fixed since; a
     // full refresh clears this (the backends' model code fills it).
     std::unordered_set<std::string> failedModelFiles;
@@ -587,7 +600,7 @@ protected:
     [[nodiscard]] int GetTextureCount() const;
     void DestroyAllTextures();
     // Loads `path` into a new texture. False (and `out` untouched) if it can't be read.
-    bool LoadTextureFile(const std::filesystem::path& path, GPUTexture& out);
+    bool LoadTextureFile(const std::filesystem::path& path, GPUTexture& out, const Vector3& tint = {1.0f, 1.0f, 1.0f});
     // The texture for RGBA8 pixels, set up as LoadTextureFile's are.
     void UploadTexturePixels(const std::filesystem::path& path, const void* pixels, int width, int height, GPUTexture& out);
     // The atlas and its regions only, not the standalone textures.

@@ -168,7 +168,7 @@ namespace VulkanInternal {
         VkCompareOp depthCompare = VK_COMPARE_OP_LESS;
         bool blend = false;
         Blend blendFunc = Blend::Alpha;
-        bool cull = false;
+        VkCullModeFlags cull = VK_CULL_MODE_NONE;
         bool stencilTest = false;
         VkCompareOp stencilCompare = VK_COMPARE_OP_ALWAYS;
         uint32_t stencilReference = 0;
@@ -228,7 +228,7 @@ namespace VulkanInternal {
         int instanceCount = 0;
         int firstPose = -1; // into modelPartPoses, one per draw; -1 = placed by the draws themselves
         int firstBone = 0;  // into modelBones, where the pose's bones start
-        bool cullBackfaces = true; // ComponentModel::backfaceCulling
+        ModelCulling culling = ModelCulling::BACKFACE;
     };
 
     struct PanelTargetImages {

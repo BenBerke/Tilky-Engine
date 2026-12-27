@@ -2879,7 +2879,6 @@ namespace {
             case FieldComponent::MODEL: {
                 ComponentModel* c = NthComponent(level.models, owner, index);
                 if (!c) return false;
-                if (field == "backfaceCulling") { Access(c->backfaceCulling, read, write); return true; }
                 if (field == "offset") { Access(c->offset, read, write); return true; }
                 if (field == "color") { Access(c->color, read, write); return true; }
                 return false;

@@ -71,7 +71,7 @@ namespace {
             Prop("offset", "Vector3", false, "Local position relative to the Entity's Transform, turned with its rotation. Lets several sit at different spots on one Entity."),
             Prop("fileName", "string", false, "Model file relative to Assets, with extension (e.g. \"Models/crate.glb\"). Changing it swaps the rendered model next frame."),
             Prop("color", "Vector3", false, "RGB, each 0..1, multiplied with the model's own colours and textures. White leaves it as it is."),
-            Prop("backfaceCulling", "boolean", false, "False: drawn from behind too, for thin things like leaves and cloth."),
+            Prop("culling", "string", false, "Which triangles aren't drawn. \"backface\" = the ones seen from behind. \"frontface\" = the ones seen from the front, so only the inside shows. \"both\" = all of them. \"none\" = every one is drawn, for thin things like leaves and cloth. Any other text is ignored."),
             Prop("shadow", "string", false, "\"outline\" = its own shape, away from Lights that cast shadows. \"blob\" = a soft dark circle on the floor under it. \"none\". Any other text is ignored."),
         }, {
             Method("ClearFileName"),

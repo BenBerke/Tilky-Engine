@@ -101,7 +101,6 @@ inline constexpr EventFieldInfo EVENT_FIELDS[] = {
 
     {FieldComponent::MODEL, "offset", "events.field.offset", FieldValueKind::VECTOR3},
     {FieldComponent::MODEL, "color", "events.field.color", FieldValueKind::COLOR_RGB},
-    {FieldComponent::MODEL, "backfaceCulling", "component.model.backface_culling", FieldValueKind::BOOL},
 
     {FieldComponent::FLIPBOOK, "speed", "events.field.playback_speed", FieldValueKind::FLOAT},
     {FieldComponent::MODEL_ANIMATION, "speed", "events.field.playback_speed", FieldValueKind::FLOAT},

@@ -134,7 +134,7 @@ void Vulkan::DrawEditor2D(const Editor2D::Frame& frame) {
     SetViewport(frame.view.width, frame.view.height);
     state.depthTest = false;
     state.stencilTest = false;
-    state.cull = false;
+    state.cull = VK_CULL_MODE_NONE;
     state.scissorTest = false;
     state.blend = true;
     state.blendFunc = Blend::AlphaSeparate;

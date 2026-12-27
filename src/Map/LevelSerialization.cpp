@@ -2593,7 +2593,7 @@ namespace LevelSerialization {
             {"offset", Vec3Json(c.offset)},
             {"fileName", c.fileName},
             {"color", Vec3Json(c.color)},
-            {"backfaceCulling", c.backfaceCulling},
+            {"culling", static_cast<int>(c.culling)},
             {"shadow", static_cast<int>(c.shadow)}
         };
     }
@@ -2603,7 +2603,9 @@ namespace LevelSerialization {
         if (j.contains("offset")) c.offset = Vec3FromJson(j["offset"]);
         // Older levels have none: white, as before.
         if (j.contains("color")) c.color = Vec3FromJson(j["color"]);
-        c.backfaceCulling = j.value("backfaceCulling", true);
+        // Was an on/off "backfaceCulling" at first.
+        const ModelCulling before = j.value("backfaceCulling", true) ? ModelCulling::BACKFACE : ModelCulling::NONE;
+        c.culling = static_cast<ModelCulling>(std::clamp(j.value("culling", static_cast<int>(before)), 0, MODEL_CULLING_COUNT - 1));
         c.shadow = ShadowModeFromJson(j);
         return true;
     }

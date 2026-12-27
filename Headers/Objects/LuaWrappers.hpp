@@ -863,6 +863,9 @@ inline void SetShadowModeByName(ShadowMode& mode, const std::string& name) {
     for (int i = 0; i < 3; ++i) if (name == SHADOW_MODE_NAMES[i]) mode = static_cast<ShadowMode>(i);
 }
 
+// A Model's `culling` as scripts read and write it. Any other text changes nothing.
+inline constexpr const char* MODEL_CULLING_NAMES[MODEL_CULLING_COUNT] = {"backface", "frontface", "both", "none"};
+
 struct ScriptModel {
     Level* level = nullptr;
     ID ownerID = static_cast<ID>(-1);
@@ -922,13 +925,15 @@ struct ScriptModel {
         model->color = color;
     }
 
-    [[nodiscard]] bool GetBackfaceCulling() const {
+    [[nodiscard]] std::string GetCulling() const {
         const ComponentModel* model = GetComponent();
-        return model == nullptr || model->backfaceCulling;
+        return model == nullptr ? "" : MODEL_CULLING_NAMES[static_cast<int>(model->culling)];
     }
 
-    void SetBackfaceCulling(const bool enabled) const {
-        if (ComponentModel* model = GetComponent()) model->backfaceCulling = enabled;
+    void SetCulling(const std::string& name) const {
+        ComponentModel* model = GetComponent();
+        if (model == nullptr) return;
+        for (int i = 0; i < MODEL_CULLING_COUNT; ++i) if (name == MODEL_CULLING_NAMES[i]) model->culling = static_cast<ModelCulling>(i);
     }
 
     [[nodiscard]] std::string GetShadow() const {

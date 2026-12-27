@@ -732,7 +732,7 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
         ProfileZone("ui");
 
         state.depthTest = false;
-        state.cull = false;
+        state.cull = VK_CULL_MODE_NONE;
         state.blend = true;
         state.blendFunc = Blend::Alpha;
 
@@ -753,7 +753,7 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
             DrawEditor2D(*automap);
             automap = nullptr;
             state.depthTest = false;
-            state.cull = false;
+            state.cull = VK_CULL_MODE_NONE;
             spriteStateSet = false;
         };
 
@@ -846,7 +846,7 @@ void Vulkan::DrawGatewayBox(const Gateways::Opening& opening, const float depthB
     SetInt("renderMode", RENDER_GATEWAY);
 
     state.blend = false;
-    state.cull = false;
+    state.cull = VK_CULL_MODE_NONE;
 
     // The opening's own wall is drawn whole: the box is pulled a little
     // toward the camera so it covers it there (reverse Z: nearer is greater).
@@ -1049,7 +1049,7 @@ void Vulkan::DrawScreenRectangle(const Vector2 position, const Vector2 size, con
     Program* previous = program;
 
     state.depthTest = false;
-    state.cull = false;
+    state.cull = VK_CULL_MODE_NONE;
     state.blend = true;
     state.blendFunc = Blend::Alpha;
 

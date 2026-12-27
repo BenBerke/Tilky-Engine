@@ -72,6 +72,9 @@ public:
     [[nodiscard]] virtual SDL_Window* GetWindow() const = 0;
 
     virtual int CreateTexture(const std::string& fileName) = 0;
+    // The editor: redoes the textures of materials (.mat) edited since the
+    // last call. Before anything of the frame is drawn.
+    virtual void UpdateMaterialTextures() {}
 
     virtual void RefreshTexturesFromLevel() = 0;
 

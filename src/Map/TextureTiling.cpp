@@ -8,6 +8,7 @@
 
 #include <SDL3_image/SDL_image.h>
 
+#include "Headers/Objects/MaterialAsset.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 
 namespace fs = std::filesystem;
@@ -26,6 +27,7 @@ namespace TextureTiling {
         // they were worked out with.
         std::unordered_map<std::string, Vector2> tileSizeCache;
         float tileSizeCacheTexelsPerUnit = 0.0f;
+        std::uint64_t tileSizeCacheMaterials = 0; // MaterialLibrary::Generation() of them
 
         // Pixel size of the image at `path`, 0x0 when it can't be read.
         ImageSize ReadImageSize(const fs::path& path) {
@@ -56,11 +58,15 @@ namespace TextureTiling {
             tileSizeCache.clear();
             tileSizeCacheTexelsPerUnit = texelsPerUnit;
         }
+        if (const std::uint64_t materials = MaterialLibrary::Generation(); materials != tileSizeCacheMaterials) {
+            std::erase_if(tileSizeCache, [](const auto& entry) { return MaterialIO::IsMaterial(entry.first); });
+            tileSizeCacheMaterials = materials;
+        }
 
         Vector2 tile = {FALLBACK_TILE_SIZE, FALLBACK_TILE_SIZE};
 
-        if (!texture.empty()) {
-            const ImageSize size = ReadImageSize(ProjectManager::GetAssetsPath() / fs::path(texture).lexically_normal());
+        if (const std::string picture = MaterialLibrary::PictureOf(texture); !picture.empty()) {
+            const ImageSize size = ReadImageSize(ProjectManager::GetAssetsPath() / fs::path(picture).lexically_normal());
             if (size.width > 0 && size.height > 0)
                 tile = {static_cast<float>(size.width) / texelsPerUnit, static_cast<float>(size.height) / texelsPerUnit};
         }
@@ -70,7 +76,8 @@ namespace TextureTiling {
     }
 
     Vector2 GetTileSizeCached(const std::string& texture) {
-        if ((std::max)(ProjectManager::MIN_TEXELS_PER_UNIT, ProjectManager::GetTexelsPerUnit()) == tileSizeCacheTexelsPerUnit)
+        if ((std::max)(ProjectManager::MIN_TEXELS_PER_UNIT, ProjectManager::GetTexelsPerUnit()) == tileSizeCacheTexelsPerUnit &&
+            (tileSizeCacheMaterials == MaterialLibrary::Generation() || !MaterialIO::IsMaterial(texture)))
             if (const auto it = tileSizeCache.find(texture); it != tileSizeCache.end()) return it->second;
         return GetTileSize(texture);
     }

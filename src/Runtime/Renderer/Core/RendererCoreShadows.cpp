@@ -269,6 +269,7 @@ std::uint64_t RendererCore::ShadowFingerprint(const ShadowPass& pass) const {
     print.Add(gpu.shadowRight);
     print.Add(static_cast<std::uint32_t>(atlasSignature));
     print.Add(static_cast<std::uint32_t>(textureRegions.size()));
+    print.Add(atlasMaterialsVersion);
 
     // A solid surface looks the same whatever its texture does; one with
     // holes is its texture, wherever that is right now.

@@ -72,7 +72,7 @@ void LuaScriptSystem::RegisterGameplayComponentBindings(luau::state& lua) {
 
         "color", luau::property(&ScriptModel::GetColor, &ScriptModel::SetColor),
 
-        "backfaceCulling", luau::property(&ScriptModel::GetBackfaceCulling, &ScriptModel::SetBackfaceCulling),
+        "culling", luau::property(&ScriptModel::GetCulling, &ScriptModel::SetCulling),
 
         "shadow", luau::property(&ScriptModel::GetShadow, &ScriptModel::SetShadow),
 
