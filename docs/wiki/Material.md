@@ -45,7 +45,7 @@ no direction, so a room without a Light looks the same as with the plain picture
 - A normal map can have another size than the texture. For pixel art, give it the same chunky
   pixels, or the light looks too smooth on it.
 - A sprite that turns to face the camera takes its bumps with it.
-- UI images and skies show only the texture and the color.
+- Skies show only the texture and the color. UI images: see [below](#ui-images).
 
 ## Glow
 
@@ -72,6 +72,21 @@ you move, so bricks seem to stick out and hide the gaps behind them (parallax oc
 - It fades out with distance, from 128 to 256 times its **Depth** away. A Depth of 3 is flat 768 units away.
 - It costs more than the other settings, on the pixels near the camera. Use it where it shows.
 - For pixel art, give the height map the same chunky pixels as the texture.
+
+## UI images
+
+A UI Sprite with a plain picture is always fully bright. With a material it takes the light at the
+camera, as if it hung right in front of it. Good for a weapon on the HUD.
+
+- It darkens and takes on color with the light of the sector the camera is in.
+- [Lights](Light.md) near the camera shine on it, and bumps and highlights react as you turn. One that
+  casts shadows is blocked by walls, floors and ceilings, but not by sprites or models.
+- **Glow Strength** without a glow map is the least light it gets. 1 keeps it fully bright, for a
+  health bar or a button. 0.2 keeps a weapon visible in a black room.
+- Leave a muzzle flash as a plain picture, so it stays bright.
+- Each picture of an animated weapon needs its own material.
+- A height map does nothing on it. The 8 strongest Lights shine on it.
+- It is fully bright on the loading screen, with Toggle Fullbright, and while the camera is outside every sector.
 
 ## Good to know
 

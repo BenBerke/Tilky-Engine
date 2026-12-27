@@ -1,6 +1,7 @@
 #version 430 core
 
 in vec2 vUV;
+in vec2 vScreen;
 
 uniform vec4 uColor;
 uniform int uUseTexture;
@@ -14,7 +15,7 @@ struct TextureRegion {
     vec4 data;
     vec4 skyCap; // RendererGpu::GPUTextureRegion::skyCap
     // x = the first mip level's entry (textureRegions[uTextureCount + x]), y = level count.
-    // w = 0, or a material's entry in the same list + 1 (uvRect.rgb = its colour).
+    // w = 0, or a material's entry in the same list + 1 (RendererGpu::GPUTextureRegion::mip).
     vec4 mip;
 };
 
@@ -116,11 +117,114 @@ vec4 SampleAtlas(int textureIndex, vec2 uv) {
     return SampleAtlasGrad(region, wrapped, dFdx(uv), dFdy(uv));
 }
 
+// ── The light on a material ─────────────────────────────────────────────────
+// A UI Sprite that shows a material is lit as a sprite in the level would be,
+// hanging right in front of the camera (RendererCoreUILights.cpp).
+
+uniform int uLit; // 0: drawn as it is
+uniform vec3 uSectorLoss;
+uniform vec2 uViewTan;
+uniform int uLightCount;
+uniform int uLightSteps;
+// Three per light: xyz = where it is (right, up, ahead of the camera), w = range;
+// rgb = colour * intensity, w = cosine of half the inner angle;
+// xyz = the way a Spot faces, w = cosine of half the outer angle, -2 = Point.
+uniform vec4 uLights[24];
+
+const float UI_DISTANCE = 24.0; // RendererCore::UI_LIGHT_DISTANCE
+
+vec4 ReadMap(int map, vec2 uv, vec2 duvdx, vec2 duvdy) {
+    return SamplePicture(textureRegions[map], uRepeat != 0 ? fract(uv) : clamp(uv, vec2(0.0), vec2(1.0)), duvdx, duvdy);
+}
+
+// `picture` is the texture's colour. As ReadLook, AddLights and ReadGlow in
+// Rendering.fs.glsl do for a sprite that turns to the camera.
+vec3 LightMaterial(vec3 picture, vec2 uv, vec2 duvdx, vec2 duvdy) {
+    TextureRegion material = textureRegions[uTextureCount + int(textureRegions[uTextureIndex].mip.w) - 1];
+    vec3 tint = uColor.rgb;
+    vec3 lit = max(picture * (tint - uSectorLoss), vec3(0.0));
+
+    vec3 position = vec3(vScreen * uViewTan, 1.0) * UI_DISTANCE;
+    vec3 face = vec3(0.0, 0.0, -1.0);
+    vec3 normal = face;
+    bool bumped = false;
+
+    int map = int(material.data.x) - 1;
+    if (map >= 0 && uLightCount > 0) {
+        // The ways the picture's right and down go on the screen.
+        vec2 dPdx = dFdx(position.xy), dPdy = dFdy(position.xy);
+        float turn = dPdx.x * dPdy.y - dPdx.y * dPdy.x < 0.0 ? -1.0 : 1.0;
+        vec2 right = (vec2(dPdy.y, -dPdy.x) * duvdx.x + vec2(-dPdx.y, dPdx.x) * duvdy.x) * turn;
+        vec2 down = (vec2(dPdy.y, -dPdy.x) * duvdx.y + vec2(-dPdx.y, dPdx.x) * duvdy.y) * turn;
+        float rightSize = dot(right, right), downSize = dot(down, down);
+        if (rightSize > 0.0 && downSize > 0.0) {
+            vec2 lean = clamp((ReadMap(map, uv, duvdx, duvdy).rg * 255.0 - 128.0) / 127.0, -1.0, 1.0);
+            float outward = sqrt(max(1.0 - dot(lean, lean), 0.0025));
+            lean *= material.data.yz;
+            normal = normalize(vec3(right * inversesqrt(rightSize) * lean.x - down * inversesqrt(downSize) * lean.y, -outward));
+            bumped = true;
+        }
+    }
+
+    float specular = material.skyCap.y;
+    vec3 toCamera = normalize(-position);
+    vec3 total = vec3(0.0), highlights = vec3(0.0);
+
+    for (int i = 0; i < uLightCount; ++i) {
+        vec4 place = uLights[i * 3], color = uLights[i * 3 + 1], direction = uLights[i * 3 + 2];
+
+        vec3 toLight = place.xyz - position;
+        float distanceSquared = dot(toLight, toLight);
+        float fade = 1.0 - distanceSquared / (place.w * place.w);
+        if (fade <= 0.0) continue;
+        toLight = distanceSquared > 0.0001 ? toLight * inversesqrt(distanceSquared) : face;
+
+        float reached = fade * fade;
+        if (direction.w > -1.5)
+            reached *= smoothstep(direction.w, max(color.w, direction.w + 0.0001), dot(-toLight, direction.xyz));
+
+        // Lit from behind as well: the light always comes from the front a little.
+        float ahead = dot(face, toLight);
+        vec3 from = normalize(toLight + face * (max(abs(ahead), 0.5) - ahead));
+        float direct = bumped ? max(dot(normal, from), 0.0) / dot(face, from) : 1.0;
+
+        float strength = reached * direct;
+        float highlight = 0.0;
+        if (specular > 0.0 && direct > 0.0) {
+            vec3 halfway = from + toCamera;
+            float aligned = max(dot(normal, halfway), 0.0) * inversesqrt(max(dot(halfway, halfway), 0.000001));
+            highlight = reached * specular * pow(aligned, material.skyCap.x) * min(direct * 8.0, 1.0);
+        }
+        if (uLightSteps > 0) {
+            strength = floor(strength * float(uLightSteps) + 0.5) / float(uLightSteps);
+            highlight = floor(highlight * float(uLightSteps) + 0.5) / float(uLightSteps);
+        }
+        total += color.rgb * strength;
+        highlights += color.rgb * highlight;
+    }
+    lit += picture * tint * total + highlights;
+
+    if (material.skyCap.z > 0.0) {
+        vec3 glow = picture;
+        if (material.skyCap.w > 0.5) {
+            vec4 read = ReadMap(int(material.skyCap.w) - 1, uv, duvdx, duvdy);
+            glow = read.rgb * read.a;
+        }
+        lit = max(lit, glow * material.skyCap.z * tint);
+    }
+    return lit;
+}
+
 void main() {
     vec4 baseColor = vec4(1.0);
+    vec2 uv = vUV * uUVScale + uUVOffset;
+    vec2 duvdx = dFdx(uv), duvdy = dFdy(uv);
+    bool lit = uLit != 0 && uUseTexture == 1 && textureRegions[uTextureIndex].mip.w > 0.5;
+    vec3 litColor = vec3(0.0);
 
     if (uUseTexture == 1) {
-        baseColor = SampleAtlas(uTextureIndex, vUV * uUVScale + uUVOffset);
+        baseColor = SampleAtlas(uTextureIndex, uv);
+        if (lit) litColor = LightMaterial(baseColor.rgb, uv, duvdx, duvdy); // before the discard: it takes derivatives
 
         if (baseColor.a < 0.1) {
             discard;
@@ -130,6 +234,7 @@ void main() {
     if (!InsideFill(vUV)) discard;
 
     FragColor = baseColor * uColor;
+    if (lit) FragColor.rgb = litColor;
     MaskColor = vec4(float(uShaderMask & 255) / 255.0, 0.0, 0.0, 1.0);
 
     if ((uShaderMask & 256) != 0)

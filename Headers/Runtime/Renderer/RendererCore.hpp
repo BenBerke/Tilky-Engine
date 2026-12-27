@@ -403,6 +403,8 @@ namespace RendererGpu {
     }
 }
 
+struct RayHit;
+
 class RendererCore : public IRenderer {
 public:
     int CreateTexture(const std::string& fileName) override;
@@ -968,6 +970,26 @@ protected:
     static GatewayView ViewThrough(const GatewayView& view, const SeenGateway& seen);
 
     // ---- UI ----
+
+    // The light at the camera, for UI Sprites that show a material
+    // (RendererCoreUILights.cpp). In the camera's space: x right, y up, z ahead.
+    static constexpr int MAX_UI_LIGHTS = 8;             // in UI.fs.glsl too
+    static constexpr float UI_LIGHT_DISTANCE = 24.0f; // how far ahead the UI hangs, as UI.fs.glsl's
+
+    struct UILights {
+        bool active = false; // false: UI is drawn as it is
+        Vector3 sectorLoss;  // what the sector's light takes off, 0 = fully lit
+        Vector2 viewTan;     // of half the view, across and up
+        int count = 0;
+        // Three each, as the first three of GpuLight. Shadows are in the colour.
+        std::array<Vector4, MAX_UI_LIGHTS * 3> lights;
+    };
+    UILights uiLights;
+
+    // Once a frame, after BuildGpuLights and the camera's matrices.
+    void BuildUILights(Level& level, const ComponentCamera& camera, const ComponentTransform& eye);
+    [[nodiscard]] bool LightPasses(const RayHit& hit) const;
+    [[nodiscard]] float LightReaching(Level& level, const Vector3& light, const Vector3& eye, const Vector3& right, const Vector3& up) const;
 
     // What DrawUIRectangle draws for a UI Sprite.
     struct UISpriteDraw {

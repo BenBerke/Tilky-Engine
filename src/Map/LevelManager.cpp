@@ -299,18 +299,24 @@ namespace LevelManager {
     }
 
     void RenamePrefabReference(const std::string& oldReference, const std::string& newReference) {
-        if (!HasCurrentLevel()) return;
+        if (HasCurrentLevel()) RenamePrefabReference(CurrentLevel(), oldReference, newReference);
+    }
 
-        Level& level = CurrentLevel();
+    bool RenamePrefabReference(Level& level, const std::string& oldReference, const std::string& newReference) {
+        bool renamed = false;
+        const auto rename = [&](std::string& reference) {
+            if (reference != oldReference) return;
+            reference = newReference;
+            renamed = true;
+        };
 
-        for (Entity& entity : level.entities)
-            if (entity.prefabLink.prefab == oldReference) entity.prefabLink.prefab = newReference;
+        for (Entity& entity : level.entities) rename(entity.prefabLink.prefab);
 
         // Entity fields holding the prefab.
         const auto renameInScript = [&](ScriptAttachmentData& script) {
             for (auto& [name, value] : script.publicValues)
-                if (EntityRefValue* entityRef = std::get_if<EntityRefValue>(&value); entityRef != nullptr && entityRef->prefab == oldReference)
-                    entityRef->prefab = newReference;
+                if (EntityRefValue* entityRef = std::get_if<EntityRefValue>(&value); entityRef != nullptr)
+                    rename(entityRef->prefab);
         };
 
         for (ComponentScript& script : level.scripts.components) renameInScript(script);
@@ -319,11 +325,11 @@ namespace LevelManager {
             for (SectorScript& script : sector.scripts) renameInScript(script);
 
         ForEachDispatch(level, [&](Dispatch& dispatch) {
-            if (auto* spawn = std::get_if<PayloadDispatchSpawnPrefab>(&dispatch.payload); spawn && spawn->prefab == oldReference)
-                spawn->prefab = newReference;
-            if (auto* emit = std::get_if<PayloadDispatchEmitParticles>(&dispatch.payload); emit && emit->prefab == oldReference)
-                emit->prefab = newReference;
+            if (auto* spawn = std::get_if<PayloadDispatchSpawnPrefab>(&dispatch.payload)) rename(spawn->prefab);
+            if (auto* emit = std::get_if<PayloadDispatchEmitParticles>(&dispatch.payload)) rename(emit->prefab);
         });
+
+        return renamed;
     }
 
     void RenameFlipbookReference(const std::string& oldReference, const std::string& newReference) {

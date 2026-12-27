@@ -768,8 +768,10 @@ void LuaScriptSystem::RegisterGameBindings(luau::state &lua) {
 
             ID newID = INVALID_ID;
             std::vector<ID> children; // copied with it, following it
-            if (const std::string prefab = Prefab::ScriptCopyReference(source.level); !prefab.empty())
+            if (const std::string prefab = Prefab::ScriptCopyReference(source.level); !prefab.empty()) {
                 newID = Prefab::Instantiate(level, *source.level, prefab);
+                children = level.GetEntityDescendants(newID);
+            }
             else if (source.level == &level) {
                 std::vector<ID> copies = level.CopyEntityWithChildren(original->id);
                 if (!copies.empty()) {
@@ -781,6 +783,7 @@ void LuaScriptSystem::RegisterGameBindings(luau::state &lua) {
             if (newID == INVALID_ID) return luau::make_object(state, luau::lua_nil);
 
             place(newID);
+            if (!children.empty()) level.PlaceEntityDescendants(newID);
             LuaScriptRuntime::QueueEntityScriptsStart(newID);
             for (const ID childID : children) LuaScriptRuntime::QueueEntityScriptsStart(childID);
 

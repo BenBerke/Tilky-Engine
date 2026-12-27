@@ -573,6 +573,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/Renderer/Core/RendererCoreText.cpp
         src/Runtime/Renderer/Core/RendererCoreScene.cpp
         src/Runtime/Renderer/Core/RendererCoreShadows.cpp
+        src/Runtime/Renderer/Core/RendererCoreUILights.cpp
         Headers/Runtime/Renderer/RendererCore.hpp
         src/Runtime/Renderer/Vulkan/VulkanContext.cpp
         src/Runtime/Renderer/Vulkan/VulkanShaders.cpp

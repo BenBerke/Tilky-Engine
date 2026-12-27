@@ -45,6 +45,14 @@ namespace {
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-FLT_MIN);
     }
+
+    // `id`: the window has several, and their Clear buttons are alike.
+    bool PictureField(const char* id, std::string& texture) {
+        ImGui::PushID(id);
+        const bool changed = MapEditorInternal::DrawTextureThumbnailField(texture, 64.0f, nullptr, {});
+        ImGui::PopID();
+        return changed;
+    }
 }
 
 void MaterialEditor::Open(const fs::path& absolutePath) {
@@ -392,7 +400,7 @@ void MaterialEditor::DrawFields(Document& document) {
     bool changed = false;
 
     MaterialRow("material_editor.texture", "material_editor.tooltip.texture");
-    if (std::string texture = document.asset.texture; MapEditorInternal::DrawTextureThumbnailField(texture, 64.0f, nullptr, {})) {
+    if (std::string texture = document.asset.texture; PictureField("Texture", texture)) {
         // Another material dropped here gives its picture.
         document.asset.texture = MaterialLibrary::PictureOf(texture);
         changed = true;
@@ -408,7 +416,7 @@ void MaterialEditor::DrawFields(Document& document) {
     MaterialAsset& asset = document.asset;
 
     MaterialRow("material_editor.normal_map", "material_editor.tooltip.normal_map");
-    if (std::string texture = asset.normalMap; MapEditorInternal::DrawTextureThumbnailField(texture, 64.0f, nullptr, {})) {
+    if (std::string texture = asset.normalMap; PictureField("NormalMap", texture)) {
         // Another material dropped here gives its own.
         if (MaterialIO::IsMaterial(texture)) {
             const std::optional<MaterialAsset> other = MaterialLibrary::Get(texture);
@@ -434,7 +442,7 @@ void MaterialEditor::DrawFields(Document& document) {
     ImGui::EndDisabled();
 
     MaterialRow("material_editor.glow_map", "material_editor.tooltip.glow_map");
-    if (std::string texture = asset.glowMap; MapEditorInternal::DrawTextureThumbnailField(texture, 64.0f, nullptr, {})) {
+    if (std::string texture = asset.glowMap; PictureField("GlowMap", texture)) {
         if (MaterialIO::IsMaterial(texture)) {
             const std::optional<MaterialAsset> other = MaterialLibrary::Get(texture);
             texture = other ? other->glowMap : std::string{};
@@ -451,7 +459,7 @@ void MaterialEditor::DrawFields(Document& document) {
     changed |= ImGui::SliderFloat("##GlowStrength", &asset.glowStrength, 0.0f, MaterialAsset::MAX_GLOW_STRENGTH, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 
     MaterialRow("material_editor.height_map", "material_editor.tooltip.height_map");
-    if (std::string texture = asset.heightMap; MapEditorInternal::DrawTextureThumbnailField(texture, 64.0f, nullptr, {})) {
+    if (std::string texture = asset.heightMap; PictureField("HeightMap", texture)) {
         if (MaterialIO::IsMaterial(texture)) {
             const std::optional<MaterialAsset> other = MaterialLibrary::Get(texture);
             texture = other ? other->heightMap : std::string{};

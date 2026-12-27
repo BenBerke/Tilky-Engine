@@ -396,7 +396,8 @@ namespace LevelSystem {
                 .destroyEntity = [](const ID entityID) { LuaScriptRuntime::QueueEntityDestroy(entityID); },
                 .spawnPrefab = [](Level& lvl, const std::string& prefab) {
                     const ID id = Prefab::Instantiate(lvl, prefab);
-                    if (id != INVALID_ID) LuaScriptRuntime::QueueEntityScriptsStart(id);
+                    if (id != INVALID_ID)
+                        for (const ID spawned : lvl.WithEntityDescendants({id})) LuaScriptRuntime::QueueEntityScriptsStart(spawned);
                     return id;
                 },
                 .loadLevel = [](const std::string& levelName) {

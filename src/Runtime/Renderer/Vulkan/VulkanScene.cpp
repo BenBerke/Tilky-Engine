@@ -18,6 +18,7 @@
 #include "Headers/Engine/Profiler/Profiler.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Math/Vector/Vector3Math.hpp"
+#include "Headers/Objects/MaterialAsset.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Gameplay/CameraSystem.hpp"
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
@@ -546,6 +547,7 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
         BuildGpuLights(renderCameraTransform.position);
         lightAddress = gpuLights.empty() ? 0 : UploadFrame(gpuLights.data(), gpuLights.size() * sizeof(GpuLight));
         lightListAddress = gpuLights.empty() ? 0 : UploadFrame(gpuLightLists.data(), gpuLightLists.size() * sizeof(gpuLightLists[0]));
+        BuildUILights(level, *camera, renderCameraTransform);
     }
 
     {
@@ -738,6 +740,12 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
 
         UseProgram(uiProgram.get());
 
+        SetVec2("uViewTan", uiLights.viewTan.x, uiLights.viewTan.y);
+        SetVec3("uSectorLoss", uiLights.sectorLoss.x, uiLights.sectorLoss.y, uiLights.sectorLoss.z);
+        SetInt("uLightCount", uiLights.count);
+        SetInt("uLightSteps", level.rendererSettings.lightSteps);
+        if (uiLights.count > 0) SetVec4Array("uLights", &uiLights.lights[0].x, uiLights.count * 3);
+
         // Once a frame: the pass after the post shaders reuses them.
         if (pass != UIPass::NotAffectedByPostShaders) UISystem::UpdateAllTransforms(level, screenWidth, screenHeight);
 
@@ -780,11 +788,13 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
                 SetInt("uMaskGhost", useEditorCamera && !maskFrameActive ? 1 : 0);
                 SetMaskWrites(pass == UIPass::AffectedByPostShaders);
 
+                SetInt("uLit", uiLights.active && MaterialIO::IsMaterial(*draw->texture) ? 1 : 0);
                 DrawUIRectangle(draw->image, draw->color255, draw->rotation, *draw->texture);
 
                 SetMaskWrites(false);
                 // Other UI rectangles (the loading screen) have none.
                 SetInt("uShaderMask", 0);
+                SetInt("uLit", 0);
             },
             [&](const ComponentUIText& text) {
                 if (text.drawOrder >= 0) drawAutomap();
@@ -812,6 +822,7 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
 
 void Vulkan::DrawLoadingScreen(Level& uiLevel) {
     if (!UpdateScreenSize()) return;
+    uiLights = {}; // the last level's
 
     SetViewport(screenWidth, screenHeight);
     ClearColor({0.0f, 0.0f, 0.0f, 1.0f});

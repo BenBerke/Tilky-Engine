@@ -666,8 +666,12 @@ struct Level {
         Quaternion rotation = Quaternion::Identity();
         Vector3 scale = {1.0f, 1.0f, 1.0f};
     };
-    [[nodiscard]] LocalTransform GetEntityLocalTransform(ID entityID);
+    [[nodiscard]] LocalTransform GetEntityLocalTransform(ID entityID) const;
     void SetEntityLocalTransform(ID entityID, const LocalTransform& local);
+    // Puts every descendant where it belongs relative to its parent, as last
+    // measured: for an entity just spawned with its children and then placed.
+    // Unlike UpdateEntityParenting this moves children with a Rigidbody too.
+    void PlaceEntityDescendants(ID entityID);
 
     Sector* GetSector(ID sectorID);
     const Sector* GetSector(ID sectorID) const;

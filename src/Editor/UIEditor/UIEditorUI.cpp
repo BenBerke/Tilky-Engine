@@ -844,7 +844,10 @@ namespace MapEditorInternal {
         // Like the Map's, Delete takes the whole selection.
         constexpr bool draggable = true;
         if (ImGuiDrawFunctions::DrawEntityEditor(*entity, uiEntityInspectorState, nullptr, draggable)) DeleteSelectedUIEntities();
-        else RecordInspectorEdit(level, uiInspectorEdit);
+        else {
+            RecordInspectorEdit(level, uiInspectorEdit);
+            RunPrefabActionWithUndo();
+        }
     }
 
     void DrawUIHierarchySection(const std::function<bool(const std::string&)>& matches, const bool filtering) {

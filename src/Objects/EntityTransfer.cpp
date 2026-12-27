@@ -51,6 +51,9 @@ namespace {
     }
 
     void VisitPrefabLink(const ReferenceVisitor& visitor, Entity& entity) {
+        for (PrefabEntityLink& link : entity.prefabLink.entities) VisitEntity(visitor, link.entityID);
+        VisitEntity(visitor, entity.prefabLink.rootID);
+
         if (!visitor.ownComponent) return;
         for (PrefabComponentLink& link : entity.prefabLink.components) visitor.ownComponent(link.componentType, link.instanceID);
     }

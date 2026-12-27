@@ -1719,6 +1719,7 @@ namespace WadLevels {
                 auto* transform = entity->GetComponent<ComponentTransform>();
                 transform->position = {x, floorHeight, z};
                 transform->rotation = Quaternion::FromEulerDegrees(0.0f, yaw, 0.0f);
+                level.PlaceEntityDescendants(id);
 
                 if (skills != (MTF_EASY | MTF_NORMAL | MTF_HARD)) {
                     if ((skills & MTF_EASY) != 0) entity->tagIds.push_back(easy);

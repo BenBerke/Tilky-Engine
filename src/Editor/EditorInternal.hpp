@@ -2521,6 +2521,9 @@ namespace MapEditorInternal {
     // remove snaps too (pasting a snapped entity).
     void PushEntitiesUndo(EntitiesSnapshot before, const char* labelKey, int count = 0,
                           std::optional<WallSnap::Snaps> wallSnapsBefore = std::nullopt);
+    // Runs what was picked in an entity inspector's prefab menus, as one undo
+    // step. True when there was something: entities may be gone or moved.
+    bool RunPrefabActionWithUndo();
     void PushEntityPositionsUndo(EntityTransformUndo before, const char* labelKey, int count = 0);
 
     [[nodiscard]] CommentsSnapshot CaptureCommentsSnapshot();

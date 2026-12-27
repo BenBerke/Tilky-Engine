@@ -73,6 +73,8 @@ namespace LevelManager {
     void RenameFontReference(const std::string& oldReference, const std::string& newReference);
     // Prefab instances' links.
     void RenamePrefabReference(const std::string& oldReference, const std::string& newReference);
+    // The same in one level (or prefab). True when it had any.
+    bool RenamePrefabReference(Level& level, const std::string& oldReference, const std::string& newReference);
 }
 
 #endif // TILKY_ENGINE_LEVELMANAGER_H

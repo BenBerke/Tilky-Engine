@@ -1020,6 +1020,7 @@ namespace {
 
         if (ComponentTransform* transform = level.transforms.Get(id))
             transform->SetPosition({worldPoint.x, floorHeight, worldPoint.y});
+        level.PlaceEntityDescendants(id);
 
         currentMode = MODE_ENTITY;
         SelectEntity(id);
@@ -7004,6 +7005,12 @@ namespace {
         // Before the propagation below, so the step also holds the rest of
         // the selection as it was.
         RecordInspectorEdit(level, entityInspectorEdit, multiEdit ? selectedEntities : std::vector<ID>{});
+
+        // `entity` may be gone after this: anything else waits a frame.
+        if (RunPrefabActionWithUndo()) {
+            hasUnsavedChanges = true;
+            return;
+        }
 
         if (multiEdit &&
             PropagateEntityTransformEdits(level, transformBeforeEdit, selectedEntities, entity.id))

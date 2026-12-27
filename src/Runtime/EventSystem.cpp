@@ -3920,6 +3920,7 @@ namespace EventSystem {
                 if (ComponentTransform* transform = level.transforms.Get(spawned)) {
                     PlaceTransform(level, *transform, base + spawn.offset);
                     transform->rotation = Quaternion::FromEulerDegrees(spawn.rotation.x, spawn.rotation.y, spawn.rotation.z);
+                    level.PlaceEntityDescendants(spawned);
                 }
 
                 // So its own dispatches can be reached.

@@ -3073,18 +3073,18 @@ std::optional<std::string> PrefabEntry::GetThumbnailReference() const {
     const Level* prefab = Prefab::Get(prefabReference);
     if (prefab == nullptr || prefab->entities.empty()) return std::nullopt;
 
-    const ID root = Prefab::RootOf(*prefab).id;
+    // The top entity's, else the first child's that shows something.
+    for (const ID id : prefab->WithEntityDescendants({Prefab::RootOf(*prefab).id})) {
+        // A Model wins over a Sprite: the first one with a file.
+        for (const ComponentInstanceID instanceID : prefab->models.InstancesOf(id))
+            if (const ComponentModel* model = prefab->models.GetInstance(instanceID); model != nullptr && !model->fileName.empty())
+                return EditorTextureCache::ModelPreviewName(model->fileName);
 
-    // A Model wins over a Sprite: the first one with a file.
-    for (const ComponentInstanceID instanceID : prefab->models.InstancesOf(root))
-        if (const ComponentModel* model = prefab->models.GetInstance(instanceID); model != nullptr && !model->fileName.empty())
-            return EditorTextureCache::ModelPreviewName(model->fileName);
-
-    // Else the prefab entity's first Sprite, north slot (slot 0).
-    const ComponentSprite* sprite = prefab->sprites.Get(root);
-    if (sprite == nullptr || sprite->textureFileNames[0].empty()) return std::nullopt;
-
-    return sprite->textureFileNames[0];
+        // Else the entity's first Sprite, north slot (slot 0).
+        if (const ComponentSprite* sprite = prefab->sprites.Get(id); sprite != nullptr && !sprite->textureFileNames[0].empty())
+            return sprite->textureFileNames[0];
+    }
+    return std::nullopt;
 }
 
 SectorPresetEntry::SectorPresetEntry(std::filesystem::path absolutePath, std::filesystem::path relativePath, std::string displayName)
@@ -4361,7 +4361,9 @@ void AssetBrowser::NotifyAssetReferenceRenamed(
             break;
         case AssetKind::Prefab:
             LevelManager::RenamePrefabReference(oldReference, newReference);
+            Prefab::RenameReferenceInProject(oldReference, newReference);
             Prefab::Invalidate(oldReference);
+            prefabEditor.RenamePrefabReference(oldReference, newReference);
             prefabEditor.OnFileMoved(oldAbsolutePath, newAbsolutePath);
             break;
         case AssetKind::SoundBank: {

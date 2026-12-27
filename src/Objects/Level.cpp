@@ -2,6 +2,7 @@
 // Created by berke on 5/26/2026.
 //
 
+#include "Headers/Objects/Prefab.hpp"
 #include "Headers/Objects/Level.hpp"
 #include "Headers/Engine/BuildVariant.hpp"
 #include "Headers/Map/LevelManager.hpp"
@@ -807,6 +808,23 @@ std::vector<ID> Level::CopyEntityWithChildren(const ID originalID) {
         }
     }
 
+    // A copied prefab instance is one with the copied children.
+    const auto copyOf = [&copied](ID& id) {
+        if (const auto it = copied.find(id); it != copied.end()) id = it->second;
+    };
+    bool linkedChildren = false;
+    for (const ID id : copies) {
+        PrefabLink& link = GetEntity(id)->prefabLink;
+        for (PrefabEntityLink& child : link.entities) copyOf(child.entityID);
+        copyOf(link.rootID);
+        linkedChildren |= link.IsChild();
+    }
+    // Copied without the rest of its instance.
+    if (linkedChildren) {
+        Prefab::PointCopiesAtEachOther(*this, copied);
+        Prefab::CleanLinks(*this, copies);
+    }
+
     return copies;
 }
 
@@ -911,7 +929,7 @@ void Level::SyncEntityToParent(const ID entityID) {
     }
 }
 
-Level::LocalTransform Level::GetEntityLocalTransform(const ID entityID) {
+Level::LocalTransform Level::GetEntityLocalTransform(const ID entityID) const {
     const Entity* entity = GetEntity(entityID);
     const ComponentTransform* transform = transforms.Get(entityID);
     if (entity == nullptr || transform == nullptr) return {};
@@ -948,6 +966,14 @@ void Level::SetEntityLocalTransform(const ID entityID, const LocalTransform& loc
     StoreWorld(link, world);
     link.linkedParent = entity->parentID;
 }
+
+void Level::PlaceEntityDescendants(const ID entityID) {
+    for (const ID id : GetEntityDescendants(entityID)) {
+        const Entity* entity = GetEntity(id);
+        if (entity->parentLink.linkedParent == entity->parentID) SetEntityLocalTransform(id, LocalOf(entity->parentLink));
+    }
+}
+
 Sector* Level::GetSector(const ID sectorID) {
     const auto it = sectorIDToIndex.find(sectorID);
     if (it == sectorIDToIndex.end()) return nullptr;

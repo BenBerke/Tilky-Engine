@@ -2335,6 +2335,7 @@ namespace {
             if (ComponentTransform* placed = level.transforms.Get(id)) {
                 placed->SetPosition(position);
                 placed->isDirty = true;
+                level.PlaceEntityDescendants(id);
             }
 
             return id;

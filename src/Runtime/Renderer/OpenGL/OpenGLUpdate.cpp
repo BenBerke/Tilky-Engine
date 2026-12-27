@@ -18,6 +18,7 @@
 #include "Headers/Engine/Profiler/Profiler.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/MapQueries.hpp"
+#include "Headers/Objects/MaterialAsset.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/UISystem.hpp"
 #include "Headers/Engine/GameTime.hpp"
@@ -501,6 +502,7 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
         ProfileZone("lights");
         BuildGpuLights(renderCameraTransform.position);
         UploadLights();
+        BuildUILights(level, *camera, renderCameraTransform);
     }
 
     {
@@ -710,6 +712,12 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
             return;
         }
 
+        glUniform2f(uiShader->Uniform("uViewTan"), uiLights.viewTan.x, uiLights.viewTan.y);
+        glUniform3f(uiShader->Uniform("uSectorLoss"), uiLights.sectorLoss.x, uiLights.sectorLoss.y, uiLights.sectorLoss.z);
+        uiShader->setInt("uLightCount", uiLights.count);
+        uiShader->setInt("uLightSteps", level.rendererSettings.lightSteps);
+        if (uiLights.count > 0) glUniform4fv(uiShader->Uniform("uLights"), uiLights.count * 3, &uiLights.lights[0].x);
+
         // Once a frame: the pass after the post shaders reuses them.
         if (pass != UIPass::NotAffectedByPostShaders) UISystem::UpdateAllTransforms(level, screenWidth, screenHeight);
 
@@ -752,11 +760,13 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
                 uiShader->setInt("uMaskGhost", useEditorCamera && !maskFrameActive ? 1 : 0);
                 SetMaskWrites(pass == UIPass::AffectedByPostShaders);
 
+                uiShader->setInt("uLit", uiLights.active && MaterialIO::IsMaterial(*draw->texture) ? 1 : 0);
                 DrawUIRectangle(draw->image, draw->color255, draw->rotation, *draw->texture);
 
                 SetMaskWrites(false);
                 // Other UI rectangles (the loading screen) have none.
                 uiShader->setInt("uShaderMask", 0);
+                uiShader->setInt("uLit", 0);
             },
             [&](const ComponentUIText& text) {
                 if (text.drawOrder >= 0) drawAutomap();
@@ -793,6 +803,7 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
 
 void OpenGL::DrawLoadingScreen(Level& uiLevel) {
     if (!UpdateScreenSize()) return;
+    uiLights = {}; // the last level's
 
     glViewport(0, 0, screenWidth, screenHeight);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);

@@ -83,6 +83,9 @@ Copies in your levels stay linked to the prefab file.
 - **To change one copy,** right-click it on the map in Entity Mode (**E**) and edit it. The inspector tints the values you changed. Those no
   longer follow the prefab; everything else still does.
 - **To change every copy,** double-click the prefab file in the Asset Browser, edit it and press **Ctrl + S**.
+- **To give it children,** such as a flashlight on a player, open the prefab and press **+ Add Child** in the list on the
+  left. Drag entities in the list to put them under another one, or drag a prefab from the Asset Browser onto one.
+  Children you put under a single copy in a level stay on that copy until you press **Add to Prefab** in their inspector.
 - **To make a new kind of thing,** right-click a prefab in the Asset Browser, choose **Duplicate**, and edit the duplicate.
   It's a separate file, so the original isn't affected.
 

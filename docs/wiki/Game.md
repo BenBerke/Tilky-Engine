@@ -116,6 +116,9 @@ you can read it (`enemy.name`, `enemy.sprite`...) and change it, which changes w
 session spawns from it, but never the `.prefab` file. The new entity starts where the prefab's own
 Transform is.
 
+A prefab's children are spawned with it, and `CreateEntity` returns the top entity. Reach the others with
+[`GetChildren()`](Entity.md#parenting).
+
 Passing an entity from the level copies it as it is right now, named with `Copy` added.
 
 Entities created while the game runs are **not** saved into the level. Stopping the game in the

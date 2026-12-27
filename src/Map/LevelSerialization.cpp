@@ -989,12 +989,23 @@ namespace {
         for (const PrefabRemovedComponent& r : link.removed)
             removed.push_back({r.componentType, r.prefabInstanceID});
 
-        return {
+        json linkJson = {
             {"path", link.prefab},
             {"components", components},
             {"removed", removed},
             {"overrides", link.overrides}
         };
+
+        // Only with children, so files without any stay the same.
+        if (!link.entities.empty()) {
+            json& entities = linkJson["entities"] = json::array();
+            for (const PrefabEntityLink& e : link.entities) entities.push_back({e.entityID, e.prefabEntityID});
+        }
+        if (link.IsChild()) {
+            linkJson["root"] = link.rootID;
+            linkJson["entity"] = link.prefabEntityID;
+        }
+        return linkJson;
     }
 
     PrefabLink PrefabLinkFromJson(const json& linkJson) {
@@ -1010,6 +1021,11 @@ namespace {
                 link.removed.push_back({r[0].get<int>(), r[1].get<std::uint64_t>()});
 
         link.overrides = linkJson.value("overrides", std::vector<std::string>{});
+
+        if (linkJson.contains("entities"))
+            for (const json& e : linkJson["entities"]) link.entities.push_back({e[0].get<ID>(), e[1].get<ID>()});
+        link.rootID = linkJson.value("root", INVALID_ID);
+        link.prefabEntityID = linkJson.value("entity", INVALID_ID);
         return link;
     }
 
@@ -3627,27 +3643,47 @@ namespace LevelSerialization {
             return false;
         }
 
-        if (loaded.entities.size() != 1) {
-            SetError(errorMessage, "A prefab must hold exactly one entity, found " +
-                     std::to_string(loaded.entities.size()) + ": " + prefabFile.string());
+        if (loaded.entities.empty()) {
+            SetError(errorMessage, "A prefab must hold an entity: " + prefabFile.string());
             return false;
         }
 
-        // A prefab is never itself an instance of another prefab, nor anyone's child.
+        // The first entity is the prefab's top one: never itself an instance
+        // of another prefab, nor anyone's child. The others are under it.
+        const ID rootID = loaded.entities.front().id;
         loaded.entities.front().prefabLink = {};
         loaded.entities.front().parentID = INVALID_ID;
+
+        std::vector<ID> outside;
+        for (const Entity& entity : loaded.entities)
+            if (!loaded.IsEntityAncestor(rootID, entity.id) ||
+                loaded.ui_transforms.Has(entity.id) != loaded.ui_transforms.Has(rootID)) outside.push_back(entity.id);
+
+        if (!outside.empty()) {
+            spdlog::warn("Prefab {} held {} entities that aren't under its top one; they were left out", prefabFile.string(), outside.size());
+            for (const ID id : outside) loaded.DestroyEntity(id);
+        }
+
+        // So a deleted child's ID isn't given to another one, which instances
+        // in levels that aren't open would take for the old one.
+        loaded.nextEntityID = std::max(loaded.nextEntityID, data.value("nextEntityID", ID{0}));
 
         outPrefab = std::move(loaded);
         return true;
     }
 
     bool SavePrefabToFile(const fs::path& prefabFile, const Level& prefab, std::string* errorMessage) {
-        if (prefab.entities.size() != 1) {
-            SetError(errorMessage, "A prefab must hold exactly one entity: " + prefabFile.string());
+        if (prefab.entities.empty()) {
+            SetError(errorMessage, "A prefab must hold an entity: " + prefabFile.string());
             return false;
         }
 
-        return WriteBsonFile(prefabFile, "prefab", EntitiesToJson(prefab, {prefab.entities.front().id}), errorMessage);
+        const std::vector<ID> ids = prefab.WithEntityDescendants({prefab.entities.front().id});
+        json data = EntitiesToJson(prefab, ids);
+
+        // Only when it says something, so a prefab without children stays the same.
+        if (ids.size() > 1 || prefab.nextEntityID > *std::ranges::max_element(ids) + 1) data["nextEntityID"] = prefab.nextEntityID;
+        return WriteBsonFile(prefabFile, "prefab", data, errorMessage);
     }
 
     bool ReadUILayoutID(const fs::path& layoutFile, std::uint64_t& outID, std::string* errorMessage) {

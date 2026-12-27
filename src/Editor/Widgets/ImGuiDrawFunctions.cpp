@@ -7620,11 +7620,10 @@ namespace ImGuiDrawFunctions {
     namespace {
         constexpr ImU32 PREFAB_OVERRIDE_BAR = IM_COL32(60, 150, 255, 255);
 
-        // A prefab action picked in the inspector. Run by EndPrefabFields
-        // (or at the end of the entity window), after the widgets that might
-        // still hold pointers into the component storages are done.
+        // A prefab action picked in the inspector. Run by RunPrefabAction once
+        // the window is drawn: it can add and remove entities and components.
         struct PrefabAction {
-            enum class Kind { None, RevertPath, ApplyPath, RevertComponent, ApplyComponent, RestoreComponent, RevertAll, ApplyAll, Unpack };
+            enum class Kind { None, RevertPath, ApplyPath, RevertComponent, ApplyComponent, RestoreComponent, RevertAll, ApplyAll, Unpack, ApplyEntity, RestoreEntity };
             Kind kind = Kind::None;
             ID entityID = INVALID_ID;
             std::string path;
@@ -7649,7 +7648,7 @@ namespace ImGuiDrawFunctions {
 
             Level& level = LevelManager::CurrentLevel();
             Entity* entity = level.GetEntity(action.entityID);
-            if (entity == nullptr || !entity->prefabLink.IsInstance()) return;
+            if (entity == nullptr) return;
 
             std::string error;
             bool ok = true;
@@ -7662,11 +7661,16 @@ namespace ImGuiDrawFunctions {
                 case PrefabAction::Kind::RestoreComponent: Prefab::RestoreComponent(level, *entity, action.componentType, action.instanceID); break;
                 case PrefabAction::Kind::RevertAll: Prefab::RevertAll(level, *entity); break;
                 case PrefabAction::Kind::ApplyAll: ok = Prefab::ApplyAll(level, *entity, &error); break;
-                case PrefabAction::Kind::Unpack: Prefab::Unpack(*entity); break;
+                case PrefabAction::Kind::Unpack: Prefab::Unpack(level, *entity); break;
+                case PrefabAction::Kind::ApplyEntity: ok = Prefab::ApplyAddedEntity(level, action.entityID, &error); break;
+                case PrefabAction::Kind::RestoreEntity: Prefab::RestoreEntity(level, *entity, static_cast<ID>(action.instanceID)); break;
                 case PrefabAction::Kind::None: break;
             }
 
-            if (!ok) spdlog::error("Prefab: {}", error);
+            if (!ok) {
+                spdlog::error("Prefab: {}", error);
+                ShowNotification(error.c_str(), true);
+            }
         }
 
         // Revert / Apply to Prefab for one component, on its card or window.
@@ -7683,13 +7687,13 @@ namespace ImGuiDrawFunctions {
 
     void BeginPrefabFields(Entity &entity, const int componentType, const std::uint64_t instanceID) {
         prefabFieldContext = {};
-        if (!entity.prefabLink.IsInstance()) return;
+        if (!Prefab::IsLinked(LevelManager::CurrentLevel(), entity)) return;
 
         if (componentType < 0) {
             prefabFieldContext.active = true;
             prefabFieldContext.entityID = entity.id;
             prefabFieldContext.pathPrefix = "entity/";
-            prefabFieldContext.overridden = Prefab::EntityOverrides(entity);
+            prefabFieldContext.overridden = Prefab::EntityOverrides(LevelManager::CurrentLevel(), entity);
             return;
         }
 
@@ -7704,7 +7708,6 @@ namespace ImGuiDrawFunctions {
 
     void EndPrefabFields() {
         prefabFieldContext = {};
-        RunPendingPrefabAction();
     }
 
     PrefabField::PrefabField(std::string fieldName) : field(std::move(fieldName)) {
@@ -7749,7 +7752,20 @@ namespace ImGuiDrawFunctions {
     }
 
     void DrawPrefabInstanceBar(Entity &entity) {
-        if (!entity.prefabLink.IsInstance()) return;
+        const Level& level = LevelManager::CurrentLevel();
+
+        // Put under an instance by hand: not in its prefab yet.
+        if (const Entity* root = level.GetEntity(Prefab::AddedTo(level, entity))) {
+            ImGui::PushID("prefab_added_bar");
+            ImGui::TextColored(EditorStyle::OverrideText(), Get("prefab.added_to").c_str(), root->prefabLink.prefab.c_str());
+            if (ImGui::SmallButton(Get("prefab.apply_added").c_str())) pendingPrefabAction = {PrefabAction::Kind::ApplyEntity, entity.id};
+            Tooltip(Get("editor.tooltip.prefab.apply_added").c_str());
+            ImGui::Separator();
+            ImGui::PopID();
+        }
+
+        if (!Prefab::IsLinked(level, entity)) return;
+        const bool child = entity.prefabLink.IsChild();
 
         ImGui::PushID("prefab_instance_bar");
 
@@ -7761,13 +7777,26 @@ namespace ImGuiDrawFunctions {
             MapEditorInternal::assetBrowser.RequestOpenPrefab(ProjectManager::GetAssetsPath() / entity.prefabLink.prefab);
         ImGui::SameLine();
         if (ImGui::SmallButton("Apply All")) pendingPrefabAction = {PrefabAction::Kind::ApplyAll, entity.id};
-        Tooltip("Writes every override, added and removed component into the prefab, so every instance gets them.");
+        Tooltip(Get(child ? "editor.tooltip.prefab.apply_all_child" : "editor.tooltip.prefab.apply_all").c_str());
         ImGui::SameLine();
         if (ImGui::SmallButton("Revert All")) pendingPrefabAction = {PrefabAction::Kind::RevertAll, entity.id};
-        Tooltip("Drops every override, removes added components and brings back removed ones.");
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Unpack")) pendingPrefabAction = {PrefabAction::Kind::Unpack, entity.id};
-        Tooltip("Turns this into a plain entity that no longer follows the prefab.");
+        Tooltip(Get(child ? "editor.tooltip.prefab.revert_all_child" : "editor.tooltip.prefab.revert_all").c_str());
+        // The whole instance's, so on its top entity.
+        if (!child) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Unpack")) pendingPrefabAction = {PrefabAction::Kind::Unpack, entity.id};
+            Tooltip(Get("editor.tooltip.prefab.unpack").c_str());
+        }
+
+        // Prefab children this instance removed, each restorable.
+        for (const Prefab::RemovedEntity& removed : Prefab::RemovedEntities(level, entity)) {
+            ImGui::PushID(static_cast<int>(removed.prefabEntityID));
+            ImGui::TextDisabled(Get("prefab.removed_child").c_str(), removed.name.c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton(Get("prefab.restore").c_str()))
+                pendingPrefabAction = {PrefabAction::Kind::RestoreEntity, entity.id, {}, -1, removed.prefabEntityID};
+            ImGui::PopID();
+        }
 
         // Prefab components this instance removed, each restorable.
         for (const PrefabRemovedComponent& removed : entity.prefabLink.removed) {
@@ -7786,12 +7815,12 @@ namespace ImGuiDrawFunctions {
     }
 
     std::string PrefabCardLabel(const Entity &entity, const int componentType, const std::uint64_t instanceID, const std::string &label) {
-        if (!entity.prefabLink.IsInstance() || componentType == CMP_TRANSFORM || componentType == CMP_UI_TRANSFORM) return label;
+        if (!Prefab::IsLinked(LevelManager::CurrentLevel(), entity) || componentType == CMP_TRANSFORM || componentType == CMP_UI_TRANSFORM) return label;
         return Prefab::PrefabInstanceIDOf(entity, componentType, instanceID) == 0 ? "+ " + label : label;
     }
 
     void DrawPrefabCardMarks(const Entity &entity, const int componentType, const std::uint64_t instanceID) {
-        if (!entity.prefabLink.IsInstance()) return;
+        if (!Prefab::IsLinked(LevelManager::CurrentLevel(), entity)) return;
 
         const bool added = Prefab::PrefabInstanceIDOf(entity, componentType, instanceID) == 0 &&
                            componentType != CMP_TRANSFORM && componentType != CMP_UI_TRANSFORM;
@@ -7807,9 +7836,9 @@ namespace ImGuiDrawFunctions {
 
     }
 
-    void FlushPrefabActions() {
-        RunPendingPrefabAction();
-    }
+    bool HasPrefabAction() { return pendingPrefabAction.kind != PrefabAction::Kind::None; }
+
+    void RunPrefabAction() { RunPendingPrefabAction(); }
 
     // The ⋮ menu button: three dots drawn by hand, so no icon font is needed.
     bool MenuDotsButton(const char *id, const float size) {
@@ -7964,7 +7993,7 @@ namespace ImGuiDrawFunctions {
             if (ImGui::MenuItem(Get("entity.component_menu.move_down").c_str(), nullptr, false, header.canMoveDown))
                 result.moveDownRequested = true;
 
-            if (entity.prefabLink.IsInstance() &&
+            if (Prefab::IsLinked(LevelManager::CurrentLevel(), entity) &&
                 header.componentType != CMP_TRANSFORM && header.componentType != CMP_UI_TRANSFORM) {
                 ImGui::Separator();
                 DrawPrefabComponentMenuItems(entity, header.componentType, header.instanceID);
@@ -8064,13 +8093,18 @@ namespace ImGuiDrawFunctions {
         // stands on it, and only the components UI uses.
         const bool uiEntity = entity.HasComponent<ComponentUITransform>();
 
-        ImGui::SetNextWindowSize(ImVec2(340, 0), ImGuiCond_FirstUseEver);
+        if (!state.embedded) ImGui::SetNextWindowSize(ImVec2(340, 0), ImGuiCond_FirstUseEver);
         const std::string entityWindowTitle = state.windowTitle.empty() ? Get("entity.title") : state.windowTitle;
 
-        const bool windowVisible = ImGui::Begin(entityWindowTitle.c_str(), state.closeButton ? open : nullptr, kInspectorFlags);
+        const bool windowVisible = state.embedded ? ImGui::BeginChild("##Inspector")
+                                                  : ImGui::Begin(entityWindowTitle.c_str(), state.closeButton ? open : nullptr, kInspectorFlags);
+        const auto endWindow = [&state] {
+            if (state.embedded) ImGui::EndChild();
+            else ImGui::End();
+        };
 
         if (!windowVisible) {
-            ImGui::End();
+            endWindow();
             return false;
         }
 
@@ -8572,10 +8606,14 @@ namespace ImGuiDrawFunctions {
                 PrefabField prefabField("tags");
                 DrawTagsEditor(entity.tagIds);
             }
-            // Parent. Per instance, never a prefab field, and not inside a
-            // prefab (it has nothing to follow). A UI layout's entities have one.
-            if (!LevelManager::IsCurrentLevelScoped() || (uiEntity && MapEditorInternal::UIEditedLayout() == &LevelManager::CurrentLevel()))
+            // Parent. A prefab field on an instance's children only: its top
+            // entity's is its own. Not in the prefab window, whose list moves
+            // entities. A UI layout's entities have one.
+            if (!LevelManager::IsCurrentLevelScoped() || (uiEntity && MapEditorInternal::UIEditedLayout() == &LevelManager::CurrentLevel())) {
+                std::optional<PrefabField> prefabField;
+                if (entity.prefabLink.IsChild()) prefabField.emplace("parent");
                 DrawEntityParentField(entity);
+            }
             {
                 PrefabField prefabField("state");
                 DrawObjectStateField(entity, Entity::EntityFlag::SAVE_STATE);
@@ -8608,10 +8646,11 @@ namespace ImGuiDrawFunctions {
             ImGui::EndDragDropTarget();
         }
 
-        // Runs a Revert/Apply picked from the bar, a card or a field.
+        // A Revert/Apply picked from the bar, a card or a field runs once the
+        // caller is done with the entity (RunPrefabAction).
         EndPrefabFields();
 
-        ImGui::End();
+        endWindow();
         return deleteRequested;
     }
 
@@ -8747,17 +8786,22 @@ namespace ImGuiDrawFunctions {
         drawList->AddCircle(dot, 5.0f, IM_COL32(20, 20, 20, 255), 0, 1.5f);
     }
 
-    static void DrawUITransformFields(ComponentUITransform &transform) {
-        // Position and rotation belong to each instance, never a prefab field.
+    static void DrawUITransformFields(ComponentUITransform &transform, const bool prefabChild) {
+        // An instance's own place is never a prefab field; its children's is.
+        std::optional<PrefabField> placeField;
+        if (prefabChild) placeField.emplace("position");
         if (Float2Row(Get("editor.ui.transform.position"), "##UIPosition", &transform.position.x, 1.0f, 0.0f, 0.0f, "%.1f",
                       "editor.ui.transform.tooltip_position").reset) transform.position = {0.0f, 0.0f};
 
+        placeField.reset();
+        if (prefabChild) placeField.emplace("rotation");
         RowLabel(Get("editor.ui.transform.rotation").c_str());
         ImGui::SetNextItemWidth(WidthBeforeReset());
         ImGui::DragFloat("##UIRotation", &transform.rotation, 1.0f, 0.0f, 0.0f, "%.2f deg");
         Tooltip(Get("editor.ui.transform.tooltip_rotation").c_str());
         ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
         if (ResetIconButton("##UIRotation")) transform.rotation = 0.0f;
+        placeField.reset();
 
         {
             PrefabField prefabField("opacity");
@@ -9284,10 +9328,17 @@ namespace ImGuiDrawFunctions {
             auto* c = entity.GetComponent<ComponentTransform>();
 
             if (c) {
+                // An instance's own place is never a prefab field; its children's is.
+                std::optional<PrefabField> placeField;
+                if (entity.prefabLink.IsChild()) placeField.emplace("position");
+
                 if (const Float3RowResult row = Float3Row(Get("component.transform.position"), "##pos", &c->position.x, draggable); row.changed || row.reset) {
                     if (row.reset) c->position = {0.0f, 0.0f, 0.0f};
                     c->isDirty = true;
                 }
+
+                placeField.reset();
+                if (entity.prefabLink.IsChild()) placeField.emplace("rotation");
 
                 static ID rotationEditorOwner = INVALID_ENTITY_ID;
                 static Vector3 rotationEuler = {0.0f, 0.0f, 0.0f};
@@ -9312,6 +9363,7 @@ namespace ImGuiDrawFunctions {
                     c->rotation = Quaternion::FromEulerDegrees(rotationEuler.x, rotationEuler.y, rotationEuler.z);
                     c->isDirty = true;
                 }
+                placeField.reset();
 
                 {
                     PrefabField prefabField("scale");
@@ -9332,7 +9384,7 @@ namespace ImGuiDrawFunctions {
         //  UI components
         // ════════════════════════════════════════════════════════════════════
         else if (componentType == CMP_UI_TRANSFORM) {
-            if (auto *c = entity.GetComponent<ComponentUITransform>()) DrawUITransformFields(*c);
+            if (auto *c = entity.GetComponent<ComponentUITransform>()) DrawUITransformFields(*c, entity.prefabLink.IsChild());
         }
         else if (componentType == CMP_UI_SPRITE) {
             if (auto *c = entity.GetComponentInstance<ComponentUISprite>(instanceID))

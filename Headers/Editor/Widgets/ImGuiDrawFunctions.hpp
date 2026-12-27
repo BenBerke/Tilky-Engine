@@ -29,6 +29,9 @@ namespace ImGuiDrawFunctions {
         // For inspectors that aren't the level's (the prefab editor): the
         // entity window's title (with its own "###id") and no Delete.
         std::string windowTitle;
+        // Drawn into the window that's open, as a child filling what's left
+        // of it, instead of one of its own (the prefab editor).
+        bool embedded = false;
         bool allowDelete = true;
         // The Delete key deletes too. Off for the UI editor, which has its own key.
         bool allowDeleteKey = true;
@@ -265,7 +268,7 @@ namespace ImGuiDrawFunctions {
     // other entities. componentType -1 = the entity's own fields (enabled,
     // tags); field names are level.bson's keys ("color", "publicValues/speed").
     void BeginPrefabFields(Entity &entity, int componentType, std::uint64_t instanceID);
-    void EndPrefabFields(); // also runs the Revert/Apply picked, now that the fields are drawn
+    void EndPrefabFields();
 
     class PrefabField {
     public:
@@ -291,9 +294,11 @@ namespace ImGuiDrawFunctions {
     std::string PrefabCardLabel(const Entity &entity, int componentType, std::uint64_t instanceID, const std::string &label);
     void DrawPrefabCardMarks(const Entity &entity, int componentType, std::uint64_t instanceID);
 
-    // Runs a prefab action picked in the entity window (bar or cards). Call
-    // once the window's component lists are drawn.
-    void FlushPrefabActions();
+    // A Revert, Apply, Restore or Unpack picked in the entity window. After
+    // DrawEntityEditor its caller runs it, and keeps an undo step for it: it
+    // can add and remove entities, so references to any end there.
+    [[nodiscard]] bool HasPrefabAction();
+    void RunPrefabAction();
 
     // ── Runtime-only HUD overlay ──────────────────────────────────────────────
     // Compact keybind hint shown only in Runtime Editor.

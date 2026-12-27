@@ -4539,6 +4539,7 @@ namespace MapEditorInternal {
             }
 
             transform->isDirty = true;
+            level.PlaceEntityDescendants(id);
         }
 
         if (Entity* entity = level.GetEntity(id); entity != nullptr && !placeDefaultTag.empty()) {
@@ -5627,6 +5628,15 @@ namespace MapEditorInternal {
         step.wallSnaps = std::move(wallSnapsBefore);
 
         PushUndoStep(std::move(step));
+    }
+
+    bool RunPrefabActionWithUndo() {
+        if (!ImGuiDrawFunctions::HasPrefabAction()) return false;
+
+        EntitiesSnapshot before = CaptureEntitiesSnapshot();
+        ImGuiDrawFunctions::RunPrefabAction();
+        PushEntitiesUndo(std::move(before), "editor.history.prefab_action");
+        return true;
     }
 
     void PushEntityPositionsUndo(EntityTransformUndo before, const char* labelKey, const int count) {
