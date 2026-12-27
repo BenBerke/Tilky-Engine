@@ -58,6 +58,13 @@ void OpenGL::Shutdown() {
         editorGizmoSSBO = 0;
     }
 
+    for (GLuint* buffer : {&lightSSBO, &lightListSSBO}) {
+        if (*buffer != 0) glDeleteBuffers(1, buffer);
+        *buffer = 0;
+    }
+    uploadedLights.clear();
+    uploadedLightLists.clear();
+
     if (sectorFloorSSBO != 0) {
         glDeleteBuffers(1, &sectorFloorSSBO);
         sectorFloorSSBO = 0;

@@ -252,6 +252,8 @@ struct TextureFilterSetting {
     std::optional<CustomRendererSettings> custom;
 };
 
+inline constexpr int MAX_LIGHT_STEPS = 16; // RendererSettings::lightSteps
+
 struct RendererSettings {
     std::array<TextureFilterSetting, TEXTURE_USE_COUNT> textureFilters; // by TextureUse
 
@@ -272,6 +274,10 @@ struct RendererSettings {
     // How much walls darken toward their edges (fake contact shadow), as a
     // fraction of their light at the very edge. 0 turns it off.
     float wallEdgeShading = 0.28f;
+
+    // Splits Lights' fade into this many visible bands, for a look closer to
+    // Doom's. 0 = smooth.
+    int lightSteps = 0;
 
     // How many Particle Emitter particles and stains can exist at once. Over
     // the cap, the oldest are removed to make room.
@@ -494,6 +500,7 @@ struct Level {
     ComponentStorage<ComponentMonsterAI> monsterAIs;
     ComponentStorage<ComponentParticleEmitter> particleEmitters;
     ComponentStorage<ComponentModelAnimation> modelAnimations;
+    ComponentStorage<ComponentLight> lights;
 
     ComponentStorage<ComponentUITransform> ui_transforms;
     ComponentStorage<ComponentUISprite> ui_sprites;

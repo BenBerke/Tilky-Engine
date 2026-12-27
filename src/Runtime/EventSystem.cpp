@@ -1956,6 +1956,9 @@ namespace {
             case ToggleableComponent::PARTICLE_EMITTER:
                 setFlags(level.particleEmitters.GetAll(entityID), [](ComponentParticleEmitter& c) -> bool& { return c.isActive; });
                 break;
+            case ToggleableComponent::LIGHT:
+                setFlags(level.lights.GetAll(entityID), [](ComponentLight& c) -> bool& { return c.isActive; });
+                break;
             case ToggleableComponent::MONSTER_AI:
                 setFlags(level.monsterAIs.GetAll(entityID), [](ComponentMonsterAI& c) -> bool& { return c.isActive; });
                 break;
@@ -2931,6 +2934,19 @@ namespace {
                     if (write) c->SetFlag(flag, on);
                     return true;
                 }
+                return false;
+            }
+            case FieldComponent::LIGHT: {
+                ComponentLight* c = NthComponent(level.lights, owner, index);
+                if (!c) return false;
+
+                if (field == "isActive") { Access(c->isActive, read, write); return true; }
+                if (field == "color") { Access(c->color, read, write); return true; }
+                if (field == "intensity") { Access(c->intensity, read, write); c->intensity = std::max(c->intensity, 0.0f); return true; }
+                if (field == "range") { Access(c->range, read, write); c->range = std::max(c->range, 0.0f); return true; }
+                if (field == "innerAngle") { Access(c->innerAngle, read, write); c->innerAngle = std::clamp(c->innerAngle, 0.0f, MAX_SPOT_ANGLE); return true; }
+                if (field == "outerAngle") { Access(c->outerAngle, read, write); c->outerAngle = std::clamp(c->outerAngle, MIN_SPOT_ANGLE, MAX_SPOT_ANGLE); return true; }
+                if (field == "offset") { Access(c->offset, read, write); return true; }
                 return false;
             }
             case FieldComponent::PARTICLE_EMITTER: {

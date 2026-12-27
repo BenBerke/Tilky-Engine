@@ -222,6 +222,7 @@ namespace {
             {"Pathfinder",       ScriptValueType::Component, "Pathfinder",       CMP_PATHFINDER},
             {"MonsterAI",        ScriptValueType::Component, "MonsterAI",        CMP_MONSTER_AI},
             {"ParticleEmitter",  ScriptValueType::Component, "ParticleEmitter",  CMP_PARTICLE_EMITTER},
+            {"Light",            ScriptValueType::Component, "Light",            CMP_LIGHT},
         };
         return types;
     }

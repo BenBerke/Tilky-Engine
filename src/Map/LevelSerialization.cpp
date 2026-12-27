@@ -904,6 +904,7 @@ namespace {
                 rendererSettingsJson.value("distanceLightDarkest", RendererSettings{}.distanceLightDarkest), 0.0f, 1.0f);
             rendererSettings.wallEdgeShading = std::clamp(
                 rendererSettingsJson.value("wallEdgeShading", RendererSettings{}.wallEdgeShading), 0.0f, 1.0f);
+            rendererSettings.lightSteps = std::clamp(rendererSettingsJson.value("lightSteps", RendererSettings{}.lightSteps), 0, MAX_LIGHT_STEPS);
             rendererSettings.maxParticles = std::max(rendererSettingsJson.value("maxParticles", RendererSettings{}.maxParticles), 0);
             rendererSettings.maxStains = std::max(rendererSettingsJson.value("maxStains", RendererSettings{}.maxStains), 0);
             rendererSettings.gatewayDepth = std::clamp(
@@ -950,6 +951,7 @@ namespace {
                     {"distanceLightEnd", rendererSettings.distanceLightEnd},
                     {"distanceLightDarkest", rendererSettings.distanceLightDarkest},
                     {"wallEdgeShading", rendererSettings.wallEdgeShading},
+                    {"lightSteps", rendererSettings.lightSteps},
                     {"maxParticles", rendererSettings.maxParticles},
                     {"maxStains", rendererSettings.maxStains},
                     {"gatewayDepth", rendererSettings.gatewayDepth}
@@ -2676,6 +2678,27 @@ namespace LevelSerialization {
         return true;
     }
 
+    json ComponentOwnFieldsToJson(const ComponentLight& c) {
+        return {
+            {"isActive", c.isActive}, {"type", static_cast<int>(c.type)}, {"color", Vec3Json(c.color)},
+            {"intensity", c.intensity}, {"range", c.range},
+            {"innerAngle", c.innerAngle}, {"outerAngle", c.outerAngle}, {"offset", Vec3Json(c.offset)}
+        };
+    }
+
+    bool ComponentOwnFieldsFromJson(const json& j, ComponentLight& c) {
+        const ComponentLight d{};
+        c.isActive = j.value("isActive", d.isActive);
+        c.type = static_cast<LightType>(std::clamp(j.value("type", 0), 0, 1));
+        if (j.contains("color")) c.color = Vec3FromJson(j["color"]);
+        c.intensity = std::max(j.value("intensity", d.intensity), 0.0f);
+        c.range = std::max(j.value("range", d.range), 0.0f);
+        c.outerAngle = std::clamp(j.value("outerAngle", d.outerAngle), MIN_SPOT_ANGLE, MAX_SPOT_ANGLE);
+        c.innerAngle = std::clamp(j.value("innerAngle", d.innerAngle), 0.0f, c.outerAngle);
+        if (j.contains("offset")) c.offset = Vec3FromJson(j["offset"]);
+        return true;
+    }
+
     json ComponentOwnFieldsToJson(const ComponentParticleEmitter& c) {
         const auto color = [](const Vector4& v) { return json::array({v.x, v.y, v.z, v.w}); };
         return {
@@ -3000,6 +3023,7 @@ namespace {
         LoadComponentArray<ComponentMonsterAI>(componentsJson, "monsterAIs", level, level.monsterAIs, CMP_MONSTER_AI);
         LoadComponentArray<ComponentParticleEmitter>(componentsJson, "particleEmitters", level, level.particleEmitters, CMP_PARTICLE_EMITTER);
         LoadComponentArray<ComponentModelAnimation>(componentsJson, "modelAnimations", level, level.modelAnimations, CMP_MODEL_ANIMATION);
+        LoadComponentArray<ComponentLight>(componentsJson, "lights", level, level.lights, CMP_LIGHT);
     }
 
     // A storage's components grouped by entity, each entity's in their own
@@ -3063,6 +3087,7 @@ namespace {
         SaveComponentArray(componentsJson, "monsterAIs", entities, level.monsterAIs);
         SaveComponentArray(componentsJson, "particleEmitters", entities, level.particleEmitters);
         SaveComponentArray(componentsJson, "modelAnimations", entities, level.modelAnimations);
+        SaveComponentArray(componentsJson, "lights", entities, level.lights);
 
         levelData["components"] = componentsJson;
     }

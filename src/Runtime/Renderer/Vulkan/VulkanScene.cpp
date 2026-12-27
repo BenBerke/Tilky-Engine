@@ -230,6 +230,11 @@ void Vulkan::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     SetFloat("uDistanceLightDarkest", renderer.distanceLightDarkest);
     SetFloat("uWallEdgeShading", renderer.wallEdgeShading);
 
+    SetInt("uLightListCount", lightListCount);
+    SetInt("uLightSteps", renderer.lightSteps);
+    BindStorage(LIGHT_BINDING, lightAddress);
+    BindStorage(LIGHT_LIST_BINDING, lightListAddress);
+
     SetVec2("uViewportSize", static_cast<float>(screenWidth), static_cast<float>(screenHeight));
 }
 
@@ -534,6 +539,14 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
         ZoneScopedN("Background");
         ProfileZone("sky");
         DrawBackground(*camera, level.sky);
+    }
+
+    {
+        ZoneScopedN("Lights");
+        ProfileZone("lights");
+        BuildGpuLights();
+        lightAddress = gpuLights.empty() ? 0 : UploadFrame(gpuLights.data(), gpuLights.size() * sizeof(GpuLight));
+        lightListAddress = gpuLights.empty() ? 0 : UploadFrame(gpuLightLists.data(), gpuLightLists.size() * sizeof(gpuLightLists[0]));
     }
 
     {

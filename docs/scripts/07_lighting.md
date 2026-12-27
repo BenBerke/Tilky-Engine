@@ -9,6 +9,9 @@ local base = sector.light                     -- copy
 sector.light = Vector3(base.x * 0.5, base.y * 0.5, base.z * 0.5)   -- half brightness
 ```
 
+This changes the light of a whole sector. For a lamp that lights what is around it, use the
+[Light](../wiki/Light.md) component.
+
 All scripts on this page are **sector scripts**.
 
 ---

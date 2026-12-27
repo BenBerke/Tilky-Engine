@@ -180,7 +180,8 @@ namespace {
         {ToggleableComponent::UI_SPRITE, "ui_sprite"},
         {ToggleableComponent::PATHFINDER, "pathfinder"},
         {ToggleableComponent::MONSTER_AI, "monster_ai"},
-        {ToggleableComponent::PARTICLE_EMITTER, "particle_emitter"}
+        {ToggleableComponent::PARTICLE_EMITTER, "particle_emitter"},
+        {ToggleableComponent::LIGHT, "light"}
     };
 
     constexpr std::pair<PathfinderAction, const char*> kPathfinderActionNames[] = {
@@ -255,6 +256,7 @@ namespace {
         {FieldComponent::MODEL, "model"},
         {FieldComponent::FLIPBOOK, "flipbook"},
         {FieldComponent::MODEL_ANIMATION, "model_animation"},
+        {FieldComponent::LIGHT, "light"},
         {FieldComponent::UI_TRANSFORM, "ui_transform"},
         {FieldComponent::UI_SPRITE, "ui_sprite"},
         {FieldComponent::UI_TEXT, "ui_text"},

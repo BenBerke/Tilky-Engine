@@ -107,6 +107,7 @@ except Transform and UI Transform). The property returns the **first** one, and
 | `hasPathfinder` | `pathfinder` | [Pathfinder](Pathfinder.md) |
 | `hasMonsterAI` | `monsterAI` | [Monster AI](MonsterAI.md) |
 | `hasParticleEmitter` | `particleEmitter` | [Particle Emitter](ParticleEmitter.md) |
+| `hasLight` | `light` | [Light](Light.md) |
 | `hasUITransform` | `uiTransform` | [UI Transform](UITransform.md) |
 | `hasUISprite` | `uiSprite` | [UI Sprite](UISprite.md) |
 | `hasUIText` | `uiText` | [UI Text](UIText.md) |

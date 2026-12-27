@@ -75,6 +75,18 @@ namespace {
             Method("ClearFileName"),
         }));
 
+        RegisterType(Type("Light", "Lights the surfaces, sprites and models around it, on top of the sectors' own light. A closed door blocks it; it casts no shadows.", {
+            Prop("isValid", "boolean", true),
+            Prop("isActive", "boolean"),
+            Prop("isSpot", "boolean", false, "True: a cone the way the entity faces. False: shines every way."),
+            Prop("color", "Vector3", false, "RGB, each 0..1."),
+            Prop("intensity", "number", false, "How bright it is. Changing it, or the colour, costs nothing, so it is the way to flicker a light."),
+            Prop("range", "number", false, "How far it shines, in world units."),
+            Prop("innerAngle", "number", false, "Spot: width in degrees of the fully lit middle of the cone."),
+            Prop("outerAngle", "number", false, "Spot: width in degrees of the whole cone."),
+            Prop("offset", "Vector3", false, "Where it sits relative to the entity's feet, turned with its rotation."),
+        }));
+
         RegisterType(Type("ParticleEmitter", "Throws out particles: small images that aren't entities, can bounce and can leave stains on walls and floors.", {
             Prop("isValid", "boolean", true),
             Prop("isPlaying", "boolean", true, "True from Play until its cycle ends or Stop. Always true once a looping one is playing, until Stop."),

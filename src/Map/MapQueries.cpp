@@ -9,6 +9,8 @@
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <unordered_map>
+#include <unordered_set>
 
 #include "Headers/Map/TextureTiling.hpp"
 #include "Headers/Map/WallPieces.hpp"
@@ -683,6 +685,62 @@ namespace MapQueries {
             float eye[3];
         };
 
+        // The part of `wall` open between floor layer `here` of one sector and
+        // `there` of the other: above both floors and below both ceilings.
+        // Returns its point count and height span, 0 when it is closed. What
+        // the camera sees through and what lights shine through are both this.
+        int OpeningPolygon(
+            const Wall& wall,
+            const SectorFloor& here,
+            const WallPieces::SectorBounds& hereBounds,
+            const SectorFloor& there,
+            const WallPieces::SectorBounds& thereBounds,
+            std::array<WallPoint, MAX_POLYGON_POINTS>& opening,
+            float& openingLow,
+            float& openingHigh
+        ) {
+            const HeightLine floors[2] = {
+                SurfaceLine(here.floor, hereBounds, wall, -OPEN_HEIGHT),
+                SurfaceLine(there.floor, thereBounds, wall, -OPEN_HEIGHT)
+            };
+            const HeightLine ceilings[2] = {
+                SurfaceLine(here.ceiling, hereBounds, wall, OPEN_HEIGHT),
+                SurfaceLine(there.ceiling, thereBounds, wall, OPEN_HEIGHT)
+            };
+
+            const float low = std::min({floors[0].start, floors[0].end, floors[1].start, floors[1].end});
+            const float high = std::max({ceilings[0].start, ceilings[0].end, ceilings[1].start, ceilings[1].end});
+            if (high - low <= MIN_OPENING_HEIGHT) return 0;
+
+            // Every line is linear along the wall, so this is a convex polygon.
+            opening[0] = {0.0f, low};
+            opening[1] = {1.0f, low};
+            opening[2] = {1.0f, high};
+            opening[3] = {0.0f, high};
+            int count = 4;
+
+            for (const HeightLine& line : floors)
+                count = ClipPolygon(opening, count, [&](const WallPoint& p) { return p.y - line.At(p.t); });
+            for (const HeightLine& line : ceilings)
+                count = ClipPolygon(opening, count, [&](const WallPoint& p) { return line.At(p.t) - p.y; });
+
+            if (count < 3) return 0;
+
+            float area = 0.0f;
+            openingLow = opening[0].y;
+            openingHigh = opening[0].y;
+
+            for (int i = 0; i < count; ++i) {
+                const WallPoint& a = opening[i];
+                const WallPoint& b = opening[(i + 1) % count];
+                area += a.t * b.y - b.t * a.y;
+                openingLow = std::min(openingLow, a.y);
+                openingHigh = std::max(openingHigh, a.y);
+            }
+
+            return std::abs(area) * 0.5f <= MIN_OPENING_HEIGHT ? 0 : count;
+        }
+
         // The pixels of `rect` that see through `wall` from `sector` into
         // `other`: the part where both sectors are open, projected to the
         // screen. Empty when the opening is closed or out of view.
@@ -702,48 +760,11 @@ namespace MapQueries {
 
             for (const SectorFloor& here : sector.floors) {
                 for (const SectorFloor& there : other.floors) {
-                    const HeightLine floors[2] = {
-                        SurfaceLine(here.floor, sectorBounds, wall, -OPEN_HEIGHT),
-                        SurfaceLine(there.floor, otherBounds, wall, -OPEN_HEIGHT)
-                    };
-                    const HeightLine ceilings[2] = {
-                        SurfaceLine(here.ceiling, sectorBounds, wall, OPEN_HEIGHT),
-                        SurfaceLine(there.ceiling, otherBounds, wall, OPEN_HEIGHT)
-                    };
-
-                    const float low = std::min({floors[0].start, floors[0].end, floors[1].start, floors[1].end});
-                    const float high = std::max({ceilings[0].start, ceilings[0].end, ceilings[1].start, ceilings[1].end});
-                    if (high - low <= MIN_OPENING_HEIGHT) continue;
-
-                    // Above both floors and below both ceilings. Every line is
-                    // linear along the wall, so this is a convex polygon.
                     std::array<WallPoint, MAX_POLYGON_POINTS> opening = {};
-                    opening[0] = {0.0f, low};
-                    opening[1] = {1.0f, low};
-                    opening[2] = {1.0f, high};
-                    opening[3] = {0.0f, high};
-                    int count = 4;
-
-                    for (const HeightLine& line : floors)
-                        count = ClipPolygon(opening, count, [&](const WallPoint& p) { return p.y - line.At(p.t); });
-                    for (const HeightLine& line : ceilings)
-                        count = ClipPolygon(opening, count, [&](const WallPoint& p) { return line.At(p.t) - p.y; });
-
-                    if (count < 3) continue;
-
-                    float area = 0.0f;
-                    float openingLow = opening[0].y;
-                    float openingHigh = opening[0].y;
-
-                    for (int i = 0; i < count; ++i) {
-                        const WallPoint& a = opening[i];
-                        const WallPoint& b = opening[(i + 1) % count];
-                        area += a.t * b.y - b.t * a.y;
-                        openingLow = std::min(openingLow, a.y);
-                        openingHigh = std::max(openingHigh, a.y);
-                    }
-
-                    if (std::abs(area) * 0.5f <= MIN_OPENING_HEIGHT) continue;
+                    float openingLow = 0.0f;
+                    float openingHigh = 0.0f;
+                    int count = OpeningPolygon(wall, here, sectorBounds, there, otherBounds, opening, openingLow, openingHigh);
+                    if (count == 0) continue;
 
                     if (view.hasEye &&
                         SegmentDistanceSq({view.eye[0], view.eye[2]}, wall.start, wall.end) <= EYE_PORTAL_DISTANCE * EYE_PORTAL_DISTANCE &&
@@ -814,6 +835,189 @@ namespace MapQueries {
         };
 
         thread_local VisibilityScratch visibilityScratch;
+    }
+
+    // ========================================================================
+    // What a light reaches
+    // ========================================================================
+
+    void BuildSectorPortals(const Level& level, SectorPortals& out) {
+        const size_t sectorCount = level.sectors.size();
+
+        out.portals.clear();
+        out.first.assign(sectorCount + 1, 0);
+
+        // Its own lookup: Level::sectorIDToIndex can lag behind an edit.
+        std::unordered_map<ID, int> indexOf;
+        indexOf.reserve(sectorCount);
+        for (int i = 0; i < static_cast<int>(sectorCount); ++i) indexOf[level.sectors[i].id] = i;
+
+        const auto forEachPortal = [&](const auto& visit) {
+            for (int wallIndex = 0; wallIndex < static_cast<int>(level.walls.size()); ++wallIndex) {
+                const Wall& wall = level.walls[wallIndex];
+                if (!wall.IsPortal()) continue;
+
+                const auto front = indexOf.find(wall.frontSector);
+                const auto back = indexOf.find(wall.backSector);
+                if (front == indexOf.end() || back == indexOf.end() || front == back) continue;
+
+                visit(wallIndex, front->second, back->second);
+            }
+        };
+
+        forEachPortal([&](int, const int front, const int back) {
+            ++out.first[front + 1];
+            ++out.first[back + 1];
+        });
+        for (size_t i = 0; i < sectorCount; ++i) out.first[i + 1] += out.first[i];
+
+        out.portals.resize(static_cast<size_t>(out.first[sectorCount]));
+        std::vector<int> next(out.first.begin(), out.first.end() - 1);
+
+        forEachPortal([&](const int wallIndex, const int front, const int back) {
+            out.portals[next[front]++] = {wallIndex, back};
+            out.portals[next[back]++] = {wallIndex, front};
+        });
+    }
+
+    // Whether a cone from `apex` touches the part of `wall` between two heights
+    // that is within `range`. Looks at the balls round a grid of patches of it,
+    // so it can say yes when just outside but never no when touching.
+    static bool ConeTouches(const ReachCone& cone, const Wall& wall, const float low, const float high, const Vector3& apex, const float range) {
+        const Vector2 along = {wall.end.x - wall.start.x, wall.end.y - wall.start.y};
+        const float length = std::sqrt(along.x * along.x + along.y * along.y);
+        if (length <= 0.0f) return false;
+
+        const float centre = ((apex.x - wall.start.x) * along.x + (apex.z - wall.start.y) * along.y) / length;
+        const float from = std::clamp(centre - range, 0.0f, length);
+        const float to = std::clamp(centre + range, 0.0f, length);
+        const float bottom = std::max(low, apex.y - range);
+        const float top = std::min(high, apex.y + range);
+        if (top < bottom) return false;
+
+        // Patches no bigger than about half the distance to the wall.
+        constexpr int MAX_PATCHES = 16;
+        const float patch = std::max(std::sqrt(SegmentDistanceSq({apex.x, apex.z}, wall.start, wall.end)) * 0.5f, 4.0f);
+        const int columns = std::clamp(static_cast<int>(std::ceil((to - from) / patch)), 1, MAX_PATCHES);
+        const int rows = std::clamp(static_cast<int>(std::ceil((top - bottom) / patch)), 1, MAX_PATCHES);
+        const float width = (to - from) / static_cast<float>(columns);
+        const float height = (top - bottom) / static_cast<float>(rows);
+        const float radius = std::sqrt(width * width + height * height) * 0.5f;
+
+        for (int row = 0; row < rows; ++row) {
+            for (int column = 0; column < columns; ++column) {
+                const float t = (from + width * (static_cast<float>(column) + 0.5f)) / length;
+                const Vector3 toPatch = {
+                    wall.start.x + along.x * t - apex.x,
+                    bottom + height * (static_cast<float>(row) + 0.5f) - apex.y,
+                    wall.start.y + along.y * t - apex.z
+                };
+                const float distance = std::sqrt(toPatch.x * toPatch.x + toPatch.y * toPatch.y + toPatch.z * toPatch.z);
+                if (distance <= radius) return true;
+
+                const float facing = (toPatch.x * cone.direction.x + toPatch.y * cone.direction.y + toPatch.z * cone.direction.z) / distance;
+                const float angle = std::acos(std::clamp(facing, -1.0f, 1.0f));
+                if (angle - std::asin(radius / distance) <= cone.halfAngle) return true;
+            }
+        }
+
+        return false;
+    }
+
+    void GetFloorsInReach(
+        const Level& level,
+        const SectorPortals& portals,
+        const int startSector,
+        const Vector3& position,
+        const float range,
+        const ReachCone* cone,
+        std::vector<FloorLayerRef>& reached,
+        std::vector<int>& tested
+    ) {
+        reached.clear();
+        tested.clear();
+
+        const int sectorCount = static_cast<int>(level.sectors.size());
+        if (startSector < 0 || startSector >= sectorCount || portals.first.size() != level.sectors.size() + 1) return;
+
+        const Vector2 point = {position.x, position.z};
+        const int startFloor = FindFloorAtHeight(level.sectors[startSector], point, position.y);
+        if (startFloor < 0) return;
+
+        struct Scratch {
+            std::unordered_map<int, WallPieces::SectorBounds> bounds; // of the tested sectors
+            std::unordered_set<std::uint64_t> seen;                   // floor layers in `reached`
+        };
+        thread_local Scratch scratch;
+        scratch.bounds.clear();
+        scratch.seen.clear();
+
+        // Also notes the sector as tested.
+        const auto boundsOf = [&](const int index) -> const WallPieces::SectorBounds& {
+            const auto [it, added] = scratch.bounds.try_emplace(index);
+            if (added) {
+                it->second = WallPieces::ComputeSectorBounds(level.sectors[index]);
+                tested.push_back(index);
+            }
+            return it->second;
+        };
+
+        const auto reach = [&](const int sector, const int floor) {
+            const std::uint64_t key = static_cast<std::uint64_t>(static_cast<std::uint32_t>(sector)) << 32 | static_cast<std::uint32_t>(floor);
+            if (scratch.seen.insert(key).second) reached.push_back({sector, floor});
+        };
+
+        const auto isReached = [&](const int sector, const int floor) {
+            return scratch.seen.contains(static_cast<std::uint64_t>(static_cast<std::uint32_t>(sector)) << 32 | static_cast<std::uint32_t>(floor));
+        };
+
+        reach(startSector, startFloor);
+
+        // `reached` is the queue too: it only grows.
+        for (size_t next = 0; next < reached.size(); ++next) {
+            const auto [index, floorIndex] = reached[next];
+            const Sector& sector = level.sectors[index];
+            const WallPieces::SectorBounds bounds = boundsOf(index); // a copy: testing others can move it
+
+            const SectorFloor& here = sector.floors[floorIndex];
+
+            // Straight through a see-through ceiling and floor of one sector.
+            for (int other = 0; other < static_cast<int>(sector.floors.size()); ++other) {
+                if (other == floorIndex) continue;
+                const SectorFloor& there = sector.floors[other];
+                const bool above = there.floor.height >= here.ceiling.height;
+                const SectorSurface& lower = above ? here.ceiling : there.ceiling;
+                const SectorSurface& upper = above ? there.floor : here.floor;
+                if (lower.texture.ShownColor().w < 1.0f && upper.texture.ShownColor().w < 1.0f) reach(index, other);
+            }
+
+            for (int i = portals.first[index]; i < portals.first[index + 1]; ++i) {
+                const SectorPortals::Portal& portal = portals.portals[i];
+                const Wall& wall = level.walls[portal.wall];
+
+                const float flatDistanceSq = SegmentDistanceSq(point, wall.start, wall.end);
+                if (flatDistanceSq >= range * range) continue;
+
+                const Sector& neighbour = level.sectors[portal.sector];
+                const WallPieces::SectorBounds& neighbourBounds = boundsOf(portal.sector);
+
+                for (int other = 0; other < static_cast<int>(neighbour.floors.size()); ++other) {
+                    if (isReached(portal.sector, other)) continue;
+
+                    std::array<WallPoint, MAX_POLYGON_POINTS> opening = {};
+                    float low = 0.0f;
+                    float high = 0.0f;
+                    if (OpeningPolygon(wall, here, bounds, neighbour.floors[other], neighbourBounds, opening, low, high) == 0) continue;
+
+                    const float rise = std::max({low - position.y, position.y - high, 0.0f});
+                    if (flatDistanceSq + rise * rise >= range * range) continue;
+
+                    if (cone != nullptr && !ConeTouches(*cone, wall, low, high, position, range)) continue;
+
+                    reach(portal.sector, other);
+                }
+            }
+        }
     }
 
     void GetVisibleSectors(

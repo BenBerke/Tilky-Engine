@@ -134,6 +134,52 @@ namespace MapQueries {
         std::vector<const Sector*>& out
     );
 
+    // Each sector's openings: the two-sided walls it shares with a neighbour.
+    // Built from the walls' sector IDs, not Sector::walls, whose pointers go
+    // stale while the editor edits walls.
+    struct SectorPortals {
+        struct Portal {
+            int wall = -1;   // index in level.walls
+            int sector = -1; // index of the sector on the other side
+        };
+        // Sector i's are portals[first[i]] up to portals[first[i + 1]].
+        std::vector<int> first;
+        std::vector<Portal> portals;
+    };
+    void BuildSectorPortals(const Level& level, SectorPortals& out);
+
+    // One floor layer of one sector, both by index.
+    struct FloorLayerRef {
+        int sector = -1;
+        int floor = -1;
+
+        bool operator==(const FloorLayerRef&) const = default;
+    };
+
+    struct ReachCone {
+        Vector3 direction;      // unit length
+        float halfAngle = 0.0f; // radians
+    };
+
+    // Every floor layer light from `position` can get to: floods out from the
+    // layer it is in, through open parts of portal walls nearer than `range`
+    // and, with a cone, touching it. A closed door stops it. Which way light
+    // travels in a sector isn't looked at (no shadows), so it is conservative.
+    //
+    // `tested` gets every sector looked at, the blocked ones too: nothing
+    // outside it can change the answer, so those are the ones to watch.
+    // Both lists are cleared first and stay empty outside every sector.
+    void GetFloorsInReach(
+        const Level& level,
+        const SectorPortals& portals,
+        int startSector,
+        const Vector3& position,
+        float range,
+        const ReachCone* cone,
+        std::vector<FloorLayerRef>& reached,
+        std::vector<int>& tested
+    );
+
     inline std::array<Vector3, 4> CalculateWallQuad3D(
         const Wall& wall,
         const float bottomHeight,

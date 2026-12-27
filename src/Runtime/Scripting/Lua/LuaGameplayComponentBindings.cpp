@@ -12,6 +12,8 @@
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaRayHit.hpp"
 
+#include <algorithm>
+#include <limits>
 #include <optional>
 #include <tuple>
 
@@ -72,6 +74,42 @@ void LuaScriptSystem::RegisterGameplayComponentBindings(luau::state& lua) {
 
         "ClearFileName", &ScriptModel::ClearFileName
     );
+
+    // Read with a default Light's value and written with nothing once it's gone.
+#define TILKY_LIGHT_FIELD(name, low, high) \
+        #name, luau::property( \
+            [](const ScriptLight& self) { const auto* c = self.GetComponent(); return c != nullptr ? c->name : ComponentLight{}.name; }, \
+            [](const ScriptLight& self, const float value) { if (auto* c = self.GetComponent()) c->name = std::clamp(value, low, high); })
+
+    static constexpr float NO_LIMIT = std::numeric_limits<float>::max();
+
+    lua.new_usertype<ScriptLight>(
+        "Light",
+
+        "isValid", luau::property(&ScriptLight::IsValid),
+        "isActive", luau::property(
+            [](const ScriptLight& self) { const auto* c = self.GetComponent(); return c != nullptr && c->isActive; },
+            [](const ScriptLight& self, const bool value) { if (auto* c = self.GetComponent()) c->isActive = value; }
+        ),
+        "isSpot", luau::property(
+            [](const ScriptLight& self) { const auto* c = self.GetComponent(); return c != nullptr && c->type == LightType::SPOT; },
+            [](const ScriptLight& self, const bool value) { if (auto* c = self.GetComponent()) c->type = value ? LightType::SPOT : LightType::POINT; }
+        ),
+        "color", luau::property(
+            [](const ScriptLight& self) { const auto* c = self.GetComponent(); return c != nullptr ? c->color : ComponentLight{}.color; },
+            [](const ScriptLight& self, const Vector3& value) { if (auto* c = self.GetComponent()) c->color = value; }
+        ),
+        "offset", luau::property(
+            [](const ScriptLight& self) { const auto* c = self.GetComponent(); return c != nullptr ? c->offset : ComponentLight{}.offset; },
+            [](const ScriptLight& self, const Vector3& value) { if (auto* c = self.GetComponent()) c->offset = value; }
+        ),
+        TILKY_LIGHT_FIELD(intensity, 0.0f, NO_LIMIT),
+        TILKY_LIGHT_FIELD(range, 0.0f, NO_LIMIT),
+        TILKY_LIGHT_FIELD(innerAngle, 0.0f, MAX_SPOT_ANGLE),
+        TILKY_LIGHT_FIELD(outerAngle, MIN_SPOT_ANGLE, MAX_SPOT_ANGLE)
+    );
+
+#undef TILKY_LIGHT_FIELD
 
 #define TILKY_EMITTER_FIELD(name) \
         #name, luau::property( \

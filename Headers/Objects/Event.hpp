@@ -1209,7 +1209,8 @@ enum class ToggleableComponent : uint8_t {
     UI_SPRITE = 5,
     PATHFINDER = 6,
     MONSTER_AI = 7,
-    PARTICLE_EMITTER = 8
+    PARTICLE_EMITTER = 8,
+    LIGHT = 9
 };
 
 // Every component of the type on the owner.
@@ -1244,7 +1245,8 @@ enum class FieldComponent : uint8_t {
     PARTICLE_EMITTER = 16,
     WALL = 17, // the owner wall itself (a Set Field on a wall)
     MODEL_ANIMATION = 18,
-    UI_TOGGLE = 19
+    UI_TOGGLE = 19,
+    LIGHT = 20
 };
 
 // What a field holds. Numbers, vectors and colours can change over time.

@@ -32,6 +32,21 @@ void OpenGL::UploadSSBO(const GLuint buffer, const GLuint binding, const void* d
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, binding, buffer);
 }
 
+// Only when something changed: with still lights nothing is sent.
+void OpenGL::UploadLights() {
+    const auto upload = [&](const auto& now, auto& uploaded, GLuint& buffer, const GLuint binding) {
+        const size_t bytes = now.size() * sizeof(now[0]);
+        if (bytes == 0 || (now.size() == uploaded.size() && std::memcmp(now.data(), uploaded.data(), bytes) == 0)) return;
+
+        if (buffer == 0) glGenBuffers(1, &buffer);
+        UploadSSBO(buffer, binding, now.data(), bytes);
+        uploaded = now;
+    };
+
+    upload(gpuLights, uploadedLights, lightSSBO, RendererGpu::LIGHT_BINDING);
+    upload(gpuLightLists, uploadedLightLists, lightListSSBO, RendererGpu::LIGHT_LIST_BINDING);
+}
+
 // One instanced draw per run of visible sectors that sit next to each other
 // in flatTriangles; everything in one draw when nothing is culled.
 void OpenGL::DrawFlats() const {
@@ -119,6 +134,14 @@ void OpenGL::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     glUniform1f(distanceLightEndUniform, std::max(renderer.distanceLightEnd, renderer.distanceLightStart + 1.0f));
     glUniform1f(distanceLightDarkestUniform, renderer.distanceLightDarkest);
     glUniform1f(wallEdgeShadingUniform, renderer.wallEdgeShading);
+
+    // The wall build uses these bindings too, so they're set again after it.
+    glUniform1i(projectionShader->Uniform("uLightListCount"), lightListCount);
+    glUniform1i(projectionShader->Uniform("uLightSteps"), renderer.lightSteps);
+    if (lightListCount > 0) {
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, RendererGpu::LIGHT_BINDING, lightSSBO);
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, RendererGpu::LIGHT_LIST_BINDING, lightListSSBO);
+    }
 
     glUniform2f(viewportSizeUniform, static_cast<float>(screenWidth), static_cast<float>(screenHeight));
 }
@@ -469,6 +492,13 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
         ZoneScopedN("Background");
         ProfileZone("sky");
         DrawBackground(*camera, level.sky);
+    }
+
+    {
+        ZoneScopedN("Lights");
+        ProfileZone("lights");
+        BuildGpuLights();
+        UploadLights();
     }
 
     {

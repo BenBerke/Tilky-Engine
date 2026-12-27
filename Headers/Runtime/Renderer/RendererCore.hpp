@@ -33,6 +33,7 @@
 #include "Headers/Math/Vector/Vector3.hpp"
 #include "Headers/Math/Vector/Vector4.hpp"
 #include "Headers/Map/Gateways.hpp"
+#include "Headers/Map/SectorLighting.hpp"
 #include "Headers/Objects/Components.hpp"
 #include "Headers/Objects/Level.hpp"
 #include "Headers/UISystem.hpp"
@@ -55,6 +56,10 @@ namespace RendererGpu {
     inline constexpr int RENDER_ENTITY_MARKER = 6;
     inline constexpr int RENDER_EDITOR_GIZMO = 7;
     inline constexpr int RENDER_GATEWAY = 8;
+
+    // Rendering.fs.glsl's light buffers.
+    inline constexpr int LIGHT_BINDING = 12;
+    inline constexpr int LIGHT_LIST_BINDING = 14;
 
     inline constexpr int ATLAS_SIZE = 4096;
     // The atlas has one level: each texture brings its whole mip chain, down
@@ -154,9 +159,12 @@ namespace RendererGpu {
         //y = Shader Mask (bits 0-7) and Draw Only To Mask (bit 8)
         //z = the level wall's index (the automap's seen pass)
         //w = culling key: front sector index + 1 | (back sector index + 1) << 16, 0 for none
+        Vector4 light;
+        //rgb = the colour before the sector's light, which Lights shine on
+        //w = the light list (RendererCore::gpuLightLists), -1 for none
     };
 
-    static_assert(sizeof(GpuWall) == 112);
+    static_assert(sizeof(GpuWall) == 128);
 
     // One level wall as Shaders/Rendering/WallBuild.cs.glsl reads it: what
     // the GPU needs to cut it into GpuWall pieces itself, every frame.
@@ -231,9 +239,11 @@ namespace RendererGpu {
         // flags.y = SurfaceMetaData flags of the owning entity
         // flags.z = the owning entity's Object State (0 for particles and stains)
         // flags.w = the owning entity's Shader Mask (+256: Draw Only To Mask)
+
+        Vector4 light = {0.0f, 0.0f, 0.0f, -1.0f}; // as GpuWall::light
     };
 
-    static_assert(sizeof(GpuSprite) == 112);
+    static_assert(sizeof(GpuSprite) == 128);
 
     struct GpuSector {
         Vector4 floorData; // x = offset into sectorFloors, y = floor count
@@ -260,9 +270,14 @@ namespace RendererGpu {
         Vector4 textureScales = {1.0f, 1.0f, 1.0f, 1.0f};
 
         IntVector4 info; // x = the floor layer's Object State, y = its Shader Mask (+256: Draw Only To Mask)
+
+        // The colours before the sector's light, which Lights shine on. The
+        // layer's light list has the same index as the layer.
+        Vector4 floorTint;
+        Vector4 ceilingTint;
     };
 
-    static_assert(sizeof(GpuSectorFloor) == 144);
+    static_assert(sizeof(GpuSectorFloor) == 176);
 
     struct GpuCollider {
         Vector4 positionType; // World x, y, z; type. 0 = sphere, 1 = AABB
@@ -292,9 +307,19 @@ namespace RendererGpu {
         float normalMatrix[12]{}; // mat3: std430 pads each column to a vec4
         Vector4 color;            // rgb = sector light, a = SurfaceMetaData flags
         IntVector4 info;          // x = the owning entity's Object State, y = its Shader Mask (+256: Draw Only To Mask)
+        Vector4 light = {1.0f, 1.0f, 1.0f, -1.0f}; // as GpuWall::light
     };
 
-    static_assert(sizeof(GpuModelInstance) == 144);
+    static_assert(sizeof(GpuModelInstance) == 160);
+
+    // One lit Light. SceneLight in Rendering.fs.glsl.
+    struct GpuLight {
+        Vector4 positionRange;  // xyz, w = range
+        Vector4 colorInner;     // rgb = colour * intensity, w = cosine of half the inner angle
+        Vector4 directionOuter; // xyz = the way a Spot faces, w = cosine of half the outer angle, -2 = Point
+    };
+
+    static_assert(sizeof(GpuLight) == 48);
 
     // A standalone texture (not in the atlas): previews, the sky, the 2D
     // editor's images. `id` is the backend's handle for it, 0 = none.
@@ -706,6 +731,30 @@ protected:
     float editorGizmoWorldPerPixel = 0.0f;
 
     void BuildGpuSectors();
+
+    // ---- Lights ----
+
+    // Which Lights reach which floor layers. Here, not in the Level: it only
+    // serves drawing, and it notices another level by itself.
+    SectorLighting lighting;
+    std::vector<RendererGpu::GpuLight> gpuLights;
+    // One list of gpuLights indices per floor layer of the level, numbered as
+    // gpuSectorFloors, then the ones made for models. Starts with two numbers
+    // per list (where it begins in this array, how many), then the indices.
+    std::vector<std::int32_t> gpuLightLists;
+    int lightListCount = 0; // 0 = no lit Light: shaders skip lighting
+    // Models one floor layer's list doesn't cover, by component instance.
+    std::unordered_map<ComponentInstanceID, int> modelLightLists;
+
+    // Once a frame, before anything that asks for a light list.
+    void BuildGpuLights();
+    // A floor layer's list; -1 outside the level.
+    [[nodiscard]] int LightListOf(int sectorIndex, int floorIndex) const;
+    // The list for something at `position` in a sector.
+    [[nodiscard]] int LightListAt(int sectorIndex, const Vector3& position) const;
+    [[nodiscard]] int ModelLightList(const ComponentModel& model, const ComponentTransform& transform) const;
+    // Each sector's first list (= first floor layer).
+    std::vector<int> firstLightList;
 
     // Shader Mask (bits 0-7) and Draw Only To Mask (bit 8) as one int, as
     // Rendering.vs.glsl reads them (info.y, sprite flags.w). Notes that the

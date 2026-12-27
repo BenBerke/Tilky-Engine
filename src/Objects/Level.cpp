@@ -299,6 +299,7 @@ ID Level::CreateEntity(Entity& copy) {
     CopyComponents(monsterAIs, copy.id, entity.id, entity.componentsMask, CMP_MONSTER_AI);
     CopyComponents(particleEmitters, copy.id, entity.id, entity.componentsMask, CMP_PARTICLE_EMITTER);
     CopyComponents(modelAnimations, copy.id, entity.id, entity.componentsMask, CMP_MODEL_ANIMATION);
+    CopyComponents(lights, copy.id, entity.id, entity.componentsMask, CMP_LIGHT);
     CopyComponents(ui_transforms, copy.id, entity.id, entity.componentsMask, CMP_UI_TRANSFORM);
     CopyComponents(ui_sprites, copy.id, entity.id, entity.componentsMask, CMP_UI_SPRITE);
     CopyComponents(ui_texts, copy.id, entity.id, entity.componentsMask, CMP_UI_TEXT);
@@ -399,6 +400,7 @@ void Level::DestroyEntity(const ID entityID) {
     monsterAIs.RemoveAll(entityID);
     particleEmitters.RemoveAll(entityID);
     modelAnimations.RemoveAll(entityID);
+    lights.RemoveAll(entityID);
     audioSources.RemoveAll(entityID);
     scripts.RemoveAll(entityID);
     playerControllers.RemoveAll(entityID);
@@ -462,6 +464,7 @@ void Level::ApplyEntityEnabled(Entity& entity) {
     SetOwnerEnabled(monsterAIs, entity.id, enabled);
     SetOwnerEnabled(particleEmitters, entity.id, enabled);
     SetOwnerEnabled(modelAnimations, entity.id, enabled);
+    SetOwnerEnabled(lights, entity.id, enabled);
     SetOwnerEnabled(ui_sprites, entity.id, enabled);
     SetOwnerEnabled(ui_texts, entity.id, enabled);
     SetOwnerEnabled(ui_buttons, entity.id, enabled);

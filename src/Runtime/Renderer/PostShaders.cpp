@@ -716,6 +716,8 @@ R"glsl(// A vertex shader: moves the corners of the world's walls, floors,
 //   vec2  v.uv         where on the texture: walls and floors count texture repeats,
 //                      sprites go 0..1, models use their own
 //   vec4  v.color      tint with the sector's light in it (rgb), and alpha
+//                      In a level with Lights, Vertex() is called twice: once with
+//                      the plain tint here, for what the Lights shine on.
 //   int   v.kind       VERTEX_WALL, VERTEX_FLAT, VERTEX_SPRITE or VERTEX_MODEL
 //   int   v.state      the Object State of the wall, floor or entity it belongs to
 //   bool  v.ceiling    true on a ceiling (v.kind == VERTEX_FLAT)

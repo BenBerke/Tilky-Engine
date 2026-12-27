@@ -506,6 +506,9 @@ private:
     std::vector<ModelPartPose> modelPartPoses;
     std::vector<ModelBone> modelBones;
     VkDeviceAddress modelInstanceAddress = 0;
+    // This frame's lights and light lists, 0 = none.
+    VkDeviceAddress lightAddress = 0;
+    VkDeviceAddress lightListAddress = 0;
 
     Image atlas;
     Buffer textureRegionBuffer; // binding 5

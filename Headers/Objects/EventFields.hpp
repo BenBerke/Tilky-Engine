@@ -105,6 +105,14 @@ inline constexpr EventFieldInfo EVENT_FIELDS[] = {
     {FieldComponent::FLIPBOOK, "speed", "events.field.playback_speed", FieldValueKind::FLOAT},
     {FieldComponent::MODEL_ANIMATION, "speed", "events.field.playback_speed", FieldValueKind::FLOAT},
 
+    {FieldComponent::LIGHT, "isActive", "events.field.is_active", FieldValueKind::BOOL},
+    {FieldComponent::LIGHT, "color", "events.field.color", FieldValueKind::COLOR_RGB},
+    {FieldComponent::LIGHT, "intensity", "component.light.intensity", FieldValueKind::FLOAT},
+    {FieldComponent::LIGHT, "range", "component.light.range", FieldValueKind::FLOAT},
+    {FieldComponent::LIGHT, "innerAngle", "component.light.inner_angle", FieldValueKind::FLOAT},
+    {FieldComponent::LIGHT, "outerAngle", "component.light.outer_angle", FieldValueKind::FLOAT},
+    {FieldComponent::LIGHT, "offset", "events.field.offset", FieldValueKind::VECTOR3},
+
     {FieldComponent::UI_TRANSFORM, "position", "events.field.position", FieldValueKind::VECTOR2},
     {FieldComponent::UI_TRANSFORM, "scale", "events.field.scale", FieldValueKind::VECTOR2},
     {FieldComponent::UI_TRANSFORM, "rotation", "events.field.rotation", FieldValueKind::FLOAT},

@@ -686,6 +686,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Project/DefaultAssets.cpp
         src/Project/AutomapSettings.cpp
         src/Map/MapQueries.cpp
+        src/Map/SectorLighting.cpp
         src/Map/WallPieces.cpp
         src/Map/Gateways.cpp
         src/Map/TextureTiling.cpp
@@ -714,6 +715,7 @@ set(TILKY_RUNTIME_SOURCES
         Headers/Map/LevelManager.hpp
         Headers/Map/LevelSerialization.hpp
         Headers/Map/MapQueries.hpp
+        Headers/Map/SectorLighting.hpp
         Headers/Map/WallPieces.hpp
         Headers/Map/Gateways.hpp
         Headers/Map/TextureTiling.hpp

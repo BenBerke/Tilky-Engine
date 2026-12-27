@@ -38,6 +38,9 @@ flat in vec2 vSurfaceSize;
 in vec3 vModelNormal;
 in vec2 vModelUV;
 
+flat in vec4 vLightNormal; // xyz = the way the surface faces (0: any side), w = its light list
+in vec3 vLightTint;        // the surface's colour before the sector's light
+
 uniform sampler2DArray uAtlas; // one layer per atlas page
 uniform int uTextureCount;
 
@@ -57,8 +60,8 @@ uniform float uDistanceLightEnd;
 uniform float uDistanceLightDarkest;
 uniform float uWallEdgeShading; // World Settings: how dark wall edges get, 0 = off
 
-// Fixed directional shading so a model's shape reads. The level has no light
-// sources; sector light and distance light still apply on top of this.
+// Fixed directional shading so a model's shape reads in sector light, which
+// has no direction. Lights shade by their own (AddLights).
 const vec3 MODEL_LIGHT_DIRECTION = vec3(0.3713907, 0.7427814, 0.5570860);
 const float MODEL_AMBIENT = 0.55;
 
@@ -294,6 +297,84 @@ vec4 ApplyLighting(vec4 color, bool applyWallAO) {
     return vec4(color.rgb * light, color.a);
 }
 
+// ── Lights ──────────────────────────────────────────────────────────────────
+// Each floor layer of each sector has a list of the Lights that reach it, so
+// a pixel only goes through its own (RendererCore::BuildGpuLights).
+
+struct SceneLight { // RendererGpu::GpuLight
+    vec4 positionRange;  // xyz, w = range
+    vec4 colorInner;     // rgb = colour * intensity, w = cosine of half the inner angle
+    vec4 directionOuter; // xyz = the way a Spot faces, w = cosine of half the outer angle, -2 = Point
+};
+
+layout(std430, binding = 12) readonly buffer SceneLightBuffer {
+    SceneLight sceneLights[];
+};
+
+// Two numbers per list (where it begins, how many), then the lists: indices in sceneLights.
+layout(std430, binding = 14) readonly buffer SceneLightListBuffer {
+    int sceneLightLists[];
+};
+
+uniform int uLightListCount; // 0 = the level has no lit Light
+uniform int uLightSteps;     // World Settings: bands the fade is split into, 0 = smooth
+
+// `lit` plus the Lights shining on this pixel of a surface whose texture is
+// `surface`. They add to the sector's light and don't fade with the
+// distance to the camera, so a lamp shows in the dark from afar.
+vec4 AddLights(vec4 lit, vec3 surface, vec3 normal, bool applyWallAO) {
+    int list = int(vLightNormal.w);
+    if (uFullbright != 0 || list < 0 || list >= uLightListCount) return lit;
+
+    int first = sceneLightLists[list * 2];
+    int count = sceneLightLists[list * 2 + 1];
+    if (count == 0) return lit;
+
+    bool facing = dot(normal, normal) > 0.000001;
+    vec3 total = vec3(0.0);
+
+    for (int i = 0; i < count; ++i) {
+        SceneLight light = sceneLights[sceneLightLists[first + i]];
+
+        vec3 toLight = light.positionRange.xyz - vWorldPos;
+        float distanceSquared = dot(toLight, toLight);
+        float rangeSquared = light.positionRange.w * light.positionRange.w;
+        if (distanceSquared >= rangeSquared) continue;
+
+        toLight = distanceSquared > 0.0001 ? toLight * inversesqrt(distanceSquared) : normal;
+
+        // Reaches exactly zero at the range.
+        float fade = 1.0 - distanceSquared / rangeSquared;
+        float strength = fade * fade;
+
+        if (facing) strength *= max(dot(normal, toLight), 0.0);
+
+        float outer = light.directionOuter.w;
+        if (outer > -1.5) {
+            float inner = max(light.colorInner.w, outer + 0.0001);
+            strength *= smoothstep(outer, inner, dot(-toLight, light.directionOuter.xyz));
+        }
+
+        if (uLightSteps > 0) strength = floor(strength * float(uLightSteps) + 0.5) / float(uLightSteps);
+
+        total += light.colorInner.rgb * strength;
+    }
+
+    if (applyWallAO) total *= GetWallAmbientOcclusion();
+
+    // A dark sector's own light can be below zero.
+    return vec4(max(lit.rgb, vec3(0.0)) + surface * max(vLightTint, vec3(0.0)) * total, lit.a);
+}
+
+vec3 LitModelNormal() {
+    float lengthSquared = dot(vModelNormal, vModelNormal);
+    if (lengthSquared < 0.000001) return vec3(0.0);
+
+    // Two sided, as GetModelShade.
+    vec3 normal = vModelNormal * inversesqrt(lengthSquared);
+    return dot(normal, uCameraWorldPos - vWorldPos) < 0.0 ? -normal : normal;
+}
+
 vec4 ApplySurfaceMetaData(vec4 color) {
     if ((vSurfaceMetaData & SURFACE_META_SELECTED) != 0)
         color.rgb = mix(color.rgb, SELECTED_TINT_COLOR, SELECTED_TINT_STRENGTH);
@@ -326,7 +407,7 @@ void main() {
 
         if (texColor.a < 0.1) discard;
 
-        FragColor = FinishWorldColor(ApplySurfaceMetaData(ApplyLighting(texColor * vColor * vHookColor, false)));
+        FragColor = FinishWorldColor(ApplySurfaceMetaData(AddLights(ApplyLighting(texColor * vColor * vHookColor, false), texColor.rgb, vLightNormal.xyz, false)));
         return;
     }
     else if (renderMode == RENDER_WALL) {
@@ -339,7 +420,7 @@ void main() {
 
         if (texColor.a < 0.1) discard;
 
-        FragColor = FinishWorldColor(ApplySurfaceMetaData(ApplyLighting(texColor * vColor * vHookColor, true)));
+        FragColor = FinishWorldColor(ApplySurfaceMetaData(AddLights(ApplyLighting(texColor * vColor * vHookColor, true), texColor.rgb, vLightNormal.xyz, true)));
         return;
     }
     else if (renderMode == RENDER_SPRITE) {
@@ -347,7 +428,7 @@ void main() {
 
         if (texColor.a < 0.1) discard;
 
-        FragColor = FinishWorldColor(ApplySurfaceMetaData(ApplyLighting(texColor * vColor * vHookColor, false)));
+        FragColor = FinishWorldColor(ApplySurfaceMetaData(AddLights(ApplyLighting(texColor * vColor * vHookColor, false), texColor.rgb, vLightNormal.xyz, false)));
         return;
     }
     else if (renderMode == RENDER_MODEL) {
@@ -356,7 +437,8 @@ void main() {
 
         if (color.a < 0.1) discard;
 
-        FragColor = FinishWorldColor(ApplySurfaceMetaData(ApplyLighting(vec4(color.rgb * vColor.rgb * vHookColor.rgb * GetModelShade(), color.a * vHookColor.a), false)));
+        vec4 lit = ApplyLighting(vec4(color.rgb * vColor.rgb * vHookColor.rgb * GetModelShade(), color.a * vHookColor.a), false);
+        FragColor = FinishWorldColor(ApplySurfaceMetaData(AddLights(lit, color.rgb, LitModelNormal(), false)));
         return;
     }
     else if (renderMode == RENDER_COLLIDER || renderMode == RENDER_EDITOR_GIZMO || renderMode == RENDER_GATEWAY) {

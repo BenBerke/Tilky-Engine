@@ -86,6 +86,8 @@ struct SectorFloor {
     vec4 textureFlip;
     vec4 textureScales;
     ivec4 info;
+    vec4 floorTint;
+    vec4 ceilingTint;
 };
 
 // Rendering.vs.glsl's Wall (RendererGpu::GpuWall): one piece.
@@ -97,6 +99,7 @@ struct Wall {
     vec4 data2;
     vec4 data3;
     ivec4 info;
+    vec4 light;
 };
 
 struct DrawCommand {
@@ -395,6 +398,28 @@ vec4 LitWallColor(int slot, int facing) {
     return vec4(color.xyz - (255.0 - light) / 255.0, color.w);
 }
 
+// The facing sector's floor layer nearest `height` (MapQueries::FindFloorAtHeight),
+// as an index into sectorFloors: also the layer's light list. -1 without one.
+int FacingLayer(int facing, vec2 point, float height) {
+    if (facing < 0) return -1;
+
+    WallSector sector = WALL_SECTOR(facing);
+    int best = -1;
+    float bestDistance = 0.0;
+
+    for (int i = 0; i < sector.floors.y; ++i) {
+        int candidate = sector.floors.x + i;
+        float distance = max(max(SurfaceHeight(facing, candidate, false, point) - height,
+                                 height - SurfaceHeight(facing, candidate, true, point)), 0.0);
+        if (best < 0 || distance < bestDistance) {
+            best = candidate;
+            bestDistance = distance;
+        }
+    }
+
+    return best;
+}
+
 void EmitPiece(Wall piece) {
     if (writing) {
         uint index = firstPiece + uint(emitted);
@@ -471,6 +496,9 @@ void PushPiece(vec4 bottom, vec4 top, int side, bool hasNeighbour, int facing, f
     precise float startAlong = startT * wallLength;
     piece.data3 = vec4(float((flips >> (slot * 2)) & 1), float((flips >> (slot * 2 + 1)) & 1), startAlong, wallLength);
     piece.info = ivec4(wall.info.x, wall.info.y, wallIndex, wall.textures.w);
+    // The colour LitWallColor lights, and the lights shining on it.
+    int layer = FacingLayer(facing, (piece.startEnd.xy + piece.startEnd.zw) * 0.5, (bottomStart + topStart + bottomEnd + topEnd) * 0.25);
+    piece.light = vec4(wall.color.rgb * SurfaceColor(slot).rgb, float(layer));
 
     EmitPiece(piece);
 }

@@ -188,6 +188,11 @@ private:
     GLuint VAO = 0;
     GLuint wallSSBO = 0;
     GLuint sectorFloorSSBO = 0;
+    GLuint lightSSBO = 0;
+    GLuint lightListSSBO = 0;
+    std::vector<RendererGpu::GpuLight> uploadedLights;
+    std::vector<std::int32_t> uploadedLightLists;
+    void UploadLights();
 
     GLuint textVAO = 0;
     GLuint textVBO = 0;

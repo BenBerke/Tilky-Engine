@@ -2951,6 +2951,7 @@ namespace ImGuiDrawFunctions {
         {FieldComponent::MODEL, "component.model"},
         {FieldComponent::FLIPBOOK, "component.flipbook"},
         {FieldComponent::MODEL_ANIMATION, "component.model_animation"},
+        {FieldComponent::LIGHT, "component.light"},
         {FieldComponent::UI_TRANSFORM, "component.ui_transform"},
         {FieldComponent::UI_SPRITE, "component.ui_sprite"},
         {FieldComponent::UI_TEXT, "component.ui_text"},
@@ -3018,7 +3019,8 @@ namespace ImGuiDrawFunctions {
         {ToggleableComponent::UI_SPRITE, "component.ui_sprite"},
         {ToggleableComponent::PATHFINDER, "component.pathfinder"},
         {ToggleableComponent::MONSTER_AI, "component.monster_ai"},
-        {ToggleableComponent::PARTICLE_EMITTER, "component.particle_emitter"}
+        {ToggleableComponent::PARTICLE_EMITTER, "component.particle_emitter"},
+        {ToggleableComponent::LIGHT, "component.light"}
     };
 
     constexpr std::pair<PathfinderAction, const char *> kPathfinderActionOptions[] = {
@@ -4244,6 +4246,7 @@ namespace ImGuiDrawFunctions {
             case FieldComponent::PATHFINDER: return static_cast<int>(level.pathfinders.InstancesOf(owner).size());
             case FieldComponent::MONSTER_AI: return static_cast<int>(level.monsterAIs.InstancesOf(owner).size());
             case FieldComponent::PARTICLE_EMITTER: return static_cast<int>(level.particleEmitters.InstancesOf(owner).size());
+            case FieldComponent::LIGHT: return static_cast<int>(level.lights.InstancesOf(owner).size());
             case FieldComponent::WALL: return 0; // only on a wall, which DrawSetFieldSettings handles itself
         }
         return 0;
@@ -8314,6 +8317,9 @@ namespace ImGuiDrawFunctions {
                 case CMP_PARTICLE_EMITTER:
                     if (const auto *c = entity.GetComponentInstance<ComponentParticleEmitter>(instanceID)) { enabled = c->isActive; header.enabled = &enabled; }
                     break;
+                case CMP_LIGHT:
+                    if (const auto *c = entity.GetComponentInstance<ComponentLight>(instanceID)) { enabled = c->isActive; header.enabled = &enabled; }
+                    break;
                 case CMP_UI_SPRITE:
                     if (const auto *c = entity.GetComponentInstance<ComponentUISprite>(instanceID)) { enabled = c->isActive; header.enabled = &enabled; }
                     break;
@@ -8436,6 +8442,9 @@ namespace ImGuiDrawFunctions {
                         break;
                     case CMP_PARTICLE_EMITTER:
                         if (auto *c = entity.GetComponentInstance<ComponentParticleEmitter>(instanceID)) c->isActive = enabled;
+                        break;
+                    case CMP_LIGHT:
+                        if (auto *c = entity.GetComponentInstance<ComponentLight>(instanceID)) c->isActive = enabled;
                         break;
                     case CMP_MONSTER_AI:
                         if (auto *c = entity.GetComponentInstance<ComponentMonsterAI>(instanceID)) c->isActive = enabled;
@@ -10265,6 +10274,54 @@ namespace ImGuiDrawFunctions {
                 if (!entity.HasComponent<ComponentRigidbody>())
                     ImGui::TextWrapped("%s", Get("component.pathfinder.no_rigidbody").c_str());
             } else { ImGui::TextDisabled("Pathfinder component missing"); }
+        }
+
+        // ════════════════════════════════════════════════════════════════════
+        //  Light
+        // ════════════════════════════════════════════════════════════════════
+        else if (componentType == CMP_LIGHT) {
+            auto *c = entity.GetComponentInstance<ComponentLight>(instanceID);
+            if (c) {
+                const auto number = [&](const char *field, const char *key, float *value, const float low, const float high) {
+                    PrefabField prefabField(field);
+                    InputOrDrag(LabelRow(Get(std::string("component.light.") + key)).c_str(), value, draggable);
+                    Tooltip(Get(std::string("editor.tooltip.component.light.") + key).c_str());
+                    *value = std::clamp(*value, low, high);
+                };
+
+                {
+                    PrefabField prefabField("type");
+                    const std::string labels[] = {Get("component.light.type.point"), Get("component.light.type.spot")};
+                    const int value = static_cast<int>(c->type);
+                    if (SearchCombo::Begin(LabelRow(Get("component.light.type")).c_str(), labels[value].c_str())) {
+                        for (int i = 0; i < 2; ++i)
+                            if (SearchCombo::Item(labels[i].c_str(), value == i)) c->type = static_cast<LightType>(i);
+                        SearchCombo::End();
+                    }
+                    Tooltip(Get("editor.tooltip.component.light.type").c_str());
+                }
+                {
+                    PrefabField prefabField("color");
+                    ImGui::ColorEdit3(LabelRow(Get("component.light.color")).c_str(), &c->color.x);
+                    Tooltip(Get("editor.tooltip.component.light.color").c_str());
+                }
+                {
+                    PrefabField prefabField("intensity");
+                    ImGui::DragFloat(LabelRow(Get("component.light.intensity")).c_str(), &c->intensity, 0.01f, 0.0f, 100.0f, "%.2f");
+                    Tooltip(Get("editor.tooltip.component.light.intensity").c_str());
+                    c->intensity = std::max(c->intensity, 0.0f);
+                }
+                number("range", "range", &c->range, 0.0f, 100000.0f);
+                if (c->type == LightType::SPOT) {
+                    number("outerAngle", "outer_angle", &c->outerAngle, MIN_SPOT_ANGLE, MAX_SPOT_ANGLE);
+                    number("innerAngle", "inner_angle", &c->innerAngle, 0.0f, c->outerAngle);
+                }
+                {
+                    PrefabField prefabField("offset");
+                    InputOrDrag3(LabelRow(Get("component.light.offset")).c_str(), &c->offset.x, draggable);
+                    Tooltip(Get("editor.tooltip.component.light.offset").c_str());
+                }
+            } else { ImGui::TextDisabled("Light component missing"); }
         }
 
         // ════════════════════════════════════════════════════════════════════

@@ -52,6 +52,9 @@ enum ComponentType {
     // A UI component. Here for the same reason.
     CMP_UI_TOGGLE,
 
+    // A normal component.
+    CMP_LIGHT,
+
     CMP_COUNT,
 };
 
@@ -1392,6 +1395,46 @@ struct ComponentParticleEmitter {
     ParticleEmitterClock clock;
 
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
+};
+
+// ComponentLight's cone angles, in degrees.
+inline constexpr float MIN_SPOT_ANGLE = 1.0f;
+inline constexpr float MAX_SPOT_ANGLE = 179.0f;
+
+enum class LightType : std::uint8_t {
+    POINT = 0, // shines every way
+    SPOT = 1   // a cone the way the entity faces
+};
+
+// Adds light on top of the sectors' own: to the walls, floors, ceilings,
+// sprites and models within `range` in every sector it reaches through open
+// doorways (see SectorLighting). It casts no shadows.
+struct ComponentLight {
+    ID ownerID = static_cast<ID>(-1);
+    ComponentInstanceID instanceID = INVALID_COMPONENT_INSTANCE_ID;
+    // Persist Between Levels (Entity::persistent): when the next level has an
+    // entity with the same persistence key, this component takes its values.
+    bool takeFromLevelCopy = false;
+
+    bool isActive = true;
+    LightType type = LightType::POINT;
+    Vector3 color = {1.0f, 1.0f, 1.0f}; // RGB, each 0..1
+    float intensity = 1.0f;
+    float range = 256.0f;               // world units; no light past it
+
+    // Spot only: the whole cone's width in degrees. Full light inside the
+    // inner one, fading out to none at the outer one.
+    float innerAngle = 30.0f;
+    float outerAngle = 60.0f;
+
+    // Turned with the entity's rotation. Above the feet, so a lamp standing
+    // on the floor lights the floor.
+    Vector3 offset = {0.0f, 32.0f, 0.0f};
+
+    bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
+
+    // Intensity 0 still counts, so a flickering light keeps its place.
+    [[nodiscard]] bool IsLit() const { return isActive && ownerEnabled && range > 0.0f; }
 };
 
 // Transform and UITransform place the entity, so there's only ever one.

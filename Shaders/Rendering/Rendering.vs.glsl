@@ -53,6 +53,8 @@ struct Sprite {
 // positionSize.w = sprite height (a multiplier of the picture's height with SPRITE_SIZE_FROM_TEXTURE)
 // flags.y = SurfaceMetaData flags of the owning entity
 // flags.z = the owning entity's Object State (0 for particles and stains)
+
+    vec4 light; // as Wall.light
 };
 
 struct Wall {
@@ -80,6 +82,10 @@ struct Wall {
 // info.y = Shader Mask (bits 0-7) and Draw Only To Mask (bit 8)
 // info.z = the level wall's index (the automap's seen pass)
 // info.w = culling key (IsWallPieceCulled)
+
+    vec4 light;
+// light.rgb = the colour before the sector's light, which Lights shine on
+// light.w = the light list (Rendering.fs.glsl), -1 for none
 };
 
 struct FlatTriangle {
@@ -134,6 +140,11 @@ struct SectorFloor {
 
     ivec4 info;
 // info.x = the floor layer's Object State
+
+    vec4 floorTint;
+    vec4 ceilingTint;
+// The colours before the sector's light, as Wall.light.rgb. The layer's light
+// list has the layer's own index.
 };
 
 struct Collider {
@@ -150,6 +161,7 @@ struct ModelInstance {
 // color.a = SurfaceMetaData flags of the owning entity
     ivec4 info;
 // info.x = the owning entity's Object State
+    vec4 light; // as Wall.light
 };
 
 layout(std430, binding = 0) readonly buffer WallBuffer {
@@ -326,6 +338,14 @@ flat out vec2 vSurfaceSize;
 
 out vec3 vModelNormal;
 out vec2 vModelUV;
+
+// For Lights (Rendering.fs.glsl's AddLights). xyz = the way the surface faces,
+// 0 = lit the same from every side (billboards) and for models, which use
+// vModelNormal; w = its light list, -1 for none.
+flat out vec4 vLightNormal;
+// The surface's colour before the sector's light.
+out vec3 vLightTint;
+uniform int uLightListCount; // 0 = the level has no lit Light
 
 // What the project's vertex shader (Vertex(), near the end) is told about the
 // corner being drawn. The draw functions below fill them in; hookKind stays -1
@@ -678,11 +698,17 @@ void renderSprite() {
     vSpriteTextureIndex = textureIndex;
     vColor = sprite.color;
     vSurfaceMetaData = sprite.flags.y;
+    vLightTint = sprite.light.rgb;
+    vLightNormal = vec4(0.0, 0.0, 0.0, sprite.light.w);
 
     hookKind = 2; // VERTEX_SPRITE
     hookState = sprite.flags.z;
     vShaderMask = sprite.flags.w;
     hookNormal = normalize(cross(spriteRight, spriteUp));
+    // A flat picture is lit on the side being looked at; one turning with the
+    // camera would change as the camera moves.
+    if ((sprite.flags.x & SPRITE_STATIC) != 0)
+        vLightNormal.xyz = dot(hookNormal, uCameraWorldPos - spriteWorldPos) < 0.0 ? -hookNormal : hookNormal;
 
     vWallUV = vec2(0.0);
     vFlatUV = vec2(0.0);
@@ -829,6 +855,15 @@ void renderFlat() {
     vShaderMask = sectorFloor.info.y;
     hookCeiling = isCeiling;
     hookNormal = isCeiling ? vec3(0.0, -1.0, 0.0) : vec3(0.0, 1.0, 0.0);
+
+    // Across the slope, unlike hookNormal.
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    if (slopeDirection == SLOPE_PLUS_X) up.x = -slopeStrength;
+    else if (slopeDirection == SLOPE_MINUS_X) up.x = slopeStrength;
+    else if (slopeDirection == SLOPE_PLUS_Z) up.z = -slopeStrength;
+    else if (slopeDirection == SLOPE_MINUS_Z) up.z = slopeStrength;
+    vLightNormal = vec4(normalize(isCeiling ? -up : up), float(packedFloorIndex));
+    vLightTint = isCeiling ? sectorFloor.ceilingTint.rgb : sectorFloor.floorTint.rgb;
 
     vWorldPos = worldPos;
     vSurfaceCoord = point.xy;
@@ -1018,6 +1053,8 @@ void renderWall() {
     // The side the camera is on.
     vec2 facing = normalize(seenFromFront ? -wallNormal : wallNormal);
     hookNormal = vec3(facing.x, 0.0, facing.y);
+    vLightNormal = vec4(hookNormal, wall.light.w);
+    vLightTint = wall.light.rgb;
 
     vWorldPos = worldPos;
     vSurfaceCoord = surfaceCoords[gl_VertexID];
@@ -1075,6 +1112,8 @@ void renderModel() {
     hookState = instance.info.x;
     vShaderMask = instance.info.y;
     hookNormal = vModelNormal;
+    vLightNormal = vec4(0.0, 0.0, 0.0, instance.light.w);
+    vLightTint = instance.light.rgb;
 
     vWallUV = vec2(0.0);
     vFlatUV = vec2(0.0);
@@ -1272,7 +1311,7 @@ struct VertexData {
     vec3 position; // the corner in the world (Y up); move it
     vec3 normal;   // the way the surface faces (walls and sprites: towards the camera)
     vec2 uv;       // texture place: walls/flats in texture repeats, sprites 0..1, models the mesh's
-    vec4 color;    // tint with the sector's light in it, alpha
+    vec4 color;    // tint with the sector's light in it, alpha (called again with the plain tint for Lights)
     int kind;      // VERTEX_WALL, VERTEX_FLAT, VERTEX_SPRITE or VERTEX_MODEL
     int state;     // Object State of the wall, floor layer or entity it belongs to
     bool ceiling;  // a flat that is a ceiling
@@ -1298,6 +1337,15 @@ void ApplyVertexHook() {
     v.state = hookState;
     v.ceiling = hookCeiling;
 
+    // What Lights shine on goes through it too, as the colour, so a tint it
+    // gives also tints them.
+    if (uLightListCount > 0) {
+        VertexData tint = v;
+        tint.color.rgb = vLightTint;
+        Vertex(tint);
+        vLightTint = tint.color.rgb;
+    }
+
     Vertex(v);
 
     vWorldPos = v.position;
@@ -1321,6 +1369,8 @@ void main() {
     vSurfaceMetaData = 0;
     vHookColor = vec4(1.0);
     vShaderMask = 0;
+    vLightNormal = vec4(0.0, 0.0, 0.0, -1.0);
+    vLightTint = vec3(0.0);
 #ifdef HAS_WALL_INDEX
     vWallIndex = 0;
 #endif

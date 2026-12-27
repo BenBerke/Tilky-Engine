@@ -327,6 +327,8 @@ void Vulkan::BuildGpuModels() {
         instance.color.y *= std::max(modelComponent.color.y, 0.0f);
         instance.color.z *= std::max(modelComponent.color.z, 0.0f);
         instance.color.w = static_cast<float>(EntityMetaData(modelComponent.ownerID));
+        instance.light = {std::max(modelComponent.color.x, 0.0f), std::max(modelComponent.color.y, 0.0f), std::max(modelComponent.color.z, 0.0f),
+                          static_cast<float>(ModelLightList(modelComponent, *transform))};
         // For the project's vertex shader (Vertex() in Rendering.vs.glsl).
         const Entity* owner = level.GetEntity(modelComponent.ownerID);
         instance.info = {owner != nullptr ? owner->state : 0,

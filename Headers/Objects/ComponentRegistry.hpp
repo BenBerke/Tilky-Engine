@@ -22,7 +22,8 @@ X(ComponentFlipbook,         CMP_FLIPBOOK,          flipbooks,          "compone
 X(ComponentPathfinder,       CMP_PATHFINDER,        pathfinders,        "component.pathfinder") \
 X(ComponentMonsterAI,        CMP_MONSTER_AI,        monsterAIs,         "component.monster_ai") \
 X(ComponentParticleEmitter,  CMP_PARTICLE_EMITTER,  particleEmitters,   "component.particle_emitter") \
-X(ComponentModelAnimation,   CMP_MODEL_ANIMATION,   modelAnimations,    "component.model_animation")
+X(ComponentModelAnimation,   CMP_MODEL_ANIMATION,   modelAnimations,    "component.model_animation") \
+X(ComponentLight,            CMP_LIGHT,             lights,             "component.light")
 
 #define TILKY_UI_COMPONENTS(X) \
 X(ComponentUITransform,      CMP_UI_TRANSFORM,      ui_transforms,      "component.ui_transform") \

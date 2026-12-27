@@ -899,6 +899,7 @@ namespace {
             case CMP_PATHFINDER: return ResolveInstanceRef<ScriptPathfinder>(luaView, level, level.pathfinders, ref);
             case CMP_MONSTER_AI: return ResolveInstanceRef<ScriptMonsterAI>(luaView, level, level.monsterAIs, ref);
             case CMP_PARTICLE_EMITTER: return ResolveInstanceRef<ScriptParticleEmitter>(luaView, level, level.particleEmitters, ref);
+            case CMP_LIGHT: return ResolveInstanceRef<ScriptLight>(luaView, level, level.lights, ref);
 
             default: break;
         }
@@ -3303,6 +3304,7 @@ namespace {
                 EncodeInstanceHandle<ScriptModelAnimation>(L, at, "ModelAnimation", out) ||
                 EncodeInstanceHandle<ScriptPathfinder>(L, at, "Pathfinder", out) ||
                 EncodeInstanceHandle<ScriptParticleEmitter>(L, at, "ParticleEmitter", out) ||
+                EncodeInstanceHandle<ScriptLight>(L, at, "Light", out) ||
                 EncodeInstanceHandle<ScriptMonsterAI>(L, at, "MonsterAI", out) ||
                 EncodeInstanceHandle<ScriptCollider>(L, at, "Collider", out) ||
                 EncodeInstanceHandle<ScriptPlayerController>(L, at, "PlayerController", out) ||
@@ -3488,6 +3490,7 @@ namespace {
             if (kind == "ModelAnimation") { PushInstanceHandle<ScriptModelAnimation>(L, level, value); return true; }
             if (kind == "Pathfinder") { PushInstanceHandle<ScriptPathfinder>(L, level, value); return true; }
             if (kind == "ParticleEmitter") { PushInstanceHandle<ScriptParticleEmitter>(L, level, value); return true; }
+            if (kind == "Light") { PushInstanceHandle<ScriptLight>(L, level, value); return true; }
             if (kind == "MonsterAI") { PushInstanceHandle<ScriptMonsterAI>(L, level, value); return true; }
             if (kind == "Collider") { PushInstanceHandle<ScriptCollider>(L, level, value); return true; }
             if (kind == "PlayerController") { PushInstanceHandle<ScriptPlayerController>(L, level, value); return true; }

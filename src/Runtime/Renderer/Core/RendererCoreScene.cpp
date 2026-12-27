@@ -114,7 +114,8 @@ namespace {
         const bool fullbright,
         const uint8_t metaData,
         const int wallIndex,
-        const int cullingKey
+        const int cullingKey,
+        const int lightList
     ) {
         // The showing frame's placement.
         const TextureFrame& frame = wall.Surface(piece.slot).texture.Shown();
@@ -178,6 +179,9 @@ namespace {
         // y: Shader Mask + 256 for Draw Only To Mask (RendererCore::PackShaderMask).
         // z: the level wall (the automap's seen pass), w: culling key.
         gpuWall.info = {wall.state, wall.shaderMask | (wall.HasFlag(Wall::WallFlag::MASK_ONLY) ? 256 : 0), wallIndex, cullingKey};
+
+        const Vector4 tint = PieceColor(wall, piece);
+        gpuWall.light = {tint.x, tint.y, tint.z, static_cast<float>(lightList)};
 
         gpuWalls.push_back(gpuWall);
     }
@@ -341,9 +345,22 @@ void RendererCore::BuildGpuWallInputs() {
 
             for (const WallPieces::WallPiece& piece : pieces) {
                 const int textureIndex = textures[static_cast<int>(piece.slot)];
+
+                // The floor layer the piece's middle is in, as WallBuild.cs.glsl's FacingLayer.
+                int lightList = -1;
+                if (piece.facingSector != nullptr) {
+                    const Vector2 start = piece.Start(wall);
+                    const Vector2 end = piece.End(wall);
+                    const Vector3 middle = {(start.x + end.x) * 0.5f,
+                                            (piece.bottomStart + piece.topStart + piece.bottomEnd + piece.topEnd) * 0.25f,
+                                            (start.y + end.y) * 0.5f};
+                    const int layer = MapQueries::FindFloorAtHeight(*piece.facingSector, {middle.x, middle.z}, middle.y);
+                    if (layer >= 0) lightList = gpuWallSectors[static_cast<size_t>(piece.facingSector - level.sectors.data())].floors.x + layer;
+                }
+
                 PushGpuWallPiece(gpuPrebuiltWallPieces, wall, piece, static_cast<float>(textureIndex),
                                  SurfaceScroll(wall.Surface(piece.slot).texture, textureIndex), wallContrast, fullbright,
-                                 static_cast<uint8_t>(metaData >> (static_cast<int>(piece.slot) * 8)), wallIndex, cullingKey);
+                                 static_cast<uint8_t>(metaData >> (static_cast<int>(piece.slot) * 8)), wallIndex, cullingKey, lightList);
             }
 
             input.build.z |= GPU_WALL_PREBUILT;
@@ -564,6 +581,9 @@ void RendererCore::BuildGpuSectors() {
                 ceilingColor.w
             };
 
+            gpuFloor.floorTint = {floorColor.x, floorColor.y, floorColor.z, 0.0f};
+            gpuFloor.ceilingTint = {ceilingColor.x, ceilingColor.y, ceilingColor.z, 0.0f};
+
             // The frame showing right now, its placement, and the scroll so far.
             const TextureFrame& floorFrame = floor.floor.texture.Shown();
             const TextureFrame& ceilingFrame = floor.ceiling.texture.Shown();
@@ -611,6 +631,122 @@ void RendererCore::BuildGpuSectors() {
 }
 
 // ============================================================================
+// Lights
+// ============================================================================
+
+int RendererCore::LightListOf(const int sectorIndex, const int floorIndex) const {
+    if (lightListCount == 0 || sectorIndex < 0 || sectorIndex >= static_cast<int>(firstLightList.size()) || floorIndex < 0) return -1;
+    return firstLightList[sectorIndex] + floorIndex;
+}
+
+int RendererCore::LightListAt(const int sectorIndex, const Vector3& position) const {
+    if (lightListCount == 0 || sectorIndex < 0 || sectorIndex >= static_cast<int>(firstLightList.size())) return -1;
+
+    const Sector& sector = LevelManager::CurrentLevel().sectors[sectorIndex];
+    return LightListOf(sectorIndex, sector.floors.size() == 1 ? 0 : MapQueries::FindFloorAtHeight(sector, {position.x, position.z}, position.y));
+}
+
+int RendererCore::ModelLightList(const ComponentModel& model, const ComponentTransform& transform) const {
+    const auto own = modelLightLists.find(model.instanceID);
+    return own != modelLightLists.end() ? own->second : LightListAt(transform.sectorIndex, transform.position);
+}
+
+void RendererCore::BuildGpuLights() {
+    const Level& level = LevelManager::CurrentLevel();
+
+    gpuLights.clear();
+    gpuLightLists.clear();
+    firstLightList.clear();
+    modelLightLists.clear();
+    lightListCount = 0;
+
+    // Fullbright hides all lighting. The next lit frame finds what changed meanwhile.
+    if (fullbright) return;
+
+    lighting.Update(level);
+    if (lighting.ActiveLights().empty()) return;
+
+    // Ones that reach nothing (outside every sector) aren't sent.
+    std::unordered_map<ComponentInstanceID, std::int32_t> indices;
+    for (const ComponentInstanceID id : lighting.ActiveLights()) {
+        const ComponentLight* component = level.lights.GetInstance(id);
+        const SectorLighting::Light* light = lighting.GetLight(id);
+        if (component == nullptr || light->reached.empty() || component->intensity <= 0.0f) continue;
+
+        const bool spot = component->type == LightType::SPOT;
+        const float inner = std::min(component->innerAngle, component->outerAngle);
+
+        indices[id] = static_cast<std::int32_t>(gpuLights.size());
+        gpuLights.push_back({
+            {light->position.x, light->position.y, light->position.z, light->range},
+            {component->color.x * component->intensity, component->color.y * component->intensity, component->color.z * component->intensity,
+             std::cos(inner * 0.5f * Constants::DegToRad)},
+            {light->direction.x, light->direction.y, light->direction.z,
+             spot ? std::cos(component->outerAngle * 0.5f * Constants::DegToRad) : -2.0f}
+        });
+    }
+    if (gpuLights.empty()) return;
+
+    std::vector<std::vector<std::int32_t>> lists;
+    const auto addLights = [&](std::vector<std::int32_t>& list, const std::vector<ComponentInstanceID>& ids) {
+        for (const ComponentInstanceID id : ids)
+            if (const auto it = indices.find(id); it != indices.end() && std::ranges::find(list, it->second) == list.end()) list.push_back(it->second);
+    };
+
+    firstLightList.reserve(level.sectors.size());
+    for (int sector = 0; sector < static_cast<int>(level.sectors.size()); ++sector) {
+        firstLightList.push_back(static_cast<int>(lists.size()));
+        for (int floor = 0; floor < static_cast<int>(level.sectors[sector].floors.size()); ++floor)
+            addLights(lists.emplace_back(), lighting.LitBy(sector, floor));
+    }
+    lightListCount = static_cast<int>(lists.size());
+
+    // A model can stand in one sector and stick out into others, whose lights
+    // its own may not have.
+    std::vector<MapQueries::FloorLayerRef> around;
+    std::vector<int> tested;
+    for (const ComponentModel& model : level.models.components) {
+        const ComponentTransform* transform = level.transforms.Get(model.ownerID);
+        const int own = transform != nullptr ? LightListAt(transform->sectorIndex, transform->position) : -1;
+        if (own < 0) continue;
+
+        // Half the diagonal of the box it's fitted into.
+        const Vector3 size = {transform->scale.x * MODEL_BASE_SIZE, transform->scale.y * MODEL_BASE_SIZE, transform->scale.z * MODEL_BASE_SIZE};
+        const float radius = std::sqrt(size.x * size.x + size.y * size.y + size.z * size.z) * 0.5f;
+        const Vector3 centre = transform->LocalToWorld(model.offset);
+
+        const bool missesOne = [&] {
+            for (int i = 0; i < static_cast<int>(gpuLights.size()); ++i) {
+                const Vector4& light = gpuLights[i].positionRange;
+                const Vector3 apart = {light.x - centre.x, light.y - centre.y, light.z - centre.z};
+                const float reach = light.w + radius;
+                if (apart.x * apart.x + apart.y * apart.y + apart.z * apart.z < reach * reach && std::ranges::find(lists[own], i) == lists[own].end())
+                    return true;
+            }
+            return false;
+        }();
+        if (!missesOne) continue;
+
+        MapQueries::GetFloorsInReach(level, lighting.Portals(), transform->sectorIndex, centre, radius, nullptr, around, tested);
+
+        std::vector<std::int32_t> list = lists[own];
+        for (const MapQueries::FloorLayerRef& layer : around) addLights(list, lighting.LitBy(layer.sector, layer.floor));
+        if (list.size() == lists[own].size()) continue;
+
+        modelLightLists[model.instanceID] = static_cast<int>(lists.size());
+        lists.push_back(std::move(list));
+    }
+    lightListCount = static_cast<int>(lists.size());
+
+    gpuLightLists.resize(lists.size() * 2);
+    for (size_t i = 0; i < lists.size(); ++i) {
+        gpuLightLists[i * 2] = static_cast<std::int32_t>(gpuLightLists.size());
+        gpuLightLists[i * 2 + 1] = static_cast<std::int32_t>(lists[i].size());
+        gpuLightLists.insert(gpuLightLists.end(), lists[i].begin(), lists[i].end());
+    }
+}
+
+// ============================================================================
 // Sprites, stains and particles
 // ============================================================================
 
@@ -632,6 +768,8 @@ void RendererCore::BuildGpuSprites() {
         GpuSprite gpuSprite{};
         gpuSprite.positionSize = {bottomCentre.x, bottomCentre.y, bottomCentre.z, size};
         gpuSprite.color = color;
+        gpuSprite.light = {color.x, color.y, color.z,
+                           static_cast<float>(LightListAt(sectorIndex, {bottomCentre.x, bottomCentre.y + size * 0.5f, bottomCentre.z}))};
 
         if (sectorIndex >= 0 && sectorIndex < static_cast<int>(level.sectors.size())) {
             const Vector3 light = SectorLight(level.sectors[sectorIndex]);
@@ -690,6 +828,8 @@ void RendererCore::BuildGpuSprites() {
 
 
         gpuSprite.color = spriteComponent.color;
+        gpuSprite.light = {spriteComponent.color.x, spriteComponent.color.y, spriteComponent.color.z,
+                           static_cast<float>(LightListAt(transform->sectorIndex, transform->position))};
 
         if (transform->sectorIndex >= 0 &&transform->sectorIndex < static_cast<int>(level.sectors.size())) {
             const Vector3 light = SectorLight(level.sectors[transform->sectorIndex]);
@@ -707,6 +847,9 @@ void RendererCore::BuildGpuSprites() {
             gpuSprite.color.x *= DISABLED_DIM;
             gpuSprite.color.y *= DISABLED_DIM;
             gpuSprite.color.z *= DISABLED_DIM;
+            gpuSprite.light.x *= DISABLED_DIM;
+            gpuSprite.light.y *= DISABLED_DIM;
+            gpuSprite.light.z *= DISABLED_DIM;
         }
 
         gpuSprite.textureIndices0 = {

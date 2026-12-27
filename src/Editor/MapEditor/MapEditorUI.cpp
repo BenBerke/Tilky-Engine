@@ -2411,6 +2411,16 @@ namespace {
         }
 
         {
+            const std::string tooltip = Get("settings.rendering.tooltip.light_steps");
+            SettingRow(Get("settings.rendering.light_steps"), tooltip.c_str());
+            if (ImGui::SliderInt("##LightSteps", &level.rendererSettings.lightSteps, 0, MAX_LIGHT_STEPS)) {
+                level.rendererSettings.lightSteps = std::clamp(level.rendererSettings.lightSteps, 0, MAX_LIGHT_STEPS);
+                hasUnsavedChanges = true;
+            }
+            HoverTooltip(tooltip.c_str());
+        }
+
+        {
             const std::string tooltip = Get("settings.rendering.tooltip.max_particles");
             SettingRow(Get("settings.rendering.max_particles"), tooltip.c_str());
             if (ImGui::DragInt("##MaxParticles", &level.rendererSettings.maxParticles)) {
