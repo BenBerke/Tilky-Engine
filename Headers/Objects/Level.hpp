@@ -253,6 +253,13 @@ struct TextureFilterSetting {
 };
 
 inline constexpr int MAX_LIGHT_STEPS = 16; // RendererSettings::lightSteps
+inline constexpr int MIN_SHADOW_RESOLUTION = 128; // RendererSettings::shadowResolution
+inline constexpr int MAX_SHADOW_RESOLUTION = 2048;
+
+enum class ShadowEdges : std::uint8_t {
+    SOFT = 0,
+    HARD = 1 // blocky, each block one pixel of the shadow map
+};
 
 struct RendererSettings {
     std::array<TextureFilterSetting, TEXTURE_USE_COUNT> textureFilters; // by TextureUse
@@ -279,6 +286,11 @@ struct RendererSettings {
     // Doom's. 0 = smooth.
     int lightSteps = 0;
 
+    // Lights with castShadows. The resolution is a Spot light's, in pixels
+    // each way; a Point light has half of it in each of its six directions.
+    ShadowEdges shadowEdges = ShadowEdges::SOFT;
+    int shadowResolution = 1024;
+
     // How many Particle Emitter particles and stains can exist at once. Over
     // the cap, the oldest are removed to make room.
     int maxParticles = 2048;
@@ -288,6 +300,13 @@ struct RendererSettings {
     // through a gateway seen in it. Openings past it are drawn black.
     // Sounds are heard through chains of gateways up to the same depth.
     int gatewayDepth = 2;
+
+    // Off: walls, or flats (floors and ceilings), are drawn from behind too.
+    // The Scene view goes by its own toggle instead
+    // (IRenderer::SetEditorBackfaceCulling), and Models by
+    // ComponentModel::backfaceCulling.
+    bool wallBackfaceCulling = true;
+    bool flatBackfaceCulling = true;
 };
 
 // What one of a level's texture settings asks the GPU for: the preset, or

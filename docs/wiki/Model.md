@@ -74,6 +74,8 @@ roughly the size of the model.
 |---|---|---|
 | **Model File** | `fileName` | Path relative to `Assets`, with extension. Drag a model from the Asset Browser. |
 | **Offset** | `offset` | Position relative to the Transform. See [Several on one entity](#several-on-one-entity). |
+| **Backface Culling** | `backfaceCulling` | On by default: only the outside of the model is drawn. Turn it off to show triangles from behind too, for thin things like leaves and cloth. |
+| **Shadow** | `shadow` | Outline by default: casts its shape away from every [Light](Light.md#shadows) with Cast Shadows on. **Blob** draws a soft dark circle on the floor under it and needs no Light. **None** casts nothing. |
 | **Textures & Files** | | What the model depends on. |
 | **Rescan Dependencies** | | Looks for missing files again. |
 
@@ -84,6 +86,8 @@ roughly the size of the model.
 | `isValid` | boolean | read-only | `false` if the entity or its Model is gone. |
 | `fileName` | string | read/write | Model path, e.g. `"Models/crate.glb"`. Empty draws nothing. |
 | `offset` | Vector3 | read/write | Position relative to the Transform, turned with its rotation. See [Several on one entity](#several-on-one-entity). |
+| `shadow` | string | read/write | `"none"`, `"blob"` or `"outline"`. |
+| `backfaceCulling` | boolean | read/write | `false` draws the model's triangles from behind too. |
 
 | Method | Description |
 |---|---|

@@ -905,10 +905,15 @@ namespace {
             rendererSettings.wallEdgeShading = std::clamp(
                 rendererSettingsJson.value("wallEdgeShading", RendererSettings{}.wallEdgeShading), 0.0f, 1.0f);
             rendererSettings.lightSteps = std::clamp(rendererSettingsJson.value("lightSteps", RendererSettings{}.lightSteps), 0, MAX_LIGHT_STEPS);
+            rendererSettings.shadowEdges = static_cast<ShadowEdges>(std::clamp(rendererSettingsJson.value("shadowEdges", 0), 0, 1));
+            rendererSettings.shadowResolution = std::clamp(rendererSettingsJson.value("shadowResolution", RendererSettings{}.shadowResolution),
+                                                           MIN_SHADOW_RESOLUTION, MAX_SHADOW_RESOLUTION);
             rendererSettings.maxParticles = std::max(rendererSettingsJson.value("maxParticles", RendererSettings{}.maxParticles), 0);
             rendererSettings.maxStains = std::max(rendererSettingsJson.value("maxStains", RendererSettings{}.maxStains), 0);
             rendererSettings.gatewayDepth = std::clamp(
                 rendererSettingsJson.value("gatewayDepth", RendererSettings{}.gatewayDepth), 0, MAX_GATEWAY_DEPTH);
+            rendererSettings.wallBackfaceCulling = rendererSettingsJson.value("wallBackfaceCulling", true);
+            rendererSettings.flatBackfaceCulling = rendererSettingsJson.value("flatBackfaceCulling", true);
         }
 
         if (levelStatsJson.contains("sky") && levelStatsJson["sky"].is_object()) LoadSky(levelStatsJson["sky"], level.sky);
@@ -952,9 +957,13 @@ namespace {
                     {"distanceLightDarkest", rendererSettings.distanceLightDarkest},
                     {"wallEdgeShading", rendererSettings.wallEdgeShading},
                     {"lightSteps", rendererSettings.lightSteps},
+                    {"shadowEdges", static_cast<int>(rendererSettings.shadowEdges)},
+                    {"shadowResolution", rendererSettings.shadowResolution},
                     {"maxParticles", rendererSettings.maxParticles},
                     {"maxStains", rendererSettings.maxStains},
-                    {"gatewayDepth", rendererSettings.gatewayDepth}
+                    {"gatewayDepth", rendererSettings.gatewayDepth},
+                    {"wallBackfaceCulling", rendererSettings.wallBackfaceCulling},
+                    {"flatBackfaceCulling", rendererSettings.flatBackfaceCulling}
                 }
             },
             {"sky", SaveSky(level.sky)}
@@ -2034,6 +2043,11 @@ namespace LevelSerialization {
         return true;
     }
 
+    // Sprites and Models. Older levels have none: the default.
+    ShadowMode ShadowModeFromJson(const json& j) {
+        return static_cast<ShadowMode>(std::clamp(j.value("shadow", static_cast<int>(ShadowMode::OUTLINE)), 0, 2));
+    }
+
     json ComponentOwnFieldsToJson(const ComponentSprite& c) {
         return {
             {"offset", Vec3Json(c.offset)},
@@ -2041,6 +2055,7 @@ namespace LevelSerialization {
             {"sideCount", static_cast<int>(c.sideCount)},
             {"color", {c.color.x, c.color.y, c.color.z, c.color.w}},
             {"isStatic", c.isStatic},
+            {"shadow", static_cast<int>(c.shadow)},
             {"isActive", c.isActive}
         };
     }
@@ -2062,6 +2077,7 @@ namespace LevelSerialization {
             j["color"][3].get<float>()
         };
         c.isStatic = j.value("isStatic", false);
+        c.shadow = ShadowModeFromJson(j);
         c.isActive = j.value("isActive", true);
         if (j.contains("offset")) c.offset = Vec3FromJson(j["offset"]);
         return true;
@@ -2576,7 +2592,9 @@ namespace LevelSerialization {
         return {
             {"offset", Vec3Json(c.offset)},
             {"fileName", c.fileName},
-            {"color", Vec3Json(c.color)}
+            {"color", Vec3Json(c.color)},
+            {"backfaceCulling", c.backfaceCulling},
+            {"shadow", static_cast<int>(c.shadow)}
         };
     }
 
@@ -2585,6 +2603,8 @@ namespace LevelSerialization {
         if (j.contains("offset")) c.offset = Vec3FromJson(j["offset"]);
         // Older levels have none: white, as before.
         if (j.contains("color")) c.color = Vec3FromJson(j["color"]);
+        c.backfaceCulling = j.value("backfaceCulling", true);
+        c.shadow = ShadowModeFromJson(j);
         return true;
     }
 
@@ -2682,7 +2702,8 @@ namespace LevelSerialization {
         return {
             {"isActive", c.isActive}, {"type", static_cast<int>(c.type)}, {"color", Vec3Json(c.color)},
             {"intensity", c.intensity}, {"range", c.range},
-            {"innerAngle", c.innerAngle}, {"outerAngle", c.outerAngle}, {"offset", Vec3Json(c.offset)}
+            {"innerAngle", c.innerAngle}, {"outerAngle", c.outerAngle}, {"offset", Vec3Json(c.offset)},
+            {"castShadows", c.castShadows}
         };
     }
 
@@ -2695,6 +2716,7 @@ namespace LevelSerialization {
         c.range = std::max(j.value("range", d.range), 0.0f);
         c.outerAngle = std::clamp(j.value("outerAngle", d.outerAngle), MIN_SPOT_ANGLE, MAX_SPOT_ANGLE);
         c.innerAngle = std::clamp(j.value("innerAngle", d.innerAngle), 0.0f, c.outerAngle);
+        c.castShadows = j.value("castShadows", d.castShadows);
         if (j.contains("offset")) c.offset = Vec3FromJson(j["offset"]);
         return true;
     }

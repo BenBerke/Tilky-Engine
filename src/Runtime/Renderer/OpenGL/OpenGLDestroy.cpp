@@ -21,6 +21,8 @@ void OpenGL::Shutdown() {
     DestroyPanelTargets();
     DestroyWallSeenPass();
     DestroyWallBuild();
+    DestroyShadowAtlas();
+    ForgetShadows();
     DestroyPostShaders();
 
     if (sectorSSBO != 0) {

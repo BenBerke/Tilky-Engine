@@ -231,4 +231,5 @@ void SectorLighting::Flood(const Level& level, const ComponentInstanceID id, Lig
 
     light.signals = SECTOR_SIGNAL_NONE;
     light.changed = false;
+    light.version = version;
 }

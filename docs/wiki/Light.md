@@ -24,6 +24,7 @@ An entity can have several Lights.
 | **Range** | 256 | How far it shines, in world units. It fades to nothing at this distance. |
 | **Outer Angle** | 60 | Spot only. The width of the whole cone, in degrees. |
 | **Inner Angle** | 30 | Spot only. The width of the fully lit middle. From here it fades out to **Outer Angle**. |
+| **Cast Shadows** | off | Walls, floors, models and sprites block this light. See [Shadows](#shadows). |
 | **Offset** | 0, 32, 0 | Where the light sits, relative to the entity's feet and turned with its rotation. A light at floor height barely lights the floor. |
 
 The checkbox in its header turns it off.
@@ -31,14 +32,36 @@ The checkbox in its header turns it off.
 For a look closer to Doom's, set **Light Steps** in World Settings > Rendering: it splits every Light's fade
 into that many visible bands.
 
+## Seeing its reach
+
+Select the entity in the Scene view to see an outline in the light's colour: a sphere for a Point, as big as its
+**Range**, or the cone of a Spot, with a smaller ring for its **Inner Angle**. It shows for a light that is turned
+off too. It follows the **Entity Markers** button, so it can be hidden by walls or turned off with them.
+
 ## Where the light goes
 
 Light goes from its own sector through open doorways into the next ones, as far as its range. A closed door
 blocks it, and opening the door lets it through at once. In a sector with several floors, a lamp upstairs
 doesn't light the floor below, unless the floor between them is see-through.
 
-A Light **casts no shadows**. In a room it reaches, it also lights what is behind a pillar or round a corner.
-It doesn't shine through gateways either.
+Without **Cast Shadows**, a Light also lights what is behind a pillar or round a corner in a room it reaches.
+A Light doesn't shine through gateways.
+
+## Shadows
+
+Turn on **Cast Shadows** and walls, floors, ceilings, models and sprites block the light. It is off by default.
+
+- Each [Model](Model.md) and [Sprite](Sprite.md) has a **Shadow** setting: **Outline** (the default) casts its real
+  shape, **Blob** draws a soft dark circle on the floor under it instead, and **None** casts nothing. A Blob needs no
+  Light at all.
+- Holes in a texture let light through, so a fence or a grate casts its pattern. A see-through wall, floor or
+  ceiling lets all of it through.
+- The Light's own entity and its parents cast no shadow in it, so a torch isn't darkened by whoever carries it.
+- Particles and stains cast none.
+- At most **16** Lights cast shadows at once: the ones nearest the camera. The others still shine, without shadows.
+
+**Shadow Edges** (soft or hard) and **Shadow Resolution** are in World Settings > Rendering, for the whole level. See
+[Rendering settings](RenderingSettings.md#shadows).
 
 ## Cost
 
@@ -48,6 +71,10 @@ many the level has. Short ranges keep that low.
 Where a Light reaches is only worked out again when it moves or turns, when its range or angle changes, or when
 a door, lift or wall changes near it. Changing its colour or intensity never does, so that is the cheap way to
 make it flicker.
+
+A Light that casts shadows costs more. Its shadows are kept and only drawn again when the Light, a surface or
+something that casts a shadow changes within its reach, so a still lamp is much cheaper than one with monsters
+walking past. A Point draws six directions, a Spot of up to 120 degrees only one.
 
 ## From events
 
@@ -64,6 +91,7 @@ make it flicker.
 | `intensity` | number | |
 | `range` | number | |
 | `innerAngle`, `outerAngle` | number | Degrees. Spot only. |
+| `castShadows` | boolean | |
 | `offset` | Vector3 | |
 
 ```lua

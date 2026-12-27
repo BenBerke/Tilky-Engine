@@ -288,10 +288,11 @@ namespace RendererGpu {
 
     // One runtime editor gizmo; Rendering.vs.glsl makes its triangles
     // (RenderEditorGizmoVertex). Facing arrow: a = origin, b = unit
-    // direction. Camera frustum edge: a and b = its ends.
+    // direction. Beam: a and b = its ends; a camera frustum's edge, or with a
+    // colour a thin line (a Light's outline).
     struct GpuEditorGizmo {
         Vector4 a; // w unused
-        Vector4 b; // w unused
+        Vector4 b; // w = a line's colour: 1 + red + green * 256 + blue * 65536 (0..255 each), 0 = a frustum edge
     };
 
     static_assert(sizeof(GpuEditorGizmo) == sizeof(float) * 8);
@@ -317,9 +318,16 @@ namespace RendererGpu {
         Vector4 positionRange;  // xyz, w = range
         Vector4 colorInner;     // rgb = colour * intensity, w = cosine of half the inner angle
         Vector4 directionOuter; // xyz = the way a Spot faces, w = cosine of half the outer angle, -2 = Point
+
+        // Its place in the shadow atlas: x, y = first pixel, z = a square's
+        // size in pixels (0 = no shadows), w = the squares' near plane.
+        Vector4 shadowTile;
+        // One square: xyz = the light's right, w = its projection's scale.
+        // w = 0: six, one per direction, three to a row.
+        Vector4 shadowRight;
     };
 
-    static_assert(sizeof(GpuLight) == 48);
+    static_assert(sizeof(GpuLight) == 80);
 
     // A standalone texture (not in the atlas): previews, the sky, the 2D
     // editor's images. `id` is the backend's handle for it, 0 = none.
@@ -340,6 +348,7 @@ namespace RendererGpu {
         Vector4 skyCap; // a sky surface's colour above its Cylinder strip (RendererCore::SkyCapOf), a = coverage
         // x = its first mip level's entry in the level list (stored after the
         // regions in the same buffer: index uTextureCount + x), y = level count.
+        // z = 1 when some of it is see-through.
         // A level entry uses uvRect and data.y (page) only.
         Vector4 mip;
     };
@@ -721,7 +730,7 @@ protected:
     std::vector<Vector4> gpuEntityMarkers; // xyz = position
     int entityMarkerCount = 0;
 
-    // Arrows first, then frustum edges.
+    // Arrows first, then beams.
     std::vector<RendererGpu::GpuEditorGizmo> gpuEditorGizmos;
     int editorGizmoArrowCount = 0;
     int editorGizmoBeamCount = 0;
@@ -746,8 +755,8 @@ protected:
     // Models one floor layer's list doesn't cover, by component instance.
     std::unordered_map<ComponentInstanceID, int> modelLightLists;
 
-    // Once a frame, before anything that asks for a light list.
-    void BuildGpuLights();
+    // Once a frame, before anything that asks for a light list. `eye`: the camera's.
+    void BuildGpuLights(const Vector3& eye);
     // A floor layer's list; -1 outside the level.
     [[nodiscard]] int LightListOf(int sectorIndex, int floorIndex) const;
     // The list for something at `position` in a sector.
@@ -755,6 +764,89 @@ protected:
     [[nodiscard]] int ModelLightList(const ComponentModel& model, const ComponentTransform& transform) const;
     // Each sector's first list (= first floor layer).
     std::vector<int> firstLightList;
+
+    // ---- Shadows (RendererCoreShadows.cpp) ----
+
+    // The lights with room in the shadow atlas; past it, the nearest to the camera.
+    static constexpr int MAX_SHADOW_LIGHTS = 16;
+
+    struct ShadowLight {
+        ComponentInstanceID light = INVALID_COMPONENT_INSTANCE_ID;
+        ID owner = static_cast<ID>(-1);
+        std::int32_t gpuIndex = -1; // into gpuLights
+        int slot = -1;              // into shadowSlots
+        bool sixWays = false;       // drawn in all six directions, not one
+    };
+
+    struct ShadowSlot {
+        ComponentInstanceID light = INVALID_COMPONENT_INSTANCE_ID;
+        std::uint64_t drawn = 0; // ShadowFingerprint of what the atlas holds, 0 = nothing yet
+    };
+
+    // One square of the atlas, in pixels from the bottom left.
+    struct ShadowView {
+        Matrix4 view;
+        Matrix4 projection;
+        int x = 0;
+        int y = 0;
+        int size = 0;
+    };
+
+    // The light whose shadows are being drawn.
+    struct ShadowPass {
+        ShadowLight light;
+        Vector3 position;
+        float range = 0.0f;
+        std::vector<ID> unshadowed; // entities that don't block it
+    };
+
+    std::vector<ShadowLight> shadowLights; // this frame's
+    std::array<ShadowSlot, MAX_SHADOW_LIGHTS> shadowSlots;
+    std::vector<ShadowView> shadowViews;
+    int shadowSlotCapacity = 0; // slots the atlas has, 0 = no atlas
+    int shadowAtlasResolution = 0;
+    bool shadowAtlasReady = false;
+    const ShadowPass* shadowPass = nullptr; // set while one is drawn: BuildGpuModels only takes casters
+    bool shadowCasterLoading = false;       // a caster's model wasn't there yet
+    int lastShadowRedraws = 0;              // lights drawn by the last DrawShadows
+
+    // Part of BuildGpuLights. `indices`: each sent light's place in gpuLights.
+    void AssignShadowSlots(const Vector3& eye, const std::unordered_map<ComponentInstanceID, std::int32_t>& indices);
+    // Brings the atlas up to date, after the frame's walls and sectors were
+    // built and the scene shader set up. True when it drew, which leaves the
+    // shader set up for the last light: set it up again.
+    bool DrawShadows();
+    // The atlas is gone (or about to be).
+    void ForgetShadows();
+    [[nodiscard]] std::uint64_t ShadowFingerprint(const ShadowPass& pass) const;
+    [[nodiscard]] bool CastsShadow(const ShadowPass& pass, ID ownerID, ShadowMode mode, bool ownerEnabled, const ComponentTransform& transform,
+                                   const Vector3& centre, float radius) const;
+    [[nodiscard]] bool CastsShadow(const ShadowPass& pass, const ComponentModel& model, const ComponentTransform& transform) const;
+    [[nodiscard]] bool CastsShadow(const ShadowPass& pass, const ComponentSprite& sprite, const ComponentTransform& transform) const;
+    void BuildShadowViews(const ShadowLight& light);
+    void BuildShadowSprites(); // into gpuSprites
+
+    // The atlas: one depth image, cleared to 0 (nothing in the way).
+    virtual bool CreateShadowAtlas(int width, int height) = 0;
+    virtual void DestroyShadowAtlas() = 0;
+    // Around a frame's DrawShadowViews.
+    virtual void BeginShadows() = 0;
+    virtual void EndShadows() = 0;
+    // Draws what blocks the light at `eye` into each view: the walls and
+    // floors the culling lets through, casting models and gpuSprites.
+    virtual void DrawShadowViews(const std::vector<ShadowView>& views, const Vector3& eye) = 0;
+
+    // Shadow = Blob: how wide a model is on the ground, at Transform scale 1.
+    [[nodiscard]] float ModelFootprint(const std::string& fileName);
+    std::unordered_map<std::string, float> modelFootprints;
+    void AddBlobShadows(); // to gpuSprites
+
+    // What this frame's view draws from behind too, as uNoBackfaceCulling in
+    // Rendering.vs.glsl reads it: 1 = walls, 2 = floors and ceilings.
+    [[nodiscard]] int DrawnBackfaces(const RendererSettings& settings) const {
+        if (useEditorCamera) return editorBackfaceCulling ? 0 : 3;
+        return (settings.wallBackfaceCulling ? 0 : 1) | (settings.flatBackfaceCulling ? 0 : 2);
+    }
 
     // Shader Mask (bits 0-7) and Draw Only To Mask (bit 8) as one int, as
     // Rendering.vs.glsl reads them (info.y, sprite flags.w). Notes that the
@@ -774,6 +866,8 @@ protected:
     }
     void ClearMaskOnly(const MaskSource source) { maskOnlyIn[static_cast<int>(source)] = false; }
     void BuildGpuSprites();
+    // What the camera's view and the shadows share.
+    [[nodiscard]] RendererGpu::GpuSprite PackSprite(const ComponentSprite& sprite, const ComponentTransform& transform) const;
     void BuildGpuColliders();
     void BuildGpuEntityMarkers();
     // Skips `cameraOwner`'s gizmos: the view is from its own eye. The view

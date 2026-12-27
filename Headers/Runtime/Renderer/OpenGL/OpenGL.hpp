@@ -85,6 +85,7 @@ namespace OpenGLRendererInternal {
         GLsizei instanceCount = 0;
         int firstPose = -1; // into modelPartPoses, one per draw; -1 = placed by the draws themselves
         int firstBone = 0;  // into modelBones, where the pose's bones start
+        bool cullBackfaces = true; // ComponentModel::backfaceCulling
     };
 
     // Filtering, mipmaps, anisotropy and LOD range for the texture bound to
@@ -152,6 +153,20 @@ protected:
     void FinishAtlasGpu(const TextureSampling& sampling) override;
     void UploadAtlasRegionGpu(int page, int x, int y, int width, int height, const unsigned char* pixels) override;
     void RefreshAtlasGpu(const TextureSampling& sampling) override;
+
+    // ---- Shadows of Lights (OpenGLShadows.cpp) ----
+    bool CreateShadowAtlas(int width, int height) override;
+    void DestroyShadowAtlas() override;
+    void BeginShadows() override;
+    void EndShadows() override;
+    void DrawShadowViews(const std::vector<ShadowView>& views, const Vector3& eye) override;
+    GLuint shadowAtlas = 0;
+    GLuint shadowFramebuffer = 0;
+    [[nodiscard]] GLuint SceneFramebuffer() const; // what the frame is being drawn into
+    // The texture unit of uShadowAtlas: past the ones the background and
+    // models use, so it stays bound for every view.
+    static constexpr GLint SHADOW_ATLAS_UNIT = 8;
+    bool wireframe = false; // SetDrawMode
 
     // The level's UI Sprites and Texts over what's drawn (the end of Update).
     // `automap` (if any) goes over the UI Sprites with a negative Draw

@@ -855,6 +855,14 @@ public:
 // Model
 // ---------------------------------------------------------
 
+// A Sprite's or Model's `shadow` as scripts read and write it. Any other
+// text changes nothing.
+inline constexpr const char* SHADOW_MODE_NAMES[] = {"none", "blob", "outline"};
+
+inline void SetShadowModeByName(ShadowMode& mode, const std::string& name) {
+    for (int i = 0; i < 3; ++i) if (name == SHADOW_MODE_NAMES[i]) mode = static_cast<ShadowMode>(i);
+}
+
 struct ScriptModel {
     Level* level = nullptr;
     ID ownerID = static_cast<ID>(-1);
@@ -912,6 +920,24 @@ struct ScriptModel {
         ComponentModel* model = GetComponent();
         if (model == nullptr) return;
         model->color = color;
+    }
+
+    [[nodiscard]] bool GetBackfaceCulling() const {
+        const ComponentModel* model = GetComponent();
+        return model == nullptr || model->backfaceCulling;
+    }
+
+    void SetBackfaceCulling(const bool enabled) const {
+        if (ComponentModel* model = GetComponent()) model->backfaceCulling = enabled;
+    }
+
+    [[nodiscard]] std::string GetShadow() const {
+        const ComponentModel* model = GetComponent();
+        return model == nullptr ? "" : SHADOW_MODE_NAMES[static_cast<int>(model->shadow)];
+    }
+
+    void SetShadow(const std::string& name) const {
+        if (ComponentModel* model = GetComponent()) SetShadowModeByName(model->shadow, name);
     }
 
 public:

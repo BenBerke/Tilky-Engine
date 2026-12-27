@@ -72,6 +72,10 @@ void LuaScriptSystem::RegisterGameplayComponentBindings(luau::state& lua) {
 
         "color", luau::property(&ScriptModel::GetColor, &ScriptModel::SetColor),
 
+        "backfaceCulling", luau::property(&ScriptModel::GetBackfaceCulling, &ScriptModel::SetBackfaceCulling),
+
+        "shadow", luau::property(&ScriptModel::GetShadow, &ScriptModel::SetShadow),
+
         "ClearFileName", &ScriptModel::ClearFileName
     );
 
@@ -102,6 +106,10 @@ void LuaScriptSystem::RegisterGameplayComponentBindings(luau::state& lua) {
         "offset", luau::property(
             [](const ScriptLight& self) { const auto* c = self.GetComponent(); return c != nullptr ? c->offset : ComponentLight{}.offset; },
             [](const ScriptLight& self, const Vector3& value) { if (auto* c = self.GetComponent()) c->offset = value; }
+        ),
+        "castShadows", luau::property(
+            [](const ScriptLight& self) { const auto* c = self.GetComponent(); return c != nullptr && c->castShadows; },
+            [](const ScriptLight& self, const bool value) { if (auto* c = self.GetComponent()) c->castShadows = value; }
         ),
         TILKY_LIGHT_FIELD(intensity, 0.0f, NO_LIMIT),
         TILKY_LIGHT_FIELD(range, 0.0f, NO_LIMIT),

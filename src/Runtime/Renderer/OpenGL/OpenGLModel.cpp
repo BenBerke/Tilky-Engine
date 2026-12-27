@@ -453,8 +453,9 @@ void OpenGL::BuildGpuModels() {
     ClearMaskOnly(MaskSource::Models);
 
     // Entities are grouped per asset so each mesh is drawn once, instanced,
-    // for every entity that uses its file.
-    std::unordered_map<const GpuModelAsset*, size_t> batchIndexByAsset;
+    // for every entity that uses its file. Ones without backface culling
+    // ([0]) need a draw of their own.
+    std::unordered_map<const GpuModelAsset*, size_t> batchIndexByAsset[2];
     std::vector<std::vector<GpuModelInstance>> instancesByBatch;
 
     // The game waits for its models: have them read side by side.
@@ -473,23 +474,30 @@ void OpenGL::BuildGpuModels() {
 
         const ComponentTransform* transform = level.transforms.Get(modelComponent.ownerID);
 
-        if (IsEntityCulled(*transform)) continue;
+        if (shadowPass != nullptr) {
+            if (!CastsShadow(*shadowPass, modelComponent, *transform)) continue;
+        }
+        else if (IsEntityCulled(*transform)) continue;
 
         GpuModelAsset* asset = AcquireModelAsset(modelComponent.fileName);
 
-        if (asset == nullptr) continue;
+        if (asset == nullptr) {
+            shadowCasterLoading |= !failedModelFiles.contains(modelComponent.fileName);
+            continue;
+        }
 
         asset->lastUsedTicks = nowTicks;
 
         // One whose parts are moved (a Model Animation) is drawn by itself.
         const bool posed = modelComponent.pose.parts.size() == asset->draws.size();
         size_t batchIndex = modelBatches.size();
-        if (!posed) batchIndex = batchIndexByAsset.try_emplace(asset, batchIndex).first->second;
+        if (!posed) batchIndex = batchIndexByAsset[modelComponent.backfaceCulling ? 1 : 0].try_emplace(asset, batchIndex).first->second;
 
         if (batchIndex == modelBatches.size()) {
             // Bones place a model at rest too.
             const ModelPose& pose = posed ? modelComponent.pose : asset->restPose;
-            modelBatches.push_back({asset, 0, 0, pose.parts.empty() ? -1 : static_cast<int>(modelPartPoses.size()), static_cast<int>(modelBones.size())});
+            modelBatches.push_back({asset, 0, 0, pose.parts.empty() ? -1 : static_cast<int>(modelPartPoses.size()), static_cast<int>(modelBones.size()),
+                                    modelComponent.backfaceCulling});
             instancesByBatch.emplace_back();
             modelPartPoses.insert(modelPartPoses.end(), pose.parts.begin(), pose.parts.end());
             modelBones.insert(modelBones.end(), pose.bones.begin(), pose.bones.end());
@@ -561,7 +569,13 @@ void OpenGL::DrawGpuModels() const {
 
     glActiveTexture(GL_TEXTURE0 + MODEL_TEXTURE_UNIT);
 
+    glCullFace(GL_BACK);
+
     for (const GpuModelBatch& batch : modelBatches) {
+        // Light is blocked from either side.
+        if (batch.cullBackfaces && shadowPass == nullptr) glEnable(GL_CULL_FACE);
+        else glDisable(GL_CULL_FACE);
+
         glUniform1i(modelInstanceOffsetUniform, batch.firstInstance);
 
         for (size_t i = 0; i < batch.asset->draws.size(); ++i) {
@@ -592,6 +606,8 @@ void OpenGL::DrawGpuModels() const {
             glDrawElementsInstanced(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr, batch.instanceCount);
         }
     }
+
+    glDisable(GL_CULL_FACE);
 
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE0);

@@ -688,6 +688,15 @@ bool RendererCore::PlaceInAtlas(const int width, const int height, const int pag
     return true;
 }
 
+namespace {
+    // Whether light gets through some of it (Rendering.fs.glsl's BlocksLight).
+    bool HasHoles(const DecodedImage& image) {
+        const unsigned char* pixels = image.pixels.data();
+        for (size_t i = 3; i < image.pixels.size(); i += 4) if (pixels[i] < 128) return true;
+        return false;
+    }
+}
+
 RendererCore::AtlasBlockLayout RendererCore::LayoutAtlasBlock(const int imageWidth, const int imageHeight) {
     AtlasBlockLayout layout;
 
@@ -823,7 +832,7 @@ RendererGpu::GPUTextureRegion RendererCore::MakeAtlasRegion(const DecodedImage& 
         rectOf(layout.levels[0]),
         {1.0f, static_cast<float>(page), static_cast<float>(image.width), static_cast<float>(image.height)},
         SkyCapOf(image),
-        {firstLevel, static_cast<float>(layout.levels.size()), 0.0f, 0.0f}
+        {firstLevel, static_cast<float>(layout.levels.size()), HasHoles(image) ? 1.0f : 0.0f, 0.0f}
     };
 }
 

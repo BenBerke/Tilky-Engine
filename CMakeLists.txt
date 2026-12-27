@@ -572,12 +572,14 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/Renderer/Core/RendererCoreTextures.cpp
         src/Runtime/Renderer/Core/RendererCoreText.cpp
         src/Runtime/Renderer/Core/RendererCoreScene.cpp
+        src/Runtime/Renderer/Core/RendererCoreShadows.cpp
         Headers/Runtime/Renderer/RendererCore.hpp
         src/Runtime/Renderer/Vulkan/VulkanContext.cpp
         src/Runtime/Renderer/Vulkan/VulkanShaders.cpp
         src/Runtime/Renderer/Vulkan/VulkanTextures.cpp
         src/Runtime/Renderer/Vulkan/VulkanScene.cpp
         src/Runtime/Renderer/Vulkan/VulkanWallBuild.cpp
+        src/Runtime/Renderer/Vulkan/VulkanShadows.cpp
         src/Runtime/Renderer/Vulkan/VulkanModel.cpp
         src/Runtime/Renderer/Vulkan/VulkanEditor2D.cpp
         src/Runtime/Renderer/Vulkan/VulkanInit.cpp
@@ -643,6 +645,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/Renderer/OpenGL/OpenGLText.cpp
         src/Runtime/Renderer/OpenGL/OpenGLMapBuild.cpp
         src/Runtime/Renderer/OpenGL/OpenGLWallBuild.cpp
+        src/Runtime/Renderer/OpenGL/OpenGLShadows.cpp
         src/Runtime/Renderer/OpenGL/OpenGLUpdate.cpp
         src/Runtime/Renderer/OpenGL/OpenGLDestroy.cpp
         src/Runtime/Renderer/OpenGL/OpenGLBackground.cpp

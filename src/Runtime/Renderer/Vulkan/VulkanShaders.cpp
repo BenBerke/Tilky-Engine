@@ -988,7 +988,8 @@ VkPipeline Vulkan::GetPipeline(const PipelineKey& key) {
     const VkFormat colorFormats[2] = {key.colorFormat, key.maskFormat};
 
     VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-    blend.attachmentCount = hasMask ? 2 : 1;
+    const bool depthOnly = key.colorFormat == VK_FORMAT_UNDEFINED; // the shadow atlas
+    blend.attachmentCount = depthOnly ? 0 : hasMask ? 2 : 1;
     blend.pAttachments = attachments;
 
     std::vector<VkDynamicState> dynamicStates = {
@@ -1006,10 +1007,10 @@ VkPipeline Vulkan::GetPipeline(const PipelineKey& key) {
     dynamic.pDynamicStates = dynamicStates.data();
 
     VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
-    rendering.colorAttachmentCount = hasMask ? 2 : 1;
+    rendering.colorAttachmentCount = depthOnly ? 0 : hasMask ? 2 : 1;
     rendering.pColorAttachmentFormats = colorFormats;
     rendering.depthAttachmentFormat = key.depthFormat;
-    rendering.stencilAttachmentFormat = key.depthFormat;
+    rendering.stencilAttachmentFormat = depthOnly ? VK_FORMAT_UNDEFINED : key.depthFormat;
 
     VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
     info.pNext = &rendering;
@@ -1166,8 +1167,8 @@ bool Vulkan::PrepareDraw(const VkPrimitiveTopology topology) {
     key.blendFunc = state.blendFunc;
     key.colorMask = state.colorMask;
     key.wireframe = wireframe;
-    key.colorFormat = target.color != nullptr ? target.color->format : swapchainFormat;
-    key.depthFormat = depthFormat;
+    key.colorFormat = target.depthOnly ? VK_FORMAT_UNDEFINED : target.color != nullptr ? target.color->format : swapchainFormat;
+    key.depthFormat = target.depthOnly ? target.depth->format : depthFormat;
     key.maskFormat = target.mask != nullptr ? target.mask->format : VK_FORMAT_UNDEFINED;
     key.maskWrite = target.mask != nullptr && state.maskWrite;
 

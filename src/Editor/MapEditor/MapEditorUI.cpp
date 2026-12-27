@@ -2421,6 +2421,36 @@ namespace {
         }
 
         {
+            const std::string tooltip = Get("settings.rendering.tooltip.shadow_edges");
+            SettingRow(Get("settings.rendering.shadow_edges"), tooltip.c_str());
+            const std::string labels[] = {Get("settings.rendering.shadow_edges.soft"), Get("settings.rendering.shadow_edges.hard")};
+            const int current = static_cast<int>(level.rendererSettings.shadowEdges);
+            if (SearchCombo::Begin("##ShadowEdges", labels[current].c_str())) {
+                for (int i = 0; i < 2; ++i)
+                    if (SearchCombo::Item(labels[i].c_str(), current == i)) {
+                        level.rendererSettings.shadowEdges = static_cast<ShadowEdges>(i);
+                        hasUnsavedChanges = true;
+                    }
+                SearchCombo::End();
+            }
+            HoverTooltip(tooltip.c_str());
+        }
+
+        {
+            const std::string tooltip = Get("settings.rendering.tooltip.shadow_resolution");
+            SettingRow(Get("settings.rendering.shadow_resolution"), tooltip.c_str());
+            if (SearchCombo::Begin("##ShadowResolution", std::to_string(level.rendererSettings.shadowResolution).c_str())) {
+                for (int size = MIN_SHADOW_RESOLUTION; size <= MAX_SHADOW_RESOLUTION; size *= 2)
+                    if (SearchCombo::Item(std::to_string(size).c_str(), level.rendererSettings.shadowResolution == size)) {
+                        level.rendererSettings.shadowResolution = size;
+                        hasUnsavedChanges = true;
+                    }
+                SearchCombo::End();
+            }
+            HoverTooltip(tooltip.c_str());
+        }
+
+        {
             const std::string tooltip = Get("settings.rendering.tooltip.max_particles");
             SettingRow(Get("settings.rendering.max_particles"), tooltip.c_str());
             if (ImGui::DragInt("##MaxParticles", &level.rendererSettings.maxParticles)) {
@@ -2447,6 +2477,22 @@ namespace {
                 level.rendererSettings.gatewayDepth = std::clamp(level.rendererSettings.gatewayDepth, 0, MAX_GATEWAY_DEPTH);
                 hasUnsavedChanges = true;
             }
+            HoverTooltip(tooltip.c_str());
+        }
+
+        {
+            const std::string tooltip = Get("settings.rendering.tooltip.wall_backface_culling");
+            SettingRow(Get("settings.rendering.wall_backface_culling"), tooltip.c_str());
+            if (ImGui::Checkbox("##WallBackfaceCulling", &level.rendererSettings.wallBackfaceCulling))
+                hasUnsavedChanges = true;
+            HoverTooltip(tooltip.c_str());
+        }
+
+        {
+            const std::string tooltip = Get("settings.rendering.tooltip.flat_backface_culling");
+            SettingRow(Get("settings.rendering.flat_backface_culling"), tooltip.c_str());
+            if (ImGui::Checkbox("##FlatBackfaceCulling", &level.rendererSettings.flatBackfaceCulling))
+                hasUnsavedChanges = true;
             HoverTooltip(tooltip.c_str());
         }
 

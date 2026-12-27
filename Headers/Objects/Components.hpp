@@ -534,6 +534,13 @@ struct ComponentMonsterAI {
 // drawn MODEL_BASE_SIZE units on its largest side.
 inline constexpr float MODEL_BASE_SIZE = 64.0f;
 
+// What a Sprite or Model casts.
+enum class ShadowMode : std::uint8_t {
+    NONE = 0,
+    BLOB = 1,   // a soft dark circle on the floor under it, whatever the lights
+    OUTLINE = 2 // its own shape, away from each Light with castShadows
+};
+
 struct ComponentModel {
     ID ownerID = static_cast<ID>(-1);
     ComponentInstanceID instanceID = INVALID_COMPONENT_INSTANCE_ID;
@@ -550,6 +557,12 @@ struct ComponentModel {
     // RGB, each 0..1, multiplied with every material's colour (and the
     // sector light), as a sprite's colour is. No alpha: models are opaque.
     Vector3 color = {1.0f, 1.0f, 1.0f};
+
+    // Off: triangles seen from behind are drawn too, for thin things like
+    // leaves and cloth.
+    bool backfaceCulling = true;
+
+    ShadowMode shadow = ShadowMode::OUTLINE;
 
     // Runtime only, not saved: where ModelAnimationSystem has put each part.
     // Empty = at rest, as in the file.
@@ -1181,6 +1194,7 @@ struct ComponentSprite {
 
     bool isStatic;
     bool isActive = true; // false = not uploaded to the sprite SSBO, so not drawn
+    ShadowMode shadow = ShadowMode::OUTLINE;
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
 };
 
@@ -1408,7 +1422,7 @@ enum class LightType : std::uint8_t {
 
 // Adds light on top of the sectors' own: to the walls, floors, ceilings,
 // sprites and models within `range` in every sector it reaches through open
-// doorways (see SectorLighting). It casts no shadows.
+// doorways (see SectorLighting).
 struct ComponentLight {
     ID ownerID = static_cast<ID>(-1);
     ComponentInstanceID instanceID = INVALID_COMPONENT_INSTANCE_ID;
@@ -1430,6 +1444,10 @@ struct ComponentLight {
     // Turned with the entity's rotation. Above the feet, so a lamp standing
     // on the floor lights the floor.
     Vector3 offset = {0.0f, 32.0f, 0.0f};
+
+    // Walls, floors, and the Sprites and Models whose shadow is OUTLINE block
+    // it. Not those of its own entity: a lamp would stand in its own light.
+    bool castShadows = false;
 
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
 

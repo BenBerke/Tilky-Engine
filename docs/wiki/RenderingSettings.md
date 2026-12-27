@@ -20,9 +20,22 @@ Every change shows in the editor's 3D view straight away, and in Play.
 | **Distance Light Darkest** | 0.18 | How dark the farthest surfaces get. 0 is black, 1 turns the distance fade off. |
 | **Wall Edge Shading** | 0.28 | How much walls darken toward their edges, like a soft shadow in the corners. 0 turns it off, so walls (and secret doors) join without a seam; 1 makes the very edge black. |
 | **Light Steps** | 0 | Splits the fade of [Lights](Light.md) into this many visible bands, for a look closer to Doom's. 0 is smooth. |
+| **Shadow Edges** | Soft | How the [shadows](#shadows) of Lights end: **Soft** is smooth, **Hard** is blocky, like big pixels. |
+| **Shadow Resolution** | 1024 | How detailed those shadows are. Higher is sharper, but slower and uses more video memory. |
 | **Max Particles** | 2048 | How many [Particle Emitter](ParticleEmitter.md) particles can exist at once. Past this, the oldest are removed. |
 | **Max Stains** | 256 | How many stains (blood, bullet holes, scorch marks) can exist at once. Past this, the oldest are removed. |
 | **Gateway Depth** | 2 | How many [gateways](Wall.md) deep a view goes. 1 shows through a gateway, but not through another gateway seen in it. Openings past the limit are drawn black. 0 draws every gateway black. Up to 8. Sounds carry through chains of gateways up to the same depth (0: not at all). |
+| **Wall Backface Culling** | on | A wall is drawn only from the side it faces. Off draws it from behind too. Middle textures always show from both sides. |
+| **Flat Backface Culling** | on | A floor is drawn only from above, a ceiling only from below. Off draws them from both sides. |
+
+The two **Backface Culling** settings are for the game. The Scene view ignores them and follows **Backface Culling** in
+its own **...** menu. [Models](Model.md) have theirs on the component. Sprites always face the camera, so they need none.
+
+### Shadows
+
+These two only matter for [Lights](Light.md#shadows) with **Cast Shadows** on. A level without one uses no video memory
+for them. For a retro look, pick **Hard** with a low **Shadow Resolution**: the shadows get chunky pixels. A Point spreads
+its resolution over six directions, so its shadows are coarser than a narrow Spot's.
 
 ### The distance fade
 

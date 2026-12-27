@@ -126,7 +126,7 @@ void OpenGL::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, textureRegionSSBO);
 
     glUniform1i(fullbrightUniform, fullbright ? 1 : 0);
-    glUniform1i(projectionShader->Uniform("uNoBackfaceCulling"), CullsBackfaces() ? 0 : 1);
+    glUniform1i(projectionShader->Uniform("uNoBackfaceCulling"), DrawnBackfaces(level.rendererSettings));
 
     // The fade needs End above Start, whatever the sliders say mid-drag.
     const RendererSettings& renderer = level.rendererSettings;
@@ -138,6 +138,13 @@ void OpenGL::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     // The wall build uses these bindings too, so they're set again after it.
     glUniform1i(projectionShader->Uniform("uLightListCount"), lightListCount);
     glUniform1i(projectionShader->Uniform("uLightSteps"), renderer.lightSteps);
+    glUniform1i(projectionShader->Uniform("uShadowHard"), renderer.shadowEdges == ShadowEdges::HARD ? 1 : 0);
+
+    // Always set: left at 0 it would share uAtlas's unit (as uModelTexture above).
+    glUniform1i(projectionShader->Uniform("uShadowAtlas"), SHADOW_ATLAS_UNIT);
+    glActiveTexture(GL_TEXTURE0 + SHADOW_ATLAS_UNIT);
+    glBindTexture(GL_TEXTURE_2D, shadowAtlas);
+    glActiveTexture(GL_TEXTURE0);
     if (lightListCount > 0) {
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, RendererGpu::LIGHT_BINDING, lightSSBO);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, RendererGpu::LIGHT_LIST_BINDING, lightListSSBO);
@@ -202,15 +209,12 @@ void OpenGL::DrawSceneGeometry() {
         BuildGpuModels();
 
         glEnable(GL_BLEND);
-        glEnable(GL_CULL_FACE);
-        glCullFace(GL_BACK);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_TRUE);
         glDepthFunc(GL_GREATER);
 
         DrawGpuModels();
         glDisable(GL_BLEND);
-        glDisable(GL_CULL_FACE);
     }
 
     {
@@ -269,10 +273,7 @@ void OpenGL::DrawMaskOnlyPass() {
     UseAtlasSampling(TextureUse::Walls, atlasMip);
     DrawWallPieces();
 
-    glEnable(GL_CULL_FACE);
-    glCullFace(GL_BACK);
     DrawGpuModels();
-    glDisable(GL_CULL_FACE);
 
     glUniform1i(renderModeUniform, RENDER_SPRITE);
     UseAtlasSampling(TextureUse::Sprites, atlasMip);
@@ -377,6 +378,7 @@ void OpenGL::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye)
     glUniform1i(glGetUniformLocation(program, "uTextureCount"), static_cast<int>(textureRegions.size()));
     glUniform1f(glGetUniformLocation(program, "uTexelsPerUnit"), ProjectManager::GetTexelsPerUnit());
     glUniform1i(glGetUniformLocation(program, "renderMode"), RENDER_WALL);
+    glUniform1i(glGetUniformLocation(program, "uNoBackfaceCulling"), DrawnBackfaces(LevelManager::CurrentLevel().rendererSettings));
     SetWallCulling(glGetUniformLocation(program, "uCullWalls"));
 
     // Nothing written: depth tested only (reverse Z), nudged towards the
@@ -497,7 +499,7 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
     {
         ZoneScopedN("Lights");
         ProfileZone("lights");
-        BuildGpuLights();
+        BuildGpuLights(renderCameraTransform.position);
         UploadLights();
     }
 
@@ -519,6 +521,7 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
     }
 
     SetupSceneShader(level, *camera, renderCameraTransform.position);
+    if (DrawShadows()) SetupSceneShader(level, *camera, renderCameraTransform.position);
     DrawSceneGeometry();
 
     {

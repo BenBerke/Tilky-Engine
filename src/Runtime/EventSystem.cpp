@@ -2879,6 +2879,7 @@ namespace {
             case FieldComponent::MODEL: {
                 ComponentModel* c = NthComponent(level.models, owner, index);
                 if (!c) return false;
+                if (field == "backfaceCulling") { Access(c->backfaceCulling, read, write); return true; }
                 if (field == "offset") { Access(c->offset, read, write); return true; }
                 if (field == "color") { Access(c->color, read, write); return true; }
                 return false;
@@ -2944,6 +2945,7 @@ namespace {
                 if (field == "color") { Access(c->color, read, write); return true; }
                 if (field == "intensity") { Access(c->intensity, read, write); c->intensity = std::max(c->intensity, 0.0f); return true; }
                 if (field == "range") { Access(c->range, read, write); c->range = std::max(c->range, 0.0f); return true; }
+                if (field == "castShadows") { Access(c->castShadows, read, write); return true; }
                 if (field == "innerAngle") { Access(c->innerAngle, read, write); c->innerAngle = std::clamp(c->innerAngle, 0.0f, MAX_SPOT_ANGLE); return true; }
                 if (field == "outerAngle") { Access(c->outerAngle, read, write); c->outerAngle = std::clamp(c->outerAngle, MIN_SPOT_ANGLE, MAX_SPOT_ANGLE); return true; }
                 if (field == "offset") { Access(c->offset, read, write); return true; }

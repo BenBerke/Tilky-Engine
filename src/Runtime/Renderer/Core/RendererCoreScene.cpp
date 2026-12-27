@@ -27,6 +27,7 @@
 #include "Headers/Runtime/Gameplay/ParticleSystem.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
 #include "Headers/Runtime/Renderer/Editor2DTypes.hpp"
+#include "Headers/Runtime/Renderer/ModelCache.hpp"
 #include "Headers/UISystem.hpp"
 
 using namespace RendererGpu;
@@ -651,7 +652,7 @@ int RendererCore::ModelLightList(const ComponentModel& model, const ComponentTra
     return own != modelLightLists.end() ? own->second : LightListAt(transform.sectorIndex, transform.position);
 }
 
-void RendererCore::BuildGpuLights() {
+void RendererCore::BuildGpuLights(const Vector3& eye) {
     const Level& level = LevelManager::CurrentLevel();
 
     gpuLights.clear();
@@ -659,6 +660,7 @@ void RendererCore::BuildGpuLights() {
     firstLightList.clear();
     modelLightLists.clear();
     lightListCount = 0;
+    shadowLights.clear();
 
     // Fullbright hides all lighting. The next lit frame finds what changed meanwhile.
     if (fullbright) return;
@@ -685,6 +687,7 @@ void RendererCore::BuildGpuLights() {
              spot ? std::cos(component->outerAngle * 0.5f * Constants::DegToRad) : -2.0f}
         });
     }
+    AssignShadowSlots(eye, indices);
     if (gpuLights.empty()) return;
 
     std::vector<std::vector<std::int32_t>> lists;
@@ -754,6 +757,150 @@ namespace {
     // GpuSprite::flags.x bits; SPRITE_* in Rendering.vs.glsl.
     constexpr int SPRITE_STATIC = 1;            // turned with its rotation instead of facing the camera
     constexpr int SPRITE_SIZE_FROM_TEXTURE = 2; // width/height are multipliers of the picture's size
+    constexpr int SPRITE_BLOB = 4;              // a round shadow instead of a picture
+}
+
+GpuSprite RendererCore::PackSprite(const ComponentSprite& sprite, const ComponentTransform& transform) const {
+    GpuSprite gpuSprite{};
+
+    // Scale multiplies the picture's own size, which the shader takes
+    // from each view's texture (flags.x bit SPRITE_SIZE_FROM_TEXTURE).
+    const Vector3 position = transform.LocalToWorld(sprite.offset);
+    gpuSprite.positionSize = {position.x, position.y, position.z, std::abs(transform.scale.y)};
+
+    gpuSprite.color = sprite.color;
+    gpuSprite.light = {sprite.color.x, sprite.color.y, sprite.color.z, -1.0f};
+
+    gpuSprite.textureIndices0 = {
+        GetTextureRegionIndex(sprite.textureFileNames[0]),
+        GetTextureRegionIndex(sprite.textureFileNames[1]),
+        GetTextureRegionIndex(sprite.textureFileNames[2]),
+        GetTextureRegionIndex(sprite.textureFileNames[3])
+    };
+
+    gpuSprite.textureIndices1 = {
+        GetTextureRegionIndex(sprite.textureFileNames[4]),
+        GetTextureRegionIndex(sprite.textureFileNames[5]),
+        GetTextureRegionIndex(sprite.textureFileNames[6]),
+        GetTextureRegionIndex(sprite.textureFileNames[7])
+    };
+
+    // Directional sprites face the rotation's local +Z, flattened onto the map.
+    const Vector3 facing = QuaternionMath::Rotate(transform.rotation, QuaternionMath::LocalForward());
+    gpuSprite.data = {std::abs(transform.scale.x), static_cast<float>(sprite.sideCount), facing.x, facing.z};
+
+    const Quaternion rotation = sprite.isStatic ? transform.rotation.Normalized() : Quaternion::Identity();
+    gpuSprite.rotation = {rotation.x, rotation.y, rotation.z, rotation.w};
+
+    const Entity* owner = LevelManager::CurrentLevel().GetEntity(sprite.ownerID);
+    gpuSprite.flags = {(sprite.isStatic ? SPRITE_STATIC : 0) | SPRITE_SIZE_FROM_TEXTURE, 0, owner != nullptr ? owner->state : 0, 0};
+    return gpuSprite;
+}
+
+void RendererCore::BuildShadowSprites() {
+    const Level& level = LevelManager::CurrentLevel();
+    gpuSprites.clear();
+
+    for (const ComponentSprite& sprite : level.sprites.components) {
+        const ComponentTransform* transform = level.transforms.Get(sprite.ownerID);
+        if (transform == nullptr || !CastsShadow(*shadowPass, sprite, *transform)) continue;
+
+        const Entity* owner = level.GetEntity(sprite.ownerID);
+        if (owner != nullptr && owner->HasFlag(Entity::EntityFlag::MASK_ONLY)) continue;
+        gpuSprites.push_back(PackSprite(sprite, *transform));
+    }
+    spriteCount = static_cast<int>(gpuSprites.size());
+}
+
+float RendererCore::ModelFootprint(const std::string& fileName) {
+    if (const auto it = modelFootprints.find(fileName); it != modelFootprints.end()) return it->second;
+
+    const std::optional<ModelCache::Result> loaded = ModelCache::Find(fileName);
+    if (!loaded.has_value()) return 0.0f; // still being read
+
+    // Half the box a model is fitted into, for one that only its bones place.
+    float width = MODEL_BASE_SIZE * 0.5f;
+    if (loaded->model != nullptr) {
+        float low[2] = {1e9f, 1e9f}, high[2] = {-1e9f, -1e9f};
+        for (const ModelLoader::ModelDraw& draw : loaded->model->draws) {
+            const ModelLoader::ModelMesh& mesh = loaded->model->meshes[draw.meshIndex];
+            if (mesh.skinIndex >= 0) continue;
+            for (const ModelLoader::ModelVertex& vertex : mesh.vertices)
+                for (int axis = 0; axis < 2; ++axis) {
+                    const auto& row = draw.localTransform.m[axis * 2];
+                    const float at = row[0] * vertex.position[0] + row[1] * vertex.position[1] + row[2] * vertex.position[2] + row[3];
+                    low[axis] = std::min(low[axis], at);
+                    high[axis] = std::max(high[axis], at);
+                }
+        }
+        if (high[0] > low[0]) width = (high[0] - low[0] + high[1] - low[1]) * 0.5f * MODEL_BASE_SIZE;
+    }
+    return modelFootprints[fileName] = width;
+}
+
+void RendererCore::AddBlobShadows() {
+    const Level& level = LevelManager::CurrentLevel();
+
+    // `width`: the thing's, in world units.
+    const auto add = [&](const ComponentTransform& transform, const Vector3& position, const float width, const float opacity) {
+        if (width <= 0.0f || transform.sectorIndex < 0 || transform.sectorIndex >= static_cast<int>(level.sectors.size())) return;
+
+        const Sector& sector = level.sectors[transform.sectorIndex];
+        const Vector2 at = {position.x, position.z};
+        const int layer = MapQueries::FindFloorAtHeight(sector, at, position.y);
+        if (layer < 0) return;
+
+        // Smaller and fainter the higher it is, gone at three times its width.
+        const SectorSurface& surface = sector.floors[layer].floor;
+        const float floor = MapQueries::SurfaceHeightAt(sector, surface, at);
+        const float nearness = 1.0f - std::max(position.y - floor, 0.0f) / (width * 3.0f);
+        if (nearness <= 0.0f || position.y < floor - width) return;
+
+        const float slopeX = MapQueries::SurfaceHeightAt(sector, surface, {at.x + 1.0f, at.y}) - floor;
+        const float slopeZ = MapQueries::SurfaceHeightAt(sector, surface, {at.x, at.y + 1.0f}) - floor;
+        const float flatten = 1.0f / std::sqrt(slopeX * slopeX + slopeZ * slopeZ + 1.0f);
+        const Vector3 normal = {-slopeX * flatten, flatten, -slopeZ * flatten};
+
+        // Turns the picture's +Z, the way it faces, onto the floor's normal.
+        const float length = std::sqrt(normal.y * normal.y + normal.x * normal.x + (1.0f + normal.z) * (1.0f + normal.z));
+        const Quaternion rotation = {-normal.y / length, normal.x / length, 0.0f, (1.0f + normal.z) / length};
+        const Vector3 up = QuaternionMath::Rotate(rotation, {0.0f, 1.0f, 0.0f});
+
+        // Just over the stains.
+        constexpr float LIFT = 0.1f;
+        const float size = width * (0.5f + 0.5f * nearness);
+        const Vector3 bottom = Vector3{position.x, floor, position.z} + normal * LIFT - up * (size * 0.5f);
+
+        GpuSprite blob{};
+        blob.positionSize = {bottom.x, bottom.y, bottom.z, size};
+        blob.color = {0.0f, 0.0f, 0.0f, 0.6f * nearness * opacity};
+        blob.light = {0.0f, 0.0f, 0.0f, -1.0f};
+        blob.data = {size, static_cast<float>(SIDECOUNT_SINGLE), 0.0f, 1.0f};
+        blob.rotation = {rotation.x, rotation.y, rotation.z, rotation.w};
+        blob.flags = {SPRITE_STATIC | SPRITE_BLOB, 0, 0, 0};
+        gpuSprites.push_back(blob);
+    };
+
+    const auto shows = [&](const ID ownerID, const bool ownerEnabled, const ComponentTransform* transform) {
+        if (transform == nullptr || !ownerEnabled || IsEntityCulled(*transform)) return false;
+        const Entity* owner = level.GetEntity(ownerID);
+        return owner == nullptr || !owner->HasFlag(Entity::EntityFlag::MASK_ONLY);
+    };
+
+    for (const ComponentSprite& sprite : level.sprites.components) {
+        if (sprite.shadow != ShadowMode::BLOB || !sprite.isActive) continue;
+        const ComponentTransform* transform = level.transforms.Get(sprite.ownerID);
+        if (shows(sprite.ownerID, sprite.ownerEnabled, transform))
+            add(*transform, transform->LocalToWorld(sprite.offset), MapQueries::SpriteWorldSize(sprite, *transform).x, std::clamp(sprite.color.w, 0.0f, 1.0f));
+    }
+
+    for (const ComponentModel& model : level.models.components) {
+        if (model.shadow != ShadowMode::BLOB || model.fileName.empty()) continue;
+        const ComponentTransform* transform = level.transforms.Get(model.ownerID);
+        if (shows(model.ownerID, model.ownerEnabled, transform))
+            add(*transform, transform->LocalToWorld(model.offset),
+                ModelFootprint(model.fileName) * (std::abs(transform->scale.x) + std::abs(transform->scale.z)) * 0.5f, 1.0f);
+    }
 }
 
 void RendererCore::BuildGpuSprites() {
@@ -801,6 +948,8 @@ void RendererCore::BuildGpuSprites() {
         addImage(stain.bottomCentre, stain.size, color, stain.sectorIndex, region, &stain.rotation);
     }
 
+    AddBlobShadows();
+
     for (ComponentSprite& spriteComponent : level.sprites.components) {
         if (!spriteComponent.isActive) continue;
 
@@ -813,21 +962,8 @@ void RendererCore::BuildGpuSprites() {
         if (IsEntityCulled(*transform)) continue;
 
 
-        GpuSprite gpuSprite{};
+        GpuSprite gpuSprite = PackSprite(spriteComponent, *transform);
 
-        const Vector3 position = transform->LocalToWorld(spriteComponent.offset);
-
-        // Scale multiplies the picture's own size, which the shader takes
-        // from each view's texture (flags.x bit SPRITE_SIZE_FROM_TEXTURE).
-        gpuSprite.positionSize = {
-            position.x,
-            position.y,
-            position.z,
-            std::abs(transform->scale.y)
-        };
-
-
-        gpuSprite.color = spriteComponent.color;
         gpuSprite.light = {spriteComponent.color.x, spriteComponent.color.y, spriteComponent.color.z,
                            static_cast<float>(LightListAt(transform->sectorIndex, transform->position))};
 
@@ -852,49 +988,9 @@ void RendererCore::BuildGpuSprites() {
             gpuSprite.light.z *= DISABLED_DIM;
         }
 
-        gpuSprite.textureIndices0 = {
-            GetTextureRegionIndex(spriteComponent.textureFileNames[0]),
-            GetTextureRegionIndex(spriteComponent.textureFileNames[1]),
-            GetTextureRegionIndex(spriteComponent.textureFileNames[2]),
-            GetTextureRegionIndex(spriteComponent.textureFileNames[3])
-        };
-
-        gpuSprite.textureIndices1 = {
-            GetTextureRegionIndex(spriteComponent.textureFileNames[4]),
-            GetTextureRegionIndex(spriteComponent.textureFileNames[5]),
-            GetTextureRegionIndex(spriteComponent.textureFileNames[6]),
-            GetTextureRegionIndex(spriteComponent.textureFileNames[7])
-        };
-
-        // Directional sprites face the rotation's local +Z, flattened onto the map.
-        const Vector3 facing = QuaternionMath::Rotate(transform->rotation, QuaternionMath::LocalForward());
-
-        gpuSprite.data = {
-            std::abs(transform->scale.x),
-            static_cast<float>(spriteComponent.sideCount),
-            facing.x,
-            facing.z
-        };
-
-        Quaternion rotation = Quaternion::Identity();
-
-        if (spriteComponent.isStatic) rotation = transform->rotation.Normalized();
-
-        gpuSprite.rotation = {
-            rotation.x,
-            rotation.y,
-            rotation.z,
-            rotation.w
-        };
-
         const Entity* owner = level.GetEntity(spriteComponent.ownerID);
-
-        gpuSprite.flags = {
-            (spriteComponent.isStatic ? SPRITE_STATIC : 0) | SPRITE_SIZE_FROM_TEXTURE,
-            EntityMetaData(spriteComponent.ownerID),
-            owner != nullptr ? owner->state : 0,
-            owner != nullptr ? PackShaderMask(owner->shaderMask, owner->HasFlag(Entity::EntityFlag::MASK_ONLY), MaskSource::Sprites) : 0
-        };
+        gpuSprite.flags.y = EntityMetaData(spriteComponent.ownerID);
+        gpuSprite.flags.w = owner != nullptr ? PackShaderMask(owner->shaderMask, owner->HasFlag(Entity::EntityFlag::MASK_ONLY), MaskSource::Sprites) : 0;
 
         gpuSprites.push_back(gpuSprite);
     }
@@ -1039,6 +1135,91 @@ namespace {
         AddBeam(beams, upTip, upRight);
         AddBeam(beams, upRight, upLeft);
     }
+
+    // Thin lines in one colour, for GpuEditorGizmo::b.w.
+    struct LineDrawer {
+        std::vector<GpuEditorGizmo>& beams;
+        float color = 0.0f;
+
+        LineDrawer(std::vector<GpuEditorGizmo>& beams, const Vector3& rgb) : beams(beams) {
+            // As bright as the hue goes, so a dim light's outline still shows; a black one's is white.
+            const float brightest = std::max({rgb.x, rgb.y, rgb.z});
+            const auto channel = [&](const float value) {
+                return brightest > 0.0f ? std::round(std::clamp(value / brightest, 0.0f, 1.0f) * 255.0f) : 255.0f;
+            };
+            color = 1.0f + channel(rgb.x) + channel(rgb.y) * 256.0f + channel(rgb.z) * 65536.0f;
+        }
+
+        void Line(const Vector3& a, const Vector3& b) const {
+            beams.push_back({{a.x, a.y, a.z, 0.0f}, {b.x, b.y, b.z, color}});
+        }
+
+        // Part of a circle: centre + u * cos + v * sin, over these angles in radians.
+        void Arc(const Vector3& centre, const Vector3& u, const Vector3& v, const float from, const float to, const int segments) const {
+            Vector3 last = centre + u * std::cos(from) + v * std::sin(from);
+            for (int i = 1; i <= segments; ++i) {
+                const float angle = from + (to - from) * static_cast<float>(i) / static_cast<float>(segments);
+                const Vector3 next = centre + u * std::cos(angle) + v * std::sin(angle);
+                Line(last, next);
+                last = next;
+            }
+        }
+
+        void Circle(const Vector3& centre, const Vector3& u, const Vector3& v) const {
+            Arc(centre, u, v, 0.0f, Constants::Pi * 2.0f, 64);
+        }
+    };
+
+    // How far a Light shines: a Point's sphere, or a Spot's cone, which ends
+    // on that sphere.
+    void AddLightOutline(std::vector<GpuEditorGizmo>& beams, const ComponentLight& light, const ComponentTransform& transform, const Vector3& eye) {
+        const LineDrawer draw(beams, light.color);
+        const Vector3 position = transform.LocalToWorld(light.offset);
+        const float range = light.range;
+        if (range <= 0.0f) return;
+
+        if (light.type == LightType::POINT) {
+            const Vector3 x = {range, 0.0f, 0.0f}, y = {0.0f, range, 0.0f}, z = {0.0f, 0.0f, range};
+            draw.Circle(position, x, z);
+            draw.Circle(position, x, y);
+            draw.Circle(position, z, y);
+
+            // The sphere's edge as seen from here; none from inside it.
+            const Vector3 toEye = eye - position;
+            const float distance = std::sqrt(Vector3Math::LengthSquared(toEye));
+            if (distance > range * 1.001f) {
+                const Vector3 axis = toEye * (1.0f / distance);
+                const Vector3 side = Vector3Math::Normalized(std::abs(axis.y) < 0.9f ? Vector3{-axis.z, 0.0f, axis.x} : Vector3{0.0f, axis.z, -axis.y});
+                const Vector3 up = {axis.y * side.z - axis.z * side.y, axis.z * side.x - axis.x * side.z, axis.x * side.y - axis.y * side.x};
+                const float sine = range / distance;
+                const float radius = range * std::sqrt(1.0f - sine * sine);
+                draw.Circle(position + axis * (range * sine), side * radius, up * radius);
+            }
+            return;
+        }
+
+        const Quaternion rotation = transform.rotation.Normalized();
+        const Vector3 forward = QuaternionMath::Rotate(rotation, QuaternionMath::LocalForward());
+        const Vector3 right = QuaternionMath::Rotate(rotation, {1.0f, 0.0f, 0.0f});
+        const Vector3 up = QuaternionMath::Rotate(rotation, {0.0f, 1.0f, 0.0f});
+
+        const float outer = light.outerAngle * 0.5f * Constants::DegToRad;
+        const float inner = std::min(light.innerAngle, light.outerAngle) * 0.5f * Constants::DegToRad;
+
+        const auto ring = [&](const float angle) {
+            const float radius = range * std::sin(angle);
+            draw.Circle(position + forward * (range * std::cos(angle)), right * radius, up * radius);
+        };
+        ring(outer);
+        if (inner > 0.0f && inner < outer) ring(inner); // the fully lit middle
+
+        const Vector3 tip = forward * range;
+        for (const Vector3& side : {right * range, up * range}) {
+            draw.Line(position, position + tip * std::cos(outer) + side * std::sin(outer));
+            draw.Line(position, position + tip * std::cos(outer) - side * std::sin(outer));
+            draw.Arc(position, tip, side, -outer, outer, 24); // the rounded end
+        }
+    }
 }
 
 void RendererCore::BuildGpuEditorGizmos(
@@ -1094,6 +1275,14 @@ void RendererCore::BuildGpuEditorGizmos(
         eye += camera.positionOffset;
 
         AddCameraFrustum(gpuEditorGizmos, eye, camera, transform->rotation, aspectRatio);
+    }
+
+    // Only selected Lights: every one's at once would hide the level. Ones
+    // that are off too, as they're still being placed.
+    for (const ComponentLight& light : level.lights.components) {
+        if ((EntityMetaData(light.ownerID) & SURFACE_META_SELECTED) == 0) continue;
+        if (const ComponentTransform* transform = level.transforms.Get(light.ownerID))
+            AddLightOutline(gpuEditorGizmos, light, *transform, editorGizmoEye);
     }
 
     editorGizmoBeamCount = static_cast<int>(gpuEditorGizmos.size()) - editorGizmoArrowCount;

@@ -279,8 +279,9 @@ void Vulkan::BuildGpuModels() {
     ClearMaskOnly(MaskSource::Models);
 
     // Entities are grouped per asset so each mesh is drawn once, instanced,
-    // for every entity that uses its file.
-    std::unordered_map<const ModelAsset*, size_t> batchIndexByAsset;
+    // for every entity that uses its file. Ones without backface culling
+    // ([0]) need a draw of their own.
+    std::unordered_map<const ModelAsset*, size_t> batchIndexByAsset[2];
     std::vector<std::vector<GpuModelInstance>> instancesByBatch;
 
     // The game waits for its models: have them read side by side.
@@ -299,23 +300,30 @@ void Vulkan::BuildGpuModels() {
 
         const ComponentTransform* transform = level.transforms.Get(modelComponent.ownerID);
 
-        if (IsEntityCulled(*transform)) continue;
+        if (shadowPass != nullptr) {
+            if (!CastsShadow(*shadowPass, modelComponent, *transform)) continue;
+        }
+        else if (IsEntityCulled(*transform)) continue;
 
         ModelAsset* asset = AcquireModelAsset(modelComponent.fileName);
 
-        if (asset == nullptr) continue;
+        if (asset == nullptr) {
+            shadowCasterLoading |= !failedModelFiles.contains(modelComponent.fileName);
+            continue;
+        }
 
         asset->lastUsedTicks = nowTicks;
 
         // One whose parts are moved (a Model Animation) is drawn by itself.
         const bool posed = modelComponent.pose.parts.size() == asset->draws.size();
         size_t batchIndex = modelBatches.size();
-        if (!posed) batchIndex = batchIndexByAsset.try_emplace(asset, batchIndex).first->second;
+        if (!posed) batchIndex = batchIndexByAsset[modelComponent.backfaceCulling ? 1 : 0].try_emplace(asset, batchIndex).first->second;
 
         if (batchIndex == modelBatches.size()) {
             // Bones place a model at rest too.
             const ModelPose& pose = posed ? modelComponent.pose : asset->restPose;
-            modelBatches.push_back({asset, 0, 0, pose.parts.empty() ? -1 : static_cast<int>(modelPartPoses.size()), static_cast<int>(modelBones.size())});
+            modelBatches.push_back({asset, 0, 0, pose.parts.empty() ? -1 : static_cast<int>(modelPartPoses.size()), static_cast<int>(modelBones.size()),
+                                    modelComponent.backfaceCulling});
             instancesByBatch.emplace_back();
             modelPartPoses.insert(modelPartPoses.end(), pose.parts.begin(), pose.parts.end());
             modelBones.insert(modelBones.end(), pose.bones.begin(), pose.bones.end());
@@ -361,6 +369,7 @@ void Vulkan::DrawGpuModels() {
     const uint32_t sampler = SAMPLER_MODELS;
 
     for (const ModelBatch& batch : modelBatches) {
+        state.cull = batch.cullBackfaces && shadowPass == nullptr; // light is blocked from either side
         SetInt("uModelInstanceOffset", batch.firstInstance);
 
         for (size_t i = 0; i < batch.asset->draws.size(); ++i) {
@@ -385,4 +394,6 @@ void Vulkan::DrawGpuModels() {
                         static_cast<uint32_t>(batch.instanceCount));
         }
     }
+
+    state.cull = false;
 }

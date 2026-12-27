@@ -221,7 +221,7 @@ void Vulkan::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     BindStorage(BINDING_TEXTURE_REGIONS, textureRegionBuffer.address);
 
     SetInt("uFullbright", fullbright ? 1 : 0);
-    SetInt("uNoBackfaceCulling", CullsBackfaces() ? 0 : 1);
+    SetInt("uNoBackfaceCulling", DrawnBackfaces(level.rendererSettings));
 
     // The fade needs End above Start, whatever the sliders say mid-drag.
     const RendererSettings& renderer = level.rendererSettings;
@@ -232,6 +232,8 @@ void Vulkan::SetupSceneShader(const Level& level, const ComponentCamera& camera,
 
     SetInt("uLightListCount", lightListCount);
     SetInt("uLightSteps", renderer.lightSteps);
+    SetInt("uShadowHard", renderer.shadowEdges == ShadowEdges::HARD ? 1 : 0);
+    SetTexture("uShadowAtlas", shadowAtlas.image != VK_NULL_HANDLE ? &shadowAtlas : nullptr, SAMPLER_NEAREST_CLAMP);
     BindStorage(LIGHT_BINDING, lightAddress);
     BindStorage(LIGHT_LIST_BINDING, lightListAddress);
 
@@ -283,14 +285,12 @@ void Vulkan::DrawSceneGeometry() {
         BuildGpuModels();
 
         state.blend = true;
-        state.cull = true;
         state.blendFunc = Blend::Alpha;
         state.depthWrite = true;
         state.depthCompare = VK_COMPARE_OP_GREATER;
 
         DrawGpuModels();
         state.blend = false;
-        state.cull = false;
     }
 
     {
@@ -341,9 +341,7 @@ void Vulkan::DrawMaskOnlyPass() {
     UseAtlasSampling(TextureUse::Walls);
     DrawWallPieces();
 
-    state.cull = true;
     DrawGpuModels();
-    state.cull = false;
 
     SetInt("renderMode", RENDER_SPRITE);
     UseAtlasSampling(TextureUse::Sprites);
@@ -428,6 +426,7 @@ void Vulkan::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye)
     SetInt("uTextureCount", static_cast<int>(textureRegions.size()));
     SetFloat("uTexelsPerUnit", ProjectManager::GetTexelsPerUnit());
     SetInt("renderMode", RENDER_WALL);
+    SetInt("uNoBackfaceCulling", DrawnBackfaces(LevelManager::CurrentLevel().rendererSettings));
     SetWallCulling();
     BindStorage(BINDING_WALL_SEEN, slot.buffer.address);
 
@@ -544,7 +543,7 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
     {
         ZoneScopedN("Lights");
         ProfileZone("lights");
-        BuildGpuLights();
+        BuildGpuLights(renderCameraTransform.position);
         lightAddress = gpuLights.empty() ? 0 : UploadFrame(gpuLights.data(), gpuLights.size() * sizeof(GpuLight));
         lightListAddress = gpuLights.empty() ? 0 : UploadFrame(gpuLightLists.data(), gpuLightLists.size() * sizeof(gpuLightLists[0]));
     }
@@ -567,6 +566,7 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
     }
 
     SetupSceneShader(level, *camera, renderCameraTransform.position);
+    if (DrawShadows()) SetupSceneShader(level, *camera, renderCameraTransform.position);
     DrawSceneGeometry();
 
     {

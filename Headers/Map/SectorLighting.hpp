@@ -41,6 +41,7 @@ public:
         std::uint8_t signals = SECTOR_SIGNAL_NONE; // since its last flood
         bool changed = true;                       // new, or one of the above changed
         std::uint32_t seenUpdate = 0;
+        std::uint32_t version = 0; // different after every flood
 
         std::vector<MapQueries::FloorLayerRef> reached; // is in these layers' litBy
         std::vector<int> watching;                      // is in these sectors' watchedBy

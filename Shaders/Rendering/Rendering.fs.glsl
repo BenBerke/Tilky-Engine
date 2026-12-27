@@ -33,7 +33,7 @@ flat in int vShaderMask; // Shader Mask (bits 0-7), Draw Only To Mask (bit 8)
 
 in vec3 vWorldPos;
 in vec2 vSurfaceCoord;
-flat in vec2 vSurfaceSize;
+flat in vec2 vSurfaceSize; // a sprite: the x and z it stands at
 
 in vec3 vModelNormal;
 in vec2 vModelUV;
@@ -305,6 +305,8 @@ struct SceneLight { // RendererGpu::GpuLight
     vec4 positionRange;  // xyz, w = range
     vec4 colorInner;     // rgb = colour * intensity, w = cosine of half the inner angle
     vec4 directionOuter; // xyz = the way a Spot faces, w = cosine of half the outer angle, -2 = Point
+    vec4 shadowTile;     // in uShadowAtlas: x, y = first pixel, z = a square's size (0 = no shadows), w = near plane
+    vec4 shadowRight;    // one square: xyz = the light's right, w = projection scale. w = 0: six, one per direction
 };
 
 layout(std430, binding = 12) readonly buffer SceneLightBuffer {
@@ -318,6 +320,103 @@ layout(std430, binding = 14) readonly buffer SceneLightListBuffer {
 
 uniform int uLightListCount; // 0 = the level has no lit Light
 uniform int uLightSteps;     // World Settings: bands the fade is split into, 0 = smooth
+
+// The shadow maps of the Lights that cast shadows (RendererCoreShadows.cpp):
+// near plane / distance to the nearest thing in the way, 0 = nothing.
+uniform sampler2D uShadowAtlas;
+uniform int uShadowHard; // World Settings: Shadow Edges = Hard
+
+const float SHADOW_BORDER = 3.0; // RendererCoreShadows.cpp's
+
+// How much of the light gets here: 0 = in shadow, 1 = all of it.
+// `toLight` is normalised; `normal` is 0 for a sprite that turns to the camera.
+float LightShadow(SceneLight light, vec3 toLight, vec3 normal, bool facing) {
+    float size = light.shadowTile.z;
+    if (size < 1.0) return 1.0;
+
+    vec3 position = vWorldPos;
+
+    // In the light's view such a sprite faces the light. Lit as if it did
+    // here too, or half of it would be behind its own picture.
+    if (renderMode == RENDER_SPRITE && !facing) {
+        vec2 away = light.positionRange.xz - vSurfaceSize;
+        float apart = length(away);
+        if (apart > 0.001) {
+            away /= apart;
+            position.xz += away * dot(vSurfaceSize - position.xz, away);
+        }
+    }
+
+    vec3 ray = position - light.positionRange.xyz;
+    bool sixWays = light.shadowRight.w == 0.0;
+    float scale = sixWays ? 1.0 - 2.0 * SHADOW_BORDER / size : light.shadowRight.w;
+
+    // Off the surface by a few of the map's pixels there, so that it isn't in
+    // its own shadow. More when the light grazes it and when blurred.
+    vec3 distances = abs(ray);
+    float along = sixWays ? max(distances.x, max(distances.y, distances.z)) : dot(ray, light.directionOuter.xyz);
+    float pixelSize = 2.0 * along / (scale * size);
+    float reach = pixelSize * (uShadowHard != 0 ? 1.0 : 2.5);
+
+    if (facing) {
+        float cosine = clamp(dot(normal, toLight), 0.0, 1.0);
+        ray += normal * (reach * (0.25 + 0.75 * sqrt(1.0 - cosine * cosine)));
+    }
+    ray += toLight * min(reach * (uShadowHard != 0 ? 1.25 : 0.5), length(ray) * 0.5);
+
+    vec3 forward, right, up;
+    vec2 tile = light.shadowTile.xy;
+
+    if (sixWays) {
+        // +x, -x, +y, -y, +z, -z, as RendererCore::BuildShadowViews.
+        distances = abs(ray);
+        int axis = distances.x >= distances.y && distances.x >= distances.z ? 0 : distances.y >= distances.z ? 1 : 2;
+        int face = axis * 2 + (ray[axis] < 0.0 ? 1 : 0);
+        forward = vec3(0.0);
+        forward[axis] = ray[axis] < 0.0 ? -1.0 : 1.0;
+        up = axis == 1 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+        right = cross(up, forward);
+        tile += vec2(float(face % 3), float(face / 3)) * size;
+    }
+    else {
+        forward = light.directionOuter.xyz;
+        right = light.shadowRight.xyz;
+        up = cross(forward, right);
+    }
+
+    along = dot(ray, forward);
+    if (along <= light.shadowTile.w) return 1.0;
+    float depth = light.shadowTile.w / along;
+
+    vec2 pixel = tile + (vec2(dot(ray, right), dot(ray, up)) * scale / along * 0.5 + 0.5) * size;
+    pixel = clamp(pixel, tile + 2.0, tile + size - 2.0);
+
+    vec2 atlasSize = vec2(textureSize(uShadowAtlas, 0));
+#ifdef TILKY_VULKAN
+    pixel.y = atlasSize.y - pixel.y; // its rows go down
+#endif
+
+    if (uShadowHard != 0) return texelFetch(uShadowAtlas, ivec2(pixel), 0).r <= depth ? 1.0 : 0.0;
+
+    // Three by three pixels, blended by where this is between them: a square
+    // of 4 x 4, read as four squares of 2 x 2.
+    vec2 first = floor(pixel - 0.5);
+    vec2 blend = pixel - 0.5 - first;
+    vec4 across = vec4(1.0 - blend.x, 1.0, 1.0, blend.x);
+    vec4 down = vec4(1.0 - blend.y, 1.0, 1.0, blend.y);
+
+    float lit = 0.0;
+    for (int y = 0; y < 2; ++y)
+        for (int x = 0; x < 2; ++x) {
+            vec4 near = textureGather(uShadowAtlas, (first + vec2(float(x), float(y)) * 2.0) / atlasSize);
+            vec4 open = step(near, vec4(depth));
+            vec2 columns = x == 0 ? across.xy : across.zw;
+            vec2 rows = y == 0 ? down.xy : down.zw;
+            // Gathered as: left low, right low, right high, left high (high = the smaller y).
+            lit += (open.w * columns.x + open.z * columns.y) * rows.x + (open.x * columns.x + open.y * columns.y) * rows.y;
+        }
+    return lit / 9.0;
+}
 
 // `lit` plus the Lights shining on this pixel of a surface whose texture is
 // `surface`. They add to the sector's light and don't fade with the
@@ -357,6 +456,8 @@ vec4 AddLights(vec4 lit, vec3 surface, vec3 normal, bool applyWallAO) {
 
         if (uLightSteps > 0) strength = floor(strength * float(uLightSteps) + 0.5) / float(uLightSteps);
 
+        if (strength > 0.0) strength *= LightShadow(light, toLight, normal, facing);
+
         total += light.colorInner.rgb * strength;
     }
 
@@ -394,7 +495,41 @@ void DrawSkySurface(int textureIndex) {
     FragColor = FinishWorldColor(ApplySurfaceMetaData(vec4(sky.rgb, vColor.a * sky.a)));
 }
 
+// ── Drawing shadows ─────────────────────────────────────────────────────────
+
+uniform int uShadowPass; // 1: only depth is written, into uShadowAtlas
+
+const float SHADOW_OPAQUE = 0.99; // RendererCoreShadows.cpp's OPAQUE_ALPHA
+
+// Light goes through see-through colours, and through the holes in a picture.
+bool BlocksLight() {
+    int region = -1;
+    vec2 uv = vec2(0.0);
+
+    if (renderMode == RENDER_FLAT) { region = vFlatTextureIndex; uv = vFlatUV; }
+    else if (renderMode == RENDER_WALL) { region = vTextureIndex; uv = vWallUV; }
+    else if (renderMode == RENDER_SPRITE) { region = vSpriteTextureIndex; uv = vSpriteUV; }
+    else if (renderMode == RENDER_MODEL) {
+        if (uModelBaseColor.a < 0.5) return false;
+        return uModelHasTexture == 0 || texture(uModelTexture, vModelUV).a * uModelBaseColor.a >= 0.5;
+    }
+
+    if (vColor.a < SHADOW_OPAQUE) return false;
+    if (region < 0 || region >= uTextureCount || textureRegions[region].mip.z < 0.5) return true;
+    if (renderMode != RENDER_SPRITE && (vSurfaceMetaData & SURFACE_META_SKY) != 0) return true;
+    return SampleTexture(region, uv, renderMode != RENDER_SPRITE).a >= 0.5;
+}
+
+#define BLOB_TEXTURE -2 // vSpriteTextureIndex: the round shadow under a Blob sprite or model
+
 void main() {
+    if (uShadowPass != 0) {
+        if (!BlocksLight()) discard;
+        FragColor = vec4(0.0);
+        MaskColor = vec4(0.0);
+        return;
+    }
+
     MaskColor = vec4(float(vShaderMask & 255) / 255.0, 0.0, 0.0, 1.0);
 
     if (renderMode == RENDER_FLAT) {
@@ -424,6 +559,14 @@ void main() {
         return;
     }
     else if (renderMode == RENDER_SPRITE) {
+        if (vSpriteTextureIndex == BLOB_TEXTURE) {
+            float edge = length(vSpriteUV * 2.0 - 1.0);
+            float alpha = vColor.a * (1.0 - smoothstep(0.35, 1.0, edge));
+            if (alpha < 0.004) discard;
+            FragColor = vec4(vec3(0.0), alpha);
+            return;
+        }
+
         vec4 texColor = SampleTexture(vSpriteTextureIndex, vSpriteUV, false);
 
         if (texColor.a < 0.1) discard;

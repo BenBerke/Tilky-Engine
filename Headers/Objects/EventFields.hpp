@@ -101,6 +101,7 @@ inline constexpr EventFieldInfo EVENT_FIELDS[] = {
 
     {FieldComponent::MODEL, "offset", "events.field.offset", FieldValueKind::VECTOR3},
     {FieldComponent::MODEL, "color", "events.field.color", FieldValueKind::COLOR_RGB},
+    {FieldComponent::MODEL, "backfaceCulling", "component.model.backface_culling", FieldValueKind::BOOL},
 
     {FieldComponent::FLIPBOOK, "speed", "events.field.playback_speed", FieldValueKind::FLOAT},
     {FieldComponent::MODEL_ANIMATION, "speed", "events.field.playback_speed", FieldValueKind::FLOAT},
@@ -112,6 +113,7 @@ inline constexpr EventFieldInfo EVENT_FIELDS[] = {
     {FieldComponent::LIGHT, "innerAngle", "component.light.inner_angle", FieldValueKind::FLOAT},
     {FieldComponent::LIGHT, "outerAngle", "component.light.outer_angle", FieldValueKind::FLOAT},
     {FieldComponent::LIGHT, "offset", "events.field.offset", FieldValueKind::VECTOR3},
+    {FieldComponent::LIGHT, "castShadows", "component.light.cast_shadows", FieldValueKind::BOOL},
 
     {FieldComponent::UI_TRANSFORM, "position", "events.field.position", FieldValueKind::VECTOR2},
     {FieldComponent::UI_TRANSFORM, "scale", "events.field.scale", FieldValueKind::VECTOR2},

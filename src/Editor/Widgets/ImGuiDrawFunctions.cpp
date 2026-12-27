@@ -9264,6 +9264,19 @@ namespace ImGuiDrawFunctions {
             }
         };
 
+        // Sprite and Model.
+        auto DrawShadowModeRow = [](ShadowMode& shadow) {
+            PrefabField prefabField("shadow");
+            const std::string labels[] = {Get("component.shadow.none"), Get("component.shadow.blob"), Get("component.shadow.outline")};
+            const int value = static_cast<int>(shadow);
+            if (SearchCombo::Begin(LabelRow(Get("component.shadow")).c_str(), labels[value].c_str())) {
+                for (int i = 0; i < 3; ++i)
+                    if (SearchCombo::Item(labels[i].c_str(), value == i)) shadow = static_cast<ShadowMode>(i);
+                SearchCombo::End();
+            }
+            Tooltip(Get("editor.tooltip.component.shadow").c_str());
+        };
+
         // ════════════════════════════════════════════════════════════════════
         //  Transform
         // ════════════════════════════════════════════════════════════════════
@@ -9402,6 +9415,8 @@ namespace ImGuiDrawFunctions {
                     CheckboxRow(Get("component.sprite.is_static").c_str(), &c->isStatic);
                     Tooltip(Get("editor.tooltip.component.sprite.is_static").c_str());
                 }
+
+                DrawShadowModeRow(c->shadow);
 
                 DrawOffsetRow(c->offset);
             }
@@ -10044,6 +10059,14 @@ namespace ImGuiDrawFunctions {
                     Tooltip(Get("editor.tooltip.component.model.color").c_str());
                 }
 
+                {
+                    PrefabField prefabField("backfaceCulling");
+                    CheckboxRow(Get("component.model.backface_culling").c_str(), &c->backfaceCulling);
+                    Tooltip(Get("editor.tooltip.component.model.backface_culling").c_str());
+                }
+
+                DrawShadowModeRow(c->shadow);
+
                 EndSection();
 
                 DrawOffsetRow(c->offset);
@@ -10320,6 +10343,11 @@ namespace ImGuiDrawFunctions {
                     PrefabField prefabField("offset");
                     InputOrDrag3(LabelRow(Get("component.light.offset")).c_str(), &c->offset.x, draggable);
                     Tooltip(Get("editor.tooltip.component.light.offset").c_str());
+                }
+                {
+                    PrefabField prefabField("castShadows");
+                    CheckboxRow(Get("component.light.cast_shadows").c_str(), &c->castShadows);
+                    Tooltip(Get("editor.tooltip.component.light.cast_shadows").c_str());
                 }
             } else { ImGui::TextDisabled("Light component missing"); }
         }

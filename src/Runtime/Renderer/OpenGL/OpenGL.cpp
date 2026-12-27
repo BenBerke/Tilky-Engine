@@ -251,6 +251,7 @@ void OpenGL::OnResize(const int width, const int height) {
 }
 
 void OpenGL::SetDrawMode(DrawMode mode) {
+    wireframe = mode == DrawMode::WIREFRAME;
     if (mode == DrawMode::WIREFRAME) glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
     else if (mode == DrawMode::SOLID) glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 }

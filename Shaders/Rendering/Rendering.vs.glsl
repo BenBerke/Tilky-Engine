@@ -31,6 +31,8 @@
 // Sprite.flags.x bits (RendererCoreScene.cpp).
 #define SPRITE_STATIC 1
 #define SPRITE_SIZE_FROM_TEXTURE 2
+#define SPRITE_BLOB 4
+#define BLOB_TEXTURE -2 // vSpriteTextureIndex, as in Rendering.fs.glsl
 
 struct Sprite {
     vec4 positionSize;
@@ -272,8 +274,8 @@ uniform float uTime;
 // 0: the normal draw, which leaves out Draw Only To Mask objects. 1: the draw
 // of only those, after everything else (OpenGL/Vulkan DrawSceneGeometry).
 uniform int uMaskPass;
-// 1: walls, floors and ceilings are drawn from both sides (the editor's
-// view with Backface Culling off). 0, the default: back faces are culled.
+// Bits: 1 = walls, 2 = floors and ceilings are drawn from both sides
+// (RendererCore::DrawnBackfaces). 0, the default: back faces are culled.
 uniform int uNoBackfaceCulling;
 uniform float uDeltaTime;
 
@@ -695,7 +697,7 @@ void renderSprite() {
     spriteUp * heightT * spriteHeight;
 
     vSpriteUV = uv;
-    vSpriteTextureIndex = textureIndex;
+    vSpriteTextureIndex = (sprite.flags.x & SPRITE_BLOB) != 0 ? BLOB_TEXTURE : textureIndex;
     vColor = sprite.color;
     vSurfaceMetaData = sprite.flags.y;
     vLightTint = sprite.light.rgb;
@@ -718,7 +720,7 @@ void renderSprite() {
 
     vWorldPos = worldPos;
     vSurfaceCoord = uv;
-    vSurfaceSize = vec2(1.0);
+    vSurfaceSize = bottomCenter.xz; // where it stands, for its shadows (LightShadow)
 
     gl_Position = uProjection * uView * vec4(worldPos, 1.0);
 }
@@ -807,7 +809,7 @@ void renderFlat() {
     // depend on the triangles' winding and is the same on both renderers.
     vec3 cameraPosition = ViewCameraPosition();
     float planeUnderCamera = baseHeight + GetSlopeOffset(cameraPosition.xz, sector.bounds, slopeDirection, slopeStrength);
-    if (uNoBackfaceCulling == 0 && (isCeiling ? cameraPosition.y >= planeUnderCamera : cameraPosition.y <= planeUnderCamera)) {
+    if ((uNoBackfaceCulling & 2) == 0 && (isCeiling ? cameraPosition.y >= planeUnderCamera : cameraPosition.y <= planeUnderCamera)) {
         gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
         return;
     }
@@ -948,7 +950,7 @@ void renderWall() {
     // the front, one facing the back only from the back. Done here, not by
     // the rasteriser, as every piece has the same winding and two-sided
     // pieces (data.y 2) are drawn in the same call.
-    if (uNoBackfaceCulling == 0 && wall.data.y < 1.5 && seenFromFront != (wall.data.y < 0.5)) {
+    if ((uNoBackfaceCulling & 1) == 0 && wall.data.y < 1.5 && seenFromFront != (wall.data.y < 0.5)) {
         gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
         return;
     }
@@ -1145,6 +1147,7 @@ const vec3 GIZMO_ARROW_COLOR = vec3(1.0, 0.82, 0.1);
 const float GIZMO_BEAM_PIXELS = 10.0;
 const float GIZMO_BEAM_MAX_RADIUS = 0.4;
 const vec3 GIZMO_BEAM_COLOR = vec3(1.0, 0.3, 0.85);
+const float GIZMO_LINE_PIXELS = 2.0; // beams with a colour (b.w): as wide at any distance
 
 float GizmoRadius(vec3 point, float pixels, float maxRadius) {
     float depth = max(dot(point - uGizmoEye, uGizmoForward), 0.05);
@@ -1183,8 +1186,11 @@ void RenderEditorGizmoVertex() {
         vec3 span = b - a;
 
         if (dot(span, span) > 1e-6) {
-            float startRadius = GizmoRadius(a, GIZMO_BEAM_PIXELS, GIZMO_BEAM_MAX_RADIUS);
-            float endRadius = GizmoRadius(b, GIZMO_BEAM_PIXELS, GIZMO_BEAM_MAX_RADIUS);
+            bool line = gizmo.b.w > 0.5;
+            float pixels = line ? GIZMO_LINE_PIXELS : GIZMO_BEAM_PIXELS;
+            float maxRadius = line ? 1e6 : GIZMO_BEAM_MAX_RADIUS;
+            float startRadius = GizmoRadius(a, pixels, maxRadius);
+            float endRadius = GizmoRadius(b, pixels, maxRadius);
             vec3 axis = normalize(span);
             vec3 start = a - axis * startRadius;
             vec3 end = b + axis * endRadius;
@@ -1260,6 +1266,13 @@ void RenderEditorGizmoVertex() {
     // Fixed light, so shapes and directions read at a glance.
     vec3 lightDirection = normalize(vec3(0.4, 1.0, 0.3));
     float light = 0.45 + 0.55 * max(0.0, dot(normal, lightDirection));
+
+    // A line is one flat colour (RendererGpu::GpuEditorGizmo::b.w).
+    if (beam && gizmo.b.w > 0.5) {
+        int packedColor = int(gizmo.b.w + 0.5) - 1;
+        color = vec3(float(packedColor & 255), float((packedColor >> 8) & 255), float((packedColor >> 16) & 255)) / 255.0;
+        light = 1.0;
+    }
 
     vColor = vec4(color * light, 1.0);
 

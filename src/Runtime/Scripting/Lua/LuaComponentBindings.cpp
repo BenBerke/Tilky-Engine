@@ -71,11 +71,13 @@ namespace {
             Prop("offset", "Vector3", false, "Local position relative to the Entity's Transform, turned with its rotation. Lets several sit at different spots on one Entity."),
             Prop("fileName", "string", false, "Model file relative to Assets, with extension (e.g. \"Models/crate.glb\"). Changing it swaps the rendered model next frame."),
             Prop("color", "Vector3", false, "RGB, each 0..1, multiplied with the model's own colours and textures. White leaves it as it is."),
+            Prop("backfaceCulling", "boolean", false, "False: drawn from behind too, for thin things like leaves and cloth."),
+            Prop("shadow", "string", false, "\"outline\" = its own shape, away from Lights that cast shadows. \"blob\" = a soft dark circle on the floor under it. \"none\". Any other text is ignored."),
         }, {
             Method("ClearFileName"),
         }));
 
-        RegisterType(Type("Light", "Lights the surfaces, sprites and models around it, on top of the sectors' own light. A closed door blocks it; it casts no shadows.", {
+        RegisterType(Type("Light", "Lights the surfaces, sprites and models around it, on top of the sectors' own light. A closed door blocks it. What stands in a room only blocks it with castShadows.", {
             Prop("isValid", "boolean", true),
             Prop("isActive", "boolean"),
             Prop("isSpot", "boolean", false, "True: a cone the way the entity faces. False: shines every way."),
@@ -85,6 +87,7 @@ namespace {
             Prop("innerAngle", "number", false, "Spot: width in degrees of the fully lit middle of the cone."),
             Prop("outerAngle", "number", false, "Spot: width in degrees of the whole cone."),
             Prop("offset", "Vector3", false, "Where it sits relative to the entity's feet, turned with its rotation."),
+            Prop("castShadows", "boolean", false, "True: walls, models and sprites throw shadows in it."),
         }));
 
         RegisterType(Type("ParticleEmitter", "Throws out particles: small images that aren't entities, can bounce and can leave stains on walls and floors.", {
@@ -519,6 +522,7 @@ namespace {
             Prop("isActive", "boolean", false, "false = not drawn."),
             Prop("sideCount", "integer", false, "0 = single, 1 = 8-sided (45 deg steps), 2 = 4-sided (90 deg steps). Other values are ignored."),
             Prop("color", "Vector4"),
+            Prop("shadow", "string", false, "\"outline\" = its own shape, away from Lights that cast shadows. \"blob\" = a soft dark circle on the floor under it. \"none\". Any other text is ignored."),
             Prop("northTextureFileName", "string"),
             Prop("northEastTextureFileName", "string"),
             Prop("eastTextureFileName", "string"),
@@ -767,6 +771,16 @@ void LuaScriptSystem::RegisterComponentBindings(luau::state& lua) {
         "color", luau::property(
             &ScriptSprite::GetColor,
             &ScriptSprite::SetColor
+        ),
+
+        "shadow", luau::property(
+            [](const ScriptSprite& sprite) -> std::string {
+                const ComponentSprite* component = sprite.GetComponent();
+                return component == nullptr ? "" : SHADOW_MODE_NAMES[static_cast<int>(component->shadow)];
+            },
+            [](const ScriptSprite& sprite, const std::string& name) {
+                if (ComponentSprite* component = sprite.GetComponent()) SetShadowModeByName(component->shadow, name);
+            }
         ),
 
         "GetTextureFileName",

@@ -228,6 +228,7 @@ namespace VulkanInternal {
         int instanceCount = 0;
         int firstPose = -1; // into modelPartPoses, one per draw; -1 = placed by the draws themselves
         int firstBone = 0;  // into modelBones, where the pose's bones start
+        bool cullBackfaces = true; // ComponentModel::backfaceCulling
     };
 
     struct PanelTargetImages {
@@ -320,6 +321,13 @@ protected:
     void FinishAtlasGpu(const TextureSampling& sampling) override;
     void UploadAtlasRegionGpu(int page, int x, int y, int width, int height, const unsigned char* pixels) override;
     void RefreshAtlasGpu(const TextureSampling& sampling) override;
+
+    // ---- Shadows of Lights (VulkanShadows.cpp) ----
+    bool CreateShadowAtlas(int width, int height) override;
+    void DestroyShadowAtlas() override;
+    void BeginShadows() override;
+    void EndShadows() override;
+    void DrawShadowViews(const std::vector<ShadowView>& views, const Vector3& eye) override;
 
     // The level's UI Sprites and Texts over what's drawn (the end of Update).
     // `automap` (if any) goes over the UI Sprites with a negative Draw
@@ -491,7 +499,13 @@ private:
         int width = 0;
         int height = 0;
         Image* mask = nullptr;  // the shader mask, a second colour attachment
+        bool depthOnly = false; // the shadow atlas: no colour, no stencil
     };
+
+    Image shadowAtlas;
+    bool drawingShadows = false; // draws go to shadowAtlas
+    DrawState stateBeforeShadows;
+    bool wireframeBeforeShadows = false;
 
     VulkanInternal::PanelTargetImages panelTargets[static_cast<int>(PanelTarget::Count)];
     VulkanInternal::PanelTargetImages* activePanelTarget = nullptr;

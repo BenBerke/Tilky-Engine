@@ -87,9 +87,11 @@ namespace {
 
         // The world and UI shaders always write the shader mask (MaskColor,
         // location 1); it only has an image while a post shader reads it.
+        // The shadow atlas has only depth: no image for FragColor either.
         // Vulkan discards writes with no attachment, so this is fine.
         if (std::string_view(id) == "Undefined-Value-ShaderOutputNotConsumed-DynamicRendering" && data->pMessage != nullptr &&
-            std::string_view(data->pMessage).find("\"MaskColor\"") != std::string_view::npos)
+            (std::string_view(data->pMessage).find("\"MaskColor\"") != std::string_view::npos ||
+             std::string_view(data->pMessage).find("\"FragColor\"") != std::string_view::npos))
             return VK_FALSE;
         if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) spdlog::error("Vulkan validation [{}]: {}", id, data->pMessage);
         else if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) spdlog::warn("Vulkan validation [{}]: {}", id, data->pMessage);
@@ -1244,6 +1246,8 @@ bool Vulkan::AcquireWindowImage() {
 }
 
 Vulkan::Target Vulkan::CurrentTarget() {
+    if (drawingShadows) return {nullptr, &shadowAtlas, shadowAtlas.width, shadowAtlas.height, nullptr, true};
+
     if (activePanelTarget != nullptr)
         return {&activePanelTarget->color, &activePanelTarget->depth, activePanelTarget->width, activePanelTarget->height,
                 activePanelTarget->mask};
@@ -1260,7 +1264,8 @@ void Vulkan::BeginRendering(const bool clearColor, const Vector4 color, const bo
     if (target.width <= 0 || target.height <= 0 || target.depth == nullptr) return;
 
     VkImageView colorView = VK_NULL_HANDLE;
-    if (target.color != nullptr) {
+    if (target.depthOnly) {}
+    else if (target.color != nullptr) {
         Transition(commands, *target.color, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         colorView = target.color->view;
     }
@@ -1305,10 +1310,10 @@ void Vulkan::BeginRendering(const bool clearColor, const Vector4 color, const bo
     VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
     info.renderArea = {{0, 0}, {static_cast<uint32_t>(target.width), static_cast<uint32_t>(target.height)}};
     info.layerCount = 1;
-    info.colorAttachmentCount = target.mask != nullptr ? 2 : 1;
+    info.colorAttachmentCount = target.depthOnly ? 0 : target.mask != nullptr ? 2 : 1;
     info.pColorAttachments = colorAttachments;
     info.pDepthAttachment = &depthAttachment;
-    info.pStencilAttachment = &depthAttachment;
+    info.pStencilAttachment = target.depthOnly ? nullptr : &depthAttachment;
 
     vkCmdBeginRendering(commands, &info);
     rendering = true;
