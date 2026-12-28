@@ -397,7 +397,7 @@ Can't donate? That's completely fine! The best way to support the engine is to u
 
 ### Sponsors
 
-* RagnarRandom ($25)
+* RagnarRandom ($100)
 
 ## 🤝 Contributing and Credits
 
