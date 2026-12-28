@@ -308,7 +308,7 @@ nothing within `length`, the result is `nil`. Otherwise it is a table:
 | `typeID` | integer | The same as a number: `1` Entity, `2` Wall, `3` SectorFloor, `4` SectorCeiling, `5` Linedef. |
 | `position` | `Vector3` | The point that was hit. |
 | `distance` | number | From `origin` to `position`. |
-| `normal` | `Vector3` | Length 1, facing back toward the ray. Tilted on a slope. For an entity it's straight back along the ray. |
+| `normal` | `Vector3` | Length 1, facing back toward the ray. Tilted on a slope. For an entity it's straight back along the ray, except on a [Mesh collider](Collider.md#mesh), which gives the surface's own. |
 | `entity` | `Entity` or `nil` | Set when an entity was hit. |
 | `wall` | [`Wall`](Wall.md) or `nil` | Set when a wall was hit. |
 | `sector` | [`Sector`](Sector.md) or `nil` | Set when a floor or ceiling was hit. |
@@ -651,8 +651,8 @@ Game.LineOfSight(from, to)   -- boolean
 | `to` | `Vector3` | The other end. |
 
 `true` when nothing solid is between `from` and `to`. Walls (their solid parts, the same as for
-[`Raycast`](#raycast)), floors and ceilings block the line. **Entities never do**, so there is no
-entity to ignore. If `from` and `to` are the same point, the result is `true`.
+[`Raycast`](#raycast)), floors and ceilings block the line. Entities don't, so there is no
+entity to ignore, except ones with a solid [Mesh collider](Collider.md#mesh): those are scenery and block it too. If `from` and `to` are the same point, the result is `true`.
 
 Use it for "can this enemy see the player?" checks. It is much cheaper than calling `Raycast`
 again and again to step past every entity standing in between.
@@ -747,7 +747,7 @@ one level, that restarts it. The **Load Level** dispatch does the same with its 
 **(Next Level)**.
 
 The list is the project's level order. Drag a level into it from the Asset Browser, and drag a row
-to move it. The game opens the top level, and renaming a level keeps its place. A new level isn't
+to move it. The game opens the top level, and renaming a level keeps its place and updates every **Load Level** dispatch. A new level isn't
 in the list until you drag it in, and exporting needs at least one level there.
 
 A level that's not in the list still ships with the game and still loads by name. From one,

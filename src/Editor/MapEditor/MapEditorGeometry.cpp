@@ -5346,6 +5346,11 @@ namespace MapEditorInternal {
             if (step.wallSnaps.has_value()) std::swap(*step.wallSnaps, WallSnap::All());
             if (step.floorSnapOff.has_value()) std::swap(*step.floorSnapOff, level.floorSnapOff);
             if (step.carriedEntities.has_value()) SwapEntityPositions(level, *step.carriedEntities);
+            if (step.withEntities.has_value()) {
+                EntitiesSnapshot current = CaptureEntitiesSnapshot();
+                RestoreEntitiesSnapshot(level, *step.withEntities);
+                step.withEntities = std::move(current);
+            }
 
             switch (step.kind) {
                 case UNDO_GEOMETRY: {

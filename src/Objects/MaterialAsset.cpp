@@ -141,35 +141,6 @@ namespace MaterialIO {
         }
         return true;
     }
-
-    int RenameTextureReferenceInProject(const std::string& oldReference, const std::string& newReference) {
-        if (oldReference == newReference) return 0;
-
-        const fs::path assetsPath = ProjectManager::GetAssetsPath();
-        int rewritten = 0;
-
-        const std::shared_ptr<const AssetFileIndex::FileList> files = AssetFileIndex::Files(assetsPath);
-        for (const fs::path& file : *files) {
-            if (!IsMaterial(file.filename().string())) continue;
-
-            MaterialAsset asset;
-            std::string error;
-            if (!Load(file, asset, &error)) {
-                spdlog::warn("Texture rename: skipped a material that could not be read: {}", error);
-                continue;
-            }
-            if (!asset.RenamePicture(oldReference, newReference)) continue;
-
-            if (!Save(file, asset, &error)) {
-                spdlog::error("Texture rename: {}", error);
-                continue;
-            }
-
-            MaterialLibrary::Invalidate(file.lexically_relative(assetsPath).generic_string());
-            ++rewritten;
-        }
-        return rewritten;
-    }
 }
 
 namespace MaterialLibrary {

@@ -187,6 +187,8 @@ namespace ImGuiDrawFunctions {
     void DrawSectorPresetEditor();
     // The editor follows its file when the Asset Browser moves it.
     void SectorPresetFileMoved(const std::string& oldReference, const std::string& newReference);
+    // Its file is getting the same change: the open copy follows. `edit` gets a level with only its sector.
+    void EditOpenSectorPreset(const std::function<void(Level&)>& edit);
 
     // The ⋮ menu button the component cards use, `size` pixels square, at the
     // cursor. True when clicked.

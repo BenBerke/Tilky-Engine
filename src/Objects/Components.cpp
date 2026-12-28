@@ -8,6 +8,7 @@
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Math/Quaternion/QuaternionMath.hpp"
 #include "Headers/Objects/Entity.hpp"
+#include "Headers/Runtime/CollisionMesh.hpp"
 
 #include <cmath>
 
@@ -22,10 +23,19 @@ Vector3 ComponentTransform::LocalToWorld(const Vector3& offset) const {
 }
 
 Vector3 ComponentCollider::Base(const ComponentTransform& transform) const {
+    if (type == COLLIDERTYPE_MESH)
+        if (const MeshPlacement placement = CollisionMeshes::Place(transform, *this); placement.mesh != nullptr)
+            return {(placement.min.x + placement.max.x) * 0.5f, placement.min.y, (placement.min.z + placement.max.z) * 0.5f};
+
     return transform.LocalToWorld({offset.x * transform.scale.x, offset.y * heightScale * transform.scale.y, offset.z * transform.scale.z});
 }
 
 Vector3 ComponentCollider::WorldSize(const ComponentTransform& transform) const {
+    if (type == COLLIDERTYPE_MESH) {
+        const MeshPlacement placement = CollisionMeshes::Place(transform, *this);
+        return placement.mesh != nullptr ? placement.max - placement.min : Vector3{0.0f, 0.0f, 0.0f};
+    }
+
     return {
         std::max(0.0f, scale.x * std::abs(transform.scale.x)),
         std::max(0.0f, scale.y * heightScale * std::abs(transform.scale.y)),
@@ -34,6 +44,11 @@ Vector3 ComponentCollider::WorldSize(const ComponentTransform& transform) const 
 }
 
 float ComponentCollider::Radius(const ComponentTransform& transform) const {
+    if (type == COLLIDERTYPE_MESH) {
+        const Vector3 size = WorldSize(transform);
+        return std::max(size.x, size.z) * 0.5f;
+    }
+
     return std::max(0.0f, scale.x * std::abs(transform.scale.x));
 }
 

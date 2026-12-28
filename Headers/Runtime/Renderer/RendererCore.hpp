@@ -281,7 +281,7 @@ namespace RendererGpu {
     static_assert(sizeof(GpuSectorFloor) == 176);
 
     struct GpuCollider {
-        Vector4 positionType; // World x, y, z; type. 0 = sphere, 1 = AABB
+        Vector4 positionType; // World x, y, z; type. 0 = sphere, 1 = AABB, 2 = capsule, 3 = lines of a mesh (BuildGpuColliders)
         Vector4 scale; // if sphere, x = radius. if box use vec3 is x y z
     };
 

@@ -74,10 +74,6 @@ namespace MaterialIO {
 
     bool Load(const std::filesystem::path& file, MaterialAsset& outAsset, std::string* errorMessage = nullptr);
     bool Save(const std::filesystem::path& file, const MaterialAsset& asset, std::string* errorMessage = nullptr);
-
-    // A picture was moved or renamed: rewrites every .mat in the project
-    // that names it, also as its normal, specular, glow or height map. Returns how many.
-    int RenameTextureReferenceInProject(const std::string& oldReference, const std::string& newReference);
 }
 
 // Loaded .mat files by Assets-relative reference. Safe on any thread.

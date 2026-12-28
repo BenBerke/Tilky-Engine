@@ -6,6 +6,7 @@
 #define TILKY_ENGINE_COMPONENTS_HPP
 #include <algorithm>
 #include <cstddef>
+#include <memory>
 #include <type_traits>
 #include <vector>
 #include <unordered_map>
@@ -622,10 +623,12 @@ struct ComponentRigidbody {
 enum ColliderType {
     COLLIDERTYPE_SPHERE,
     COLLIDERTYPE_BOX,
-    COLLIDERTYPE_CAPSULE
+    COLLIDERTYPE_CAPSULE,
+    COLLIDERTYPE_MESH // a model's own triangles
 };
 
 struct ComponentTransform;
+struct CollisionMesh;
 
 // The collider is the body: every physics contact (walls, floors, ceilings,
 // slopes, steps, other bodies, triggers) uses its shape, never the
@@ -655,8 +658,13 @@ struct ComponentCollider {
     // Box: the AABB's size. Sphere: x is the radius (scaled by scale.x only).
     // Capsule: x is the radius (scaled by scale.x), y the total height
     // (scaled by scale.y, caps included, at least 2 * radius).
+    // Mesh: not used, it is as big as the model.
     // Defaults: Doom's player (radius 16, 56 tall) on the default Transform scale 1.
     Vector3 scale = {16.0f, 56.0f, 16.0f};
+
+    // Mesh: the model file it takes its shape from, relative to Assets like
+    // ComponentModel::fileName. Empty = the entity's first Model.
+    std::string meshFile;
 
     // World units, not scaled by the Transform.
     float stepSize = 24.0f; // Doom's step height
@@ -671,14 +679,23 @@ struct ComponentCollider {
     // Below 1 while the entity's Player Controller crouches.
     float heightScale = 1.0f;
 
+    // Runtime only, Mesh: its shape (nullptr = none, or not read yet) and
+    // what puts it where the entity's Model is drawn. CollisionMeshes::Resolve
+    // keeps them up to date.
+    std::shared_ptr<const CollisionMesh> mesh;
+    Vector3 meshOffset;
+    float meshFitScale = 1.0f;
+    Vector3 meshFitOffset;
+
     // Takes part in physics, triggers and rays: ticked and its entity enabled.
     // The ones in ColliderStorage::ActiveColliders() always are.
     [[nodiscard]] bool InPhysics() const { return isActive && ownerEnabled; }
 
-    // World position of the collider's bottom.
+    // World position of the collider's bottom. A Mesh's is the middle of the
+    // bottom of the upright box around it.
     [[nodiscard]] Vector3 Base(const ComponentTransform& transform) const;
 
-    // Box: the AABB's world size.
+    // Box: the AABB's world size. Mesh: that of the upright box around it.
     [[nodiscard]] Vector3 WorldSize(const ComponentTransform& transform) const;
 
     [[nodiscard]] float Radius(const ComponentTransform& transform) const;
@@ -1692,7 +1709,7 @@ protected:
 };
 
 struct ColliderStorage : ComponentStorage<ComponentCollider> {
-    // components layout: [active spheres and capsules | active boxes | inactive]
+    // components layout: [active spheres and capsules | active boxes and meshes | inactive]
     //                     0                  firstBoxIndex  firstInactiveIndex  size
     size_t firstBoxIndex      = 0;
     size_t firstInactiveIndex = 0;
@@ -1714,6 +1731,8 @@ struct ColliderStorage : ComponentStorage<ComponentCollider> {
         return { components.data(), firstBoxIndex };
     }
 
+    // Boxes, and meshes: the upright box around one stands in for it until
+    // its triangles are looked at.
     std::span<ComponentCollider> ActiveBoxes() {
         return { components.data() + firstBoxIndex, firstInactiveIndex - firstBoxIndex };
     }

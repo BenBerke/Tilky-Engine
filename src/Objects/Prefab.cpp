@@ -1410,27 +1410,6 @@ namespace Prefab {
         ScriptCopies().clear();
     }
 
-    void RenameReferenceInProject(const std::string& oldReference, const std::string& newReference) {
-        if (oldReference == newReference) return;
-        const std::filesystem::path assetsPath = ProjectManager::GetAssetsPath();
-
-        const std::shared_ptr<const AssetFileIndex::FileList> files = AssetFileIndex::Files(assetsPath);
-        for (const std::filesystem::path& file : *files) {
-            if (file.extension() != ".prefab") continue;
-
-            Level prefab;
-            std::string error;
-            if (!LevelSerialization::LoadPrefabFromFile(file, prefab, &error)) {
-                spdlog::warn("Prefab rename: skipped a prefab that could not be read: {}", error);
-                continue;
-            }
-            if (!LevelManager::RenamePrefabReference(prefab, oldReference, newReference)) continue;
-
-            if (!LevelSerialization::SavePrefabToFile(file, prefab, &error)) spdlog::error("Prefab rename: {}", error);
-            Invalidate(file.lexically_relative(assetsPath).generic_string());
-        }
-    }
-
     void Invalidate(const std::string& reference) {
         auto& loaded = LoadedPrefabs();
 

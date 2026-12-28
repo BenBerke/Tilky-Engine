@@ -221,6 +221,18 @@ void SetAlwaysLoaded(const std::string& assetPath, const bool alwaysLoaded) {
     std::ranges::sort(settings.alwaysLoaded);
 }
 
+bool RenameAlwaysLoaded(const std::string& oldPath, const std::string& newPath) {
+    const std::string from = Normalized(oldPath), to = Normalized(newPath);
+    bool changed = false;
+    for (std::string& listed : settings.alwaysLoaded) {
+        if (listed != from && !listed.starts_with(from + "/")) continue;
+        listed = to + listed.substr(from.size());
+        changed = true;
+    }
+    if (changed) std::ranges::sort(settings.alwaysLoaded);
+    return changed;
+}
+
 // ============================================================================
 // Collector
 // ============================================================================

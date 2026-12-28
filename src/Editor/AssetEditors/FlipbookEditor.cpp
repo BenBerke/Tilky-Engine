@@ -225,11 +225,16 @@ void FlipbookEditor::OnFileMoved(const fs::path& oldAbsolutePath, const fs::path
         if (document->path == oldPath) document->path = newAbsolutePath.lexically_normal();
 }
 
-void FlipbookEditor::RenameTextureReference(const std::string& oldReference, const std::string& newReference) {
+void FlipbookEditor::RenameReference(const std::string& oldReference, const std::string& newReference) {
     for (const std::unique_ptr<Document>& document : documents)
-        for (FlipbookFrame& frame : document->asset.frames)
+        for (FlipbookFrame& frame : document->asset.frames) {
             for (std::string& texture : frame.textures)
                 if (texture == oldReference) texture = newReference;
+            if (frame.name != oldReference) continue;
+            for (std::string* shown : {&document->editingFrame, &document->renamingFrame})
+                if (*shown == oldReference) *shown = newReference;
+            frame.name = newReference;
+        }
 }
 
 std::string FlipbookEditor::ReferenceOf(const Document& document) {

@@ -8,6 +8,7 @@
 #include "Headers/Runtime/Scripting/Lua/LuaScriptRuntime.hpp"
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Objects/LuaWrappers.hpp"
+#include "Headers/Runtime/CollisionMesh.hpp"
 #include "Headers/Runtime/Gameplay/GameFunctions.hpp"
 #include "Headers/Runtime/PhysicsSystem.hpp"
 #include "Headers/Runtime/Sound/SoundManager.hpp"
@@ -439,7 +440,7 @@ namespace {
                    "past at most one Blocks Sound wall. Sleeping Monster AIs in those sectors wake on the target."),
             Method("LineOfSight", {Param("from", "Vector3"), Param("to", "Vector3")}, "boolean",
                    "true when nothing solid is between `from` and `to`. Walls, floors and ceilings block it; "
-                   "entities don't. Much cheaper than Raycast for sight checks."),
+                   "entities don't, except solid Mesh colliders. Much cheaper than Raycast for sight checks."),
             Method("CreateEntity", {Param("isUIEntityOrEntity", "boolean|Entity?"), Param("position", "Vector3?"), Param("rotation", "Vector4?")}, "Entity?",
                    "Adds a new Entity to the level and returns it. With nothing or a boolean it is empty, named \"Entity\", "
                    "with a Transform at the origin (a UITransform when true). Given an Entity it is a copy of it, scripts "
@@ -1169,7 +1170,8 @@ void LuaScriptSystem::RegisterGameBindings(luau::state &lua) {
     });
 
     game.set_function("LineOfSight", [](const Vector3& from, const Vector3& to) {
-        return GameFunctions::LineOfSight(LevelManager::CurrentLevel(), from, to);
+        Level& level = LevelManager::CurrentLevel();
+        return GameFunctions::LineOfSight(level, from, to) && !CollisionMeshes::BlocksLine(level, from, to, INVALID_ENTITY_ID, INVALID_ENTITY_ID);
     });
 }
 

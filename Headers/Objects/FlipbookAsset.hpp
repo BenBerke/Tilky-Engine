@@ -105,11 +105,6 @@ namespace FlipbookIO {
     // LuaBindingMetadata::IsEngineName - needs scripting initialized). Empty
     // is valid (no event). On false, `reason` says why.
     bool IsValidEventFunction(std::string_view name, std::string* reason = nullptr);
-
-    // Replaces every texture equal to oldReference in every .fpk under the
-    // project's Assets folder, rewriting the files that changed. Returns how
-    // many files were rewritten.
-    int RenameTextureReferenceInProject(const std::string& oldReference, const std::string& newReference);
 }
 
 // Loaded .fpk files, keyed by their Assets-relative reference with extension

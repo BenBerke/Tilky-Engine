@@ -345,6 +345,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
             src/Runtime/Renderer/ModelCache.cpp
             src/Runtime/Renderer/ModelLoader.cpp
             src/Runtime/Renderer/ModelRig.cpp
+            src/Runtime/CollisionMesh.cpp
             src/Editor/AssetBrowser/ModelPreview.cpp
             PROPERTIES
             SKIP_PRECOMPILE_HEADERS ON
@@ -663,6 +664,7 @@ set(TILKY_RUNTIME_SOURCES
 
         src/Runtime/PhysicsSystem.cpp
         src/Runtime/Blockmap.cpp
+        src/Runtime/CollisionMesh.cpp
 
         src/Runtime/Scripting/Lua/LuauBind.cpp
         src/Runtime/Scripting/Lua/LuaSystem.cpp
@@ -752,6 +754,7 @@ set(TILKY_RUNTIME_SOURCES
 
         Headers/Runtime/PhysicsSystem.hpp
         Headers/Runtime/Blockmap.hpp
+        Headers/Runtime/CollisionMesh.hpp
         Headers/UISystem.hpp
         Headers/UITextLayout.hpp
         Headers/Math/Quaternion/Quaternion.hpp
@@ -978,8 +981,10 @@ set(TILKY_EDITOR_SOURCES
         src/Editor/AssetBrowser/EditorTextureCache.cpp
         src/Editor/AssetBrowser/ModelPreview.cpp
         src/Editor/AssetBrowser/AssetBrowser.cpp
+        src/Editor/AssetBrowser/AssetReferences.cpp
         src/Editor/AssetEditors/FlipbookEditor.cpp
         src/Editor/AssetEditors/MaterialEditor.cpp
+        src/Editor/AssetEditors/MaterialReplace.cpp
         src/Editor/AssetEditors/ModelAnimationEditor.cpp
         src/Editor/AssetEditors/PrefabEditor.cpp
         src/Editor/AssetEditors/VisualScriptEditor.cpp
@@ -1042,6 +1047,7 @@ set(TILKY_EDITOR_SOURCES
         Headers/Map/LevelSerialization.hpp
         Headers/Runtime/PhysicsSystem.hpp
         Headers/Runtime/Blockmap.hpp
+        Headers/Runtime/CollisionMesh.hpp
         Headers/Math/Constants.hpp
         Headers/Math/SIMD/SSECompat.hpp
         Headers/Objects/ComponentRegistry.hpp

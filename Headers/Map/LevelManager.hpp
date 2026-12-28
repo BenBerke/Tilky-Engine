@@ -60,8 +60,12 @@ namespace LevelManager {
     void TriangulateCurrentLevelSectors();
 
     void RenameTextureReference(const std::string& oldReference, const std::string& newReference);
+    // The same in any level, a prefab or a UI layout. Returns how many places named it.
+    int ReplaceTextureReference(Level& level, const std::string& oldReference, const std::string& newReference);
     void RenameSoundReference(const std::string& oldReference, const std::string& newReference);
     void RenameScriptReference(const std::string& oldReference, const std::string& newReference);
+    // Load Level dispatches.
+    void RenameLevelReference(const std::string& oldName, const std::string& newName);
     void RenameModelReference(const std::string& oldReference, const std::string& newReference);
     // Flipbook components and script fields typed FlipbookAsset.
     void RenameFlipbookReference(const std::string& oldReference, const std::string& newReference);

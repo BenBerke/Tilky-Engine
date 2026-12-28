@@ -49,6 +49,9 @@ moved one step ahead. The step is **blocked** when:
   than **Step Height** (it won't walk off ledges, unless **Can Drop Off** is ticked),
 - there isn't room for the collider's height under the ceiling.
 
+Solid [Mesh colliders](Collider.md#mesh) count as walls, floors and ceilings here, so it walks around a
+model house, up its stairs and under its roof. Other entities' colliders don't.
+
 With a [Rigidbody](Rigidbody.md) the entity moves by its velocity, so physics still stops it at
 walls and other bodies. A step that physics cut to less than half its length also counts as
 blocked.

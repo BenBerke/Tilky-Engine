@@ -30,9 +30,9 @@ public:
     // The Asset Browser moved or renamed a .fpk: keep editing it at its new path.
     void OnFileMoved(const std::filesystem::path& oldAbsolutePath, const std::filesystem::path& newAbsolutePath);
 
-    // The Asset Browser moved or renamed a texture: update open flipbooks
-    // too, including unsaved ones.
-    void RenameTextureReference(const std::string& oldReference, const std::string& newReference);
+    // The Asset Browser moved or renamed a texture, or a sound that a frame is
+    // named after: update open flipbooks too, including unsaved ones.
+    void RenameReference(const std::string& oldReference, const std::string& newReference);
 
 private:
     struct Document {

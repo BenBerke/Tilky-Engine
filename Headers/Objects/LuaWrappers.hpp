@@ -1569,6 +1569,16 @@ struct ScriptCollider {
         collider->maxSlope = std::clamp(maxSlope, 0.0f, 90.0f);
     }
 
+    [[nodiscard]] std::string GetMeshFile() const {
+        const ComponentCollider* collider = GetComponent();
+        return collider != nullptr ? collider->meshFile : std::string{};
+    }
+
+    // Takes effect the next time physics runs.
+    void SetMeshFile(const std::string& fileName) const {
+        if (ComponentCollider* collider = GetComponent()) collider->meshFile = fileName;
+    }
+
 public:
     // The LevelEpoch this handle was made at: one kept from an earlier
     // level doesn't reach what has the same ID in this one (see Level::GetEntityForHandle).

@@ -545,13 +545,26 @@ void RenderColliderVertex() {
     // Spheres and capsules (types 0 and 2) are round; boxes are type 1.
     bool isRound = abs(collider.positionType.w - 1.0) > 0.5;
 
-    vec3 worldPosition = isRound
-    ? GetSphereVertex(collider, localVertex)
-    : GetBoxVertex(collider, localVertex);
+    vec3 worldPosition;
 
-    vColor = isRound
-    ? vec4(0.2, 0.8, 1.0, 1.0)
-    : vec4(1.0, 0.8, 0.2, 1.0);
+    // Some lines of a mesh: which ones is in scale, see BuildGpuColliders.
+    // Past the last, every vertex is the same point.
+    if (collider.positionType.w > 2.5) {
+        int count = int(collider.scale.y + 0.5);
+        int line = localVertex / 2;
+        Collider ends = colliders[int(collider.scale.x + 0.5) + min(line, count - 1)];
+        worldPosition = line < count && localVertex % 2 == 1 ? ends.scale.xyz : ends.positionType.xyz;
+        vColor = vec4(0.4, 1.0, 0.4, 1.0);
+    }
+    else {
+        worldPosition = isRound
+        ? GetSphereVertex(collider, localVertex)
+        : GetBoxVertex(collider, localVertex);
+
+        vColor = isRound
+        ? vec4(0.2, 0.8, 1.0, 1.0)
+        : vec4(1.0, 0.8, 0.2, 1.0);
+    }
 
     vWorldPos = worldPosition;
     vSurfaceCoord = vec2(0.0);

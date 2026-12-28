@@ -2496,6 +2496,10 @@ namespace MapEditorInternal {
         // positions, swapped along with the step's own state.
         std::optional<EntityTransformUndo> carriedEntities;
 
+        // Set on geometry steps that change entities in other ways too: all
+        // of them, swapped along with the step's own state.
+        std::optional<EntitiesSnapshot> withEntities;
+
         // The UI layout the step was made in (the UI editor editing one), 0
         // for the level. Undoing it edits that layout, and shows it.
         std::uint64_t uiLayout = 0;

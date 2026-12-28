@@ -74,10 +74,6 @@ namespace Prefab {
     std::string ScriptCopyReference(const Level* level);
     void ClearScriptCopies();
 
-    // The .prefab moved or was renamed: the prefab files that name it (one
-    // inside them, a script field, a dispatch) follow.
-    void RenameReferenceInProject(const std::string& oldReference, const std::string& newReference);
-
     // Forgets one prefab (and those it's inside of), or all, so the next Get
     // reloads the file.
     void Invalidate(const std::string& reference);

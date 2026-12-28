@@ -91,13 +91,29 @@ camera, as if it hung right in front of it. Good for a weapon on the HUD.
 - A height map does nothing on it. The 8 strongest Lights shine on it.
 - It is fully bright on the loading screen, with Toggle Fullbright, and while the camera is outside every sector.
 
+## Use it everywhere
+
+You made a material for a picture that is already on a hundred walls. Press **Use Everywhere...** in
+the material's window, or right-click the `.mat` in the Asset Browser and choose it there.
+
+- It lists every level, prefab, sector preset, UI layout and flipbook that shows the picture, and how
+  often. Nothing changes until you press **Replace**.
+- The open level changes at once but isn't saved for you. Undo brings back its walls, floors and
+  objects. All the other files are saved right away.
+- Scripts are never changed. Lines that name the picture are listed: click one to open the script. A
+  name that a script puts together from parts can't be found.
+- To go back, right-click the material and choose **Back to the Picture Everywhere...**. That
+  includes places you gave the material by hand.
+- Other materials that use the picture, 3D models and post shaders keep it.
+
 ## Good to know
 
 - Changing a material changes everything that uses it.
 - If you make a material for a picture that walls already use, those walls keep the plain picture
-  until you give them the material.
+  until you give them the material. [Use Everywhere](#use-it-everywhere) does it for all of them.
 - A sprite with 8 directions takes one picture or material per direction. You can mix them.
-- Renaming or moving a picture or a material in the Asset Browser updates everything that uses it.
+- Renaming or moving a picture or a material in the Asset Browser, or the folder it's in, updates
+  everything in the project that uses it. Script lines that name it are listed there for you to change.
 - A material without a texture shows nothing.
 - A post shader that is given a material reads its picture, without the color.
 - 3D models use their own textures, not materials.

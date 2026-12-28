@@ -17,6 +17,7 @@
 #include "Headers/Math/Geometry/Geometry.hpp"
 #include "Headers/Editor/MapEditor/EventLinks.hpp"
 #include "Headers/Editor/Widgets/EditorStyle.hpp"
+#include "Headers/Runtime/CollisionMesh.hpp"
 #include "Headers/Runtime/Renderer/Editor2DTypes.hpp"
 #include "../Widgets/Editor2DCanvas.hpp"
 
@@ -840,6 +841,7 @@ namespace MapEditorInternal {
             frame.style.entityFaintAlpha = static_cast<float>(static_cast<Uint8>(filteredAlpha)) / 255.0f;
 
             frame.style.showColliders = showColliderOutlines;
+            if (showColliderOutlines) CollisionMeshes::Resolve(level, false);
             frame.style.colliderColor = Rgba01(colliderOutlineColor);
             frame.style.triggerColor = Rgba01(triggerOutlineColor);
             frame.style.colliderThickness = colliderOutlineThickness;

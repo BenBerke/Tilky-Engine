@@ -33,8 +33,9 @@ public:
     // The Asset Browser moved or renamed a .prefab: keep editing it at its new path.
     void OnFileMoved(const std::filesystem::path& oldAbsolutePath, const std::filesystem::path& newAbsolutePath);
 
-    // Any .prefab did: open ones that contain or name it follow.
-    void RenamePrefabReference(const std::string& oldReference, const std::string& newReference);
+    // The .prefab files are getting the same change: open ones follow, and
+    // one without unsaved edits stays that way.
+    void EditOpenPrefabs(const std::function<void(Level&)>& edit);
 
 private:
     // Picked in the list, done once it's drawn.

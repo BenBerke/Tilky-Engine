@@ -129,6 +129,11 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
         "maxSlope", luau::property(
             &ScriptCollider::GetMaxSlope,
             &ScriptCollider::SetMaxSlope
+        ),
+
+        "meshFile", luau::property(
+            &ScriptCollider::GetMeshFile,
+            &ScriptCollider::SetMeshFile
         )
     );
 

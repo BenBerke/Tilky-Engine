@@ -157,6 +157,12 @@ void MaterialEditor::DrawDocumentWindow(Document& document) {
             ImGui::Spacing();
             DrawFields(document);
 
+            ImGui::Spacing();
+            ImGui::BeginDisabled(document.asset.texture.empty());
+            if (ImGui::Button(Get("material_replace.button").c_str())) useEverywhere = ReferenceOf(document);
+            ImGui::EndDisabled();
+            ImGuiDrawFunctions::Tooltip(Get("material_replace.tooltip.button").c_str());
+
             if (savePressed || (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::GetIO().KeyCtrl &&
                                 ImGui::IsKeyPressed(ImGuiKey_S, false)))
                 Save(document);

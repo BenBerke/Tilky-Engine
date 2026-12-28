@@ -102,13 +102,13 @@ void PrefabEditor::OnFileMoved(const fs::path& oldAbsolutePath, const fs::path& 
         if (document->path == oldPath) document->path = newAbsolutePath.lexically_normal();
 }
 
-void PrefabEditor::RenamePrefabReference(const std::string& oldReference, const std::string& newReference) {
+void PrefabEditor::EditOpenPrefabs(const std::function<void(Level&)>& edit) {
     for (const std::unique_ptr<Document>& document : documents) {
         if (!document->loadError.empty()) continue;
 
         const bool dirty = IsDirty(*document);
-        if (LevelManager::RenamePrefabReference(document->prefab, oldReference, newReference) && !dirty)
-            document->saved = Snapshot(document->prefab); // so did its file
+        edit(document->prefab);
+        if (!dirty) document->saved = Snapshot(document->prefab); // so did its file
     }
 }
 

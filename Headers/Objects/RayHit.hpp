@@ -74,7 +74,7 @@ struct RayHit {
     int sectorFloorIndex = -1;
 
     // Unit length, facing back along the ray. For an entity, straight back along
-    // the ray, because colliders don't report a surface.
+    // the ray, because colliders don't report a surface; a Mesh collider does.
     Vector3 normal = {0.0f, 1.0f, 0.0f};
 
     // A wall hit only: which piece was hit, and its height where the ray hit it.

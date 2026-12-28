@@ -20,10 +20,11 @@ namespace {
     using namespace LuaBindingMetadata;
 
     void RegisterComponentMetadata() {
-        RegisterType(Type("ColliderType", "Enum: Sphere, Box or Capsule - see Collider.type.", {
+        RegisterType(Type("ColliderType", "Enum: Sphere, Box, Capsule or Mesh - see Collider.type.", {
             Prop("Sphere", "integer", true),
             Prop("Box", "integer", true),
             Prop("Capsule", "integer", true),
+            Prop("Mesh", "integer", true),
         }));
 
         RegisterType(Type("AudioSource", "OpenAL audio source component.", {
@@ -260,15 +261,16 @@ namespace {
             Method("Hurt", {Param("attacker", "Entity?"), Param("damage", "number?")}, {}, "Takes damage off its health (none if left out). At 0 it dies and OnDeath runs. Otherwise rolls painChance for OnPain, and turns it on attacker unless locked on another target."),
         }));
 
-        RegisterType(Type("Collider", "Sphere, capsule or box collision volume. It is the body for every physics contact.", {
+        RegisterType(Type("Collider", "Sphere, capsule, box or model-shaped collision volume. It is the body for every physics contact.", {
             Prop("isValid", "boolean", true),
             Prop("offset", "Vector3", false, "Local position of the collider's bottom relative to the Entity's Transform, multiplied by its scale and turned with its rotation. Lets several sit at different spots on one Entity."),
             Prop("type", "ColliderType"),
             Prop("isActive", "boolean"),
             Prop("isTrigger", "boolean"),
-            Prop("scale", "Vector3", false, "Size in world units, multiplied by the Transform's scale. Box: full extents. Sphere: scale.x is the radius (times Transform scale.x). Capsule: scale.x is the radius (times Transform scale.x), scale.y the total height (times Transform scale.y)."),
+            Prop("scale", "Vector3", false, "Size in world units, multiplied by the Transform's scale. Box: full extents. Sphere: scale.x is the radius (times Transform scale.x). Capsule: scale.x is the radius (times Transform scale.x), scale.y the total height (times Transform scale.y). Mesh: not used."),
             Prop("stepSize", "number", false, "Max step-up height in world units, not scaled by the Transform."),
             Prop("maxSlope", "number", false, "Steepest floor in degrees the collider can stand on. Steeper floors aren't ground: the body slides down."),
+            Prop("meshFile", "string", false, "Mesh only: the model file it takes its shape from, relative to Assets, with extension (e.g. \"Models/house_collision.glb\"). Empty uses the Entity's first Model."),
         }));
 
         RegisterType(Type("PlayerController", "First-person player movement/look component.", {
@@ -555,7 +557,7 @@ namespace {
 void LuaScriptSystem::RegisterComponentBindings(luau::state& lua) {
     RegisterComponentMetadata();
 
-    lua.new_enum( "ColliderType","Sphere", COLLIDERTYPE_SPHERE, "Box", COLLIDERTYPE_BOX, "Capsule", COLLIDERTYPE_CAPSULE);
+    lua.new_enum( "ColliderType","Sphere", COLLIDERTYPE_SPHERE, "Box", COLLIDERTYPE_BOX, "Capsule", COLLIDERTYPE_CAPSULE, "Mesh", COLLIDERTYPE_MESH);
     lua.new_enum("HeightMode",
                  "Free", static_cast<int>(HeightMode::FREE),
                  "Floor", static_cast<int>(HeightMode::FLOOR),

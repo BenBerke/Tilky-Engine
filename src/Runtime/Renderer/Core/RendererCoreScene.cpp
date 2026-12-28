@@ -26,6 +26,7 @@
 #include "Headers/Runtime/Gameplay/CameraSystem.hpp"
 #include "Headers/Runtime/Gameplay/PlayerCamera.hpp"
 #include "Headers/Runtime/Gameplay/ParticleSystem.hpp"
+#include "Headers/Runtime/CollisionMesh.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
 #include "Headers/Runtime/Renderer/Editor2DTypes.hpp"
 #include "Headers/Runtime/Renderer/ModelCache.hpp"
@@ -1026,12 +1027,19 @@ void RendererCore::BuildGpuSprites() {
 // ============================================================================
 
 void RendererCore::BuildGpuColliders() {
+    CollisionMeshes::Resolve(LevelManager::CurrentLevel(), false);
     const Level& level = LevelManager::CurrentLevel();
 
     gpuColliders.clear();
+    std::vector<MeshPlacement> meshes;
 
     for (const ComponentCollider& collider : level.colliders.ActiveColliders()) {
         const ComponentTransform* transform = level.transforms.Get(collider.ownerID);
+
+        if (collider.type == COLLIDERTYPE_MESH) {
+            if (const MeshPlacement mesh = CollisionMeshes::Place(*transform, collider); mesh.mesh != nullptr) meshes.push_back(mesh);
+            continue;
+        }
 
         GpuCollider gpuCollider;
 
@@ -1060,7 +1068,31 @@ void RendererCore::BuildGpuColliders() {
         gpuColliders.push_back(gpuCollider);
     }
 
-    colliderCount = static_cast<int>(gpuColliders.size());
+    // A mesh's outline is drawn a batch of lines at a time (type 3): scale.x
+    // is where its lines are in this buffer, scale.y how many. They come
+    // after everything that's drawn, a line in each: from positionType.xyz
+    // to scale.xyz.
+    constexpr std::size_t LINES_PER_BATCH = COLLIDER_VERTICES_PER_COLLIDER / 2;
+    std::size_t batches = 0;
+    for (const MeshPlacement& mesh : meshes) batches += (mesh.mesh->edges.size() + LINES_PER_BATCH - 1) / LINES_PER_BATCH;
+
+    colliderCount = static_cast<int>(gpuColliders.size() + batches);
+    std::size_t firstLine = static_cast<std::size_t>(colliderCount);
+    for (const MeshPlacement& mesh : meshes)
+        for (std::size_t from = 0; from < mesh.mesh->edges.size(); from += LINES_PER_BATCH) {
+            const std::size_t count = std::min(LINES_PER_BATCH, mesh.mesh->edges.size() - from);
+            GpuCollider batch{};
+            batch.positionType.w = static_cast<float>(COLLIDERTYPE_MESH);
+            batch.scale.x = static_cast<float>(firstLine);
+            batch.scale.y = static_cast<float>(count);
+            gpuColliders.push_back(batch);
+            firstLine += count;
+        }
+    for (const MeshPlacement& mesh : meshes)
+        for (const CollisionMesh::Edge& edge : mesh.mesh->edges) {
+            const Vector3 a = mesh.ToWorld(edge.a), b = mesh.ToWorld(edge.b);
+            gpuColliders.push_back({{a.x, a.y, a.z, 0.0f}, {b.x, b.y, b.z, 0.0f}});
+        }
 }
 
 void RendererCore::BuildGpuEntityMarkers() {

@@ -24,6 +24,7 @@
 #include "Headers/Map/Gateways.hpp"
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Math/Quaternion/Quaternion.hpp"
+#include "Headers/Runtime/CollisionMesh.hpp"
 #include "Headers/Runtime/PhysicsSystem.hpp"
 #include "Headers/Runtime/EventSystem.hpp"
 #include "Headers/Objects/Prefab.hpp"
@@ -488,6 +489,10 @@ namespace LevelSystem {
             previousControllerID = it->value("previous", INVALID_ENTITY_ID);
         }
 
+        // Before scripts and monsters, whose rays can hit them.
+        CollisionMeshes::ForgetChanged();
+        CollisionMeshes::Resolve(level, true);
+
         // Children measured against their parents before anything moves.
         level.UpdateEntityParenting(false);
 
@@ -573,6 +578,10 @@ namespace LevelSystem {
         //     entity.Start(); // Currently does nothing, probably should do nothing
         //     let's leave it here in case we need it later
         // }
+
+        // Before scripts and monsters, whose rays can hit them.
+        CollisionMeshes::ForgetChanged();
+        CollisionMeshes::Resolve(level, true);
 
         // Children measured against their parents before anything moves.
         level.UpdateEntityParenting(false);

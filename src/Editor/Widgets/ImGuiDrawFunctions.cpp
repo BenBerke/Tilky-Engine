@@ -52,6 +52,7 @@
 #include "Headers/GlobalEventVariables.hpp"
 #include "Headers/Project/DefaultAssets.hpp"
 #include "Headers/Project/ProjectManager.hpp"
+#include "Headers/Runtime/CollisionMesh.hpp"
 #include "Headers/Runtime/Gameplay/ParticleSystem.hpp"
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
 #include "Headers/Runtime/Sound/SoundManager.hpp"
@@ -7075,6 +7076,16 @@ namespace ImGuiDrawFunctions {
         if (presetEditor.open && presetEditor.reference == oldReference) presetEditor.reference = newReference;
     }
 
+    void EditOpenSectorPreset(const std::function<void(Level &)> &edit) {
+        if (!presetEditor.open) return;
+        const bool dirty = PresetEditorDirty();
+        Level level;
+        level.sectors.push_back(std::move(presetEditor.working.sector));
+        edit(level);
+        presetEditor.working.sector = std::move(level.sectors.front());
+        if (!dirty) presetEditor.savedSector = LevelSerialization::SectorToJson(presetEditor.working.sector);
+    }
+
     void DrawSectorPresetEditor() {
         if (!presetEditor.open) return;
 
@@ -8419,6 +8430,13 @@ namespace ImGuiDrawFunctions {
                             case CMP_MODEL:
                                 if (const auto reference = acceptAsset(AssetKind::Model))
                                     if (auto *c = entity.GetComponentInstance<ComponentModel>(instanceID)) c->fileName = *reference;
+                                break;
+                            case CMP_COLLIDER:
+                                // Only a Mesh has a file.
+                                if (const auto *collider = entity.GetComponentInstance<ComponentCollider>(instanceID);
+                                    collider != nullptr && collider->type == COLLIDERTYPE_MESH)
+                                    if (const auto reference = acceptAsset(AssetKind::Model))
+                                        if (auto *c = entity.GetComponentInstance<ComponentCollider>(instanceID)) c->meshFile = *reference;
                                 break;
                             case CMP_AUDIO_SOURCE:
                                 if (const auto reference = acceptAsset(AssetKind::Sound))
@@ -10021,12 +10039,13 @@ namespace ImGuiDrawFunctions {
                 BeginSection("Shape");
 
                 // In ColliderType order, so the index is the type.
-                const std::array<std::string, 3> typeLabels = {
+                const std::array<std::string, 4> typeLabels = {
                     Get("component.collider.type.sphere"),
                     Get("component.collider.type.box"),
-                    Get("component.collider.type.capsule")
+                    Get("component.collider.type.capsule"),
+                    Get("component.collider.type.mesh")
                 };
-                const char *items[] = { typeLabels[0].c_str(), typeLabels[1].c_str(), typeLabels[2].c_str() };
+                const char *items[] = { typeLabels[0].c_str(), typeLabels[1].c_str(), typeLabels[2].c_str(), typeLabels[3].c_str() };
                 int selectedColliderIndex = static_cast<int>(c->type);
 
                 {
@@ -10041,7 +10060,31 @@ namespace ImGuiDrawFunctions {
                     }
                 }
 
-                {
+                if (c->type == COLLIDERTYPE_MESH) {
+                    PrefabField prefabField("meshFile");
+                    RowLabel(Get("component.collider.mesh.file").c_str());
+                    MapEditorInternal::DrawAssetField("", c->meshFile, AssetKind::Model, 64.0f);
+                    Tooltip(Get("editor.tooltip.component.collider.mesh_file").c_str());
+
+                    // Whose shape it has now, or why it has none.
+                    const std::string &file = CollisionMeshes::FileOf(LevelManager::CurrentLevel(), *c);
+                    std::string error;
+                    if (file.empty()) ImGui::TextWrapped("%s", Get("component.collider.mesh.none").c_str());
+                    else switch (CollisionMeshes::StatusOf(file, &error)) {
+                        case CollisionMeshes::Status::Loading:
+                            ImGui::TextDisabled("%s", Get("component.collider.mesh.loading").c_str());
+                            break;
+                        case CollisionMeshes::Status::Failed:
+                            ImGui::TextWrapped("%s %s", Get("component.collider.mesh.failed").c_str(), error.c_str());
+                            break;
+                        case CollisionMeshes::Status::Ready:
+                            if (c->meshFile.empty()) ImGui::TextDisabled("%s", Get("component.collider.mesh.from_model").c_str());
+                            if (c->mesh != nullptr)
+                                ImGui::TextDisabled("%s: %zu", Get("component.collider.mesh.triangles").c_str(), c->mesh->triangles.size());
+                            break;
+                    }
+                }
+                else {
                     PrefabField prefabField("scale");
                     // World units (times the Transform's scale).
                     constexpr float COLLIDER_SIZE_SPEED = 0.5f;

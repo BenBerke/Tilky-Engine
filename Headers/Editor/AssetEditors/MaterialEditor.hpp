@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Headers/Objects/MaterialAsset.hpp"
@@ -27,6 +28,9 @@ public:
 
     // The same for a picture: open files name them too, unsaved ones included.
     void RenameTextureReference(const std::string& oldReference, const std::string& newReference);
+
+    // The material (in Assets) whose "Use Everywhere" was pressed since the last call, or empty.
+    std::string TakeUseEverywhere() { return std::exchange(useEverywhere, {}); }
 
 private:
     // An image scaled to PREVIEW_CELLS squared, RGBA8. Empty when it can't be read.
@@ -79,6 +83,7 @@ private:
 
     std::vector<std::unique_ptr<Document>> documents;
     int nextDocumentId = 1;
+    std::string useEverywhere;
 };
 
 #endif //TILKY_ENGINE_MATERIALEDITOR_HPP

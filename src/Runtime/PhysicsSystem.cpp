@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -22,6 +23,7 @@
 #include "Headers/Math/Vector/Vector3Math.hpp"
 #include "Headers/Objects/Level.hpp"
 #include "Headers/Runtime/Blockmap.hpp"
+#include "Headers/Runtime/CollisionMesh.hpp"
 
 // Every SIMD use in physics goes through these, and each has a plain twin
 // for NOSIMD builds, like the math headers.
@@ -523,6 +525,12 @@ namespace {
     // when the run started, which is what the last run left it at.
     std::vector<uint8_t> groundedBeforeRun;
 
+    // How steep the ground under each rigidbody was then (rise per unit).
+    std::vector<float> groundGradientBeforeRun;
+
+    // Whether each rigidbody was tested against a static mesh in this run.
+    std::vector<uint8_t> nearMesh;
+
     void BuildSectorKey(const Sector& sector, std::vector<float>& key) {
         key.clear();
 
@@ -654,6 +662,9 @@ namespace {
     // bottom). Round: an upright capsule - every point within `radius` of
     // the vertical segment between its two cap centres (a sphere's meet).
     // Box: an AABB centred on the base in X and Z, `height` tall.
+    // Mesh: the box around it, for whatever only needs to know what's near,
+    // and for its own walls and floors; `mesh` has the triangles, which other
+    // bodies touch.
     struct Body {
         Vector3 base;
         float height = 0.0f;
@@ -661,12 +672,18 @@ namespace {
         float halfX = 0.0f;  // box only: half its size along X and Z
         float halfZ = 0.0f;
         bool isBox = false;
+        MeshPlacement mesh; // mesh only
+        bool noShape = false; // a mesh without one: touches no other body
+
+        [[nodiscard]] bool IsMesh() const { return mesh.mesh != nullptr; }
+        [[nodiscard]] CollisionMeshes::Shape Shape() const { return {base, height, radius, halfX, halfZ, isBox}; }
 
         [[nodiscard]] float Bottom() const { return base.y; }
         [[nodiscard]] float Top() const { return base.y + height; }
         [[nodiscard]] float LowCentre() const { return base.y + radius; }
         [[nodiscard]] float HighCentre() const { return base.y + height - radius; }
 
+        [[nodiscard]] Vector3 Middle() const { return {base.x, base.y + height * 0.5f, base.z}; }
         [[nodiscard]] Vector3 Min() const { return {base.x - halfX, base.y, base.z - halfZ}; }
         [[nodiscard]] Vector3 Max() const { return {base.x + halfX, base.y + height, base.z + halfZ}; }
 
@@ -676,6 +693,23 @@ namespace {
 
     Body MakeBody(const ComponentTransform& transform, const ComponentCollider& collider) {
         Body body;
+
+        // One without a shape: no model, or it can't be read.
+        if (collider.type == COLLIDERTYPE_MESH) {
+            body.mesh = CollisionMeshes::Place(transform, collider);
+            body.base = transform.position;
+            body.isBox = true;
+            body.noShape = !body.IsMesh();
+            if (body.noShape) return body;
+
+            const Vector3 size = body.mesh.max - body.mesh.min;
+            body.base = {(body.mesh.min.x + body.mesh.max.x) * 0.5f, body.mesh.min.y, (body.mesh.min.z + body.mesh.max.z) * 0.5f};
+            body.height = size.y;
+            body.halfX = size.x * 0.5f;
+            body.halfZ = size.z * 0.5f;
+            return body;
+        }
+
         body.base = collider.Base(transform);
         body.height = collider.Height(transform);
 
@@ -940,6 +974,19 @@ namespace {
     }
 
     bool FindBodyOverlap(const Body& a, const Body& b, Vector3& direction, float& depth) {
+        if (a.noShape || b.noShape) return false;
+
+        // The deepest of the places they touch. Of two meshes, the first
+        // counts as the box around it.
+        if (a.IsMesh() || b.IsMesh()) {
+            CollisionMeshes::Contact contact;
+            if (!CollisionMeshes::FindDeepest(b.IsMesh() ? b.mesh : a.mesh, b.IsMesh() ? a.Shape() : b.Shape(), contact)) return false;
+
+            direction = b.IsMesh() ? contact.normal : -contact.normal;
+            depth = contact.depth;
+            return true;
+        }
+
         if (!a.isBox && !b.isBox) return FindRoundRoundOverlap(a, b, direction, depth);
         if (a.isBox && b.isBox) return FindBoxBoxOverlap(a, b, direction, depth);
         if (b.isBox) return FindRoundBoxOverlap(a, b, direction, depth);
@@ -1294,6 +1341,246 @@ namespace {
 
         return WallResult::PUSHED;
     }
+
+    // ── Bodies against a mesh that doesn't move ─────────────────────────
+    // A mesh is floors, walls and ceilings in one, so a body gets from it
+    // what it gets from a sector: ground to stand on, steps to climb, slopes
+    // too steep to stand on that it slides down.
+    struct MeshMove {
+        const MeshPlacement& mesh;
+        const ComponentCollider& collider;
+        ComponentTransform& transform;
+        ComponentRigidbody& rigidbody;
+        Body& body;
+        float deltaTime = 0.0f;
+        bool wasGrounded = false;
+        float gradientBefore = 0.0f;   // of what it stood on (rise per unit)
+        float minGroundNormalY = 0.0f; // ground is no steeper than this
+
+        void Move(const Vector3& by) const {
+            transform.AddPosition(by);
+            body.base = body.base + by;
+        }
+
+        [[nodiscard]] bool IsGround(const CollisionMeshes::Contact& contact) const { return contact.normal.y >= minGroundNormalY; }
+
+        void StopFalling() const {
+            if (rigidbody.velocity.y >= 0.0f) return;
+            rigidbody.landedSpeedThisFrame = std::max(rigidbody.landedSpeedThisFrame, -rigidbody.velocity.y);
+            rigidbody.velocity.y = 0.0f;
+        }
+
+        void Ground(const Vector3& normal) const {
+            rigidbody.isGrounded = true;
+            rigidbody.groundNormal = normal;
+            StopFalling();
+        }
+    };
+
+    // The top of the step at this contact, when the body fits on it.
+    std::optional<float> ClimbableStep(const MeshMove& move, const CollisionMeshes::Contact& contact) {
+        const std::optional<float> top =
+            CollisionMeshes::FindStepTop(move.mesh, move.body.Shape(), contact, move.collider.stepSize, move.minGroundNormalY);
+        if (!top.has_value()) return std::nullopt;
+
+        CollisionMeshes::Shape lifted = move.body.Shape();
+        lifted.base.y = *top + PENETRATION_SLOP;
+
+        thread_local std::vector<CollisionMeshes::Contact> there;
+        CollisionMeshes::FindContacts(move.mesh, lifted, 0.0f, there);
+
+        for (const CollisionMeshes::Contact& other : there) {
+            if (move.IsGround(other) || other.depth <= PENETRATION_SLOP) continue;
+            if (other.normal.y < -0.1f) return std::nullopt; // its head would be in something
+
+            // Still running into something the same way: a wall that goes on up.
+            const float flat = std::sqrt(DotXZ(other.normal, other.normal) * DotXZ(contact.normal, contact.normal));
+            if (flat > Constants::Epsilon && DotXZ(other.normal, contact.normal) / flat > 0.5f) return std::nullopt;
+        }
+
+        return top;
+    }
+
+    // The body's middle went through the mesh in this step: back out on the
+    // side it came from (see FindCrossedWallHit).
+    void UndoMeshCrossing(const MeshMove& move, const Vector3& from) {
+        const Vector3 middle = {0.0f, move.body.height * 0.5f, 0.0f};
+        const Vector3 travel = move.body.base - from;
+        const float distance = Vector3Math::Length(travel);
+        if (distance <= Constants::LargeEpsilon) return;
+
+        const std::optional<CollisionMeshes::RayResult> hit =
+            CollisionMeshes::Raycast(move.mesh, from + middle, travel * (1.0f / distance), distance);
+        if (!hit.has_value()) return;
+
+        const Vector3& normal = hit->normal;
+        const float reach = move.body.isBox
+            ? move.body.halfX * std::abs(normal.x) + move.body.height * 0.5f * std::abs(normal.y) + move.body.halfZ * std::abs(normal.z)
+            : move.body.radius + (move.body.height * 0.5f - move.body.radius) * std::abs(normal.y);
+        const float past = -Vector3Math::Dot(travel, normal) * (1.0f - hit->distance / distance);
+
+        move.Move(normal * (past + reach));
+    }
+
+    // Takes care of one contact. True when it moved the body.
+    bool ResolveMeshContact(const MeshMove& move, const CollisionMeshes::Contact& contact) {
+        ComponentRigidbody& rigidbody = move.rigidbody;
+        const Vector3& normal = contact.normal;
+        const float roundingNoise = 4.0f * std::numeric_limits<float>::epsilon() *
+            std::max({std::abs(move.body.base.x), std::abs(move.body.base.y), std::abs(move.body.base.z)});
+        const float excess = contact.depth - PENETRATION_SLOP;
+        const float depth = excess > std::max(Constants::Epsilon, roundingNoise) ? excess : 0.0f;
+
+        if (move.IsGround(contact)) {
+            // Straight up, so a body standing on a slope doesn't slide.
+            if (depth > 0.0f) move.Move({0.0f, depth / normal.y, 0.0f});
+            if (rigidbody.velocity.y <= MAX_GROUND_SEPARATING_SPEED) move.Ground(normal);
+            return depth > 0.0f;
+        }
+
+        // Only near it, or resting against it.
+        if (contact.depth <= 0.0f) return false;
+
+        const float flat = std::sqrt(DotXZ(normal, normal));
+        const Vector3 sideways = flat > Constants::Epsilon ? FlattenXZ(normal) * (1.0f / flat) : Vector3{0.0f, 0.0f, 0.0f};
+        const float speedInto = -DotXZ(rigidbody.velocity, sideways);
+
+        // As for a wall (ResolveWallSpan): a step it could climb never pushes
+        // it sideways.
+        if (normal.y > -0.1f)
+            if (const std::optional<float> top = ClimbableStep(move, contact)) {
+                if (speedInto <= Constants::Epsilon) return false;
+
+                const float lift = *top + PENETRATION_SLOP - move.body.Bottom();
+                move.Move({0.0f, lift, 0.0f});
+                if (rigidbody.velocity.y >= 0.0f) rigidbody.steppedThisFrame += lift;
+                rigidbody.isGrounded = true;
+                rigidbody.groundNormal = {0.0f, 1.0f, 0.0f};
+                move.StopFalling();
+                return true;
+            }
+
+        // A slope too steep to stand on is a wall to walk into: what walking
+        // put into it goes straight back, so walking never gains height on
+        // it. The rest (falling onto it) goes out along the normal.
+        float rest = depth;
+        if (normal.y > 0.0f && speedInto > 0.0f && flat > Constants::Epsilon) {
+            const float walked = std::min(depth, speedInto * move.deltaTime * flat);
+            move.Move(sideways * (walked / flat));
+            rest -= walked;
+        }
+        if (rest > 0.0f) move.Move(normal * rest);
+
+        if (normal.y > 0.0f && speedInto > 0.0f) rigidbody.velocity = rigidbody.velocity + sideways * speedInto;
+        const float into = Vector3Math::Dot(rigidbody.velocity, normal);
+        if (into < 0.0f) rigidbody.velocity = rigidbody.velocity - normal * into;
+
+        // Not a wall: something it slides down.
+        if (normal.y > 0.05f && !rigidbody.isGrounded) rigidbody.slideNormal = normal;
+
+        return depth > 0.0f;
+    }
+
+    // It has climbed a step its middle isn't over yet, so nothing holds it
+    // up there (see IsWalkingOntoStep).
+    bool IsWalkingOntoMeshStep(const MeshMove& move) {
+        CollisionMeshes::Shape lowered = move.body.Shape();
+        lowered.base.y -= std::min(move.collider.stepSize, move.body.isBox ? move.body.height * 0.5f : move.body.radius);
+
+        thread_local std::vector<CollisionMeshes::Contact> contacts;
+        CollisionMeshes::FindContacts(move.mesh, lowered, 0.0f, contacts);
+
+        for (const CollisionMeshes::Contact& contact : contacts) {
+            if (move.IsGround(contact) || contact.normal.y < -0.1f) continue;
+            // The side of a bump it can just walk over isn't a step's.
+            if (contact.faceY >= move.minGroundNormalY) continue;
+            if (Vector3Math::Dot(FlattenXZ(move.rigidbody.velocity), contact.normal) >= -Constants::Epsilon) continue;
+
+            const std::optional<float> top =
+                CollisionMeshes::FindStepTop(move.mesh, lowered, contact, move.collider.stepSize + GROUND_CONTACT_SLOP, move.minGroundNormalY);
+            if (top.has_value() && std::abs(*top - move.body.Bottom()) <= GROUND_CONTACT_SLOP) return true;
+        }
+        return false;
+    }
+
+    // Walking down a slope takes the body off the ground every step. One that
+    // stood on something follows it down, but only as far as the slope drops:
+    // off a step or a ledge it falls.
+    void FollowMeshDown(const MeshMove& move) {
+        const float maxAngle = std::min(move.collider.maxSlope, MAX_SNAP_SLOPE) * Constants::DegToRad;
+        const float speed = std::sqrt(DotXZ(move.rigidbody.velocity, move.rigidbody.velocity));
+        const float furthest = speed * move.deltaTime * std::tan(maxAngle) + MaxSlopeLift(move.body, maxAngle) + GROUND_CONTACT_SLOP;
+
+        thread_local std::vector<CollisionMeshes::Contact> contacts;
+        const auto touchesAt = [&](const float drop) {
+            CollisionMeshes::Shape lowered = move.body.Shape();
+            lowered.base.y -= drop;
+            CollisionMeshes::FindContacts(move.mesh, lowered, 0.0f, contacts);
+            std::erase_if(contacts, [&](const CollisionMeshes::Contact& contact) { return !move.IsGround(contact); });
+            return !contacts.empty();
+        };
+
+        // Looked for from the top: sunk deep into the mesh, a body touches
+        // sides that it only passes on the way.
+        float clear = 0.0f, touching = std::min(furthest, 0.25f);
+        while (!touchesAt(touching)) {
+            if (touching >= furthest) return;
+            clear = touching;
+            touching = std::min(furthest, touching * 2.0f);
+        }
+
+        for (int i = 0; i < 12; ++i) {
+            const float middle = (clear + touching) * 0.5f;
+            (touchesAt(middle) ? touching : clear) = middle;
+        }
+        if (!touchesAt(touching)) return;
+
+        const Vector3 normal = contacts.front().normal;
+        // Coming off something steeper onto this, it drops as that did.
+        const float gradient = std::max(std::sqrt(DotXZ(normal, normal)) / normal.y, move.gradientBefore);
+        if (clear > FloorFollowAllowance(move.body, speed, move.deltaTime, gradient, 0.0f)) return;
+
+        move.Move({0.0f, -clear, 0.0f});
+        move.Ground(normal);
+    }
+
+    // `from` is where the body's bottom was before this step's move. True
+    // when the two touch.
+    bool ResolveMesh(const MeshMove& move, const Vector3& from) {
+        UndoMeshCrossing(move, from);
+
+        thread_local std::vector<CollisionMeshes::Contact> contacts;
+        bool touched = false;
+        bool pushed = true;
+
+        for (int pass = 0; pass < MAX_WALL_PASSES && pushed; ++pass) {
+            pushed = false;
+            CollisionMeshes::FindContacts(move.mesh, move.body.Shape(), GROUND_CONTACT_SLOP, contacts);
+            touched = touched || !contacts.empty();
+
+            // One at a time, the deepest first: getting out of it is often
+            // enough to be out of the others.
+            for (const CollisionMeshes::Contact& contact : contacts)
+                if (ResolveMeshContact(move, contact)) {
+                    pushed = true;
+                    break;
+                }
+        }
+
+        // Wedged in somewhere narrower than itself, as in resolveWalls.
+        if (pushed) move.Move(FlattenXZ(from - move.body.base));
+
+        if (move.wasGrounded && !move.rigidbody.isGrounded && move.rigidbody.velocity.y <= MAX_GROUND_SEPARATING_SPEED) {
+            if (IsWalkingOntoMeshStep(move)) {
+                move.Ground({0.0f, 1.0f, 0.0f});
+                touched = true;
+            }
+            else FollowMeshDown(move);
+            touched = touched || move.rigidbody.isGrounded;
+        }
+
+        return touched;
+    }
 }
 
 namespace PhysicsSystem {
@@ -1326,6 +1613,11 @@ namespace PhysicsSystem {
     bool ColliderOverlapsSphere(const ComponentTransform& transform, const ComponentCollider& collider,
                                 const Vector3& center, const float radius) {
         const Body body = MakeBody(transform, collider);
+
+        if (body.IsMesh())
+            return CollisionMeshes::Overlaps(body.mesh, {center - Vector3{0.0f, radius, 0.0f}, radius * 2.0f, radius});
+
+        if (body.noShape) return false;
 
         if (body.isBox) {
             const Vector3 boxMin = body.Min();
@@ -1411,6 +1703,22 @@ namespace PhysicsSystem {
                 if (otherTransform == nullptr) continue;
 
                 const Body otherBody = MakeBody(*otherTransform, other);
+
+                // It touches the mesh it stands on all the time, so only what
+                // the extra height runs into from below counts.
+                if (otherBody.IsMesh()) {
+                    CollisionMeshes::Shape raised = grown.Shape();
+                    raised.height = now.height;
+                    raised.base.y += grown.height - now.height;
+
+                    thread_local std::vector<CollisionMeshes::Contact> contacts;
+                    CollisionMeshes::FindContacts(otherBody.mesh, raised, 0.0f, contacts);
+                    if (std::ranges::any_of(contacts, [](const CollisionMeshes::Contact& contact) {
+                            return contact.normal.y < -0.1f && contact.depth > PENETRATION_SLOP;
+                        })) return false;
+                    continue;
+                }
+
                 Vector3 direction;
                 float depth;
                 if (FindBodyOverlap(grown, otherBody, direction, depth) && !FindBodyOverlap(now, otherBody, direction, depth)) return false;
@@ -1535,17 +1843,23 @@ namespace PhysicsSystem {
     void Run(Level& level, Contacts& contacts, const float deltaTime) {
         ZoneScopedN("PhysicsSystem::Run");
 
+        CollisionMeshes::Resolve(level, true);
+
         // Read by this run only.
         struct ClearTeleported {
             ~ClearTeleported() { teleportedBodies.clear(); }
         } clearTeleported;
 
         groundedBeforeRun.resize(level.rigidbodies.components.size());
+        groundGradientBeforeRun.resize(level.rigidbodies.components.size());
+        nearMesh.assign(level.rigidbodies.components.size(), 0);
 
         for (size_t index = 0; index < level.rigidbodies.components.size(); ++index) {
             ComponentRigidbody& rigidbody = level.rigidbodies.components[index];
 
             groundedBeforeRun[index] = rigidbody.isGrounded ? 1 : 0;
+            groundGradientBeforeRun[index] = rigidbody.isGrounded && rigidbody.groundNormal.y > Constants::Epsilon
+                ? std::sqrt(DotXZ(rigidbody.groundNormal, rigidbody.groundNormal)) / rigidbody.groundNormal.y : 0.0f;
 
             // A disabled entity's body keeps its ground state for when it's back.
             if (!rigidbody.ownerEnabled) continue;
@@ -1669,8 +1983,13 @@ namespace PhysicsSystem {
                 // Room for the pushes its own neighbours give it on the way.
                 const float reach = 2.0f * std::max(ReachX(selfBody), ReachZ(selfBody)) + mostPushed;
 
-                gatherEntities(selfBody.base.x - ReachX(selfBody) - reach, selfBody.base.z - ReachZ(selfBody) - reach,
-                               selfBody.base.x + ReachX(selfBody) + reach, selfBody.base.z + ReachZ(selfBody) + reach);
+                // And its whole move, for a thin mesh it may have gone through.
+                const Vector3 moved = selfRigidbody->velocity * deltaTime;
+
+                gatherEntities(selfBody.base.x - std::max(moved.x, 0.0f) - ReachX(selfBody) - reach,
+                               selfBody.base.z - std::max(moved.z, 0.0f) - ReachZ(selfBody) - reach,
+                               selfBody.base.x - std::min(moved.x, 0.0f) + ReachX(selfBody) + reach,
+                               selfBody.base.z - std::min(moved.z, 0.0f) + ReachZ(selfBody) + reach);
 
                 for (const ID otherID : nearbyEntities) {
                     if (otherID == selfCollider.ownerID) continue;
@@ -1686,10 +2005,40 @@ namespace PhysicsSystem {
 
                         if (!otherCollider->InPhysics() || otherCollider->isTrigger) continue;
 
+                        const Body otherBody = MakeBody(*otherTransform, *otherCollider);
+
+                        // Level geometry made of triangles, not a thing to
+                        // bump into.
+                        if (otherIsStatic && otherBody.IsMesh()) {
+                            const bool teleported =
+                                std::ranges::find(teleportedBodies, selfCollider.ownerID) != teleportedBodies.end();
+                            const Vector3 before = selfBody.base;
+                            const Vector3 from = teleported ? before : before - selfRigidbody->velocity * deltaTime;
+                            const size_t rigidbodyIndex = static_cast<size_t>(selfRigidbody - level.rigidbodies.components.data());
+
+                            const MeshMove move{
+                                otherBody.mesh, selfCollider, *selfTransform, *selfRigidbody, selfBody, deltaTime,
+                                groundedBeforeRun[rigidbodyIndex] != 0,
+                                groundGradientBeforeRun[rigidbodyIndex],
+                                std::cos(std::min(selfCollider.maxSlope, MAX_SNAP_SLOPE) * Constants::DegToRad)
+                            };
+
+                            nearMesh[rigidbodyIndex] = 1;
+                            if (ResolveMesh(move, from))
+                                contacts.collisions.push_back({
+                                    std::min(selfCollider.ownerID, otherID),
+                                    std::max(selfCollider.ownerID, otherID)
+                                });
+
+                            notePush(selfCollider.ownerID, Vector3Math::Length(selfBody.base - before));
+                            selfBody = MakeBody(*selfTransform, selfCollider);
+                            continue;
+                        }
+
                         Vector3 pushDirection;
                         float penetration;
 
-                        if (!FindBodyOverlap(selfBody, MakeBody(*otherTransform, *otherCollider), pushDirection, penetration)) continue;
+                        if (!FindBodyOverlap(selfBody, otherBody, pushDirection, penetration)) continue;
 
                         contacts.collisions.push_back({
                             std::min(selfCollider.ownerID, otherID),
@@ -2280,8 +2629,13 @@ namespace PhysicsSystem {
                     // Like Doom: only following the floor (its slope, or the
                     // floor itself lowering) snaps. A drop past that, such as
                     // walking down stairs, isn't snapped: the body falls.
+                    // At the foot of a mesh's slope, it's that slope it follows.
                     else if (groundDistance <= std::min(snapDistance,
-                                 FloorFollowAllowance(selfBody, horizontalSpeed, deltaTime, floorGradient, groundDrop))) {
+                                 FloorFollowAllowance(selfBody, horizontalSpeed, deltaTime,
+                                                      nearMesh[rigidbodyIndex] != 0 && !selfRigidbody->isGrounded
+                                                          ? std::max(std::abs(floorGradient), groundGradientBeforeRun[rigidbodyIndex])
+                                                          : floorGradient,
+                                                      groundDrop))) {
                         selfTransform->AddPosition({0.0f, -groundDistance, 0.0f});
 
                         correctedBottomHeight -= groundDistance;
@@ -2345,7 +2699,14 @@ namespace PhysicsSystem {
                         Vector3 direction;
                         float depth;
 
-                        if (!FindBodyOverlap(triggerBody, MakeBody(*otherTransform, *otherCollider), direction, depth)) continue;
+                        const Body otherBody = MakeBody(*otherTransform, *otherCollider);
+
+                        // Inside a mesh without touching its sides counts too.
+                        const bool inside =
+                            (triggerBody.IsMesh() && CollisionMeshes::Contains(triggerBody.mesh, otherBody.Middle())) ||
+                            (otherBody.IsMesh() && CollisionMeshes::Contains(otherBody.mesh, triggerBody.Middle()));
+
+                        if (!inside && !FindBodyOverlap(triggerBody, otherBody, direction, depth)) continue;
 
                         contacts.triggers.push_back({
                             std::min(trigger.ownerID, otherID),

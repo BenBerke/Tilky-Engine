@@ -14,6 +14,7 @@
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Map/WallPieces.hpp"
 #include "Headers/Math/Constants.hpp"
+#include "Headers/Runtime/CollisionMesh.hpp"
 #include "Headers/Runtime/EventSystem.hpp"
 
 namespace {
@@ -506,7 +507,7 @@ namespace {
             }
         };
 
-        const auto submitEntityHit = [&](const ID entityID, const float distance) {
+        const auto submitEntityHit = [&](const ID entityID, const float distance, const Vector3* surfaceNormal = nullptr) {
             Entity* entity = level.GetEntity(entityID);
             if (entity == nullptr) [[unlikely]] return;
 
@@ -516,7 +517,7 @@ namespace {
             RayHit hit;
             hit.type = RayHitType::Entity;
             hit.entity = entity;
-            hit.normal = normalizedDir * -1.0f;
+            hit.normal = surfaceNormal != nullptr ? *surfaceNormal : normalizedDir * -1.0f;
             submit(distance, order, hit);
         };
 
@@ -639,6 +640,14 @@ namespace {
                 if (collider.ownerID == ignoredEntity || (collider.isTrigger && !receivesRay(collider.ownerID))) return;
 
                 const ComponentTransform* transform = level.transforms.Get(collider.ownerID);
+
+                if (collider.type == COLLIDERTYPE_MESH) {
+                    const std::optional<CollisionMeshes::RayResult> meshHit =
+                        CollisionMeshes::Raycast(CollisionMeshes::Place(*transform, collider), pos, normalizedDir, closestDistance);
+                    if (meshHit.has_value()) submitEntityHit(collider.ownerID, meshHit->distance, &meshHit->normal);
+                    return;
+                }
+
                 const Vector3 base = collider.Base(*transform);
                 std::optional<float> hitDistance;
 
@@ -875,7 +884,7 @@ namespace {
     };
 
     struct Trace2DEvent {
-        enum Kind { WALL = 0, ENTITY = 1, LINEDEF = 2 };
+        enum Kind { WALL = 0, ENTITY = 1, LINEDEF = 2, MESH_FLAT = 3 };
 
         float distance = 0.0f; // along this leg
         Kind kind = WALL;
@@ -883,6 +892,7 @@ namespace {
         ID entityID = INVALID_ENTITY_ID;
         float bottom = 0.0f;   // entity: world height range
         float top = 0.0f;
+        CollisionMeshes::SlicePiece slice; // MESH_FLAT: a Mesh collider's floor or ceiling
 
         bool operator<(const Trace2DEvent& other) const {
             if (distance != other.distance) return distance < other.distance;
@@ -1104,11 +1114,40 @@ namespace {
                 events.push_back(event);
             };
 
+            // Its walls are hit like any entity; its floors and ceilings only
+            // hide what's behind them, as a sector's do.
+            const auto addMesh = [&](const ComponentCollider& collider, const ComponentTransform& transform) {
+                thread_local std::vector<CollisionMeshes::SlicePiece> slices;
+                CollisionMeshes::Slice(CollisionMeshes::Place(transform, collider), legOrigin3, legDir3, remaining, slices);
+
+                for (const CollisionMeshes::SlicePiece& slice : slices) {
+                    const float run = slice.toDistance - slice.fromDistance;
+                    const float rise = std::abs(slice.toHeight - slice.fromHeight);
+                    // Crossed right at the edge of a floor: the triangle beside
+                    // it has the rest.
+                    if (run < Constants::LargeEpsilon && rise < Constants::LargeEpsilon) continue;
+
+                    const std::size_t before = events.size();
+                    addEntity(collider.ownerID, slice.fromDistance, std::min(slice.fromHeight, slice.toHeight),
+                              std::max(slice.fromHeight, slice.toHeight));
+                    if (events.size() == before || rise >= run) continue;
+
+                    events.back().kind = Trace2DEvent::MESH_FLAT;
+                    events.back().slice = slice;
+                }
+            };
+
             if (requireCollider) {
                 const auto addCollider = [&](const ComponentCollider& collider) {
                     if (collider.isTrigger || collider.ownerID == ignoredEntity) return;
                     const ComponentTransform* transform = level.transforms.Get(collider.ownerID);
                     if (transform == nullptr) [[unlikely]] return;
+
+                    if (collider.type == COLLIDERTYPE_MESH) {
+                        addMesh(collider, *transform);
+                        return;
+                    }
+
                     const Vector3 base = collider.Base(*transform);
 
                     if (collider.type == COLLIDERTYPE_SPHERE || collider.type == COLLIDERTYPE_CAPSULE) {
@@ -1163,6 +1202,19 @@ namespace {
                     // Aimed at the middle of the part that shows, as Doom does.
                     const float aim = (seen->low + seen->high) * 0.5f;
                     RayHit hit = makeHit(RayHitType::Entity, event.distance, eyeY + aim * std::max(total, MIN_SLOPE_DISTANCE));
+                    hit.entity = level.GetEntity(event.entityID);
+                    hit.normal = {-direction.x, 0.0f, -direction.y};
+                    return hit;
+                }
+
+                if (event.kind == Trace2DEvent::MESH_FLAT) {
+                    const float fromSlope = slopeAt(event.slice.fromHeight, total);
+                    const float toSlope = slopeAt(event.slice.toHeight, travelled + event.slice.toDistance);
+                    window.SetDistance(std::max(total, MIN_SLOPE_DISTANCE));
+                    window.Subtract(std::min(fromSlope, toSlope), std::max(fromSlope, toSlope));
+                    if (!window.Empty()) continue;
+
+                    RayHit hit = makeHit(RayHitType::Entity, event.distance, event.slice.fromHeight);
                     hit.entity = level.GetEntity(event.entityID);
                     hit.normal = {-direction.x, 0.0f, -direction.y};
                     return hit;
