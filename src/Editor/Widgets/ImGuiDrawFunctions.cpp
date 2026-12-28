@@ -27,6 +27,8 @@
 #include "misc/cpp/imgui_stdlib.h"
 
 #include <array>
+#include <bit>
+#include <span>
 #include <tuple>
 #include <optional>
 #include <cctype>
@@ -2978,7 +2980,9 @@ namespace ImGuiDrawFunctions {
     constexpr std::pair<PayloadDispatchEntitySetField::Operation, const char *> kSetFieldNumberOperations[] = {
         {PayloadDispatchEntitySetField::SET, "events.operation.set"},
         {PayloadDispatchEntitySetField::ADD, "events.operation.add"},
-        {PayloadDispatchEntitySetField::MULTIPLY, "events.operation.multiply"}
+        {PayloadDispatchEntitySetField::SUBTRACT, "events.operation.subtract"},
+        {PayloadDispatchEntitySetField::MULTIPLY, "events.operation.multiply"},
+        {PayloadDispatchEntitySetField::DIVIDE, "events.operation.divide"}
     };
 
     constexpr std::pair<PayloadDispatchEntitySetField::Operation, const char *> kSetFieldBoolOperations[] = {
@@ -3107,7 +3111,7 @@ namespace ImGuiDrawFunctions {
     // ones, each in ID order.
     // `allowNone` starts the list with "(none)", which sets 0. `allowStates`
     // puts Object State and Instigator State at the top (Set Variable and
-    // conditions only: they aren't variables a UI Text or Set Field can use).
+    // conditions only: they aren't variables a UI Text or Change Component Field can use).
     static bool DrawEventVariableCombo(const char *label, EventVariableID &id, const float width, const bool allowNone = false,
                                        const bool allowStates = false) {
         const Level &level = LevelManager::CurrentLevel();
@@ -4234,7 +4238,7 @@ namespace ImGuiDrawFunctions {
         DrawAddEntryCombo("events.add_placeholder", events, kind, ownerID);
     }
 
-    // ── Set Field ──────────────────────────────────────────────────────────
+    // ── Change Component Field (Set Field in the code) ──────────────────────────────────────────────────────────
 
     // How many components of the type the entity has.
     static int FieldComponentCount(Level &level, const ID owner, const FieldComponent component) {
@@ -4264,6 +4268,21 @@ namespace ImGuiDrawFunctions {
         return 0;
     }
 
+    // Whether Add Component offers it on such an entity.
+    static bool FieldComponentFits(const FieldComponent component, const bool uiEntity) {
+        switch (component) {
+            case FieldComponent::SCRIPT:
+            case FieldComponent::FLIPBOOK: return true;
+            case FieldComponent::UI_TRANSFORM:
+            case FieldComponent::UI_SPRITE:
+            case FieldComponent::UI_TEXT:
+            case FieldComponent::UI_BUTTON:
+            case FieldComponent::UI_TOGGLE: return uiEntity;
+            case FieldComponent::WALL: return false;
+            default: return !uiEntity;
+        }
+    }
+
     static const char *FieldComponentKey(const FieldComponent component) {
         for (const auto &[value, key]: kFieldComponentOptions)
             if (value == component) return key;
@@ -4289,6 +4308,7 @@ namespace ImGuiDrawFunctions {
         std::string label;
         FieldValueKind kind;
         const ScriptPublicField *script = nullptr; // script fields only
+        std::span<const EventFieldOption> options = {}; // an engine field's dropdown
     };
 
     static std::vector<FieldChoice> FieldChoices(Level &level, const ID owner, const FieldComponent component, const int index) {
@@ -4296,7 +4316,7 @@ namespace ImGuiDrawFunctions {
 
         if (component != FieldComponent::SCRIPT) {
             for (const EventFieldInfo &info: EVENT_FIELDS)
-                if (info.component == component) choices.push_back({info.key, Get(info.translationKey), info.kind});
+                if (info.component == component) choices.push_back({info.key, Get(info.translationKey), info.kind, nullptr, info.options});
             return choices;
         }
 
@@ -4315,7 +4335,7 @@ namespace ImGuiDrawFunctions {
         return choices;
     }
 
-    // A script value as a Set Field value.
+    // A script value as a Change Component Field value.
     static FieldValue ScriptValueToField(const ScriptValue &value) {
         FieldValue field;
         std::visit([&]<typename T>(const T &v) {
@@ -4346,9 +4366,56 @@ namespace ImGuiDrawFunctions {
         return ScriptValueToField(choice.script->defaultValue);
     }
 
+    // "X", or "R" for a colour.
+    static const char *FieldChannelName(const FieldValueKind kind, const int channel) {
+        constexpr const char *AXES[] = {"X", "Y", "Z", "W"};
+        constexpr const char *COLORS[] = {"R", "G", "B", "A"};
+        return (kind == FieldValueKind::COLOR || kind == FieldValueKind::COLOR_RGB ? COLORS : AXES)[channel];
+    }
+
+    // Property row: a tick per channel of a vector or colour. One always stays ticked.
+    static void DrawFieldChannelsRow(uint8_t &channels, const FieldValueKind kind) {
+        const int count = FieldChannelCount(kind);
+        if (count <= 1) return;
+
+        Property(Get("events.channels").c_str());
+        for (int i = 0; i < count; ++i) {
+            if (i > 0) ImGui::SameLine();
+            const auto bit = static_cast<uint8_t>(1 << i);
+            bool on = (channels & bit) != 0;
+            if (ImGui::Checkbox(FieldChannelName(kind, i), &on)) {
+                const auto changed = static_cast<uint8_t>(channels ^ bit);
+                if (UsedFieldChannels(kind, changed) != 0) channels = changed;
+            }
+            Tooltip(Get("editor.tooltip.dispatches.set_field_channels").c_str());
+        }
+    }
+
     // The value row(s) for a fixed value of `choice`'s kind.
-    static void DrawFieldValueEditor(FieldValue &value, const FieldChoice &choice, const bool draggable) {
+    static void DrawFieldValueEditor(FieldValue &value, const FieldChoice &choice, const uint8_t channels, const bool draggable) {
         Property(Get("events.value").c_str());
+
+        // Only some channels: a field for each of those.
+        if (const uint8_t used = UsedFieldChannels(choice.kind, channels);
+            used != UsedFieldChannels(choice.kind, ALL_FIELD_CHANNELS)) {
+            float *numbers[] = {&value.number.x, &value.number.y, &value.number.z, &value.number.w};
+            const bool color = choice.kind == FieldValueKind::COLOR || choice.kind == FieldValueKind::COLOR_RGB;
+
+            ImGui::PushMultiItemsWidths(std::popcount(used), ImGui::GetContentRegionAvail().x);
+            bool first = true;
+            for (int i = 0; i < 4; ++i) {
+                if (!(used & (1 << i))) continue;
+                if (!first) ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+                first = false;
+
+                ImGui::PushID(i);
+                const std::string format = std::string(FieldChannelName(choice.kind, i)) + ": %.3f";
+                ImGui::DragFloat("##Channel", numbers[i], color ? 0.005f : 0.1f, 0.0f, color ? 1.0f : 0.0f, format.c_str());
+                ImGui::PopID();
+                ImGui::PopItemWidth();
+            }
+            return;
+        }
 
         switch (choice.kind) {
             case FieldValueKind::FLOAT:
@@ -4382,19 +4449,33 @@ namespace ImGuiDrawFunctions {
                 break;
             case FieldValueKind::TEXTURE:
             case FieldValueKind::SOUND:
+            case FieldValueKind::MODEL:
+            case FieldValueKind::FLIPBOOK:
+            case FieldValueKind::MODEL_ANIMATION:
+            case FieldValueKind::FONT: {
+                const AssetKind asset = choice.kind == FieldValueKind::SOUND ? AssetKind::Sound
+                                      : choice.kind == FieldValueKind::MODEL ? AssetKind::Model
+                                      : choice.kind == FieldValueKind::FLIPBOOK ? AssetKind::Flipbook
+                                      : choice.kind == FieldValueKind::MODEL_ANIMATION ? AssetKind::ModelAnimation
+                                      : choice.kind == FieldValueKind::FONT ? AssetKind::Font : AssetKind::Texture;
                 ImGui::PushID("ValueAsset");
-                MapEditorInternal::DrawAssetField("", value.text,
-                                                  choice.kind == FieldValueKind::SOUND ? AssetKind::Sound : AssetKind::Texture);
+                MapEditorInternal::DrawAssetField("", value.text, asset);
                 ImGui::PopID();
                 break;
+            }
             case FieldValueKind::ENUM: {
                 const int current = static_cast<int>(std::round(value.number.x));
                 std::string preview = std::to_string(current);
+                for (const EventFieldOption &option: choice.options)
+                    if (option.value == current) preview = Get(option.translationKey);
                 if (choice.script)
                     for (const ScriptEnumOption &option: choice.script->enumOptions)
                         if (option.value == current) preview = option.name;
 
                 if (SearchCombo::Begin("##Value", preview.c_str())) {
+                    for (const EventFieldOption &option: choice.options)
+                        if (SearchCombo::Item(Get(option.translationKey).c_str(), option.value == current))
+                            value.number.x = static_cast<float>(option.value);
                     if (choice.script)
                         for (const ScriptEnumOption &option: choice.script->enumOptions)
                             if (SearchCombo::Item(option.name.c_str(), option.value == current))
@@ -4743,8 +4824,17 @@ namespace ImGuiDrawFunctions {
             set.field.clear();
         }
 
-        // Component: the types the owner has, plus the picked one if it
-        // doesn't have it (any more).
+        // Nothing picked yet: start on a component the owner has (a UI entity has no Transform).
+        if (!onWall && set.field.empty() && FieldComponentCount(level, ownerID, set.component) == 0) {
+            for (const auto &[component, key]: kFieldComponentOptions) {
+                if (FieldComponentCount(level, ownerID, component) == 0) continue;
+                set.component = component;
+                set.componentIndex = 0;
+                break;
+            }
+        }
+
+        // Component: the types the owner has, then greyed out the ones it could have.
         if (!onWall) Property(Get("events.component").c_str());
         if (!onWall && SearchCombo::Begin("##Component", Get(FieldComponentKey(set.component)).c_str())) {
             for (const auto &[component, key]: kFieldComponentOptions) {
@@ -4755,6 +4845,20 @@ namespace ImGuiDrawFunctions {
                     set.field.clear();
                 }
                 OptionTooltip(key);
+            }
+
+            const bool uiEntity = FieldComponentCount(level, ownerID, FieldComponent::UI_TRANSFORM) > 0;
+            bool titled = false;
+            for (const auto &[component, key]: kFieldComponentOptions) {
+                if (component == set.component || !FieldComponentFits(component, uiEntity) ||
+                    FieldComponentCount(level, ownerID, component) > 0) continue;
+                if (!titled) SearchCombo::SeparatorText(Get("events.field.not_on_entity").c_str());
+                titled = true;
+
+                // Never picks: Enter in the search box can still press it.
+                SearchCombo::Item(Get(key).c_str(), false, ImGuiSelectableFlags_Disabled);
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip("%s", Get("editor.tooltip.dispatches.set_field_not_on_entity").c_str());
             }
             SearchCombo::End();
         }
@@ -4794,6 +4898,7 @@ namespace ImGuiDrawFunctions {
 
                 set.field = choice.key;
                 set.value = CurrentFieldValue(level, ownerID, set, choice);
+                set.channels = ALL_FIELD_CHANNELS;
 
                 // Keep the operation only where the new kind allows it.
                 const bool numeric = IsNumericFieldKind(choice.kind);
@@ -4821,9 +4926,11 @@ namespace ImGuiDrawFunctions {
         }
         else set.operation = Set::SET;
 
+        DrawFieldChannelsRow(set.channels, choice.kind);
+
         // Value: fixed or a variable (not for asset paths, nor Toggle).
         if (set.operation != Set::TOGGLE) {
-            const bool variableAllowed = choice.kind != FieldValueKind::TEXTURE && choice.kind != FieldValueKind::SOUND;
+            const bool variableAllowed = !IsAssetFieldKind(choice.kind);
             if (!variableAllowed) set.fromVariable = false;
 
             if (variableAllowed) {
@@ -4836,7 +4943,7 @@ namespace ImGuiDrawFunctions {
                 Property(Get("events.variable").c_str());
                 DrawEventVariableCombo("##Variable", set.variable, -FLT_MIN);
             }
-            else DrawFieldValueEditor(set.value, choice, draggable);
+            else DrawFieldValueEditor(set.value, choice, set.channels, draggable);
         }
 
         // Over time.

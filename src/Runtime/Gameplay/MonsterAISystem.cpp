@@ -518,7 +518,7 @@ namespace MonsterAISystem {
 
             if (ai.state == MonsterAIState::DEAD) continue;
 
-            // Health set to 0 by a script or a Set Field, not through Hurt.
+            // Health set to 0 by a script or a dispatch, not through Hurt.
             if (ai.health <= 0.0f) {
                 Die(level, ai, INVALID_ID, queue);
                 continue;

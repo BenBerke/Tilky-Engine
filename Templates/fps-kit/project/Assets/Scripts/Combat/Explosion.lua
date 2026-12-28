@@ -20,8 +20,7 @@ public number shakeReach = 4    -- felt out to this many times its radius
 public bool waitForFrameEvent = false -- go off on the flipbook's Explode frame event, not at once
 
 local function Blast(attacker)
-    -- The Transform's position is at the sprite's bottom, so go up to its middle.
-    local centre = entity.transform.position + Vector3(0, entity.boxSize.y * 0.5, 0)
+    local centre = Aim.Centre(entity)
 
     for _, victim in ipairs(Game.OverlapSphere(centre, radius)) do
         local aim = victim.transform.position + Vector3(0, 24, 0)
@@ -30,7 +29,7 @@ local function Blast(attacker)
         if victim.id ~= entity.id and not victim.collider.isTrigger and Game.LineOfSight(centre, aim) then
             local away = (aim - centre).length
             local closeness = math.max(0, 1 - away / radius)
-            Global.ApplyDamage(victim, math.floor(damage * closeness), attacker, centre)
+            new Hit(math.floor(damage * closeness), attacker, centre):Deal(victim)
 
             -- A static body stays put, whatever hits it. A Doom monster has already
             -- been shoved away from the centre by the damage, as in Doom (no lift).
@@ -54,7 +53,7 @@ function Explode()
     exploded = true
     Blast(attacker)
 
-    local centre = entity.transform.position + Vector3(0, entity.boxSize.y * 0.5, 0)
+    local centre = Aim.Centre(entity)
     if Global.Fx ~= nil then Global.Fx.Blast(centre, radius) end
 
     -- Felt by whichever player is nearest.
@@ -68,8 +67,7 @@ end
 
 -- A rocket leaves its owner here, so monsters know who to blame.
 function Start()
-    local attackers = Global.BlastAttackers
-    attacker = attackers and attackers[entity.id]
-    if attackers then attackers[entity.id] = nil end
+    local orders = Spawn.Take(entity)
+    attacker = orders and orders.owner
     if not waitForFrameEvent then Explode() end
 end

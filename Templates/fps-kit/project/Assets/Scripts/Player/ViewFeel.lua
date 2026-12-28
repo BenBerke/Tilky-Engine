@@ -24,6 +24,7 @@ public number maxShake = 2            -- shakes never add up past this strength
 public number shakeUpDown = 0.7       -- how much of the shake is up and down (1 = as much as side to side)
 public number kickRecovery = 7        -- how fast a recoil kick settles back
 public number maxKick = 8             -- kicks never add up past this many degrees
+public string healthVariable = "Health"
 
 local wasGrounded = true
 local jumpSoundReady = true
@@ -62,7 +63,7 @@ function Update()
     if dt > 0 then UpdateViewOffsets(dt) end
 
     -- The Die dispatch lowers the eye by itself, so step aside.
-    if Game.GetVariable("Health") <= 0 then return end
+    if Game.GetVariable(healthVariable) <= 0 then return end
 
     local body = entity.rigidbody
     local velocity = body.velocity

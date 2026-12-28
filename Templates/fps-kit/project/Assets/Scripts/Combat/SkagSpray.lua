@@ -8,7 +8,7 @@
 -- take the most. That's why you fire it into a crowd and stand where you can see them.
 --
 -- It sits on the SKAG Explosion prefab. Projectile.lua leaves it who fired the ball
--- and which way the ball was going (Global.BlastAttackers / Global.BlastDirections).
+-- and which way the ball was going (see Spawn.lua).
 --
 -- Why this is a script: dispatches can't fan out tracers or roll damage.
 
@@ -26,11 +26,6 @@ local owner = nil
 local direction = nil
 local timer = 0
 local done = false
-
--- The middle of the sprite: the Transform's position is at the sprite's bottom.
-local function Centre()
-    return entity.transform.position + Vector3(0, entity.boxSize.y * 0.5, 0)
-end
 
 -- Radius and height of a body, from its collider and Transform scale.
 local function BodySize(target)
@@ -114,18 +109,10 @@ local function Spray()
 end
 
 function Start()
-    local attackers = Global.BlastAttackers
-    if attackers then
-        owner = attackers[entity.id]
-        attackers[entity.id] = nil
-    end
-    local directions = Global.BlastDirections
-    if directions then
-        direction = directions[entity.id]
-        directions[entity.id] = nil
-    end
+    local orders = Spawn.Take(entity)
+    if orders ~= nil then owner, direction = orders.owner, orders.direction end
 
-    local centre = Centre()
+    local centre = Aim.Centre(entity)
     if Global.Fx ~= nil and scorchRadius > 0 then Global.Fx.Blast(centre, scorchRadius) end
     local viewer = Game.FindNearestWithTag("Player", centre)
     if viewer ~= nil and Global.ShakeView ~= nil then

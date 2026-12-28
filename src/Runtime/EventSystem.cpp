@@ -2650,7 +2650,7 @@ namespace {
         });
     }
 
-    // ── Set Field ───────────────────────────────────────────────────────────
+    // ── Change Component Field ──────────────────────────────────────────────
 
     // One field of one component of an entity.
     struct FieldKey {
@@ -2662,7 +2662,7 @@ namespace {
         bool operator==(const FieldKey&) const = default;
     };
 
-    // A field sliding toward `target` (Set Field over time).
+    // A field sliding toward `target` (Change Component Field over time).
     struct FieldTween {
         FieldKey key;
         FieldValueKind kind;
@@ -2670,9 +2670,13 @@ namespace {
         FieldValue target;
         float speed; // per channel, per second
         bool realTime;
+        uint8_t channels = ALL_FIELD_CHANNELS; // UsedFieldChannels
+        // What the field held after the last step. When it holds something
+        // else now, whoever changed it keeps the channels that don't slide.
+        std::optional<FieldValue> lastSeen;
     };
 
-    // A Set Field's revert: waits for the change to arrive, then
+    // A Change Component Field's revert: waits for the change to arrive, then
     // `waitLeft` seconds, then puts `original` back.
     struct FieldRevert {
         enum Phase { ARRIVING, WAITING, RETURNING };
@@ -2685,6 +2689,7 @@ namespace {
         bool realTime;
         Phase phase = ARRIVING;
         float waitLeft = 0.0f;
+        uint8_t channels = ALL_FIELD_CHANNELS; // UsedFieldChannels
     };
 
     std::vector<FieldTween> fieldTweens;
@@ -2706,6 +2711,25 @@ namespace {
     void Access(int& field, FieldValue* read, const FieldValue* write) {
         if (read) read->number = {static_cast<float>(field), 0.0f, 0.0f, 0.0f};
         if (write) field = static_cast<int>(write->number.x);
+    }
+
+    void Access(unsigned int& field, FieldValue* read, const FieldValue* write) {
+        if (read) read->number = {static_cast<float>(field), 0.0f, 0.0f, 0.0f};
+        if (write) field = static_cast<unsigned int>(std::max(write->number.x, 0.0f));
+    }
+
+    // WriteField has checked that the number is one of the field's options.
+    template <typename Enum> requires std::is_enum_v<Enum>
+    void Access(Enum& field, FieldValue* read, const FieldValue* write) {
+        if (read) read->number = {static_cast<float>(static_cast<int>(field)), 0.0f, 0.0f, 0.0f};
+        if (write) field = static_cast<Enum>(static_cast<int>(write->number.x));
+    }
+
+    // A float kept in low..high.
+    void AccessClamped(float& field, FieldValue* read, const FieldValue* write, const float low,
+                       const float high = std::numeric_limits<float>::max()) {
+        Access(field, read, write);
+        if (write) field = std::clamp(field, low, high);
     }
 
     void Access(bool& field, FieldValue* read, const FieldValue* write) {
@@ -2740,6 +2764,25 @@ namespace {
         if (write) texture.SetColor(write->number);
     }
 
+    // The rotation in degrees, with the turn in Y. ToEulerDegrees keeps Y within
+    // 90 degrees and reads anything further as X and Z turned around as well,
+    // so changing only Y would turn the entity the wrong way.
+    Vector3 ReadableEulerDegrees(const Quaternion& rotation) {
+        constexpr float RAD_TO_DEG = 57.29577951308232f;
+        const Quaternion q = rotation.Normalized();
+        const auto wrap = [](const float degrees) { return std::remainder(degrees, 360.0f); };
+
+        // Only turned around Y.
+        if (std::abs(q.x) < 1e-4f && std::abs(q.z) < 1e-4f) return {0.0f, wrap(2.0f * std::atan2(q.y, q.w) * RAD_TO_DEG), 0.0f};
+
+        Vector3 euler = q.ToEulerDegrees();
+        // Y at 90 degrees: X and Z turn around the same axis, so X takes it all.
+        if (std::abs(euler.y) > 89.75f) return {wrap(2.0f * std::atan2(q.x, q.w) * RAD_TO_DEG), euler.y, 0.0f};
+
+        const Vector3 other = {wrap(euler.x + 180.0f), wrap(180.0f - euler.y), wrap(euler.z + 180.0f)};
+        return std::abs(other.x) + std::abs(other.z) < std::abs(euler.x) + std::abs(euler.z) ? other : euler;
+    }
+
     // Reads (`read`) and/or writes (`write`) one engine field. False if the
     // entity has no such component or the field isn't in EVENT_FIELDS.
     bool AccessEngineField(Level& level, const FieldKey& key, FieldValue* read, const FieldValue* write) {
@@ -2759,12 +2802,13 @@ namespace {
                     return true;
                 }
                 if (field == "rotation") {
-                    Vector3 euler = c->rotation.Normalized().ToEulerDegrees();
+                    Vector3 euler = ReadableEulerDegrees(c->rotation);
                     Access(euler, read, write);
                     if (write) c->rotation = Quaternion::FromEulerDegrees(euler.x, euler.y, euler.z);
                     return true;
                 }
                 if (field == "scale") { Access(c->scale, read, write); return true; }
+                if (field == "heightMode") { Access(c->heightMode, read, write); if (write) c->isDirty = true; return true; }
                 return false;
             }
             case FieldComponent::SPRITE: {
@@ -2773,6 +2817,11 @@ namespace {
                 if (field == "color") { Access(c->color, read, write); return true; }
                 if (field == "isActive") { Access(c->isActive, read, write); return true; }
                 if (field == "offset") { Access(c->offset, read, write); return true; }
+                // The front one, when it has several sides.
+                if (field == "texture") { Access(c->textureFileNames[0], read, write); return true; }
+                if (field == "sideCount") { Access(c->sideCount, read, write); return true; }
+                if (field == "isStatic") { Access(c->isStatic, read, write); return true; }
+                if (field == "shadow") { Access(c->shadow, read, write); return true; }
                 return false;
             }
             case FieldComponent::AUDIO_SOURCE: {
@@ -2786,6 +2835,9 @@ namespace {
                 if (field == "maxDistance") { Access(c->maxDistance, read, write); return true; }
                 if (field == "rollOffFactor") { Access(c->rollOffFactor, read, write); return true; }
                 if (field == "offset") { Access(c->offset, read, write); return true; }
+                if (field == "innerConeAngle") { AccessClamped(c->innerConeAngle, read, write, 0.0f, 360.0f); return true; }
+                if (field == "outerConeAngle") { AccessClamped(c->outerConeAngle, read, write, 0.0f, 360.0f); return true; }
+                if (field == "outerGain") { AccessClamped(c->outerGain, read, write, 0.0f, 1.0f); return true; }
                 return false;
             }
             case FieldComponent::PLAYER_CONTROLLER: {
@@ -2803,7 +2855,7 @@ namespace {
                 if (field == "canJump") { Access(c->canJump, read, write); return true; }
                 if (field == "friction") { Access(c->friction, read, write); return true; }
                 // Removed when movement became Doom's friction: old levels'
-                // Set Field rows still run, reading 0 and changing nothing.
+                // rows still run, reading 0 and changing nothing.
                 if (field == "acceleration" || field == "deceleration") {
                     float removed = 0.0f;
                     Access(removed, read, write);
@@ -2851,6 +2903,24 @@ namespace {
                 if (field == "runFov") { Access(c->runFov, read, write); return true; }
                 if (field == "runFovAmount") { Access(c->runFovAmount, read, write); return true; }
                 if (field == "runFovSpeed") { Access(c->runFovSpeed, read, write); return true; }
+                if (field == "isActive") {
+                    Access(c->isActive, read, write);
+                    if (write && c->isActive) level.ActivatePlayerController(*c); // only one in the level is
+                    return true;
+                }
+                if (field == "canOnlyRunForwards") { Access(c->canOnlyRunForwards, read, write); return true; }
+                if (field == "jumpBufferMs") { Access(c->jumpBufferMs, read, write); return true; }
+                if (field == "coyoteTimeMs") { Access(c->coyoteTimeMs, read, write); return true; }
+                if (field == "viewBobSpeed") { Access(c->viewBobSpeed, read, write); return true; }
+                if (field == "cameraCollision") { Access(c->cameraCollision, read, write); return true; }
+                if (field == "bodyFacing") { Access(c->bodyFacing, read, write); return true; }
+                if (field == "turnBodyWithView") { Access(c->turnBodyWithView, read, write); return true; }
+                if (field == "hideOwnBody") { Access(c->hideOwnBody, read, write); return true; }
+                if (field == "minPitch") { AccessClamped(c->minPitch, read, write, std::numeric_limits<float>::lowest(), c->maxPitch); return true; }
+                if (field == "maxPitch") { AccessClamped(c->maxPitch, read, write, c->minPitch); return true; }
+                if (field == "minYaw") { AccessClamped(c->minYaw, read, write, std::numeric_limits<float>::lowest(), c->maxYaw); return true; }
+                if (field == "maxYaw") { AccessClamped(c->maxYaw, read, write, c->minYaw); return true; }
+                if (field == "useRayType") { Access(c->useRayType, read, write); return true; }
                 return false;
             }
             case FieldComponent::CAMERA: {
@@ -2858,6 +2928,16 @@ namespace {
                 if (!c) return false;
                 if (field == "fov") { Access(c->fov, read, write); return true; }
                 if (field == "smoothStep") { Access(c->smoothStep, read, write); return true; }
+                if (field == "isActive") {
+                    Access(c->isActive, read, write);
+                    if (write && c->isActive) level.ActivateCamera(*c); // only one in the level is
+                    return true;
+                }
+                if (field == "smoothingSpeed") { Access(c->smoothingSpeed, read, write); return true; }
+                if (field == "positionOffset") { Access(c->positionOffset, read, write); return true; }
+                if (field == "rotationOffset") { Access(c->rotationOffset, read, write); return true; }
+                if (field == "nearPlane") { AccessClamped(c->nearPlane, read, write, 0.001f, std::max(c->farPlane - 0.01f, 0.001f)); return true; }
+                if (field == "farPlane") { AccessClamped(c->farPlane, read, write, c->nearPlane + 0.01f); return true; }
                 return false;
             }
             case FieldComponent::COLLIDER: {
@@ -2875,6 +2955,19 @@ namespace {
                 if (field == "offset") { Access(c->offset, read, write); return true; }
                 if (field == "stepSize") { Access(c->stepSize, read, write); return true; }
                 if (field == "maxSlope") { Access(c->maxSlope, read, write); return true; }
+                if (field == "type") {
+                    // SetType moves colliders between partitions.
+                    ColliderType type = c->type;
+                    Access(type, read, write);
+                    if (write) level.colliders.SetType(c->instanceID, type);
+                    return true;
+                }
+                if (field == "meshFile") { Access(c->meshFile, read, write); return true; }
+                if (field == "simplify") {
+                    Access(c->simplify, read, write);
+                    if (write) c->simplify = std::clamp(c->simplify, 0, ComponentCollider::MAX_SIMPLIFY);
+                    return true;
+                }
                 return false;
             }
             case FieldComponent::RIGIDBODY: {
@@ -2884,6 +2977,7 @@ namespace {
                 if (field == "mass") { Access(c->mass, read, write); return true; }
                 if (field == "gravityScale") { Access(c->gravityScale, read, write); return true; }
                 if (field == "friction") { Access(c->friction, read, write); return true; }
+                if (field == "velocity") { Access(c->velocity, read, write); return true; }
                 return false;
             }
             case FieldComponent::MODEL: {
@@ -2891,18 +2985,35 @@ namespace {
                 if (!c) return false;
                 if (field == "offset") { Access(c->offset, read, write); return true; }
                 if (field == "color") { Access(c->color, read, write); return true; }
+                if (field == "fileName") { Access(c->fileName, read, write); return true; }
+                if (field == "culling") { Access(c->culling, read, write); return true; }
+                if (field == "shadow") { Access(c->shadow, read, write); return true; }
                 return false;
             }
             case FieldComponent::FLIPBOOK: {
                 ComponentFlipbook* c = NthComponent(level.flipbooks, owner, index);
                 if (!c) return false;
                 if (field == "speed") { Access(c->speed, read, write); return true; }
+                if (field == "flipbookFileName") {
+                    std::string file = c->flipbookFileName;
+                    Access(file, read, write);
+                    if (write) FlipbookSystem::SetFlipbookFileName(*c, file);
+                    return true;
+                }
+                if (field == "usePriority") { Access(c->usePriority, read, write); return true; }
                 return false;
             }
             case FieldComponent::MODEL_ANIMATION: {
                 ComponentModelAnimation* c = NthComponent(level.modelAnimations, owner, index);
                 if (!c) return false;
                 if (field == "speed") { Access(c->speed, read, write); return true; }
+                if (field == "animationFile") {
+                    std::string file = c->animationFile;
+                    Access(file, read, write);
+                    if (write) ModelAnimationSystem::SetAnimationFile(*c, file);
+                    return true;
+                }
+                if (field == "usePriority") { Access(c->usePriority, read, write); return true; }
                 return false;
             }
             case FieldComponent::PATHFINDER: {
@@ -2944,6 +3055,8 @@ namespace {
                     if (write) c->SetFlag(flag, on);
                     return true;
                 }
+                if (field == "facing") { Access(c->facing, read, write); return true; }
+                if (field == "turning") { Access(c->turning, read, write); return true; }
                 return false;
             }
             case FieldComponent::LIGHT: {
@@ -2958,6 +3071,7 @@ namespace {
                 if (field == "innerAngle") { Access(c->innerAngle, read, write); c->innerAngle = std::clamp(c->innerAngle, 0.0f, MAX_SPOT_ANGLE); return true; }
                 if (field == "outerAngle") { Access(c->outerAngle, read, write); c->outerAngle = std::clamp(c->outerAngle, MIN_SPOT_ANGLE, MAX_SPOT_ANGLE); return true; }
                 if (field == "offset") { Access(c->offset, read, write); return true; }
+                if (field == "type") { Access(c->type, read, write); return true; }
                 return false;
             }
             case FieldComponent::PARTICLE_EMITTER: {
@@ -2975,6 +3089,26 @@ namespace {
                     Access(*value, read, write);
                     return true;
                 }
+                if (field == "burstMin") { Access(c->burstMin, read, write); return true; }
+                if (field == "burstMax") { Access(c->burstMax, read, write); return true; }
+                if (field == "offset") { Access(c->offset, read, write); return true; }
+                if (field == "direction") { Access(c->direction, read, write); return true; }
+                if (field == "animate") { Access(c->animate, read, write); return true; }
+                if (field == "colorStart") { Access(c->colorStart, read, write); return true; }
+                if (field == "colorEnd") { Access(c->colorEnd, read, write); return true; }
+                if (field == "collision") { Access(c->collision, read, write); return true; }
+                if (field == "bounciness") { Access(c->bounciness, read, write); return true; }
+                if (field == "stainColor") { Access(c->stainColor, read, write); return true; }
+                if (field == "stainChance") { AccessClamped(c->stainChance, read, write, 0.0f, 1.0f); return true; }
+                if (field == "drag") { AccessClamped(c->drag, read, write, 0.0f); return true; }
+                if (field == "lifetimeMin") { AccessClamped(c->lifetimeMin, read, write, 0.0f); return true; }
+                if (field == "lifetimeMax") { AccessClamped(c->lifetimeMax, read, write, 0.0f); return true; }
+                if (field == "sizeMin") { AccessClamped(c->sizeMin, read, write, 0.0f); return true; }
+                if (field == "sizeMax") { AccessClamped(c->sizeMax, read, write, 0.0f); return true; }
+                if (field == "sizeEnd") { AccessClamped(c->sizeEnd, read, write, 0.0f); return true; }
+                if (field == "stainSizeMin") { AccessClamped(c->stainSizeMin, read, write, 0.0f); return true; }
+                if (field == "stainSizeMax") { AccessClamped(c->stainSizeMax, read, write, 0.0f); return true; }
+                if (field == "stainLifetime") { AccessClamped(c->stainLifetime, read, write, 0.0f); return true; }
                 return false;
             }
             case FieldComponent::MONSTER_AI: {
@@ -3007,6 +3141,9 @@ namespace {
                     Access(*value, read, write);
                     return true;
                 }
+                if (field == "walkFlipbook") { Access(c->walkFlipbook, read, write); return true; }
+                if (field == "attackFlipbook") { Access(c->attackFlipbook, read, write); return true; }
+                if (field == "dieFlipbook") { Access(c->dieFlipbook, read, write); return true; }
                 return false;
             }
             case FieldComponent::UI_TRANSFORM: {
@@ -3016,6 +3153,9 @@ namespace {
                 if (field == "scale") { Access(c->scale, read, write); return true; }
                 if (field == "rotation") { Access(c->rotation, read, write); return true; }
                 if (field == "opacity") { Access(c->opacity, read, write); return true; }
+                if (field == "anchorMin") { Access(c->anchorMin, read, write); return true; }
+                if (field == "anchorMax") { Access(c->anchorMax, read, write); return true; }
+                if (field == "pivot") { Access(c->pivot, read, write); return true; }
                 return false;
             }
             case FieldComponent::UI_SPRITE: {
@@ -3027,6 +3167,16 @@ namespace {
                 if (field == "fillAmount") { Access(c->fillAmount, read, write); return true; }
                 if (field == "scrollSpeed") { Access(c->scrollSpeed, read, write); return true; }
                 if (field == "drawOrder") { Access(c->drawOrder, read, write); return true; }
+                if (field == "fillWhenEmpty") { Access(c->fillWhenEmpty, read, write); return true; }
+                if (field == "fillMode") { Access(c->fillMode, read, write); return true; }
+                if (field == "fillOrigin") { Access(c->fillOrigin, read, write); return true; }
+                if (field == "fillClockwise") { Access(c->fillClockwise, read, write); return true; }
+                if (field == "fillMax") { Access(c->fillMax, read, write); return true; }
+                if (field == "keepAspect") { Access(c->keepAspect, read, write); return true; }
+                if (field == "tiled") { Access(c->tiled, read, write); return true; }
+                if (field == "tileScale") { AccessClamped(c->tileScale, read, write, 0.01f); return true; }
+                if (field == "flipX") { Access(c->flipX, read, write); return true; }
+                if (field == "flipY") { Access(c->flipY, read, write); return true; }
                 return false;
             }
             case FieldComponent::UI_TEXT: {
@@ -3038,6 +3188,17 @@ namespace {
                 if (field == "fontSize") { Access(c->fontSize, read, write); return true; }
                 if (field == "color") { Access(c->color, read, write); return true; }
                 if (field == "drawOrder") { Access(c->drawOrder, read, write); return true; }
+                if (field == "font") { Access(c->font, read, write); return true; }
+                if (field == "alignX") { Access(c->alignX, read, write); return true; }
+                if (field == "alignY") { Access(c->alignY, read, write); return true; }
+                if (field == "wordWrap") { Access(c->wordWrap, read, write); return true; }
+                if (field == "shrinkToFit") { Access(c->shrinkToFit, read, write); return true; }
+                if (field == "shadow") { Access(c->shadow, read, write); return true; }
+                if (field == "shadowColor") { Access(c->shadowColor, read, write); return true; }
+                if (field == "shadowOffset") { Access(c->shadowOffset, read, write); return true; }
+                if (field == "outline") { Access(c->outline, read, write); return true; }
+                if (field == "outlineColor") { Access(c->outlineColor, read, write); return true; }
+                if (field == "outlineThickness") { AccessClamped(c->outlineThickness, read, write, 0.0f); return true; }
                 return false;
             }
             case FieldComponent::UI_TOGGLE: {
@@ -3050,6 +3211,20 @@ namespace {
                     return true;
                 }
                 if (field == "interactable") { Access(c->interactable, read, write); return true; }
+                if (field == "hoverSound") { Access(c->hoverSound, read, write); return true; }
+                if (field == "clickSound") { Access(c->clickSound, read, write); return true; }
+
+                // offNormalColor, onHoverTexture...
+                for (const auto& [side, looks] : {std::pair<std::string, UIToggleLooks*>{"off", &c->off}, {"on", &c->on}}) {
+                    if (field == side + "NormalColor") { Access(looks->normalColor, read, write); return true; }
+                    if (field == side + "HoverColor") { Access(looks->hoverColor, read, write); return true; }
+                    if (field == side + "PressedColor") { Access(looks->pressedColor, read, write); return true; }
+                    if (field == side + "DisabledColor") { Access(looks->disabledColor, read, write); return true; }
+                    if (field == side + "NormalTexture") { Access(looks->normalTexture, read, write); return true; }
+                    if (field == side + "HoverTexture") { Access(looks->hoverTexture, read, write); return true; }
+                    if (field == side + "PressedTexture") { Access(looks->pressedTexture, read, write); return true; }
+                    if (field == side + "DisabledTexture") { Access(looks->disabledTexture, read, write); return true; }
+                }
                 return false;
             }
             case FieldComponent::UI_BUTTON: {
@@ -3060,6 +3235,12 @@ namespace {
                 if (field == "hoverColor") { Access(c->hoverColor, read, write); return true; }
                 if (field == "pressedColor") { Access(c->pressedColor, read, write); return true; }
                 if (field == "disabledColor") { Access(c->disabledColor, read, write); return true; }
+                if (field == "normalTexture") { Access(c->normalTexture, read, write); return true; }
+                if (field == "hoverTexture") { Access(c->hoverTexture, read, write); return true; }
+                if (field == "pressedTexture") { Access(c->pressedTexture, read, write); return true; }
+                if (field == "disabledTexture") { Access(c->disabledTexture, read, write); return true; }
+                if (field == "hoverSound") { Access(c->hoverSound, read, write); return true; }
+                if (field == "clickSound") { Access(c->clickSound, read, write); return true; }
                 return false;
             }
             case FieldComponent::SCRIPT:
@@ -3103,10 +3284,31 @@ namespace {
             return;
         }
 
+        // A variable's number can be none of the dropdown's options.
+        if (const EventFieldInfo* info = FindEventField(key.component, key.field); info && !info->options.empty()) {
+            const int option = static_cast<int>(value.number.x);
+            if (std::ranges::find(info->options, option, &EventFieldOption::value) == info->options.end()) {
+                spdlog::warn("Change Component Field dispatch on {}: '{}' has no option {}, skipped", key.entityID, key.field, option);
+                return;
+            }
+        }
+
         AccessEngineField(level, key, nullptr, &value);
     }
 
-    // What a Set Field's value is, fixed or from its variable.
+    // Copies `channels` of `from`. A kind without numbers is copied whole.
+    void CopyFieldChannels(FieldValue& to, const FieldValue& from, const FieldValueKind kind, const uint8_t channels) {
+        if (FieldChannelCount(kind) == 0) {
+            to = from;
+            return;
+        }
+        if (channels & 1) to.number.x = from.number.x;
+        if (channels & 2) to.number.y = from.number.y;
+        if (channels & 4) to.number.z = from.number.z;
+        if (channels & 8) to.number.w = from.number.w;
+    }
+
+    // What a Change Component Field's value is, fixed or from its variable.
     FieldValue SetFieldInput(Level& level, const PayloadDispatchEntitySetField& set) {
         if (!set.fromVariable) return set.value;
 
@@ -3120,21 +3322,30 @@ namespace {
         return value;
     }
 
-    // Moves `current` toward `target` by at most `step` per channel. True once there.
-    bool StepFieldToward(FieldValue& current, const FieldValue& target, const int channels, const float step) {
+    // Moves `channels` of `current` toward `target` by at most `step` each. True once there.
+    bool StepFieldToward(FieldValue& current, const FieldValue& target, const uint8_t channels, const float step) {
         float* values[] = {&current.number.x, &current.number.y, &current.number.z, &current.number.w};
         const float targets[] = {target.number.x, target.number.y, target.number.z, target.number.w};
 
         bool arrived = true;
-        for (int i = 0; i < channels; ++i) arrived &= StepToward(*values[i], targets[i], step);
+        for (int i = 0; i < 4; ++i)
+            if (channels & (1 << i)) arrived &= StepToward(*values[i], targets[i], step);
         return arrived;
     }
 
-    // Starts sliding the field to `target`, replacing a slide already running on it.
+    // Stops slides of these channels of the field. Its other ones carry on.
+    void StopFieldTweens(const FieldKey& key, const uint8_t channels) {
+        std::erase_if(fieldTweens, [&](FieldTween& tween) {
+            if (tween.key == key) tween.channels = static_cast<uint8_t>(tween.channels & ~channels);
+            return tween.channels == 0;
+        });
+    }
+
+    // Starts sliding `channels` of the field to `target`, replacing slides already running on them.
     void StartFieldTween(const FieldKey& key, const FieldValueKind kind, const FieldValue& current, const FieldValue& target,
-                         const float speed, const bool realTime) {
-        std::erase_if(fieldTweens, [&](const FieldTween& tween) { return tween.key == key; });
-        fieldTweens.push_back({key, kind, current, target, speed, realTime});
+                         const float speed, const bool realTime, const uint8_t channels) {
+        StopFieldTweens(key, channels);
+        fieldTweens.push_back({key, kind, current, target, speed, realTime, channels, current});
     }
 
     void SetField(Level& level, const ID entityID, const PayloadDispatchEntitySetField& set) {
@@ -3144,37 +3355,43 @@ namespace {
 
         const std::optional<std::pair<FieldValueKind, FieldValue>> read = ReadField(level, key);
         if (!read) {
-            spdlog::warn("Set Field dispatch on entity {}: it has no field '{}' on that component, skipped", entityID, set.field);
+            spdlog::warn("Change Component Field dispatch on entity {}: it has no field '{}' on that component, skipped", entityID, set.field);
             return;
         }
 
         const auto& [kind, current] = *read;
         const FieldValue input = SetFieldInput(level, set);
         const bool numeric = IsNumericFieldKind(kind);
-        const int channels = FieldChannelCount(kind);
+        const uint8_t channels = UsedFieldChannels(kind, set.channels);
+        if (channels == 0) return;
 
         FieldValue target = current;
         switch (set.operation) {
             case Set::SET:
-                target = input;
+                CopyFieldChannels(target, input, kind, channels);
                 break;
             case Set::ADD:
-            case Set::MULTIPLY: {
+            case Set::SUBTRACT:
+            case Set::MULTIPLY:
+            case Set::DIVIDE: {
                 if (!numeric) {
-                    spdlog::warn("Set Field dispatch on entity {}: '{}' isn't a number, so it can't be added to or multiplied", entityID, set.field);
+                    spdlog::warn("Change Component Field dispatch on entity {}: '{}' isn't a number, so it can only be set", entityID, set.field);
                     return;
                 }
                 const float* inputs[] = {&input.number.x, &input.number.y, &input.number.z, &input.number.w};
                 float* values[] = {&target.number.x, &target.number.y, &target.number.z, &target.number.w};
-                for (int i = 0; i < channels; ++i) {
+                for (int i = 0; i < 4; ++i) {
+                    if (!(channels & (1 << i))) continue;
                     if (set.operation == Set::ADD) *values[i] += *inputs[i];
-                    else *values[i] *= *inputs[i];
+                    else if (set.operation == Set::SUBTRACT) *values[i] -= *inputs[i];
+                    else if (set.operation == Set::MULTIPLY) *values[i] *= *inputs[i];
+                    else if (*inputs[i] != 0.0f) *values[i] /= *inputs[i];
                 }
                 break;
             }
             case Set::TOGGLE:
                 if (kind != FieldValueKind::BOOL) {
-                    spdlog::warn("Set Field dispatch on entity {}: '{}' isn't on/off, so it can't be toggled", entityID, set.field);
+                    spdlog::warn("Change Component Field dispatch on entity {}: '{}' isn't on/off, so it can't be toggled", entityID, set.field);
                     return;
                 }
                 target.flag = !current.flag;
@@ -3184,20 +3401,22 @@ namespace {
         const bool slides = set.overTime && numeric && set.speed > 0.0f;
 
         if (set.revert) {
-            // A revert already waiting keeps the value from before its first run.
-            const auto existing = std::ranges::find(fieldReverts, key, &FieldRevert::key);
-            if (existing != fieldReverts.end()) {
-                existing->phase = FieldRevert::ARRIVING;
-                existing->revertAfter = std::max(0.0f, set.revertAfter);
-                existing->speed = slides ? set.speed : 0.0f;
-                existing->realTime = realTimeChain;
-            }
-            else fieldReverts.push_back({key, kind, current, std::max(0.0f, set.revertAfter), slides ? set.speed : 0.0f, realTimeChain});
+            // A revert already waiting keeps the value from before its first
+            // run, for the channels this one changes too.
+            FieldRevert revert{key, kind, current, std::max(0.0f, set.revertAfter), slides ? set.speed : 0.0f, realTimeChain};
+            revert.channels = channels;
+            std::erase_if(fieldReverts, [&](FieldRevert& waiting) {
+                if (waiting.key != key) return false;
+                CopyFieldChannels(revert.original, waiting.original, kind, waiting.channels & channels);
+                waiting.channels = static_cast<uint8_t>(waiting.channels & ~channels);
+                return waiting.channels == 0;
+            });
+            fieldReverts.push_back(std::move(revert));
         }
 
-        if (slides) StartFieldTween(key, kind, current, target, set.speed, realTimeChain);
+        if (slides) StartFieldTween(key, kind, current, target, set.speed, realTimeChain, channels);
         else {
-            std::erase_if(fieldTweens, [&](const FieldTween& tween) { return tween.key == key; });
+            StopFieldTweens(key, channels);
             WriteField(level, key, kind, target);
         }
     }
@@ -3217,8 +3436,21 @@ namespace {
             if (paused(tween.key)) return false;
 
             const float step = tween.speed * (tween.realTime ? realDeltaTime : deltaTime);
-            const bool arrived = StepFieldToward(tween.current, tween.target, FieldChannelCount(tween.kind), step);
+            const uint8_t all = UsedFieldChannels(tween.kind, ALL_FIELD_CHANNELS);
+            const bool partial = tween.channels != all;
+
+            // The channels that don't slide are someone else's to change.
+            if (partial && tween.lastSeen) {
+                const auto now = ReadField(level, tween.key);
+                if (now && now->second != *tween.lastSeen)
+                    CopyFieldChannels(tween.current, now->second, tween.kind, static_cast<uint8_t>(all & ~tween.channels));
+            }
+
+            const bool arrived = StepFieldToward(tween.current, tween.target, tween.channels, step);
             WriteField(level, tween.key, tween.kind, tween.current);
+
+            if (partial)
+                if (const auto now = ReadField(level, tween.key)) tween.lastSeen = now->second;
             return arrived;
         });
 
@@ -3226,7 +3458,9 @@ namespace {
             if (gone(revert.key)) return true;
             if (paused(revert.key)) return false;
 
-            const bool sliding = std::ranges::any_of(fieldTweens, [&](const FieldTween& tween) { return tween.key == revert.key; });
+            const bool sliding = std::ranges::any_of(fieldTweens, [&](const FieldTween& tween) {
+                return tween.key == revert.key && (tween.channels & revert.channels) != 0;
+            });
 
             switch (revert.phase) {
                 case FieldRevert::ARRIVING:
@@ -3242,13 +3476,16 @@ namespace {
                     const std::optional<std::pair<FieldValueKind, FieldValue>> now = ReadField(level, revert.key);
                     if (!now) return true;
 
+                    FieldValue target = now->second;
+                    CopyFieldChannels(target, revert.original, revert.kind, revert.channels);
+
                     if (revert.speed > 0.0f) {
-                        StartFieldTween(revert.key, revert.kind, now->second, revert.original, revert.speed, revert.realTime);
+                        StartFieldTween(revert.key, revert.kind, now->second, target, revert.speed, revert.realTime, revert.channels);
                         revert.phase = FieldRevert::RETURNING;
                         return false;
                     }
 
-                    WriteField(level, revert.key, revert.kind, revert.original);
+                    WriteField(level, revert.key, revert.kind, target);
                     return true;
                 }
 
@@ -3623,7 +3860,7 @@ namespace EventSystem {
             [&](const PayloadDispatchEntitySetField& set) {
                 // A wall's own fields on a wall, components on an entity.
                 if ((set.component == FieldComponent::WALL) != (ownerKind == EventOwnerKind::LINE)) {
-                    spdlog::warn("Set Field dispatch '{}': its component doesn't fit owner {}, skipped", dispatch.name, ownerID);
+                    spdlog::warn("Change Component Field dispatch '{}': its component doesn't fit owner {}, skipped", dispatch.name, ownerID);
                     return;
                 }
                 SetField(level, ownerID, set);
@@ -4590,14 +4827,14 @@ namespace EventSystem {
         for (const FieldTween& tween : fieldTweens)
             tweens.push_back({{"key", FieldKeyJson(tween.key)}, {"kind", static_cast<int>(tween.kind)},
                               {"current", FieldValueJson(tween.current)}, {"target", FieldValueJson(tween.target)},
-                              {"speed", tween.speed}, {"realTime", tween.realTime}});
+                              {"speed", tween.speed}, {"realTime", tween.realTime}, {"channels", tween.channels}});
         state["fieldTweens"] = std::move(tweens);
 
         json reverts = json::array();
         for (const FieldRevert& revert : fieldReverts)
             reverts.push_back({{"key", FieldKeyJson(revert.key)}, {"kind", static_cast<int>(revert.kind)},
                                {"original", FieldValueJson(revert.original)}, {"revertAfter", revert.revertAfter},
-                               {"speed", revert.speed}, {"realTime", revert.realTime},
+                               {"speed", revert.speed}, {"realTime", revert.realTime}, {"channels", revert.channels},
                                {"phase", static_cast<int>(revert.phase)}, {"waitLeft", revert.waitLeft}});
         state["fieldReverts"] = std::move(reverts);
 
@@ -4768,6 +5005,7 @@ namespace EventSystem {
             tween.target = FieldValueFrom(item.at("target"));
             tween.speed = item.value("speed", 0.0f);
             tween.realTime = item.value("realTime", false);
+            tween.channels = UsedFieldChannels(tween.kind, item.value("channels", ALL_FIELD_CHANNELS));
             fieldTweens.push_back(std::move(tween));
         });
 
@@ -4779,6 +5017,7 @@ namespace EventSystem {
             revert.revertAfter = item.value("revertAfter", 0.0f);
             revert.speed = item.value("speed", 0.0f);
             revert.realTime = item.value("realTime", false);
+            revert.channels = UsedFieldChannels(revert.kind, item.value("channels", ALL_FIELD_CHANNELS));
             revert.phase = static_cast<FieldRevert::Phase>(item.value("phase", 0));
             revert.waitLeft = item.value("waitLeft", 0.0f);
             fieldReverts.push_back(std::move(revert));

@@ -20,6 +20,7 @@
 public string enemy = "Pain Lord"     -- the enemies' name, as their prefab is called
 public string signal = "Boss Death"   -- the Lua Signal it fires
 public number delay = 0               -- seconds between the last death and the signal
+public string healthVariable = "Health"
 
 local fired = false
 local waiting = -1
@@ -64,5 +65,5 @@ function FixedUpdate()
         return
     end
 
-    if Game.GetVariable("Health") > 0 and AllDead() then waiting = math.max(delay, 0) end
+    if Game.GetVariable(healthVariable) > 0 and AllDead() then waiting = math.max(delay, 0) end
 end

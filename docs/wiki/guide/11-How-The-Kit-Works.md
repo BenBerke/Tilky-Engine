@@ -104,6 +104,14 @@ Global.ApplyDamage(target, 20, entity)   -- who, how much, and who did it
 That works on enemies too. An enemy's **DoomMonster** script takes the hit, decides whether it flinches and whether to turn on
 its attacker, and lowers the **Health** on its **Monster AI**.
 
+A hit also shoves an enemy away from whoever did it. To choose where the shove comes from, or to leave it out, make a `Hit`:
+
+```lua
+local hit = new Hit(20, entity, explosionCentre)   -- how much, who did it, where it came from
+hit.push = false                                   -- or no shove at all
+hit:Deal(target)
+```
+
 ## How a level starts and ends
 
 ```

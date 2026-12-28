@@ -159,7 +159,7 @@ namespace LevelManager {
         for (Dispatch& dispatch : level.worldSettings.dispatches) f(dispatch);
     }
 
-    // Calls f(text) for script fields and Set Field values that hold a text
+    // Calls f(text) for script fields and Change Component Field values that hold a text
     // or an asset. They can name any asset by its path. Not for scripts,
     // whose names have no extension: those could be any text.
     template <typename F>

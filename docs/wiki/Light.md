@@ -88,7 +88,7 @@ walking past. A Point draws six directions, a Spot of up to 120 degrees only one
 
 ## From events
 
-**Set Field** changes any of its settings, also over time. **Set Component** turns it on and off.
+**Change Component Field** changes any of its settings, also over time. **Set Component** turns it on and off.
 
 ## Lua
 

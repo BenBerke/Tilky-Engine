@@ -19,6 +19,7 @@
 
 public bool canKick = true
 public bool canThrowGrenades = true
+public string healthVariable = "Health"
 public Key kickKey = Key.F
 public Key grenadeKey = Key.G
 
@@ -31,6 +32,7 @@ local useRayType = RayType.Interact -- the Player Controller's Use Ray Type
 -- Kick.
 public int kickDamageMin = 6
 public int kickDamageMax = 14
+public string berserkVariable = "Berserk"
 public number berserkMultiplier = 5     -- damage multiplier while Berserk isn't 0
 public number kickRange = 96
 public number kickForce = 680           -- how hard it shoves, in units per second
@@ -68,12 +70,6 @@ local throwWait = 0
 local throwLeaves = -1
 local actionLeft = 0
 
-local function ViewDirection(yawOffset, pitchOffset)
-    local yaw = mathT.DegToRad(entity.camera.yaw + yawOffset)
-    local pitch = mathT.DegToRad(entity.camera.pitch + pitchOffset)
-    return Vector3(math.sin(yaw) * math.cos(pitch), math.sin(pitch), math.cos(yaw) * math.cos(pitch))
-end
-
 local function ShowAction(flipbook, seconds)
     actionLeft = seconds
     Global.FiringBlocked = true
@@ -96,7 +92,7 @@ local KICK_FAN = { { 0, 0 }, { -14, 0 }, { 14, 0 }, { 0, -16 }, { -14, -16 }, { 
 local function FindKickTarget(eye)
     local wallHit = nil
     for index, angles in ipairs(KICK_FAN) do
-        local direction = ViewDirection(angles[1], angles[2])
+        local direction = Aim.View(entity.camera, angles[1], angles[2])
         -- Only the straight one counts as a shot, for shootable switches.
         local rayType = index == 1 and RayType.Bullet or RayType.General
         local hit = Game.Raycast(eye, direction, kickRange, entity.id, true, rayType)
@@ -144,7 +140,7 @@ local function LandKick()
     end
 
     local damage = mathT.Random(kickDamageMin, kickDamageMax)
-    if Game.GetVariable("Berserk") ~= 0 then damage = damage * berserkMultiplier end
+    if Game.GetVariable(berserkVariable) ~= 0 then damage = damage * berserkMultiplier end
     Global.ApplyDamage(target, damage, entity)
 
     if target:HasTag("Bleeds") then
@@ -158,16 +154,13 @@ end
 local function ThrowGrenade()
     if grenadePrefab == nil then return end
 
-    local direction = ViewDirection(0, 0)
+    local direction = Aim.View(entity.camera)
     local grenade = Game.CreateEntity(grenadePrefab)
-    local start = entity.camera:GetEyePosition() + direction * 20
-    grenade.transform.position = start - Vector3(0, grenade.boxSize.y * 0.5, 0)
-
-    Global.LaunchOrders = Global.LaunchOrders or {}
-    Global.LaunchOrders[grenade.id] = {
+    Aim.PutCentreAt(grenade, entity.camera:GetEyePosition() + direction * 20)
+    Spawn.Give(grenade, {
         owner = entity,
         velocity = direction * throwSpeed + Vector3(0, throwLift, 0) + entity.rigidbody.velocity * 0.5,
-    }
+    })
     Game.SetVariable(ammoVariable, Game.GetVariable(ammoVariable) - 1)
     Audio.Play2D(throwSound)
 end
@@ -193,7 +186,7 @@ local function UseThroughThings()
     if controller == nil or not controller.isActive then return end
 
     local eye = entity.camera:GetEyePosition()
-    local direction = ViewDirection(0, 0)
+    local direction = Aim.View(entity.camera)
     -- Looks without firing anything: where the Player Controller's ray stopped.
     local hit = Game.Raycast(eye, direction, useReach, entity.id, false, RayType.General)
     if hit == nil or not UsePassesThrough(hit.entity) then return end
@@ -234,7 +227,7 @@ function Update()
     Global.FiringBlocked = actionLeft > 0
 
     -- What's already under way finishes, unless you've died.
-    local alive = Game.GetVariable("Health") > 0
+    local alive = Game.GetVariable(healthVariable) > 0
     if kickLands >= 0 then
         kickLands = kickLands - dt
         if kickLands < 0 and alive then LandKick() end

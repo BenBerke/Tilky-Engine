@@ -139,5 +139,5 @@ function Burst()
 end
 ```
 
-The dispatch **Enable / Disable Component** and **Set Field** both work on a Particle Emitter. A
+The dispatch **Enable / Disable Component** and **Change Component Field** both work on a Particle Emitter. A
 disabled entity's emitters fire nothing.

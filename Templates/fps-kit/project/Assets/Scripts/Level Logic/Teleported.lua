@@ -23,6 +23,7 @@ public bool monstersTelefrag = false -- Doom's MAP30: monsters kill what they la
 public number freezeTime = 0.514     -- seconds the player can't move after it. Doom's: 18 tics
 public Entity fogPrefab = nil        -- the flash at both ends (empty = none)
 public number fogAhead = 20          -- the landing flash is this far in front. Doom's: 20
+public string healthVariable = "Health"
 
 local frozenFor = 0
 
@@ -33,7 +34,7 @@ end
 local function IsAlive(e)
     if not e.isValid or not e.enabled then return false end
     if e.monsterAI ~= nil then return e.monsterAI.health > 0 and e.monsterAI.state ~= MonsterAIState.Dead end
-    if IsPlayer(e) then return Game.GetVariable("Health") > 0 end
+    if IsPlayer(e) then return Game.GetVariable(healthVariable) > 0 end
     return false
 end
 

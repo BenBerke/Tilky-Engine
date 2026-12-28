@@ -10,9 +10,10 @@
 -- fire. The picture is the HUD's one Weapon View image (WeaponView.lua), which
 -- shows whichever weapon is up. This script does the rest:
 --   TryFire  -> plays Fire Flipbook, and after Shot Delay fires the shot.
---   The shot -> takes ammo, then rays (Bullets, Melee) or a spawned Projectile.
+--   The shot -> takes ammo, then Attacks.lua fires rays (Bullets, Melee) or a Projectile.
 
 public enum(Bullets, Melee, Projectile) attackType = Bullets
+public string customAttack = ""     -- a class of your own instead of Attack Type (see Attacks.lua)
 public int slot = 1                 -- which number key picks it
 public string ownedVariable = ""    -- 1 = the player has it. Empty: always has it
 public string ammoVariable = ""     -- Empty: needs no ammo
@@ -35,6 +36,8 @@ public int damageMin = 5
 public int damageMax = 15
 public number range = 8000
 public number berserkMultiplier = 1 -- damage multiplier while Berserk isn't 0
+public string berserkVariable = "Berserk"
+public bool pushes = true           -- shoves the monsters it hits, as in Doom. Its chainsaw doesn't
 
 -- Projectile.
 public Entity projectilePrefab = nil
@@ -117,97 +120,25 @@ end
 
 -- ── The shot ────────────────────────────────────────────────────────────────
 
--- Where a shot goes, in degrees: the view's own yaw and pitch, unless autoaim
--- found a monster.
-local aimYaw = 0
-local aimPitch = 0
-
--- A direction from the aim, turned by some degrees.
-local function ViewDirection(yawOffset, pitchOffset)
-    local yaw = mathT.DegToRad(aimYaw + yawOffset)
-    local pitch = mathT.DegToRad(aimPitch + pitchOffset)
-    return Vector3(math.sin(yaw) * math.cos(pitch), math.sin(pitch), math.cos(yaw) * math.cos(pitch))
-end
-
--- The player's WeaponHolder, for its Auto Aim settings. Found once.
-local foundHolder = nil
-local function FindHolder()
-    if foundHolder == nil or not foundHolder.isValid then foundHolder = owner:GetScript("WeaponHolder") end
-    return foundHolder
-end
-
--- Doom's autoaim (P_BulletSlope): look along the view on the map, then a little
--- to each side, for a monster that can be seen at any height. A shot then goes up
--- or down at it. Bullets keep the view's yaw, as in Doom; projectiles also turn
--- toward a monster found to the side. Nothing found: the view's own pitch.
-local AUTOAIM_SIDE_ANGLE = 5.625 -- Doom's 1 << 26
-local function AutoAim(eye, maxRange, turn)
-    aimYaw = owner.camera.yaw
-    aimPitch = owner.camera.pitch
-
-    local holderScript = FindHolder()
-    if not holderScript.isValid or not holderScript.autoAim then return end
-
-    local reach = math.min(maxRange, holderScript.autoAimRange)
-    for _, offset in ipairs({ 0, AUTOAIM_SIDE_ANGLE, -AUTOAIM_SIDE_ANGLE }) do
-        local yaw = mathT.DegToRad(owner.camera.yaw + offset)
-        local hit = Game.Raycast2D(eye, Vector3(math.sin(yaw), 0, math.cos(yaw)), reach, owner.id, true)
-        -- Only monsters pull the aim: a barrel or a prop in the way doesn't.
-        if hit ~= nil and hit.entity ~= nil and hit.entity.monsterAI ~= nil then
-            aimPitch = math.deg(math.atan(hit.position.y - eye.y, hit.distance))
-            if turn then aimYaw = owner.camera.yaw + offset end
-            return
+-- What Custom Attack or Attack Type names, from Attacks.lua. Made at the first shot, and
+-- again if a script changes either field.
+local ATTACK_TYPES = { [0] = "Bullets", [1] = "Melee", [2] = "Projectile" }
+local attack = nil
+local attackName = nil
+local function FindAttack()
+    local name = customAttack ~= "" and customAttack or ATTACK_TYPES[attackType]
+    if attack == nil or name ~= attackName then
+        attackName = name
+        local make = Attack.kinds[name]
+        if make == nil then
+            Debug.Print("Weapon: no attack is called '" .. name .. "' on " .. entity.name)
+            make = Attack.kinds[ATTACK_TYPES[attackType]]
         end
+        attack = make()
+        attack.weapon = entity:GetScript("Weapon")
     end
-end
-
-local function FireRay()
-    local direction = ViewDirection(mathT.RandomF(-spread, spread), mathT.RandomF(-spread, spread) * verticalSpread)
-
-    -- RayType.Bullet also fires any Receive Ray (Bullet) events, so a wall can be
-    -- a shootable switch. Only things with a solid collider stop a shot.
-    local eye = owner.camera:GetEyePosition()
-    local hit = Game.Raycast(eye, direction, range, owner.id, true, RayType.Bullet)
-    if hit == nil then return false end
-
-    local bleeds = hit.entity ~= nil and hit.entity:HasTag("Bleeds")
-    if hit.entity ~= nil and hit.entity.monsterAI ~= nil then
-        local damage = mathT.Random(damageMin, damageMax)
-        if Game.GetVariable("Berserk") ~= 0 then damage = damage * berserkMultiplier end
-        -- Doom's chainsaw doesn't shove what it cuts (DoomMonster.lua's Thrust).
-        Global.NoDamagePush = string.find(entity.name, "Chainsaw", 1, true) ~= nil
-        Global.ApplyDamage(hit.entity, damage, owner)
-        Global.NoDamagePush = false
-    end
-
-    -- Blood carries on the way the shot was going, so it stains what's behind.
-    if Global.Fx ~= nil then
-        if bleeds and Global.Fx.GoreOn() then
-            Global.Fx.Blood(hit.position - direction, direction)
-        elseif not bleeds then
-            Global.Fx.BulletHit(eye, direction, hit)
-        end
-    end
-    return true
-end
-
-local function FireProjectile()
-    local direction = ViewDirection(0, 0)
-    local eye = owner.camera:GetEyePosition()
-
-    -- The shot starts a little ahead of the eye. Pressed against a wall (or a
-    -- monster) that point is already past it, and the shot flew on from behind
-    -- the wall: start it just short of whatever is in the way instead, so it
-    -- hits that.
-    local ahead = projectileStartAhead
-    local blocked = Game.Raycast(eye, direction, ahead + 8, owner.id, true, RayType.Bullet)
-    if blocked ~= nil then ahead = math.max(0, blocked.distance - 8) end
-
-    local start = eye + direction * ahead
-    local shot = Game.CreateEntity(projectilePrefab)
-    shot.transform.position = start - Vector3(0, shot.boxSize.y * 0.5, 0)
-    Global.LaunchOrders = Global.LaunchOrders or {}
-    Global.LaunchOrders[shot.id] = { owner = owner, direction = direction }
+    attack.owner = owner
+    return attack
 end
 
 local function Shoot()
@@ -233,16 +164,8 @@ local function Shoot()
                            right + Vector3(0, 0.6, 0))
     end
 
-    -- Every pellet shares one aim, as in Doom.
-    AutoAim(eye, attackType == 2 and math.huge or range, attackType == 2)
-
-    if attackType == 2 then
-        FireProjectile()
-    else
-        local connected = false
-        for _ = 1, pellets do connected = FireRay() or connected end
-        if connected and hitSound ~= "" then Audio.Play2D(hitSound) end
-    end
+    local connected = FindAttack():Fire(eye)
+    if connected and hitSound ~= "" then Audio.Play2D(hitSound) end
 end
 
 -- ── Each frame ──────────────────────────────────────────────────────────────

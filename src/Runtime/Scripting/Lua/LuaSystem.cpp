@@ -3170,12 +3170,20 @@ namespace {
         }
     };
 
+    // A handle's saved form. One into a prefab (an Entity field holding a prefab, or
+    // something reached through it) also names the prefab: its IDs are the prefab's
+    // own, and mean something else in the level.
+    json HandleJson(const Level* level, json handle) {
+        if (std::string prefab = Prefab::ScriptCopyReference(level); !prefab.empty()) handle["prefab"] = std::move(prefab);
+        return handle;
+    }
+
     // Handles to one component of an entity, saved as owner + instance.
     template <typename Handle>
     bool EncodeInstanceHandle(lua_State* L, const int index, const char* kind, json& out) {
         if (!luau::stack::check<Handle>(L, index)) return false;
         const Handle& handle = luau::stack::get<Handle>(L, index);
-        out = {{"u", kind}, {"id", handle.ownerID}, {"inst", handle.instanceID}};
+        out = HandleJson(handle.level, {{"u", kind}, {"id", handle.ownerID}, {"inst", handle.instanceID}});
         return true;
     }
 
@@ -3276,24 +3284,34 @@ namespace {
                 const Vector4 v = luau::stack::get<Vector4>(L, at);
                 return json{{"u", "Vector4"}, {"v", {v.x, v.y, v.z, v.w}}};
             }
-            if (luau::stack::check<ScriptEntity>(L, at))
-                return json{{"u", "Entity"}, {"id", luau::stack::get<ScriptEntity>(L, at).ownerID}};
+            if (luau::stack::check<ScriptEntity>(L, at)) {
+                const ScriptEntity& handle = luau::stack::get<ScriptEntity>(L, at);
+                return HandleJson(handle.level, {{"u", "Entity"}, {"id", handle.ownerID}});
+            }
             if (luau::stack::check<ScriptBehaviourRef>(L, at)) {
                 const ScriptBehaviourRef& ref = luau::stack::get<ScriptBehaviourRef>(L, at);
-                return json{{"u", "Script"}, {"id", ref.ownerID}, {"inst", ref.instanceID}};
+                return HandleJson(ref.level, {{"u", "Script"}, {"id", ref.ownerID}, {"inst", ref.instanceID}});
             }
-            if (luau::stack::check<ScriptSector>(L, at))
-                return json{{"u", "Sector"}, {"id", luau::stack::get<ScriptSector>(L, at).sectorID}};
+            if (luau::stack::check<ScriptSector>(L, at)) {
+                const ScriptSector& handle = luau::stack::get<ScriptSector>(L, at);
+                return HandleJson(handle.level, {{"u", "Sector"}, {"id", handle.sectorID}});
+            }
             if (luau::stack::check<ScriptSectorFloor>(L, at)) {
                 const ScriptSectorFloor& floor = luau::stack::get<ScriptSectorFloor>(L, at);
-                return json{{"u", "SectorFloor"}, {"id", floor.sectorID}, {"floor", floor.floorIndex}};
+                return HandleJson(floor.level, {{"u", "SectorFloor"}, {"id", floor.sectorID}, {"floor", floor.floorIndex}});
             }
-            if (luau::stack::check<ScriptWall>(L, at))
-                return json{{"u", "Wall"}, {"id", luau::stack::get<ScriptWall>(L, at).wallID}};
-            if (luau::stack::check<ScriptTransform>(L, at))
-                return json{{"u", "Transform"}, {"id", luau::stack::get<ScriptTransform>(L, at).ownerID}};
-            if (luau::stack::check<ScriptUITransform>(L, at))
-                return json{{"u", "UITransform"}, {"id", luau::stack::get<ScriptUITransform>(L, at).ownerID}};
+            if (luau::stack::check<ScriptWall>(L, at)) {
+                const ScriptWall& handle = luau::stack::get<ScriptWall>(L, at);
+                return HandleJson(handle.level, {{"u", "Wall"}, {"id", handle.wallID}});
+            }
+            if (luau::stack::check<ScriptTransform>(L, at)) {
+                const ScriptTransform& handle = luau::stack::get<ScriptTransform>(L, at);
+                return HandleJson(handle.level, {{"u", "Transform"}, {"id", handle.ownerID}});
+            }
+            if (luau::stack::check<ScriptUITransform>(L, at)) {
+                const ScriptUITransform& handle = luau::stack::get<ScriptUITransform>(L, at);
+                return HandleJson(handle.level, {{"u", "UITransform"}, {"id", handle.ownerID}});
+            }
 
             json out;
             if (EncodeInstanceHandle<ScriptAudioSource>(L, at, "AudioSource", out) ||
@@ -3460,6 +3478,17 @@ namespace {
                 return true;
             }
 
+            Level* owner = &this->level;
+            if (const std::string prefab = value.value("prefab", std::string()); !prefab.empty()) {
+                owner = Prefab::GetScriptCopy(prefab);
+                if (owner == nullptr) {
+                    if (warned.insert(prefab).second)
+                        spdlog::warn("Game.LoadGame: the save uses the prefab {}, which isn't there any more; it is left out", prefab);
+                    return false;
+                }
+            }
+
+            Level& level = *owner;
             const ID id = value.value("id", INVALID_ID);
             if (kind == "Entity") { luau::stack::push(L, ScriptEntity{&level, id}); return true; }
             if (kind == "Script") {

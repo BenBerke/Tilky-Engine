@@ -33,7 +33,7 @@ namespace EntityScaleUpgrade {
     //   - else with a Sprite: x = old x / picture width, y = old z / picture
     //     height (old sprites took their height from z), z = the new x;
     //   - else: 1 on every axis (sign kept).
-    // Colliders' sizes and offsets take the difference, and so do Set Field
+    // Colliders' sizes and offsets take the difference, and so do Change Component Field
     // dispatches that set or add to the Transform's or a Collider's scale or
     // offset with a fixed value. UI entities are left alone. Only
     // level.entities from `firstEntity` on are touched.

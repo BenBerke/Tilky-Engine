@@ -709,6 +709,7 @@ inline Str MakeWeaponView(const WeaponSpec& s) {
         v["damageMax"] = s.damageMax;
         v["range"] = s.range;
         v["berserkMultiplier"] = s.berserk;
+        if (s.name == "Chainsaw") v["pushes"] = false; // Doom's chainsaw doesn't shove what it cuts
         if (const auto feel = kFeel.find(s.name); feel != kFeel.end()) {
             v["recoil"] = feel->second.recoil;
             v["shake"] = feel->second.shake;

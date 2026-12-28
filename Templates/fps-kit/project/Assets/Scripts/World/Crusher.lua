@@ -50,6 +50,7 @@ public bool destroyDroppedItems = true -- squeezed items that monsters dropped a
 public string moveSound = "Sounds/World/floor move.wav" -- played over and over while it moves ("" = silent)
 public number moveSoundInterval = 0.2286                -- seconds between them. Doom's: 8 tics
 public string endSound = ""           -- at the top and the bottom. Doom's silent crushers use "Sounds/World/lift stop.wav"
+public string healthVariable = "Health"
 
 -- What it is doing.
 local IDLE, DOWN, UP = 0, -1, 1
@@ -174,7 +175,7 @@ end
 
 local function IsDead(e)
     if e.monsterAI ~= nil then return e.monsterAI.health <= 0 end
-    if IsPlayer(e) then return Game.GetVariable("Health") <= 0 end
+    if IsPlayer(e) then return Game.GetVariable(healthVariable) <= 0 end
     return false
 end
 

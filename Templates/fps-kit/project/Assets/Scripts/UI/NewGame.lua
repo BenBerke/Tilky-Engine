@@ -31,10 +31,11 @@ public string askSignal = "Nightmare Ask"
 public string cancelSignal = "Nightmare Cancel"
 public string backToMainSignal = "Skill Back To Main"
 public string backToLevelsSignal = "Skill Back To Levels"
+public string healthVariable = "Health"
 
 local function StartGame()
     Game.SetVariable(skillVariable, skill)
-    Game.SetVariable("Health", 0)
+    Game.SetVariable(healthVariable, 0)
     local level = Global.NewGameLevel
     Global.NewGameLevel = nil
     if level ~= nil and level ~= "" then Game.LoadLevel(level) else Game.LoadNextLevel() end

@@ -1,8 +1,7 @@
 -- Scripts/Enemies/FireProjectile.lua
 --
--- ONE JOB: makes an enemy fire projectiles. Only enemies that shoot something you
--- can dodge use it. Biting and bullet enemies need no script at all: open the
--- Zombie prefab to see how its events do it.
+-- ONE JOB: makes an enemy fire projectiles, for enemies you build from the engine's own
+-- Monster AI. None of the kit's enemies use it: their brain is DoomMonster.lua.
 --
 -- The enemy's Monster AI decides WHEN to attack and calls OnMissileReady. This
 -- script turns that into shots.
@@ -31,9 +30,8 @@ local function Fire(target)
         local direction = mathT.QuaternionRotate(mathT.QuaternionAngleAxis(Vector3(0, 1, 0), angle), toTarget)
 
         local shot = Game.CreateEntity(projectilePrefab)
-        shot.transform.position = start + direction * 16 - Vector3(0, shot.boxSize.y * 0.5, 0)
-        Global.LaunchOrders = Global.LaunchOrders or {}
-        Global.LaunchOrders[shot.id] = { owner = entity, direction = direction, target = target }
+        Aim.PutCentreAt(shot, start + direction * 16)
+        Spawn.Give(shot, { owner = entity, direction = direction, target = target })
     end
 end
 

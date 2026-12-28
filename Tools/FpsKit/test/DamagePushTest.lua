@@ -1,5 +1,5 @@
 -- Test only, never shipped: Doom's damage thrust (DoomMonster.lua's Thrust) and the
--- chainsaw rule (Global.NoDamagePush). Two imps, both hit for 50, one without the push.
+-- chainsaw rule (Hit.push). Two imps, both hit for 50, one without the push.
 -- Run: PT_PLACE="Prefabs/Enemies/Serpentipede.prefab@-120,300;Prefabs/Enemies/Serpentipede.prefab@120,300"
 --      playtest <project.tilky> "Blank Base Level" <outDir> 120 --lua DamagePushTest
 -- Prints "PUSHTEST ..." lines; the last is "PUSHTEST done N/M".
@@ -44,9 +44,9 @@ function Update()
         Global.ApplyDamage(pushed, 50, entity)
         local v = pushed.rigidbody.velocity
         log("velocity right after", v.x, v.z)
-        Global.NoDamagePush = true
-        Global.ApplyDamage(still, 50, entity)
-        Global.NoDamagePush = false
+        local hit = new Hit(50, entity)
+        hit.push = false
+        hit:Deal(still)
     end
     if frame == 30 + 30 and pushed ~= nil then
         local a, b = away(pushed, startA), away(still, startB)

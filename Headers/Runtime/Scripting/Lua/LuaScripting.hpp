@@ -130,7 +130,7 @@ public:
     // dispatch just moved; `from` is where it stood before. From EventSystem.
     void DispatchTeleport(Level& level, ID entityID, const Vector3& from);
 
-    // Set Field dispatches on script fields (EventSystem::Hooks): the public
+    // Change Component Field dispatches on script fields (EventSystem::Hooks): the public
     // field `field` of the entity's `scriptIndex`-th script, read from / written
     // to its running Lua instance. Int, Float, Bool, String, Vector2/3/4, Enum
     // and Texture fields; nullopt for anything else or a missing instance.

@@ -63,7 +63,7 @@ namespace EntityScaleUpgrade {
             return std::abs(factor.z);
         }
 
-        // Set Field values in the old units: a set or added Transform scale
+        // Change Component Field values in the old units: a set or added Transform scale
         // takes new / old, a Collider's size and offset old / new. Values from
         // event variables and multiplies are left as they are.
         void UpgradeSetFields(Entity& entity, const Vector3& transformFactor, const Vector3& colliderFactor) {

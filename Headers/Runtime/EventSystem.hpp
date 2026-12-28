@@ -43,9 +43,9 @@ namespace EventSystem {
         std::function<void(const Level& level)> resume;
         std::function<void()> quit;
 
-        // Set Field on a script: the entity's `scriptIndex`-th script
+        // Change Component Field on a script: the entity's `scriptIndex`-th script
         // (inspector order). Get gives the public field's kind and current
-        // value, nullopt when there is no such field or Set Field can't
+        // value, nullopt when there is no such field or Change Component Field can't
         // change its type. Set writes it.
         std::function<std::optional<std::pair<FieldValueKind, FieldValue>>(
             Level& level, ID entityID, int scriptIndex, const std::string& field)> getScriptField;
@@ -85,7 +85,7 @@ namespace EventSystem {
     void Stop();
 
     // A saved game's share (GameSaves): trigger counts, timers, waiting
-    // dispatches and flows, cooldowns, doors, lifts, light effects, Set Field
+    // dispatches and flows, cooldowns, doors, lifts, light effects, Change Component Field
     // changes, Move To glides and the last frame's contacts. Restore runs
     // right after Start, on the level the save made.
     [[nodiscard]] nlohmann::json CaptureState(const Level& level);
@@ -202,7 +202,7 @@ namespace EventSystem {
 
     // The value of an engine field (EventFields.hpp) of the entity's
     // `componentIndex`-th component of that type, nullopt if there is no such
-    // component or field. Changes nothing; the editor starts a Set Field's
+    // component or field. Changes nothing; the editor starts a Change Component Field's
     // value from it.
     [[nodiscard]] std::optional<FieldValue> ReadEntityField(Level& level, ID entityID, FieldComponent component,
                                                            int componentIndex, const std::string& field);

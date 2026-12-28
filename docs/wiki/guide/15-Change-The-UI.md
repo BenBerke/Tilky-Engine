@@ -42,7 +42,7 @@ Each part of the HUD watches a variable.
 | **Radiation Suit Tint**, **Vision Goggles Tint** | A full-screen colour while the powerup is on |
 | **Screen Blood Control** | The blood on the view. See [page 18](18-Tune-The-Feel.md#screen-blood). |
 
-**To soften the red flash,** open the **Set Field** dispatch on **Hurt Flash** and lower the last number of its colour. **To remove
+**To soften the red flash,** open the **Change Component Field** dispatch on **Hurt Flash** and lower the last number of its colour. **To remove
 it,** delete the entity's event.
 
 ### Show a number

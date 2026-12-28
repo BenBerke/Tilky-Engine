@@ -132,7 +132,7 @@ instead of being blocked. See [Collider](Collider.md#step-height).
 | **Animation** | `topAnimation`, ... | See [Animated textures](#animated-textures). |
 | Each frame's **Offset**, **Scale**, **Flip**, **Offset / Sec** | `topTextureOffset`, `topTextureScale`, `topScrollSpeed`, ... | Per frame. See [Animated textures](#animated-textures). |
 | **Wall Color** | `color` | Tint, `Vector4`, `0..1` per channel. One for the whole wall. |
-| **Colour** (under each texture) | `topColor`, `bottomColor`, `middleColor` | That piece's own tint, multiplied with the Wall Color. Alpha 0 hides the piece: the sky, or whatever is behind it, shows there. A **Set Field** dispatch on the wall can change any of the four colours, over time too. |
+| **Colour** (under each texture) | `topColor`, `bottomColor`, `middleColor` | That piece's own tint, multiplied with the Wall Color. Alpha 0 hides the piece: the sky, or whatever is behind it, shows there. A **Change Component Field** dispatch on the wall can change any of the four colours, over time too. |
 | **Anchor** | `topAnchor`, `bottomAnchor`, `middleAnchor` | See [Anchor](#anchor). Auto is the top edge for Middle. |
 | **Has Collision** / **Ignored by Raycast** | `middleHasCollision`, `middleIgnoredByRaycast` | Middle only. See [above](#top-bottom-and-middle-textures). |
 | **Upper/Lower Ignored by Raycast** | `upperLowerIgnoredByRaycast` | Raycasts and `LineOfSight` pass through the Top and Bottom parts. |

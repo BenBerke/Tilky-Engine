@@ -524,7 +524,7 @@ function OnDeath(attacker) end
 
 Called by this entity's [Monster AI](MonsterAI.md). It decides, and these are where your attack and
 sounds go: the AI does no attacking itself. `attacker` is `nil` when `Hurt` was called with nobody.
-`OnDeath` also runs when a script or Set Field sets its health to 0, with `attacker` as `nil`.
+`OnDeath` also runs when a script or Change Component Field sets its health to 0, with `attacker` as `nil`.
 
 ## Flipbook frame events
 

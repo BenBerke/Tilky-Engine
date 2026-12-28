@@ -11,8 +11,8 @@ All the kit's enemies are built the same way. Double-click **Prefabs/Enemies/Zom
 | **Collider** and **Rigidbody** | Its body |
 | **Corpse** script | The body it leaves behind |
 
-The **DoomMonster** script copies Doom's monsters closely. Its **Kind** field says which one, such as `Zombieman` or `Imp`. It holds
-Doom's own numbers for each kind in a table called `KINDS`, near the top of `Scripts/Enemies/DoomMonster.lua`.
+The **DoomMonster** script copies Doom's monsters closely. Its **Kind** field says which one, such as `Zombieman` or `Imp`. Each kind is
+a [class](../Classes.md) in `Scripts/Enemies/Monsters`, with Doom's own numbers at the top. `Monster.lua` there holds what they all share.
 
 ## What to change, and where
 
@@ -21,7 +21,7 @@ Doom's own numbers for each kind in a table called `KINDS`, near the top of `Scr
 | Health | **Monster AI > Health** |
 | What it fires | **DoomMonster > Projectile Prefab** |
 | How much its missiles hurt | The **Projectile** script on that projectile, [below](#projectiles) |
-| Speed, bullets, bites, flinching | Its kind in the `KINDS` table |
+| Speed, bullets, bites, flinching | Its class, such as `Scripts/Enemies/Monsters/Imp.lua` |
 | How far it sees | **Monster AI > Sight Range** and **Field Of View** |
 | Whether noise wakes it | **Monster AI > Ambush**: it then waits until it sees you |
 | Whether it starts awake | **Monster AI > Start Awake** |
@@ -109,7 +109,34 @@ This makes a **Fire Lord**: a Serpentipede that's much tougher and throws a Pain
 **For your own pictures,** make a flipbook with one frame for each letter that kind uses. `Animations/Enemies/Serpentipede/Frames.fpk`
 shows how the letters and the 8 viewing angles are laid out.
 
-**For new behaviour,** copy a kind in the `KINDS` table, give it a new name, and type that name in **Kind**.
+## Recipe: an enemy with its own behaviour
+
+A new kind starts from one that exists and says only what's different. This Fire Lord throws three fireballs at once.
+
+1. Right-click `Scripts/Enemies/Monsters` in the Asset Browser, create a script, and name it `FireLord`.
+2. Replace what's in it with this:
+
+```lua
+class FireLord inherits Imp
+    number painChance = 50          -- it rarely flinches
+
+    override function TroopAttack()
+        if self.target == nil then return end
+        self:FaceTarget()
+        self:SpawnMissile(-10)      -- degrees to the side
+        self:SpawnMissile()
+        self:SpawnMissile(10)
+    end
+end
+
+Monster.kinds.FireLord = function() return new FireLord() end
+```
+
+3. On your enemy's **DoomMonster**, set **Kind** to `FireLord`.
+
+The functions have the names Doom gave them: `TroopAttack` is what the Imp does at the end of its throw. The `states` table at the bottom
+of each file says which picture comes when, for how many tics (35 a second), and which function runs with it. A new kind uses the
+`states` of the one it inherits, unless you give it its own.
 
 ## Recipe: a door that opens when the boss dies
 
@@ -129,14 +156,14 @@ To finish the level instead, set **Signal** on the Boss Death prefab to `Exit Le
 
 ## Recipe: stop monsters fighting each other
 
-This needs one small edit to the code. In `Scripts/Enemies/DoomMonster.lua`, find this line:
+This needs one small edit to the code. In `Scripts/Enemies/Monsters/Monster.lua`, find `function TurnsOn(attacker)` and add this as its first
+line:
 
 ```lua
-if (threshold == 0 or def.isVile) and source ~= nil and source.isValid and source.id ~= entity.id
+if attacker ~= nil and attacker.isValid and not attacker:HasTag("Player") then return false end
 ```
 
-Add `and source:HasTag("Player")` to the end of it. Monsters can still hurt each other by accident, but they only ever
-attack the player.
+Monsters can still hurt each other by accident, but they only ever attack the player.
 
 ## The kill count
 

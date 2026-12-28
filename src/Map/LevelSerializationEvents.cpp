@@ -272,7 +272,9 @@ namespace {
         {PayloadDispatchEntitySetField::SET, "set"},
         {PayloadDispatchEntitySetField::ADD, "add"},
         {PayloadDispatchEntitySetField::MULTIPLY, "multiply"},
-        {PayloadDispatchEntitySetField::TOGGLE, "toggle"}
+        {PayloadDispatchEntitySetField::TOGGLE, "toggle"},
+        {PayloadDispatchEntitySetField::SUBTRACT, "subtract"},
+        {PayloadDispatchEntitySetField::DIVIDE, "divide"}
     };
 
     constexpr std::pair<PayloadDispatchSetUIText::Part, const char*> kUITextPartNames[] = {
@@ -595,6 +597,7 @@ namespace {
             j["componentIndex"] = payload.componentIndex;
             j["field"] = payload.field;
             j["operation"] = EnumName(kSetFieldOperationNames, payload.operation);
+            j["channels"] = payload.channels;
             j["fromVariable"] = payload.fromVariable;
             j["variable"] = payload.variable;
             j["number"] = {payload.value.number.x, payload.value.number.y, payload.value.number.z, payload.value.number.w};
@@ -937,6 +940,7 @@ namespace {
             ReadOptional(j, "componentIndex", payload.componentIndex);
             ReadOptional(j, "field", payload.field);
             ReadOptionalEnum(j, "operation", kSetFieldOperationNames, payload.operation);
+            ReadOptional(j, "channels", payload.channels); // none in older levels: all of them
             ReadOptional(j, "fromVariable", payload.fromVariable);
             ReadOptional(j, "variable", payload.variable);
             if (j.contains("number")) {

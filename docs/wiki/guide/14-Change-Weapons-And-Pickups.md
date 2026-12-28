@@ -37,6 +37,7 @@ Open a prefab in `Prefabs/Weapons/In Hand` and look at its **Weapon** script.
 | Field | What it does |
 |---|---|
 | **Attack Type** | `Bullets`, `Melee` or `Projectile` |
+| **Custom Attack** | An attack you wrote, instead of **Attack Type**. See [below](#recipe-a-weapon-that-does-something-new). |
 | **Slot** | Which number key selects it. Press the key again for the next weapon in the slot. |
 | **Owned Variable** | The variable that says the player has it |
 | **Ammo Variable**, **Ammo Per Shot** | What it uses, and how much |
@@ -49,6 +50,7 @@ Open a prefab in `Prefabs/Weapons/In Hand` and look at its **Weapon** script.
 | **Damage Min**, **Damage Max** | Damage of each pellet |
 | **Range** | How far it reaches |
 | **Berserk Multiplier** | Extra damage with Berserk. The Fist has 10. |
+| **Pushes** | Whether hits shove enemies back. Off for the Chainsaw, as in Doom. |
 | **Projectile Prefab** | What it fires, if it's a `Projectile` weapon |
 | **Ready Flipbook**, **Fire Flipbook** | Its animations |
 | **Trigger Sound**, **Fire Sound**, **Hit Sound** | Its sounds |
@@ -75,6 +77,29 @@ This makes an auto-shotgun on key 8.
 
 The order in **WeaponHolder** matters. When you run out of ammo, the game picks the weapon furthest down the list that has ammo and **Use
 As Fallback** on.
+
+## Recipe: a weapon that does something new
+
+What comes out of a weapon is a [class](../Classes.md) in `Scripts/Weapons/Attacks.lua`. This one fires two projectiles side by side.
+
+1. Create a script named `TwinRockets` in `Scripts/Weapons`, and replace what's in it with this:
+
+```lua
+class TwinRockets inherits ProjectileAttack
+    override function Fire(eye)
+        self:AutoAim(eye, math.huge, true)
+        self:Launch(eye, -5)       -- degrees to the side
+        self:Launch(eye, 5)
+        return false
+    end
+end
+
+Attack.kinds.TwinRockets = function() return new TwinRockets() end
+```
+
+2. Duplicate **In Hand/Rocket Launcher**, and set its **Custom Attack** to `TwinRockets`.
+
+The weapon still does the timing, the ammo, the animation and the sounds.
 
 ## Recipe: a new kind of ammo
 

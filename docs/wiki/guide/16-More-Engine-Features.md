@@ -47,7 +47,7 @@ This page is a reference. Skim it to see what's possible, and come back when you
 |---|---|
 | **Sectors** | Door, Lift, Raise Stairs, Move to Height, Move floor to ceiling, Move ceiling to floor, Stop Movement, Set Light, Light Effect, Set Texture, Teleport Entities Inside |
 | **Walls and linedefs** | Set Color, Set Texture, Set Collision, Enable / Disable Linedef, Teleport Entity |
-| **Entities** | Enable, Disable, Destroy, Teleport, Move To, Change Velocity, Add / Remove Tag, Enable / Disable Component, Set Sprite, Play Flipbook, Stop Flipbook, Play Model Animation, Stop Model Animation, Set Field, Pathfinder, Monster AI |
+| **Entities** | Enable, Disable, Destroy, Teleport, Move To, Change Velocity, Add / Remove Tag, Enable / Disable Component, Set Sprite, Play Flipbook, Stop Flipbook, Play Model Animation, Stop Model Animation, Change Component Field, Pathfinder, Monster AI |
 | **UI** | Set UI Text, Show Message |
 | **Making things** | Spawn Prefab, Emit Particles, Play Sound, Music, Noise Alert |
 | **The game** | Load Level, Save Game, Load Game, Clear Saved States, Pause Game, Resume Game, Quit Game |
@@ -55,7 +55,8 @@ This page is a reference. Skim it to see what's possible, and come back when you
 
 A few need explaining:
 
-- **Set Field** changes almost any setting on a component while the game runs, such as a camera's **FOV**. **Over Time** changes it
+- **Change Component Field** changes almost any setting on a component while the game runs, such as a camera's **FOV**: set it,
+  or add, subtract, multiply or divide. **Channels** picks which parts of a position or colour change. **Over Time** changes it
   gradually, at the **Speed** you set, and **Revert** changes it back afterwards.
 - **Move to Height** moves a floor or ceiling anywhere. Its **Move Finished** event tells you when it arrives.
 - **Raise Stairs** turns a row of sectors into stairs, one step at a time.
@@ -133,7 +134,8 @@ The kit's scripts are good to learn from, because each one does a single job and
 | To learn about | Read |
 |---|---|
 | A short, complete script | `Scripts/Level Logic/Teleporter.lua` |
-| Rays and damage | `Scripts/Weapons/Weapon.lua` |
+| Rays and damage | `Scripts/Weapons/Attacks.lua` |
+| Classes | `Scripts/Enemies/Monsters/Imp.lua`, then `Monster.lua` beside it |
 | Moving things | `Scripts/Combat/Projectile.lua` |
 | Hurting everything in an area | `Scripts/Combat/Explosion.lua` |
 | Changing a sector | `Scripts/World/Crusher.lua` |
