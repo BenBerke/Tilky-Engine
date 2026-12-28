@@ -409,9 +409,11 @@ Contributions are welcome: bug reports, feature requests, documentation, transla
 
 **Translations:**
 
-* **Ilya Brezhnev:** Russian and Kazakh
-* **ThatGuyMiki:** Polish
-* **ZainX38:** Spanish
+* **Ilya Brezhnev**: Russian & Kazakh
+* **ThatGuyMiki**: Polish
+* **ZainX38**: Spanish
+* **Hex**: Bulgarian
+* **Berke Memioğlu**: English & Turkish
 
 ## 📄 License
 
