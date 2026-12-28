@@ -289,7 +289,7 @@ New to the engine? Start with the **[Beginner's Guide](https://github.com/BenBer
 | **UI**                        | Dear ImGui, ImGuiColorTextEdit        |
 | **Audio**                     | OpenAL, dr_libs, stb_vorbis, ymfm, TinySoundFont |
 | **Scripting**                 | Luau                                  |
-| **Assets**                    | SDL3_image, FreeType, Assimp          |
+| **Assets**                    | SDL3_image, FreeType, Assimp, meshoptimizer |
 | **Serialization and Logging** | nlohmann/json, spdlog                 |
 | **Downloads and Archives**    | cpr, minizip-ng                       |
 | **Profiling**                 | Tracy                                 |

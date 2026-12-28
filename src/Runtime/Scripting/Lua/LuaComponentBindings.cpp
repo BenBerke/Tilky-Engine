@@ -271,6 +271,7 @@ namespace {
             Prop("stepSize", "number", false, "Max step-up height in world units, not scaled by the Transform."),
             Prop("maxSlope", "number", false, "Steepest floor in degrees the collider can stand on. Steeper floors aren't ground: the body slides down."),
             Prop("meshFile", "string", false, "Mesh only: the model file it takes its shape from, relative to Assets, with extension (e.g. \"Models/house_collision.glb\"). Empty uses the Entity's first Model."),
+            Prop("simplify", "integer", false, "Mesh only: percent of its triangles to leave out, 0 to 99. Changing it rebuilds the shape, which can take a moment for a detailed model."),
         }));
 
         RegisterType(Type("PlayerController", "First-person player movement/look component.", {

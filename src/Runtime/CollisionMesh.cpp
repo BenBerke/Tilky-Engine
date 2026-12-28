@@ -3,12 +3,16 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cfloat>
+#include <chrono>
 #include <filesystem>
+#include <future>
 #include <limits>
 #include <map>
 #include <unordered_map>
 #include <utility>
 
+#include <meshoptimizer.h>
 #include <spdlog/spdlog.h>
 #include <tracy/Tracy.hpp>
 
@@ -183,6 +187,9 @@ namespace {
         const float bottomAway = Dot(bottom - triangle.a, out);
         const float topAway = Dot(top - triangle.a, out);
 
+        // All of it on one side, too far from even the triangle's plane.
+        if (std::min(bottomAway, topAway) >= body.radius + margin) return false;
+
         const auto through = [&](const Vector3& at) {
             contact.normal = out;
             contact.point = at;
@@ -295,6 +302,125 @@ namespace {
         contact.depth = bestDepth;
         contact.point = ClosestOnTriangle(centre, triangle);
         return true;
+    }
+
+    // A detailed model has hundreds of tiny triangles against a body, and the
+    // deepest one pushing some way stands for all that push about the same
+    // way. Sorted, the deepest first, before and after.
+    void MergeContacts(std::vector<CollisionMeshes::Contact>& contacts) {
+        constexpr float SAME_WAY = 0.97f; // within 14 degrees
+        constexpr float SAME_FACE = 0.1f; // a step's side and its top stay apart
+
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < contacts.size(); ++i) {
+            const CollisionMeshes::Contact contact = contacts[i];
+            const bool merged = std::any_of(contacts.begin(), contacts.begin() + static_cast<std::ptrdiff_t>(kept), [&](const CollisionMeshes::Contact& other) {
+                return Dot(contact.normal, other.normal) > SAME_WAY && std::abs(contact.faceY - other.faceY) < SAME_FACE;
+            });
+            if (!merged) contacts[kept++] = contact;
+        }
+        contacts.resize(kept);
+    }
+
+    // Every contact of a round body that MergeContacts would keep. A detailed
+    // model has thousands of triangles within reach of one, so whatever can
+    // only push about the same way as a contact it already has, and no
+    // deeper, is left out without looking at its triangles.
+    void FindRoundContacts(const MeshPlacement& placement, const CollisionMeshes::Shape& body, const float margin,
+                           std::vector<CollisionMeshes::Contact>& contacts) {
+        const float reach = body.radius + margin;
+        const float lowCentre = body.base.y + body.radius;
+        const float highCentre = std::max(lowCentre, body.base.y + body.height - body.radius);
+
+        // How far a box in the world is from the body's middle line.
+        const auto gapTo = [&](const Vector3& centre, const Vector3& half) {
+            const float x = std::max(0.0f, std::abs(centre.x - body.base.x) - half.x);
+            const float y = std::max({0.0f, centre.y - half.y - highCentre, lowCentre - centre.y - half.y});
+            const float z = std::max(0.0f, std::abs(centre.z - body.base.z) - half.z);
+            return std::sqrt(x * x + y * y + z * z);
+        };
+
+        // The way out from a point is towards the nearest point of the middle
+        // line, and between two points it changes by no more than they are
+        // apart: that bounds which way anything in the box can push.
+        const auto covered = [&](const Vector3& centre, const Vector3& half, const float gap) {
+            const Vector3 out = {body.base.x - centre.x, std::clamp(centre.y, lowCentre, highCentre) - centre.y, body.base.z - centre.z};
+            const float distanceSq = Vector3Math::LengthSquared(out);
+            const float ballSq = Vector3Math::LengthSquared(half);
+            constexpr float SIN_LIMIT = 0.12f; // 7 of the 14 degrees merging allows
+            constexpr float COS_LIMIT = 0.9926f;
+            if (ballSq > distanceSq * SIN_LIMIT * SIN_LIMIT) return false;
+
+            const float inverse = 1.0f / std::sqrt(distanceSq);
+            const float deepest = body.radius - gap;
+            return std::ranges::any_of(contacts, [&](const CollisionMeshes::Contact& contact) {
+                // One on a gentle face doesn't stand for a step's side.
+                return contact.depth >= deepest - 1e-3f && contact.faceY < 0.5f && Dot(contact.normal, out) * inverse > COS_LIMIT;
+            });
+        };
+
+        const CollisionMesh& mesh = *placement.mesh;
+        const auto boxOf = [&](const CollisionMesh::Node& node, Vector3& centre, Vector3& half) {
+            const Vector3 h = (node.max - node.min) * 0.5f;
+            centre = placement.ToWorld((node.min + node.max) * 0.5f);
+            const Vector3 (&c)[3] = placement.columns;
+            half = {std::abs(c[0].x) * h.x + std::abs(c[1].x) * h.y + std::abs(c[2].x) * h.z,
+                    std::abs(c[0].y) * h.x + std::abs(c[1].y) * h.y + std::abs(c[2].y) * h.z,
+                    std::abs(c[0].z) * h.x + std::abs(c[1].z) * h.y + std::abs(c[2].z) * h.z};
+        };
+
+        struct Entry {
+            std::uint32_t node;
+            float gap;
+            Vector3 centre, half;
+        };
+        const auto entryFor = [&](const std::uint32_t index) {
+            Entry entry{index, 0.0f, {}, {}};
+            boxOf(mesh.nodes[index], entry.centre, entry.half);
+            entry.gap = gapTo(entry.centre, entry.half);
+            return entry;
+        };
+
+        std::array<Entry, 64> stack;
+        std::size_t size = 0;
+        stack[size++] = entryFor(0);
+
+        while (size > 0) {
+            const Entry entry = stack[--size];
+            if (entry.gap >= reach || covered(entry.centre, entry.half, entry.gap)) continue;
+
+            const CollisionMesh::Node& node = mesh.nodes[entry.node];
+            if (node.count == 0) {
+                // The nearer half first: the deeper the first contacts are,
+                // the more they rule out.
+                const Entry left = entryFor(entry.node + 1), right = entryFor(node.right);
+                const bool leftFirst = left.gap <= right.gap;
+                stack[size++] = leftFirst ? right : left;
+                stack[size++] = leftFirst ? left : right;
+                continue;
+            }
+
+            for (std::uint32_t i = node.first; i < node.first + node.count; ++i) {
+                const CollisionMesh::Triangle& local = mesh.triangles[i];
+                const CollisionMesh::Triangle triangle{placement.ToWorld(local.a), placement.ToWorld(local.b), placement.ToWorld(local.c)};
+                const Vector3 low = Min(triangle.a, Min(triangle.b, triangle.c)), high = Max(triangle.a, Max(triangle.b, triangle.c));
+                const Vector3 centre = (low + high) * 0.5f, half = (high - low) * 0.5f;
+                const float gap = gapTo(centre, half);
+                if (gap >= reach || covered(centre, half, gap)) continue;
+
+                Vector3 face;
+                CollisionMeshes::Contact contact;
+                if (!FaceNormal(triangle, face) || !CapsuleContact(body, triangle, face, margin, contact)) continue;
+                contact.faceY = std::abs(face.y);
+
+                // Deeper than one that pushes the same way: takes its place.
+                const auto same = std::ranges::find_if(contacts, [&](const CollisionMeshes::Contact& other) {
+                    return contact.depth >= other.depth && std::abs(contact.faceY - other.faceY) < 0.1f && Dot(contact.normal, other.normal) > 0.999f;
+                });
+                if (same != contacts.end()) *same = contact;
+                else contacts.push_back(contact);
+            }
+        }
     }
 
     // Möller-Trumbore, both sides. The distance along the ray.
@@ -419,6 +545,63 @@ namespace {
         }
 
         mesh->Build();
+        mesh->fullCount = mesh->triangles.size();
+        return mesh;
+    }
+
+    // The mesh with about `percent` of its triangles left out.
+    std::shared_ptr<const CollisionMesh> Simplified(const CollisionMesh& full, const int percent) {
+        ZoneScopedN("Simplify collision mesh");
+
+        // Corners in the same place are one: a model repeats a vertex wherever
+        // its normal or texture changes, and the shape would come apart there.
+        struct KeyHash {
+            std::size_t operator()(const std::array<int, 3>& key) const {
+                return static_cast<std::size_t>(key[0]) * 73856093u ^ static_cast<std::size_t>(key[1]) * 19349663u ^
+                       static_cast<std::size_t>(key[2]) * 83492791u;
+            }
+        };
+        std::unordered_map<std::array<int, 3>, unsigned int, KeyHash> found;
+        std::vector<Vector3> points;
+        std::vector<unsigned int> indices;
+        found.reserve(full.triangles.size());
+        indices.reserve(full.triangles.size() * 3);
+
+        const auto indexOf = [&](const Vector3& v) {
+            const std::array<int, 3> key = {static_cast<int>(std::lround(v.x * 1e5f)), static_cast<int>(std::lround(v.y * 1e5f)),
+                                            static_cast<int>(std::lround(v.z * 1e5f))};
+            const auto [it, added] = found.try_emplace(key, static_cast<unsigned int>(points.size()));
+            if (added) points.push_back(v);
+            return it->second;
+        };
+
+        for (const CollisionMesh::Triangle& triangle : full.triangles) {
+            const unsigned int a = indexOf(triangle.a), b = indexOf(triangle.b), c = indexOf(triangle.c);
+            if (a != b && b != c && c != a) indices.insert(indices.end(), {a, b, c});
+        }
+
+        // Any error is fine, the user picks how far to go. Pieces too small
+        // to matter by then go whole. A box's worth always stays.
+        const std::size_t target = std::max<std::size_t>(12, full.triangles.size() * static_cast<std::size_t>(100 - percent) / 100) * 3;
+        std::vector<unsigned int> kept(indices.size());
+        const auto simplify = [&](const unsigned int options) {
+            return meshopt_simplify(kept.data(), indices.data(), indices.size(), &points[0].x, points.size(), sizeof(Vector3),
+                                    std::min(target, indices.size()), FLT_MAX, options);
+        };
+        // In a model made of a few simple pieces, every piece can be too
+        // small: then they all stay.
+        std::size_t left = simplify(meshopt_SimplifyPrune);
+        if (left < std::min(target, indices.size()) * 3 / 4) left = simplify(0);
+        kept.resize(left);
+
+        auto mesh = std::make_shared<CollisionMesh>();
+        mesh->fitScale = full.fitScale;
+        mesh->fitOffset = full.fitOffset;
+        mesh->fullCount = full.fullCount;
+        mesh->triangles.reserve(kept.size() / 3);
+        for (std::size_t i = 0; i + 2 < kept.size(); i += 3)
+            mesh->triangles.push_back({points[kept[i]], points[kept[i + 1]], points[kept[i + 2]]});
+        mesh->Build();
         return mesh;
     }
 
@@ -426,6 +609,42 @@ namespace {
         std::shared_ptr<const CollisionMesh> mesh; // nullptr = failed
         std::string error;
         fs::file_time_type writeTime{};
+        std::map<int, std::shared_ptr<const CollisionMesh>> simplified; // by percent
+
+        // The one being made in the background, and the last one that was.
+        std::future<std::shared_ptr<const CollisionMesh>> making;
+        int makingPercent = 0;
+        std::shared_ptr<const CollisionMesh> latest;
+
+        // Without `wait` it's made in the background, and until then it's the
+        // last one made, or the exact shape: the editor's slider goes through
+        // many while it's dragged.
+        std::shared_ptr<const CollisionMesh> At(const int percent, const bool wait) {
+            if (percent <= 0 || mesh == nullptr) return mesh;
+
+            const auto done = [&] { return making.valid() && (wait || making.wait_for(std::chrono::seconds(0)) == std::future_status::ready); };
+            if (done()) Keep(makingPercent, making.get());
+            if (const auto it = simplified.find(percent); it != simplified.end()) return it->second;
+
+            if (wait) return Keep(percent, Simplified(*mesh, percent));
+
+            if (!making.valid()) {
+                makingPercent = percent;
+                making = std::async(std::launch::async, [full = mesh, percent] { return Simplified(*full, percent); });
+            }
+            return latest != nullptr ? latest : mesh;
+        }
+
+    private:
+        std::shared_ptr<const CollisionMesh> Keep(const int percent, std::shared_ptr<const CollisionMesh> made) {
+            if (made->triangles.empty()) made = mesh;
+            latest = nullptr;
+            // Only the ones in use stay.
+            std::erase_if(simplified, [](const auto& entry) { return entry.second.use_count() == 1; });
+            simplified[percent] = made;
+            latest = made;
+            return made;
+        }
     };
 
     // By model reference, for the project whose Assets folder is `cacheRoot`.
@@ -446,7 +665,7 @@ namespace {
     }
 
     // nullptr while it's being read.
-    const LoadedMesh* Find(const std::string& fileName, const bool wait) {
+    LoadedMesh* Find(const std::string& fileName, const bool wait) {
         if (const auto it = cache.find(fileName); it != cache.end()) return &it->second;
 
         const fs::file_time_type writeTime = WriteTime(fileName);
@@ -539,8 +758,8 @@ namespace CollisionMeshes {
                 collider.meshFitScale = 1.0f;
                 collider.meshFitOffset = {0.0f, 0.0f, 0.0f};
 
-                const LoadedMesh* loaded = file.empty() ? nullptr : Find(file, ask);
-                collider.mesh = loaded != nullptr ? loaded->mesh : nullptr;
+                LoadedMesh* loaded = file.empty() ? nullptr : Find(file, ask);
+                collider.mesh = loaded != nullptr ? loaded->At(std::clamp(collider.simplify, 0, ComponentCollider::MAX_SIMPLIFY), ask) : nullptr;
 
                 // A simpler version of the visible model, made around it: each
                 // was fitted in the 1-unit box by its own size, so go through
@@ -612,23 +831,24 @@ namespace CollisionMeshes {
 
     void FindContacts(const MeshPlacement& mesh, const Shape& body, const float margin, std::vector<Contact>& contacts) {
         contacts.clear();
+        if (mesh.mesh == nullptr || mesh.mesh->nodes.empty()) return;
 
-        Vector3 low, high;
-        BoundsOf(body, margin, low, high);
+        if (body.isBox) {
+            Vector3 low, high;
+            BoundsOf(body, margin, low, high);
 
-        ForEachNear(mesh, low, high, [&](const CollisionMesh::Triangle& triangle) {
-            Vector3 face;
-            if (!FaceNormal(triangle, face)) return;
-
-            Contact contact;
-            if (body.isBox ? BoxContact(body, triangle, face, margin, contact) : CapsuleContact(body, triangle, face, margin, contact))
-            {
+            ForEachNear(mesh, low, high, [&](const CollisionMesh::Triangle& triangle) {
+                Vector3 face;
+                Contact contact;
+                if (!FaceNormal(triangle, face) || !BoxContact(body, triangle, face, margin, contact)) return;
                 contact.faceY = std::abs(face.y);
                 contacts.push_back(contact);
-            }
-        });
+            });
+        }
+        else FindRoundContacts(mesh, body, margin, contacts);
 
         std::ranges::sort(contacts, [](const Contact& a, const Contact& b) { return a.depth > b.depth; });
+        MergeContacts(contacts);
     }
 
     bool FindDeepest(const MeshPlacement& mesh, const Shape& body, Contact& contact) {
@@ -736,6 +956,11 @@ namespace CollisionMeshes {
         ForEachNear(mesh, {body.base.x - reachX - BEHIND, lowest, body.base.z - reachZ - BEHIND},
                     {body.base.x + reachX + BEHIND, highest, body.base.z + reachZ + BEHIND}, [&](const CollisionMesh::Triangle& triangle) {
             Vector3 face;
+            // All of it outside: almost every triangle of a detailed model.
+            const float a = Dot(into, triangle.a), b = Dot(into, triangle.b), c = Dot(into, triangle.c);
+            if (std::min({a, b, c}) > at + BEHIND || std::max({a, b, c}) < at - IN_FRONT) return;
+            // Nor one that couldn't raise the step found so far.
+            if (top.has_value() && std::max({triangle.a.y, triangle.b.y, triangle.c.y}) <= *top) return;
             if (!FaceNormal(triangle, face) || std::abs(face.y) < minNormalY) return;
 
             polygon.assign({triangle.a, triangle.b, triangle.c});

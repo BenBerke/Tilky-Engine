@@ -39,6 +39,7 @@ struct CollisionMesh {
     std::vector<Triangle> triangles; // in the nodes' order
     std::vector<Node> nodes;         // the first is the whole mesh
     std::vector<Edge> edges;         // its outline: no lines across flat faces
+    std::size_t fullCount = 0;       // triangles before simplifying
 
     // ModelRig::normalization: how the file's own units were fitted in the box.
     float fitScale = 1.0f;
@@ -67,7 +68,7 @@ struct MeshPlacement {
 
 namespace CollisionMeshes {
     // Gives every Mesh collider its mesh: its own Collision Model, or else
-    // its entity's first Model. `wait` reads files that aren't read yet;
+    // its entity's first Model, simplified as much as it asks. `wait` reads files that aren't read yet;
     // otherwise they are read in the background, and the collider stays
     // empty until then. Cheap when nothing changed.
     void Resolve(Level& level, bool wait);

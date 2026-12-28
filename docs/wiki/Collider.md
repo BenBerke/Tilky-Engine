@@ -43,6 +43,9 @@ over its hills. Use it for scenery: houses, bridges, rocks, terrain. Characters 
 - With **Collision Model** empty it uses the entity's first [Model](Model.md). Pick a model there to
   collide as something simpler than what's drawn: fewer triangles are faster, and smoother to walk on.
   Make the simple model around the detailed one, in the same scene, and the two line up.
+- **Simplify** leaves out that share of the triangles, without needing a second model. The model you
+  see stays as it is, and the green outline in the Scene panel shows the shape you get. It's great for
+  rocks, statues and terrain. On buildings, watch the stairs and doorways: high values bend them.
 - It turns and scales with the entity, unlike the other shapes.
 - **Step Height** and **Max Slope** of the body *walking on it* decide which steps it climbs and which
   slopes it stands on. Its own only matter if it has a [Rigidbody](Rigidbody.md) itself.
@@ -198,6 +201,7 @@ colliders are all inactive falls through the floor.
 | **Is Trigger** | `isTrigger` | off | See [Triggers](#triggers). |
 | **Radius** (sphere, capsule) / **Height** (capsule) / **Scale** (AABB) | `scale` | `16, 56, 16` | World units: radius is `scale.x`, a capsule's height `scale.y`, a box's size all three. The default is Doom's player. Multiplied by the Transform's scale. See [Size and scale](#size-and-scale). |
 | **Collision Model** (mesh) | `meshFile` | empty | The model it takes its shape from. Empty: the entity's own Model. See [Mesh](#mesh). |
+| **Simplify** (mesh) | `simplify` | `0` | Percent of the triangles to leave out, `0` to `99`. See [Mesh](#mesh). |
 | **Step Height** | `stepSize` | `24` | See [Step Height](#step-height). |
 | **Max Slope** | `maxSlope` | `45` | Degrees, `0` to `90`. See [Max Slope](#max-slope). |
 | **Offset** | `offset` | `0, 0, 0` | Where the collider's bottom sits. See [Where the collider sits](#where-the-collider-sits). |
@@ -215,6 +219,7 @@ Eye Height of 41, so the camera stays inside the body.
 | `isTrigger` | boolean | read/write | |
 | `scale` | Vector3 | read/write | World units: radius is `scale.x`; a capsule's height is `scale.y`; a box's size is all three. Multiplied by the Transform's scale. |
 | `meshFile` | string | read/write | Mesh only: a model file relative to `Assets`, with its extension. `""` uses the entity's Model. |
+| `simplify` | integer | read/write | Mesh only: percent of the triangles to leave out, clamped to `0`..`99`. Changing it rebuilds the shape, so don't do it every frame. |
 | `stepSize` | number | read/write | |
 | `maxSlope` | number | read/write | Degrees, clamped to `0`..`90`. |
 | `offset` | Vector3 | read/write | Position of the collider's bottom relative to the Transform, turned with its rotation. See [Where the collider sits](#where-the-collider-sits). |

@@ -328,6 +328,21 @@ else()
     set(TILKY_MIDI_SOURCE_OPTIONS "")
 endif()
 
+# meshoptimizer's simplifier (MIT): the Mesh collider's Simplify setting.
+# Optimized in Debug too, as the slider rebuilds the shape while it's dragged.
+add_library(tilky_meshoptimizer STATIC
+        External/meshoptimizer/simplifier.cpp
+        External/meshoptimizer/allocator.cpp
+)
+
+target_include_directories(tilky_meshoptimizer PUBLIC
+        External/meshoptimizer
+)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(tilky_meshoptimizer PRIVATE -O2)
+endif()
+
 # TinySoundFont's implementation lives in MidiSynth.cpp; keep it out of unity batches.
 set_source_files_properties(
         src/Runtime/Sound/MidiSynth.cpp
@@ -1387,6 +1402,7 @@ function(configure_tilky_engine_executable target_name)
             Freetype::Freetype
             glad
             tilky_midi_libs
+            tilky_meshoptimizer
             Tilky_Project
             Tilky_Local
             nlohmann_json::nlohmann_json

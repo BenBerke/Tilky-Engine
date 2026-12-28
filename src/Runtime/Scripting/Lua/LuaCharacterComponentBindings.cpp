@@ -134,6 +134,11 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
         "meshFile", luau::property(
             &ScriptCollider::GetMeshFile,
             &ScriptCollider::SetMeshFile
+        ),
+
+        "simplify", luau::property(
+            &ScriptCollider::GetSimplify,
+            &ScriptCollider::SetSimplify
         )
     );
 

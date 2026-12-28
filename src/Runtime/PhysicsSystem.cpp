@@ -1347,6 +1347,8 @@ namespace {
     // what it gets from a sector: ground to stand on, steps to climb, slopes
     // too steep to stand on that it slides down.
     struct MeshMove {
+        const Level& level;
+        SectorBoundsCache& boundsCache;
         const MeshPlacement& mesh;
         const ComponentCollider& collider;
         ComponentTransform& transform;
@@ -1356,6 +1358,7 @@ namespace {
         bool wasGrounded = false;
         float gradientBefore = 0.0f;   // of what it stood on (rise per unit)
         float minGroundNormalY = 0.0f; // ground is no steeper than this
+        mutable std::optional<Vector3> liftedBase; // where ClimbableStep last tried it
 
         void Move(const Vector3& by) const {
             transform.AddPosition(by);
@@ -1386,8 +1389,12 @@ namespace {
         CollisionMeshes::Shape lifted = move.body.Shape();
         lifted.base.y = *top + PENETRATION_SLOP;
 
+        // Several contacts often have the same step.
         thread_local std::vector<CollisionMeshes::Contact> there;
-        CollisionMeshes::FindContacts(move.mesh, lifted, 0.0f, there);
+        if (!move.liftedBase.has_value() || Vector3Math::LengthSquared(*move.liftedBase - lifted.base) > 0.0f) {
+            CollisionMeshes::FindContacts(move.mesh, lifted, 0.0f, there);
+            move.liftedBase = lifted.base;
+        }
 
         for (const CollisionMeshes::Contact& other : there) {
             if (move.IsGround(other) || other.depth <= PENETRATION_SLOP) continue;
@@ -1509,12 +1516,26 @@ namespace {
     void FollowMeshDown(const MeshMove& move) {
         const float maxAngle = std::min(move.collider.maxSlope, MAX_SNAP_SLOPE) * Constants::DegToRad;
         const float speed = std::sqrt(DotXZ(move.rigidbody.velocity, move.rigidbody.velocity));
-        const float furthest = speed * move.deltaTime * std::tan(maxAngle) + MaxSlopeLift(move.body, maxAngle) + GROUND_CONTACT_SLOP;
+        float furthest = speed * move.deltaTime * std::tan(maxAngle) + MaxSlopeLift(move.body, maxAngle) + GROUND_CONTACT_SLOP;
+
+        // Never through the sector's floor: most of the time the body stands
+        // on that, beside the mesh, and there's nothing to look for.
+        const Vector2 point = {move.body.base.x, move.body.base.z};
+        if (const int sectorIndex = MapQueries::FindSectorContainingPoint(move.level.sectors, point, move.transform.sectorIndex); sectorIndex >= 0) {
+            const Sector& sector = move.level.sectors[sectorIndex];
+            const SectorBounds& bounds = move.boundsCache.Get(&sector);
+            const int floorIndex = FindBestSectorFloor(sector, bounds, point, move.body.Bottom(), move.body.Top(), move.body);
+            if (floorIndex >= 0)
+                furthest = std::min(furthest, move.body.Bottom() - RestingFloorHeight(sector.floors[floorIndex].floor, bounds, point, move.body));
+        }
+        if (furthest <= GROUND_CONTACT_SLOP) return;
 
         thread_local std::vector<CollisionMeshes::Contact> contacts;
         const auto touchesAt = [&](const float drop) {
             CollisionMeshes::Shape lowered = move.body.Shape();
             lowered.base.y -= drop;
+            // Only a round body's lower end can stand on anything.
+            if (!lowered.isBox) lowered.height = std::min(lowered.height, lowered.radius * 2.0f);
             CollisionMeshes::FindContacts(move.mesh, lowered, 0.0f, contacts);
             std::erase_if(contacts, [&](const CollisionMeshes::Contact& contact) { return !move.IsGround(contact); });
             return !contacts.empty();
@@ -2017,7 +2038,7 @@ namespace PhysicsSystem {
                             const size_t rigidbodyIndex = static_cast<size_t>(selfRigidbody - level.rigidbodies.components.data());
 
                             const MeshMove move{
-                                otherBody.mesh, selfCollider, *selfTransform, *selfRigidbody, selfBody, deltaTime,
+                                level, boundsCache, otherBody.mesh, selfCollider, *selfTransform, *selfRigidbody, selfBody, deltaTime,
                                 groundedBeforeRun[rigidbodyIndex] != 0,
                                 groundGradientBeforeRun[rigidbodyIndex],
                                 std::cos(std::min(selfCollider.maxSlope, MAX_SNAP_SLOPE) * Constants::DegToRad)

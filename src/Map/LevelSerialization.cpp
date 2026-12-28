@@ -2578,7 +2578,8 @@ namespace LevelSerialization {
             {"scale", Vec3Json(c.scale)},
             {"stepSize", c.stepSize},
             {"maxSlope", c.maxSlope},
-            {"meshFile", c.meshFile}
+            {"meshFile", c.meshFile},
+            {"simplify", c.simplify}
         };
     }
 
@@ -2589,6 +2590,7 @@ namespace LevelSerialization {
         c.stepSize = j.value("stepSize", c.stepSize);
         c.maxSlope = j.value("maxSlope", c.maxSlope);
         c.meshFile = j.value("meshFile", std::string{});
+        c.simplify = std::clamp(j.value("simplify", 0), 0, ComponentCollider::MAX_SIMPLIFY);
         if (j.contains("scale")) c.scale = Vec3FromJson(j["scale"]);
         if (j.contains("offset")) c.offset = Vec3FromJson(j["offset"]);
         return true;

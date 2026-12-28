@@ -10061,10 +10061,21 @@ namespace ImGuiDrawFunctions {
                 }
 
                 if (c->type == COLLIDERTYPE_MESH) {
-                    PrefabField prefabField("meshFile");
-                    RowLabel(Get("component.collider.mesh.file").c_str());
-                    MapEditorInternal::DrawAssetField("", c->meshFile, AssetKind::Model, 64.0f);
-                    Tooltip(Get("editor.tooltip.component.collider.mesh_file").c_str());
+                    {
+                        PrefabField prefabField("meshFile");
+                        RowLabel(Get("component.collider.mesh.file").c_str());
+                        MapEditorInternal::DrawAssetField("", c->meshFile, AssetKind::Model, 64.0f);
+                        Tooltip(Get("editor.tooltip.component.collider.mesh_file").c_str());
+                    }
+                    {
+                        PrefabField prefabField("simplify");
+                        ImGui::SliderInt(LabelRow(Get("component.collider.mesh.simplify")).c_str(), &c->simplify, 0,
+                                         ComponentCollider::MAX_SIMPLIFY, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+                        Tooltip(Get("editor.tooltip.component.collider.mesh_simplify").c_str());
+                    }
+
+                    // The outlines do this too, but they can be off.
+                    CollisionMeshes::Resolve(LevelManager::CurrentLevel(), false);
 
                     // Whose shape it has now, or why it has none.
                     const std::string &file = CollisionMeshes::FileOf(LevelManager::CurrentLevel(), *c);
@@ -10079,8 +10090,12 @@ namespace ImGuiDrawFunctions {
                             break;
                         case CollisionMeshes::Status::Ready:
                             if (c->meshFile.empty()) ImGui::TextDisabled("%s", Get("component.collider.mesh.from_model").c_str());
-                            if (c->mesh != nullptr)
-                                ImGui::TextDisabled("%s: %zu", Get("component.collider.mesh.triangles").c_str(), c->mesh->triangles.size());
+                            if (c->mesh != nullptr) {
+                                if (c->mesh->triangles.size() == c->mesh->fullCount)
+                                    ImGui::TextDisabled("%s: %zu", Get("component.collider.mesh.triangles").c_str(), c->mesh->fullCount);
+                                else
+                                    ImGui::TextDisabled("%s: %zu / %zu", Get("component.collider.mesh.triangles").c_str(), c->mesh->triangles.size(), c->mesh->fullCount);
+                            }
                             break;
                     }
                 }

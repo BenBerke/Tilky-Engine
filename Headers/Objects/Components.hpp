@@ -666,6 +666,10 @@ struct ComponentCollider {
     // ComponentModel::fileName. Empty = the entity's first Model.
     std::string meshFile;
 
+    // Mesh: percent of its triangles to leave out, 0..MAX_SIMPLIFY.
+    static constexpr int MAX_SIMPLIFY = 99;
+    int simplify = 0;
+
     // World units, not scaled by the Transform.
     float stepSize = 24.0f; // Doom's step height
 

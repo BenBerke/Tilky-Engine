@@ -1579,6 +1579,15 @@ struct ScriptCollider {
         if (ComponentCollider* collider = GetComponent()) collider->meshFile = fileName;
     }
 
+    [[nodiscard]] int GetSimplify() const {
+        const ComponentCollider* collider = GetComponent();
+        return collider != nullptr ? collider->simplify : 0;
+    }
+
+    void SetSimplify(const int percent) const {
+        if (ComponentCollider* collider = GetComponent()) collider->simplify = std::clamp(percent, 0, ComponentCollider::MAX_SIMPLIFY);
+    }
+
 public:
     // The LevelEpoch this handle was made at: one kept from an earlier
     // level doesn't reach what has the same ID in this one (see Level::GetEntityForHandle).

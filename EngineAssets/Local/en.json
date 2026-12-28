@@ -1141,6 +1141,8 @@
   "component.collider.mesh.failed": "The model can't be used:",
   "component.collider.mesh.from_model": "Uses the entity's Model.",
   "component.collider.mesh.triangles": "Triangles",
+  "component.collider.mesh.simplify": "Simplify",
+  "editor.tooltip.component.collider.mesh_simplify": "How many of the model's triangles to leave out of the collision shape. 0% keeps the exact shape. The model you see doesn't change.\n\nFewer triangles are faster, and smoother to walk on. Watch the green outline in the Scene panel while you drag: too much bends stairs and closes doorways. If the count stops going down, there's nothing more to take out without breaking the shape.",
   "editor.tooltip.component.collider.mesh_file": "The model whose triangles this collides as. Leave it empty to use the entity's own Model.\n\nPick a simpler version of a detailed model here: it's faster, and smoother to walk on. Make it around the visible one in the same scene, and it will line up with it.\n\nAnimations don't move it.",
   "component.offset": "Offset",
   "editor.tooltip.component.offset": "Position relative to the entity's Transform, turned with its rotation. Lets several of these sit at different spots on one entity.",
