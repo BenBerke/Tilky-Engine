@@ -509,9 +509,10 @@ struct Look {
     bool bumped;    // it has a normal map
     float specular; // how bright a highlight is, 0 = none
     float exponent; // how fast it falls off
+    vec3 shine;     // its colour here, from the specular map, on top of the Light's
 };
 
-const Look PLAIN_LOOK = Look(vec3(0.0), vec3(0.0), false, 0.0, 1.0);
+const Look PLAIN_LOOK = Look(vec3(0.0), vec3(0.0), false, 0.0, 1.0, vec3(1.0));
 
 // Before any discard: it takes derivatives. `normal` is the surface's, 0 for
 // a sprite that turns to the camera.
@@ -541,6 +542,13 @@ Look ReadLook(int textureIndex, vec2 uv, bool repeatUV, vec2 duvdx, vec2 duvdy, 
     look.face = face;
     look.specular = material.skyCap.y;
     look.exponent = material.skyCap.x;
+
+    vec2 localUV = repeatUV ? fract(uv) : clamp(uv, vec2(0.0), vec2(1.0));
+    int specularMap = int(material.mip.z) - 1;
+    if (specularMap >= 0 && look.specular > 0.0) {
+        vec4 shine = SamplePicture(textureRegions[specularMap], localUV, duvdx, duvdy);
+        look.shine = shine.rgb * shine.a;
+    }
     if (map < 0) return look;
 
     // The ways the picture's right and down go on the surface, however it's
@@ -553,7 +561,6 @@ Look ReadLook(int textureIndex, vec2 uv, bool repeatUV, vec2 duvdx, vec2 duvdy, 
     if (rightSize <= 0.0 || downSize <= 0.0) return look;
 
     // Red = right, green = up. 128 is exactly flat.
-    vec2 localUV = repeatUV ? fract(uv) : clamp(uv, vec2(0.0), vec2(1.0));
     vec2 lean = clamp((SamplePicture(textureRegions[map], localUV, duvdx, duvdy).rg * 255.0 - 128.0) / 127.0, -1.0, 1.0);
     float outward = sqrt(max(1.0 - dot(lean, lean), 0.0025));
     lean *= material.data.yz;
@@ -671,7 +678,7 @@ vec4 AddLights(vec4 lit, vec3 surface, vec3 normal, bool applyWallAO, Look look)
     }
 
     // A dark sector's own light can be below zero.
-    return vec4(max(lit.rgb, vec3(0.0)) + surface * max(vLightTint, vec3(0.0)) * total + highlights, lit.a);
+    return vec4(max(lit.rgb, vec3(0.0)) + surface * max(vLightTint, vec3(0.0)) * total + highlights * look.shine, lit.a);
 }
 
 // What of this pixel a material (.mat) keeps bright, `surface` being its

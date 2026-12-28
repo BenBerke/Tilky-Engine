@@ -23,6 +23,7 @@ struct MaterialAsset {
     std::string normalMap; // a picture of its bumps, named like texture; empty = flat
     float normalStrength = 1.0f; // 0..MAX_NORMAL_STRENGTH
     bool normalFlipY = false; // made for DirectX: its green goes down, not up
+    std::string specularMap; // a picture of what shines and in which colour, black = doesn't; empty = all of texture
     float specularStrength = 0.0f; // 0..1, how bright a Light's highlight is
     float shininess = 0.5f; // 0..1, how small and sharp the highlight is
 
@@ -39,8 +40,8 @@ struct MaterialAsset {
     static constexpr float MAX_HEIGHT_DEPTH = 16.0f;
 
     // Every field that names a picture. Some may be empty.
-    [[nodiscard]] std::array<std::string*, 4> Pictures() { return {&texture, &normalMap, &glowMap, &heightMap}; }
-    [[nodiscard]] std::array<const std::string*, 4> Pictures() const { return {&texture, &normalMap, &glowMap, &heightMap}; }
+    [[nodiscard]] std::array<std::string*, 5> Pictures() { return {&texture, &normalMap, &specularMap, &glowMap, &heightMap}; }
+    [[nodiscard]] std::array<const std::string*, 5> Pictures() const { return {&texture, &normalMap, &specularMap, &glowMap, &heightMap}; }
 
     // A picture was moved or renamed. True when this named it.
     bool RenamePicture(const std::string& oldReference, const std::string& newReference) {
@@ -59,7 +60,7 @@ struct MaterialAsset {
     bool operator==(const MaterialAsset& other) const {
         return texture == other.texture && color.x == other.color.x && color.y == other.color.y && color.z == other.color.z &&
                normalMap == other.normalMap && normalStrength == other.normalStrength && normalFlipY == other.normalFlipY &&
-               specularStrength == other.specularStrength && shininess == other.shininess &&
+               specularMap == other.specularMap && specularStrength == other.specularStrength && shininess == other.shininess &&
                glowMap == other.glowMap && glowStrength == other.glowStrength &&
                heightMap == other.heightMap && heightDepth == other.heightDepth;
     }
@@ -75,7 +76,7 @@ namespace MaterialIO {
     bool Save(const std::filesystem::path& file, const MaterialAsset& asset, std::string* errorMessage = nullptr);
 
     // A picture was moved or renamed: rewrites every .mat in the project
-    // that names it, also as its normal, glow or height map. Returns how many.
+    // that names it, also as its normal, specular, glow or height map. Returns how many.
     int RenameTextureReferenceInProject(const std::string& oldReference, const std::string& newReference);
 }
 

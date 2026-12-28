@@ -202,6 +202,10 @@ vec3 LightMaterial(vec3 picture, vec2 uv, vec2 duvdx, vec2 duvdy) {
         total += color.rgb * strength;
         highlights += color.rgb * highlight;
     }
+    if (specular > 0.0 && material.mip.z > 0.5) {
+        vec4 shine = ReadMap(int(material.mip.z) - 1, uv, duvdx, duvdy);
+        highlights *= shine.rgb * shine.a;
+    }
     lit += picture * tint * total + highlights;
 
     if (material.skyCap.z > 0.0) {

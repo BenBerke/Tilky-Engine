@@ -57,6 +57,7 @@ private:
         // size, and what it was last worked out for.
         PreviewPicture picture;
         PreviewPicture normalMap;
+        PreviewPicture specularMap;
         PreviewPicture glowMap;
         PreviewPicture heightMap;
         MaterialAsset litAsset;

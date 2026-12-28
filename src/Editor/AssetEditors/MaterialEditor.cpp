@@ -103,7 +103,7 @@ std::string MaterialEditor::ReferenceOf(const Document& document) {
 }
 
 void MaterialEditor::DrawDocumentWindow(Document& document) {
-    ImGui::SetNextWindowSize(ImVec2(380.0f, 790.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(380.0f, 815.0f), ImGuiCond_FirstUseEver);
 
     if (document.focusRequested) {
         ImGui::SetNextWindowFocus();
@@ -224,6 +224,7 @@ bool MaterialEditor::PreviewPicture::Update(const std::string& newName) {
 void MaterialEditor::DrawLitPicture(Document& document, const float x, const float y, const float width, const float height) {
     const MaterialAsset& asset = document.asset;
     bool changed = document.normalMap.Update(asset.normalMap);
+    changed |= document.specularMap.Update(asset.specularMap);
     changed |= document.glowMap.Update(asset.glowMap);
     changed |= document.heightMap.Update(asset.heightMap);
 
@@ -235,6 +236,7 @@ void MaterialEditor::DrawLitPicture(Document& document, const float x, const flo
 
         const bool bumped = !document.normalMap.pixels.empty() && asset.normalStrength > 0.0f;
         const float exponent = asset.SpecularExponent();
+        const bool shines = asset.specularStrength > 0.0f && (asset.specularMap.empty() || !document.specularMap.pixels.empty());
         const float color[3] = {asset.color.x, asset.color.y, asset.color.z};
         const bool glows = asset.glowStrength > 0.0f && (asset.glowMap.empty() || !document.glowMap.pixels.empty());
 
@@ -291,7 +293,7 @@ void MaterialEditor::DrawLitPicture(Document& document, const float x, const flo
 
                 const float direct = std::max(nx * lx + ny * ly + nz * lz, 0.0f);
                 float highlight = 0.0f;
-                if (asset.specularStrength > 0.0f && direct > 0.0f) {
+                if (shines && direct > 0.0f) {
                     const float halfZ = lz + 1.0f; // the camera is straight ahead
                     const float halfLength = std::sqrt(lx * lx + ly * ly + halfZ * halfZ);
                     const float aligned = std::max((nx * lx + ny * ly + nz * halfZ) / halfLength, 0.0f);
@@ -299,11 +301,13 @@ void MaterialEditor::DrawLitPicture(Document& document, const float x, const flo
                 }
 
                 const unsigned char* pixel = &document.picture.pixels[cell * 4];
+                const unsigned char* shinePixel = shines && !asset.specularMap.empty() ? &document.specularMap.pixels[cell * 4] : nullptr;
                 const unsigned char* glowPixel = glows && !asset.glowMap.empty() ? &document.glowMap.pixels[cell * 4] : nullptr;
                 int out[3];
                 for (int channel = 0; channel < 3; ++channel) {
                     const float surface = static_cast<float>(pixel[channel]) / 255.0f * color[channel];
-                    float lit = lightOver ? surface * (PREVIEW_AMBIENT + direct) + highlight : surface;
+                    const float shine = shinePixel != nullptr ? static_cast<float>(shinePixel[channel]) * static_cast<float>(shinePixel[3]) / (255.0f * 255.0f) : 1.0f;
+                    float lit = lightOver ? surface * (PREVIEW_AMBIENT + direct) + highlight * shine : surface;
                     if (glows) {
                         const float glow = glowPixel != nullptr ? static_cast<float>(glowPixel[channel]) * static_cast<float>(glowPixel[3]) / (255.0f * 255.0f) : surface;
                         lit = std::max(lit, glow * asset.glowStrength);
@@ -432,6 +436,18 @@ void MaterialEditor::DrawFields(Document& document) {
     MaterialRow("material_editor.normal_flip", "material_editor.tooltip.normal_flip");
     changed |= ImGui::Checkbox("##NormalFlip", &asset.normalFlipY);
     ImGui::EndDisabled();
+
+    MaterialRow("material_editor.specular_map", "material_editor.tooltip.specular_map");
+    if (std::string texture = asset.specularMap; PictureField("SpecularMap", texture)) {
+        if (MaterialIO::IsMaterial(texture)) {
+            const std::optional<MaterialAsset> other = MaterialLibrary::Get(texture);
+            texture = other ? other->specularMap : std::string{};
+        }
+        // The first one shows at once.
+        if (asset.specularMap.empty() && !texture.empty() && asset.specularStrength <= 0.0f) asset.specularStrength = 1.0f;
+        asset.specularMap = texture;
+        changed = true;
+    }
 
     MaterialRow("material_editor.specular_strength", "material_editor.tooltip.specular_strength");
     changed |= ImGui::SliderFloat("##SpecularStrength", &asset.specularStrength, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);

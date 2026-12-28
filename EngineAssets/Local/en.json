@@ -1492,6 +1492,8 @@
   "material_editor.tooltip.normal_strength": "How deep the bumps look. 0 is flat, 1 is as the picture was made.",
   "material_editor.normal_flip": "Flip Up/Down",
   "material_editor.tooltip.normal_flip": "Tick this if bumps look like dents. Normal maps made for DirectX have up and down swapped.",
+  "material_editor.specular_map": "Specular Map",
+  "material_editor.tooltip.specular_map": "A picture of which parts shine: white shines fully, black doesn't. Colors tint the highlight, such as yellow for gold. Without one, the whole texture shines alike. Only shows where a Light shines.",
   "material_editor.specular_strength": "Specular Strength",
   "material_editor.tooltip.specular_strength": "How bright the highlight of a Light on this surface is. 0 is none. Good for metal and wet floors.",
   "material_editor.shininess": "Shininess",

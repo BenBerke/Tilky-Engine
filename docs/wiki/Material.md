@@ -26,6 +26,7 @@ small badge, and **Show: Materials** lists only them.
 | **Normal Map** | A picture of the texture's bumps, usually blue and purple. Empty is flat. |
 | **Normal Strength** | How deep the bumps look, 0 to 2. |
 | **Flip Up/Down** | Tick it if bumps look like dents. Normal maps made for DirectX have up and down swapped. |
+| **Specular Map** | A picture of which parts shine. White shines fully, black doesn't, and colors tint the highlight. Empty is all of it alike. |
 | **Specular Strength** | How bright a Light's highlight is, 0 to 1. 0 is none. |
 | **Shininess** | Low is a wide, soft highlight. High is a small, sharp one. |
 | **Glow Map** | A picture of the parts that stay bright in the dark, in the color they glow. Black doesn't glow. |
@@ -44,6 +45,8 @@ no direction, so a room without a Light looks the same as with the plain picture
 - The preview puts a light over the material. Move the mouse over it to move the light.
 - A normal map can have another size than the texture. For pixel art, give it the same chunky
   pixels, or the light looks too smooth on it.
+- Use a specular map when only some of the texture is shiny, such as the metal edges of a wooden
+  crate. Draw the shiny parts white or gray and the rest black. A yellow part gives a golden highlight.
 - A sprite that turns to face the camera takes its bumps with it.
 - Skies show only the texture and the color. UI images: see [below](#ui-images).
 

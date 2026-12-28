@@ -85,6 +85,8 @@ namespace MaterialIO {
             if (IsMaterial(asset.normalMap)) asset.normalMap.clear();
             asset.normalStrength = std::clamp(data.value("normalStrength", defaults.normalStrength), 0.0f, MaterialAsset::MAX_NORMAL_STRENGTH);
             asset.normalFlipY = data.value("normalFlipY", defaults.normalFlipY);
+            asset.specularMap = data.value("specularMap", std::string{});
+            if (IsMaterial(asset.specularMap)) asset.specularMap.clear();
             asset.specularStrength = std::clamp(data.value("specularStrength", defaults.specularStrength), 0.0f, 1.0f);
             asset.shininess = std::clamp(data.value("shininess", defaults.shininess), 0.0f, 1.0f);
             asset.glowMap = data.value("glowMap", std::string{});
@@ -112,6 +114,7 @@ namespace MaterialIO {
                                       {"normalMap", asset.normalMap},
                                       {"normalStrength", asset.normalStrength},
                                       {"normalFlipY", asset.normalFlipY},
+                                      {"specularMap", asset.specularMap},
                                       {"specularStrength", asset.specularStrength},
                                       {"shininess", asset.shininess},
                                       {"glowMap", asset.glowMap},

@@ -355,7 +355,8 @@ namespace RendererGpu {
         // data.x = its normal map's region + 1 (0 = none), data.y, z = that one's
         // strength across and up, skyCap.x, y = its highlight's power and strength,
         // skyCap.z = how much it glows (0 = not), w = its glow map's region + 1 (0 = all of it),
-        // mip.x = its height map's region + 1 (0 = none), y = that one's depth in world units.
+        // mip.x = its height map's region + 1 (0 = none), y = that one's depth in world units,
+        // z = its specular map's region + 1 (0 = all of it shines).
         // A level entry uses uvRect and data.y (page) only.
         Vector4 mip;
     };
