@@ -386,7 +386,8 @@ namespace GameSaves {
                     {"viewBobOffset", c.viewBobOffset}, {"currentEyeHeight", c.currentEyeHeight},
                     {"airJumpsUsed", c.airJumpsUsed}, {"crouchAmount", c.crouchAmount},
                     {"crouchToggled", c.crouchToggled}, {"crouchScale", c.crouchScale},
-                    {"cameraOffset", V3(c.cameraOffset)}, {"cameraMeasured", c.cameraMeasured}};
+                    {"cameraOffset", V3(c.cameraOffset)}, {"cameraMeasured", c.cameraMeasured},
+                    {"shownAnimation", c.shownAnimation}};
         });
         components["cameras"] = StorageToJson(level.cameras.components, [](const ComponentCamera& c) -> json {
             return {{"stepOffsetY", c.stepOffsetY}, {"stepOffsetSpeed", c.stepOffsetSpeed},
@@ -502,6 +503,7 @@ namespace GameSaves {
             ReadField(j, "crouchScale", c.crouchScale);
             ReadField(j, "cameraOffset", c.cameraOffset);
             ReadField(j, "cameraMeasured", c.cameraMeasured);
+            ReadField(j, "shownAnimation", c.shownAnimation);
         });
         StorageFromJson(components, "cameras", level.cameras, [](const json& j, ComponentCamera& c) {
             ReadField(j, "stepOffsetY", c.stepOffsetY);

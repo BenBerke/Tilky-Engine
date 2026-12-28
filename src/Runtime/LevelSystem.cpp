@@ -795,7 +795,10 @@ namespace LevelSystem {
 
             // A view effect frozen half way would show when control returns.
             for (ComponentPlayerController& controller : level.playerControllers.components)
-                if (controller.ownerID == previousControllerID) controller.viewEffects = {};
+                if (controller.ownerID == previousControllerID) {
+                    controller.viewEffects = {};
+                    PlayerControllerSystem::ReleaseAnimation(level, controller);
+                }
 
             previousControllerID = activeControllerID;
         }
@@ -832,18 +835,20 @@ namespace LevelSystem {
                     level.sectors
                 );
 
+                const bool used = activeController->useKey != SDL_SCANCODE_UNKNOWN && InputManager::GetKeyDown(activeController->useKey);
+                PlayerControllerSystem::UpdateAnimation(level, *activeController, *playerRigidbody, used);
+
                 // Use: a typed ray from the eye along the view. Entities need
                 // a collider to be hit.
                 const ComponentCamera* viewCamera = ownCamera != nullptr && ownCamera->isActive ? ownCamera : activeCamera;
-                if (viewCamera != nullptr && activeController->useKey != SDL_SCANCODE_UNKNOWN &&
-                    InputManager::GetKeyDown(activeController->useKey)) {
+                if (viewCamera != nullptr && used) {
                     const Vector3 head = playerTransform->position + Vector3{0.0f, activeController->EyeHeight(), 0.0f};
                     const Vector3 aim = CameraSystem::GetCameraForwardEngineSpace(viewCamera->yaw, viewCamera->pitch);
                     Vector3 eye = head;
 
-                    // A camera entity behind the player: the reach starts at
-                    // the player, on the line the middle of the screen shows.
-                    if (viewCamera == ownCamera && ownCamera->ownerID != ownerID) {
+                    // A camera behind the player: the reach starts at the
+                    // player, on the line the middle of the screen shows.
+                    if (viewCamera == ownCamera && (ownCamera->ownerID != ownerID || activeController->IsThirdPerson())) {
                         eye = PlayerCamera::EyePosition(level, *ownCamera);
                         eye += aim * std::max(Vector3Math::Dot(head - eye, aim), 0.0f);
                     }
@@ -1019,6 +1024,7 @@ namespace LevelSystem {
             ZoneScopedN("Step Smoothing");
             ProfileZone("player");
             UpdateStepSmoothing(level, GameTime::deltaTime);
+            PlayerCamera::UpdateReach(level, GameTime::deltaTime);
 
             // After it, so the camera entity and what is on it are where this
             // frame is drawn from, and before events see where things are.

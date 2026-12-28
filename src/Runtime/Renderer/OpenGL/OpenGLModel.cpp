@@ -477,7 +477,7 @@ void OpenGL::BuildGpuModels() {
         if (shadowPass != nullptr) {
             if (!CastsShadow(*shadowPass, modelComponent, *transform)) continue;
         }
-        else if (IsEntityCulled(*transform)) continue;
+        else if (modelComponent.ownerID == hiddenBodyID || IsEntityCulled(*transform)) continue;
 
         GpuModelAsset* asset = AcquireModelAsset(modelComponent.fileName);
 

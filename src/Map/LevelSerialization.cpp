@@ -2397,6 +2397,23 @@ namespace LevelSerialization {
             {"canJump", c.canJump},
             {"eyeHeight", c.eyeHeight},
             {"cameraEntityID", c.cameraEntityID},
+            {"view", static_cast<int>(c.view)},
+            {"cameraDistance", c.cameraDistance},
+            {"cameraHeight", c.cameraHeight},
+            {"shoulderOffset", c.shoulderOffset},
+            {"cameraCollision", c.cameraCollision},
+            {"bodyFacing", static_cast<int>(c.bodyFacing)},
+            {"turnSpeed", c.turnSpeed},
+            {"turnBodyWithView", c.turnBodyWithView},
+            {"hideOwnBody", c.hideOwnBody},
+            {"idleAnimation", c.animations.idle},
+            {"walkAnimation", c.animations.walk},
+            {"runAnimation", c.animations.run},
+            {"crouchAnimation", c.animations.crouch},
+            {"crouchWalkAnimation", c.animations.crouchWalk},
+            {"jumpAnimation", c.animations.jump},
+            {"fallAnimation", c.animations.fall},
+            {"interactAnimation", c.animations.interact},
             {"viewBob", c.viewBob},
             {"viewBobAmount", c.viewBobAmount},
             {"viewBobSpeed", c.viewBobSpeed},
@@ -2469,6 +2486,24 @@ namespace LevelSerialization {
         c.jumpPower = j.value("jumpPower", 100.0f);
         c.eyeHeight = j.value("eyeHeight", 12.0f);
         c.cameraEntityID = j.value("cameraEntityID", INVALID_ID);
+        c.view = static_cast<PlayerView>(std::clamp(j.value("view", 0), 0, static_cast<int>(PlayerView::THIRD_PERSON)));
+        c.cameraDistance = j.value("cameraDistance", c.cameraDistance);
+        c.cameraHeight = j.value("cameraHeight", c.cameraHeight);
+        c.shoulderOffset = j.value("shoulderOffset", c.shoulderOffset);
+        c.cameraCollision = j.value("cameraCollision", c.cameraCollision);
+        c.bodyFacing = static_cast<PlayerBodyFacing>(std::clamp(j.value("bodyFacing", 0), 0, static_cast<int>(PlayerBodyFacing::MOVEMENT)));
+        c.turnSpeed = j.value("turnSpeed", c.turnSpeed);
+        c.turnBodyWithView = j.value("turnBodyWithView", c.turnBodyWithView);
+        // Off for files from before it: a model on the player was always drawn.
+        c.hideOwnBody = j.value("hideOwnBody", false);
+        c.animations.idle = j.value("idleAnimation", 0u);
+        c.animations.walk = j.value("walkAnimation", 0u);
+        c.animations.run = j.value("runAnimation", 0u);
+        c.animations.crouch = j.value("crouchAnimation", 0u);
+        c.animations.crouchWalk = j.value("crouchWalkAnimation", 0u);
+        c.animations.jump = j.value("jumpAnimation", 0u);
+        c.animations.fall = j.value("fallAnimation", 0u);
+        c.animations.interact = j.value("interactAnimation", 0u);
         // Off for files from before the view bob, so they look the same.
         c.viewBob = j.value("viewBob", false);
         c.viewBobAmount = j.value("viewBobAmount", 8.0f);

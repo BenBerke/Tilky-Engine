@@ -67,6 +67,9 @@ namespace FlipbookSystem {
     // The current row's name, or the current file's for one not in the list.
     std::string CurrentName(const ComponentFlipbook& flipbook);
 
+    // Whether what it's on ends by itself: its row's Loop, or the file's.
+    bool PlaysOnce(const ComponentFlipbook& flipbook);
+
     // Whether the current row holds off `entry`: Use Priority is on, the
     // current row plays once and isn't done, and `entry` is below it.
     bool IsBlocked(const ComponentFlipbook& flipbook, const FlipbookEntry& entry);

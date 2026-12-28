@@ -930,6 +930,10 @@ protected:
     [[nodiscard]] bool IsWallCulled(const Level& level, const Wall& wall) const;
     [[nodiscard]] bool IsEntityCulled(const ComponentTransform& transform) const;
 
+    // The player the frame's camera doesn't draw, see PlayerCamera::HiddenBodyOf.
+    // Its shadow stays.
+    ID hiddenBodyID = static_cast<ID>(-1);
+
     // ---- Camera ----
 
     enum class FrameCamera {

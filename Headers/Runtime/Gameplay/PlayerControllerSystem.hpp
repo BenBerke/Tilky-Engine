@@ -48,6 +48,15 @@ namespace PlayerControllerSystem {
         ComponentRigidbody &rigidbody,
         const std::vector<Sector> &sectors
     );
+
+    // Plays the row of the entity's first Flipbook that fits what the player
+    // is doing. `used`: the use key was pressed this frame. A row that plays
+    // once and isn't one of the controller's (an attack a script played) is
+    // left to finish. After Update.
+    void UpdateAnimation(Level& level, ComponentPlayerController& controller, const ComponentRigidbody& rigidbody, bool used);
+
+    // Control left this player: a walk it was playing goes back to standing.
+    void ReleaseAnimation(Level& level, ComponentPlayerController& controller);
 }
 
 #endif // TILKY_ENGINE_PLAYER_H

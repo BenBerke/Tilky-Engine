@@ -55,6 +55,12 @@ inline constexpr EventFieldInfo EVENT_FIELDS[] = {
     {FieldComponent::PLAYER_CONTROLLER, "sensitivityX", "events.field.sensitivity_x", FieldValueKind::FLOAT},
     {FieldComponent::PLAYER_CONTROLLER, "sensitivityY", "events.field.sensitivity_y", FieldValueKind::FLOAT},
     {FieldComponent::PLAYER_CONTROLLER, "useReach", "events.field.use_reach", FieldValueKind::FLOAT},
+    // A tick rather than the dropdown's number.
+    {FieldComponent::PLAYER_CONTROLLER, "thirdPerson", "component.player_controller.view.third", FieldValueKind::BOOL},
+    {FieldComponent::PLAYER_CONTROLLER, "cameraDistance", "component.player_controller.camera_distance", FieldValueKind::FLOAT},
+    {FieldComponent::PLAYER_CONTROLLER, "cameraHeight", "component.player_controller.camera_height", FieldValueKind::FLOAT},
+    {FieldComponent::PLAYER_CONTROLLER, "shoulderOffset", "component.player_controller.shoulder_offset", FieldValueKind::FLOAT},
+    {FieldComponent::PLAYER_CONTROLLER, "turnSpeed", "component.player_controller.turn_speed", FieldValueKind::FLOAT},
     {FieldComponent::PLAYER_CONTROLLER, "airJumps", "component.player_controller.air_jumps", FieldValueKind::INT},
     {FieldComponent::PLAYER_CONTROLLER, "airJumpPower", "component.player_controller.air_jump_power", FieldValueKind::FLOAT},
     {FieldComponent::PLAYER_CONTROLLER, "variableJumpHeight", "component.player_controller.variable_jump_height", FieldValueKind::BOOL},

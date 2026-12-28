@@ -143,6 +143,11 @@ namespace FlipbookSystem {
         return NameOfFile(flipbook.flipbookFileName);
     }
 
+    bool PlaysOnce(const ComponentFlipbook& flipbook) {
+        const FlipbookAsset* asset = FlipbookLibrary::Get(flipbook.flipbookFileName);
+        return asset != nullptr && !asset->frames.empty() && EffectiveLoopMode(CurrentEntry(flipbook), *asset) == FlipbookLoopMode::Once;
+    }
+
     bool IsBlocked(const ComponentFlipbook& flipbook, const FlipbookEntry& entry) {
         if (!flipbook.usePriority || !flipbook.playing) return false;
 

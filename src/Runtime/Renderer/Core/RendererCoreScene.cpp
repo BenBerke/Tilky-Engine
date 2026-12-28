@@ -953,7 +953,7 @@ void RendererCore::BuildGpuSprites() {
     AddBlobShadows();
 
     for (ComponentSprite& spriteComponent : level.sprites.components) {
-        if (!spriteComponent.isActive) continue;
+        if (!spriteComponent.isActive || spriteComponent.ownerID == hiddenBodyID) continue;
 
         // A disabled entity's sprites are hidden in game; the editor camera
         // still shows them, dimmed.
@@ -1301,7 +1301,13 @@ void RendererCore::BuildGpuEditorGizmos(
         for (const ComponentPlayerController& controller : level.playerControllers.components) {
             if (controller.ownerID != camera.ownerID || !controller.isActive) continue;
 
-            eye.y += controller.EyeHeight();
+            if (controller.IsThirdPerson()) {
+                // The level start adds the entity's rotation to the view.
+                ComponentCamera placed = camera;
+                if (!placed.entityRotationApplied) CameraSystem::AddEntityRotation(transform->rotation, placed.yaw, placed.pitch);
+                eye = PlayerCamera::EyePosition(level, placed);
+            }
+            else eye.y += controller.EyeHeight();
             break;
         }
 
@@ -1413,6 +1419,7 @@ bool RendererCore::IsEntityCulled(const ComponentTransform& transform) const {
 RendererCore::FrameCamera RendererCore::ResolveFrameCamera(Level& level, ComponentCamera*& camera, ComponentTransform*& cameraTransform) {
     camera = nullptr;
     cameraTransform = nullptr;
+    hiddenBodyID = INVALID_ENTITY_ID;
 
     if (useEditorCamera) {
         camera = GetEditorCamera();
@@ -1431,6 +1438,7 @@ RendererCore::FrameCamera RendererCore::ResolveFrameCamera(Level& level, Compone
     if (camera == nullptr || !camera->ownerEnabled) [[unlikely]] return FrameCamera::NoCamera;
 
     cameraTransform = level.transforms.Get(camera->ownerID);
+    hiddenBodyID = PlayerCamera::HiddenBodyOf(level, *camera);
     return FrameCamera::Ready;
 }
 

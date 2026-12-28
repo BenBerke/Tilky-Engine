@@ -2813,6 +2813,16 @@ namespace {
                 if (field == "sensitivityX") { Access(c->sensitivityX, read, write); return true; }
                 if (field == "sensitivityY") { Access(c->sensitivityY, read, write); return true; }
                 if (field == "useReach") { Access(c->useReach, read, write); return true; }
+                if (field == "thirdPerson") {
+                    bool third = c->IsThirdPerson();
+                    Access(third, read, write);
+                    if (write) c->view = third ? PlayerView::THIRD_PERSON : PlayerView::FIRST_PERSON;
+                    return true;
+                }
+                if (field == "cameraDistance") { Access(c->cameraDistance, read, write); return true; }
+                if (field == "cameraHeight") { Access(c->cameraHeight, read, write); return true; }
+                if (field == "shoulderOffset") { Access(c->shoulderOffset, read, write); return true; }
+                if (field == "turnSpeed") { Access(c->turnSpeed, read, write); return true; }
                 if (field == "airJumps") { Access(c->airJumps, read, write); return true; }
                 if (field == "airJumpPower") { Access(c->airJumpPower, read, write); return true; }
                 if (field == "variableJumpHeight") { Access(c->variableJumpHeight, read, write); return true; }

@@ -708,6 +708,38 @@ struct ComponentCollider {
     [[nodiscard]] float Height(const ComponentTransform& transform) const;
 };
 
+// Where a Player Controller sees from.
+enum class PlayerView : int {
+    FIRST_PERSON = 0,
+    THIRD_PERSON = 1 // behind the player, circling it with the mouse
+};
+
+// 3rd person: which way the player's entity turns.
+enum class PlayerBodyFacing : int {
+    CAMERA = 0,  // where the camera looks: it sidesteps and walks backwards
+    MOVEMENT = 1 // where it walks, as fast in every direction
+};
+
+// The rows of the player's first Flipbook (FlipbookEntry::id) a Player
+// Controller plays by itself, 0 = none. PlayerControllerSystem::UpdateAnimation
+// says what stands in for an empty one.
+struct PlayerAnimations {
+    std::uint32_t idle = 0;
+    std::uint32_t walk = 0;
+    std::uint32_t run = 0;
+    std::uint32_t crouch = 0;
+    std::uint32_t crouchWalk = 0;
+    std::uint32_t jump = 0;
+    std::uint32_t fall = 0;
+    std::uint32_t interact = 0;
+
+    [[nodiscard]] bool Has(const std::uint32_t row) const {
+        return row != 0 && (row == idle || row == walk || row == run || row == crouch || row == crouchWalk ||
+                            row == jump || row == fall || row == interact);
+    }
+    [[nodiscard]] bool Any() const { return (idle | walk | run | crouch | crouchWalk | jump | fall | interact) != 0; }
+};
+
 struct ComponentPlayerController {
     ID ownerID = static_cast<ID>(-1);
     ComponentInstanceID instanceID = INVALID_COMPONENT_INSTANCE_ID;
@@ -764,6 +796,28 @@ struct ComponentPlayerController {
     // player (eyeHeight isn't used), so its children go with the view. See
     // PlayerCamera.
     ID cameraEntityID = static_cast<ID>(-1);
+
+    PlayerView view = PlayerView::FIRST_PERSON;
+
+    // 3rd person: the camera circles a point cameraHeight above the eye and
+    // shoulderOffset to its right, this far behind it. The camera entity's
+    // own place isn't used then. View bob, tilts and falling effects are off.
+    float cameraDistance = 128.0f;
+    float cameraHeight = 24.0f;
+    float shoulderOffset = 0.0f;
+    // Comes closer rather than going into walls, floors, ceilings and solid
+    // Mesh colliders.
+    bool cameraCollision = true;
+    PlayerBodyFacing bodyFacing = PlayerBodyFacing::CAMERA;
+    float turnSpeed = 720.0f; // MOVEMENT: degrees a second, 0 = at once
+
+    // 1st person: the entity turns with the view too (others see its sprite
+    // and model from the right side).
+    bool turnBodyWithView = false;
+    // 1st person: the player's own view leaves out its entity's Sprites and Models.
+    bool hideOwnBody = true;
+
+    PlayerAnimations animations;
 
     // Doom's view bob: while on the ground the camera rises and falls by up
     // to viewBobAmount, growing with the square of the speed until `speed`.
@@ -863,9 +917,20 @@ struct ComponentPlayerController {
     Vector3 cameraOffset = {0.0f, 0.0f, 0.0f};
     bool cameraMeasured = false;
 
+    // Runtime only: how far behind the player the 3rd person camera is after
+    // walls pushed it in; it eases back out. Below 0 = not known yet.
+    float cameraReach = -1.0f;
+
+    // Runtime only, for the animations: what the keys and the body do.
+    bool isMoving = false;
+    bool isRunning = false;
+    std::uint32_t shownAnimation = 0; // the row the controller last played, 0 = someone else's is on
+
+    [[nodiscard]] bool IsThirdPerson() const { return view == PlayerView::THIRD_PERSON; }
+
     // The eye's height above the feet, crouching included, without the bob.
     [[nodiscard]] float EyeHeight() const {
-        return (cameraMeasured && cameraEntityID != static_cast<ID>(-1) ? cameraOffset.y : eyeHeight) * crouchScale;
+        return (cameraMeasured && !IsThirdPerson() && cameraEntityID != static_cast<ID>(-1) ? cameraOffset.y : eyeHeight) * crouchScale;
     }
 };
 

@@ -2,8 +2,8 @@
 
 **Inspector name:** Player Controller · **Lua:** `entity.playerController` · **Public field type:** `PlayerController`
 
-The Player Controller is built-in first-person movement: WASD to walk, the mouse to look, Space to
-jump. Add it to your player entity and you have a playable character without writing any code.
+The Player Controller is built-in movement for a first-person or [third-person](#third-person)
+player: WASD to walk, the mouse to look, Space to jump. Add it to your player entity and you have a playable character without writing any code.
 Everything it does could also be written as a Lua script. It's there so you don't have to.
 
 ## Setting up a player
@@ -48,8 +48,9 @@ player at Eye Height, moves the player's Camera onto it and fills in the field. 
 that entity in the Hierarchy. For a flashlight, add a child with a [Light](Light.md) set to Spot.
 
 - **Where you place it is where the eye is.** Its position from the player replaces Eye Height, and
-  crouching lowers it. A distance to the side or back turns with the view, so placing it behind the
-  player makes a simple third-person camera. It doesn't avoid walls.
+  crouching lowers it. A distance to the side or back turns with the view. For a camera behind the
+  player, use [View](#third-person) instead: it goes around the player and avoids walls. In 3rd Person
+  the Camera Entity's place is not used, and what is parented to it follows the camera.
 - Its Transform is the **drawn** view, with the view bob, smooth steps, tilt and `positionOffset`, so
   a gun under it doesn't shake against the picture. The aim (`yaw`, `pitch`, `camera:Raycast`,
   `GetEyePosition()`, the use ray) doesn't have those.
@@ -58,6 +59,60 @@ that entity in the Hierarchy. For a flashlight, add a child with a [Light](Light
 - Keep it a child of the player, so deleting, copying, disabling and carrying the player to the next
   level includes it.
 - `entity.camera` on the player is `nil` then. Use `entity.playerController.cameraEntity.camera`.
+
+### Third person
+
+Set **View** to **3rd Person** and the player's Camera goes around the player instead of sitting in
+their eyes. Everything else works the same, so a game can switch between the two while playing
+(`playerController.view = PlayerView.ThirdPerson`).
+
+- The camera looks at a point **Camera Height** above Eye Height, from **Camera Distance** away.
+  **Shoulder Offset** moves it to the player's right, or left when negative.
+- With **Stop At Walls** ticked, walls, floors, ceilings and solid mesh colliders pull the camera
+  in. It moves in at once and eases back out. When it is almost inside the player, the player isn't
+  drawn.
+- View bob, tilts, side bob, falling and landing effects are for 1st Person and do nothing here. Run FOV
+  works in both.
+- The use ray and `camera:Raycast` follow the middle of the screen but start at the player, so
+  **Use Reach** is counted from the player and nothing between the camera and the player is hit. Shoot
+  with `camera:Raycast`, not from `camera:GetEyePosition()`, which is where the camera is.
+
+**Body Faces** is where the player's body points:
+
+- **Camera**: always where the camera looks. The player sidesteps and walks backwards. For shooters.
+- **Movement**: where the player walks, turning at **Turn Speed** degrees a second. Standing still, the
+  mouse moves the camera around the player. **Speed**, **Running Speed** and **Crouch Speed** count in
+  every direction, so Strafe Speed, Running Strafe Speed and Can Only Run Forwards aren't used.
+
+The body is the player's Transform, so everything parented to the player turns with it. In 1st Person the
+Transform doesn't turn unless **Turn Body With View** is ticked, and **Hide Own Body** hides the player's own
+Sprites and Models from their own camera only: other cameras still see them.
+
+### Animations
+
+Under **Animations**, choose which row of the player's [Flipbook](Flipbook.md) list to play for each
+thing they do. **Add Sprite and Flipbook** adds the two components when they are missing. Set the
+Sprite's direction level to 8-Sided to draw the player from every side.
+
+| Field | Plays while | Empty plays |
+|---|---|---|
+| **Idle** | Standing still | Nothing: the Flipbook is left alone |
+| **Walk** | Walking | Idle |
+| **Run** | Running | Walk |
+| **Crouch** | Crouched and still | Idle |
+| **Crouch Walk** | Crouched and moving | Crouch, then Walk |
+| **Jump** | Rising after a jump | Idle |
+| **Fall** | Falling, after a moment in the air | Jump |
+| **Interact** | From pressing the use key until it has finished | What the player is doing |
+
+- An Interact flipbook that loops plays for as long as the use key is held.
+- A flipbook that a script or dispatch plays and that isn't in these fields (an attack, getting hurt)
+  plays to its end when it is a Once flipbook, then these take over again. A looping one is replaced at
+  once.
+- For a death animation, set `playerController.isActive = false` too, so nothing takes over after it.
+- They play in 1st Person too, for other cameras.
+- Only the player's first Flipbook is used. Model Animations aren't supported here: play them from a
+  script.
 
 ### Use key
 
@@ -191,6 +246,16 @@ the player's eye position, facing where they look.
 | Field | Lua | Default | Notes |
 |---|---|---|---|
 | **Is Active** | `isActive` | off | Must be ticked for the controller to do anything. |
+| **View** | `view` | 1st Person | Where the camera is: in the player's eyes or behind them. See [Third person](#third-person). |
+| **Camera Distance** | `cameraDistance` | `128` | 3rd Person. How far the camera is from the player. |
+| **Camera Height** | `cameraHeight` | `24` | 3rd Person. How far above Eye Height the point is that the camera goes around. |
+| **Shoulder Offset** | `shoulderOffset` | `0` | 3rd Person. How far to the right the camera is. Negative is left. |
+| **Stop At Walls** | `cameraCollision` | on | 3rd Person. Walls, floors and ceilings pull the camera in. |
+| **Body Faces** | `bodyFacing` | Camera | 3rd Person. Camera or Movement. |
+| **Turn Speed** | `turnSpeed` | `720` | Body Faces Movement. Degrees a second. 0 = at once. |
+| **Turn Body With View** | `turnBodyWithView` | off | 1st Person. The player's Transform turns with the view. |
+| **Hide Own Body** | `hideOwnBody` | on | 1st Person. The player's own camera doesn't draw their Sprites and Models. Levels saved before this setting existed have it off. |
+| **Idle** … **Interact** | `idleAnimation` … `interactAnimation` | none | See [Animations](#animations). |
 | **Speed** | `speed` | `291.67` | Walking speed, units per second. Doom's. |
 | **Running Speed** | `runningSpeed` | `583.33` | Forward speed while holding Left Shift. Doom's. |
 | **Strafe Speed** | `strafeSpeed` | `280` | Sideways walking speed. Doom's. |
@@ -247,6 +312,14 @@ the player's eye position, facing where they look.
 |---|---|---|---|
 | `isValid` | boolean | read-only | `false` if the entity or its Player Controller is gone. |
 | `isActive` | boolean | read/write | `true` switches control to this controller and unticks the others. `false` pauses movement and mouse look. |
+| `view` | PlayerView | read/write | `PlayerView.FirstPerson` or `PlayerView.ThirdPerson`. |
+| `cameraDistance`, `cameraHeight`, `shoulderOffset` | number | read/write | Where the 3rd person camera is. |
+| `cameraCollision` | boolean | read/write | Walls, floors and ceilings pull the 3rd person camera in. |
+| `bodyFacing` | PlayerBodyFacing | read/write | `PlayerBodyFacing.Camera` or `PlayerBodyFacing.Movement`. |
+| `turnSpeed` | number | read/write | Degrees a second with `PlayerBodyFacing.Movement`. 0 = at once. |
+| `turnBodyWithView` | boolean | read/write | 1st person: the Transform turns with the view. |
+| `hideOwnBody` | boolean | read/write | 1st person: the player's own camera doesn't draw them. |
+| `idleAnimation`, `walkAnimation`, `runAnimation`, `crouchAnimation`, `crouchWalkAnimation`, `jumpAnimation`, `fallAnimation`, `interactAnimation` | string | read/write | Names of flipbooks in the player's Flipbook list. `""` = none. |
 | `speed` | number | read/write | |
 | `runningSpeed` | number | read/write | |
 | `jumpPower` | number | read/write | |
@@ -300,7 +373,8 @@ the player's eye position, facing where they look.
 | `currentEyeHeight` | number | read-only | `eyeHeight`, lowered while crouching, plus this frame's view bob. |
 
 Whatever you aim "from the player's eyes" (raycasts, projectiles) should start at
-`camera:GetEyePosition()`, not at the Transform position. It includes crouching.
+`camera:GetEyePosition()`, not at the Transform position. It includes crouching. In 3rd Person that
+is the camera's place behind the player: use `camera:Raycast` there.
 
 ## Examples
 

@@ -27,6 +27,16 @@ namespace {
             Prop("Mesh", "integer", true),
         }));
 
+        RegisterType(Type("PlayerView", "Enum: FirstPerson or ThirdPerson - see PlayerController.view.", {
+            Prop("FirstPerson", "integer", true),
+            Prop("ThirdPerson", "integer", true),
+        }));
+
+        RegisterType(Type("PlayerBodyFacing", "Enum: Camera or Movement - see PlayerController.bodyFacing.", {
+            Prop("Camera", "integer", true),
+            Prop("Movement", "integer", true),
+        }));
+
         RegisterType(Type("AudioSource", "OpenAL audio source component.", {
             Prop("isValid", "boolean", true),
             Prop("offset", "Vector3", false, "Local position relative to the Entity's Transform, turned with its rotation. Lets several sit at different spots on one Entity."),
@@ -274,7 +284,7 @@ namespace {
             Prop("simplify", "integer", false, "Mesh only: percent of its triangles to leave out, 0 to 99. Changing it rebuilds the shape, which can take a moment for a detailed model."),
         }));
 
-        RegisterType(Type("PlayerController", "First-person player movement/look component.", {
+        RegisterType(Type("PlayerController", "Player movement/look component, in first or third person.", {
             Prop("isValid", "boolean", true),
             Prop("isActive", "boolean"),
             Prop("speed", "number"),
@@ -289,6 +299,23 @@ namespace {
             Prop("cameraEntity", "Entity?", false, "The entity with the Camera the player sees through, kept in the player's eye. nil when the Camera is on the player itself. "
                                                    "Setting it takes where that entity is now as its place on the player."),
             Prop("cameraOffset", "Vector3", false, "Where cameraEntity sits from the player, turning with the view: y up, z ahead, x to the left. Starts as where it was placed."),
+            Prop("view", "PlayerView", false, "PlayerView.FirstPerson, or PlayerView.ThirdPerson: the camera circles the player from behind. Can change at any time."),
+            Prop("cameraDistance", "number", false, "Third person: how far behind the player the camera is. Walls bring it closer."),
+            Prop("cameraHeight", "number", false, "Third person: how far above the eye the point the camera circles is."),
+            Prop("shoulderOffset", "number", false, "Third person: how far to the player's right that point is. Negative is left."),
+            Prop("cameraCollision", "boolean", false, "Third person: when true, the camera comes closer rather than going into walls."),
+            Prop("bodyFacing", "PlayerBodyFacing", false, "Third person: PlayerBodyFacing.Camera turns the Entity to where the camera looks, PlayerBodyFacing.Movement to where it walks."),
+            Prop("turnSpeed", "number", false, "Third person, facing the movement: degrees a second. 0 turns at once."),
+            Prop("turnBodyWithView", "boolean", false, "First person: the Entity turns with the view."),
+            Prop("hideOwnBody", "boolean", false, "First person: the player doesn't see its own Entity's Sprites and Models."),
+            Prop("idleAnimation", "string", false, "The name of the row of the Entity's first Flipbook played while standing. \"\" = none."),
+            Prop("walkAnimation", "string"),
+            Prop("runAnimation", "string", false, "\"\" uses walkAnimation."),
+            Prop("crouchAnimation", "string"),
+            Prop("crouchWalkAnimation", "string", false, "\"\" uses crouchAnimation."),
+            Prop("jumpAnimation", "string"),
+            Prop("fallAnimation", "string", false, "\"\" uses jumpAnimation."),
+            Prop("interactAnimation", "string", false, "Played when the use key is pressed. The others wait until it ends."),
             Prop("viewBob", "boolean", false, "Doom's view bob: the camera rises and falls while walking on the ground."),
             Prop("viewBobAmount", "number", false, "How far the view bob moves the camera up and down, in world units. Doom: 8."),
             Prop("viewBobSpeed", "number", false, "View bobs a second. Doom: 1.75."),
@@ -346,7 +373,7 @@ namespace {
         }, {
             Method("Raycast", {Param("length", "number?"), Param("requireCollider", "boolean?"), Param("rayType", "RayType?"),
                                Param("requiredTags", "string[]?"), Param("ignoredTags", "string[]?")}, "table",
-                   "Shoots a ray from GetEyePosition() through the middle of the screen, ignoring this camera's own entity (for a player's cameraEntity, the player). "
+                   "Shoots a ray from GetEyePosition() (in third person, from beside the player) through the middle of the screen, ignoring this camera's own entity (for a player's cameraEntity, the player). "
                    "length defaults to farPlane, requireCollider to false. A rayType other than RayType.General (the default) "
                    "fires the Receive Ray events of what it hits, with this camera's entity (or that player) as the instigator. "
                    "requiredTags and ignoredTags work as in Game.Raycast. "
@@ -559,6 +586,12 @@ void LuaScriptSystem::RegisterComponentBindings(luau::state& lua) {
     RegisterComponentMetadata();
 
     lua.new_enum( "ColliderType","Sphere", COLLIDERTYPE_SPHERE, "Box", COLLIDERTYPE_BOX, "Capsule", COLLIDERTYPE_CAPSULE, "Mesh", COLLIDERTYPE_MESH);
+    lua.new_enum("PlayerView",
+                 "FirstPerson", static_cast<int>(PlayerView::FIRST_PERSON),
+                 "ThirdPerson", static_cast<int>(PlayerView::THIRD_PERSON));
+    lua.new_enum("PlayerBodyFacing",
+                 "Camera", static_cast<int>(PlayerBodyFacing::CAMERA),
+                 "Movement", static_cast<int>(PlayerBodyFacing::MOVEMENT));
     lua.new_enum("HeightMode",
                  "Free", static_cast<int>(HeightMode::FREE),
                  "Floor", static_cast<int>(HeightMode::FLOOR),

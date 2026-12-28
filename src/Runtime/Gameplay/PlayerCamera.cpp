@@ -6,7 +6,10 @@
 #include "Headers/Map/Gateways.hpp"
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Math/Constants.hpp"
+#include "Headers/Math/Vector/Vector3Math.hpp"
+#include "Headers/Runtime/CollisionMesh.hpp"
 #include "Headers/Runtime/Gameplay/CameraSystem.hpp"
+#include "Headers/Runtime/Gameplay/GameFunctions.hpp"
 
 namespace {
     // Turns a flat offset by a yaw, the way GetCameraForwardEngineSpace does.
@@ -28,6 +31,86 @@ namespace {
         const Gateways::Opening* crossed = nullptr;
         float moveT = 0.0f;
         return Gateways::FindCrossing(openings, feet, feet + move, crossed, moveT) ? move * (moveT * 0.95f) : move;
+    }
+
+    // Kept between the 3rd person camera and what it runs into.
+    constexpr float ORBIT_MARGIN = 6.0f;
+    // Closer than this share of Camera Distance, the body would fill the view.
+    constexpr float HIDE_BODY_SHARE = 0.2f;
+
+    // How far along `direction` (unit length) the camera can go from `from`.
+    float ClearDistance(const Level& level, const ComponentPlayerController& controller, const Vector3& from,
+                        const Vector3& direction, const float length) {
+        if (length <= 0.0f) return 0.0f;
+
+        const float reach = length + ORBIT_MARGIN;
+        float nearest = reach;
+
+        // Its hit hands out pointers into the level, so it isn't const; it changes nothing.
+        if (const auto hit = GameFunctions::RaycastGeometry(const_cast<Level&>(level), from, direction, reach)) nearest = hit->distance;
+
+        for (const ComponentCollider& collider : level.colliders.ActiveBoxes()) {
+            if (collider.type != COLLIDERTYPE_MESH || collider.isTrigger || collider.ownerID == controller.ownerID ||
+                level.IsEntityAncestor(controller.ownerID, collider.ownerID)) continue;
+
+            const ComponentTransform* transform = level.transforms.Get(collider.ownerID);
+            if (transform == nullptr) continue;
+            if (const auto hit = CollisionMeshes::Raycast(CollisionMeshes::Place(*transform, collider), from, direction, nearest))
+                nearest = std::min(nearest, hit->distance);
+        }
+
+        // Rays go on through a gateway, but the camera stays on its player's side.
+        std::vector<Gateways::Opening> openings;
+        if (Gateways::AnyLinked(level)) Gateways::Collect(level, openings);
+        const Gateways::Opening* crossed = nullptr;
+        float moveT = 0.0f;
+        if (!openings.empty() && Gateways::FindCrossing(openings, from, from + direction * reach, crossed, moveT))
+            nearest = std::min(nearest, reach * moveT);
+
+        return std::clamp(nearest - ORBIT_MARGIN, 0.0f, length);
+    }
+
+    struct Orbit {
+        Vector3 centre;    // what the camera circles and the middle of the screen passes through
+        Vector3 back;      // from there to the camera, unit length
+        float clear = 0.0f; // how far back nothing is in the way
+    };
+
+    // `head` is the player's eye, which is always inside its room.
+    Orbit FindOrbit(const Level& level, const ComponentPlayerController& controller, const ComponentCamera& camera, const Vector3& head) {
+        const auto go = [&](const Vector3& from, const Vector3& move) {
+            const float length = Vector3Math::Length(move);
+            if (length < Constants::Epsilon) return from;
+            const Vector3 direction = move * (1.0f / length);
+            return from + direction * (controller.cameraCollision ? ClearDistance(level, controller, from, direction, length) : length);
+        };
+
+        Orbit orbit;
+        orbit.centre = go(head, {0.0f, controller.cameraHeight * controller.crouchScale, 0.0f});
+        // +x is the view's left.
+        orbit.centre = go(orbit.centre, TurnFlat({-controller.shoulderOffset, 0.0f, 0.0f}, camera.yaw));
+        orbit.back = CameraSystem::GetCameraForwardEngineSpace(camera.yaw, camera.pitch) * -1.0f;
+
+        const float distance = std::max(controller.cameraDistance, 0.0f);
+        orbit.clear = controller.cameraCollision ? ClearDistance(level, controller, orbit.centre, orbit.back, distance) : distance;
+        return orbit;
+    }
+
+    // Never past what is in the way right now, however far it had eased out.
+    float OrbitReach(const ComponentPlayerController& controller, const Orbit& orbit) {
+        return controller.cameraReach < 0.0f ? orbit.clear : std::min(controller.cameraReach, orbit.clear);
+    }
+
+    // Where the 3rd person camera is, for a player whose eye is at `head`.
+    Vector3 OrbitPosition(const Level& level, const ComponentPlayerController& controller, const ComponentCamera& camera, const Vector3& head) {
+        const Orbit orbit = FindOrbit(level, controller, camera, head);
+        return orbit.centre + orbit.back * OrbitReach(controller, orbit);
+    }
+
+    Vector3 HeadOf(const Level& level, const ComponentPlayerController& controller) {
+        Vector3 head = level.transforms.Get(controller.ownerID)->position;
+        head.y += controller.EyeHeight();
+        return head;
     }
 
     // From the player to the camera entity, sideways: it turns with the view.
@@ -109,7 +192,55 @@ namespace PlayerCamera {
         return cameras;
     }
 
+    const ComponentPlayerController* ViewerOf(const Level& level, const ComponentCamera& camera) {
+        if (const ComponentPlayerController* placer = ControllerOf(level, camera.ownerID)) return placer;
+
+        for (const ComponentPlayerController& controller : level.playerControllers.components)
+            if (controller.isActive && controller.ownerID == camera.ownerID) return &controller;
+
+        return nullptr;
+    }
+
+    Vector3 AimPosition(const Level& level, const ComponentCamera& camera) {
+        const Vector3 eye = EyePosition(level, camera);
+        const ComponentPlayerController* viewer = ViewerOf(level, camera);
+        if (viewer == nullptr || !viewer->IsThirdPerson() || level.transforms.Get(viewer->ownerID) == nullptr) return eye;
+
+        const Vector3 aim = CameraSystem::GetCameraForwardEngineSpace(camera.yaw, camera.pitch);
+        return eye + aim * std::max(Vector3Math::Dot(HeadOf(level, *viewer) - eye, aim), 0.0f);
+    }
+
+    ID HiddenBodyOf(const Level& level, const ComponentCamera& camera) {
+        const ComponentPlayerController* viewer = ViewerOf(level, camera);
+        if (viewer == nullptr) return INVALID_ENTITY_ID;
+        if (!viewer->IsThirdPerson()) return viewer->hideOwnBody ? viewer->ownerID : INVALID_ENTITY_ID;
+
+        if (!viewer->cameraCollision || level.transforms.Get(viewer->ownerID) == nullptr) return INVALID_ENTITY_ID;
+        const Orbit orbit = FindOrbit(level, *viewer, camera, HeadOf(level, *viewer));
+        return OrbitReach(*viewer, orbit) < viewer->cameraDistance * HIDE_BODY_SHARE ? viewer->ownerID : INVALID_ENTITY_ID;
+    }
+
+    void UpdateReach(Level& level, const float deltaTime) {
+        constexpr float EASE_OUT = 6.0f; // per second
+
+        for (ComponentPlayerController& controller : level.playerControllers.components) {
+            const ComponentCamera* camera = controller.IsThirdPerson() ? CameraOf(level, controller) : nullptr;
+            if (camera == nullptr || level.transforms.Get(controller.ownerID) == nullptr) {
+                controller.cameraReach = -1.0f;
+                continue;
+            }
+
+            const float clear = FindOrbit(level, controller, *camera, HeadOf(level, controller)).clear;
+            if (controller.cameraReach < 0.0f || clear <= controller.cameraReach) controller.cameraReach = clear;
+            else controller.cameraReach += (clear - controller.cameraReach) * (1.0f - std::exp(-EASE_OUT * std::max(deltaTime, 0.0f)));
+        }
+    }
+
     Vector3 EyePosition(const Level& level, const ComponentCamera& camera) {
+        if (const ComponentPlayerController* viewer = ViewerOf(level, camera);
+            viewer != nullptr && viewer->IsThirdPerson() && level.transforms.Get(viewer->ownerID) != nullptr)
+            return OrbitPosition(level, *viewer, camera, HeadOf(level, *viewer));
+
         if (const ComponentPlayerController* controller = ControllerOf(level, camera.ownerID);
             controller != nullptr && controller->cameraMeasured) {
             const Vector3 feet = level.transforms.Get(controller->ownerID)->position;
@@ -160,10 +291,11 @@ namespace PlayerCamera {
         if (placer != nullptr) {
             restingEyeHeight = placer->EyeHeight();
             eyeHeight = restingEyeHeight;
-            if (separate) move = SideOffset(*placer, camera);
+            if (separate && !placer->IsThirdPerson()) move = SideOffset(*placer, camera);
 
             // Someone else has control: this one's effects are stale.
-            if (placer->isActive) {
+            if (placer->isActive && placer->IsThirdPerson()) camera.viewFov = placer->viewEffects.fov;
+            else if (placer->isActive) {
                 if (placer->viewBob) eyeHeight += placer->viewBobOffset;
 
                 camera.viewRoll += placer->viewEffects.roll;
@@ -217,6 +349,8 @@ namespace PlayerCamera {
             }
         }
 
+        if (placer != nullptr && placer->IsThirdPerson()) view.position = OrbitPosition(level, *placer, camera, view.position);
+
         view.position += camera.positionOffset;
         if (separate) view.rotation = DrawnRotation(camera);
 
@@ -259,6 +393,12 @@ namespace PlayerCamera {
                 child->UpdateObjectSectorAndFloor(level.sectors);
             }
         }
+    }
+
+    void AddBodyComponents(Level& level, const ID playerID) {
+        if (level.GetEntity(playerID) == nullptr) return;
+        if (!level.sprites.Has(playerID)) level.GetEntity(playerID)->AddComponent<ComponentSprite>();
+        if (!level.flipbooks.Has(playerID)) level.GetEntity(playerID)->AddComponent<ComponentFlipbook>();
     }
 
     ID CreateCameraEntity(Level& level, const ID playerID, const ComponentInstanceID controllerID, const std::string& name) {

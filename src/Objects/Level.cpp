@@ -133,6 +133,10 @@ namespace {
         controller.crouchScale = 1.0f;
         controller.landedSpeed = 0.0f;
         controller.viewEffects = {};
+        controller.cameraReach = -1.0f;
+        controller.isMoving = false;
+        controller.isRunning = false;
+        controller.shownAnimation = 0;
     }
 
     void ResetCopiedRuntimeState(ComponentCollider& collider) {

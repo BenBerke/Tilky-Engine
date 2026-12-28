@@ -289,7 +289,41 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
         TILKY_PLAYER_FIELD(bool, runFov),
         TILKY_PLAYER_FIELD(float, runFovAmount),
         TILKY_PLAYER_FIELD(float, runFovSpeed),
+        TILKY_PLAYER_FIELD(float, cameraDistance),
+        TILKY_PLAYER_FIELD(float, cameraHeight),
+        TILKY_PLAYER_FIELD(float, shoulderOffset),
+        TILKY_PLAYER_FIELD(bool, cameraCollision),
+        TILKY_PLAYER_FIELD(float, turnSpeed),
+        TILKY_PLAYER_FIELD(bool, turnBodyWithView),
+        TILKY_PLAYER_FIELD(bool, hideOwnBody),
 #undef TILKY_PLAYER_FIELD
+
+        "view", luau::property(
+            [](const ScriptPlayerController& self) { const auto* c = self.GetComponent(); return c != nullptr ? static_cast<int>(c->view) : 0; },
+            [](const ScriptPlayerController& self, const int value) {
+                if (auto* c = self.GetComponent()) c->view = value == 1 ? PlayerView::THIRD_PERSON : PlayerView::FIRST_PERSON;
+            }),
+        "bodyFacing", luau::property(
+            [](const ScriptPlayerController& self) { const auto* c = self.GetComponent(); return c != nullptr ? static_cast<int>(c->bodyFacing) : 0; },
+            [](const ScriptPlayerController& self, const int value) {
+                if (auto* c = self.GetComponent()) c->bodyFacing = value == 1 ? PlayerBodyFacing::MOVEMENT : PlayerBodyFacing::CAMERA;
+            }),
+
+// By the name of a row of the player's first Flipbook, "" = none.
+#define TILKY_PLAYER_ANIMATION(name, field) \
+        name, luau::property( \
+            [](const ScriptPlayerController& self) { return self.GetAnimation(&PlayerAnimations::field); }, \
+            [](const ScriptPlayerController& self, const std::string& row) { self.SetAnimation(&PlayerAnimations::field, row, name); })
+
+        TILKY_PLAYER_ANIMATION("idleAnimation", idle),
+        TILKY_PLAYER_ANIMATION("walkAnimation", walk),
+        TILKY_PLAYER_ANIMATION("runAnimation", run),
+        TILKY_PLAYER_ANIMATION("crouchAnimation", crouch),
+        TILKY_PLAYER_ANIMATION("crouchWalkAnimation", crouchWalk),
+        TILKY_PLAYER_ANIMATION("jumpAnimation", jump),
+        TILKY_PLAYER_ANIMATION("fallAnimation", fall),
+        TILKY_PLAYER_ANIMATION("interactAnimation", interact),
+#undef TILKY_PLAYER_ANIMATION
 
         "isCrouching", luau::property([](const ScriptPlayerController& self) {
             const auto* c = self.GetComponent();
@@ -362,7 +396,7 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
 
             return LuaRayHit::ToLua(state, *self.level, GameFunctions::Raycast(
                 *self.level,
-                self.GetEyePosition(),
+                PlayerCamera::AimPosition(*self.level, *camera),
                 self.GetViewForward(),
                 length.value_or(camera->farPlane),
                 self.GetBodyID(),

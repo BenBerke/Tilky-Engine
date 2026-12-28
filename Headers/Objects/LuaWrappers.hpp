@@ -1854,6 +1854,26 @@ struct ScriptPlayerController {
         pc->cameraMeasured = false;
     }
 
+    [[nodiscard]] std::string GetAnimation(std::uint32_t PlayerAnimations::* row) const {
+        const ComponentPlayerController* pc = GetComponent();
+        const ComponentFlipbook* flipbook = pc != nullptr ? level->flipbooks.Get(ownerID) : nullptr;
+        const FlipbookEntry* entry = flipbook != nullptr ? FlipbookSystem::FindEntry(*flipbook, pc->animations.*row) : nullptr;
+        return entry != nullptr ? entry->name : std::string{};
+    }
+
+    void SetAnimation(std::uint32_t PlayerAnimations::* row, const std::string& name, const char* property) const {
+        ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr) return;
+
+        const ComponentFlipbook* flipbook = level->flipbooks.Get(ownerID);
+        const FlipbookEntry* entry = flipbook != nullptr && !name.empty() ? FlipbookSystem::FindEntryByName(*flipbook, name) : nullptr;
+        if (entry == nullptr && !name.empty()) {
+            spdlog::warn("PlayerController.{}: the player's first Flipbook has no '{}' in its list", property, name);
+            return;
+        }
+        pc->animations.*row = entry != nullptr ? entry->id : 0;
+    }
+
     [[nodiscard]] Vector3 GetCameraOffset() const {
         const ComponentPlayerController* pc = GetComponent();
         return pc != nullptr ? pc->cameraOffset : Vector3{0.0f, 0.0f, 0.0f};

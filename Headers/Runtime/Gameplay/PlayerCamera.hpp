@@ -13,6 +13,8 @@
 // Two eyes: the aim's, which shots, the use ray and the listener use, and the
 // drawn one, which also has the view bob, smooth steps and view effects. A
 // camera entity's Transform is the drawn one.
+//
+// In 3rd person both circle the player instead, see OrbitPosition in the .cpp.
 namespace PlayerCamera {
     // The controller's camera entity can be used: it exists, has a Transform
     // and a Camera, and the player isn't it or under it.
@@ -33,8 +35,26 @@ namespace PlayerCamera {
     // Every camera that moves with this player.
     [[nodiscard]] std::vector<ComponentCamera*> CamerasOf(Level& level, ID playerID);
 
+    // The controller whose player sees through this camera right now: the one
+    // it is the camera entity of, or the active one on its own entity.
+    [[nodiscard]] const ComponentPlayerController* ViewerOf(const Level& level, const ComponentCamera& camera);
+
     // The aim's eye.
     [[nodiscard]] Vector3 EyePosition(const Level& level, const ComponentCamera& camera);
+
+    // Where rays along the aim start: the eye, but in 3rd person beside the
+    // player, on the line the middle of the screen shows. So nothing between
+    // the camera and the player is hit.
+    [[nodiscard]] Vector3 AimPosition(const Level& level, const ComponentCamera& camera);
+
+    // The player whose Sprites and Models this camera doesn't draw: one in 1st
+    // person with Hide Own Body on, or a 3rd person camera a wall pushed right
+    // up against it. INVALID_ENTITY_ID = none.
+    [[nodiscard]] ID HiddenBodyOf(const Level& level, const ComponentCamera& camera);
+
+    // Eases 3rd person cameras back out after a wall pushed them in. Once a
+    // frame, before Place.
+    void UpdateReach(Level& level, float deltaTime);
 
     // Where the view is drawn from. Also fills in the camera's viewRoll,
     // viewPitch, viewYaw and viewFov.
@@ -43,6 +63,10 @@ namespace PlayerCamera {
     // Puts every camera entity in its player's eye and its children after it.
     // The first time, takes where it was placed as its offset from the player.
     void Place(Level& level);
+
+    // Gives the player what its animations need: a Sprite and a Flipbook,
+    // each only if it has none.
+    void AddBodyComponents(Level& level, ID playerID);
 
     // Gives the player a child entity with its Camera component (a new one if
     // it has none) at eye height, and makes it the controller's camera entity.
