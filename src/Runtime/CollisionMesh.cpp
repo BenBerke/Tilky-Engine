@@ -685,7 +685,7 @@ namespace {
                 loaded.error = "it has no triangles";
             }
         }
-        if (loaded.mesh == nullptr) spdlog::error("Mesh collider: '{}' can't be used: {}", fileName, loaded.error);
+        if (loaded.mesh == nullptr) spdlog::error("The shape of model '{}' can't be used: {}", fileName, loaded.error);
         return &cache.emplace(fileName, std::move(loaded)).first->second;
     }
 
@@ -693,6 +693,29 @@ namespace {
         for (const ComponentInstanceID id : level.models.InstancesOf(ownerID))
             if (const ComponentModel* model = level.models.GetInstance(id); model != nullptr && !model->fileName.empty()) return model;
         return nullptr;
+    }
+
+    // Turns and sizes a placement, its origin aside.
+    void SetAxes(MeshPlacement& placement, const Quaternion& rotation, const Vector3& size) {
+        const Vector3 axes[3] = {{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}};
+        for (int i = 0; i < 3; ++i) {
+            const Vector3 turned = QuaternionMath::Rotate(rotation, axes[i]);
+            placement.columns[i] = turned * Axis(size, i);
+            placement.inverseRows[i] = turned * (1.0f / Axis(size, i));
+        }
+    }
+
+    // The upright box around a placement whose mesh reaches from `low` to `high`.
+    void SetBounds(MeshPlacement& placement, const Vector3& low, const Vector3& high) {
+        const Vector3 centre = placement.ToWorld((low + high) * 0.5f);
+        const Vector3 half = (high - low) * 0.5f;
+        const auto reach = [&](const int axis) {
+            return std::abs(Axis(placement.columns[0], axis)) * half.x + std::abs(Axis(placement.columns[1], axis)) * half.y +
+                   std::abs(Axis(placement.columns[2], axis)) * half.z;
+        };
+        const Vector3 extent = {reach(0), reach(1), reach(2)};
+        placement.min = centre - extent;
+        placement.max = centre + extent;
     }
 
     // The upright box around a body.
@@ -807,26 +830,39 @@ namespace CollisionMeshes {
         };
         placement.origin = transform.LocalToWorld(offset);
 
-        const Vector3 axes[3] = {{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}};
-        for (int i = 0; i < 3; ++i) {
-            const Vector3 turned = QuaternionMath::Rotate(transform.rotation, axes[i]);
-            const float scale = size[i] * collider.meshFitScale;
-            placement.columns[i] = turned * scale;
-            placement.inverseRows[i] = turned * (1.0f / scale);
-        }
+        SetAxes(placement, transform.rotation, Vector3{size[0], size[1], size[2]} * collider.meshFitScale);
 
         const CollisionMesh::Node& whole = collider.mesh->nodes.front();
-        const Vector3 centre = placement.ToWorld((whole.min + whole.max) * 0.5f);
-        const Vector3 half = (whole.max - whole.min) * 0.5f;
-        const auto reach = [&](const int axis) {
-            return std::abs(Axis(placement.columns[0], axis)) * half.x + std::abs(Axis(placement.columns[1], axis)) * half.y +
-                   std::abs(Axis(placement.columns[2], axis)) * half.z;
-        };
-        const Vector3 extent = {reach(0), reach(1), reach(2)};
-        placement.min = centre - extent;
-        placement.max = centre + extent;
+        SetBounds(placement, whole.min, whole.max);
         placement.mesh = collider.mesh.get();
         return placement;
+    }
+
+    MeshPlacement PlaceModel(const ComponentTransform& transform, const ComponentModel& model) {
+        // As the renderer does (BuildModelInstance).
+        MeshPlacement placement;
+        placement.origin = transform.LocalToWorld(model.offset);
+        SetAxes(placement, transform.rotation, transform.scale * MODEL_BASE_SIZE);
+        // The 1-unit box ModelLoader fits it in, with room for rounding.
+        constexpr float SLACK = 1e-3f;
+        SetBounds(placement, {-0.5f - SLACK, -SLACK, -0.5f - SLACK}, {0.5f + SLACK, 1.0f + SLACK, 0.5f + SLACK});
+        return placement;
+    }
+
+    bool ReadShape(MeshPlacement& placement, const ComponentModel& model, const bool wait) {
+        placement.mesh = nullptr;
+        // Scaled to nothing: no way back into the mesh's space.
+        for (const Vector3& column : placement.columns)
+            if (Dot(column, column) < Constants::Epsilon * Constants::Epsilon) return false;
+
+        FollowProject();
+        const LoadedMesh* loaded = Find(model.fileName, wait);
+        if (loaded == nullptr || loaded->mesh == nullptr) return false;
+
+        const CollisionMesh::Node& whole = loaded->mesh->nodes.front();
+        SetBounds(placement, whole.min, whole.max);
+        placement.mesh = loaded->mesh.get();
+        return true;
     }
 
     void FindContacts(const MeshPlacement& mesh, const Shape& body, const float margin, std::vector<Contact>& contacts) {
@@ -892,7 +928,16 @@ namespace CollisionMeshes {
     }
 
     std::optional<RayResult> Raycast(const MeshPlacement& mesh, const Vector3& origin, const Vector3& direction, const float length) {
-        if (mesh.mesh == nullptr || !(length >= 0.0f)) return std::nullopt;
+        return Raycast(mesh, origin, direction, length, ModelCulling::NONE);
+    }
+
+    std::optional<RayResult> Raycast(const MeshPlacement& mesh, const Vector3& origin, const Vector3& direction, const float length,
+                                     const ModelCulling culling) {
+        if (mesh.mesh == nullptr || !(length >= 0.0f) || culling == ModelCulling::BOTH) return std::nullopt;
+
+        // Mirrored by a negative scale, a model shows its other side: the
+        // renderer goes by the corners' order on screen.
+        const bool mirrored = Dot(Cross(mesh.columns[0], mesh.columns[1]), mesh.columns[2]) < 0.0f;
 
         // In the mesh's space, where the direction isn't unit length any more
         // but distances along it stay the world's.
@@ -920,6 +965,11 @@ namespace CollisionMeshes {
             for (std::uint32_t i = node.first; i < node.first + node.count; ++i) {
                 const std::optional<float> distance = RayTriangle(from, along, mesh.mesh->triangles[i]);
                 if (!distance.has_value() || *distance < 0.0f || *distance > nearest) continue;
+                if (culling != ModelCulling::NONE) {
+                    const CollisionMesh::Triangle& triangle = mesh.mesh->triangles[i];
+                    const bool fromFront = (Dot(along, Cross(triangle.b - triangle.a, triangle.c - triangle.a)) < 0.0f) != mirrored;
+                    if (fromFront == (culling == ModelCulling::FRONTFACE)) continue;
+                }
                 nearest = *distance;
                 hit = &mesh.mesh->triangles[i];
             }

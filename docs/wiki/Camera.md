@@ -194,7 +194,7 @@ Two details:
   `fov`, `forward` and `Raycast` don't include them. `WorldToScreen` and `ScreenToRay` do. The same
   goes for **Position Offset** and **Rotation Offset**.
 - `Raycast` skips the camera's own entity. That matters most with `requireCollider = false`, where
-  every entity counts as its box (`entity.boxSize`), and the eye is inside your own box.
+  every entity without a model counts as its box (`entity.boxSize`), and the eye is inside your own box.
 
 ## Examples
 

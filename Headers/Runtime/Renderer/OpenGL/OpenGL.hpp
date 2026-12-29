@@ -232,8 +232,23 @@ private:
 
     // ---- Text (OpenGLText.cpp) ----
     std::vector<GLuint> glyphPages; // GL_TEXTURE_2D, GL_R8
-    GLboolean textDepthWasEnabled = GL_FALSE;
-    GLboolean textBlendWasEnabled = GL_FALSE;
+    bool textDepthWasEnabled = false;
+    bool textBlendWasEnabled = false;
+
+    // What this context has on, for what puts it back after: asking OpenGL
+    // (glIsEnabled) makes the CPU wait for the driver. These are the only
+    // places in the engine that switch them.
+    mutable bool depthTestOn = false;
+    mutable bool blendOn = false;
+    mutable bool cullFaceOn = false;
+    static void Switch(const GLenum capability, bool& now, const bool on) {
+        if (on) glEnable(capability);
+        else glDisable(capability);
+        now = on;
+    }
+    void SetDepthTest(const bool on) const { Switch(GL_DEPTH_TEST, depthTestOn, on); }
+    void SetBlend(const bool on) const { Switch(GL_BLEND, blendOn, on); }
+    void SetCullFace(const bool on) const { Switch(GL_CULL_FACE, cullFaceOn, on); }
 
     GLuint flatSSBO = 0;
     GLuint spriteSSBO = 0;
@@ -440,8 +455,8 @@ private:
     GLuint AcquirePostTexture(const std::string& texture);
 
     // The world is drawn into postScene (colour + depth/stencil textures),
-    // the shaders go back and forth between postPing[0/1], and the result is
-    // copied back into postScene for what's drawn after them, then onto the
+    // the shaders go back and forth between postPing[0/1], and the result
+    // changes places with postScene's for what's drawn after them, then goes onto the
     // real target at the end of Update.
     GLuint postSceneFramebuffer = 0;
     GLuint postSceneColor = 0;
@@ -490,8 +505,10 @@ private:
     // last working ones.
     struct VertexShaderProgram {
         std::unique_ptr<Shader> world;
-        GLuint wallSeen = 0;
+        std::unique_ptr<Shader> wallSeen;
         bool wallSeenTried = false;
+        bool usesClock = false;
+        std::uint32_t build = 0; // vertexShaderBuilds when it was compiled
         std::string vertexSource; // what `world` was built from, for wallSeen
         PostShaders::SourceWatch watch;
         std::vector<PostShaders::UserUniform> uniforms;
@@ -512,10 +529,11 @@ private:
     void LookUpSceneUniforms();
     // uTime, uDeltaTime and the vertex shader's own values, into `program`
     // (in use). Nothing without a vertex shader this frame.
-    void SetVertexShaderUniforms(GLuint program) const;
-    // The seen pass's program for this frame's vertex shader (0: use the
+    void SetVertexShaderUniforms(const Shader& program) const;
+    [[nodiscard]] WorldVertexShader FrameVertexShader() const override;
+    // The seen pass's program for this frame's vertex shader (nullptr: use the
     // engine's own).
-    GLuint FrameWallSeenProgram();
+    const Shader* FrameWallSeenProgram();
 
 public:
     void PreparePostShaders(const std::vector<std::string>& shaders) override;

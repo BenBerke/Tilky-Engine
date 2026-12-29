@@ -1,6 +1,7 @@
 #include "Headers/Runtime/Renderer/PostShaders.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <charconv>
 #include <cstdlib>
@@ -379,6 +380,8 @@ ParsedSource Parse(const std::string_view userSource) {
     result.kind = FindTopLevelCall(code, "Vertex") != std::string::npos ? ShaderKind::Vertex : ShaderKind::Post;
     static const std::regex maskCall(R"(\bSurfaceMask\s*\()");
     result.usesMask = result.kind == ShaderKind::Post && std::regex_search(code, maskCall);
+    static const std::regex clock(R"(\b(uTime|uDeltaTime)\b)");
+    result.usesClock = std::regex_search(code, clock);
     if (result.kind == ShaderKind::Vertex) {
         // The engine calls it as Vertex(v) with v inout; another shape would
         // compile and quietly change nothing.
@@ -981,6 +984,18 @@ const UniformValue* FindParam(const std::string& shader, const std::string& name
     if (shaderIt == params.end()) return nullptr;
     const auto it = shaderIt->second.find(name);
     return it == shaderIt->second.end() ? nullptr : &it->second;
+}
+
+std::uint64_t ValuesPrint(const std::string& shader, const std::vector<UserUniform>& uniforms) {
+    std::uint64_t print = 14695981039346656037ull;
+    for (const UserUniform& uniform : uniforms) {
+        const UniformValue* set = FindParam(shader, uniform.name);
+        for (const float number : (set != nullptr ? *set : uniform.startValue).v) {
+            print = (print ^ std::bit_cast<std::uint32_t>(number)) * 1099511628211ull;
+            print ^= print >> 32;
+        }
+    }
+    return print;
 }
 
 // ----------------------------------------------------------------------

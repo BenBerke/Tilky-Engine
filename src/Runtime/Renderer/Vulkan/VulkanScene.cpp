@@ -470,7 +470,7 @@ void Vulkan::CollectWallSeenPass() {
 
 void Vulkan::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye) {
     WallSeenSlot& slot = wallSeenSlots[frameIndex];
-    if (slot.inFlight || builtWallCount == 0) return;
+    if (slot.inFlight || builtWallCount == 0 || !AnyUnseenWallInView()) return;
 
     if (!InitWallSeenPass()) {
         MarkVisibleWallsSeen();
@@ -717,7 +717,6 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
                 state.depthTest = true;
 
                 SetInt("renderMode", RENDER_COLLIDER);
-                Draw(VK_PRIMITIVE_TOPOLOGY_LINE_LIST, static_cast<uint32_t>(colliderCount * COLLIDER_VERTICES_PER_COLLIDER));
                 Draw(VK_PRIMITIVE_TOPOLOGY_LINE_LIST, static_cast<uint32_t>(colliderCount * COLLIDER_VERTICES_PER_COLLIDER));
             }
         }

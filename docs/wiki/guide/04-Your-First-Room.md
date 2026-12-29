@@ -8,6 +8,9 @@ Copy the blank level, because it already has a player, a HUD and the menus.
 2. Rename the copy to `My Level` and double-click it to open it.
 3. Press **P** to walk around the empty room, then **Shift + F1** to come back.
 
+For a 3rd person game, copy **Third Person Blank Base Level** instead. [Page 12](12-Inside-The-Player.md#play-in-3rd-person) explains
+what's different.
+
 ## Change the room
 
 1. Press **R** for Sector Mode and right-click the room on the map. Its settings open in the inspector, under **Floor 1**.

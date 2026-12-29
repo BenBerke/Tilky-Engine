@@ -27,6 +27,7 @@ local AUTOAIM_SIDE_ANGLE = 5.625 -- degrees. Doom's 1 << 26
 abstract class Attack
     Entity owner
     Behaviour weapon
+    bool thirdPerson = false -- the player is seen in 3rd person (see Aim.lua)
 
     -- Where the shot goes, in degrees. AutoAim sets both.
     number yaw = 0
@@ -44,16 +45,16 @@ abstract class Attack
     -- also turn toward a monster found to the side. Nothing found: the view's own pitch.
     function AutoAim(eye, maxRange, turn)
         local owner = self.owner
-        local camera = owner.camera
-        self.yaw = camera.yaw
-        self.pitch = camera.pitch
+        local lookYaw, lookPitch = Aim.Look(owner, eye, self.thirdPerson)
+        self.yaw = lookYaw
+        self.pitch = lookPitch
 
         local holder = owner:GetScript("WeaponHolder")
         if not holder.isValid or not holder.autoAim then return end
 
         local reach = math.min(maxRange, holder.autoAimRange)
         for _, offset in ipairs({ 0, AUTOAIM_SIDE_ANGLE, -AUTOAIM_SIDE_ANGLE }) do
-            local yaw = camera.yaw + offset
+            local yaw = lookYaw + offset
             local hit = Game.Raycast2D(eye, Aim.Direction(yaw, 0), reach, owner.id, true)
             -- Only monsters pull the aim: a barrel or a prop in the way doesn't.
             if hit ~= nil and hit.entity ~= nil and hit.entity.monsterAI ~= nil then

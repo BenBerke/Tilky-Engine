@@ -122,6 +122,15 @@ inline PayloadDispatchPlaySound Play(const Str& sound, float gain = 1.0f) { retu
 inline PayloadDispatchShowMessage Msg(const Str& text, float seconds = 3.0f) {
     return {text, seconds, {1.0f, 0.22f, 0.16f}, LEVEL_MESSAGE_TEMPLATE, true, true};
 }
+// The Dialogue message template (main.cpp): what people say, typed out letter by letter.
+inline constexpr MessageTemplateID kDialogueTemplate = 1146047825;
+// In the template's own colour and time.
+inline PayloadDispatchShowMessage Say(const Str& text) {
+    PayloadDispatchShowMessage say;
+    say.text = text;
+    say.messageTemplate = kDialogueTemplate;
+    return say;
+}
 inline PayloadDispatchSpawnPrefab Spawn(const Str& prefab, Vector3 offset = {0, 0, 0}) { return {prefab, offset, {}, false}; }
 
 inline FieldValue Num(float x) { FieldValue v; v.number = {x, 0, 0, 0}; return v; }

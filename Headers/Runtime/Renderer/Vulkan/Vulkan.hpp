@@ -720,7 +720,7 @@ private:
     // The world draws into postScene (as if it were a panel target, so the
     // drawing code is unchanged). Each shader reads the picture so far and
     // draws into postWork's colour, which then swaps with postSpare, so
-    // postSpare holds the latest. The result goes back into postScene for
+    // postSpare holds the latest. The result changes places with postScene's for
     // what's drawn after the shaders, and onto the real target at the end.
     VulkanInternal::PanelTargetImages postScene;
     VulkanInternal::PanelTargetImages postWork; // its depth only to match the pipelines
@@ -766,6 +766,8 @@ private:
         std::unique_ptr<Program> world;
         std::unique_ptr<Program> wallSeen;
         bool wallSeenTried = false;
+        bool usesClock = false;
+        std::uint32_t build = 0; // vertexShaderBuilds when it was compiled
         std::string vertexSource; // what `world` was built from, for wallSeen
         PostShaders::SourceWatch watch;
         std::vector<PostShaders::UserUniform> uniforms;
@@ -784,6 +786,7 @@ private:
     // uTime, uDeltaTime and the vertex shader's own values, into the program
     // in use. Nothing without a vertex shader this frame.
     void SetVertexShaderUniforms();
+    [[nodiscard]] WorldVertexShader FrameVertexShader() const override;
     // The seen pass's program for this frame's vertex shader (nullptr: the engine's own).
     Program* FrameWallSeenProgram();
 

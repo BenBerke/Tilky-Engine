@@ -326,23 +326,7 @@ void Vulkan::BuildGpuModels() {
             modelBones.insert(modelBones.end(), pose.bones.begin(), pose.bones.end());
         }
 
-        ComponentTransform placed = *transform;
-        if (drawingViewModels) placed.sectorIndex = viewModelSector;
-
-        GpuModelInstance instance = Models::BuildModelInstance(placed, modelComponent.offset, level, fullbright);
-        // The component's colour tints the sector light, as a sprite's does.
-        instance.color.x *= std::max(modelComponent.color.x, 0.0f);
-        instance.color.y *= std::max(modelComponent.color.y, 0.0f);
-        instance.color.z *= std::max(modelComponent.color.z, 0.0f);
-        instance.color.w = static_cast<float>(EntityMetaData(modelComponent.ownerID));
-        instance.light = {std::max(modelComponent.color.x, 0.0f), std::max(modelComponent.color.y, 0.0f), std::max(modelComponent.color.z, 0.0f),
-                          static_cast<float>(ModelLightList(modelComponent, *transform))};
-        // For the project's vertex shader (Vertex() in Rendering.vs.glsl).
-        const Entity* owner = level.GetEntity(modelComponent.ownerID);
-        instance.info = {owner != nullptr ? owner->state : 0,
-                         owner != nullptr ? PackShaderMask(owner->shaderMask, owner->HasFlag(Entity::EntityFlag::MASK_ONLY), MaskSource::Models) : 0, 0, 0};
-
-        instancesByBatch[batchIndex].push_back(instance);
+        instancesByBatch[batchIndex].push_back(PackModel(modelComponent, *transform));
     }
 
     for (size_t i = 0; i < modelBatches.size(); ++i) {

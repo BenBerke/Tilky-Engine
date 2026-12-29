@@ -20,7 +20,7 @@
 
 public string nameLabel = "Level Name"
 public string countLabel = "Level Count"
-public string hiddenLevels = "Blank Base Level, Prefab Gallery, Gateway Showcase" -- names kept out of the list, split by commas
+public string hiddenLevels = "Blank Base Level, Third Person Blank Base Level, Prefab Gallery, Gateway Showcase" -- names kept out of the list, split by commas
 public bool shortNames = true            -- "Level 1 - Outpost" shows as "OUTPOST"
 public bool wrapAround = true            -- the last level's right arrow goes back to the first
 public number fontSize = 64.8            -- Classic HUD at 64.8: letters 12 of Doom's pixels tall

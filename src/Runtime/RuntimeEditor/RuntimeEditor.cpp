@@ -28,6 +28,7 @@
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/MapQueries.hpp"
+#include "Headers/Runtime/CollisionMesh.hpp"
 #include "Headers/Math/Constants.hpp"
 #include "Headers/Math/Quaternion/QuaternionMath.hpp"
 #include "Headers/Math/Vector/Vector3Math.hpp"
@@ -122,8 +123,7 @@ namespace {
     // ---- Entity picking ----
     // The transform's scale box says nothing about what's on screen: it can be
     // invisible, sprites are only as big as their picture, and from inside one every
-    // pixel hits it. So the mouse picks what's actually drawn. Game rays
-    // (GameFunctions::Raycast) keep the box.
+    // pixel hits it. So the mouse picks what's actually drawn.
 
     // The map geometry under an editor ray, as the editor's view draws it:
     // with Backface Culling on, walls, floors and ceilings met from behind
@@ -155,10 +155,10 @@ namespace {
         return distance;
     }
 
-    // Entering the box only: a camera inside it isn't looking at it.
-    std::optional<float> RayBoxEntryDistance(const Vector3& origin, const Vector3& dir, const Vector3& boxMin, const Vector3& boxMax) {
+    // Whether the ray goes into the box or starts in it.
+    bool RayReachesBox(const Vector3& origin, const Vector3& dir, const Vector3& boxMin, const Vector3& boxMax) {
         float entry = 0.0f;
-        float exit = std::numeric_limits<float>::max();
+        float exit = RAY_LENGTH;
 
         const auto axis = [&](const float from, const float along, const float low, const float high) {
             if (std::abs(along) < Constants::Epsilon) return from >= low && from <= high;
@@ -172,12 +172,7 @@ namespace {
             return entry <= exit;
         };
 
-        if (!axis(origin.x, dir.x, std::min(boxMin.x, boxMax.x), std::max(boxMin.x, boxMax.x))) return std::nullopt;
-        if (!axis(origin.y, dir.y, std::min(boxMin.y, boxMax.y), std::max(boxMin.y, boxMax.y))) return std::nullopt;
-        if (!axis(origin.z, dir.z, std::min(boxMin.z, boxMax.z), std::max(boxMin.z, boxMax.z))) return std::nullopt;
-
-        if (entry <= 0.0f) return std::nullopt;
-        return entry;
+        return axis(origin.x, dir.x, boxMin.x, boxMax.x) && axis(origin.y, dir.y, boxMin.y, boxMax.y) && axis(origin.z, dir.z, boxMin.z, boxMax.z);
     }
 
     // How far along the ray the marker of an entity at `position` is, if the
@@ -262,21 +257,16 @@ namespace {
             consider(sprite.ownerID, RayQuadDistance(origin, dir, position, right, up, size.x, size.y), false);
         }
 
-        // A model's mesh isn't known here, so its scale box stands in for it.
+        // By its triangles, as they're drawn. One still being read isn't drawn yet.
         for (const ComponentModel& model : level.models.components) {
             if (model.fileName.empty()) continue;
 
-            const ComponentTransform* transform = level.transforms.Get(model.ownerID);
-            const Vector3 position = transform->LocalToWorld(model.offset);
-            const Vector3 boxSize = {std::abs(transform->scale.x) * MODEL_BASE_SIZE, std::abs(transform->scale.y) * MODEL_BASE_SIZE,
-                                     std::abs(transform->scale.z) * MODEL_BASE_SIZE};
-            const Vector3 halfSize = boxSize * 0.5f;
+            MeshPlacement placement = CollisionMeshes::PlaceModel(*level.transforms.Get(model.ownerID), model);
+            if (!RayReachesBox(origin, dir, placement.min, placement.max)) continue;
+            if (!CollisionMeshes::ReadShape(placement, model, false)) continue;
 
-            consider(model.ownerID, RayBoxEntryDistance(
-                origin, dir,
-                {position.x - halfSize.x, position.y, position.z - halfSize.z},
-                {position.x + halfSize.x, position.y + boxSize.y, position.z + halfSize.z}
-            ), false);
+            const auto modelHit = CollisionMeshes::Raycast(placement, origin, dir, RAY_LENGTH, model.culling);
+            if (modelHit.has_value()) consider(model.ownerID, modelHit->distance, false);
         }
 
         // Markers in Always mode show through walls, so they're clicked through them.

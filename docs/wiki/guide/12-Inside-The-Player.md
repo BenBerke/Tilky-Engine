@@ -22,6 +22,24 @@ These are on the **Player Controller** component. The defaults are Doom's, excep
 The tallest step the player can climb is **Step Height** on the **Collider**. View bob and everything else about how it feels is on
 [page 18](18-Tune-The-Feel.md).
 
+## Play in 3rd person
+
+**Prefabs/Player/Third Person Player** is the same player seen from behind. It runs the same scripts, so weapons, pickups, keys and
+cheats all work. Copy **Third Person Blank Base Level** to start with it. That level also uses the **Third Person HUD** layout.
+
+| On the prefab | What it does |
+|---|---|
+| **Player Controller > View** and the camera fields under it | How far back, how high and how far to the right the camera is |
+| **Flipbook** | The list of animations. The Player Controller plays **Idle**, **Walk**, **Run**, **Jump** and **Fall**. |
+| **ThirdPersonBody** script | Plays **Attack**, **Melee**, **Pain**, **Death** and **Dead** |
+
+Shots leave from the player's body and go to what the crosshair is on. The player's picture always holds the same gun, so the HUD shows
+the weapon you have up beside the grenades. To give a new weapon a picture there, set **Icon Picture** on its prefab in
+`Prefabs/Weapons/In Hand`.
+
+A change to the **Player** prefab doesn't reach the **Third Person Player**. Make it on both if your game uses both. The example
+levels use the 1st person one.
+
 ## Events and dispatches
 
 The player has 79 dispatches. Most only set one variable, and they come in named groups. The player's events run some of

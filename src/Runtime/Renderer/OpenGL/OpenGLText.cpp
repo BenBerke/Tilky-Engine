@@ -47,7 +47,7 @@ namespace {
 bool OpenGL::InitializeFont() {
     if (!InitializeFontLibrary()) return false;
 
-    glEnable(GL_BLEND);
+    SetBlend(true);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     glGenVertexArrays(1, &textVAO);
@@ -100,11 +100,11 @@ void OpenGL::DestroyGlyphPagesGpu() {
 }
 
 void OpenGL::BeginTextGpu(const Vector4 color) {
-    textDepthWasEnabled = glIsEnabled(GL_DEPTH_TEST);
-    textBlendWasEnabled = glIsEnabled(GL_BLEND);
+    textDepthWasEnabled = depthTestOn;
+    textBlendWasEnabled = blendOn;
 
-    glDisable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
+    SetDepthTest(false);
+    SetBlend(true);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     const Shader& shader = *textShader;
@@ -136,7 +136,6 @@ void OpenGL::EndTextGpu() {
     glBindVertexArray(0);
     glBindTexture(GL_TEXTURE_2D, 0);
 
-    if (!textBlendWasEnabled) glDisable(GL_BLEND);
-    if (textDepthWasEnabled) glEnable(GL_DEPTH_TEST);
-    else glDisable(GL_DEPTH_TEST);
+    SetBlend(textBlendWasEnabled);
+    SetDepthTest(textDepthWasEnabled);
 }

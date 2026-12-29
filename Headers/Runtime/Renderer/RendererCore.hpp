@@ -722,6 +722,9 @@ protected:
     // Whether this frame's view should mark walls: tracking is on and it's
     // the game camera's view.
     [[nodiscard]] bool WantsWallSeenPass() const { return wallSeenTracking && !useEditorCamera; }
+    // After BuildGpuWallInputs: false when every wall of the sectors in view
+    // is already seen, so a pass would find nothing.
+    [[nodiscard]] bool AnyUnseenWallInView() const;
 
     std::vector<GpuFlatTriangle> flatTriangles;
     int flatTriangleCount = 0;
@@ -741,7 +744,7 @@ protected:
 
     // Fingerprint of the sector/floor/triangle layout flatTriangles was built
     // from. Floors can be added or removed while the level is live, so the
-    // instance list has to follow them.
+    // instance list has to follow them. The editor's also has every corner.
     size_t flatLayoutSignature = 0;
 
     std::vector<GpuSprite> gpuSprites;
@@ -788,6 +791,15 @@ protected:
     // Each sector's first list (= first floor layer).
     std::vector<int> firstLightList;
 
+    // The floor layers' lists, kept while no light reaches other layers and
+    // the same lights are sent in the same places.
+    std::vector<std::vector<std::int32_t>> layerLightLists;
+    std::vector<ComponentInstanceID> layerListLights; // the sent ones they were made for
+    std::uint32_t layerListVersion = 0;               // SectorLighting::Version() they're from
+    bool layerListsValid = false;
+    // The models' own lists in gpuLightLists, in order.
+    std::vector<std::pair<ComponentInstanceID, std::vector<std::int32_t>>> modelLists;
+
     // ---- Shadows (RendererCoreShadows.cpp) ----
 
     // The lights with room in the shadow atlas; past it, the nearest to the camera.
@@ -803,7 +815,9 @@ protected:
 
     struct ShadowSlot {
         ComponentInstanceID light = INVALID_COMPONENT_INSTANCE_ID;
-        std::uint64_t drawn = 0; // ShadowFingerprint of what the atlas holds, 0 = nothing yet
+        // ShadowFingerprint of what the atlas holds in each direction (a Spot
+        // has only the first), 0 = nothing yet.
+        std::array<std::uint64_t, 6> drawn{};
     };
 
     // One square of the atlas, in pixels from the bottom left.
@@ -821,7 +835,25 @@ protected:
         Vector3 position;
         float range = 0.0f;
         std::vector<ID> unshadowed; // entities that don't block it
+        std::vector<int> sectors;   // it reaches, each once
     };
+
+    // A ball around something that casts a shadow.
+    struct ShadowCaster {
+        Vector3 centre;
+        float radius = 0.0f;
+        bool unbounded = false; // may reach out of it: a posed model, a picture not found
+    };
+
+    // This frame's vertex shader (the project's Vertex()), as far as shadows
+    // care: it moves what casts them.
+    struct WorldVertexShader {
+        bool running = false;
+        bool usesClock = false;   // reads uTime or uDeltaTime: another picture every frame
+        std::uint64_t print = 0;  // its text's and its values'
+    };
+    [[nodiscard]] virtual WorldVertexShader FrameVertexShader() const = 0;
+    std::uint32_t vertexShaderBuilds = 0; // goes up with every one compiled
 
     std::vector<ShadowLight> shadowLights; // this frame's
     std::array<ShadowSlot, MAX_SHADOW_LIGHTS> shadowSlots;
@@ -832,21 +864,30 @@ protected:
     const ShadowPass* shadowPass = nullptr; // set while one is drawn: BuildGpuModels only takes casters
     bool shadowCasterLoading = false;       // a caster's model wasn't there yet
     int lastShadowRedraws = 0;              // lights drawn by the last DrawShadows
+    int lastShadowViews = 0;                // directions of them
+    // What each sector's walls and floors look like to a shadow.
+    std::vector<std::uint64_t> sectorShadowPrints;
 
     // Part of BuildGpuLights. `indices`: each sent light's place in gpuLights.
     void AssignShadowSlots(const Vector3& eye, const std::unordered_map<ComponentInstanceID, std::int32_t>& indices);
+    // It reaches something the frame's own view may show.
+    [[nodiscard]] bool LightsTheView(const ShadowLight& light) const;
     // Brings the atlas up to date, after the frame's walls and sectors were
     // built and the scene shader set up. True when it drew, which leaves the
     // shader set up for the last light: set it up again.
     bool DrawShadows();
     // The atlas is gone (or about to be).
     void ForgetShadows();
-    [[nodiscard]] std::uint64_t ShadowFingerprint(const ShadowPass& pass) const;
-    [[nodiscard]] bool CastsShadow(const ShadowPass& pass, ID ownerID, ShadowMode mode, bool ownerEnabled, const ComponentTransform& transform,
-                                   const Vector3& centre, float radius) const;
-    [[nodiscard]] bool CastsShadow(const ShadowPass& pass, const ComponentModel& model, const ComponentTransform& transform) const;
-    [[nodiscard]] bool CastsShadow(const ShadowPass& pass, const ComponentSprite& sprite, const ComponentTransform& transform) const;
-    void BuildShadowViews(const ShadowLight& light);
+    // One per direction (a Spot: the first): a thing that moves only changes those it's in.
+    [[nodiscard]] std::array<std::uint64_t, 6> ShadowFingerprint(const ShadowPass& pass, const WorldVertexShader& vertexShader) const;
+    void BuildSectorShadowPrints(const WorldVertexShader& vertexShader);
+    // `caster`: filled in when it does.
+    [[nodiscard]] bool CastsShadow(const ShadowPass& pass, const ComponentModel& model, const ComponentTransform& transform,
+                                   ShadowCaster* caster = nullptr) const;
+    [[nodiscard]] bool CastsShadow(const ShadowPass& pass, const ComponentSprite& sprite, const ComponentTransform& transform,
+                                   ShadowCaster* caster = nullptr) const;
+    [[nodiscard]] bool InShadowReach(const ShadowPass& pass, ID ownerID, const Vector3& centre, float radius) const;
+    void BuildShadowViews(const ShadowLight& light); // all of its directions
     void BuildShadowSprites(); // into gpuSprites
 
     // The atlas: one depth image, cleared to 0 (nothing in the way).
@@ -956,6 +997,11 @@ protected:
     [[nodiscard]] bool IsFrameViewModel(ID ownerID) const;
     // There's something for DrawViewModels to draw. Also sets where they're lit.
     bool PrepareViewModels(const ComponentCamera& camera, const Vector3& eye);
+    // A model packed for the GPU: once a frame, whichever views, gateways and
+    // shadows show it.
+    [[nodiscard]] RendererGpu::GpuModelInstance PackModel(const ComponentModel& model, const ComponentTransform& transform);
+    std::vector<RendererGpu::GpuModelInstance> packedModels; // as level.models
+    std::vector<std::uint8_t> modelPacked;                   // cleared by BuildGpuLights
     // Whether this pass (a view of the world, a light's shadows, the view
     // models) leaves the model out.
     [[nodiscard]] bool SkipsModel(const ComponentModel& model, const ComponentTransform& transform) const;

@@ -105,7 +105,7 @@ void OpenGL::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     glBindVertexArray(VAO);
 
     SetSceneCamera(camera, eye);
-    SetVertexShaderUniforms(projectionShader->ID);
+    SetVertexShaderUniforms(*projectionShader);
 
     // Not a view through a gateway (that one sets its plane after this).
     glUniform4f(clipPlaneUniform, 0.0f, 0.0f, 0.0f, 1.0f);
@@ -174,7 +174,7 @@ void OpenGL::DrawSceneGeometry() {
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, sectorSSBO);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 7, sectorFloorSSBO);
 
-        glEnable(GL_BLEND);
+        SetBlend(true);
         glDepthMask(GL_TRUE);
         glDepthFunc(GL_GREATER);
         glUniform1i(renderModeUniform, RENDER_FLAT);
@@ -193,13 +193,13 @@ void OpenGL::DrawSceneGeometry() {
         SetWallCulling(cullWallsUniform);
 
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, wallSSBO);
-        glEnable(GL_BLEND);
+        SetBlend(true);
         glDepthMask(GL_TRUE);
         glDepthFunc(GL_GREATER);
         glUniform1i(renderModeUniform, RENDER_WALL);
         UseAtlasSampling(TextureUse::Walls, atlasMip);
         DrawWallPieces();
-        glDisable(GL_BLEND);
+        SetBlend(false);
     }
 
     {
@@ -209,13 +209,13 @@ void OpenGL::DrawSceneGeometry() {
         // Opaque geometry: drawn before sprites so their alpha blends over models.
         BuildGpuModels();
 
-        glEnable(GL_BLEND);
+        SetBlend(true);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_TRUE);
         glDepthFunc(GL_GREATER);
 
         DrawGpuModels();
-        glDisable(GL_BLEND);
+        SetBlend(false);
     }
 
     {
@@ -226,7 +226,7 @@ void OpenGL::DrawSceneGeometry() {
         UploadSSBO(spriteSSBO, 2, gpuSprites.data(), gpuSprites.size() * sizeof(GpuSprite));
 
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, spriteSSBO);
-        glEnable(GL_BLEND);
+        SetBlend(true);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthFunc(GL_GEQUAL);
         glDepthMask(GL_TRUE);
@@ -235,7 +235,7 @@ void OpenGL::DrawSceneGeometry() {
         UseAtlasSampling(TextureUse::Sprites, atlasMip);
 
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, spriteCount);
-        glDisable(GL_BLEND);
+        SetBlend(false);
     }
 
     DrawMaskOnlyPass();
@@ -271,9 +271,9 @@ void OpenGL::DrawViewModels(const Level& level, const ComponentCamera& camera, c
     glStencilFunc(GL_ALWAYS, 1, 0xFF);
     glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
 
-    glEnable(GL_DEPTH_TEST);
+    SetDepthTest(true);
     glDepthFunc(GL_GREATER);
-    glEnable(GL_BLEND);
+    SetBlend(true);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     DrawGpuModels();
 
@@ -289,7 +289,7 @@ void OpenGL::DrawViewModels(const Level& level, const ComponentCamera& camera, c
         glDepthFunc(GL_GREATER);
     }
 
-    glDisable(GL_BLEND);
+    SetBlend(false);
     glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
     glDisable(GL_STENCIL_TEST);
     SetMaskWrites(false);
@@ -324,7 +324,7 @@ void OpenGL::DrawMaskOnlyPass() {
     glUniform1i(maskPass, 1);
     glUniform1i(projectionShader->Uniform("uMaskGhost"), ghost ? 1 : 0);
 
-    glEnable(GL_BLEND);
+    SetBlend(true);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
     glDepthFunc(GL_GEQUAL);
@@ -346,7 +346,7 @@ void OpenGL::DrawMaskOnlyPass() {
     glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, spriteCount);
 
     glUniform1i(maskPass, 0);
-    glDisable(GL_BLEND);
+    SetBlend(false);
     glDepthMask(GL_TRUE);
     glDepthFunc(GL_GREATER);
 }
@@ -410,7 +410,7 @@ void OpenGL::CollectWallSeenPass() {
 void OpenGL::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye) {
     using namespace OpenGLRendererInternal;
 
-    if (wallSeenFence != nullptr || builtWallCount == 0) return;
+    if (wallSeenFence != nullptr || builtWallCount == 0 || !AnyUnseenWallInView()) return;
 
     if (!InitWallSeenPass()) {
         MarkVisibleWallsSeen();
@@ -432,28 +432,28 @@ void OpenGL::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye)
     // The walls the main view just drew are still in wallSSBO (binding 0).
     // A vertex shader moved them: the pass moves them the same way, so they
     // meet their own depth.
-    const GLuint hookProgram = FrameWallSeenProgram();
-    const GLuint program = hookProgram != 0 ? hookProgram : wallSeenShader->ID;
-    glUseProgram(program);
-    if (hookProgram != 0) SetVertexShaderUniforms(program);
+    const Shader* hookProgram = FrameWallSeenProgram();
+    const Shader& program = hookProgram != nullptr ? *hookProgram : *wallSeenShader;
+    program.use();
+    if (hookProgram != nullptr) SetVertexShaderUniforms(program);
     glBindVertexArray(VAO);
-    glUniformMatrix4fv(glGetUniformLocation(program, "uView"), 1, GL_TRUE, camera.view.Data());
-    glUniformMatrix4fv(glGetUniformLocation(program, "uProjection"), 1, GL_TRUE, camera.projection.Data());
-    glUniform3f(glGetUniformLocation(program, "uCameraWorldPos"), eye.x, eye.y, eye.z);
-    glUniform4f(glGetUniformLocation(program, "uClipPlane"), 0.0f, 0.0f, 0.0f, 1.0f);
-    glUniform1i(glGetUniformLocation(program, "uTextureCount"), static_cast<int>(textureRegions.size()));
-    glUniform1f(glGetUniformLocation(program, "uTexelsPerUnit"), ProjectManager::GetTexelsPerUnit());
-    glUniform1i(glGetUniformLocation(program, "renderMode"), RENDER_WALL);
-    glUniform1i(glGetUniformLocation(program, "uNoBackfaceCulling"), DrawnBackfaces(LevelManager::CurrentLevel().rendererSettings));
-    SetWallCulling(glGetUniformLocation(program, "uCullWalls"));
+    glUniformMatrix4fv(program.Uniform("uView"), 1, GL_TRUE, camera.view.Data());
+    glUniformMatrix4fv(program.Uniform("uProjection"), 1, GL_TRUE, camera.projection.Data());
+    glUniform3f(program.Uniform("uCameraWorldPos"), eye.x, eye.y, eye.z);
+    glUniform4f(program.Uniform("uClipPlane"), 0.0f, 0.0f, 0.0f, 1.0f);
+    glUniform1i(program.Uniform("uTextureCount"), static_cast<int>(textureRegions.size()));
+    glUniform1f(program.Uniform("uTexelsPerUnit"), ProjectManager::GetTexelsPerUnit());
+    glUniform1i(program.Uniform("renderMode"), RENDER_WALL);
+    glUniform1i(program.Uniform("uNoBackfaceCulling"), DrawnBackfaces(LevelManager::CurrentLevel().rendererSettings));
+    SetWallCulling(program.Uniform("uCullWalls"));
 
     // Nothing written: depth tested only (reverse Z), nudged towards the
     // camera so a wall passes over its own depth.
     glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
     glDepthMask(GL_FALSE);
-    glEnable(GL_DEPTH_TEST);
+    SetDepthTest(true);
     glDepthFunc(GL_GEQUAL);
-    glDisable(GL_BLEND);
+    SetBlend(false);
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(1.0f, 4.0f); // as the gateway box: reverse Z, so this is nearer
 
@@ -658,13 +658,9 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
                 glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, colliderSSBO);
 
                 glDepthMask(GL_TRUE);
-                glEnable(GL_DEPTH_TEST);
+                SetDepthTest(true);
 
                 glUniform1i(renderModeUniform, RENDER_COLLIDER);
-                glDrawArrays(GL_LINES, 0, colliderCount * COLLIDER_VERTICES_PER_COLLIDER);
-
-                glUniform1i(renderModeUniform, RENDER_COLLIDER);
-
                 glDrawArrays(GL_LINES, 0, colliderCount * COLLIDER_VERTICES_PER_COLLIDER);
             }
         }
@@ -686,7 +682,7 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
                 glClear(GL_DEPTH_BUFFER_BIT);
             }
 
-            glEnable(GL_DEPTH_TEST);
+            SetDepthTest(true);
             glDepthMask(GL_TRUE);
             glDepthFunc(GL_GEQUAL);
 
@@ -713,19 +709,19 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
         UploadSSBO(entityMarkerSSBO, 8, gpuEntityMarkers.data(), gpuEntityMarkers.size() * sizeof(Vector4));
 
         if (entityMarkerCount > 0) {
-            glEnable(GL_BLEND);
+            SetBlend(true);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             glDepthMask(GL_FALSE);
 
-            if (entityMarkers == EntityMarkers::Always) glDisable(GL_DEPTH_TEST);
+            if (entityMarkers == EntityMarkers::Always) SetDepthTest(false);
             else glDepthFunc(GL_GEQUAL);
 
             glUniform1i(renderModeUniform, RENDER_ENTITY_MARKER);
             glDrawArrays(GL_TRIANGLES, 0, entityMarkerCount * VERTICES_PER_ENTITY_MARKER);
 
-            glEnable(GL_DEPTH_TEST);
+            SetDepthTest(true);
             glDepthMask(GL_TRUE);
-            glDisable(GL_BLEND);
+            SetBlend(false);
         }
     }
 
@@ -760,10 +756,10 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
         ZoneScopedN("Rendering UI Sprites");
         ProfileZone("ui");
 
-        glDisable(GL_DEPTH_TEST);
-        glDisable(GL_CULL_FACE);
+        SetDepthTest(false);
+        SetCullFace(false);
 
-        glEnable(GL_BLEND);
+        SetBlend(true);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
         uiShader->use();
@@ -803,8 +799,8 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
             ProfileZone("automap");
             DrawEditor2D(*automap);
             automap = nullptr;
-            glDisable(GL_DEPTH_TEST);
-            glDisable(GL_CULL_FACE);
+            SetDepthTest(false);
+            SetCullFace(false);
             spriteStateSet = false;
         };
 
@@ -820,7 +816,7 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
                 TestViewModelStencil(IsBehindViewModels(sprite.drawOrder));
 
                 if (!spriteStateSet) {
-                    glEnable(GL_BLEND);
+                    SetBlend(true);
                     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
                     uiShader->use();
                     spriteStateSet = true;
@@ -853,7 +849,7 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
                     return;
                 }
 
-                if (spriteStateSet) glDisable(GL_BLEND);
+                if (spriteStateSet) SetBlend(false);
                 spriteStateSet = false;
 
                 TestViewModelStencil(IsBehindViewModels(text.drawOrder));
@@ -863,7 +859,7 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
         drawAutomap();
 
         TestViewModelStencil(false);
-        glDisable(GL_BLEND);
+        SetBlend(false);
 
         // Once a second: asking makes the CPU wait for the driver, and an
         // error stays until it's asked for.

@@ -291,13 +291,15 @@ void OpenGL::CompileVertexProgram(VertexShaderProgram& entry, const std::string&
         if (projectionShader == entry.world.get()) projectionShader = baseProjectionShader.get();
         glDeleteProgram(entry.world->ID);
     }
-    if (entry.wallSeen != 0) glDeleteProgram(entry.wallSeen);
+    if (entry.wallSeen != nullptr) glDeleteProgram(entry.wallSeen->ID);
     sceneUniformsProgram = 0;
 
     entry.world = std::make_unique<Shader>();
     entry.world->ID = program;
-    entry.wallSeen = 0;
+    entry.wallSeen.reset();
     entry.wallSeenTried = false;
+    entry.usesClock = parsed.usesClock;
+    entry.build = ++vertexShaderBuilds;
     entry.vertexSource = std::move(vertexSource);
     entry.uniforms = parsed.uniforms;
 
@@ -319,7 +321,7 @@ OpenGL::VertexShaderProgram* OpenGL::AcquireVertexProgram(const std::string& sha
 void OpenGL::DestroyVertexPrograms() {
     for (auto& [shader, entry] : vertexPrograms) {
         if (entry.world != nullptr) glDeleteProgram(entry.world->ID);
-        if (entry.wallSeen != 0) glDeleteProgram(entry.wallSeen);
+        if (entry.wallSeen != nullptr) glDeleteProgram(entry.wallSeen->ID);
     }
     vertexPrograms.clear();
     frameVertexProgram = nullptr;
@@ -348,37 +350,45 @@ void OpenGL::SelectWorldProgram() {
     }
 }
 
-void OpenGL::SetVertexShaderUniforms(const GLuint program) const {
+void OpenGL::SetVertexShaderUniforms(const Shader& program) const {
     if (frameVertexProgram == nullptr) return;
 
     // The editor's view stops game time, so it animates with real time.
     const float time = static_cast<float>(useEditorCamera ? GameTime::timeInSeconds : GameTime::time);
     const float deltaTime = useEditorCamera ? GameTime::unscaledDeltaTime : GameTime::deltaTime;
-    glUniform1f(glGetUniformLocation(program, "uTime"), time);
-    glUniform1f(glGetUniformLocation(program, "uDeltaTime"), deltaTime);
+    glUniform1f(program.Uniform("uTime"), time);
+    glUniform1f(program.Uniform("uDeltaTime"), deltaTime);
 
     for (const PostShaders::UserUniform& uniform : frameVertexProgram->uniforms) {
         const PostShaders::UniformValue* set = PostShaders::FindParam(frameVertexShader, uniform.name);
         const std::string name = PostShaders::HookUniformName(uniform.name);
-        SetUserUniform(glGetUniformLocation(program, name.c_str()), uniform, (set != nullptr ? *set : uniform.startValue).v);
+        SetUserUniform(program.Uniform(name), uniform, (set != nullptr ? *set : uniform.startValue).v);
     }
 }
 
-GLuint OpenGL::FrameWallSeenProgram() {
+RendererCore::WorldVertexShader OpenGL::FrameVertexShader() const {
+    if (frameVertexProgram == nullptr) return {};
+    return {true, frameVertexProgram->usesClock, PostShaders::ValuesPrint(frameVertexShader, frameVertexProgram->uniforms) + frameVertexProgram->build};
+}
+
+const Shader* OpenGL::FrameWallSeenProgram() {
     VertexShaderProgram* entry = frameVertexProgram;
-    if (entry == nullptr) return 0;
+    if (entry == nullptr) return nullptr;
 
     if (!entry->wallSeenTried) {
         entry->wallSeenTried = true;
 
         const std::optional<std::string_view> fragment = EmbeddedShaders::Find("Rendering/WallSeen.fs.glsl");
         std::string log;
-        if (fragment) entry->wallSeen = LinkProgram(entry->vertexSource, std::string(*fragment), log);
-        if (entry->wallSeen == 0)
+        if (const GLuint program = fragment ? LinkProgram(entry->vertexSource, std::string(*fragment), log) : 0; program != 0) {
+            entry->wallSeen = std::make_unique<Shader>();
+            entry->wallSeen->ID = program;
+        }
+        if (entry->wallSeen == nullptr)
             PostShaders::ReportError(frameVertexShader, "the automap's seen pass didn't build with it: " + log, PostShaders::ShaderKind::Vertex);
     }
 
-    return entry->wallSeen;
+    return entry->wallSeen.get();
 }
 
 bool OpenGL::EnsurePostTargets(const int width, const int height) {
@@ -573,15 +583,13 @@ void OpenGL::RunPostShaders(const ComponentCamera& camera, const Vector3& eye) {
 
     ZoneScopedN("Post Shaders");
 
-    GLint polygonMode[2] = {GL_FILL, GL_FILL};
-    glGetIntegerv(GL_POLYGON_MODE, polygonMode);
-    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    if (wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 
-    glDisable(GL_DEPTH_TEST);
+    SetDepthTest(false);
     glDisable(GL_STENCIL_TEST);
     glDisable(GL_SCISSOR_TEST);
-    glDisable(GL_BLEND);
-    glDisable(GL_CULL_FACE);
+    SetBlend(false);
+    SetCullFace(false);
     glDisable(GL_CLIP_DISTANCE0);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glBindVertexArray(postVAO);
@@ -665,18 +673,23 @@ void OpenGL::RunPostShaders(const ComponentCamera& camera, const Vector3& eye) {
         target ^= 1;
     }
 
-    // The result back into postScene, whose depth what's drawn next tests against.
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, postPingFramebuffer[target ^ 1]);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, postSceneFramebuffer);
-    glBlitFramebuffer(0, 0, screenWidth, screenHeight, 0, 0, screenWidth, screenHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-
-    glBindFramebuffer(GL_FRAMEBUFFER, postSceneFramebuffer);
+    // The result becomes postScene's picture, whose depth what's drawn next
+    // tests against: the two change places instead of being copied.
+    const int last = target ^ 1;
+    std::swap(postSceneColor, postPingColor[last]);
+    const auto show = [](const GLuint framebuffer, const GLuint color) {
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
+    };
+    show(postPingFramebuffer[last], postPingColor[last]);
+    if (postViewModelFramebuffer != 0) show(postViewModelFramebuffer, postSceneColor);
+    show(postSceneFramebuffer, postSceneColor);
     glViewport(0, 0, screenWidth, screenHeight);
     glActiveTexture(GL_TEXTURE0);
-    glPolygonMode(GL_FRONT_AND_BACK, static_cast<GLenum>(polygonMode[0]));
+    if (wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
 
     // The scene's state again, for the editor overlays after this.
-    glEnable(GL_DEPTH_TEST);
+    SetDepthTest(true);
     glDepthMask(GL_TRUE);
     glDepthFunc(GL_GREATER);
     projectionShader->use();

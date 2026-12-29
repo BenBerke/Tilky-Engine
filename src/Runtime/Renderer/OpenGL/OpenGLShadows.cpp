@@ -68,8 +68,8 @@ void OpenGL::BeginShadows() {
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, sectorSSBO);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 7, sectorFloorSSBO);
 
-    glDisable(GL_BLEND);
-    glEnable(GL_DEPTH_TEST);
+    SetBlend(false);
+    SetDepthTest(true);
     glDepthMask(GL_TRUE);
     glDepthFunc(GL_GREATER);
 }

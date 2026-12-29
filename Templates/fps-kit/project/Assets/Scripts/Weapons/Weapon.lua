@@ -63,7 +63,12 @@ public number spriteKickRecovery = 7 -- how fast the picture comes back up after
 public Entity casingPrefab = nil    -- thrown out to the right with each shot
 public Vector3 casingOffset = Vector3(10, -10, 20) -- where casings come out: right, up, forward of the eye
 
+-- The picture the 3rd person HUD shows while this weapon is up (WeaponIcon.lua). Empty: none.
+public string iconPicture = ""
+
 local owner = nil
+local thirdPerson = false -- the player is seen from outside
+local body = nil          -- its ThirdPersonBody.lua script, if it has one
 local holder = 0        -- 0 = down, 1 = up
 local wanted = 0        -- which way it's heading
 local cooldown = 0
@@ -92,8 +97,16 @@ end
 
 -- ── Used by WeaponHolder.lua ────────────────────────────────────────────────
 
-public function SetOwner(newOwner) owner = newOwner end
-public function Raise() wanted = 1 end
+public function SetOwner(newOwner)
+    owner = newOwner
+    thirdPerson = Aim.IsThirdPerson(owner)
+    local script = owner:GetScript("ThirdPersonBody")
+    body = script.isValid and script or nil
+end
+public function Raise()
+    wanted = 1
+    Global.WeaponIconPicture = iconPicture
+end
 -- Like Doom, a weapon only starts going down once its shot is over.
 public function Lower() wanted = 0 end
 -- At once, even in the middle of a shot: Doom drops the weapon when the player dies.
@@ -138,6 +151,7 @@ local function FindAttack()
         attack.weapon = entity:GetScript("Weapon")
     end
     attack.owner = owner
+    attack.thirdPerson = thirdPerson
     return attack
 end
 
@@ -154,7 +168,8 @@ local function Shoot()
     kickBack = 1
     if recoil > 0 and Global.KickView ~= nil then Global.KickView(recoil) end
     if shake > 0 and Global.ShakeView ~= nil then Global.ShakeView(shake) end
-    local eye = owner.camera:GetEyePosition()
+    if body ~= nil then body:ShowAttack(ATTACK_TYPES[attackType] == "Melee") end
+    local eye = Aim.Eye(owner, thirdPerson)
     if flashLight > 0 and Global.Fx ~= nil then Global.Fx.Flash(eye, flashLight) end
     if casingPrefab ~= nil then
         local yaw = mathT.DegToRad(owner.camera.yaw)
@@ -218,11 +233,11 @@ function Update()
     -- everything is measured against the size the picture currently has.
     local size = view:GetSize()
     local offset = Vector2(0, ((1 - holder) * lowerDistance + kickBack * spriteKick) * size.y)
-    local body = owner ~= nil and owner.rigidbody or nil
-    if body ~= nil then
+    local rigidbody = owner ~= nil and owner.rigidbody or nil
+    if rigidbody ~= nil then
         -- Doom's bob grows with the square of the speed up to its cap, and its clock
         -- always runs. While firing the weapon sits in the centre, not bobbing.
-        local velocity = body.velocity
+        local velocity = rigidbody.velocity
         local share = (velocity.x * velocity.x + velocity.z * velocity.z) / (fullBobAtSpeed * fullBobAtSpeed)
         local amount = bobAmount * size.y * math.min(share, 1)
         bobTime = bobTime + dt * bobSpeed

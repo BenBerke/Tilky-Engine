@@ -45,6 +45,9 @@ Each part of the HUD watches a variable.
 **To soften the red flash,** open the **Change Component Field** dispatch on **Hurt Flash** and lower the last number of its colour. **To remove
 it,** delete the entity's event.
 
+**Third Person HUD** is a copy for the 3rd person player. It has a bigger crosshair and a **Weapon Icon**, and no **Weapon View** or
+**Action View**. Keep its **Weapon Sounds (No Picture)** entity: the Super Shotgun's reload sounds play from it.
+
 ### Show a number
 
 **As text.** Add a text, open **Show Variable** in the inspector and pick the variable. **Prefix** and **Suffix** go before and after the
@@ -133,8 +136,8 @@ messages that don't pick one: set it in **World Settings > Messages**. Scripts u
 
 ### Type messages out like dialogue
 
-Tick **Typewriter Effect** in a template and its text appears letter by letter. It suits a template of its own, such as `Dialogue`,
-so pickup messages still appear at once.
+Tick **Typewriter Effect** in a template and its text appears letter by letter. The kit's **Dialogue** template does this, and the
+[NPC](05-Prefabs.md#people-to-talk-to) prefab uses it. Pickup messages use **Default**, so they still appear at once.
 
 | Setting | What it does |
 |---|---|

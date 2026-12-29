@@ -14,12 +14,12 @@
 #include "tracy/Tracy.hpp"
 
 void OpenGL::BeginFrame() {
-    glEnable(GL_DEPTH_TEST);
+    SetDepthTest(true);
 
     glDepthFunc(GL_GREATER);
     glDepthMask(GL_TRUE);
 
-    glDisable(GL_CULL_FACE);
+    SetCullFace(false);
 
     glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
 

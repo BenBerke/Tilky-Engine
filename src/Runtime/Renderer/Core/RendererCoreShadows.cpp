@@ -7,7 +7,7 @@
 // RendererSettings::shadowResolution). A Spot uses one R x R square of its
 // slot, a Point six of R/2, one per direction.
 //
-// A slot is only drawn again when what it shows changed. That is found by
+// A direction is only drawn again when what it shows changed. That is found by
 // comparing a fingerprint of everything drawn into it (as SectorLighting
 // finds what changed in the sectors), so nothing has to report changes.
 
@@ -104,6 +104,24 @@ namespace {
         return projection;
     }
 
+    // Which of a Point's six squares (+x, -x, +y, -y, +z, -z) a ball `apart`
+    // from the light may show in, a bit each. Their borders count.
+    std::uint8_t DirectionsShowing(const Vector3& apart, const float radius, const float squareSize) {
+        const float at[3] = {apart.x, apart.y, apart.z};
+        const float edge = 1.0f / (1.0f - 2.0f * SHADOW_BORDER / squareSize); // the square's half width, one unit ahead
+        const float slack = radius * std::sqrt(1.0f + edge * edge) + 0.01f;
+
+        std::uint8_t directions = 0;
+        for (int face = 0; face < 6; ++face) {
+            const int axis = face / 2;
+            const float ahead = face % 2 == 0 ? at[axis] : -at[axis];
+            if (ahead < -radius) continue;
+            const float widest = std::max(std::abs(at[(axis + 1) % 3]), std::abs(at[(axis + 2) % 3]));
+            if (widest <= ahead * edge + slack) directions |= 1u << face;
+        }
+        return directions;
+    }
+
     Vector3 Cross(const Vector3& a, const Vector3& b) {
         return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
     }
@@ -141,15 +159,17 @@ void RendererCore::AssignShadowSlots(const Vector3& eye, const std::unordered_ma
         return -1;
     };
 
-    // Too many: the nearest to the camera, with one that has a slot counting
-    // as a bit nearer so two lights don't keep swapping.
+    // Too many: those that light something in view, then the nearest to the
+    // camera, with one that has a slot counting as a bit nearer so two lights
+    // don't keep swapping.
     if (static_cast<int>(wanted.size()) > MAX_SHADOW_LIGHTS) {
+        const auto outOfView = [&](const ShadowLight& light) { return !LightsTheView(light); };
         const auto distance = [&](const ShadowLight& light) {
             const Vector4& at = gpuLights[light.gpuIndex].positionRange;
             const Vector3 apart = {at.x - eye.x, at.y - eye.y, at.z - eye.z};
             return (apart.x * apart.x + apart.y * apart.y + apart.z * apart.z) * (slotOf(light.light) >= 0 ? 0.7f : 1.0f);
         };
-        std::ranges::stable_sort(wanted, {}, distance);
+        std::ranges::stable_sort(wanted, {}, [&](const ShadowLight& light) { return std::pair(outOfView(light), distance(light)); });
         wanted.resize(MAX_SHADOW_LIGHTS);
     }
 
@@ -161,7 +181,7 @@ void RendererCore::AssignShadowSlots(const Vector3& eye, const std::unordered_ma
         light.slot = slotOf(light.light);
         if (light.slot < 0) {
             light.slot = slotOf(INVALID_COMPONENT_INSTANCE_ID);
-            shadowSlots[light.slot] = {light.light, 0};
+            shadowSlots[light.slot] = {light.light, {}};
         }
         slotsNeeded = std::max(slotsNeeded, light.slot + 1);
     }
@@ -173,7 +193,7 @@ void RendererCore::AssignShadowSlots(const Vector3& eye, const std::unordered_ma
     while (capacity < slotsNeeded) capacity = capacity < SLOTS_PER_ROW ? capacity * 2 : capacity + SLOTS_PER_ROW;
 
     if (capacity != shadowSlotCapacity || resolution != shadowAtlasResolution) {
-        for (ShadowSlot& slot : shadowSlots) slot.drawn = 0;
+        for (ShadowSlot& slot : shadowSlots) slot.drawn.fill(0);
 
         const int columns = std::min(capacity, SLOTS_PER_ROW);
         const int rows = (capacity + SLOTS_PER_ROW - 1) / SLOTS_PER_ROW;
@@ -208,6 +228,15 @@ void RendererCore::AssignShadowSlots(const Vector3& eye, const std::unordered_ma
     }
 }
 
+bool RendererCore::LightsTheView(const ShadowLight& light) const {
+    // A gateway may show what's behind a corner.
+    if (!visibilityCulling || !gatewayOpenings.empty()) return true;
+
+    return std::ranges::any_of(lighting.GetLight(light.light)->reached, [&](const MapQueries::FloorLayerRef& layer) {
+        return layer.sector >= static_cast<int>(sectorShowsEntities.size()) || sectorShowsEntities[layer.sector];
+    });
+}
+
 void RendererCore::ForgetShadows() {
     shadowSlots.fill({});
     shadowSlotCapacity = 0;
@@ -220,10 +249,7 @@ void RendererCore::ForgetShadows() {
 // ============================================================================
 
 // Whether something `radius` big can throw a shadow in the light being drawn.
-bool RendererCore::CastsShadow(const ShadowPass& pass, const ID ownerID, const ShadowMode mode, const bool ownerEnabled,
-                               const ComponentTransform& transform, const Vector3& centre, const float radius) const {
-    if (mode != ShadowMode::OUTLINE || !ownerEnabled || IsEntityCulled(transform)) return false;
-
+bool RendererCore::InShadowReach(const ShadowPass& pass, const ID ownerID, const Vector3& centre, const float radius) const {
     const Vector3 apart = centre - pass.position;
     const float reach = pass.range + radius;
     if (apart.x * apart.x + apart.y * apart.y + apart.z * apart.z >= reach * reach) return false;
@@ -231,84 +257,95 @@ bool RendererCore::CastsShadow(const ShadowPass& pass, const ID ownerID, const S
     return std::ranges::find(pass.unshadowed, ownerID) == pass.unshadowed.end();
 }
 
-bool RendererCore::CastsShadow(const ShadowPass& pass, const ComponentModel& model, const ComponentTransform& transform) const {
-    if (model.fileName.empty() || model.drawAsViewModel) return false;
+bool RendererCore::CastsShadow(const ShadowPass& pass, const ComponentModel& model, const ComponentTransform& transform,
+                               ShadowCaster* caster) const {
+    if (model.fileName.empty() || model.drawAsViewModel || model.shadow != ShadowMode::OUTLINE || !model.ownerEnabled || IsEntityCulled(transform))
+        return false;
 
     // Loosely around the box it's fitted into: an animation can reach out of it.
     const float scale = std::max({std::abs(transform.scale.x), std::abs(transform.scale.y), std::abs(transform.scale.z)});
-    return CastsShadow(pass, model.ownerID, model.shadow, model.ownerEnabled, transform, transform.LocalToWorld(model.offset), scale * MODEL_BASE_SIZE * 1.5f);
+    const ShadowCaster ball = {transform.LocalToWorld(model.offset), scale * MODEL_BASE_SIZE * 1.5f, !model.pose.parts.empty() || !model.pose.bones.empty()};
+    if (caster != nullptr) *caster = ball;
+    return InShadowReach(pass, model.ownerID, ball.centre, ball.radius);
 }
 
-bool RendererCore::CastsShadow(const ShadowPass& pass, const ComponentSprite& sprite, const ComponentTransform& transform) const {
-    if (!sprite.isActive || sprite.color.w < OPAQUE_ALPHA || sprite.shadow != ShadowMode::OUTLINE) return false;
+bool RendererCore::CastsShadow(const ShadowPass& pass, const ComponentSprite& sprite, const ComponentTransform& transform,
+                               ShadowCaster* caster) const {
+    // Its pictures' size last: finding them is most of the work.
+    if (!sprite.isActive || sprite.color.w < OPAQUE_ALPHA || sprite.shadow != ShadowMode::OUTLINE || !sprite.ownerEnabled || IsEntityCulled(transform))
+        return false;
 
     float width = 0.0f, height = 0.0f; // texels
+    bool missing = false;
     for (const std::string& name : sprite.textureFileNames) {
         if (name.empty()) continue;
         const int region = GetTextureRegionIndex(name);
-        if (region < 0 || region >= static_cast<int>(textureRegions.size())) continue;
+        if (region < 0 || region >= static_cast<int>(textureRegions.size())) {
+            missing = true;
+            continue;
+        }
         width = std::max(width, textureRegions[region].data.z);
         height = std::max(height, textureRegions[region].data.w);
     }
     const float unitsPerTexel = 1.0f / std::max(ProjectManager::GetTexelsPerUnit(), 1e-4f);
     const float radius = std::hypot(width * std::abs(transform.scale.x) * 0.5f, height * std::abs(transform.scale.y)) * unitsPerTexel;
-    return CastsShadow(pass, sprite.ownerID, sprite.shadow, sprite.ownerEnabled, transform, transform.LocalToWorld(sprite.offset), radius);
+    const ShadowCaster ball = {transform.LocalToWorld(sprite.offset), radius, missing};
+    if (caster != nullptr) *caster = ball;
+    return InShadowReach(pass, sprite.ownerID, ball.centre, ball.radius);
 }
 
-// Everything drawn into the slot of the light `pass` is about.
-std::uint64_t RendererCore::ShadowFingerprint(const ShadowPass& pass) const {
-    const Level& level = LevelManager::CurrentLevel();
-    const SectorLighting::Light& light = *lighting.GetLight(pass.light.light);
-    const GpuLight& gpu = gpuLights[pass.light.gpuIndex];
-
-    Fingerprint print;
-    print.Add(light.version); // signals from the sectors it reaches: surfaces, shapes
-    print.Add(gpu.positionRange);
-    print.Add(gpu.directionOuter);
-    print.Add(gpu.shadowTile);
-    print.Add(gpu.shadowRight);
-    print.Add(static_cast<std::uint32_t>(atlasSignature));
-    print.Add(static_cast<std::uint32_t>(textureRegions.size()));
-    print.Add(atlasMaterialsVersion);
+// A sum per sector, so a light only adds up the sectors it reaches. A wall
+// between two is in both.
+void RendererCore::BuildSectorShadowPrints(const WorldVertexShader& vertexShader) {
+    sectorShadowPrints.assign(LevelManager::CurrentLevel().sectors.size(), 0);
 
     // A solid surface looks the same whatever its texture does; one with
     // holes is its texture, wherever that is right now.
     const auto hasHoles = [&](const int region) {
         return region >= 0 && region < static_cast<int>(textureRegions.size()) && textureRegions[region].mip.z > 0.5f;
     };
+    const auto addTo = [&](const int sector, const std::uint64_t print) {
+        if (sector >= 0 && sector < static_cast<int>(sectorShadowPrints.size())) sectorShadowPrints[sector] += print;
+    };
 
     for (size_t i = 0; i < gpuWallInputs.size(); ++i) {
         const GpuWallInput& wall = gpuWallInputs[i];
-        const bool front = wall.build.x >= 0 && !IsSectorCulled(wall.build.x);
-        const bool back = wall.build.y >= 0 && !IsSectorCulled(wall.build.y);
-        if (!front && !back) continue;
+        if (wall.build.x < 0 && wall.build.y < 0) continue;
 
-        const int textures[3] = {wall.textures.x, wall.textures.y, wall.textures.z};
-        bool plain = (wall.info.y & 256) == 0;
-        for (int slot = 0; slot < 3; ++slot)
-            if (wall.color.w * wall.surfaceColor[slot].w < OPAQUE_ALPHA || hasHoles(textures[slot])) plain = false;
-
-        print.Add(wall.build.z);
-        if (plain) continue;
-
+        Fingerprint print;
         print.Add(static_cast<std::uint32_t>(i));
-        print.Add(wall.info.y & 256);
-        print.Add(wall.info.w);
-        for (int slot = 0; slot < 3; ++slot) {
-            print.Add(wall.color.w * wall.surfaceColor[slot].w < OPAQUE_ALPHA ? 1 : 0);
-            if (!hasHoles(textures[slot])) continue;
-            print.Add(textures[slot]);
-            print.Add(wall.surfaceOffsetScale[slot]);
+        print.Add(wall.build.z);
+
+        // The project's Vertex() may go by any of it.
+        if (vertexShader.running) print.AddBytes(&wall, sizeof(wall));
+        else {
+            const int textures[3] = {wall.textures.x, wall.textures.y, wall.textures.z};
+            print.Add(wall.info.y & 256);
+            for (int slot = 0; slot < 3; ++slot) {
+                print.Add(wall.color.w * wall.surfaceColor[slot].w < OPAQUE_ALPHA ? 1 : 0);
+                if (!hasHoles(textures[slot])) continue;
+                print.Add(textures[slot]);
+                print.Add(wall.surfaceOffsetScale[slot]);
+                print.Add(wall.info.w);
+            }
         }
+
+        addTo(wall.build.x, print.value);
+        if (wall.build.y != wall.build.x) addTo(wall.build.y, print.value);
     }
 
-    for (size_t i = 0; i < gpuSectors.size() && i < sectorVisible.size(); ++i) {
-        if (!sectorVisible[i]) continue;
+    for (size_t i = 0; i < gpuSectors.size(); ++i) {
         const int first = static_cast<int>(gpuSectors[i].floorData.x);
         const int count = static_cast<int>(gpuSectors[i].floorData.y);
 
+        Fingerprint print;
         for (int f = first; f < first + count && f < static_cast<int>(gpuSectorFloors.size()); ++f) {
             const GpuSectorFloor& floor = gpuSectorFloors[f];
+            if (vertexShader.running) {
+                print.AddBytes(&floor, sizeof(floor));
+                continue;
+            }
+
             const bool floorHoles = hasHoles(static_cast<int>(floor.textureData.x));
             const bool ceilingHoles = hasHoles(static_cast<int>(floor.textureData.y));
 
@@ -320,39 +357,87 @@ std::uint64_t RendererCore::ShadowFingerprint(const ShadowPass& pass) const {
             print.Add(floor.textureFlip);
             print.Add(floor.textureScales);
         }
+        addTo(static_cast<int>(i), print.value);
     }
+}
+
+// Everything drawn into the slot of the light `pass` is about.
+std::array<std::uint64_t, 6> RendererCore::ShadowFingerprint(const ShadowPass& pass, const WorldVertexShader& vertexShader) const {
+    const Level& level = LevelManager::CurrentLevel();
+    const SectorLighting::Light& light = *lighting.GetLight(pass.light.light);
+    const GpuLight& gpu = gpuLights[pass.light.gpuIndex];
+
+    Fingerprint all;
+    all.Add(light.version); // signals from the sectors it reaches: surfaces, shapes
+    all.Add(gpu.positionRange);
+    all.Add(gpu.directionOuter);
+    all.Add(gpu.shadowTile);
+    all.Add(gpu.shadowRight);
+    all.Add(static_cast<std::uint32_t>(atlasSignature));
+    all.Add(static_cast<std::uint32_t>(textureRegions.size()));
+    all.Add(atlasMaterialsVersion);
+    all.AddBytes(&vertexShader.print, sizeof(vertexShader.print));
+    for (const int sector : pass.sectors) all.AddBytes(&sectorShadowPrints[sector], sizeof(sectorShadowPrints[sector]));
+
+    std::array<Fingerprint, 6> prints;
+    prints.fill(all);
+
+    // Into every direction it may show in. Vertex() can move it anywhere.
+    const auto add = [&](const Fingerprint& one, const ShadowCaster& caster) {
+        const std::uint8_t directions =
+            !pass.light.sixWays || caster.unbounded || vertexShader.running ? 0b111111
+                                                                           : DirectionsShowing(caster.centre - pass.position, caster.radius, gpu.shadowTile.z);
+        for (int i = 0; i < 6; ++i)
+            if ((directions >> i & 1) != 0) prints[i].AddBytes(&one.value, sizeof(one.value));
+    };
 
     // `turns` false: a sprite that always faces the light, whichever way its entity does.
-    const auto addTransform = [&](const ComponentTransform& transform, const Vector3& offset, const bool turns) {
+    const auto addTransform = [&](Fingerprint& print, const ComponentTransform& transform, const Vector3& offset, const bool turns) {
         print.Add(transform.LocalToWorld(offset));
         if (turns) print.Add(transform.rotation);
         print.Add(transform.scale);
         const Entity* owner = level.GetEntity(transform.ownerID);
         print.Add(owner != nullptr && owner->HasFlag(Entity::EntityFlag::MASK_ONLY) ? 1 : 0);
+        if (vertexShader.running) print.Add(owner != nullptr ? owner->state : 0);
     };
 
+    ShadowCaster caster;
     for (const ComponentSprite& sprite : level.sprites.components) {
         const ComponentTransform* transform = level.transforms.Get(sprite.ownerID);
-        if (transform == nullptr || !CastsShadow(pass, sprite, *transform)) continue;
+        if (transform == nullptr || !CastsShadow(pass, sprite, *transform, &caster)) continue;
 
+        Fingerprint print;
         print.Add(static_cast<std::uint32_t>(sprite.instanceID));
-        addTransform(*transform, sprite.offset, sprite.isStatic || sprite.sideCount != SIDECOUNT_SINGLE);
+        addTransform(print, *transform, sprite.offset, vertexShader.running || sprite.isStatic || sprite.sideCount != SIDECOUNT_SINGLE);
         print.Add(static_cast<int>(sprite.sideCount) | (sprite.isStatic ? 256 : 0));
         for (const std::string& name : sprite.textureFileNames) print.Add(name.empty() ? -1 : GetTextureRegionIndex(name));
+        if (vertexShader.running) print.Add(sprite.color);
+        add(print, caster);
     }
 
     for (const ComponentModel& model : level.models.components) {
         const ComponentTransform* transform = level.transforms.Get(model.ownerID);
-        if (transform == nullptr || !CastsShadow(pass, model, *transform)) continue;
+        if (transform == nullptr || !CastsShadow(pass, model, *transform, &caster)) continue;
 
+        Fingerprint print;
         print.Add(static_cast<std::uint32_t>(model.instanceID));
-        addTransform(*transform, model.offset, true);
+        addTransform(print, *transform, model.offset, true);
         print.Add(model.fileName);
         print.AddBytes(model.pose.parts.data(), model.pose.parts.size() * sizeof(ModelPartPose));
         print.AddBytes(model.pose.bones.data(), model.pose.bones.size() * sizeof(ModelBone));
+        if (vertexShader.running) {
+            print.Add(model.color.x);
+            print.Add(model.color.y);
+            print.Add(model.color.z);
+            if (transform->sectorIndex >= 0 && transform->sectorIndex < static_cast<int>(level.sectors.size()))
+                print.Add(level.sectors[transform->sectorIndex].light);
+        }
+        add(print, caster);
     }
 
-    return print.value | 1; // 0 = never drawn
+    std::array<std::uint64_t, 6> values;
+    for (int i = 0; i < 6; ++i) values[i] = prints[i].value | 1; // 0 = never drawn
+    return values;
 }
 
 // ============================================================================
@@ -361,6 +446,7 @@ std::uint64_t RendererCore::ShadowFingerprint(const ShadowPass& pass) const {
 
 bool RendererCore::DrawShadows() {
     lastShadowRedraws = 0;
+    lastShadowViews = 0;
     if (shadowLights.empty()) return false;
 
     ZoneScopedN("Shadows");
@@ -368,25 +454,24 @@ bool RendererCore::DrawShadows() {
 
     const Level& level = LevelManager::CurrentLevel();
 
-    // A vertex shader can move the world by the clock, so nothing stays.
-    const bool vertexShader = !PostShaders::ActiveVertexShader(useEditorCamera).empty();
+    const WorldVertexShader vertexShader = FrameVertexShader();
+    BuildSectorShadowPrints(vertexShader);
 
     // Put back after: this frame's view was already worked out. Lights only
     // out of its sight wait, unless a gateway may show them.
+    std::array<bool, MAX_SHADOW_LIGHTS> inView{};
+    for (size_t i = 0; i < shadowLights.size(); ++i) inView[i] = LightsTheView(shadowLights[i]);
+
     const bool viewCulls = visibilityCulling;
     const std::vector<uint8_t> viewVisible = std::move(sectorVisible);
     const std::vector<uint8_t> viewShowsEntities = std::move(sectorShowsEntities);
-    const bool skipUnseen = viewCulls && gatewayOpenings.empty();
 
     visibilityCulling = true;
 
-    for (const ShadowLight& shadowLight : shadowLights) {
+    for (size_t i = 0; i < shadowLights.size(); ++i) {
+        if (!inView[i]) continue;
+        const ShadowLight& shadowLight = shadowLights[i];
         const SectorLighting::Light* light = lighting.GetLight(shadowLight.light);
-
-        if (skipUnseen && std::ranges::none_of(light->reached, [&](const MapQueries::FloorLayerRef& layer) {
-                return layer.sector >= static_cast<int>(viewShowsEntities.size()) || viewShowsEntities[layer.sector];
-            }))
-            continue;
 
         ShadowPass pass;
         pass.light = shadowLight;
@@ -406,14 +491,21 @@ bool RendererCore::DrawShadows() {
         for (const MapQueries::FloorLayerRef& layer : light->reached) {
             if (sectorVisible[layer.sector]) continue;
             sectorVisible[layer.sector] = 1;
+            pass.sectors.push_back(layer.sector);
             sectorShowsEntities[layer.sector] = 1;
             for (const Sector* neighbour : level.sectors[layer.sector].neighbors)
                 if (neighbour != nullptr) sectorShowsEntities[static_cast<size_t>(neighbour - level.sectors.data())] = 1;
         }
 
         ShadowSlot& slot = shadowSlots[shadowLight.slot];
-        const std::uint64_t print = ShadowFingerprint(pass);
-        if (print == slot.drawn && !vertexShader) continue;
+        const std::array<std::uint64_t, 6> prints = ShadowFingerprint(pass, vertexShader);
+
+        // Only the directions that would look different.
+        std::array<bool, 6> draws{};
+        bool any = false;
+        for (int view = 0; view < (shadowLight.sixWays ? 6 : 1); ++view)
+            any |= draws[view] = prints[view] != slot.drawn[view] || vertexShader.usesClock;
+        if (!any) continue;
 
         if (lastShadowRedraws++ == 0) BeginShadows();
 
@@ -421,11 +513,19 @@ bool RendererCore::DrawShadows() {
         shadowCasterLoading = false;
         BuildShadowSprites();
         BuildShadowViews(shadowLight);
+
+        size_t kept = 0;
+        for (size_t view = 0; view < shadowViews.size(); ++view)
+            if (draws[view]) shadowViews[kept++] = shadowViews[view];
+        shadowViews.resize(kept);
+        lastShadowViews += static_cast<int>(kept);
+
         DrawShadowViews(shadowViews, pass.position);
         shadowPass = nullptr;
 
         // A model still being read joins in once it's there.
-        slot.drawn = shadowCasterLoading ? 0 : print;
+        for (int view = 0; view < 6; ++view)
+            if (draws[view]) slot.drawn[view] = shadowCasterLoading ? 0 : prints[view];
     }
 
     visibilityCulling = viewCulls;

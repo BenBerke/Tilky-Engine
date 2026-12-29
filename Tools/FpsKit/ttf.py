@@ -129,6 +129,25 @@ def write_pixel_font(path, family, glyphs, height, descent):
         b"OS/2": os2, b"cmap": cmap, b"glyf": glyf, b"head": head, b"hhea": hhea, b"hmtx": hmtx,
         b"loca": b"".join(struct.pack(">I", o) for o in loca), b"maxp": maxp, b"name": _name_table(family), b"post": post,
     }
+    _write(path, tables)
+
+
+def add_line_gap(source, path, family, line_gap):
+    """A copy of a font write_pixel_font made, with `line_gap` pixels between its lines."""
+    with open(source, "rb") as f:
+        font = f.read()
+    tables = {}
+    for i in range(struct.unpack_from(">H", font, 4)[0]):
+        tag, _, offset, length = struct.unpack_from(">4sIII", font, 12 + 16 * i)
+        tables[tag] = font[offset:offset + length]
+    gap = struct.pack(">h", line_gap * UNITS_PER_PIXEL)
+    tables[b"hhea"] = tables[b"hhea"][:8] + gap + tables[b"hhea"][10:]
+    tables[b"OS/2"] = tables[b"OS/2"][:72] + gap + tables[b"OS/2"][74:]
+    tables[b"name"] = _name_table(family)
+    _write(path, tables)
+
+
+def _write(path, tables):
     count = len(tables)
     power = 1
     log = 0

@@ -45,6 +45,7 @@ You can also play any other level directly: open it and press **P**. That skips 
 | **Level 3 - Courtyard** | An outdoor area, a building and a monster trap |
 | **Level 4 - The Tripod** | A boss fight, with an exit that opens when the boss dies |
 | **Blank Base Level** | One empty room with a player. You'll copy this one to start your own levels. |
+| **Third Person Blank Base Level** | The same in 3rd person: a bigger room, a player you see from behind, and its own HUD |
 | **Prefab Gallery** | Every prefab in the kit, in rows |
 | **Gateway Showcase** | Walls that lead straight into another place |
 

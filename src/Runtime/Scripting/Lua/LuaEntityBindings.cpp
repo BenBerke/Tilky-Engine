@@ -258,7 +258,7 @@ namespace {
                 {.name = "hasScript", .luaType = "boolean", .readOnly = true, .doc = "True if any script is attached."},
                 {.name = "tagCount", .luaType = "integer", .readOnly = true, .doc = "How many tags this Entity has."},
                 {.name = "boxSize", .luaType = "Vector3", .readOnly = true,
-                 .doc = "The box this Entity takes up in rays without requireCollider: width (x), height above its feet (y) and depth (z). Its widest Sprite as drawn (as deep as wide, up to the highest sprite's top), else its Model (64 times the Transform's scale), else 64 times the scale. Zero without a Transform."},
+                 .doc = "The box this Entity takes up in rays without requireCollider: width (x), height above its feet (y) and depth (z). Its widest Sprite as drawn (as deep as wide, up to the highest sprite's top), else its Model (64 times the Transform's scale; rays hit the model's own surface instead), else 64 times the scale. Zero without a Transform."},
             },
             .methods = {
                 {.name = "Destroy", .params = {}, .returnType = "", .doc = "Queues this Entity for destruction at the end of the current frame."},

@@ -310,7 +310,7 @@ nothing within `length`, the result is `nil`. Otherwise it is a table:
 | `typeID` | integer | The same as a number: `1` Entity, `2` Wall, `3` SectorFloor, `4` SectorCeiling, `5` Linedef. |
 | `position` | `Vector3` | The point that was hit. |
 | `distance` | number | From `origin` to `position`. |
-| `normal` | `Vector3` | Length 1, facing back toward the ray. Tilted on a slope. For an entity it's straight back along the ray, except on a [Mesh collider](Collider.md#mesh), which gives the surface's own. |
+| `normal` | `Vector3` | Length 1, facing back toward the ray. Tilted on a slope. For an entity it's straight back along the ray, except on a [Mesh collider](Collider.md#mesh) or a model, which give the surface's own. |
 | `entity` | `Entity` or `nil` | Set when an entity was hit. |
 | `wall` | [`Wall`](Wall.md) or `nil` | Set when a wall was hit. |
 | `sector` | [`Sector`](Sector.md) or `nil` | Set when a floor or ceiling was hit. |
@@ -326,10 +326,12 @@ nothing within `length`, the result is `nil`. Otherwise it is a table:
 - **Entities**, depending on `requireCollider`:
   - `true`: only entities with an active, non-trigger [Collider](Collider.md). Sphere, capsule,
     box and mesh shapes are all used.
-  - `false`: every entity with a [Transform](Transform.md), using its box (`entity.boxSize`,
-    see [Entity](Entity.md#scripting)) standing on its position: its sprite as drawn, else its
-    model, else 64 units times its scale. Colliders are ignored. This also hits things like
-    invisible markers, so `true` is usually what you want.
+  - `false`: every entity with a [Transform](Transform.md). One with a [Model](Model.md) and no
+    active sprite is hit on the model's own surface, turned and scaled as it's drawn but without
+    its animation. Any other is hit on its box (`entity.boxSize`, see
+    [Entity](Entity.md#scripting)) standing on its position: its sprite as drawn, else 64 units
+    times its scale. Colliders are ignored. This also hits things like invisible markers, so
+    `true` is usually what you want.
 
 For a ray from a camera through the crosshair, use
 [`camera:Raycast([length], [requireCollider])`](Camera.md#scripting). It starts at the eye

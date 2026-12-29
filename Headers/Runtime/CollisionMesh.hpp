@@ -10,7 +10,9 @@
 #include "Headers/Math/Vector/Vector3.hpp"
 #include "Headers/Objects/Types.hpp"
 
+enum class ModelCulling : std::uint8_t;
 struct ComponentCollider;
+struct ComponentModel;
 struct ComponentTransform;
 struct Level;
 
@@ -87,6 +89,15 @@ namespace CollisionMeshes {
 
     [[nodiscard]] MeshPlacement Place(const ComponentTransform& transform, const ComponentCollider& collider);
 
+    // The same for a Model, collider or not, for rays that meet what's drawn.
+    // It has no mesh yet, and its box is the one the model is fitted in: test
+    // that first, as ReadShape may have to read the file.
+    [[nodiscard]] MeshPlacement PlaceModel(const ComponentTransform& transform, const ComponentModel& model);
+
+    // Gives it the Model's exact shape, at rest. False when the file can't be
+    // read or, without `wait`, hasn't been yet.
+    bool ReadShape(MeshPlacement& placement, const ComponentModel& model, bool wait);
+
     // An upright body: a capsule standing on `base`, or a box centred on it
     // in X and Z. PhysicsSystem's bodies, without the rest.
     struct Shape {
@@ -125,6 +136,10 @@ namespace CollisionMeshes {
 
     // `direction` must be unit length. Both sides of a triangle count.
     [[nodiscard]] std::optional<RayResult> Raycast(const MeshPlacement& mesh, const Vector3& origin, const Vector3& direction, float length);
+
+    // Passes through the triangles that `culling` keeps the renderer from drawing.
+    [[nodiscard]] std::optional<RayResult> Raycast(const MeshPlacement& mesh, const Vector3& origin, const Vector3& direction, float length,
+                                                   ModelCulling culling);
 
     // The top of the step the body runs into at `contact`: the highest
     // ground just behind it that is no steeper than `minNormalY`, above the

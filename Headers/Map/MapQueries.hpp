@@ -60,8 +60,8 @@ namespace MapQueries {
     // without requireCollider, the automap): its widest active sprite
     // (SpriteWorldSize, as deep as it is wide, as tall as the highest
     // sprite's top including its offset), else its model
-    // (MODEL_BASE_SIZE times the scale; the mesh's own shape isn't known
-    // outside the renderer), else BARE_ENTITY_SIZE times the scale. x and z
+    // (MODEL_BASE_SIZE times the scale; rays use the mesh's own shape
+    // instead when it can be read), else BARE_ENTITY_SIZE times the scale. x and z
     // are the full width and depth, y the height above the feet.
     [[nodiscard]] Vector3 EntityBoxSize(const Level& level, const ComponentTransform& transform);
 

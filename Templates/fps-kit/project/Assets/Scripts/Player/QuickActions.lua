@@ -64,6 +64,8 @@ public string noneSound = "Sounds/Player/no way.wav"
 local GRENADE_HUD = { "Grenade Icon", "Grenades Number", "Grenades Digit 1", "Grenades Digit 2" }
 local grenadeHudShown = nil
 
+local thirdPerson = false   -- the player is seen from outside, so aim from its eye (see Aim.lua)
+
 local kickWait = 0
 local kickLands = -1
 local throwWait = 0
@@ -73,6 +75,12 @@ local actionLeft = 0
 local function ShowAction(flipbook, seconds)
     actionLeft = seconds
     Global.FiringBlocked = true
+
+    -- In 3rd person the body does it instead of a picture on the HUD.
+    if thirdPerson then
+        local body = entity:GetScript("ThirdPersonBody")
+        if body.isValid then body:ShowAttack(true) end
+    end
 
     local view = Global.ActionView
     if view == nil or not view.isValid or flipbook == nil then return end
@@ -90,9 +98,10 @@ end
 local KICK_FAN = { { 0, 0 }, { -14, 0 }, { 14, 0 }, { 0, -16 }, { -14, -16 }, { 14, -16 } }
 
 local function FindKickTarget(eye)
+    local yaw, pitch = Aim.Look(entity, eye, thirdPerson)
     local wallHit = nil
     for index, angles in ipairs(KICK_FAN) do
-        local direction = Aim.View(entity.camera, angles[1], angles[2])
+        local direction = Aim.Direction(yaw + angles[1], pitch + angles[2])
         -- Only the straight one counts as a shot, for shootable switches.
         local rayType = index == 1 and RayType.Bullet or RayType.General
         local hit = Game.Raycast(eye, direction, kickRange, entity.id, true, rayType)
@@ -106,7 +115,7 @@ local function FindKickTarget(eye)
 end
 
 local function LandKick()
-    local eye = entity.camera:GetEyePosition()
+    local eye = Aim.Eye(entity, thirdPerson)
     local hit, direction = FindKickTarget(eye)
 
     Game.NoiseAlert(entity)
@@ -154,9 +163,10 @@ end
 local function ThrowGrenade()
     if grenadePrefab == nil then return end
 
-    local direction = Aim.View(entity.camera)
+    local eye = Aim.Eye(entity, thirdPerson)
+    local direction = Aim.Direction(Aim.Look(entity, eye, thirdPerson))
     local grenade = Game.CreateEntity(grenadePrefab)
-    Aim.PutCentreAt(grenade, entity.camera:GetEyePosition() + direction * 20)
+    Aim.PutCentreAt(grenade, eye + direction * 20)
     Spawn.Give(grenade, {
         owner = entity,
         velocity = direction * throwSpeed + Vector3(0, throwLift, 0) + entity.rigidbody.velocity * 0.5,
@@ -181,14 +191,21 @@ end
 
 local OUT_OF_THE_WAY = Vector3(0, -1000000, 0)
 
+-- The Player Controller's own Use ray, without firing anything. In 3rd person it starts
+-- beside the player, not at the camera, and only the camera knows where that is.
+local function UseRay()
+    local camera = entity.camera
+    if thirdPerson then return camera:Raycast(useReach, false, RayType.General) end
+    return Game.Raycast(camera:GetEyePosition(), Aim.View(camera), useReach, entity.id, false, RayType.General)
+end
+
 local function UseThroughThings()
     local controller = entity.playerController
     if controller == nil or not controller.isActive then return end
 
-    local eye = entity.camera:GetEyePosition()
     local direction = Aim.View(entity.camera)
     -- Looks without firing anything: where the Player Controller's ray stopped.
-    local hit = Game.Raycast(eye, direction, useReach, entity.id, false, RayType.General)
+    local hit = UseRay()
     if hit == nil or not UsePassesThrough(hit.entity) then return end
     local from, left = hit.position, useReach - hit.distance
 
@@ -199,7 +216,7 @@ local function UseThroughThings()
         local thing = hit.entity
         table.insert(moved, { thing = thing, position = thing.transform.position })
         thing.transform.position = thing.transform.position + OUT_OF_THE_WAY
-        hit = Game.Raycast(eye, direction, useReach, entity.id, false, RayType.General)
+        hit = UseRay()
     end
 
     -- With the player as the ignored entity, so it's the instigator, like the real one.
@@ -216,6 +233,10 @@ local function ShowGrenadeHud(show)
         local hud = Game.FindEntity(name)
         if hud ~= nil and hud.isValid then hud.enabled = show end
     end
+end
+
+function Start()
+    thirdPerson = Aim.IsThirdPerson(entity)
 end
 
 function Update()

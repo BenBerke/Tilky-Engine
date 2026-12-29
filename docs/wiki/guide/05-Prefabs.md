@@ -61,6 +61,17 @@ The rest is in `Prefabs/Pickups`:
 
 `Prefabs/Hazards` has the Explosive Barrel. `Prefabs/Decorations` has lamps, torches, pillars, trees and gore.
 
+## People to talk to
+
+`Prefabs/NPCs` has the **NPC**. Walk up to it, face it and press Use (**E**): a box at the bottom of the screen types
+out what it says. To write your own lines:
+
+1. Right-click the NPC in your level and open its **Talk** dispatch.
+2. Change the **Text**.
+
+The box's look and typing speed come from the **Dialogue** message template. See
+[page 15](15-Change-The-UI.md#type-messages-out-like-dialogue).
+
 ## Level logic
 
 | Prefab | What it does |

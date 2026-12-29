@@ -26,6 +26,40 @@ public number fogAhead = 20          -- the landing flash is this far in front. 
 public string healthVariable = "Health"
 
 local frozenFor = 0
+local thirdPerson = false
+local heldSpeeds = nil -- 3rd person only: the speeds to give back
+
+-- The 3rd person camera needs its Player Controller to stay active, so there the player
+-- is held by taking the speeds away instead.
+local SPEEDS = { "speed", "runningSpeed", "strafeSpeed", "runningStrafeSpeed", "jumpPower" }
+
+local function Hold()
+    local controller = entity.playerController
+    if not thirdPerson then
+        controller.isActive = false
+        return
+    end
+    if heldSpeeds ~= nil then return end
+    heldSpeeds = {}
+    for _, name in ipairs(SPEEDS) do
+        heldSpeeds[name] = controller[name]
+        controller[name] = 0
+    end
+    entity.rigidbody.velocity = Vector3(0, 0, 0)
+end
+
+local function LetGo()
+    local controller = entity.playerController
+    if not thirdPerson then
+        controller.isActive = true
+        return
+    end
+    -- Dead players keep the 0s that dying set.
+    if heldSpeeds ~= nil and Game.GetVariable(healthVariable) > 0 then
+        for name, value in pairs(heldSpeeds) do controller[name] = value end
+    end
+    heldSpeeds = nil
+end
 
 local function IsPlayer(e)
     return e:GetScript("PlayerHealth").isValid
@@ -89,13 +123,17 @@ function OnTeleport(from)
     Fog(Vector3(landed.x + forward.x * fogAhead, landed.y, landed.z + forward.z * fogAhead))
 
     if player and freezeTime > 0 and entity.hasPlayerController then
-        entity.playerController.isActive = false
+        Hold()
         frozenFor = freezeTime
     end
+end
+
+function Start()
+    thirdPerson = entity.hasPlayerController and Aim.IsThirdPerson(entity)
 end
 
 function Update()
     if frozenFor <= 0 then return end
     frozenFor = frozenFor - GameTime.deltaTime
-    if frozenFor <= 0 and entity.hasPlayerController then entity.playerController.isActive = true end
+    if frozenFor <= 0 and entity.hasPlayerController then LetGo() end
 end

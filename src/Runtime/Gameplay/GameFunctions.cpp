@@ -150,6 +150,34 @@ namespace {
         return tMin;
     }
 
+    // For rays without requireCollider: calls `use` with the placement of every
+    // model of the entity whose box `reaches` says the ray gets to. False when
+    // the entity counts as its box (MapQueries::EntityBoxSize) instead: it has
+    // a sprite, no model, or one that can't be read.
+    template <typename Reaches, typename Use>
+    bool ForEachModelShape(const Level& level, const ComponentTransform& transform, const Reaches& reaches, const Use& use) {
+        const std::vector<ComponentInstanceID>& models = level.models.InstancesOf(transform.ownerID);
+        if (models.empty()) return false;
+
+        for (const ComponentInstanceID id : level.sprites.InstancesOf(transform.ownerID))
+            if (const ComponentSprite* sprite = level.sprites.GetInstance(id); sprite != nullptr && sprite->isActive) return false;
+
+        bool found = false;
+        for (const ComponentInstanceID id : models) {
+            const ComponentModel* model = level.models.GetInstance(id);
+            if (model == nullptr || model->fileName.empty()) continue;
+
+            // The box first: only a model that may be hit has to be read.
+            MeshPlacement placement = CollisionMeshes::PlaceModel(transform, *model);
+            if (reaches(placement)) {
+                if (!CollisionMeshes::ReadShape(placement, *model, true)) continue;
+                use(placement);
+            }
+            found = true;
+        }
+        return found;
+    }
+
     // Where the ray's top-down (x, z) path crosses segment start-end, as a
     // distance along the ray, if that's within maxDistance. `dir` is the
     // normalized 3D direction, so the distance along the path is the same as
@@ -687,6 +715,15 @@ namespace {
                 const ComponentTransform* transform = level.transforms.Get(entity.id);
                 if (transform == nullptr) [[unlikely]] continue;
 
+                const bool testedModels = ForEachModelShape(level, *transform, [&](const MeshPlacement& placement) {
+                    return RayAABBIntersection(pos, normalizedDir, placement.min, placement.max, closestDistance).has_value();
+                }, [&](const MeshPlacement& placement) {
+                    const std::optional<CollisionMeshes::RayResult> meshHit =
+                        CollisionMeshes::Raycast(placement, pos, normalizedDir, closestDistance);
+                    if (meshHit.has_value()) submitEntityHit(entity.id, meshHit->distance, &meshHit->normal);
+                });
+                if (testedModels) continue;
+
                 const Vector3 boxSize = MapQueries::EntityBoxSize(level, *transform);
                 const Vector3 halfSize = boxSize * 0.5f;
 
@@ -1116,9 +1153,9 @@ namespace {
 
             // Its walls are hit like any entity; its floors and ceilings only
             // hide what's behind them, as a sector's do.
-            const auto addMesh = [&](const ComponentCollider& collider, const ComponentTransform& transform) {
+            const auto addMesh = [&](const ID ownerID, const MeshPlacement& placement) {
                 thread_local std::vector<CollisionMeshes::SlicePiece> slices;
-                CollisionMeshes::Slice(CollisionMeshes::Place(transform, collider), legOrigin3, legDir3, remaining, slices);
+                CollisionMeshes::Slice(placement, legOrigin3, legDir3, remaining, slices);
 
                 for (const CollisionMeshes::SlicePiece& slice : slices) {
                     const float run = slice.toDistance - slice.fromDistance;
@@ -1128,7 +1165,7 @@ namespace {
                     if (run < Constants::LargeEpsilon && rise < Constants::LargeEpsilon) continue;
 
                     const std::size_t before = events.size();
-                    addEntity(collider.ownerID, slice.fromDistance, std::min(slice.fromHeight, slice.toHeight),
+                    addEntity(ownerID, slice.fromDistance, std::min(slice.fromHeight, slice.toHeight),
                               std::max(slice.fromHeight, slice.toHeight));
                     if (events.size() == before || rise >= run) continue;
 
@@ -1144,7 +1181,7 @@ namespace {
                     if (transform == nullptr) [[unlikely]] return;
 
                     if (collider.type == COLLIDERTYPE_MESH) {
-                        addMesh(collider, *transform);
+                        addMesh(collider.ownerID, CollisionMeshes::Place(*transform, collider));
                         return;
                     }
 
@@ -1172,6 +1209,13 @@ namespace {
                     if (entity.id == ignoredEntity || !level.IsEntityActive(entity)) continue;
                     const ComponentTransform* transform = level.transforms.Get(entity.id);
                     if (transform == nullptr) [[unlikely]] continue;
+
+                    const bool addedModels = ForEachModelShape(level, *transform, [&](const MeshPlacement& placement) {
+                        return RayRectEntry2D(legOrigin, direction, {placement.min.x, placement.min.z}, {placement.max.x, placement.max.z}, remaining)
+                            .has_value();
+                    }, [&](const MeshPlacement& placement) { addMesh(entity.id, placement); });
+                    if (addedModels) continue;
+
                     const Vector3 boxSize = MapQueries::EntityBoxSize(level, *transform);
                     const Vector3 half = boxSize * 0.5f;
                     addEntity(entity.id,

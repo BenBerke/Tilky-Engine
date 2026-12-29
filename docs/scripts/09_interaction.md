@@ -15,7 +15,8 @@ Two useful engine features for interaction:
   | `sector`, `sectorID` | The `Sector` involved |
 
   With `requireCollider = true` only entities that have an active, non-trigger `Collider` can be
-  hit. With `false` any entity can be hit, using its box (`entity.boxSize`), as big as it is drawn.
+  hit. With `false` any entity can be hit: on the surface of its model, else on its box
+  (`entity.boxSize`), as big as it is drawn.
   Passing the shooter's own `id` as `ignoredEntityID` stops the ray from hitting them.
 
   Two more optional arguments, `requiredTags` and `ignoredTags`, filter entities by tag. See

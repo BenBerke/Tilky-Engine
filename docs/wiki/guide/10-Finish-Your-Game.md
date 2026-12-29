@@ -69,7 +69,7 @@ the inspector. A layout is shared by every level that uses it, so you only chang
 [Page 15](15-Change-The-UI.md) explains how they work.
 
 A copy of **Blank Base Level** already uses the right layouts. If you start from an empty level instead, add these in **World
-Settings > UI Layouts**: **HUD**, **Pause Menu**, **Death Screen**, **Intermission** and **Victory**.
+Settings > UI Layouts**: **HUD**, **Pause Menu**, **Death Screen**, **Intermission** and **Victory**. For the Third Person Player, use **Third Person HUD** instead of **HUD**.
 
 The menu's **Select Level** screen fills itself from your level list. To keep a level out of it, add its name to **Hidden Levels** on
 the **LevelSelect** script, on **Level Choice** in the **Main Menu** layout.

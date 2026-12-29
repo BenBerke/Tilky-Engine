@@ -42,15 +42,18 @@ using namespace RendererGpu;
 namespace {
     // Everything baked into the flat triangle instances: how many exist,
     // which (sector, floor) each one points at, and where its corners are -
-    // so a vertex the 2D editor moves shows in its 3D view at once. Cheap
-    // enough to compare every frame.
+    // so a vertex the 2D editor moves shows in its 3D view at once. Compared
+    // every frame. A game's corners never move, so there it only looks at how
+    // many triangles there are and where they're kept.
     size_t ComputeFlatLayoutSignature(const Level& level) {
         constexpr size_t PRIME = 1000003u;
 
+#ifndef TILKY_STANDALONE
         const auto mixPoint = [](size_t signature, const Vector2 point) {
             signature = signature * PRIME + std::bit_cast<std::uint32_t>(point.x);
             return signature * PRIME + std::bit_cast<std::uint32_t>(point.y);
         };
+#endif
 
         size_t signature = level.sectors.size();
 
@@ -58,11 +61,15 @@ namespace {
             signature = signature * PRIME + sector.floors.size();
             signature = signature * PRIME + sector.triangles.size();
 
+#ifndef TILKY_STANDALONE
             for (const Triangle& triangle : sector.triangles) {
                 signature = mixPoint(signature, triangle.a);
                 signature = mixPoint(signature, triangle.b);
                 signature = mixPoint(signature, triangle.c);
             }
+#else
+            signature = signature * PRIME + reinterpret_cast<std::uintptr_t>(sector.triangles.data());
+#endif
         }
 
         return signature;
@@ -444,6 +451,20 @@ void RendererCore::MarkVisibleWallsSeen() const {
         if (!IsWallCulled(level, wall)) wall.automap |= WALL_AUTOMAP_SEEN;
 }
 
+bool RendererCore::AnyUnseenWallInView() const {
+    const std::vector<Wall>& walls = LevelManager::CurrentLevel().walls;
+    if (gpuWallInputs.size() != walls.size()) return true;
+
+    for (size_t i = 0; i < walls.size(); ++i) {
+        if (walls[i].IsAutomapSeen()) continue;
+
+        // As IsWallCulled: a wall without a sector is always drawn.
+        const int front = gpuWallInputs[i].build.x, back = gpuWallInputs[i].build.y;
+        if ((front < 0 && back < 0) || (front >= 0 && !IsSectorCulled(front)) || (back >= 0 && !IsSectorCulled(back))) return true;
+    }
+    return false;
+}
+
 void RendererCore::BuildFlatTrianglesFromSectors() {
     Level& level = LevelManager::CurrentLevel();
 
@@ -661,20 +682,26 @@ void RendererCore::BuildGpuLights(const Vector3& eye) {
     const Level& level = LevelManager::CurrentLevel();
 
     gpuLights.clear();
-    gpuLightLists.clear();
-    firstLightList.clear();
-    modelLightLists.clear();
     lightListCount = 0;
     shadowLights.clear();
+    modelPacked.assign(level.models.components.size(), 0);
+
+    const auto noLights = [&] {
+        gpuLightLists.clear();
+        firstLightList.clear();
+        modelLightLists.clear();
+        layerListsValid = false;
+    };
 
     // Fullbright hides all lighting. The next lit frame finds what changed meanwhile.
-    if (fullbright) return;
+    if (fullbright) return noLights();
 
     lighting.Update(level);
-    if (lighting.ActiveLights().empty()) return;
+    if (lighting.ActiveLights().empty()) return noLights();
 
     // Ones that reach nothing (outside every sector) aren't sent.
     std::unordered_map<ComponentInstanceID, std::int32_t> indices;
+    std::vector<ComponentInstanceID> sent; // indices the other way round
     for (const ComponentInstanceID id : lighting.ActiveLights()) {
         const ComponentLight* component = level.lights.GetInstance(id);
         const SectorLighting::Light* light = lighting.GetLight(id);
@@ -684,6 +711,7 @@ void RendererCore::BuildGpuLights(const Vector3& eye) {
         const float inner = std::min(component->innerAngle, component->outerAngle);
 
         indices[id] = static_cast<std::int32_t>(gpuLights.size());
+        sent.push_back(id);
         gpuLights.push_back({
             {light->position.x, light->position.y, light->position.z, light->range},
             {component->color.x * component->intensity, component->color.y * component->intensity, component->color.z * component->intensity,
@@ -693,24 +721,34 @@ void RendererCore::BuildGpuLights(const Vector3& eye) {
         });
     }
     AssignShadowSlots(eye, indices);
-    if (gpuLights.empty()) return;
+    if (gpuLights.empty()) return noLights();
 
-    std::vector<std::vector<std::int32_t>> lists;
     const auto addLights = [&](std::vector<std::int32_t>& list, const std::vector<ComponentInstanceID>& ids) {
         for (const ComponentInstanceID id : ids)
             if (const auto it = indices.find(id); it != indices.end() && std::ranges::find(list, it->second) == list.end()) list.push_back(it->second);
     };
 
-    firstLightList.reserve(level.sectors.size());
-    for (int sector = 0; sector < static_cast<int>(level.sectors.size()); ++sector) {
-        firstLightList.push_back(static_cast<int>(lists.size()));
-        for (int floor = 0; floor < static_cast<int>(level.sectors[sector].floors.size()); ++floor)
-            addLights(lists.emplace_back(), lighting.LitBy(sector, floor));
+    std::vector<std::vector<std::int32_t>>& lists = layerLightLists;
+    const bool keepLists = layerListsValid && layerListVersion == lighting.Version() && layerListLights == sent &&
+                           firstLightList.size() == level.sectors.size();
+    if (!keepLists) {
+        lists.clear();
+        firstLightList.clear();
+        firstLightList.reserve(level.sectors.size());
+        for (int sector = 0; sector < static_cast<int>(level.sectors.size()); ++sector) {
+            firstLightList.push_back(static_cast<int>(lists.size()));
+            for (int floor = 0; floor < static_cast<int>(level.sectors[sector].floors.size()); ++floor)
+                addLights(lists.emplace_back(), lighting.LitBy(sector, floor));
+        }
+        layerListLights = std::move(sent);
+        layerListVersion = lighting.Version();
+        layerListsValid = true;
     }
     lightListCount = static_cast<int>(lists.size());
 
     // A model can stand in one sector and stick out into others, whose lights
     // its own may not have.
+    std::vector<std::pair<ComponentInstanceID, std::vector<std::int32_t>>> ownLists;
     std::vector<MapQueries::FloorLayerRef> around;
     std::vector<int> tested;
     for (const ComponentModel& model : level.models.components) {
@@ -741,16 +779,26 @@ void RendererCore::BuildGpuLights(const Vector3& eye) {
         for (const MapQueries::FloorLayerRef& layer : around) addLights(list, lighting.LitBy(layer.sector, layer.floor));
         if (list.size() == lists[own].size()) continue;
 
-        modelLightLists[model.instanceID] = static_cast<int>(lists.size());
-        lists.push_back(std::move(list));
+        ownLists.emplace_back(model.instanceID, std::move(list));
     }
-    lightListCount = static_cast<int>(lists.size());
+    lightListCount = static_cast<int>(lists.size() + ownLists.size());
 
-    gpuLightLists.resize(lists.size() * 2);
-    for (size_t i = 0; i < lists.size(); ++i) {
-        gpuLightLists[i * 2] = static_cast<std::int32_t>(gpuLightLists.size());
-        gpuLightLists[i * 2 + 1] = static_cast<std::int32_t>(lists[i].size());
-        gpuLightLists.insert(gpuLightLists.end(), lists[i].begin(), lists[i].end());
+    if (keepLists && ownLists == modelLists) return;
+    modelLists = std::move(ownLists);
+
+    modelLightLists.clear();
+    gpuLightLists.assign(static_cast<size_t>(lightListCount) * 2, 0);
+    int next = 0;
+    const auto write = [&](const std::vector<std::int32_t>& list) {
+        gpuLightLists[next * 2] = static_cast<std::int32_t>(gpuLightLists.size());
+        gpuLightLists[next * 2 + 1] = static_cast<std::int32_t>(list.size());
+        gpuLightLists.insert(gpuLightLists.end(), list.begin(), list.end());
+        ++next;
+    };
+    for (const std::vector<std::int32_t>& list : lists) write(list);
+    for (const auto& [model, list] : modelLists) {
+        modelLightLists[model] = next;
+        write(list);
     }
 }
 
@@ -1485,6 +1533,42 @@ bool RendererCore::PrepareViewModels(const ComponentCamera& camera, const Vector
     viewModelLightList = LightListAt(viewModelSector, eye);
     viewModelDrawOrder = camera.viewModelDrawOrder;
     return true;
+}
+
+GpuModelInstance RendererCore::PackModel(const ComponentModel& model, const ComponentTransform& transform) {
+    const Level& level = LevelManager::CurrentLevel();
+
+    // View models are lit where the eye is, so theirs aren't kept.
+    const auto index = static_cast<size_t>(&model - level.models.components.data());
+    const bool keep = !drawingViewModels && index < modelPacked.size();
+    if (keep && modelPacked[index]) {
+        const GpuModelInstance& packed = packedModels[index];
+        maskOnlyIn[static_cast<int>(MaskSource::Models)] |= (packed.info.y & 256) != 0;
+        return packed;
+    }
+
+    ComponentTransform placed = transform;
+    if (drawingViewModels) placed.sectorIndex = viewModelSector;
+
+    GpuModelInstance instance = Models::BuildModelInstance(placed, model.offset, level, fullbright);
+    // The component's colour tints the sector light, as a sprite's does.
+    const Vector3 tint = {std::max(model.color.x, 0.0f), std::max(model.color.y, 0.0f), std::max(model.color.z, 0.0f)};
+    instance.color.x *= tint.x;
+    instance.color.y *= tint.y;
+    instance.color.z *= tint.z;
+    instance.color.w = static_cast<float>(EntityMetaData(model.ownerID));
+    instance.light = {tint.x, tint.y, tint.z, static_cast<float>(ModelLightList(model, transform))};
+    // For the project's vertex shader (Vertex() in Rendering.vs.glsl).
+    const Entity* owner = level.GetEntity(model.ownerID);
+    instance.info = {owner != nullptr ? owner->state : 0,
+                     owner != nullptr ? PackShaderMask(owner->shaderMask, owner->HasFlag(Entity::EntityFlag::MASK_ONLY), MaskSource::Models) : 0, 0, 0};
+
+    if (keep) {
+        packedModels.resize(modelPacked.size());
+        packedModels[index] = instance;
+        modelPacked[index] = 1;
+    }
+    return instance;
 }
 
 bool RendererCore::SkipsModel(const ComponentModel& model, const ComponentTransform& transform) const {

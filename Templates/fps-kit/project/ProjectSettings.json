@@ -501,6 +501,67 @@
                     "stack": false,
                     "wrapWidth": 0.0
                 }
+            },
+            {
+                "color": [
+                    1.0,
+                    1.0,
+                    1.0
+                ],
+                "duration": 4.0,
+                "id": 1146047825,
+                "name": "Dialogue",
+                "style": {
+                    "align": "left",
+                    "anchor": "bottom_center",
+                    "background": true,
+                    "backgroundColor": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.75
+                    ],
+                    "backgroundTexture": "",
+                    "fadeIn": 0.10000000149011612,
+                    "fadeOut": 0.25,
+                    "font": "Fonts/Classic Dialogue.ttf",
+                    "fontSize": 34.0,
+                    "letterDelay": 0.03500000014901161,
+                    "maxMessages": 5,
+                    "offset": [
+                        0.0,
+                        -290.0
+                    ],
+                    "outline": false,
+                    "outlineColor": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        1.0
+                    ],
+                    "outlineThickness": 2.0,
+                    "padding": [
+                        28.0,
+                        20.0
+                    ],
+                    "shadow": true,
+                    "shadowColor": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.75
+                    ],
+                    "shadowOffset": [
+                        2.0,
+                        2.0
+                    ],
+                    "spacing": 8.0,
+                    "stack": false,
+                    "typewriter": true,
+                    "typingSound": "Sounds/FX/typing.wav",
+                    "typingSoundVolume": 0.5,
+                    "wrapWidth": 1100.0
+                }
             }
         ]
     }

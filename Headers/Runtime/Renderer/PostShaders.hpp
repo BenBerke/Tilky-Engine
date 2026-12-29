@@ -84,6 +84,8 @@ namespace PostShaders {
         // A post shader that calls SurfaceMask: the frame then draws the
         // shader mask for it.
         bool usesMask = false;
+        // Reads uTime or uDeltaTime: it looks different every frame.
+        bool usesClock = false;
     };
 
     // Reads the user's own `uniform <type> <name> [= value];` lines. Errors
@@ -195,6 +197,8 @@ namespace PostShaders {
     // level ends, whether or not the shader is in the stack.
     void SetParam(const std::string& shader, const std::string& name, const UniformValue& value);
     [[nodiscard]] const UniformValue* FindParam(const std::string& shader, const std::string& name);
+    // A fingerprint of the values `uniforms` have right now (not textures).
+    [[nodiscard]] std::uint64_t ValuesPrint(const std::string& shader, const std::vector<UserUniform>& uniforms);
 
     // ---- Texture uniforms ----
 

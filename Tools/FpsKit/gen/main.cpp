@@ -79,6 +79,24 @@ namespace {
         messages.anchor = MessageAnchor::TOP_LEFT;
         messages.align = MessageTextAlign::LEFT;
         messages.offset = {12.0f, 28.0f}; // below the FPS counter of the editor's Play mode
+
+        // What people say: a box above the status bar, typed out letter by letter. A fixed ID, for the prefabs.
+        MessageTemplate& dialogue = *MessageTemplates::Find(MessageTemplates::Create("Dialogue"));
+        dialogue.id = kDialogueTemplate;
+        dialogue.duration = 4.0f;
+        dialogue.style.font = "Fonts/Classic Dialogue.ttf";
+        dialogue.style.anchor = MessageAnchor::BOTTOM_CENTER;
+        dialogue.style.offset = {0.0f, -290.0f};
+        dialogue.style.wrapWidth = 1100.0f;
+        dialogue.style.background = true;
+        dialogue.style.backgroundColor = {0.0f, 0.0f, 0.0f, 0.75f};
+        dialogue.style.padding = {28.0f, 20.0f};
+        dialogue.style.fadeIn = 0.1f;
+        dialogue.style.fadeOut = 0.25f;
+        dialogue.style.typewriter = true;
+        dialogue.style.letterDelay = 0.035f;
+        dialogue.style.typingSound = Sound("FX/typing");
+        dialogue.style.typingSoundVolume = 0.5f;
         MessageTemplates::WriteToProjectSettings(settings);
 
         // The spectre fuzz runs on every level (Stealth Worms are drawn only by it).
@@ -214,6 +232,7 @@ int main(int argc, char** argv) {
     MakeEnemies();
     MakeDecorations();
     MakeLevelLogic();
+    MakeNpc();
     MakePlayer(MakeWeaponViews());
 
     const LayoutIDs layouts = MakeLayouts();
@@ -238,7 +257,9 @@ int main(int argc, char** argv) {
 
     // The kit is still built in its old quarter-Doom units (4 texels per unit);
     // Tools/FpsKit/doom_units.py turns the result into Doom units afterwards.
+    // After that, ThirdPerson.cpp adds the 3rd person player, HUD and blank level.
     std::cout << (gErrors == 0 ? "OK. Now run: python -I Tools/FpsKit/doom_units.py <template project folder>\n"
+                                 "Then: thirdperson.exe <template project folder> (gen/ThirdPerson.cpp)\n"
                                : "FAILED: " + std::to_string(gErrors) + " errors\n");
     return gErrors == 0 ? 0 : 3;
 }

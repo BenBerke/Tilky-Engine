@@ -700,6 +700,8 @@ inline Str MakeWeaponView(const WeaponSpec& s) {
         v["triggerSound"] = s.triggerSound.empty() ? Str() : Sound(s.triggerSound);
         v["fireSound"] = s.fireSound.empty() ? Str() : Sound(s.fireSound);
         v["hitSound"] = s.hitSound.empty() ? Str() : Sound(s.hitSound);
+        // What the 3rd person HUD shows while it's up. There is no fist to pick up.
+        if (const Str icon = "Sprites/Pickups/" + s.name + "/A.png"; fs::exists(gAssets / icon)) v["iconPicture"] = icon;
         v["pellets"] = s.pellets;
         v["spread"] = s.spread;
         // Doom's bullets only scatter sideways, except the Super Shotgun's: its slope
@@ -1085,6 +1087,28 @@ inline void MakeLevelLogic() {
     MakePrefab("Prefabs/Level Logic/Text Screen.prefab", false, [&](Level&, Entity& e) {
         e.GetComponent<ComponentTransform>()->scale = {1, 1, 1};
         AddLua(e, "Scripts/UI/TextScreen");
+    });
+}
+
+// ── People ──────────────────────────────────────────────────────────────────
+
+// Talks when the player presses Use on it: change its Talk dispatch's text.
+inline void MakeNpc() {
+    MakePrefab("Prefabs/NPCs/NPC.prefab", false, [&](Level& level, Entity& e) {
+        auto* sprite = AddSprite(e, 72, 54, true);
+        for (size_t side = 0; side < sprite->textureFileNames.size(); ++side)
+            sprite->textureFileNames[side] = "Sprites/Player/Player/A" + std::to_string(side) + ".png";
+        AddCapsule(level, e, 5.0f, 14.0f);
+        // Only Use notices this one. In 3rd person the crosshair is beside and above the player,
+        // and would miss the body of somebody standing right in front.
+        AddCapsule(level, e, 8.0f, 24.0f, true);
+        e.GetComponent<ComponentTransform>()->heightMode = HeightMode::FLOOR;
+
+        PayloadReceiveRay use;
+        use.rayType = RayType::INTERACT;
+        use.filter = Only("Player");
+        e.events.push_back(Ev(use, {Self("Talk")}));
+        e.dispatches.push_back(Dp("Talk", Say("Hello, marine. I didn't expect to see anyone else alive down here. Watch your step!")));
     });
 }
 
