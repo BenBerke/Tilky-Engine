@@ -501,6 +501,19 @@ namespace {
         fill(b);
 
         MapQueries::ApplyHeightModes(level);
+        // What hangs above its floor (a keypad, a camera, a platform) has Snap to Floor off, or the
+        // editor puts it on the floor as soon as the level is opened.
+        for (const ComponentTransform& transform : level.transforms.components) {
+            if (!MapQueries::FloorSnapApplies(level, transform)) continue;
+            ComponentTransform snapped = transform;
+            if (MapQueries::SnapToFloor(level, snapped) && std::abs(snapped.position.y - transform.position.y) > 0.01f)
+                level.floorSnapOff.insert(transform.ownerID);
+        }
+        const std::vector<ComponentTransform> placed = level.transforms.components;
+        MapQueries::ApplyEditorFloorSnaps(level); // what opening it in the editor does
+        for (std::size_t i = 0; i < placed.size(); i++)
+            if (std::abs(level.transforms.components[i].position.y - placed[i].position.y) > 0.01f)
+                Fail(name + ": the editor would move entity " + std::to_string(placed[i].ownerID));
         for (Entity& entity : level.entities) {
             if (entity.prefabLink.prefab.empty()) continue;
             if (const Level* prefab = Prefab::Get(entity.prefabLink.prefab)) Prefab::RefreshOverrides(level, entity, *prefab);

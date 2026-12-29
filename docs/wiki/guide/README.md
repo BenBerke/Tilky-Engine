@@ -40,6 +40,8 @@ Read these when you want to change how the game plays. Start with page 11. After
 | 19 | [Common changes](19-Common-Changes.md) | Recipes: remove grenades, the kick, screen shake, the crosshair and more |
 | 20 | [The Extras](20-The-Extras.md) | Optional things Doom never had: talks, shops, arenas, a companion, a modern player and more |
 
+For more on page 20, there is a section of its own: **[The Extras](../extras/README.md)**.
+
 ## Words you'll meet
 
 | Word | Meaning |

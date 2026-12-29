@@ -4,11 +4,16 @@ Everything in the kit so far is Doom. The **Extras** folder (`Assets/Extras`) ha
 had: people to talk to, arenas, a modern player, breakable crates. They are optional. A level that
 uses none of them plays exactly as before, and you can delete the folder.
 
+This page is the short version. **[The Extras section](../extras/README.md)** explains each one step by step, with recipes.
+
 **Try them:** open `Extras/Levels/Extras Gallery` and press Play. A pin on the map explains each one.
 
 To use one, drag its prefab from `Extras/Prefabs` into your level. Nothing else has to be set up: they
 make their own boxes and texts on the screen. What you can change is on the prefab's script, in the
 inspector.
+
+**On a wall:** after **Snap to Wall**, turn **Snap to Floor** off (**Alt + T**) and raise the entity. Otherwise the editor puts
+a Keypad, a Terminal or a Security Camera back on the floor.
 
 ## Two levels to start from
 
