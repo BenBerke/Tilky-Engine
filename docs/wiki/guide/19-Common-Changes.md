@@ -175,4 +175,4 @@ A Zombie's clip hops up when it dies, as in source ports such as ZDoom. For the 
 floor, open each prefab in `Prefabs/Enemies` and, on its **DoomMonster** script, set **Drop Toss Up**,
 **Drop Toss Up Random** and **Drop Toss Sideways** to 0.
 
-Next: back to the [guide's contents](README.md)
+Next: [The Extras](20-The-Extras.md)

@@ -329,8 +329,8 @@ nothing within `length`, the result is `nil`. Otherwise it is a table:
   - `false`: every entity with a [Transform](Transform.md). One with a [Model](Model.md) and no
     active sprite is hit on the model's own surface, turned and scaled as it's drawn but without
     its animation. Any other is hit on its box (`entity.boxSize`, see
-    [Entity](Entity.md#scripting)) standing on its position: its sprite as drawn, else 64 units
-    times its scale. Colliders are ignored. This also hits things like invisible markers, so
+    [Entity](Entity.md#scripting)) standing on its position: its sprite as drawn, only as wide and
+    deep as the part of the picture that isn't transparent, else 64 units times its scale. Colliders are ignored. This also hits things like invisible markers, so
     `true` is usually what you want.
 
 For a ray from a camera through the crosshair, use

@@ -260,6 +260,7 @@ int main(int argc, char** argv) {
     // After that, ThirdPerson.cpp adds the 3rd person player, HUD and blank level.
     std::cout << (gErrors == 0 ? "OK. Now run: python -I Tools/FpsKit/doom_units.py <template project folder>\n"
                                  "Then: thirdperson.exe <template project folder> (gen/ThirdPerson.cpp)\n"
+                                 "Then: extras.exe <template project folder> <art_manifest.json> (gen/Extras.cpp)\n"
                                : "FAILED: " + std::to_string(gErrors) + " errors\n");
     return gErrors == 0 ? 0 : 3;
 }

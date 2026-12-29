@@ -152,7 +152,7 @@ namespace {
 
     // For rays without requireCollider: calls `use` with the placement of every
     // model of the entity whose box `reaches` says the ray gets to. False when
-    // the entity counts as its box (MapQueries::EntityBoxSize) instead: it has
+    // the entity counts as its box (MapQueries::EntityRayBoxSize) instead: it has
     // a sprite, no model, or one that can't be read.
     template <typename Reaches, typename Use>
     bool ForEachModelShape(const Level& level, const ComponentTransform& transform, const Reaches& reaches, const Use& use) {
@@ -724,7 +724,7 @@ namespace {
                 });
                 if (testedModels) continue;
 
-                const Vector3 boxSize = MapQueries::EntityBoxSize(level, *transform);
+                const Vector3 boxSize = MapQueries::EntityRayBoxSize(level, *transform);
                 const Vector3 halfSize = boxSize * 0.5f;
 
                 const Vector3 boxMin = {
@@ -1216,7 +1216,7 @@ namespace {
                     }, [&](const MeshPlacement& placement) { addMesh(entity.id, placement); });
                     if (addedModels) continue;
 
-                    const Vector3 boxSize = MapQueries::EntityBoxSize(level, *transform);
+                    const Vector3 boxSize = MapQueries::EntityRayBoxSize(level, *transform);
                     const Vector3 half = boxSize * 0.5f;
                     addEntity(entity.id,
                               RayRectEntry2D(legOrigin, direction, {transform->position.x - half.x, transform->position.z - half.z},

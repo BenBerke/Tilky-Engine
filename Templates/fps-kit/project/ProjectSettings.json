@@ -303,10 +303,25 @@
             "id": 2147483677,
             "name": "RadSuit",
             "value": 0.0
+        },
+        {
+            "id": 2147483700,
+            "name": "Money",
+            "value": 0.0
+        },
+        {
+            "id": 2147483701,
+            "name": "Magazine",
+            "value": 12.0
+        },
+        {
+            "id": 2147483702,
+            "name": "HasServicePistol",
+            "value": 1.0
         }
     ],
     "formatVersion": 1,
-    "nextEventVariableId": 52,
+    "nextEventVariableId": 55,
     "nextTagId": 57,
     "postShaders": {
         "defaultStack": [

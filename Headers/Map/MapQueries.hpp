@@ -65,6 +65,10 @@ namespace MapQueries {
     // are the full width and depth, y the height above the feet.
     [[nodiscard]] Vector3 EntityBoxSize(const Level& level, const ComponentTransform& transform);
 
+    // EntityBoxSize as rays meet it: as wide and deep as what shows of its
+    // sprites, without the transparent sides of their pictures.
+    [[nodiscard]] Vector3 EntityRayBoxSize(const Level& level, const ComponentTransform& transform);
+
     // Puts the transform at the height its heightMode asks for: feet on the
     // floor, or visible top against the ceiling, of the floor span nearest
     // its feet in the sector under it. Does nothing for Free, with a

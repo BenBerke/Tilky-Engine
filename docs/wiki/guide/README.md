@@ -38,6 +38,7 @@ Read these when you want to change how the game plays. Start with page 11. After
 | 17 | [Troubleshooting](17-Troubleshooting.md) | Common problems and their fixes |
 | 18 | [Tune the feel](18-Tune-The-Feel.md) | Screen shake, blood, weapon sway and the rest, and how to turn each one off |
 | 19 | [Common changes](19-Common-Changes.md) | Recipes: remove grenades, the kick, screen shake, the crosshair and more |
+| 20 | [The Extras](20-The-Extras.md) | Optional things Doom never had: talks, shops, arenas, a companion, a modern player and more |
 
 ## Words you'll meet
 

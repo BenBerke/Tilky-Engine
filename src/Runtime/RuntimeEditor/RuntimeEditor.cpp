@@ -28,6 +28,7 @@
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/MapQueries.hpp"
+#include "Headers/Map/TextureTiling.hpp"
 #include "Headers/Runtime/CollisionMesh.hpp"
 #include "Headers/Math/Constants.hpp"
 #include "Headers/Math/Quaternion/QuaternionMath.hpp"
@@ -122,7 +123,7 @@ namespace {
 
     // ---- Entity picking ----
     // The transform's scale box says nothing about what's on screen: it can be
-    // invisible, sprites are only as big as their picture, and from inside one every
+    // invisible, sprites are only as big as what shows of their picture, and from inside one every
     // pixel hits it. So the mouse picks what's actually drawn.
 
     // The map geometry under an editor ray, as the editor's view draws it:
@@ -136,8 +137,15 @@ namespace {
     // to click are picked by this much around their position, markers shown or not.
     constexpr float ENTITY_PICK_PIXELS = 8.0f;
 
-    std::optional<float> RayQuadDistance(const Vector3& origin, const Vector3& dir, const Vector3& bottomCentre,
-                                         const Vector3& right, const Vector3& up, const float width, const float height) {
+    // Where a ray meets a sprite's quad, u and v 0..1 from the picture's top left.
+    struct QuadHit {
+        float distance = 0.0f;
+        float u = 0.0f;
+        float v = 0.0f;
+    };
+
+    std::optional<QuadHit> RayQuadHit(const Vector3& origin, const Vector3& dir, const Vector3& bottomCentre,
+                                      const Vector3& right, const Vector3& up, const float width, const float height) {
         const Vector3 normal = Vector3Math::Cross(right, up);
         const float facing = Vector3Math::Dot(dir, normal);
         if (std::abs(facing) < Constants::Epsilon) return std::nullopt;
@@ -149,10 +157,34 @@ namespace {
         const float along = Vector3Math::Dot(local, right);
         const float above = Vector3Math::Dot(local, up);
 
-        if (std::abs(along) > std::abs(width) * 0.5f) return std::nullopt;
-        if (above < std::min(height, 0.0f) || above > std::max(height, 0.0f)) return std::nullopt;
+        if (width <= 0.0f || height <= 0.0f) return std::nullopt;
+        if (std::abs(along) > width * 0.5f || above < 0.0f || above > height) return std::nullopt;
 
-        return distance;
+        return QuadHit{distance, along / width + 0.5f, 1.0f - above / height};
+    }
+
+    // The picture a sprite shows to a camera at `eye`: SelectSpriteTextureIndex
+    // in Rendering.vs.glsl.
+    const std::string& SpriteViewTexture(const ComponentSprite& sprite, const ComponentTransform& transform, const Vector3& position,
+                                         const Vector3& eye) {
+        if (sprite.sideCount == SIDECOUNT_SINGLE) return sprite.textureFileNames[0];
+
+        const auto direction = [](const float x, const float z, const Vector2 fallback) {
+            const float length = std::sqrt(x * x + z * z);
+            return length > 0.001f ? Vector2{x / length, z / length} : fallback;
+        };
+        const Vector3 facing = QuaternionMath::Rotate(transform.rotation, QuaternionMath::LocalForward());
+        const Vector2 forward = direction(facing.x, facing.z, {0.0f, 1.0f});
+        const Vector2 toCamera = direction(eye.x - position.x, eye.z - position.z, forward);
+
+        constexpr float TURN = 2.0f * std::numbers::pi_v<float>;
+        float angle = std::atan2(forward.x * toCamera.y - forward.y * toCamera.x, forward.x * toCamera.x + forward.y * toCamera.y);
+        if (angle < 0.0f) angle += TURN;
+
+        // Slots go N, NE, E... With four views only every other one is used.
+        const int views = sprite.sideCount == SIDECOUNT_90 ? 4 : 8;
+        const int view = static_cast<int>(angle / TURN * static_cast<float>(views) + 0.5f) % views;
+        return sprite.textureFileNames[view * (8 / views)];
     }
 
     // Whether the ray goes into the box or starts in it.
@@ -253,8 +285,13 @@ namespace {
                 up = {0.0f, 1.0f, 0.0f};
             }
 
-            const Vector2 size = MapQueries::SpriteWorldSize(sprite, *transform);
-            consider(sprite.ownerID, RayQuadDistance(origin, dir, position, right, up, size.x, size.y), false);
+            const std::string& texture = SpriteViewTexture(sprite, *transform, position, origin);
+            const Vector2 picture = TextureTiling::GetTileSizeCached(texture);
+            const std::optional<QuadHit> quadHit = RayQuadHit(origin, dir, position, right, up, picture.x * std::abs(transform->scale.x),
+                                                              picture.y * std::abs(transform->scale.y));
+
+            // Not by the transparent part around what it shows.
+            if (quadHit.has_value() && TextureTiling::ShowsAt(texture, quadHit->u, quadHit->v)) consider(sprite.ownerID, quadHit->distance, false);
         }
 
         // By its triangles, as they're drawn. One still being read isn't drawn yet.

@@ -85,7 +85,7 @@ nothing. Check `isValid` on any entity you keep around between frames.
 | `shaderMask` | integer | read/write | `0` to `255`, a label [post shaders](PostShaders.md#shader-mask) read. `0` is none. |
 | `maskOnly` | boolean | read/write | **Draw Only To Mask**: the entity isn't drawn, it only writes its Shader Mask. |
 | `tagCount` | integer | read-only | Number of tags. |
-| `boxSize` | Vector3 | read-only | The box the entity takes up in rays without `requireCollider`: width (`x`), height above its feet (`y`) and depth (`z`). Its widest active [Sprite](Sprite.md) as drawn (as deep as it is wide, and up to the top of its highest sprite, offset included), else its [Model](Model.md) (64 × the Transform's scale; rays hit the model's own surface instead), else 64 × the scale. |
+| `boxSize` | Vector3 | read-only | The box the entity takes up in rays without `requireCollider`: width (`x`), height above its feet (`y`) and depth (`z`). Its widest active [Sprite](Sprite.md) as drawn (as deep as it is wide, and up to the top of its highest sprite, offset included; rays leave out the transparent sides of the picture), else its [Model](Model.md) (64 × the Transform's scale; rays hit the model's own surface instead), else 64 × the scale. |
 | `hasScript` | boolean | read-only | `true` if any script is attached. |
 
 ### Components

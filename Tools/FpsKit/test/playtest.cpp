@@ -41,7 +41,13 @@ namespace fs = std::filesystem;
 // Used instead of the engine's (this file is linked first): tests replace
 // engine functions with their own (Game.Signal, math.random) to see the calls,
 // so the engine's tables stay open, and names are looked up every time.
-void luau::state::sandbox(const luau::table&) const { lua_setsafeenv(L, LUA_GLOBALSINDEX, false); }
+// Tests also get coroutines, which the engine leaves out: ExtrasTest.lua waits with them.
+void luau::state::sandbox(const luau::table&) const {
+    lua_pushcfunction(L, luaopen_coroutine, "");
+    lua_call(L, 0, 1);
+    lua_setglobal(L, LUA_COLIBNAME);
+    lua_setsafeenv(L, LUA_GLOBALSINDEX, false);
+}
 
 Uint64 HarnessCounter() {
     static Uint64 counter = 0;

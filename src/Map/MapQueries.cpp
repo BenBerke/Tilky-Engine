@@ -233,6 +233,31 @@ namespace MapQueries {
         return scale * BARE_ENTITY_SIZE;
     }
 
+    Vector3 EntityRayBoxSize(const Level& level, const ComponentTransform& transform) {
+        Vector3 box = EntityBoxSize(level, transform);
+        float width = 0.0f;
+        bool foundSprite = false;
+
+        for (const ComponentInstanceID id : level.sprites.InstancesOf(transform.ownerID)) {
+            const ComponentSprite* sprite = level.sprites.GetInstance(id);
+            if (sprite == nullptr || !sprite->isActive) continue;
+            foundSprite = true;
+
+            // The view that reaches furthest.
+            bool foundTexture = false;
+            for (const std::string& texture : sprite->textureFileNames) {
+                if (texture.empty()) continue;
+                foundTexture = true;
+                width = std::max(width, TextureTiling::GetTileSizeCached(texture).x * std::abs(transform.scale.x) *
+                                            TextureTiling::VisibleReachCached(texture) * 2.0f);
+            }
+            if (!foundTexture) width = std::max(width, SpriteWorldSize(*sprite, transform).x);
+        }
+
+        if (foundSprite) box.x = box.z = width;
+        return box;
+    }
+
     bool ApplyHeightMode(Level& level, ComponentTransform& transform) {
         if (transform.heightMode == HeightMode::FREE) return false;
         if (level.rigidbodies.Get(transform.ownerID) != nullptr) return false;
