@@ -2,7 +2,7 @@
 
 Make a Doom-style game by dragging prefabs onto a map.
 
-**To start:** press **P** to play the example game, then open a level from `Assets/Levels` and read the
+**To start:** press **P** to play the example game, then open a level from `Assets/Levels/Showcase Levels` and read the
 yellow comment pins on its map. To build your own level, duplicate **Blank Base Level**,
 or **Third Person Blank Base Level** for a game seen from behind the player.
 
@@ -10,7 +10,9 @@ The step-by-step guide starts at `docs/wiki/guide/README.md` in the engine's doc
 
 | Folder | What's inside |
 |---|---|
-| `Assets/Levels` | Main Menu, four example levels, Blank Base Level, Third Person Blank Base Level, Prefab Gallery and Gateway Showcase |
+| `Assets/Levels` | Main Menu, Blank Base Level and Third Person Blank Base Level |
+| `Assets/Levels/Showcase Levels` | Four example levels, Prefab Gallery and Gateway Showcase |
+| `Assets/Levels/Advanced Levels` | Four levels that show what `Assets/Extras` can do. They need that folder. |
 | `Assets/Prefabs` | Everything you can drag into a level |
 | `Assets/UI Layouts` | The HUD, menus and the screen between levels |
 | `Assets/Textures` | Every wall and floor picture in Freedoom, in folders by kind: Doors, Wood, Technology, Stone, Floors... Names ending in `(Phase 1)` are Freedoom: Phase 1's look for the same texture |
