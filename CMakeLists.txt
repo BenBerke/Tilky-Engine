@@ -642,6 +642,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/LevelSystem.cpp
         src/Runtime/LevelTransfer.cpp
         src/Runtime/EventSystem.cpp
+        src/Runtime/SaveWriter.cpp
         src/Runtime/SaveSystem.cpp
         src/Runtime/ObjectStateSaves.cpp
         src/Runtime/GameSaves.cpp

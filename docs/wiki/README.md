@@ -6,8 +6,8 @@ Reference pages for everything you can place in a level and everything a Lua scr
 
 - [Make a Doom-Style Game](guide/README.md) is a beginner's guide, with no programming. It goes from
   creating a project in the launcher to a level with doors and lifts, and on to exporting a game.
-- [The Extras](extras/README.md): people to talk to, shops, arenas, keypads, a modern player and more, ready to drag into a
-  Classic FPS Kit level. No programming here either.
+- [The Extras](extras/README.md): optional prefabs for the Classic FPS Kit, including NPC dialogue, shops, arenas, keypads and a
+  modern player. No programming required.
 - [Getting Started with Scripting](GettingStarted.md) walks you from an empty project to a working
   script, step by step.
 - [Visual Scripting](VisualScripting.md): scripts made of blocks instead of text, with a page on the

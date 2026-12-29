@@ -8,6 +8,7 @@
 #include "Levels.hpp"
 
 namespace {
+    const Str kShowcase = "Showcase Levels"; // their folder in Assets/Levels
     const std::vector<Str> kLevels = {"Level 1 - Outpost", "Level 2 - Keys", "Level 3 - Courtyard", "Level 4 - The Tripod"};
 
     void DefineVariables() {
@@ -51,6 +52,8 @@ namespace {
         };
         data["levels"] = json::array({"Main Menu"});
         for (const Str& level : kLevels) data["levels"].push_back(level);
+        for (const char* level : {"Advanced 1 - The Last Camp", "Advanced 2 - The Sludge Works", "Advanced 3 - Blackout", "Advanced 4 - Proving Ground"})
+            data["levels"].push_back(level); // made by AdvancedLevels.cpp
         data["levels"].push_back("Blank Base Level");
         data["levels"].push_back("Prefab Gallery");
     data["levels"].push_back("Gateway Showcase");
@@ -239,18 +242,18 @@ int main(int argc, char** argv) {
     gLoadingLayoutID = layouts.loading;
 
     BuildLevel("Main Menu", layouts, LevelMainMenu);
-    BuildLevel(kLevels[0], layouts, Level1);
-    BuildLevel(kLevels[1], layouts, Level2);
-    BuildLevel(kLevels[2], layouts, Level3);
-    BuildLevel(kLevels[3], layouts, Level4);
+    BuildLevel(kLevels[0], layouts, Level1, kShowcase);
+    BuildLevel(kLevels[1], layouts, Level2, kShowcase);
+    BuildLevel(kLevels[2], layouts, Level3, kShowcase);
+    BuildLevel(kLevels[3], layouts, Level4, kShowcase);
     BuildLevel("Blank Base Level", layouts, LevelBlank);
     // Made here, not with the other enemies: tags get the next free ID when first
     // used, and levels store IDs, so new tags go after every tag the levels above make.
     MakeSpecialEnemies();
     MakeCrusherPreset(); // before the Prefab Gallery, which has a crusher
     MakeDoomSectorPresets();
-    BuildLevel("Prefab Gallery", layouts, LevelGallery);
-    BuildLevel("Gateway Showcase", layouts, LevelGateways);
+    BuildLevel("Prefab Gallery", layouts, LevelGallery, kShowcase);
+    BuildLevel("Gateway Showcase", layouts, LevelGateways, kShowcase);
 
     FinishReservedTags();
     WriteSettings(project);
@@ -261,6 +264,7 @@ int main(int argc, char** argv) {
     std::cout << (gErrors == 0 ? "OK. Now run: python -I Tools/FpsKit/doom_units.py <template project folder>\n"
                                  "Then: thirdperson.exe <template project folder> (gen/ThirdPerson.cpp)\n"
                                  "Then: extras.exe <template project folder> <art_manifest.json> (gen/Extras.cpp)\n"
+                                 "Then: advanced.exe <template project folder> <art_manifest.json> (gen/AdvancedLevels.cpp)\n"
                                : "FAILED: " + std::to_string(gErrors) + " errors\n");
     return gErrors == 0 ? 0 : 3;
 }

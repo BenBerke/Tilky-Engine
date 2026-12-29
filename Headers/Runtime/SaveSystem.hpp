@@ -43,11 +43,12 @@ namespace SaveSystem {
     // Every save file's name, sorted, as of this frame's changes.
     [[nodiscard]] std::vector<std::string> GetFiles();
 
-    // Writes every file changed since the last Flush. End of every frame.
+    // Hands every file changed since the last Flush to the writer thread
+    // (SaveWriter), so the frame doesn't wait for the disk. End of every frame.
     void Flush();
 
-    // Forgets every file read, so the next read comes from disk. At the
-    // start and end of a play session, after a Flush.
+    // Waits for the writer thread, then forgets every file read, so the next
+    // read comes from disk. At the start and end of a play session, after a Flush.
     void Reset();
 
     // Project Settings > Clear Saves: deletes everything in the project's

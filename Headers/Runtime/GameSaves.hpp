@@ -2,6 +2,7 @@
 #define TILKY_ENGINE_GAMESAVES_HPP
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -67,11 +68,23 @@ namespace GameSaves {
     // Every save, newest first.
     [[nodiscard]] std::vector<Info> List();
 
-    // The running level and every system's state, as a save file holds it.
-    [[nodiscard]] nlohmann::json Capture(Level& level, const std::string& slot, const std::string& title);
+    // The running game at one moment, on its own: the game can carry on while
+    // another thread turns it into a save file. The level is a plain copy,
+    // which is far quicker to make than its JSON.
+    struct Snapshot {
+        Info info;
+        std::shared_ptr<const Level> level;
+        nlohmann::json state; // the rest of the file: clock, variables, systems
+    };
+    [[nodiscard]] Snapshot Capture(Level& level, const std::string& slot, const std::string& title);
 
-    // Writes a captured save. False, with a logged error, if it can't.
-    bool Write(const std::string& slot, const nlohmann::json& save);
+    // A snapshot as a save file holds it. Safe on any thread.
+    [[nodiscard]] nlohmann::json ToJson(Snapshot snapshot);
+
+    // Saves a snapshot into its slot on the writer thread (SaveWriter) and
+    // returns at once; a failure is logged. The functions here count it as
+    // saved from now on, and the ones that need the file itself wait for it.
+    void Write(Snapshot snapshot);
 
     // Reads a save file. False, with errorMessage set, when it is missing,
     // unreadable or from a newer format.
@@ -79,7 +92,7 @@ namespace GameSaves {
 
     // Component values the level file doesn't hold (velocities, timers,
     // flipbook frames, sector moves...) and each entity's UI layout: part of
-    // Capture, put back by LevelSystem when a save loads.
+    // ToJson, put back by LevelSystem when a save loads.
     [[nodiscard]] nlohmann::json CaptureLevelRuntime(const Level& level);
     void RestoreLevelRuntime(Level& level, const nlohmann::json& data);
 }

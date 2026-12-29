@@ -44,6 +44,7 @@ inline void AddHurtFloor(SectorFloor& floor, const float damage, const float int
 struct LevelB {
     Level& level;
     const LayoutIDs& layouts;
+    Str folder = {}; // inside Assets/Levels
     std::vector<Room> rooms;
     std::vector<Str> holes; // see Hole
 
@@ -510,7 +511,7 @@ struct LevelB {
         }
 
         Str error;
-        const fs::path file = gAssets / "Levels" / (level.name + ".bson");
+        const fs::path file = gAssets / "Levels" / folder / (level.name + ".bson");
         fs::create_directories(file.parent_path());
         if (!LevelSerialization::SaveLevelToFile(file, level, nullptr, &error)) Fail(level.name + ": " + error);
         std::cout << level.name << ": " << level.sectors.size() << " sectors, " << level.walls.size() << " walls, "
@@ -519,14 +520,14 @@ struct LevelB {
 };
 
 // Runs fill on a new, current level and saves it.
-inline void BuildLevel(const Str& name, const LayoutIDs& layouts, const std::function<void(LevelB&)>& fill) {
+inline void BuildLevel(const Str& name, const LayoutIDs& layouts, const std::function<void(LevelB&)>& fill, const Str& folder = "") {
     LevelManager::loadedLevels.clear();
     LevelManager::loadedLevels.emplace_back();
     LevelManager::currentLevelIndex = 0;
     Level& level = LevelManager::loadedLevels[0];
     level.name = name;
     level.worldSettings.gravity = OldDefaults::kLevelGravity;
-    LevelB b{level, layouts};
+    LevelB b{level, layouts, folder};
     fill(b);
 }
 

@@ -2,6 +2,7 @@
 
 #include "Headers/Engine/BuildVariant.hpp"
 #include "Headers/Project/ProjectManager.hpp"
+#include "Headers/Runtime/SaveWriter.hpp"
 
 #include <algorithm>
 #include <array>
@@ -97,33 +98,22 @@ namespace {
         return file;
     }
 
-    // To a temporary file first, then over the old one, so a crash mid-write
-    // leaves the old save or the new one, never half of each.
-    bool Write(const fs::path& path, const json& values) {
-        const json document = {{"format", SaveSystem::FORMAT_VERSION}, {"values", values}};
-
-        fs::path temporary = path;
-        temporary += ".tmp";
-
-        {
-            std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-            if (!out) return false;
-
-            if (BuildVariant::IsStandalone()) {
-                const std::vector<std::uint8_t> bytes = json::to_bson(document);
-                out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-            } else {
-                out << document.dump(4);
-            }
-            if (!out) return false;
-        }
+    // On the writer thread.
+    bool Write(const fs::path& path, json values) {
+        json document;
+        document["format"] = SaveSystem::FORMAT_VERSION;
+        document["values"] = std::move(values);
 
         std::error_code ec;
-        fs::rename(temporary, path, ec);
-        if (!ec) return true;
+        fs::create_directories(path.parent_path(), ec);
 
-        fs::remove(temporary, ec);
-        return false;
+        if (BuildVariant::IsStandalone()) {
+            const std::vector<std::uint8_t> bytes = json::to_bson(document);
+            return SaveWriter::ReplaceFile(path, reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        }
+
+        const std::string text = document.dump(4);
+        return SaveWriter::ReplaceFile(path, text.data(), text.size());
     }
 }
 
@@ -220,32 +210,32 @@ namespace SaveSystem {
     }
 
     void Flush() {
-        bool folderReady = false;
-
         for (auto& [name, file] : files) {
             if (!file.dirty) continue;
             file.dirty = false;
 
             const fs::path path = PathOf(name);
-            std::error_code ec;
 
             if (file.deletePending) {
                 file.deletePending = false;
-                fs::remove(path, ec);
-                if (ec) spdlog::error("Couldn't delete save file '{}': {}", path.string(), ec.message());
+                SaveWriter::Queue(path, [path] {
+                    std::error_code ec;
+                    fs::remove(path, ec);
+                    if (ec) spdlog::error("Couldn't delete save file '{}': {}", path.string(), ec.message());
+                });
                 continue;
             }
 
-            if (!folderReady) {
-                fs::create_directories(Folder(), ec);
-                folderReady = true;
-            }
-
-            if (!Write(path, file.values)) spdlog::error("Couldn't write save file '{}'", path.string());
+            // A copy: scripts may change the values again before it is written.
+            SaveWriter::Queue(path, [path, values = file.values]() mutable {
+                if (!Write(path, std::move(values))) spdlog::error("Couldn't write save file '{}'", path.string());
+            });
         }
     }
 
     void Reset() {
+        // What is still being written must be on disk before it is read again.
+        SaveWriter::Finish();
         files.clear();
         folder.reset();
     }

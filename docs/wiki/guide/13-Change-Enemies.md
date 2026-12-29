@@ -142,15 +142,23 @@ of each file says which picture comes when, for how many tics (35 a second), and
 
 **One boss.** This is how Level 4 does it.
 
-1. Add an event tag `Boss Dead` in **Project Settings**.
-2. Add a **Door** dispatch to the exit's sector, with **Door Type** on **Open and Stay** and **Tag** on `Boss Dead`.
-3. In Entity Mode, right-click the boss in your level, not the prefab, and set the **Tag** of its **Died** event to `Boss Dead`.
+1. Build the door as a thin sector whose **Ceiling Height** is the same as its **Floor Height**.
+2. In **Project Settings > Event Tags**, add a tag named `Boss Dead`.
+3. Press **R**, right-click the door's sector and open **Floor 1 > Dispatches**. Click **Add dispatch...** and choose **Door**. Set **Door Type** to
+   **Open and Stay** and **Tag** to `Boss Dead`.
+4. Press **E** and right-click the boss in your level. Don't edit the prefab, or every enemy of that kind would open the door.
+5. Open **Events**, then its **Died** event, and set **Tag** to `Boss Dead`. When the boss dies, everything with that tag runs.
 
 **Every enemy of one kind.** Use the **Boss Death** prefab.
 
-1. Drag **Boss Death** from `Prefabs/Level Logic` anywhere into the level.
-2. In its **Enemy** field, type the enemy's name, such as `Pain Lord`.
-3. On the door's sector, add a **Lua Signal** event with the **Signal Name** `Boss Death`, and have it call the **Door** dispatch.
+1. Drag **Boss Death** from `Prefabs/Level Logic` anywhere into the level. It's invisible during gameplay.
+2. In Entity Mode, right-click it. In the **Enemy** field of its script, type the enemy's name, such as `Pain Lord`. When the last one dies, it
+   sends the Lua Signal `Boss Death`.
+3. Press **R** and right-click the door's sector. Under **Floor 1 > Dispatches**, add a **Door** and set **Door Type** to **Open and Stay**.
+4. Under **Floor 1 > Events**, add a **Lua Signal**. Set **Signal Name** to `Boss Death` and **Tag** to **(no tag)**.
+5. Click **+ Add Direct Call**. Leave **Call** on **This floor** and set **Dispatch** to `Door`.
+
+[Page 9](09-Events-And-Dispatches.md#add-an-event-and-a-dispatch-step-by-step) explains these fields.
 
 To finish the level instead, set **Signal** on the Boss Death prefab to `Exit Level`.
 

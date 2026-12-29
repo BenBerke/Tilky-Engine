@@ -247,7 +247,7 @@ static void AddNewEnemiesTest() {
     const fs::path assets = ProjectManager::GetAssetsPath();
     std::string error;
     AddPlayerTestScript("NewEnemies");
-    const fs::path file = assets / "Levels/Prefab Gallery.bson";
+    const fs::path file = LevelSerialization::FindLevelPath("Prefab Gallery");
     Level level;
     if (!LevelSerialization::LoadLevelFromFile(file, level, nullptr, &error)) std::printf("gallery: %s\n", error.c_str());
     LevelManager::ScopedCurrentLevel scope(level);
@@ -276,7 +276,7 @@ static void AddNewEnemiesTest() {
 static void PlacePrefabs(const char* levelName) {
     const char* list = std::getenv("PT_PLACE");
     if (list == nullptr || *list == 0) return;
-    const fs::path file = ProjectManager::GetAssetsPath() / "Levels" / (std::string(levelName) + ".bson");
+    const fs::path file = LevelSerialization::FindLevelPath(levelName);
     std::string error;
     Level level;
     if (!LevelSerialization::LoadLevelFromFile(file, level, nullptr, &error)) { std::printf("[place] %s\n", error.c_str()); return; }
@@ -299,7 +299,9 @@ static void PlacePrefabs(const char* levelName) {
 // Saving and loading every level must lose nothing a beginner would notice.
 static int RoundTrip(const fs::path& assets) {
     int failures = 0;
-    for (const auto& file : fs::directory_iterator(assets / "Levels")) {
+    std::vector<fs::directory_entry> files; // first, since the loop writes beside them
+    for (const auto& file : fs::recursive_directory_iterator(assets / "Levels")) files.push_back(file);
+    for (const auto& file : files) {
         if (file.path().extension() != ".bson") continue;
         Level before, after;
         std::string error;
@@ -777,7 +779,7 @@ int main(int argc, char** argv) {
             static std::uint64_t seenEpoch = LevelEpoch::current;
             if (LevelEpoch::current != seenEpoch) {
                 seenEpoch = LevelEpoch::current;
-                GameSaves::Write("afterload", GameSaves::Capture(LevelManager::CurrentLevel(), "afterload", ""));
+                GameSaves::Write(GameSaves::Capture(LevelManager::CurrentLevel(), "afterload", ""));
             }
         }
 

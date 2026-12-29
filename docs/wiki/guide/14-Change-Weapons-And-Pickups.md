@@ -37,7 +37,7 @@ Open a prefab in `Prefabs/Weapons/In Hand` and look at its **Weapon** script.
 | Field | What it does |
 |---|---|
 | **Attack Type** | `Bullets`, `Melee` or `Projectile` |
-| **Custom Attack** | An attack you wrote, instead of **Attack Type**. See [below](#recipe-a-weapon-that-does-something-new). |
+| **Custom Attack** | An attack you wrote, instead of **Attack Type**. See [below](#recipe-a-weapon-with-a-custom-attack). |
 | **Slot** | Which number key selects it. Press the key again for the next weapon in the slot. |
 | **Owned Variable** | The variable that says the player has it |
 | **Ammo Variable**, **Ammo Per Shot** | What it uses, and how much |
@@ -70,7 +70,8 @@ This makes an auto-shotgun on key 8.
 2. Duplicate **In Hand/Shotgun** and name it **Auto Shotgun**. Set **Owned Variable** to `HasAutoShotgun`, **Slot** to 8, and lower its
    **Fire Time**.
 3. On the player, drag it into **Weapon 10** on the **WeaponHolder** script. The kit uses 1 to 9.
-4. Still on the player, add a **Pistol Start** dispatch that sets `HasAutoShotgun` to 0. Without it, the player keeps the
+4. Still on the player, open **Dispatches** and add a **Set Variable** that sets `HasAutoShotgun` to 0. Change its **Name** to `Pistol Start`, so
+   it runs when the player starts over. Without it, the player keeps the
    weapon after dying.
 5. Duplicate **Pickups/Shotgun** and name it **Auto Shotgun**. In its dispatches, change `HasShotgun` to `HasAutoShotgun`.
 6. Save everything with **Ctrl + S**, and drag the pickup into a level.
@@ -78,7 +79,7 @@ This makes an auto-shotgun on key 8.
 The order in **WeaponHolder** matters. When you run out of ammo, the game picks the weapon furthest down the list that has ammo and **Use
 As Fallback** on.
 
-## Recipe: a weapon that does something new
+## Recipe: a weapon with a custom attack
 
 What comes out of a weapon is a [class](../Classes.md) in `Scripts/Weapons/Attacks.lua`. This one fires two projectiles side by side.
 
@@ -103,10 +104,13 @@ The weapon still does the timing, the ammo, the animation and the sounds.
 
 ## Recipe: a new kind of ammo
 
-1. Add the variables `Darts` (0) and `MaxDarts` (100).
-2. On the player, add **Pistol Start** dispatches that set `Darts` to 0 and `MaxDarts` to 100.
-3. Add a dispatch named **Cap Darts** that sets `Darts` to 100, and a **Condition Met** event for `Darts` greater than `MaxDarts` that calls
-   it.
+1. In **Project Settings > Global Event Variables**, add `Darts` with the value 0 and `MaxDarts` with the value 100.
+2. Double-click `Prefabs/Player/Player` and open **Dispatches**. Add two **Set Variable** dispatches and change the **Name** of both to
+   `Pistol Start`. One sets `Darts` to 0, and the other sets `MaxDarts` to 100.
+3. Still on the player, stop the ammo from going over the limit:
+   - In **Dispatches**, add a **Set Variable** named `Cap Darts` that sets `Darts` to 100.
+   - In **Events**, add a **Condition Met** event. Set its **Condition** so that `Darts` is greater than the variable `MaxDarts`. Set **Tag** to
+     **(no tag)**, click **+ Add Direct Call** and choose `Cap Darts`.
 4. Set your weapon's **Ammo Variable** to `Darts`.
 5. Duplicate **Pickups/Ammo/Clip**. Change `Bullets` to `Darts` in both its **Pick Up** and its **Double Bullets** dispatch (skills 1 and
    5 use that one), and change its condition to `Darts` less than `MaxDarts`.
@@ -116,7 +120,7 @@ The big ammo number on the HUD works by itself.
 ## Pickups
 
 Every pickup has a **Collide** event for the player that works once, and a few dispatches named **Pick Up**.
-[Page 9](09-Events-And-Dispatches.md#events-and-dispatches-what-a-thing-does) goes through the Medikit.
+[Page 9](09-Events-And-Dispatches.md#events-and-dispatches) goes through the Medikit.
 
 | Pickup | What it gives |
 |---|---|

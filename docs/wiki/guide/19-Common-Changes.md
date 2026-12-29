@@ -36,7 +36,7 @@ Every number used below is described in full on [Tune the feel](18-Tune-The-Feel
 | Remove jumping | Untick **Player Controller > Can Jump** on the Player prefab |
 | Walk unless the run key is held | Untick **Player Controller > Always Run** on the Player prefab |
 | [Remove the crosshair](#remove-the-crosshair) | Untick the HUD's **Crosshair** entity |
-| [Stop monsters fighting each other](#stop-monsters-fighting-each-other) | Untick **Monster AI > Infights** on each enemy |
+| [Stop monsters fighting each other](#stop-monsters-fighting-each-other) | Add one line to `Monster.lua` |
 | [Make dropped items fall without a hop](#make-dropped-items-fall-without-a-hop) | **Drop Toss Up** and **Drop Toss Up Random** to 0 on each enemy |
 | Change what you start with | The **Pistol Start** dispatches, see [The player](12-Inside-The-Player.md#change-what-the-player-starts-with) |
 | Let cheats work in the exported game | Tick **Cheats > Cheats In Exported Game** on the Player prefab |
@@ -166,8 +166,9 @@ inspector.
 
 ## Stop monsters fighting each other
 
-When one monster hurts another by accident, the hurt one turns on it, as in Doom. To stop that, open each prefab in
-`Prefabs/Enemies` and untick **Monster AI > Infights**. See [Monster AI](../MonsterAI.md).
+When one monster hurts another by accident, the hurt one turns on it, as in Doom. To stop that,
+make the small script change described in [Enemies](13-Change-Enemies.md#recipe-stop-monsters-fighting-each-other). The **Infights**
+setting on **Monster AI** has no effect on the kit's own enemies.
 
 ## Make dropped items fall without a hop
 

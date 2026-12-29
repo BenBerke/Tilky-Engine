@@ -3,9 +3,9 @@
 The rules of the kit's game aren't built into the engine. They're in prefabs, variables and scripts that you can open and
 change. This page is the overview, and the next ones go through each part.
 
-## Parts talk through variables
+## Shared variables
 
-Most of the kit's parts don't know about each other. They read and change shared **variables** instead.
+Most parts of the kit aren't connected directly. They communicate by reading and changing shared **variables**.
 
 ```
    A Medikit                             The HUD
@@ -86,7 +86,7 @@ Tags are labels on entities and floors. They're in **Project Settings > Tags**.
 | `HUD`, `Pause Menu`, `Death Screen` and so on | On everything belonging to that screen, so one call can show it all |
 
 **Event tags** are a separate list, in **Project Settings > Event Tags**. They connect events to dispatches, as on
-[page 9](09-Events-And-Dispatches.md#connecting-two-things).
+[page 9](09-Events-And-Dispatches.md#connecting-events-to-dispatches).
 
 ## How the player gets hurt
 

@@ -9,14 +9,14 @@ attach and use it the same way. You don't need to know any Lua.
 - [Visual Scripting Blocks](VisualScriptingBlocks.md): what the blocks do.
 - [Visual Scripting Examples](VisualScriptingExamples.md): a coin, an automatic door, timed lamps and a price list.
 
-## Make one and use it
+## Create a Visual Script
 
-1. In the Asset Browser, right-click a folder and pick **Create > Scripts > Visual Script (.vscript)**. Give it a name.
-2. Double-click the file to open it. A new one has two events in it: **On Start** and **On Update**.
+1. In the Asset Browser, right-click a folder, choose **Create > Scripts > Visual Script (.vscript)** and enter a name.
+2. Double-click the file to open it. New scripts start with two events: **On Start** and **On Update**.
 3. Add blocks, then save with `Ctrl+S`.
 4. Attach it to something:
    - **An entity:** add a **Custom Script** component and drag the file onto **File Name**.
-   - **A sector:** add it in the **Scripts** section of the sector inspector. Use this for rooms that do things.
+   - **A sector:** add it in the **Scripts** section of the sector inspector. Use this for behaviour that belongs to a room.
 5. Press Play.
 
 Several Visual Scripts can be open at once, each in its own window or tab.
@@ -26,42 +26,42 @@ you about it.
 
 ## How blocks work
 
-There are three shapes:
+There are three types of block:
 
-| Shape | What it is | Example |
+| Type | Description | Example |
 |---|---|---|
-| **Event** | Starts a stack. The engine runs what is under it when the event happens. | `On Trigger Enter` |
-| **Statement** | Does something. Statements snap under each other and run from top to bottom. | `set angle to 0` |
-| **Value** | Rounded. Gives something back, and goes into a field of another block. | `this entity`, `2 * 3` |
+| **Event** | Starts a stack. The blocks below it run when the event happens. | `On Trigger Enter` |
+| **Statement** | Performs an action. Statements snap together and run from top to bottom. | `set angle to 0` |
+| **Value** | Provides a value to a field of another block. Value blocks are rounded. | `this entity`, `2 * 3` |
 
-A value block that also does something, such as `Set Parent`, can be used as a statement too.
+Value blocks that also perform an action, such as `Set Parent`, can be used as statements too.
 
-Blocks that aren't under an event or a function don't run. You can leave spare ones on the canvas.
+Blocks that aren't connected to an event or a function don't run, so you can leave unused ones on the canvas.
 
 ### Fields
 
-A field is a hole in a block. Click an empty one to fill it:
+A field is a slot in a block that holds a value. Click an empty field to fill it:
 
-- If only one thing is likely, it goes in by itself. An empty `Vector3` field gets a `Vector3` block, an `Entity` field gets
-  `this entity`.
+- If there is an obvious choice, it's added automatically. For example, a `Vector3` field gets a `Vector3` block, and an `Entity`
+  field gets `this entity`.
 - Otherwise a menu opens. Type a value, pick a variable or a value of the event, or search for a block that fits.
 
 ![Filling in a field](images/visual-scripting-field.png)
 
-You can also drag a block or a variable onto a field. Only what fits goes in: a number can't go where an entity is needed.
+You can also drag a block or a variable onto a field. Its type must match, so a number can't be used where an entity is needed.
 
-- **Swap a block:** right-click the field and pick **Change value...**. The block that was in it is put next to the stack.
-- **Change what you typed:** click it.
-- **Some fields can stay empty**, such as `Template` and `Color` on `Game.MessageBox Show`. The game then uses the default. If a
-  field has to be filled, the editor says so.
+- **Swap a block:** right-click the field and pick **Change value...**. The previous block is placed next to the stack.
+- **Edit a typed value:** click it.
+- **Some fields can stay empty**, such as `Template` and `Color` on `Game.MessageBox Show`. The default value is then used. The
+  editor shows a problem if a required field is empty.
 - **Dropdowns** change what a block does: `Enter` on `On Trigger Enter` can also be `Stay` or `Exit`.
 - **+** on a block adds another field, such as one more item for a `List`.
 
-### Values that events and loops give you
+### Event and loop values
 
-Some blocks hand out a value. `On Trigger` has `Other`: the entity that touched the trigger. `for each in` has `Item`: the
-one the loop is at. Drag it from the block onto a field, or pick it from the field's menu. It only works inside the block it
-comes from.
+Some blocks provide a value to the blocks inside them. For example, `On Trigger` provides `Other`, the entity that touched the trigger,
+and `for each in` provides `Item`, the current item in the loop. Drag the value from the block onto a field, or pick it from the field's
+menu. It can only be used inside the block that provides it.
 
 ### This entity, this sector
 
@@ -85,17 +85,17 @@ A variable remembers a value between events. Make one in the **Variables** tab w
 Drag the dot in front of the name onto a field to use the variable. The `set` and `change` blocks under **Variables** give it a
 new value.
 
-A public `Entity` or `Sector` variable is how a script reaches something else in the level: pick the object in the
-Inspector. If nothing is picked, using it is an error when the game runs. The `!= nil` block tells you whether there is one.
+To refer to another object in the level, create a public `Entity` or `Sector` variable and pick the object in the Inspector. Using the
+variable while nothing is picked causes an error at runtime. Use the `!= nil` block to check it first.
 
-## Around the editor
+## Editor controls
 
 | Do this | To |
 |---|---|
 | Click a block in the list, or drag it onto the canvas | Add it |
 | Right-click the canvas | Add a block there |
-| Drag a block | Take it, with everything under it |
-| Hold **Left Alt** while dragging a block | Take only that one |
+| Drag a block | Move it and all blocks below it |
+| Hold **Left Alt** while dragging a block | Move only that block |
 | Drag a block onto the block list | Delete it |
 | Drag on the empty canvas | Select blocks |
 | `Ctrl` + click, `Ctrl` + drag | Add to the selection |
@@ -121,7 +121,7 @@ Inspector. If nothing is picked, using it is an error when the game runs. The `!
 The toolbar has, from left to right: save, undo, redo, show the script, copy as Lua, show all blocks, line the blocks up, the
 zoom (click for 100%) and help.
 
-## When something is wrong
+## Fixing problems
 
 Blocks with a problem get a red outline, and the problems are listed at the bottom. Click one to go to its block.
 
@@ -145,13 +145,15 @@ find its block. It's a good way to learn Lua.
 
 ![The script made from the blocks](images/visual-scripting-code.png)
 
-It only goes one way: a script can't be turned into blocks. When you'd rather go on in Lua, press **Copy as Lua**, make a **Lua
-Script** and paste it in. Give it another name than the Visual Script, and attach it instead.
+The conversion only works in one direction: Lua can't be converted back into blocks. To continue in Lua, press **Copy as Lua**, create a
+**Lua Script** with a different name and paste the code into it. Then attach the new script in place of the Visual Script.
 
-## What blocks can't do
+## Limitations
+
+Blocks can't:
 
 - Define [classes](Classes.md) or use [directives](Directives.md).
-- Pass a function to something. For a delay there is the `after` block.
+- Pass a function as a value. To delay an action, use the `after` block.
 - Have a public `enum` variable.
 
 A Visual Script can use [other scripts](VisualScriptingBlocks.md#other-scripts), so one part of your game can be in Lua and the

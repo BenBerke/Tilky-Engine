@@ -116,10 +116,13 @@ Saving never waits for the disk. Everything saved during a frame is collected, a
 the frame** each changed file is written once, whether the save came from `Update`, a collision,
 an [`Invoke`](Invoke.md) or an event. So saving the same value ten times in a frame costs one write.
 
+The writing itself happens in the background, on another thread, so the game doesn't stop for it.
+Quitting, or stopping Play, waits until everything is on disk.
+
 Each file is written to a temporary file first and then put in place, so a crash or power cut
 during a write leaves the old save or the new one, never a broken file.
 
-Still, writing a file takes time. Save when something happens (a checkpoint, a level finished,
+Still, writing files is work for the computer. Save when something happens (a checkpoint, a level finished,
 an option changed), **not every frame**. Saving the player's position in every `Update` writes
 the file 60 times a second.
 
@@ -165,6 +168,11 @@ Game.LoadGame("slot1")       -- at the end of this frame; false if slot1 is empt
 | `Game.DeleteSaveGame(slot)` | boolean | Deletes the saved game in `slot`. `false` if there was none. |
 | `Game.GetSaveGame(slot)` | table or `nil` | What the save says about itself (below), without loading it. |
 | `Game.GetSaveGames()` | list of tables | Every saved game, newest first. |
+
+The save file is written in the background while the game carries on. You never need to wait for it:
+from the next frame the functions above count the game as saved, and loading or deleting a slot that is
+still being written waits for it by itself. Collecting what goes into the save still happens within the
+frame, and takes longer the more entities and scripts the level has.
 
 A slot is a plain name, like `"slot1"` or `"autosave"`, with the same rules as
 [save file names](#file-names). The tables `GetSaveGame` and `GetSaveGames` return have:

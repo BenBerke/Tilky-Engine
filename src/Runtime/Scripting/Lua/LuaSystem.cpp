@@ -3060,8 +3060,13 @@ namespace {
     // Everything a save can name instead of writing it out.
     class NamedValues {
     public:
+        // Saving asks for a value's name (PathOf), loading for the value of a
+        // name (Push). Push's half costs a text key and a reference per
+        // function, so it is only kept for loading.
+        enum class Use { SAVING, LOADING };
+
         // Global is saved by value, though engine tables hold it too.
-        NamedValues(lua_State* L, const luau::table& global) : L(L) {
+        NamedValues(lua_State* L, const luau::table& global, const Use use) : L(L), use(use) {
             global.push(L);
             neverNamed = lua_topointer(L, -1);
             lua_pop(L, 1);
@@ -3094,9 +3099,11 @@ namespace {
             while (lua_next(L, env) != 0) {
                 if (lua_type(L, -2) == LUA_TSTRING) {
                     const std::string key = lua_tostring(L, -2);
-                    json path = OwnerPath("e", instance, key);
-                    if (lua_type(L, -1) == LUA_TFUNCTION) Add(path, -1);
-                    else if (lua_type(L, -1) == LUA_TTABLE && !IsInjectedEnvName(key)) WalkFunctions(lua_gettop(L), path, visited, 0);
+                    if (lua_type(L, -1) == LUA_TFUNCTION) Add(OwnerPath("e", instance, key), -1);
+                    else if (lua_type(L, -1) == LUA_TTABLE && !IsInjectedEnvName(key)) {
+                        json path = OwnerPath("e", instance, key);
+                        WalkFunctions(lua_gettop(L), path, visited, 0);
+                    }
                 }
                 lua_pop(L, 1);
             }
@@ -3105,9 +3112,11 @@ namespace {
             for (const UpvalueSlot& slot : upvalues) {
                 slot.function.push(L);
                 lua_getupvalue(L, -1, slot.index);
-                json path = OwnerPath("u", instance, slot.key);
-                if (lua_type(L, -1) == LUA_TFUNCTION) Add(path, -1);
-                else if (lua_type(L, -1) == LUA_TTABLE) WalkFunctions(lua_gettop(L), path, visited, 0);
+                if (lua_type(L, -1) == LUA_TFUNCTION) Add(OwnerPath("u", instance, slot.key), -1);
+                else if (lua_type(L, -1) == LUA_TTABLE) {
+                    json path = OwnerPath("u", instance, slot.key);
+                    WalkFunctions(lua_gettop(L), path, visited, 0);
+                }
                 lua_pop(L, 2);
             }
         }
@@ -3130,6 +3139,7 @@ namespace {
 
     private:
         lua_State* L;
+        Use use;
         std::unordered_map<const void*, json> pathByPointer;
         std::unordered_map<std::string, luau::reference> valueByPath;
         const void* neverNamed = nullptr;
@@ -3169,7 +3179,7 @@ namespace {
             const int absolute = lua_absindex(L, index);
             if (lua_topointer(L, absolute) == neverNamed) return;
             pathByPointer.try_emplace(lua_topointer(L, absolute), path);
-            valueByPath.try_emplace(path.dump(), luau::reference(L, absolute));
+            if (use == Use::LOADING) valueByPath.try_emplace(path.dump(), luau::reference(L, absolute));
         }
 
         // The functions in a table and the tables in it, by their path of
@@ -3595,7 +3605,7 @@ json LuaScriptSystem::CaptureSavedState(Level& level) {
     const luau::table global = lua["Global"];
 
     std::vector<std::vector<UpvalueSlot>> upvalues(scriptInstances.size());
-    NamedValues named(L, global);
+    NamedValues named(L, global, NamedValues::Use::SAVING);
     for (std::size_t i = 0; i < scriptInstances.size(); ++i) {
         if (scriptInstances[i].destroyed) continue;
         upvalues[i] = CollectUpvalues(L, scriptInstances[i], global);
@@ -3750,7 +3760,7 @@ void LuaScriptSystem::StartFromSave(Level& level, const json& state) {
                                    saved.value("inst", INVALID_SCRIPT_INSTANCE_ID))] = &saved;
 
     std::vector<std::vector<UpvalueSlot>> upvalues(scriptInstances.size());
-    NamedValues named(L, global);
+    NamedValues named(L, global, NamedValues::Use::LOADING);
     for (std::size_t i = 0; i < scriptInstances.size(); ++i) {
         upvalues[i] = CollectUpvalues(L, scriptInstances[i], global);
         named.AddScript(scriptInstances[i], upvalues[i]);

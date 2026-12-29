@@ -1,6 +1,6 @@
 # 5. Prefabs: Fill Your Level
 
-A **prefab** is a ready-made thing saved as a file. The kit has one for every enemy, weapon, pickup and
+A **prefab** is a ready-made object saved as a file. The kit has one for every enemy, weapon, pickup and
 decoration. Drag one onto the map and it works: a zombie already sees, chases, shoots and dies.
 
 ## Try it
@@ -61,16 +61,16 @@ The rest is in `Prefabs/Pickups`:
 
 `Prefabs/Hazards` has the Explosive Barrel. `Prefabs/Decorations` has lamps, torches, pillars, trees and gore.
 
-## People to talk to
+## NPCs
 
-`Prefabs/NPCs` has the **NPC**. Walk up to it, face it and press Use (**E**): a box at the bottom of the screen types
-out what it says. To write your own lines:
+`Prefabs/NPCs` contains an **NPC** that the player can talk to by pressing Use (**E**). Its dialogue is typed out in a box at the
+bottom of the screen. To change the dialogue:
 
 1. Right-click the NPC in your level and open its **Talk** dispatch.
 2. Change the **Text**.
 
-The box's look and typing speed come from the **Dialogue** message template. See
-[page 15](15-Change-The-UI.md#type-messages-out-like-dialogue).
+The appearance and typing speed of the box come from the **Dialogue** message template. See
+[page 15](15-Change-The-UI.md#typewriter-effect).
 
 ## Level logic
 
@@ -85,7 +85,8 @@ The box's look and typing speed come from the **Dialogue** message template. See
 | **Boss Spitter**, **Boss Target** | The Spitter throws cubes at the Targets, and each cube turns into a random monster. It stops when no Boss Brain is left. |
 | **Text Screen** | Story text between levels. See [page 10](10-Finish-Your-Game.md#story-text). |
 
-Switches belong on walls. After you place one, click **Snap to Wall** in its inspector and right-click the wall.
+Switches belong on walls. After you place one, press **E** for Entity Mode and right-click it, click **Snap to Wall** in the inspector, then
+right-click the wall on the map.
 
 ## Change one copy, or all of them
 
@@ -97,7 +98,7 @@ Copies in your levels stay linked to the prefab file.
 - **To give it children,** such as a flashlight on a player, open the prefab and press **+ Add Child** in the list on the
   left. Drag entities in the list to put them under another one, or drag a prefab from the Asset Browser onto one.
   Children you put under a single copy in a level stay on that copy until you press **Add to Prefab** in their inspector.
-- **To make a new kind of thing,** right-click a prefab in the Asset Browser, choose **Duplicate**, and edit the duplicate.
+- **To make a new prefab,** right-click a prefab in the Asset Browser, choose **Duplicate**, and edit the duplicate.
   It's a separate file, so the original isn't affected.
 
 Try it: double-click **Prefabs/Enemies/Zombie**, raise **Health** under **Monster AI**, and save. Every Zombie in the game

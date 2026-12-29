@@ -1,6 +1,6 @@
 # 8. Hazards, Secrets and Teleporters
 
-The kit has **presets** for the things Doom does with floors. A preset is a saved set of sector settings that you can put on
+The kit has **presets** for common Doom floor effects, such as lava and secret areas. A preset is a saved set of sector settings that you can put on
 any sector.
 
 ## Put a preset on a floor
@@ -13,13 +13,13 @@ get it.
 
 | Preset | What it does |
 |---|---|
-| **Toxic Floor** | Hurts 5 a second. It keeps the floor's own texture. |
-| **Nukage** | The same, with an animated nukage floor that splashes |
-| **Lava** | Hurts 10 a second, with an animated lava floor that splashes |
-| **Damage Floor 5**, **10**, **20** | Doom's own damage floors: they hurt that much every 0.9 seconds. At 20, a little gets through the Radiation Suit. |
-| **Exit Damage Floor** | Hurts 20 at a time, suit or not, and finishes the level when the player is nearly dead. Doom's first episode ends this way. |
+| **Toxic Floor** | Deals 5 damage per second. The floor keeps its own texture. |
+| **Nukage** | Deals 5 damage per second, with an animated nukage texture and splashes |
+| **Lava** | Deals 10 damage per second, with an animated lava texture and splashes |
+| **Damage Floor 5**, **10**, **20** | Doom's damage floors, which deal that much damage every 0.9 seconds. The 20 version occasionally deals damage through the Radiation Suit. |
+| **Exit Damage Floor** | Deals 20 damage at a time, even with the Radiation Suit, and ends the level when the player is almost dead. This is how Doom's first episode ends. |
 | **Secret** | Marks a secret area |
-| **Crusher** | Makes the ceiling crush whatever is under it |
+| **Crusher** | Makes the ceiling move down and crush anything below it |
 
 The Radiation Suit protects against all the damage floors except the last one.
 

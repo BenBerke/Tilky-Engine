@@ -1,38 +1,41 @@
-# Talks and Shops
+# Dialogue and Shops
 
-People stand in your level, and the player presses **E** to talk to them. The game stands still while they talk.
+The Extras include several NPCs that the player can talk to by pressing **E**. The game is paused during a conversation.
 
-| Prefab in `Extras/Prefabs/People` | What it is |
+| Prefab in `Extras/Prefabs/People` | Description |
 |---|---|
-| **Talking Marine** | A talk with answers to pick |
-| **Shopkeeper** | Sells things for Money |
+| **Talking Marine** | An NPC with branching dialogue |
+| **Shopkeeper** | Sells items in exchange for Money |
 | **Wounded Marine** | Gives the player a shotgun, once |
-| **Patrolling Marine** | Walks a round, and can be talked to |
+| **Patrolling Marine** | Follows a patrol route and can be talked to |
 
-The **Companion** is on [the fights page](Extras-Fights.md#the-companion).
+The **Companion** is covered in [Arenas, bosses and the companion](Extras-Fights.md#the-companion).
 
-## Keys during a talk
+## Dialogue controls
 
-| Key | |
+| Key | Action |
 |---|---|
-| **E**, **Enter** or left click | Shows the rest of the text, then goes on |
-| **W** / **S**, the arrow keys or the mouse wheel | Choose an answer |
-| **1** to **6** | Pick that answer right away |
+| **E**, **Enter** or left click | Reveal the full text, then continue |
+| **W** / **S**, arrow keys or mouse wheel | Move between answers |
+| **1** to **6** | Select an answer directly |
 
-## Write your first talk
+## Create a conversation
 
-1. Drag a **Talking Marine** into a room.
-2. On its **Conversation** script, change **Speaker** to a name, or leave it empty for none.
-3. Open **Lines** and remove what's there.
-4. Click **+ Add** for each thing to say, and type one per row.
-5. Press **P**, walk up and press **E**.
+1. In the Asset Browser, open `Extras/Prefabs/People` and drag a **Talking Marine** into a room.
+2. Press **E** for Entity Mode and right-click the NPC on the map to select it.
+3. In the inspector, find the **Conversation** script. Everything about the dialogue is set there.
+4. Set **Speaker** to the NPC's name, or leave it empty to hide the name.
+5. Open **Lines**. Each row is one line of dialogue, and the list already contains an example. Right-click a row to delete it.
+6. Click **+ Add** for each new line and enter the text.
+7. Press **P**, walk up to the NPC, look at them and press **E**.
 
-Rows are said from the top down. After the last one the talk ends.
+Lines are shown in order from top to bottom. The conversation ends after the last one.
 
 ## Answers
 
-A row that starts with `>` is an answer. What comes after `->` is the **label** where the talk goes on, and a row that
-starts with `#` is a label:
+Start a row with `>` to add an answer. Use `->` to specify the **label** the conversation jumps to when that answer is selected. A label
+is a row that starts with `#`. It marks a place in the conversation and isn't shown to the player. In this example, each line is one row in
+**Lines**:
 
 ```
 Do you need anything?
@@ -42,9 +45,17 @@ Do you need anything?
 North, behind the red door.
 ```
 
-- An answer without `->` ends the talk.
-- A talk that runs into a `#` row ends there. So each part stops by itself, and one never runs into the next.
-- To go back to the question, give it a label too and jump there with a `->` row:
+This is what happens in the game:
+
+1. The NPC asks "Do you need anything?" and the two answers appear. Answers are shown together with the line above them.
+2. If the player picks "Where is the exit?", the conversation jumps to the row `# exit`, and the NPC says "North, behind the red door."
+3. If the player picks "No, thanks.", the conversation ends, because that answer has no `->`.
+
+The name after `->` must match the name after `#` exactly. Label names are up to you.
+
+- An answer without `->` ends the conversation.
+- The conversation also ends when it reaches a new label, so one section never continues into the next.
+- To return to a question, place a label above it and jump back with a `->` row:
 
 ```
 # start
@@ -56,25 +67,52 @@ I'm the engineer.
 -> start
 ```
 
-Keep it to six answers or fewer. The box has no room for more, and only the first six have a number key.
+Use no more than six answers per question. The dialogue box doesn't have space for more, and only the first six have a number key.
 
-## Every kind of row
+## Row types
 
-| Row | What it does |
+| Row | Effect |
 |---|---|
-| `Hello there.` | Says it |
-| `> Yes -> yes` | An answer that goes on at `# yes` |
-| `# yes` | A label |
-| `-> yes` | Goes on at `# yes` |
-| `= after` | From now on, talking to them starts at `# after` |
-| `+ Medikit` | Hands over a prefab from **Items** |
-| `$ 25 -> poor` | Takes 25 Money. With less than that, it takes nothing and goes on at `# poor`. |
-| `! Open Vault` | Sends the Lua Signal `Open Vault` ([what's that?](README.md#how-the-parts-talk-to-each-other)) |
-| `@ Doctor` | Changes the name above the text, for a talk between two people |
+| `Hello there.` | Displays a line of dialogue |
+| `> Yes -> yes` | Adds an answer that jumps to `# yes` |
+| `# yes` | Defines a label |
+| `-> yes` | Jumps to `# yes` |
+| `= after` | Makes future conversations start at `# after` |
+| `+ Medikit` | Gives the player a prefab from **Items** |
+| `$ 25 -> poor` | Charges the player 25 Money. If they can't afford it, nothing is charged and the conversation jumps to `# poor`. |
+| `! Open Vault` | Sends the Lua Signal `Open Vault` ([learn about signals](README.md#how-the-parts-talk-to-each-other)) |
+| `@ Doctor` | Changes the speaker's name, for conversations with more than one speaker |
 
-## Give something, once
+## Trigger something from a conversation
 
-Put the prefab into **Items**, and name it in a `+` row:
+A row that starts with `!` sends a **Lua Signal**, which other objects in the level can react to. The player doesn't see this row. The text
+after the `!` is the name of the signal, and you can choose any name.
+
+In this example, the NPC opens a gate if the player asks for it:
+
+```
+The gate is locked. Should I open it?
+> Yes, please. -> open
+> Not now.
+# open
+! Open Gate
+There you go.
+```
+
+If the player picks "Yes, please.", the conversation jumps to `# open`, sends the signal `Open Gate`, and then shows "There you go."
+
+The NPC doesn't know which gate to open. The gate itself has to wait for the signal:
+
+1. [Build a closed door sector](README.md#build-a-closed-door-sector). This is your gate.
+2. [Make it open when the signal is sent](README.md#make-a-door-open-when-a-signal-is-sent), with `Open Gate` as the **Signal Name**.
+
+## Give the player an item
+
+This takes two steps: list the prefab in **Items**, then name it in **Lines**.
+
+1. Select the NPC and open **Items** on its **Conversation** script.
+2. Click **+ Add**, then drag the prefab from the Asset Browser onto the new row. For this example, use `Prefabs/Weapons/Pickups/Shotgun`.
+3. In **Lines**, add a `+` row with the prefab's name:
 
 ```
 Take this. You need it more than I do.
@@ -84,17 +122,22 @@ Take this. You need it more than I do.
 Good luck out there.
 ```
 
-`= after` is what makes it happen only once. Without it, the player gets a shotgun every time.
+The first time, the NPC says the first line, gives the shotgun and the conversation ends at `# after`. From then on, conversations start at
+`# after`, so the NPC only says "Good luck out there."
 
-The name after `+` is the prefab's name, such as `Medikit` or `Ammo Box`. Use the ones that lie on the floor (`Prefabs/Pickups` and
-`Prefabs/Weapons/Pickups`), not the ones in **In Hand**. The item lands on the player, who picks it up at once. If they can't use it, such as a
-Medikit at full health, it stays on the floor.
+The `= after` row ensures the item is only given once. Without it, the player would receive another shotgun every time they talk to the
+NPC.
 
-## A shop
+The name after `+` must match the prefab's name, such as `Medikit` or `Ammo Box`. Use pickup prefabs from `Prefabs/Pickups` or
+`Prefabs/Weapons/Pickups`, not the weapons in **In Hand**. The item is spawned at the player's position and collected immediately. If the
+player can't use it, such as a Medikit at full health, it stays on the floor.
+
+## Create a shop
 
 ![The shop](../images/extras-shop.jpg)
 
-A shop is a talk with prices. For each thing on sale you need an answer, and a label with a `$` row and a `+` row:
+A shop is a conversation that charges the player for items. Each item needs an answer, plus a label containing a `$` row for the price and
+a `+` row for the item:
 
 ```
 What will it be?
@@ -108,54 +151,70 @@ A pleasure.
 Come back with more money.
 ```
 
-1. Drag in a **Shopkeeper**.
-2. Add what you sell to **Items**.
-3. Change the answers and prices in **Lines**. The price in the answer is only text. The `$` row is what the player pays.
-4. Give the player a way to earn. [Coins](Extras-Notes-And-Objectives.md#money) are $10 each.
+In this example, buying the Medikit charges 25 Money, gives the Medikit and shows "A pleasure." If the player has less than 25, the
+conversation jumps to `# poor` instead, and nothing is charged.
 
-**Show Money** puts the player's money in the corner of the box.
+1. Drag a **Shopkeeper** from `Extras/Prefabs/People` into the level and select it. It already sells a Medikit, bullets and a shotgun.
+2. Open **Items** on its **Conversation** script. For each new item, click **+ Add** and drag the prefab from the Asset Browser onto the row.
+3. In **Lines**, add an answer for each item, and a label with its `$` and `+` rows. The price in the answer is only text. The `$` row sets the amount the player is charged.
+4. Give the player a way to earn Money, such as [Coins](Extras-Notes-And-Objectives.md#money), which are worth $10 each.
 
-## A guard on patrol
+Enable **Show Money** to display the player's balance in the corner of the dialogue box.
 
-The **Patrolling Marine** walks to each of the **Stops** on its **Patrol** script, and starts again after the last one.
+## Set up a patrol
 
-Each stop is counted from where you put the guard: `200, 0, 0` is 200 units along the map's X, and `0, 0, 0` is
-the starting place. **Wait At Stop** is how many seconds they stand there. Keep the way between two stops clear.
+1. Drag a **Patrolling Marine** to the place where the route should start, and select it.
+2. On its **Patrol** script, open **Stops**. Click **+ Add** for each place the NPC should walk to.
+3. Enter each stop as a distance from the NPC's starting position: X and Z are the two directions on the map. Leave Y at 0.
+4. To make the NPC return to the start, add a last stop of `0, 0, 0`.
+5. Set **Wait At Stop** to the number of seconds to pause at each stop.
 
-## All the settings
+For example, the stops `200, 0, 0`, then `200, 0, 200`, then `0, 0, 0` make the NPC walk to two corners and then straight back.
 
-On the **Conversation** script:
+The **Patrolling Marine** visits each position in the **Stops** list on its **Patrol** script, then returns to the first and repeats the
+route.
 
-| Field | What it does |
+Stops are relative to the NPC's starting position. For example, `200, 0, 0` is 200 units along the map's X axis, and `0, 0, 0` is the
+starting position itself. **Wait At Stop** sets how many seconds the NPC pauses at each stop. Make sure there are no obstacles between
+stops.
+
+## Conversation settings
+
+These fields are on the **Conversation** script:
+
+| Field | Description |
 |---|---|
-| **Speaker** | The name above the text |
-| **Portrait** | A picture beside the text |
-| **Lines** | The talk |
-| **Items** | Prefabs that a `+` row may hand over |
-| **Show Money** | Shows the player's money |
-| **Next Key** | The key that goes on. **Enter** and left click always work too. |
-| **Letter Delay** | Seconds for each letter. 0 shows everything at once. |
-| **Typing Sound**, **Open Sound** | Leave empty for silence |
-| **Box Color**, **Text Color**, **Text Size** | The look |
-| **Letters In Row** | Where lines break. Lower it when you raise **Text Size**. |
+| **Speaker** | The name displayed above the text |
+| **Portrait** | An image displayed beside the text |
+| **Lines** | The contents of the conversation |
+| **Items** | The prefabs that `+` rows can give to the player |
+| **Show Money** | Displays the player's Money |
+| **Next Key** | The key that continues the conversation. **Enter** and left click always work as well. |
+| **Letter Delay** | The delay between letters, in seconds. Set it to 0 to display text instantly. |
+| **Typing Sound**, **Open Sound** | The sounds played while text appears and when the conversation opens. Leave empty for no sound. |
+| **Box Color**, **Text Color**, **Text Size** | The appearance of the dialogue box |
+| **Letters In Row** | The maximum number of characters per line. Reduce it if you increase **Text Size**. |
 
-## Make anything talk
+## Add dialogue to other objects
 
-The script isn't only for people. To make a statue talk:
+The Conversation script works on any entity, not only NPCs. For example, to add dialogue to a statue:
 
-1. Give it a **Collider**.
-2. Add the script `Extras/Scripts/Story/Conversation`.
-3. Add a **Receive Ray** event of the type **Interact**, for the player.
-4. Let the event call a **Call Function** dispatch with the function `Talk`.
+1. Select the statue. Click **Add Component** and add a **Collider**. Resize it to fit the statue, so the player can aim at it.
+2. Drag `Extras/Scripts/Story/Conversation.lua` from the Asset Browser onto the **File Name** of a new **Custom Script** component, and fill in
+   its **Lines**.
+3. Open **Dispatches**, click **Add dispatch...** and choose **Call Function**. Type `Talk` in **Function**. This opens the dialogue.
+4. Open **Events**, click **Add event...** and choose **Receive Ray**. This event runs when the player presses Use on the statue.
+5. Set **Ray Type** to **Interact**, set the filter to **Include** and add `Player` to **Filter Tags**.
+6. Set **Tag** to **(no tag)**, click **+ Add Direct Call**, leave **Call** on **This entity** and set **Dispatch** to `Call Function`.
 
-## If something goes wrong
+## Troubleshooting
 
-| What you see | What to check |
+| Problem | Solution |
 |---|---|
-| The talk ends too early | It ran into a `#` row, or a label is spelled differently. The console names a label it can't find. |
-| Nothing is handed over | The prefab isn't in **Items**, or its name after `+` is different |
-| They give it again and again | Add a `= label` row |
-| Text runs out of the box | Split it over two rows, or lower **Letters In Row** |
+| The conversation ends too early | It may have reached a new `#` label, or be jumping to a label that doesn't exist. Missing labels are reported in the console. |
+| The player doesn't receive an item | Check that the prefab is in **Items** and that its name matches the `+` row. |
+| The player can receive an item repeatedly | Add a `= label` row after the `+` row. |
+| Text doesn't fit in the dialogue box | Split it into two rows, or reduce **Letters In Row**. |
 
 ---
 

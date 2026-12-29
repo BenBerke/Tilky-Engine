@@ -1,7 +1,7 @@
 # Music
 
-The level's music is a list of tracks in **World Settings > Music**. It plays by itself. The `Music` table lets a script
-start, stop and switch it.
+Each level has a music playlist, which is set in **World Settings > Music** and plays automatically. Scripts can start, stop and switch
+tracks with the `Music` table.
 
 ```lua
 Music.SwitchToIndex(2)   -- the second track in the list

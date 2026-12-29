@@ -2,9 +2,8 @@
 
 **Inspector name:** Light · **Lua:** `entity.light` · **Public field type:** `Light`
 
-A Light shines on the walls, floors, ceilings, sprites and models around it. Its light is added on top of
-the sector's own light, so a lamp in a black room lights it up, and a lamp in a bright room makes it
-brighter still, up to white.
+A Light illuminates the walls, floors, ceilings, sprites and models around it. It is added to the sector's own light level, so its
+effect is most visible in dark sectors.
 
 An entity can have several Lights.
 
@@ -18,7 +17,7 @@ An entity can have several Lights.
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Type** | Point | **Point** shines every way. **Spot** shines in a cone the way the entity faces. |
+| **Type** | Point | **Point** shines in all directions. **Spot** shines in a cone in the direction the entity is facing. |
 | **Color** | white | The colour of the light. |
 | **Intensity** | 1 | How bright it is. 1 fully lights a surface right beside it in a dark sector. |
 | **Range** | 256 | How far it shines, in world units. It fades to nothing at this distance. |
@@ -32,13 +31,13 @@ The checkbox in its header turns it off.
 For a look closer to Doom's, set **Light Steps** in World Settings > Rendering: it splits every Light's fade
 into that many visible bands.
 
-## Seeing its reach
+## Range preview
 
 Select the entity in the Scene view to see an outline in the light's colour: a sphere for a Point, as big as its
 **Range**, or the cone of a Spot, with a smaller ring for its **Inner Angle**. It shows for a light that is turned
 off too. It follows the **Entity Markers** button, so it can be hidden by walls or turned off with them.
 
-## Where the light goes
+## How light spreads
 
 Light goes from its own sector through open doorways into the next ones, as far as its range. A closed door
 blocks it, and opening the door lets it through at once. In a sector with several floors, a lamp upstairs
@@ -49,13 +48,12 @@ A Light doesn't shine through gateways.
 
 ## Sprites
 
-You see the side of a sprite that is towards you, so that is the side that is lit. An enemy between you and a
-lamp is dark, one with the lamp behind you is bright, and one with the lamp beside it is about a third as bright.
-Walk around it and its light changes. A lamp above a sprite, or a torch it carries, lights it from every side.
+Sprites are lit based on the side facing the camera, so their brightness changes as you move around them. A sprite is dark when the light
+is behind it, bright when the light is behind the camera, and about a third as bright when the light is to the side. A light directly
+above a sprite, or carried by it, illuminates it from every side.
 
-A sprite with **Static** on is flat, so it is lit like a wall: from beside it gets nothing.
-
-Particles are lit the same from every side.
+Sprites with **Static** enabled are lit like walls, so a light directly to the side has no effect. Particles are lit evenly from every
+side.
 
 ## Shadows
 
@@ -66,7 +64,7 @@ Turn on **Cast Shadows** and walls, floors, ceilings, models and sprites block t
   Light at all.
 - Holes in a texture let light through, so a fence or a grate casts its pattern. A see-through wall, floor or
   ceiling lets all of it through.
-- The Light's own entity and its parents cast no shadow in it, so a torch isn't darkened by whoever carries it.
+- The Light's own entity and its parents cast no shadow in it, so a torch isn't blocked by the character carrying it.
 - Particles and stains cast none.
 - At most **16** Lights cast shadows at once: the ones nearest the camera. The others still shine, without shadows.
 

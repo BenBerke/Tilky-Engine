@@ -134,10 +134,10 @@ Each template has its own messages on screen, so a pickup message doesn't clear 
 messages that don't pick one: set it in **World Settings > Messages**. Scripts use
 [Game.MessageBox.Show](../Game.md#messagebox).
 
-### Type messages out like dialogue
+### Typewriter effect
 
 Tick **Typewriter Effect** in a template and its text appears letter by letter. The kit's **Dialogue** template does this, and the
-[NPC](05-Prefabs.md#people-to-talk-to) prefab uses it. Pickup messages use **Default**, so they still appear at once.
+[NPC](05-Prefabs.md#npcs) prefab uses it. Pickup messages use **Default**, so they still appear at once.
 
 | Setting | What it does |
 |---|---|

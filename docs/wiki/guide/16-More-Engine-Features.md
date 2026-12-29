@@ -20,7 +20,7 @@ This page is a reference. Skim it to see what's possible, and come back when you
 |---|---|
 | **Collide** | Something touches it, or walks into it if it's a trigger |
 | **Change Sector**, **Grounded In Sector** | It enters a sector, or stands on one's floor |
-| **Enabled**, **Disabled**, **Destroyed** | That happens to it |
+| **Enabled**, **Disabled**, **Destroyed** | The entity is enabled, disabled or destroyed |
 | **Target Spotted**, **Target Lost**, **Melee Ready**, **Missile Ready**, **Pain**, **Active**, **Died** | Its **Monster AI** does something |
 | **Pathfinder Arrived**, **Blocked**, **Stuck**, **Started Moving**, **Stopped Moving** | Its **Pathfinder** does something |
 | **Flipbook Finished** | A flipbook that plays once gets to its end |
@@ -49,7 +49,7 @@ This page is a reference. Skim it to see what's possible, and come back when you
 | **Walls and linedefs** | Set Color, Set Texture, Set Collision, Enable / Disable Linedef, Teleport Entity |
 | **Entities** | Enable, Disable, Destroy, Teleport, Move To, Change Velocity, Add / Remove Tag, Enable / Disable Component, Set Sprite, Play Flipbook, Stop Flipbook, Play Model Animation, Stop Model Animation, Change Component Field, Pathfinder, Monster AI |
 | **UI** | Set UI Text, Show Message |
-| **Making things** | Spawn Prefab, Emit Particles, Play Sound, Music, Noise Alert |
+| **Effects and spawning** | Spawn Prefab, Emit Particles, Play Sound, Music, Noise Alert |
 | **The game** | Load Level, Save Game, Load Game, Clear Saved States, Pause Game, Resume Game, Quit Game |
 | **Logic** | Set Variable, Relay, Reset Events, Call Function, Call Lua Function |
 
@@ -71,7 +71,7 @@ A few need explaining:
 | **Name** | What events call it by |
 | **Delay** | Seconds to wait first |
 | **Cooldown** | Seconds before it can run again |
-| **+ Add Next Dispatch** | What to run after it. See [page 9](09-Events-And-Dispatches.md#doing-things-in-order). |
+| **+ Add Next Dispatch** | What to run after it. See [page 9](09-Events-And-Dispatches.md#running-dispatches-in-sequence). |
 
 ## Gateways
 
@@ -111,8 +111,8 @@ See [Light](../Light.md).
 
 ## Materials
 
-A material is a picture with more to it: another colour, bumps, highlights, parts that glow, or bricks that seem to stick out. You use
-it anywhere you'd use a picture.
+A material adds surface effects to a texture, such as a colour tint, bumps, highlights, glowing areas or depth. You can use one
+anywhere you would use a texture.
 
 1. Right-click a picture in the Asset Browser and choose **Create Material**.
 2. Change its settings, and press **Ctrl + S**.

@@ -411,8 +411,9 @@ namespace {
         if (!request) return;
 
         ZoneScopedN("SaveGame");
-        const nlohmann::json save = GameSaves::Capture(level, request->slot, request->title);
-        if (GameSaves::Write(request->slot, save)) spdlog::info("Saved the game to \"{}\"", request->slot);
+        // Only the snapshot needs the game to stand still; it becomes a file on
+        // another thread while the game carries on.
+        GameSaves::Write(GameSaves::Capture(level, request->slot, request->title));
     }
 
     // Game.LoadGame, after the frame that asked for it. The save is read

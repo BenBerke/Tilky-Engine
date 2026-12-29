@@ -5,8 +5,10 @@
 #include <ctime>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 #include <system_error>
 #include <unordered_map>
+#include <utility>
 
 #include <spdlog/spdlog.h>
 
@@ -18,6 +20,7 @@
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
 #include "Headers/Runtime/SaveSystem.hpp"
+#include "Headers/Runtime/SaveWriter.hpp"
 
 namespace {
     namespace fs = std::filesystem;
@@ -84,6 +87,49 @@ namespace {
         GameSaves::Info info;
     };
     std::unordered_map<std::string, CachedInfo> infoCache;
+
+    // Saves the writer thread hasn't finished. They count as saved already:
+    // a script sees its save from the next frame on, as if it were on disk.
+    struct PendingWrite {
+        std::uint64_t number = 0; // the slot's newest save has the highest
+        GameSaves::Info info;
+    };
+    std::unordered_map<std::string, PendingWrite> pendingWrites;
+    std::uint64_t writeCount = 0;
+
+    // Guards infoCache and pendingWrites, which the writer thread updates
+    // when a save is on disk. Never held while reading or writing a file.
+    std::mutex infoMutex;
+
+    std::optional<GameSaves::Info> PendingInfo(const std::string& slot) {
+        const std::lock_guard lock(infoMutex);
+        const auto it = pendingWrites.find(slot);
+        return it != pendingWrites.end() ? std::optional(it->second.info) : std::nullopt;
+    }
+
+    // On the writer thread.
+    bool WriteFile(const fs::path& path, GameSaves::Snapshot snapshot) {
+        std::error_code ec;
+        fs::create_directories(path.parent_path(), ec);
+
+        try {
+            const json save = GameSaves::ToJson(std::move(snapshot));
+
+            if (BuildVariant::IsStandalone()) {
+                const std::vector<std::uint8_t> bytes = json::to_bson(save);
+                return SaveWriter::ReplaceFile(path, reinterpret_cast<const char*>(bytes.data()), bytes.size());
+            }
+
+            // Floats that went through Lua or physics can be NaN or
+            // infinite, which JSON has no words for: dump writes null.
+            const std::string text = save.dump(1, ' ', false, json::error_handler_t::replace);
+            return SaveWriter::ReplaceFile(path, text.data(), text.size());
+        }
+        catch (const std::exception& e) {
+            spdlog::error("Game.SaveGame: {}", e.what());
+            return false;
+        }
+    }
 
     // ── Vectors ─────────────────────────────────────────────────────────────
 
@@ -193,21 +239,33 @@ namespace GameSaves {
     void ClearRequests() {
         requestedSave.reset();
         requestedLoad.reset();
+
+        const std::lock_guard lock(infoMutex);
         infoCache.clear();
     }
 
     bool Exists(const std::string& slot) {
+        if (PendingInfo(slot)) return true;
+
         std::error_code ec;
         return fs::is_regular_file(PathOf(slot), ec);
     }
 
     bool Delete(const std::string& slot) {
+        // A save still being written would come back after the delete.
+        if (PendingInfo(slot)) SaveWriter::Finish();
+
         std::error_code ec;
-        infoCache.erase(slot);
+        {
+            const std::lock_guard lock(infoMutex);
+            infoCache.erase(slot);
+        }
         return fs::remove(PathOf(slot), ec);
     }
 
     std::optional<Info> GetInfo(const std::string& slot) {
+        if (std::optional<Info> pending = PendingInfo(slot)) return pending;
+
         const fs::path path = PathOf(slot);
         std::error_code ec;
         const fs::file_time_type written = fs::last_write_time(path, ec);
@@ -215,13 +273,17 @@ namespace GameSaves {
         const std::uintmax_t size = fs::file_size(path, ec);
         if (ec) return std::nullopt;
 
-        if (const auto it = infoCache.find(slot); it != infoCache.end() && it->second.written == written && it->second.size == size)
-            return it->second.info;
+        {
+            const std::lock_guard lock(infoMutex);
+            if (const auto it = infoCache.find(slot); it != infoCache.end() && it->second.written == written && it->second.size == size)
+                return it->second.info;
+        }
 
         const std::optional<json> save = ReadDocument(path, nullptr);
         if (!save || !save->is_object()) return std::nullopt;
 
         Info info = InfoFrom(slot, *save);
+        const std::lock_guard lock(infoMutex);
         infoCache[slot] = {written, size, info};
         return info;
     }
@@ -229,12 +291,21 @@ namespace GameSaves {
     std::vector<Info> List() {
         std::vector<Info> saves;
 
+        // The ones being written first: a new slot may not be on disk yet.
+        {
+            const std::lock_guard lock(infoMutex);
+            for (const auto& [slot, pending] : pendingWrites) saves.push_back(pending.info);
+        }
+        const std::size_t pendingCount = saves.size();
+
         std::error_code ec;
         for (fs::directory_iterator it(SaveSystem::Folder(), ec), end; !ec && it != end; it.increment(ec)) {
             if (!it->is_regular_file() || it->path().extension() != EXTENSION) continue;
 
             const std::string slot = it->path().stem().string();
             if (!SlotProblem(slot).empty()) continue;
+            if (std::any_of(saves.begin(), saves.begin() + static_cast<std::ptrdiff_t>(pendingCount),
+                            [&](const Info& info) { return info.slot == slot; })) continue;
             if (std::optional<Info> info = GetInfo(slot)) saves.push_back(std::move(*info));
         }
 
@@ -244,70 +315,72 @@ namespace GameSaves {
         return saves;
     }
 
-    json Capture(Level& level, const std::string& slot, const std::string& title) {
+    Snapshot Capture(Level& level, const std::string& slot, const std::string& title) {
         const std::int64_t now = std::chrono::duration_cast<std::chrono::seconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
 
         json globals = json::object();
         for (const auto& [id, value] : GlobalEventVariables::Values()) globals[std::to_string(id)] = value;
 
-        json save;
+        Snapshot snapshot;
+        snapshot.info = {slot, title.empty() ? level.name : title, level.name, now, LocalDate(now)};
+        snapshot.state["time"] = {{"time", GameTime::time}, {"unscaledTime", GameTime::unscaledTime},
+                                  {"frameCount", GameTime::frameCount}, {"timeScale", GameTime::timeScale}};
+        snapshot.state["globalVariables"] = std::move(globals);
+        // Before the systems: that runs OnSaveGame, which may change the level.
+        snapshot.level = std::make_shared<const Level>(level);
+        snapshot.state["systems"] = LevelSystem::CaptureSavedState(level);
+        return snapshot;
+    }
+
+    json ToJson(Snapshot snapshot) {
+        const Info& info = snapshot.info;
+        json save = std::move(snapshot.state);
         save["format"] = FORMAT_VERSION;
-        save["info"] = {{"slot", slot}, {"title", title.empty() ? level.name : title}, {"level", level.name}, {"time", now}};
-        save["time"] = {{"time", GameTime::time}, {"unscaledTime", GameTime::unscaledTime},
-                        {"frameCount", GameTime::frameCount}, {"timeScale", GameTime::timeScale}};
-        save["globalVariables"] = std::move(globals);
-        save["level"] = LevelSerialization::LevelToJson(level);
-        save["levelRuntime"] = CaptureLevelRuntime(level);
-        save["systems"] = LevelSystem::CaptureSavedState(level);
+        save["info"] = {{"slot", info.slot}, {"title", info.title}, {"level", info.level}, {"time", info.time}};
+        save["level"] = LevelSerialization::LevelToJson(*snapshot.level);
+        save["levelRuntime"] = CaptureLevelRuntime(*snapshot.level);
         return save;
     }
 
-    bool Write(const std::string& slot, const json& save) {
+    void Write(Snapshot snapshot) {
+        const Info info = snapshot.info;
+        const std::string slot = info.slot;
         const fs::path path = PathOf(slot);
-        std::error_code ec;
-        fs::create_directories(path.parent_path(), ec);
 
-        // A temporary file first, then over the old one: a crash mid-write
-        // leaves the old save or the new one, never half of each.
-        fs::path temporary = path;
-        temporary += ".tmp";
-
+        std::uint64_t number;
         {
-            std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-            if (!out) {
-                spdlog::error("Game.SaveGame: couldn't write {}", temporary.string());
-                return false;
-            }
-
-            if (BuildVariant::IsStandalone()) {
-                const std::vector<std::uint8_t> bytes = json::to_bson(save);
-                out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-            }
-            else {
-                // Floats that went through Lua or physics can be NaN or
-                // infinite, which JSON has no words for: dump writes null.
-                out << save.dump(1, ' ', false, json::error_handler_t::replace);
-            }
-
-            if (!out) {
-                spdlog::error("Game.SaveGame: couldn't write {}", temporary.string());
-                return false;
-            }
+            const std::lock_guard lock(infoMutex);
+            number = ++writeCount;
+            pendingWrites[slot] = {number, info};
         }
 
-        fs::rename(temporary, path, ec);
-        if (ec) {
-            spdlog::error("Game.SaveGame: couldn't replace {}: {}", path.string(), ec.message());
-            fs::remove(temporary, ec);
-            return false;
-        }
+        SaveWriter::Queue(path, [slot, path, info, number, snapshot = std::move(snapshot)]() mutable {
+            const bool written = WriteFile(path, std::move(snapshot));
 
-        infoCache.erase(slot);
-        return true;
+            std::error_code timeError, sizeError;
+            const fs::file_time_type time = fs::last_write_time(path, timeError);
+            const std::uintmax_t size = fs::file_size(path, sizeError);
+
+            {
+                const std::lock_guard lock(infoMutex);
+                // Known without reading the save back, which is as slow as writing it.
+                if (written && !timeError && !sizeError) infoCache[slot] = {time, size, info};
+                else infoCache.erase(slot);
+
+                // Unless the slot was saved again meanwhile.
+                if (const auto it = pendingWrites.find(slot); it != pendingWrites.end() && it->second.number == number)
+                    pendingWrites.erase(it);
+            }
+
+            if (written) spdlog::info("Saved the game to \"{}\"", slot);
+            else spdlog::error("Game.SaveGame: couldn't write {}", path.string());
+        });
     }
 
     bool Read(const std::string& slot, json& outSave, std::string* errorMessage) {
+        if (PendingInfo(slot)) SaveWriter::Finish();
+
         std::optional<json> save = ReadDocument(PathOf(slot), errorMessage);
         if (!save) return false;
 

@@ -1,58 +1,59 @@
 # The Extras
 
-Everything in the kit so far is Doom. The **Extras** folder (`Assets/Extras`) has things Doom never
-had: people to talk to, arenas, a modern player, breakable crates. They are optional. A level that
-uses none of them plays exactly as before, and you can delete the folder.
+The **Extras** folder (`Assets/Extras`) adds features that go beyond classic Doom gameplay, such as NPC dialogue, arenas, breakable
+objects and a more modern player. The Extras are optional: the rest of the kit doesn't depend on them, and you can delete the folder if
+you don't need them. Delete `Levels/Advanced Levels` with it, and take those four levels out of **Project Settings > Levels**: they're made
+with the Extras.
 
-This page is the short version. **[The Extras section](../extras/README.md)** explains each one step by step, with recipes.
+This page is a quick overview. For step-by-step instructions and recipes, see [The Extras section](../extras/README.md).
 
-**Try them:** open `Extras/Levels/Extras Gallery` and press Play. A pin on the map explains each one.
+To see every Extra in action, open `Extras/Levels/Extras Gallery` and press **P**. In the editor, pins on the map explain how each one is
+set up.
 
-To use one, drag its prefab from `Extras/Prefabs` into your level. Nothing else has to be set up: they
-make their own boxes and texts on the screen. What you can change is on the prefab's script, in the
-inspector.
+To use an Extra, drag its prefab from `Extras/Prefabs` into your level and adjust the settings on its script in the inspector. Any UI it
+needs is created automatically.
 
-**On a wall:** after **Snap to Wall**, turn **Snap to Floor** off (**Alt + T**) and raise the entity. Otherwise the editor puts
-a Keypad, a Terminal or a Security Camera back on the floor.
+**Mounting prefabs on a wall:** after using **Snap to Wall**, turn **Snap to Floor** off (**Alt + T**) and raise the entity to the height
+you want. Otherwise, the editor moves it back to the floor. This applies to Keypads, Terminals and Security Monitors. Security Cameras also
+need Snap to Floor turned off.
 
-## Two levels to start from
+## Starter levels
 
-| Level | |
+| Level | Contents |
 |---|---|
-| **Story Base Level** | Talk to somebody, find a code, open a vault, leave. |
-| **Arena Base Level** | Three waves behind locked doors. The last one is a boss. |
+| **Story Base Level** | The player talks to an NPC, finds a code, opens a vault and exits |
+| **Arena Base Level** | Three waves of enemies behind locked doors, ending with a boss |
 
-Copy one in the Asset Browser and change the copy. Then drag the copy into **Project Settings >
-Levels**, or it won't be in your exported game.
+Duplicate a level in the Asset Browser and edit the copy. To include it in your exported game, add it to **Project Settings > Levels**.
 
 ## People and story
 
-| Prefab | |
+| Prefab | Description |
 |---|---|
-| People / **Talking Marine** | Press **E** to talk. Has answers to pick. |
-| People / **Shopkeeper** | Sells things for Money. |
-| People / **Wounded Marine** | Gives you something, once. |
-| People / **Patrolling Marine** | Walks a round. Its **Stops** are counted from where you put it. |
-| People / **Companion** | Follows you and shoots. **E** makes them wait. |
-| Story / **Note**, **Terminal** | Something to read. |
-| Story / **Objective** | A line in the corner. |
-| Story / **Coins** | $10 of Money. |
+| People / **Talking Marine** | An NPC with branching dialogue. The player presses **E** to talk. |
+| People / **Shopkeeper** | Sells items in exchange for Money |
+| People / **Wounded Marine** | Gives the player an item, once |
+| People / **Patrolling Marine** | Follows a patrol route. Its **Stops** are relative to its starting position. |
+| People / **Companion** | Follows the player and attacks enemies. Press **E** to make them wait or follow. |
+| Story / **Note**, **Terminal** | Displays text for the player to read |
+| Story / **Objective** | Displays a goal in the corner of the screen |
+| Story / **Coins** | Gives the player $10 of Money |
 
-### Writing a talk
+### Write a conversation
 
-Every talk is the **Lines** list of the **Conversation** script. Each row is one thing said. A row that
-starts with a sign does something instead:
+Conversations are written in the **Lines** list on the **Conversation** script. Each row is a line of dialogue, unless it starts with one
+of these symbols:
 
-| Row | |
+| Row | Effect |
 |---|---|
-| `> Give me the key -> key` | An answer. It goes on at `# key`. Without `->` the talk ends. |
-| `# key` | A named place. A talk that runs into one ends there. |
-| `-> key` | Goes on at `# key`. |
-| `= key` | The next talk starts at `# key`. |
-| `+ Medikit` | Hands over that prefab. Put it in **Items** first. |
-| `$ 25 -> poor` | Takes 25 Money, or goes to `# poor`. |
-| `! Open Vault` | Sends the Lua Signal `Open Vault`. |
-| `@ Doctor` | Changes the name above the text. |
+| `> Give me the key -> key` | Adds an answer that jumps to `# key`. Without `->`, the answer ends the conversation. |
+| `# key` | Defines a label. The conversation ends if it reaches a new label without jumping to it. |
+| `-> key` | Jumps to `# key` |
+| `= key` | Makes future conversations start at `# key` |
+| `+ Medikit` | Gives the player a prefab, which must be listed in **Items** |
+| `$ 25 -> poor` | Charges 25 Money, or jumps to `# poor` if the player can't afford it |
+| `! Open Vault` | Sends the Lua Signal `Open Vault` |
+| `@ Doctor` | Changes the speaker's name |
 
 For example:
 
@@ -67,52 +68,56 @@ Do you want this medikit?
 I have nothing left.
 ```
 
-### Making something happen
+### Trigger events from a conversation
 
-`!` sends a **Lua Signal**. Give a wall, sector or entity a **Lua Signal** event with the same name, and
-let it call a dispatch. The Keypad, the Arena and breakable things send signals too.
+A `!` row sends a **Lua Signal**, a named message that other objects in the level can react to. For example, `! Open Vault` sends the signal
+`Open Vault`. To make a door open when it's sent, select the door's sector, add a **Door** dispatch, then add a **Lua Signal** event with the
+**Signal Name** `Open Vault` that calls it. For every step, see
+[Make a door open when a signal is sent](../extras/README.md#make-a-door-open-when-a-signal-is-sent).
 
-An **Objective** works the same way: add a Lua Signal event that calls its **Complete Objective**
-dispatch. Fill in **Next** and that objective shows up afterwards.
+Keypads, Arenas and breakable objects can also send signals.
+
+Objectives can be completed the same way, by connecting a Lua Signal event to their **Complete Objective** dispatch. If **Next** is set,
+that objective is shown afterwards.
 
 ## Fights
 
-| Prefab | |
+| Prefab | Description |
 |---|---|
-| Fights / **Arena** | Walk into it and the fight starts. Drag enemies into **Wave 1** to **Wave 5**, and the doorways into **Doors**. |
-| Fights / **Boss Health Bar** | Put it next to a monster. |
-| Fights / **Spawn Point** | Optional: places for the Arena's monsters. Drag them into its **Spawn Points**. |
+| Fights / **Arena** | Starts a wave-based fight when the player enters it. Add enemies to **Wave 1** to **Wave 5** and doorway sectors to **Doors**. |
+| Fights / **Boss Health Bar** | Displays a health bar for the nearest enemy |
+| Fights / **Spawn Point** | Optional spawn positions for an Arena. Add them to its **Spawn Points**. |
 
-An arena door is an ordinary open doorway, drawn as a sector of its own.
+Draw each arena doorway as a separate sector that starts open.
 
 ## World
 
-| Prefab | |
+| Prefab | Description |
 |---|---|
-| World / **Crate**, **Glass Pane** | Break when hurt. **Drops** is what may fall out. |
-| World / **Keypad** | For a wall. Set the **Code** and pick the **Door**, a closed sector. |
-| World / **Automatic Door** | Put it inside a closed sector. It opens when you come near. |
-| World / **Checkpoint** | Saves once, into the Autosave slot. |
-| World / **Jump Pad** | **Up** is how hard it throws. |
-| World / **Moving Platform** | **Move** is where it goes, up and down included. |
-| World / **Security Monitor** | Shows what the **Security Cameras** see. |
+| World / **Crate**, **Glass Pane** | Breakable objects. **Drops** lists the items they can drop. |
+| World / **Keypad** | Opens a door when the correct **Code** is entered. Set **Door** to a closed sector. |
+| World / **Automatic Door** | Opens when the player approaches. Place it inside a closed sector. |
+| World / **Checkpoint** | Saves the game to the Autosave slot, once |
+| World / **Jump Pad** | Launches the player into the air. **Up** sets the strength. |
+| World / **Moving Platform** | Moves back and forth. **Move** sets the destination, including height. |
+| World / **Security Monitor** | Displays the view from the level's **Security Cameras** |
 
 ## The Modern Player
 
-`Extras/Prefabs/Player/Modern Player` replaces the Player in a level. It can do what the Player can, and:
+`Extras/Prefabs/Player/Modern Player` replaces the Player in a level. It has all of the standard Player's abilities, plus:
 
-| Key | | Turn it off |
+| Key | Feature | How to disable it |
 |---|---|---|
-| **Space** twice | Double jump | Player Controller, **Air Jumps** 0 |
-| **C** | Crouch | Player Controller, **Can Crouch** |
-| **Q** | Dash | Dash script, **Can Dash** |
-| **T** | Flashlight | Flashlight script, **Has Flashlight** |
-| Mouse wheel | Next weapon, with a bar | ModernWeaponHolder script |
-| **R** | Reload the Service Pistol | |
+| **Space** while airborne | Double jump | Set **Air Jumps** to 0 on the Player Controller |
+| **C** | Crouch | Disable **Can Crouch** on the Player Controller |
+| **Q** | Dash | Disable **Can Dash** on the Dash script |
+| **T** | Flashlight | Disable **Has Flashlight** on the Flashlight script |
+| Mouse wheel | Switch weapons and show the weapon bar | Disable **Mouse Wheel** and **Weapon Bar** on the ModernWeaponHolder script |
+| **R** | Reload the Service Pistol | Remove the Service Pistol from **Weapons** |
 
-The **Service Pistol** shows how to make any weapon reload: it is the pistol with the **Magazine**
-script added, and an **Ammo Variable** of its own.
+The **Service Pistol** is an example of a weapon that reloads. It's a copy of the pistol with the **Magazine** script and its own
+**Ammo Variable**.
 
-The Modern Player is a copy. Changing the Player prefab doesn't change it.
+The Modern Player is a separate copy of the Player prefab, so changes to one don't affect the other.
 
 Next: back to the [guide's contents](README.md)

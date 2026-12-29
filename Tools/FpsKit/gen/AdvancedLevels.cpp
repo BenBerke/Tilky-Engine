@@ -1,6 +1,6 @@
 // "Advanced Levels": four levels, played in a row, that show what the kit's Extras can do.
-// They aren't part of the template: this puts them into any project that has the Extras,
-// in Assets/Levels/Advanced Levels. It writes only those four files and never the project's
+// This puts them into any project that has the Extras (the template is one), in
+// Assets/Levels/Advanced Levels. It writes only those four files and never the project's
 // level list. Running it again overwrites them, and what was changed in them by hand.
 //
 // Build: python -I build.py <build dir> <build dir>/advanced.exe AdvancedLevels.cpp

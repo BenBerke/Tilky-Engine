@@ -1,35 +1,35 @@
 # 9. Components, Events and Dispatches
 
-This page shows what's inside the things you've been placing, and how to connect them to each other without code.
+This page explains how the objects in your level are built, and how to connect them without writing code.
 
-## Components: what a thing is
+## Components
 
 An entity is a list of **components**, and each component gives it one ability.
 
 | Component | What it adds |
 |---|---|
 | **Transform** | A position, rotation and scale |
-| **Sprite** | A picture |
-| **Flipbook** | Animation for that picture |
-| **Collider** | A body that takes up space |
+| **Sprite** | A 2D image |
+| **Flipbook** | Sprite animations |
+| **Collider** | A shape used for collisions |
 | **Rigidbody** | Gravity and movement |
 | **Monster AI** | Health, and senses that notice the player |
 | **Pathfinder** | Walking around obstacles |
 | **Player Controller** | Keyboard and mouse control |
 | **Camera** | The view the game is seen through |
-| **Custom Script** | A piece of code |
+| **Custom Script** | Behaviour written in code |
 
-Double-click **Prefabs/Enemies/Zombie** to see one. A candle is only a Transform and a Sprite. A Zombie has more
-components, but it's the same kind of thing.
+A candle only needs a Transform and a Sprite, while an enemy uses many more components. Double-click **Prefabs/Enemies/Zombie** to
+see an example.
 
 **Add Component** at the bottom of the inspector adds one, and the **⋮** on a component removes it.
 
-The **Is Trigger** setting on a Collider is worth knowing. When it's off, things bump into the entity. When it's on, they
-pass through, but the entity notices. Pickups and walk-over triggers have it on.
+Colliders have an important setting called **Is Trigger**. When it's off, the entity is solid. When it's on, other entities can pass
+through it, but the contact is still detected. Pickups and walk-over triggers use this.
 
-## Events and dispatches: what a thing does
+## Events and dispatches
 
-**An event is something that happens. A dispatch is something to do about it.**
+**An event detects that something has happened. A dispatch is an action that runs in response.**
 
 ```
    EVENT                             DISPATCH
@@ -52,7 +52,55 @@ Open **Prefabs/Pickups/Health/Medikit** to see how they fit together. It has a *
 Below it are the dispatches named **Pick Up**. They add 25 to `Health`, play a sound, show a message and destroy the
 medikit. Several dispatches can share a name, and calling the name runs them all.
 
-## Connecting two things
+## Add an event and a dispatch, step by step
+
+This example makes a door open when the player walks into a room. You need a room and, next to it, a thin sector whose ceiling is at the same
+height as its floor. That's the closed door.
+
+**First, add the dispatch to the object that should do something.** Here, that's the door:
+
+1. Press **R** for Sector Mode and right-click the door's sector. Type `My Door` in **Name**, so you can find it in lists.
+2. In the inspector, open **Floor 1**, then **Dispatches**. On an entity or a wall, **Dispatches** is directly in the inspector.
+3. Click **Add dispatch...** and choose **Door**. It's added with the name `Door`. You can type another name in **Name**.
+4. Set **Door Type** to **Open and Stay**.
+
+**Then, add the event to the object that notices something.** Here, that's the room:
+
+5. Right-click the room's sector. Open **Floor 1**, then **Events**.
+6. Click **Add event...** and choose **Entity Enter**.
+7. Set the filter to **Include**, then add `Player` to **Filter Tags**. Only the player sets off the event now. Otherwise, enemies could open
+   the door too.
+8. Set **Tag** to **(no tag)**. New events are linked to the first event tag in the project, so without this step the event would also trigger
+   everything that uses that tag.
+9. Click **+ Add Direct Call**. In **Call**, choose **A specific sector...**, then pick `My Door` from the list below it or click **Pick** and click
+   the door on the map.
+10. In **Dispatch**, choose `Door`. The text below it should say **1 dispatch will run**. If it says **(missing)**, the target has no dispatch
+    with that name.
+
+Press **P** and walk into the room.
+
+### What to choose in Call
+
+| **Call** | Runs dispatches on |
+|---|---|
+| **This entity**, **This floor**, **This wall** | The object that has the event |
+| **A specific entity...**, **sector...**, **wall...**, **linedef...** | One object that you pick |
+| The entity that set off the event. The text depends on the event, such as **the entity that entered**. | Whatever caused the event, usually the player or an enemy |
+| **everything tagged...** | Every entity and floor with the tag you choose |
+
+Use **+ Add Direct Call** again to make the same event call something else as well.
+
+### React to a Lua Signal
+
+Scripts can send a named message to the whole level, called a **Lua Signal**. Many of the kit's prefabs do this. For example, **Boss Death** sends
+`Boss Death` when the last enemy of a kind dies. To react to one:
+
+1. Add the dispatch to the object that should do something, as above.
+2. On the same object, add a **Lua Signal** event.
+3. Type the signal's name in **Signal Name**, exactly as it's sent.
+4. Set **Tag** to **(no tag)** and click **+ Add Direct Call**. Leave **Call** on **This entity** or **This floor**, and choose the **Dispatch**.
+
+## Connecting events to dispatches
 
 An event can reach a dispatch in two ways.
 
@@ -110,7 +158,7 @@ that last from level to level. You'll find them in **Project Settings > Global E
 - A **Set Variable** dispatch can set one, or add to it.
 - A UI text can show one on the screen.
 
-## Doing things in order
+## Running dispatches in sequence
 
 Click **+ Add Next Dispatch** on a dispatch to run another one after it. You choose what to call, how long to wait and when to go on:
 **Always**, only if a **Variable** has a certain value, by **Chance**, or only if something **Has Tag**.

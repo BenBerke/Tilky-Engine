@@ -1,11 +1,11 @@
 # Material (.mat)
 
-A material is a small file that holds a picture and how it looks. Use one when you want the same
-picture in another color, bumps or highlights that react to Lights, parts that glow, bricks that seem to stick out, or want to change how many walls and sprites look from one place.
+A material combines a texture with settings that control how it looks. Use one to tint a texture, add bumps and highlights that react
+to Lights, make parts of it glow, or give it depth. Materials also let you change the appearance of many walls and sprites in one place.
 
-Materials are optional. A plain `.png` works everywhere, and most textures never need one.
+Materials are optional. Regular image files work everywhere, and most textures don't need a material.
 
-## Make one
+## Create a material
 
 1. In the Asset Browser, right-click a picture and choose **Create Material**. A `.mat` appears next
    to it and opens. (**Create > Material (.mat)** makes an empty one.)
@@ -22,17 +22,17 @@ small badge, and **Show: Materials** lists only them.
 | Setting | |
 |---|---|
 | **Texture** | The picture. It stays its own file, so you can keep editing it in your paint program. |
-| **Color** | Multiplies the picture. White leaves it as it is. The wall's or sprite's own color goes on top. |
-| **Normal Map** | A picture of the texture's bumps, usually blue and purple. Empty is flat. |
+| **Color** | Tints the texture. White leaves it unchanged. The wall's or sprite's own color is applied on top. |
+| **Normal Map** | An image that defines the texture's bumps, usually blue and purple. Leave it empty for a flat surface. |
 | **Normal Strength** | How deep the bumps look, 0 to 2. |
 | **Flip Up/Down** | Tick it if bumps look like dents. Normal maps made for DirectX have up and down swapped. |
-| **Specular Map** | A picture of which parts shine. White shines fully, black doesn't, and colors tint the highlight. Empty is all of it alike. |
+| **Specular Map** | An image that defines which parts are shiny. White is fully shiny, black isn't shiny, and colors tint the highlight. If empty, the whole texture is equally shiny. |
 | **Specular Strength** | How bright a Light's highlight is, 0 to 1. 0 is none. |
 | **Shininess** | Low is a wide, soft highlight. High is a small, sharp one. |
-| **Glow Map** | A picture of the parts that stay bright in the dark, in the color they glow. Black doesn't glow. |
-| **Glow Strength** | How bright they stay, 0 to 2. 0 is off, 1 is as the picture is. |
-| **Height Map** | A black and white picture of how deep each part is. White is the surface, black is the deepest. Empty is flat. |
-| **Depth** | How deep black looks, in world units, 0 to 16. 0 is off. |
+| **Glow Map** | An image that defines which parts glow in the dark, and in which color. Black areas don't glow. |
+| **Glow Strength** | The brightness of the glow, from 0 to 2. 0 is off, and 1 matches the image. |
+| **Height Map** | A grayscale image that defines the depth of each part. White is the surface and black is the deepest point. Leave it empty for a flat surface. |
+| **Depth** | The depth of the black areas, from 0 to 16 world units. 0 is off. |
 
 Everything else stays on the wall, floor or sprite: offset, scale, flip, scrolling and how
 see-through it is. One brick material fits every wall.
@@ -93,7 +93,7 @@ camera, as if it hung right in front of it. Good for a weapon on the HUD.
 
 ## Use it everywhere
 
-You made a material for a picture that is already on a hundred walls. Press **Use Everywhere...** in
+If a texture is already used throughout your project, you can replace it with its material in one step. Press **Use Everywhere...** in
 the material's window, or right-click the `.mat` in the Asset Browser and choose it there.
 
 - It lists every level, prefab, sector preset, UI layout and flipbook that shows the picture, and how
