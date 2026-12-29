@@ -584,8 +584,12 @@ namespace ModelLoader {
             for (size_t i = next++; i < model.textures.size(); i = next++) DecodeTexture(model.textures[i]);
         };
 
-        std::vector<std::jthread> helpers; // joined at the end
-        for (unsigned i = 1; i < std::min(CpuThreads::ForJob(model.textures.size()), 4u); ++i) helpers.emplace_back(decode);
+        // Joins its threads at the end. Not std::jthread: Apple's standard library doesn't have it.
+        struct Helpers {
+            std::vector<std::thread> threads;
+            ~Helpers() { for (std::thread& thread : threads) thread.join(); }
+        } helpers;
+        for (unsigned i = 1; i < std::min(CpuThreads::ForJob(model.textures.size()), 4u); ++i) helpers.threads.emplace_back(decode);
         decode();
     }
 
