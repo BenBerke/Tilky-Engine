@@ -147,8 +147,7 @@ namespace {
         std::map<std::string, std::size_t> counts;
         for (const BlockDef& def : defs) ++counts[def.category];
 
-        for (const BlockDef& def : defs) {
-            if (std::ranges::find(THIS_BLOCKS, def.key) != std::end(THIS_BLOCKS)) continue;
+        const auto folderOf = [&counts](const BlockDef& def) -> Folder& {
             Folder* folder = &*std::ranges::find(folders, SectionOf(def), &Folder::name);
             const std::string prefix = def.key.substr(0, def.key.find('.'));
             const bool ofType = prefix == "get" || prefix == "set" || (prefix == "call" && def.category != "flow");
@@ -158,8 +157,13 @@ namespace {
                 if (def.category != "Entity") folder = &folder->Sub(def.category); // has a header of its own
                 if (counts[def.category] >= SPLIT_TYPE_AT) folder = &folder->Sub(prefix);
             }
-            folder->blocks.push_back(&def);
-        }
+            return *folder;
+        };
+        for (const BlockDef& def : defs)
+            if (std::ranges::find(THIS_BLOCKS, def.key) == std::end(THIS_BLOCKS)) folderOf(def);
+        // The headers are as the API has them, the blocks under each by how much they are used.
+        for (const BlockDef* def : VS::BlocksByPriority())
+            if (std::ranges::find(THIS_BLOCKS, def->key) == std::end(THIS_BLOCKS)) folderOf(*def).blocks.push_back(def);
         std::erase_if(folders, [](const Folder& folder) { return folder.blocks.empty() && folder.folders.empty(); });
 
         // Types by name; events, maths and Get / Set / Actions keep their order.
@@ -522,7 +526,8 @@ namespace {
     // The blocks whose value fits, those that might only fit last.
     std::vector<VS::BlockPick> FindBlocksFor(const std::string& wanted, const std::string& search) {
         std::vector<VS::BlockPick> picks;
-        for (const BlockDef& def : VS::AllBlockDefs()) {
+        for (const BlockDef* each : VS::BlocksByPriority()) {
+            const BlockDef& def = *each;
             const VS::ChoiceDef* choice = nullptr;
             if (def.kind != BlockKind::Expression || !MatchesSearch(def, search, choice)) continue;
             if (const VS::BlockPick found{&def, choice}; choice && VS::TypesFit(found.Gives(), wanted)) picks.push_back(found);
@@ -826,8 +831,8 @@ void VisualScriptEditor::DrawPalette(Document& document) {
 
             if (!document.paletteSearch.empty()) {
                 const VS::ChoiceDef* choice = nullptr;
-                for (const BlockDef& def : VS::AllBlockDefs())
-                    if (MatchesSearch(def, document.paletteSearch, choice)) row(def, choice);
+                for (const BlockDef* def : VS::BlocksByPriority())
+                    if (MatchesSearch(*def, document.paletteSearch, choice)) row(*def, choice);
             }
             else for (const Folder& folder : PaletteFolders()) DrawFolder(folder, true, row);
 
@@ -1528,12 +1533,7 @@ void VisualScriptEditor::HandleMouse(Document& document, const bool hovered, con
                 document.slotIndex = block.parameters.size() - 1;
                 document.openParameterPopup = true;
             }
-            else if (VS::FindBlockDef(block.def)->inPairs) {
-                std::string key = "key";
-                for (int i = 2; std::ranges::find(block.inputs, VS::Input(key)) != block.inputs.end(); ++i) key = "key" + std::to_string(i);
-                block.inputs.emplace_back(std::move(key));
-                block.inputs.emplace_back(0.0);
-            }
+            else if (VS::FindBlockDef(block.def)->inPairs) block.inputs.resize(block.inputs.size() + 2);
             else block.inputs.emplace_back(std::string());
             document.touched = true;
         }
@@ -2019,7 +2019,16 @@ void VisualScriptEditor::DrawSlotPopup(Document& document) {
 
         const bool isLiteral = std::holds_alternative<double>(input) || std::holds_alternative<bool>(input) || std::holds_alternative<std::string>(input);
         if (isLiteral && (ImGui::IsWindowAppearing() || std::exchange(document.focusLiteral, false))) ImGui::SetKeyboardFocusHere();
-        if (isLiteral) {
+        // A dictionary's key is mostly text: a blank one can be typed in right away.
+        const bool isKey = VS::FindBlockDef(block->def)->inPairs && document.slotIndex % 2 == 0;
+        if (isKey && std::holds_alternative<std::monostate>(input)) input = std::string();
+        if (std::string* key = isKey ? std::get_if<std::string>(&input) : nullptr) {
+            if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+            ImGui::SetNextItemWidth(220.0f);
+            if (ImGui::InputText("##key", key, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll)) ImGui::CloseCurrentPopup();
+            if (ImGui::IsItemEdited()) document.touched = true;
+        }
+        else if (isLiteral) {
             if (EditLiteral(input, wanted)) document.touched = true;
             if (std::holds_alternative<double>(input) && ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Enter)) ImGui::CloseCurrentPopup();
         }
@@ -2220,8 +2229,8 @@ void VisualScriptEditor::DrawAddMenu(Document& document) {
         };
         const VS::ChoiceDef* choice = nullptr;
         if (document.addSearch.empty()) for (const Folder& folder : PaletteFolders()) DrawFolder(folder, true, row);
-        else for (const BlockDef& def : VS::AllBlockDefs())
-            if (MatchesSearch(def, document.addSearch, choice)) row(def, choice);
+        else for (const BlockDef* def : VS::BlocksByPriority())
+            if (MatchesSearch(*def, document.addSearch, choice)) row(*def, choice);
     }
     ImGui::EndChild();
 

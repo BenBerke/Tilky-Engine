@@ -42,7 +42,8 @@ public <type> <name> = <default>
 ## Lists and dictionaries
 
 A public list or dictionary holds any number of values. In the inspector it folds out: **+ Add** makes a
-row, dragging a row by its number moves it, and its **⋮** menu duplicates or deletes it.
+row, dragging a row by its number moves it, and its **⋮** menu duplicates or deletes it. **↺** brings back
+the values written in the script: changing those doesn't change objects that already have the script.
 
 ```lua
 public number[] waveSizes = {3, 5, 8}

@@ -978,6 +978,8 @@ set(TILKY_SHARED_SUPPORT_SOURCES
         src/Editor/VS/VSBlocks.cpp
         Headers/Editor/VS/VSMerge.hpp
         src/Editor/VS/VSMerge.cpp
+        Headers/Editor/VS/VSPriority.hpp
+        src/Editor/VS/VSPriority.cpp
         Headers/Editor/VS/VSCompiler.hpp
         src/Editor/VS/VSCompiler.cpp
         Headers/Editor/VS/VSFile.hpp

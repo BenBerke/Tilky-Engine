@@ -91,7 +91,7 @@ namespace VS {
         bool isCall = false;           // Expression that can be a statement too
         bool returnsSeveral = false;   // only the first value is used
         bool needsLoop = false;        // break, continue
-        bool inPairs = false;          // no slots, but any number of inputs: a key, its value, a key...
+        bool inPairs = false;          // no slots, but any number of inputs: a key, its value, a key...; a blank pair doesn't count
         // The engine's blocks: what DisplayText makes their text from, in the current language.
         std::string textPattern;   // a localisation key whose text has [name] and [type], or empty: just textName
         std::string textName, textType;
@@ -103,6 +103,9 @@ namespace VS {
     // (LevelSystem::EnsureScriptingInitialized). Addresses stay valid.
     [[nodiscard]] const std::deque<BlockDef>& AllBlockDefs();
     [[nodiscard]] const BlockDef* FindBlockDef(std::string_view key);
+
+    // The same blocks, the most used first (VSPriority.hpp): for lists.
+    [[nodiscard]] const std::vector<const BlockDef*>& BlocksByPriority();
 
     // A block from before alike blocks were merged (VSMerge.hpp) becomes the
     // merged one. Blocks that are up to date stay as they are.
@@ -150,6 +153,9 @@ namespace VS {
     // Whether `input` may go into slot `slotIndex` of `block`: what the canvas
     // asks before it lets go of a block, and the compiler again.
     [[nodiscard]] bool InputFits(const Graph& graph, const Block& block, std::size_t slotIndex, const Input& input);
+
+    // Whether nothing is filled in yet at input `index` of an inPairs block: "" is no key.
+    [[nodiscard]] bool IsBlankInPair(const Block& block, std::size_t index);
 
     // The slot an input belongs to; the inputs past the end belong to a
     // variadic last slot. A call of the script's own function has one per

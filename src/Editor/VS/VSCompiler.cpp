@@ -368,6 +368,10 @@ namespace {
             if (def.inPairs) {
                 std::string entries;
                 for (std::size_t i = 0; i < block.inputs.size(); i += 2) {
+                    if (IsBlankInPair(block, i)) {
+                        if (!IsBlankInPair(block, i + 1)) Fail(block.id, static_cast<int>(i), "missing_input", "key");
+                        continue;
+                    }
                     entries += entries.empty() ? "[" : ", [";
                     entries += InputCode(block, i) + "] = ";
                     entries += InputCode(block, i + 1);

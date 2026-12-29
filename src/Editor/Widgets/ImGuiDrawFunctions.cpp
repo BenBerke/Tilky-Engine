@@ -605,12 +605,13 @@ namespace {
         return changed;
     }
 
-    void DrawScriptListEditor(const ScriptFieldType &type, const std::string &label, ScriptValue &value);
+    void DrawScriptListEditor(const ScriptFieldType &type, const std::string &label, ScriptValue &value, const ScriptValue *original);
 
     // Script public-field editor. Dispatches on the field's schema type
     // (from the script's `public` declarations - see LuaScriptCompiler) to
-    // the matching typed control.
-    void DrawScriptValueEditor(const ScriptFieldType &field, const std::string &label, ScriptValue &value) {
+    // the matching typed control. `original`: what a list starts as in the
+    // script, for a button that brings that back.
+    void DrawScriptValueEditor(const ScriptFieldType &field, const std::string &label, ScriptValue &value, const ScriptValue *original = nullptr) {
         switch (field.type) {
             case ScriptValueType::Int: {
                 int *iv = std::get_if<int>(&value);
@@ -719,7 +720,7 @@ namespace {
             }
             case ScriptValueType::List:
             case ScriptValueType::Dictionary:
-                DrawScriptListEditor(field, label, value);
+                DrawScriptListEditor(field, label, value, original);
                 break;
         }
     }
@@ -808,15 +809,24 @@ namespace {
 
     bool IsScriptList(const ScriptFieldType &type) { return type.type == ScriptValueType::List || type.type == ScriptValueType::Dictionary; }
 
+    void AddScriptListItem(const ScriptFieldType &type, ScriptValue &value) {
+        if (ScriptListValue *list = std::get_if<ScriptListValue>(&value)) list->items.push_back({EmptyScriptValue(type.arguments[0])});
+        else if (ScriptDictionaryValue *dictionary = std::get_if<ScriptDictionaryValue>(&value))
+            if (std::optional<ScriptValue> key = UnusedScriptKey(type.arguments[0], *dictionary))
+                dictionary->entries.push_back({std::move(*key), EmptyScriptValue(type.arguments[1])});
+    }
+
     // A list's or dictionary's own line: a triangle, its name if it has one,
-    // what is in it while it is folded, and its size. True when it is open.
-    bool DrawScriptListHeader(const ScriptFieldType &type, const std::string &label, const ScriptValue &value) {
+    // what is in it while it is folded, and its size. One in another list has
+    // no name, and a + here. True when it is open.
+    bool DrawScriptListHeader(const ScriptFieldType &type, const std::string &label, ScriptValue &value, const ScriptValue *original = nullptr) {
         const ScriptListValue *list = std::get_if<ScriptListValue>(&value);
         const ScriptDictionaryValue *dictionary = std::get_if<ScriptDictionaryValue>(&value);
         const std::size_t count = list != nullptr ? list->items.size() : dictionary != nullptr ? dictionary->entries.size() : 0;
 
         const std::string shown(label.c_str(), ImGui::FindRenderedTextEnd(label.c_str())); // what is after a ## isn't
         const float valueX = ImGui::GetCursorScreenPos().x + ImGuiDrawFunctions::ValueColumnOffset();
+        const ImGuiID openID = ImGui::GetID("##list");
         const bool open = ImGuiDrawFunctions::MiniHeader("##list");
         if (open) ImGui::TreePop();
 
@@ -827,6 +837,22 @@ namespace {
         const std::string size = std::to_string(count);
         const float sizeX = max.x - ImGui::CalcTextSize(size.c_str()).x - ImGui::GetStyle().FramePadding.x;
 
+        // The button left of the size.
+        const float buttonSize = ImGui::GetFrameHeight();
+        const bool canReset = original != nullptr && !(value == *original);
+        const bool hasButton = shown.empty() || canReset;
+        const float textEnd = sizeX - gap - (hasButton ? buttonSize : 0.0f);
+        bool add = false, reset = false;
+        if (hasButton) {
+            ImGui::SameLine();
+            ImGui::SetCursorScreenPos(ImVec2(textEnd, min.y));
+            if (canReset) reset = ImGuiDrawFunctions::ResetIconButton("reset");
+            else {
+                add = ImGui::Button("+##add", ImVec2(buttonSize, buttonSize));
+                ImGuiDrawFunctions::Tooltip(Localisation::Get("editor.script_list.add").c_str());
+            }
+        }
+
         ImDrawList *drawList = ImGui::GetWindowDrawList();
         const auto text = [&](const float x, const float end, const std::string &content, const ImGuiCol color) {
             if (end <= x) return;
@@ -835,21 +861,28 @@ namespace {
             drawList->PopClipRect();
         };
         const bool summary = !open && count > 0;
-        text(labelX, summary && !shown.empty() ? std::min(valueX, sizeX) - gap : sizeX - gap, shown, ImGuiCol_Text);
-        if (summary) text(shown.empty() ? labelX : std::max(valueX, labelX), sizeX - gap, DescribeScriptValue(type, value), ImGuiCol_TextDisabled);
+        text(labelX, summary && !shown.empty() ? std::min(valueX, textEnd) - gap : textEnd, shown, ImGuiCol_Text);
+        if (summary) text(shown.empty() ? labelX : std::max(valueX, labelX), textEnd - gap, DescribeScriptValue(type, value), ImGuiCol_TextDisabled);
         drawList->AddText(ImVec2(sizeX, textY), ImGui::GetColorU32(ImGuiCol_TextDisabled), size.c_str());
+
+        if (add) {
+            AddScriptListItem(type, value);
+            ImGui::GetStateStorage()->SetInt(openID, 1);
+        }
+        if (reset) value = *original;
         return open;
     }
 
-    void DrawScriptListRows(const ScriptFieldType &type, const std::string &name, ScriptValue &value);
+    void DrawScriptListRows(const ScriptFieldType &type, const std::string &name, ScriptValue &value, bool addButton);
 
-    void DrawScriptListEditor(const ScriptFieldType &type, const std::string &label, ScriptValue &value) {
+    void DrawScriptListEditor(const ScriptFieldType &type, const std::string &label, ScriptValue &value, const ScriptValue *original) {
         if (!ScriptValueFits(value, type)) return;
         ImGui::PushID(ImGui::GetID(label.c_str()));
-        if (DrawScriptListHeader(type, label, value)) {
+        if (DrawScriptListHeader(type, label, value, original)) {
             const float indent = ImGui::GetStyle().IndentSpacing * 0.5f;
             ImGui::Indent(indent);
-            DrawScriptListRows(type, std::string(label.c_str(), ImGui::FindRenderedTextEnd(label.c_str())), value);
+            const std::string shown(label.c_str(), ImGui::FindRenderedTextEnd(label.c_str()));
+            DrawScriptListRows(type, shown, value, !shown.empty());
             ImGui::Unindent(indent);
         }
         ImGui::PopID();
@@ -875,7 +908,7 @@ namespace {
 
     // One row per value, with a menu to move, duplicate or delete it. Rows can be
     // dragged by their number. What is in a row can be a list again.
-    void DrawScriptListRows(const ScriptFieldType &type, const std::string &name, ScriptValue &value) {
+    void DrawScriptListRows(const ScriptFieldType &type, const std::string &name, ScriptValue &value, const bool addButton) {
         ScriptListValue *list = std::get_if<ScriptListValue>(&value);
         ScriptDictionaryValue *dictionary = std::get_if<ScriptDictionaryValue>(&value);
         const ScriptFieldType &itemType = type.arguments.back();
@@ -970,7 +1003,7 @@ namespace {
                     // Under both, or there would be no room for them.
                     if (open) {
                         ImGui::PushID("value");
-                        DrawScriptListRows(itemType, DescribeScriptKey(type.arguments[0], key), item);
+                        DrawScriptListRows(itemType, DescribeScriptKey(type.arguments[0], key), item, false);
                         ImGui::PopID();
                     }
                 }
@@ -993,9 +1026,12 @@ namespace {
         }
 
         const std::optional<ScriptValue> newKey = dictionary != nullptr ? UnusedScriptKey(type.arguments[0], *dictionary) : std::nullopt;
-        ImGui::BeginDisabled(dictionary != nullptr && !newKey);
-        const bool added = ImGui::Button(("+ " + Localisation::Get("editor.script_list.add")).c_str(), ImVec2(-FLT_MIN, 0.0f));
-        ImGui::EndDisabled();
+        bool added = false;
+        if (addButton) {
+            ImGui::BeginDisabled(dictionary != nullptr && !newKey);
+            added = ImGui::Button(("+ " + Localisation::Get("editor.script_list.add")).c_str(), ImVec2(-FLT_MIN, 0.0f));
+            ImGui::EndDisabled();
+        }
 
         const auto apply = [&](auto &rows) {
             const auto row = [&](const std::size_t index) { return rows.begin() + static_cast<std::ptrdiff_t>(index); };
@@ -1011,13 +1047,9 @@ namespace {
             }
             else if (removed) rows.erase(row(*removed));
         };
-        if (list != nullptr) {
-            apply(list->items);
-            if (added) list->items.push_back({EmptyScriptValue(itemType)});
-        } else {
-            apply(dictionary->entries);
-            if (added) dictionary->entries.push_back({*newKey, EmptyScriptValue(itemType)});
-        }
+        if (list != nullptr) apply(list->items);
+        else apply(dictionary->entries);
+        if (added) AddScriptListItem(type, value);
     }
 
 } // anonymous namespace
@@ -6511,7 +6543,7 @@ namespace ImGuiDrawFunctions {
             }
 
             PrefabField prefabField("publicValues/" + field.name);
-            DrawScriptValueEditor(field, field.displayName, valueIt->second);
+            DrawScriptValueEditor(field, field.displayName, valueIt->second, &field.defaultValue);
         }
 
         EndSection();

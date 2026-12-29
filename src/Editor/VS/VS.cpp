@@ -34,7 +34,7 @@ namespace VS {
         }
         for (std::size_t i = 0; i < block.inputs.size(); ++i)
             if (blockDef->slots[i].kind == SlotKind::Value) block.inputs[i] = SlotOf(*this, block, i)->defaultInput;
-        if (blockDef->inPairs) block.inputs = {std::string("key"), 0.0}; // one entry, to show what goes in
+        if (blockDef->inPairs) block.inputs.resize(2); // a blank entry, to show what goes in
         block.bodies.assign(blockDef->bodies.size(), INVALID_ID);
 
         // A new function gets a free name; a new call, a function there is.

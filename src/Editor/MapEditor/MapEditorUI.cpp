@@ -4480,249 +4480,159 @@ namespace {
         const bool windowVisible = ImGui::Begin(Get("editor.project_settings").c_str(), &projectSettingsOpen);
 
         if (windowVisible) {
-            // ---- Current level name -------------------------------------------
-            SectionHeader(Get("editor.project.current_level").c_str());
-            ImGui::Separator();
-            ImGui::Spacing();
+            // A section closed this frame is drawn once more, so a value still
+            // being typed in it gets saved.
+            const auto section = [](const char *titleKey, const char *id, const char *tooltipKey = nullptr) {
+                return SettingsSection(titleKey, id, true, tooltipKey) || ImGui::IsItemToggledOpen();
+            };
 
-            static char levelNameBuf[64] = "";
-            static std::string lastSyncedMap;
+            if (section("editor.project.current_level", "CurrentLevel")) {
+                static char levelNameBuf[64] = "";
+                static std::string lastSyncedMap;
 
-            if (lastSyncedMap != Editor::currentMap) {
-                std::strncpy(levelNameBuf, Editor::currentMap.c_str(), sizeof(levelNameBuf) - 1);
-                levelNameBuf[sizeof(levelNameBuf) - 1] = '\0';
-                lastSyncedMap = Editor::currentMap;
-            }
+                if (lastSyncedMap != Editor::currentMap) {
+                    std::strncpy(levelNameBuf, Editor::currentMap.c_str(), sizeof(levelNameBuf) - 1);
+                    levelNameBuf[sizeof(levelNameBuf) - 1] = '\0';
+                    lastSyncedMap = Editor::currentMap;
+                }
 
-            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+                ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
 
-            if (ImGui::InputText(("##" + Get("editor.level_name")).c_str(), levelNameBuf, IM_ARRAYSIZE(levelNameBuf))) {
-                Editor::currentMap = levelNameBuf;
-                lastSyncedMap = Editor::currentMap;
-                hasUnsavedChanges = true;
-            }
+                if (ImGui::InputText(("##" + Get("editor.level_name")).c_str(), levelNameBuf, IM_ARRAYSIZE(levelNameBuf))) {
+                    Editor::currentMap = levelNameBuf;
+                    lastSyncedMap = Editor::currentMap;
+                    hasUnsavedChanges = true;
+                }
 
-            HoverTooltip(Get("editor.tooltip.level_name").c_str());
+                HoverTooltip(Get("editor.tooltip.level_name").c_str());
 
-            ImGui::Spacing();
-
-            if (FullWidthButton(Get("editor.create_level").c_str())) createLevelModalRequested = true;
-
-            HoverTooltip(Get("editor.tooltip.create_level").c_str());
-
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            // ---- Level list ---------------------------------------------------
-            SectionHeader(Get("editor.project.levels").c_str());
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextDisabled("%s", Get("editor.project.levels_hint").c_str());
-            ImGui::PopTextWrapPos();
-
-            DrawLevelsChildPanel();
-
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            // ---- Tags -----------------------------------------------------------
-            SectionHeader(Get("editor.project.tags").c_str());
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            DrawTagsSection(TagRegistry::TagKind::NORMAL);
-
-            ImGui::Spacing();
-            SectionHeader(Get("editor.project.event_tags").c_str());
-            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-            ImGui::TextWrapped("%s", Get("editor.project.event_tags_hint").c_str());
-            ImGui::PopStyleColor();
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            DrawTagsSection(TagRegistry::TagKind::EVENT);
-
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            // ---- Global event variables -------------------------------------
-            SectionHeader(Get("editor.project.variables").c_str());
-            HoverTooltip(Get("editor.tooltip.project.variables").c_str());
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            DrawGlobalEventVariables();
-
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            // ---- UI ---------------------------------------------------------------
-            SectionHeader(Get("editor.project.ui").c_str());
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            // Saved to project.tilky when the edit is finished, not every keystroke.
-            static float referenceHeightEdit = ProjectManager::DEFAULT_UI_REFERENCE_HEIGHT;
-            static bool editingReferenceHeight = false;
-            if (!editingReferenceHeight) referenceHeightEdit = ProjectManager::GetUIReferenceHeight();
-
-            ImGui::SetNextItemWidth(120.0f);
-            ImGui::DragFloat(Get("editor.project.ui_reference_height").c_str(), &referenceHeightEdit, 1.0f, 0.0f, 0.0f, "%.0f");
-            editingReferenceHeight = ImGui::IsItemActive();
-            if (ImGui::IsItemDeactivatedAfterEdit() && !ProjectManager::SetUIReferenceHeight(referenceHeightEdit))
-                ShowNotification(Get("editor.project.ui_reference_height_failed").c_str(), /*isError=*/true);
-            HoverTooltip(Get("editor.tooltip.project.ui_reference_height").c_str());
-
-            bool scaleWithScreen = ProjectManager::GetUIScaleWithScreen();
-            if (ImGui::Checkbox(Get("editor.project.ui_scale_with_screen").c_str(), &scaleWithScreen) &&
-                !ProjectManager::SetUIScaleWithScreen(scaleWithScreen))
-                ShowNotification(Get("editor.project.ui_scale_with_screen_failed").c_str(), /*isError=*/true);
-            HoverTooltip(Get("editor.tooltip.project.ui_scale_with_screen").c_str());
-
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            // ---- Message templates --------------------------------------------------
-            SectionHeader(Get("editor.project.message_templates").c_str());
-            HoverTooltip(Get("editor.tooltip.project.message_templates").c_str());
-            ImGui::Separator();
-            ImGui::Spacing();
-            DrawMessageTemplateSettings();
-
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            // ---- Textures ---------------------------------------------------------
-            SectionHeader(Get("editor.project.textures").c_str());
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            // Saved to project.tilky when the edit is finished, not every keystroke.
-            static float texelsPerUnitEdit = ProjectManager::DEFAULT_TEXELS_PER_UNIT;
-            static bool editingTexelsPerUnit = false;
-            if (!editingTexelsPerUnit) texelsPerUnitEdit = ProjectManager::GetTexelsPerUnit();
-
-            ImGui::SetNextItemWidth(120.0f);
-            ImGui::DragFloat(Get("editor.project.texels_per_unit").c_str(), &texelsPerUnitEdit, 0.01f, 0.0f, 0.0f, "%.2f");
-            editingTexelsPerUnit = ImGui::IsItemActive();
-            if (ImGui::IsItemDeactivatedAfterEdit() && !ProjectManager::SetTexelsPerUnit(texelsPerUnitEdit))
-                ShowNotification(Get("editor.project.texels_per_unit_failed").c_str(), /*isError=*/true);
-            HoverTooltip(Get("editor.tooltip.project.texels_per_unit").c_str());
-
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            // ---- Scripting ----------------------------------------------------------
-            SectionHeader(Get("editor.project.scripting").c_str());
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            // Saved to project.tilky when the edit is finished, not every keystroke.
-            static float fixedUpdateRateEdit = ProjectManager::DEFAULT_FIXED_UPDATE_RATE;
-            static bool editingFixedUpdateRate = false;
-            if (!editingFixedUpdateRate) fixedUpdateRateEdit = ProjectManager::GetFixedUpdateRate();
-
-            ImGui::SetNextItemWidth(120.0f);
-            ImGui::DragFloat(Get("editor.project.fixed_update_rate").c_str(), &fixedUpdateRateEdit, 1.0f,
-                             ProjectManager::MIN_FIXED_UPDATE_RATE, ProjectManager::MAX_FIXED_UPDATE_RATE, "%.0f Hz");
-            editingFixedUpdateRate = ImGui::IsItemActive();
-            if (ImGui::IsItemDeactivatedAfterEdit() && !ProjectManager::SetFixedUpdateRate(fixedUpdateRateEdit))
-                ShowNotification(Get("editor.project.fixed_update_rate_failed").c_str(), /*isError=*/true);
-            HoverTooltip(Get("editor.tooltip.project.fixed_update_rate").c_str());
-
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            // ---- MIDI ---------------------------------------------------------------
-            SectionHeader(Get("editor.project.midi").c_str());
-            HoverTooltip(Get("editor.tooltip.project.midi").c_str());
-            ImGui::Separator();
-            ImGui::Spacing();
-            DrawMidiSettings();
-
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            // ---- Automap ----------------------------------------------------------
-            SectionHeader(Get("editor.project.automap").c_str());
-            HoverTooltip(Get("editor.tooltip.project.automap").c_str());
-            ImGui::Separator();
-            ImGui::Spacing();
-            DrawAutomapSettings();
-
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            // ---- Default assets -----------------------------------------------------
-            SectionHeader(Get("editor.project.default_assets").c_str());
-            HoverTooltip(Get("editor.tooltip.project.default_assets").c_str());
-            ImGui::Separator();
-            ImGui::Spacing();
-            DrawDefaultAssetsSettings();
-
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            // ---- Game window (exported games) -------------------------------------
-            SectionHeader(Get("editor.project.game_window").c_str());
-            HoverTooltip(Get("editor.tooltip.project.game_window").c_str());
-            ImGui::Separator();
-            ImGui::Spacing();
-            DrawGameWindowSettings();
-
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            // ---- Asset loading (exported games) ------------------------------------
-            SectionHeader(Get("editor.project.asset_loading").c_str());
-            HoverTooltip(Get("editor.tooltip.project.asset_loading").c_str());
-            ImGui::Separator();
-            ImGui::Spacing();
-            DrawAssetLoadingSettings();
-
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            // ---- Saves ------------------------------------------------------------
-            SectionHeader(Get("editor.project.saves").c_str());
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            if (FullWidthButton(Get("editor.project.clear_saves").c_str())) ImGui::OpenPopup("##ClearSavesConfirm");
-            HoverTooltip(Get("editor.tooltip.project.clear_saves").c_str());
-
-            if (ImGui::BeginPopupModal("##ClearSavesConfirm", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-                ImGui::Text("%s", Get("editor.project.clear_saves_confirm").c_str());
                 ImGui::Spacing();
 
-                PushDangerStyle();
-                if (ImGui::Button(Get("editor.project.clear_saves").c_str())) {
-                    SaveSystem::ClearProjectSaves();
-                    ShowNotification(Get("editor.project.saves_cleared").c_str());
-                    ImGui::CloseCurrentPopup();
+                if (FullWidthButton(Get("editor.create_level").c_str())) createLevelModalRequested = true;
+
+                HoverTooltip(Get("editor.tooltip.create_level").c_str());
+            }
+
+            if (section("editor.project.levels", "Levels")) {
+                ImGui::PushTextWrapPos(0.0f);
+                ImGui::TextDisabled("%s", Get("editor.project.levels_hint").c_str());
+                ImGui::PopTextWrapPos();
+
+                DrawLevelsChildPanel();
+            }
+
+            if (section("editor.project.tags", "Tags")) {
+                DrawTagsSection(TagRegistry::TagKind::NORMAL);
+            }
+
+            if (section("editor.project.event_tags", "EventTags")) {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                ImGui::TextWrapped("%s", Get("editor.project.event_tags_hint").c_str());
+                ImGui::PopStyleColor();
+                ImGui::Spacing();
+
+                DrawTagsSection(TagRegistry::TagKind::EVENT);
+            }
+
+            if (section("editor.project.variables", "Variables", "editor.tooltip.project.variables")) {
+                DrawGlobalEventVariables();
+            }
+
+            if (section("editor.project.ui", "Ui")) {
+                // Saved to project.tilky when the edit is finished, not every keystroke.
+                static float referenceHeightEdit = ProjectManager::DEFAULT_UI_REFERENCE_HEIGHT;
+                static bool editingReferenceHeight = false;
+                if (!editingReferenceHeight) referenceHeightEdit = ProjectManager::GetUIReferenceHeight();
+
+                ImGui::SetNextItemWidth(120.0f);
+                ImGui::DragFloat(Get("editor.project.ui_reference_height").c_str(), &referenceHeightEdit, 1.0f, 0.0f, 0.0f, "%.0f");
+                editingReferenceHeight = ImGui::IsItemActive();
+                if (ImGui::IsItemDeactivatedAfterEdit() && !ProjectManager::SetUIReferenceHeight(referenceHeightEdit))
+                    ShowNotification(Get("editor.project.ui_reference_height_failed").c_str(), /*isError=*/true);
+                HoverTooltip(Get("editor.tooltip.project.ui_reference_height").c_str());
+
+                bool scaleWithScreen = ProjectManager::GetUIScaleWithScreen();
+                if (ImGui::Checkbox(Get("editor.project.ui_scale_with_screen").c_str(), &scaleWithScreen) &&
+                    !ProjectManager::SetUIScaleWithScreen(scaleWithScreen))
+                    ShowNotification(Get("editor.project.ui_scale_with_screen_failed").c_str(), /*isError=*/true);
+                HoverTooltip(Get("editor.tooltip.project.ui_scale_with_screen").c_str());
+            }
+
+            if (section("editor.project.message_templates", "MessageTemplates", "editor.tooltip.project.message_templates")) {
+                DrawMessageTemplateSettings();
+            }
+
+            if (section("editor.project.textures", "Textures")) {
+                // Saved to project.tilky when the edit is finished, not every keystroke.
+                static float texelsPerUnitEdit = ProjectManager::DEFAULT_TEXELS_PER_UNIT;
+                static bool editingTexelsPerUnit = false;
+                if (!editingTexelsPerUnit) texelsPerUnitEdit = ProjectManager::GetTexelsPerUnit();
+
+                ImGui::SetNextItemWidth(120.0f);
+                ImGui::DragFloat(Get("editor.project.texels_per_unit").c_str(), &texelsPerUnitEdit, 0.01f, 0.0f, 0.0f, "%.2f");
+                editingTexelsPerUnit = ImGui::IsItemActive();
+                if (ImGui::IsItemDeactivatedAfterEdit() && !ProjectManager::SetTexelsPerUnit(texelsPerUnitEdit))
+                    ShowNotification(Get("editor.project.texels_per_unit_failed").c_str(), /*isError=*/true);
+                HoverTooltip(Get("editor.tooltip.project.texels_per_unit").c_str());
+            }
+
+            if (section("editor.project.scripting", "Scripting")) {
+                // Saved to project.tilky when the edit is finished, not every keystroke.
+                static float fixedUpdateRateEdit = ProjectManager::DEFAULT_FIXED_UPDATE_RATE;
+                static bool editingFixedUpdateRate = false;
+                if (!editingFixedUpdateRate) fixedUpdateRateEdit = ProjectManager::GetFixedUpdateRate();
+
+                ImGui::SetNextItemWidth(120.0f);
+                ImGui::DragFloat(Get("editor.project.fixed_update_rate").c_str(), &fixedUpdateRateEdit, 1.0f,
+                                 ProjectManager::MIN_FIXED_UPDATE_RATE, ProjectManager::MAX_FIXED_UPDATE_RATE, "%.0f Hz");
+                editingFixedUpdateRate = ImGui::IsItemActive();
+                if (ImGui::IsItemDeactivatedAfterEdit() && !ProjectManager::SetFixedUpdateRate(fixedUpdateRateEdit))
+                    ShowNotification(Get("editor.project.fixed_update_rate_failed").c_str(), /*isError=*/true);
+                HoverTooltip(Get("editor.tooltip.project.fixed_update_rate").c_str());
+            }
+
+            if (section("editor.project.midi", "Midi", "editor.tooltip.project.midi")) {
+                DrawMidiSettings();
+            }
+
+            if (section("editor.project.automap", "Automap", "editor.tooltip.project.automap")) {
+                DrawAutomapSettings();
+            }
+
+            if (section("editor.project.default_assets", "DefaultAssets", "editor.tooltip.project.default_assets")) {
+                DrawDefaultAssetsSettings();
+            }
+
+            if (section("editor.project.game_window", "GameWindow", "editor.tooltip.project.game_window")) {
+                DrawGameWindowSettings();
+            }
+
+            if (section("editor.project.asset_loading", "AssetLoading", "editor.tooltip.project.asset_loading")) {
+                DrawAssetLoadingSettings();
+            }
+
+            if (section("editor.project.saves", "Saves")) {
+                if (FullWidthButton(Get("editor.project.clear_saves").c_str())) ImGui::OpenPopup("##ClearSavesConfirm");
+                HoverTooltip(Get("editor.tooltip.project.clear_saves").c_str());
+
+                if (ImGui::BeginPopupModal("##ClearSavesConfirm", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+                    ImGui::Text("%s", Get("editor.project.clear_saves_confirm").c_str());
+                    ImGui::Spacing();
+
+                    PushDangerStyle();
+                    if (ImGui::Button(Get("editor.project.clear_saves").c_str())) {
+                        SaveSystem::ClearProjectSaves();
+                        ShowNotification(Get("editor.project.saves_cleared").c_str());
+                        ImGui::CloseCurrentPopup();
+                    }
+                    PopDangerStyle();
+
+                    ImGui::SameLine();
+
+                    if (ImGui::Button(Get("common.cancel").c_str(), ImVec2(80.0f, 0.0f))) ImGui::CloseCurrentPopup();
+
+                    ImGui::EndPopup();
                 }
-                PopDangerStyle();
-
-                ImGui::SameLine();
-
-                if (ImGui::Button(Get("common.cancel").c_str(), ImVec2(80.0f, 0.0f))) ImGui::CloseCurrentPopup();
-
-                ImGui::EndPopup();
             }
 
             //todo TILKYTODO make an editor settings menu

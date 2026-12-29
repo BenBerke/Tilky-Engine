@@ -68,7 +68,7 @@ Make a few entities with a **Light**, and untick them in the inspector so they s
 
 ## A price list
 
-A function that looks up what something costs, with a dictionary filled in the inspector.
+A function that looks up what something costs, with a dictionary.
 
 ![The price list's blocks](images/visual-scripting-shop.png)
 
@@ -80,6 +80,6 @@ A function that looks up what something costs, with a dictionary filled in the i
 
 1. Add the `function` block, name it `PriceOf`, and give it a parameter `item` of type `string`.
 2. If the dictionary has the item, it returns its price and stops there. Otherwise it goes on and returns `0`.
-3. `On Start` tries it out: with a key `apple` and the value `5` in the inspector, the console says `An apple costs 5`.
+3. `On Start` tries it out: with a key `apple` and the value `5` under **Starts as**, the console says `An apple costs 5`.
 
 Another script can ask for a price with `call PriceOf of script ... with "apple"`.

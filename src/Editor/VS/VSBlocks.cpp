@@ -1,5 +1,6 @@
 #include "Headers/Editor/VS/VSBlocks.hpp"
 #include "Headers/Editor/VS/VSMerge.hpp"
+#include "Headers/Editor/VS/VSPriority.hpp"
 
 #include <algorithm>
 #include <unordered_map>
@@ -398,6 +399,20 @@ const BlockDef* FindBlockDef(const std::string_view key) {
     return found == registry.byKey.end() ? nullptr : found->second;
 }
 
+const std::vector<const BlockDef*>& BlocksByPriority() {
+    static std::vector<const BlockDef*> sorted;
+    const auto& defs = AllBlockDefs();
+    if (sorted.size() == defs.size()) return sorted;
+
+    std::vector<std::pair<int, const BlockDef*>> blocks;
+    for (const BlockDef& def : defs) blocks.emplace_back(PriorityOf(def), &def);
+    // Equal ones stay in the API's order.
+    std::ranges::stable_sort(blocks, std::ranges::greater{}, &std::pair<int, const BlockDef*>::first);
+    sorted.clear();
+    for (const auto& [priority, def] : blocks) sorted.push_back(def);
+    return sorted;
+}
+
 void UpgradeBlock(Block& block) {
     // One block with every operator; the choices kept their keys.
     if (block.def == "logic.compare" || block.def == "logic.equals") block.def = "logic.operation";
@@ -553,9 +568,20 @@ std::size_t SlotCount(const Graph& graph, const Block& block) {
     return def->slots.size() + (function ? function->parameters.size() : 0);
 }
 
+bool IsBlankInPair(const Block& block, const std::size_t index) {
+    if (index >= block.inputs.size() || std::holds_alternative<std::monostate>(block.inputs[index])) return true;
+    const std::string* text = std::get_if<std::string>(&block.inputs[index]);
+    return index % 2 == 0 && text && text->empty();
+}
+
 std::optional<SlotDef> SlotOf(const Graph& graph, const Block& block, const std::size_t inputIndex) {
     const BlockDef* def = FindBlockDef(block.def);
-    if (def && def->inPairs) return inputIndex % 2 == 0 ? Value("key", "any", std::string("key")) : Value("value", "any", 0.0);
+    if (def && def->inPairs) {
+        // May be left empty as long as the other half is too.
+        SlotDef slot = Value(inputIndex % 2 == 0 ? "key" : "value", "any");
+        slot.optional = IsBlankInPair(block, inputIndex ^ 1);
+        return slot;
+    }
     if (!def || def->slots.empty()) return std::nullopt;
     if (inputIndex < def->slots.size()) {
         SlotDef slot = def->slots[inputIndex];

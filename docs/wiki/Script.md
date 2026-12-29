@@ -132,7 +132,8 @@ public <type> <name> = <default>
 ### Lists and dictionaries
 
 A public list or dictionary holds any number of values. In the inspector it folds out: **+ Add** makes a
-row, dragging a row by its number moves it, and its **⋮** menu duplicates or deletes it.
+row, dragging a row by its number moves it, and its **⋮** menu duplicates or deletes it. **↺** brings back
+the values written in the script: changing those doesn't change objects that already have the script.
 
 ```lua
 public number[] waveSizes = {3, 5, 8}
@@ -165,13 +166,13 @@ end
 
 #### In a Visual Script
 
-Pick **List** or **Dictionary** as the type of a variable or parameter, then the type of what's in it. A public one is
-filled in the inspector; one that isn't public starts empty. The first item of a list is `1`, as in Lua. These are the
+Pick **List** or **Dictionary** as the type of a variable or parameter, then the type of what's in it. Fill it in
+under **Starts as**; a public one can also be changed in the inspector. The first item of a list is `1`, as in Lua. These are the
 blocks:
 
 | Lists | Dictionaries |
 |---|---|
-| `List` makes one from values | `Dictionary` makes an empty one |
+| `List` makes one from values | `Dictionary` makes one from keys and values |
 | `get`, `set` an item by its index | `get`, `set` a value by its key |
 | `add` at the end, `insert` at an index | |
 | `remove` a value, `remove index` | `remove key` |

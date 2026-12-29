@@ -60,7 +60,7 @@ A **list** holds values in order. The first one is number `1`. A **dictionary** 
 
 | Lists | Dictionaries |
 |---|---|
-| `List` makes one from values | `Dictionary` makes an empty one |
+| `List` makes one from values | `Dictionary` makes one from keys and values |
 | `get`, `set` an item by its number | `get`, `set` a value by its key |
 | `add` at the end, `insert` at a number | |
 | `remove` a value (the first one like it), `remove index` | `remove key` |
@@ -68,7 +68,10 @@ A **list** holds values in order. The first one is number `1`. A **dictionary** 
 | `sort` ascending or descending, for numbers or text | |
 | `copy of`, `clear` | `copy of`, `clear` |
 
-Make a list or dictionary variable in the **Variables** tab. If it's public, fill it in the Inspector.
+Make a list or dictionary variable in the **Variables** tab, and fill it in there under **Starts as**. If it's public, each object
+can have its own values in the Inspector.
+
+In a `List` or `Dictionary` block, **+** adds another entry. Entries left blank don't count.
 
 Setting a variable to another list doesn't copy it: both are then the same list, and changing one changes the other. Use
 `copy of` for one of its own.
@@ -113,6 +116,8 @@ The other headers are the engine's own types: **Entity**, **Components**, **UI**
 - **Get**: read something, such as `Position of`.
 - **Set**: change it.
 - **Actions**: do something, such as `Destroy` or `Play`.
+
+The blocks you are most likely to need come first under each header, and in search results too.
 
 To change a component, say which one: `Light of (this entity)` goes into `set Intensity of ( ) to 2`. Clicking the empty field
 puts that in for you.

@@ -77,7 +77,8 @@ A variable remembers a value between events. Make one in the **Variables** tab w
 - **Name:** letters, digits and `_`, not starting with a digit.
 - **Type:** a number, a `bool` (true or false), a `string` (text), an `Entity`, a `Sector`, a `Texture` and so on. It can also be
   a **List** or a **Dictionary**, then pick what is in it.
-- **Starting value:** for numbers, text and true / false.
+- **Starting value:** what the variable holds when the game starts. For a list or dictionary, open **Starts as** and press
+  **+ Add**. Objects and assets, such as an `Entity` or a `Texture`, can only be picked in the Inspector.
 - **Public:** the variable shows in the Inspector, so each entity or sector can have its own value, and other scripts can use
   it. New variables are public. See [public fields](Script.md#public-fields).
 
