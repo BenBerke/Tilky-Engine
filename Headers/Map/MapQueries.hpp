@@ -60,10 +60,14 @@ namespace MapQueries {
     // without requireCollider, the automap): its widest active sprite
     // (SpriteWorldSize, as deep as it is wide, as tall as the highest
     // sprite's top including its offset), else its model
-    // (MODEL_BASE_SIZE times the scale; the mesh's own shape isn't known
-    // outside the renderer), else BARE_ENTITY_SIZE times the scale. x and z
+    // (MODEL_BASE_SIZE times the scale; rays use the mesh's own shape
+    // instead when it can be read), else BARE_ENTITY_SIZE times the scale. x and z
     // are the full width and depth, y the height above the feet.
     [[nodiscard]] Vector3 EntityBoxSize(const Level& level, const ComponentTransform& transform);
+
+    // EntityBoxSize as rays meet it: as wide and deep as what shows of its
+    // sprites, without the transparent sides of their pictures.
+    [[nodiscard]] Vector3 EntityRayBoxSize(const Level& level, const ComponentTransform& transform);
 
     // Puts the transform at the height its heightMode asks for: feet on the
     // floor, or visible top against the ceiling, of the floor span nearest
@@ -132,6 +136,52 @@ namespace MapQueries {
         float screenWidth,
         float screenHeight,
         std::vector<const Sector*>& out
+    );
+
+    // Each sector's openings: the two-sided walls it shares with a neighbour.
+    // Built from the walls' sector IDs, not Sector::walls, whose pointers go
+    // stale while the editor edits walls.
+    struct SectorPortals {
+        struct Portal {
+            int wall = -1;   // index in level.walls
+            int sector = -1; // index of the sector on the other side
+        };
+        // Sector i's are portals[first[i]] up to portals[first[i + 1]].
+        std::vector<int> first;
+        std::vector<Portal> portals;
+    };
+    void BuildSectorPortals(const Level& level, SectorPortals& out);
+
+    // One floor layer of one sector, both by index.
+    struct FloorLayerRef {
+        int sector = -1;
+        int floor = -1;
+
+        bool operator==(const FloorLayerRef&) const = default;
+    };
+
+    struct ReachCone {
+        Vector3 direction;      // unit length
+        float halfAngle = 0.0f; // radians
+    };
+
+    // Every floor layer light from `position` can get to: floods out from the
+    // layer it is in, through open parts of portal walls nearer than `range`
+    // and, with a cone, touching it. A closed door stops it. Which way light
+    // travels in a sector isn't looked at (no shadows), so it is conservative.
+    //
+    // `tested` gets every sector looked at, the blocked ones too: nothing
+    // outside it can change the answer, so those are the ones to watch.
+    // Both lists are cleared first and stay empty outside every sector.
+    void GetFloorsInReach(
+        const Level& level,
+        const SectorPortals& portals,
+        int startSector,
+        const Vector3& position,
+        float range,
+        const ReachCone* cone,
+        std::vector<FloorLayerRef>& reached,
+        std::vector<int>& tested
     );
 
     inline std::array<Vector3, 4> CalculateWallQuad3D(

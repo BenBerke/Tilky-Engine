@@ -51,6 +51,9 @@ namespace {
     }
 
     void VisitPrefabLink(const ReferenceVisitor& visitor, Entity& entity) {
+        for (PrefabEntityLink& link : entity.prefabLink.entities) VisitEntity(visitor, link.entityID);
+        VisitEntity(visitor, entity.prefabLink.rootID);
+
         if (!visitor.ownComponent) return;
         for (PrefabComponentLink& link : entity.prefabLink.components) visitor.ownComponent(link.componentType, link.instanceID);
     }
@@ -138,7 +141,7 @@ namespace EntityTransfer {
     }
 
     void VisitScriptValues(std::unordered_map<std::string, ScriptValue>& values, const ReferenceVisitor& visitor) {
-        for (auto& [name, value] : values) {
+        const auto visit = [&visitor](ScriptValue& value) {
             if (auto* entityRef = std::get_if<EntityRefValue>(&value)) VisitEntity(visitor, entityRef->entityId);
             else if (auto* componentRef = std::get_if<ComponentRefValue>(&value)) {
                 std::uint64_t instance = componentRef->instanceId;
@@ -156,7 +159,8 @@ namespace EntityTransfer {
             else if (auto* sectorRef = std::get_if<SectorRefValue>(&value)) {
                 if (visitor.sector && sectorRef->sectorId != INVALID_ID) visitor.sector(sectorRef->sectorId);
             }
-        }
+        };
+        for (auto& [name, value] : values) ForEachScriptValue(value, visit);
     }
 
     void VisitBundle(Bundle& bundle, const ReferenceVisitor& visitor) {
@@ -178,6 +182,7 @@ namespace EntityTransfer {
         for (ComponentModelAnimation& animation : bundle.modelAnimations) VisitModelAnimation(visitor, animation);
 
         for (ComponentPathfinder& pathfinder : bundle.pathfinders) VisitEntity(visitor, pathfinder.targetEntityID);
+        for (ComponentPlayerController& controller : bundle.playerControllers) VisitEntity(visitor, controller.cameraEntityID);
     }
 
     void VisitEntities(Level& level, const std::vector<ID>& entityIDs, const ReferenceVisitor& visitor) {
@@ -203,6 +208,9 @@ namespace EntityTransfer {
 
         for (ComponentPathfinder& pathfinder : level.pathfinders.components)
             if (owners.contains(pathfinder.ownerID)) VisitEntity(visitor, pathfinder.targetEntityID);
+
+        for (ComponentPlayerController& controller : level.playerControllers.components)
+            if (owners.contains(controller.ownerID)) VisitEntity(visitor, controller.cameraEntityID);
     }
 
     void VisitGeometry(Level& level, const ReferenceVisitor& visitor) {

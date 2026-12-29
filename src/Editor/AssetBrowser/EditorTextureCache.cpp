@@ -21,6 +21,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "Headers/Objects/MaterialAsset.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Renderer/IRenderer.hpp"
 #include "Headers/Runtime/Renderer/ModelCache.hpp"
@@ -97,6 +98,13 @@ namespace {
     // (or whose name is gone, after Invalidate()) is stale and thrown away.
     std::unordered_map<std::string, std::uint64_t> pending;
     std::uint64_t nextGeneration = 1;
+
+    // Main thread only. MaterialLibrary::Generation() the materials' textures are from.
+    std::uint64_t materialsShown = 0;
+
+    std::filesystem::path PicturePath(const std::string& name) {
+        return ProjectManager::GetAssetsPath() / std::filesystem::path(MaterialLibrary::PictureOf(name)).lexically_normal();
+    }
 
     // Main thread only. Decoded images waiting for their texture, carried
     // over between frames when the upload budget runs out.
@@ -192,6 +200,12 @@ namespace EditorTextureCache {
             return &*it->second;
         }
 
+        // A material without a picture: nothing to load until it changes.
+        if (MaterialIO::IsMaterial(relativeFileName) && MaterialLibrary::PictureOf(relativeFileName).empty()) {
+            cache.emplace(relativeFileName, std::nullopt);
+            return nullptr;
+        }
+
         StartWorkers();
 
         const std::uint64_t generation = nextGeneration++;
@@ -204,7 +218,7 @@ namespace EditorTextureCache {
             std::lock_guard lock(jobMutex);
             jobs.push_back({
                 relativeFileName,
-                ProjectManager::GetAssetsPath() / std::filesystem::path(file).lexically_normal(),
+                PicturePath(file),
                 generation,
                 modelPreview
             });
@@ -217,6 +231,14 @@ namespace EditorTextureCache {
     void Update() {
         ModelCache::ReleaseUnused();
         if (textureRenderer == nullptr) return;
+
+        // Edited materials: theirs again, and another try for what had failed.
+        MaterialLibrary::Poll();
+        if (const std::uint64_t materials = MaterialLibrary::Generation(); materials != materialsShown) {
+            materialsShown = materials;
+            textureRenderer->UpdateMaterialTextures();
+            std::erase_if(cache, [](const auto& entry) { return MaterialIO::IsMaterial(entry.first); });
+        }
 
         {
             std::lock_guard lock(resultMutex);
@@ -241,6 +263,12 @@ namespace EditorTextureCache {
             }
 
             pending.erase(pendingIt);
+
+            // The material got another picture meanwhile: ask again.
+            if (MaterialIO::IsMaterial(image.name) && PicturePath(image.name) != image.fullPath) {
+                SDL_DestroySurface(image.surface);
+                continue;
+            }
 
             std::optional<Texture> texture;
             IRenderer::LoadedTexture loaded;

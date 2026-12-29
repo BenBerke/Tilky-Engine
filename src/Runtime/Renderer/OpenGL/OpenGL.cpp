@@ -14,12 +14,12 @@
 #include "tracy/Tracy.hpp"
 
 void OpenGL::BeginFrame() {
-    glEnable(GL_DEPTH_TEST);
+    SetDepthTest(true);
 
     glDepthFunc(GL_GREATER);
     glDepthMask(GL_TRUE);
 
-    glDisable(GL_CULL_FACE);
+    SetCullFace(false);
 
     glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
 
@@ -251,6 +251,7 @@ void OpenGL::OnResize(const int width, const int height) {
 }
 
 void OpenGL::SetDrawMode(DrawMode mode) {
+    wireframe = mode == DrawMode::WIREFRAME;
     if (mode == DrawMode::WIREFRAME) glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
     else if (mode == DrawMode::SOLID) glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 }

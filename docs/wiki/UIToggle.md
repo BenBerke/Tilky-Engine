@@ -61,7 +61,7 @@ On top of the Button's events:
 | **Toggle Set True** | The toggle was turned on. |
 | **Toggle Set False** | The toggle was turned off. |
 
-They fire however the state changed: a click, a script, a **Set Field** dispatch or the variable.
+They fire however the state changed: a click, a script, a **Change Component Field** dispatch or the variable.
 They don't fire when the level starts. The **instigator** is the player, as for the Button's.
 
 ## Scripting

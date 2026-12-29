@@ -9,8 +9,7 @@
 --
 -- The monster's Die dispatch calls BecomeCorpse with a Call Function dispatch.
 --
--- Getting up again (an Arch-vile) and the orders a spawned monster finds when it
--- starts are DoomMonster.lua's job.
+-- Getting up again (an Arch-vile) is the job of Monsters/Monster.lua.
 
 public number fallAcceleration = 1225 -- units per second, each second. Doom's gravity: 1 unit a tic, each tic
 public number slideFriction = 0.90625  -- a sliding body keeps this share of its speed each tic (Doom's friction)
@@ -18,7 +17,7 @@ public number slideStepHeight = 24     -- a sliding body gets up steps this high
 
 local dead = false
 local fallSpeed = 0
-local slideX, slideZ = 0, 0            -- units per second: the shove it died with (DoomMonster.lua)
+local slideX, slideZ = 0, 0            -- units per second: the shove it died with
 
 -- Doom's slide stops at walls and steps too high. Checked with a line at step height
 -- from the body's middle to its edge past the new spot.
@@ -34,11 +33,6 @@ local function CanSlideTo(position, x, z)
 end
 
 local function Slide(position, dt)
-    local orders = Global.CorpseSlides
-    if orders ~= nil and orders[entity.id] ~= nil then
-        slideX, slideZ = orders[entity.id].x, orders[entity.id].z
-        orders[entity.id] = nil
-    end
     if slideX == 0 and slideZ == 0 then return position end
 
     -- Straight on; along one wall (one axis), as Doom's P_SlideMove; or stop.
@@ -53,6 +47,12 @@ local function Slide(position, dt)
     -- Doom's STOPSPEED: 1/16 of a unit a tic.
     if slideX * slideX + slideZ * slideZ < (35 / 16) ^ 2 then slideX, slideZ = 0, 0 end
     return position
+end
+
+-- Called by its Monster object (Monsters/Monster.lua) as it dies: the shove the killing
+-- blow gave it, in units per second.
+public function Shove(x, z)
+    slideX, slideZ = x, z
 end
 
 function BecomeCorpse()

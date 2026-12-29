@@ -29,6 +29,7 @@ public int invisibleMask = 8           -- the weapon's Shader Mask while invisib
 public string lightAmpVariable = "LightAmp"
 public number invisibleAlpha = 0.5     -- how solid the weapon is while invisible, only when invisibilityShader is empty
 
+local thirdPerson = false  -- the player's body is seen, so it's what turns invisible
 local revealedWalls = nil  -- walls RevealMap marked that weren't seen yet, so HideMap can undo it
 local wasLightAmp = nil    -- nil: not checked yet this level
 local wasInvulnerable = false -- the shader is on (every level starts without it)
@@ -93,7 +94,7 @@ end
 
 local function SetAlpha(view, alpha)
     if view == nil or not view.isValid then return end
-    local sprite = view.uiSprite
+    local sprite = view.uiSprite or view.sprite
     if sprite == nil then return end
     local color = sprite.color
     if color.w ~= alpha then sprite.color = Vector4(color.x, color.y, color.z, alpha) end
@@ -114,6 +115,8 @@ local function HasShader(shader)
 end
 
 function Start()
+    thirdPerson = Aim.IsThirdPerson(entity)
+
     -- Fullbright belongs to the session, not the level: if the goggles were on when
     -- the last level ended, turn it off (Update turns it back on if they still are).
     if Global.GogglesFullbright then
@@ -133,6 +136,10 @@ function Update()
     SetAlpha(Global.ActionView, alpha)
     SetFuzzy(Global.WeaponView, fuzzy)
     SetFuzzy(Global.ActionView, fuzzy)
+    if thirdPerson then
+        SetAlpha(entity, alpha)
+        SetFuzzy(entity, fuzzy)
+    end
 
     -- Every level starts with the project's post shaders, so wasFuzzy starts false too.
     if fuzzy ~= wasFuzzy then

@@ -44,6 +44,7 @@ inline void AddHurtFloor(SectorFloor& floor, const float damage, const float int
 struct LevelB {
     Level& level;
     const LayoutIDs& layouts;
+    Str folder = {}; // inside Assets/Levels
     std::vector<Room> rooms;
     std::vector<Str> holes; // see Hole
 
@@ -336,6 +337,7 @@ struct LevelB {
             door->requiredTag = Tag(requiredTag);
             door->lockedSound = Sound("Player/no way");
             door->lockedMessage = lockedMessage;
+            door->overrideLockedDuration = door->overrideLockedColor = true;
         }
     }
 
@@ -481,13 +483,6 @@ struct LevelB {
         auto& world = level.worldSettings;
         if (withHud) world.uiLayouts = {layouts.hud, layouts.intermission, layouts.victory, layouts.death, layouts.pause};
 
-        world.messageStyle.font = "Fonts/Classic HUD.ttf";
-        world.messageStyle.fontSize = 34.0f;
-        world.messageStyle.shadow = true;
-        world.messageStyle.anchor = MessageAnchor::TOP_LEFT;
-        world.messageStyle.align = MessageTextAlign::LEFT;
-        world.messageStyle.offset = {12.0f, 28.0f}; // below the FPS counter of the editor's Play mode
-
         // Doom's sound falloff, at this kit's scale: full volume up close, silent far away.
         level.listenerSettings.distanceModel = AL_LINEAR_DISTANCE_CLAMPED;
         level.listenerSettings.oneShotReferenceDistance = 40.0f;
@@ -516,7 +511,7 @@ struct LevelB {
         }
 
         Str error;
-        const fs::path file = gAssets / "Levels" / (level.name + ".bson");
+        const fs::path file = gAssets / "Levels" / folder / (level.name + ".bson");
         fs::create_directories(file.parent_path());
         if (!LevelSerialization::SaveLevelToFile(file, level, nullptr, &error)) Fail(level.name + ": " + error);
         std::cout << level.name << ": " << level.sectors.size() << " sectors, " << level.walls.size() << " walls, "
@@ -525,14 +520,14 @@ struct LevelB {
 };
 
 // Runs fill on a new, current level and saves it.
-inline void BuildLevel(const Str& name, const LayoutIDs& layouts, const std::function<void(LevelB&)>& fill) {
+inline void BuildLevel(const Str& name, const LayoutIDs& layouts, const std::function<void(LevelB&)>& fill, const Str& folder = "") {
     LevelManager::loadedLevels.clear();
     LevelManager::loadedLevels.emplace_back();
     LevelManager::currentLevelIndex = 0;
     Level& level = LevelManager::loadedLevels[0];
     level.name = name;
     level.worldSettings.gravity = OldDefaults::kLevelGravity;
-    LevelB b{level, layouts};
+    LevelB b{level, layouts, folder};
     fill(b);
 }
 

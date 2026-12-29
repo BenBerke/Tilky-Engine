@@ -11,7 +11,7 @@ The editor opens with your project loaded.
 
 ## Play the example game
 
-The kit comes with a small game. Play it before you build anything, so you know what you have to work with.
+The kit comes with a small game. Play it before you build anything, to see what it includes.
 
 1. In the **Asset Browser**, open the **Levels** folder and double-click **Main Menu**.
 2. Press **P**, or click the green play button at the top of the window.
@@ -37,16 +37,20 @@ You can also play any other level directly: open it and press **P**. That skips 
 
 ## The example levels
 
-| Level | What it shows |
-|---|---|
-| **Main Menu** | The title screen |
-| **Level 1 - Outpost** | Rooms, a door, stairs, a lift, a secret and an exit |
-| **Level 2 - Keys** | Locked doors, a toxic floor, a teleporter and rising stairs |
-| **Level 3 - Courtyard** | An outdoor area, a building and a monster trap |
-| **Level 4 - The Tripod** | A boss fight, with an exit that opens when the boss dies |
-| **Blank Base Level** | One empty room with a player. You'll copy this one to start your own levels. |
-| **Prefab Gallery** | Every prefab in the kit, in rows |
-| **Gateway Showcase** | Walls that lead straight into another place |
+| Folder | Level | What it shows |
+|---|---|---|
+| **Levels** | **Main Menu** | The title screen |
+| | **Blank Base Level** | One empty room with a player. You'll copy this one to start your own levels. |
+| | **Third Person Blank Base Level** | A third-person version, with a larger room and its own HUD |
+| **Showcase Levels** | **Level 1 - Outpost** | Rooms, a door, stairs, a lift, a secret and an exit |
+| | **Level 2 - Keys** | Locked doors, a toxic floor, a teleporter and rising stairs |
+| | **Level 3 - Courtyard** | An outdoor area, a building and a monster trap |
+| | **Level 4 - The Tripod** | A boss fight, with an exit that opens when the boss dies |
+| | **Prefab Gallery** | Every prefab in the kit, in rows |
+| | **Gateway Showcase** | Gateways: walls that connect to another part of the level |
+| **Advanced Levels** | **Advanced 1** to **Advanced 4** | Four levels played in a row, made with [the Extras](20-The-Extras.md) |
+
+**Showcase Levels** and **Advanced Levels** are folders inside **Levels**.
 
 Each level has yellow **comment pins** on its map that explain how its parts were made. Players never see them.
 

@@ -20,10 +20,21 @@ namespace {
     using namespace LuaBindingMetadata;
 
     void RegisterComponentMetadata() {
-        RegisterType(Type("ColliderType", "Enum: Sphere, Box or Capsule - see Collider.type.", {
+        RegisterType(Type("ColliderType", "Enum: Sphere, Box, Capsule or Mesh - see Collider.type.", {
             Prop("Sphere", "integer", true),
             Prop("Box", "integer", true),
             Prop("Capsule", "integer", true),
+            Prop("Mesh", "integer", true),
+        }));
+
+        RegisterType(Type("PlayerView", "Enum: FirstPerson or ThirdPerson - see PlayerController.view.", {
+            Prop("FirstPerson", "integer", true),
+            Prop("ThirdPerson", "integer", true),
+        }));
+
+        RegisterType(Type("PlayerBodyFacing", "Enum: Camera or Movement - see PlayerController.bodyFacing.", {
+            Prop("Camera", "integer", true),
+            Prop("Movement", "integer", true),
         }));
 
         RegisterType(Type("AudioSource", "OpenAL audio source component.", {
@@ -71,8 +82,24 @@ namespace {
             Prop("offset", "Vector3", false, "Local position relative to the Entity's Transform, turned with its rotation. Lets several sit at different spots on one Entity."),
             Prop("fileName", "string", false, "Model file relative to Assets, with extension (e.g. \"Models/crate.glb\"). Changing it swaps the rendered model next frame."),
             Prop("color", "Vector3", false, "RGB, each 0..1, multiplied with the model's own colours and textures. White leaves it as it is."),
+            Prop("drawAsViewModel", "boolean", false, "Drawn over the world with the camera's viewModelFov, for hands and held weapons. Only shows through the camera its Entity is a child of, in first person. Casts no shadow."),
+            Prop("culling", "string", false, "Which triangles aren't drawn. \"backface\" = the ones seen from behind. \"frontface\" = the ones seen from the front, so only the inside shows. \"both\" = all of them. \"none\" = every one is drawn, for thin things like leaves and cloth. Any other text is ignored."),
+            Prop("shadow", "string", false, "\"outline\" = its own shape, away from Lights that cast shadows. \"blob\" = a soft dark circle on the floor under it. \"none\". Any other text is ignored."),
         }, {
             Method("ClearFileName"),
+        }));
+
+        RegisterType(Type("Light", "Lights the surfaces, sprites and models around it, on top of the sectors' own light. A closed door blocks it. What stands in a room only blocks it with castShadows.", {
+            Prop("isValid", "boolean", true),
+            Prop("isActive", "boolean"),
+            Prop("isSpot", "boolean", false, "True: a cone the way the entity faces. False: shines every way."),
+            Prop("color", "Vector3", false, "RGB, each 0..1."),
+            Prop("intensity", "number", false, "How bright it is. Changing it, or the colour, costs nothing, so it is the way to flicker a light."),
+            Prop("range", "number", false, "How far it shines, in world units."),
+            Prop("innerAngle", "number", false, "Spot: width in degrees of the fully lit middle of the cone."),
+            Prop("outerAngle", "number", false, "Spot: width in degrees of the whole cone."),
+            Prop("offset", "Vector3", false, "Where it sits relative to the entity's feet, turned with its rotation."),
+            Prop("castShadows", "boolean", false, "True: walls, models and sprites throw shadows in it."),
         }));
 
         RegisterType(Type("ParticleEmitter", "Throws out particles: small images that aren't entities, can bounce and can leave stains on walls and floors.", {
@@ -245,18 +272,20 @@ namespace {
             Method("Hurt", {Param("attacker", "Entity?"), Param("damage", "number?")}, {}, "Takes damage off its health (none if left out). At 0 it dies and OnDeath runs. Otherwise rolls painChance for OnPain, and turns it on attacker unless locked on another target."),
         }));
 
-        RegisterType(Type("Collider", "Sphere, capsule or box collision volume. It is the body for every physics contact.", {
+        RegisterType(Type("Collider", "Sphere, capsule, box or model-shaped collision volume. It is the body for every physics contact.", {
             Prop("isValid", "boolean", true),
             Prop("offset", "Vector3", false, "Local position of the collider's bottom relative to the Entity's Transform, multiplied by its scale and turned with its rotation. Lets several sit at different spots on one Entity."),
             Prop("type", "ColliderType"),
             Prop("isActive", "boolean"),
             Prop("isTrigger", "boolean"),
-            Prop("scale", "Vector3", false, "Size in world units, multiplied by the Transform's scale. Box: full extents. Sphere: scale.x is the radius (times Transform scale.x). Capsule: scale.x is the radius (times Transform scale.x), scale.y the total height (times Transform scale.y)."),
+            Prop("scale", "Vector3", false, "Size in world units, multiplied by the Transform's scale. Box: full extents. Sphere: scale.x is the radius (times Transform scale.x). Capsule: scale.x is the radius (times Transform scale.x), scale.y the total height (times Transform scale.y). Mesh: not used."),
             Prop("stepSize", "number", false, "Max step-up height in world units, not scaled by the Transform."),
             Prop("maxSlope", "number", false, "Steepest floor in degrees the collider can stand on. Steeper floors aren't ground: the body slides down."),
+            Prop("meshFile", "string", false, "Mesh only: the model file it takes its shape from, relative to Assets, with extension (e.g. \"Models/house_collision.glb\"). Empty uses the Entity's first Model."),
+            Prop("simplify", "integer", false, "Mesh only: percent of its triangles to leave out, 0 to 99. Changing it rebuilds the shape, which can take a moment for a detailed model."),
         }));
 
-        RegisterType(Type("PlayerController", "First-person player movement/look component.", {
+        RegisterType(Type("PlayerController", "Player movement/look component, in first or third person.", {
             Prop("isValid", "boolean", true),
             Prop("isActive", "boolean"),
             Prop("speed", "number"),
@@ -267,18 +296,39 @@ namespace {
             Prop("alwaysRun", "boolean", false, "When true, the player runs without the run key, and holding it walks."),
             Prop("canJump", "boolean", false, "When false, the jump key does nothing."),
             Prop("jumpPower", "number"),
-            Prop("eyeHeight", "number"),
+            Prop("eyeHeight", "number", false, "Not used while cameraEntity is set: cameraOffset.y is the height then."),
+            Prop("cameraEntity", "Entity?", false, "The entity with the Camera the player sees through, kept in the player's eye. nil when the Camera is on the player itself. "
+                                                   "Setting it takes where that entity is now as its place on the player."),
+            Prop("cameraOffset", "Vector3", false, "Where cameraEntity sits from the player, turning with the view: y up, z ahead, x to the left. Starts as where it was placed."),
+            Prop("view", "PlayerView", false, "PlayerView.FirstPerson, or PlayerView.ThirdPerson: the camera circles the player from behind. Can change at any time."),
+            Prop("cameraDistance", "number", false, "Third person: how far behind the player the camera is. Walls bring it closer."),
+            Prop("cameraHeight", "number", false, "Third person: how far above the eye the point the camera circles is."),
+            Prop("shoulderOffset", "number", false, "Third person: how far to the player's right that point is. Negative is left."),
+            Prop("cameraCollision", "boolean", false, "Third person: when true, the camera comes closer rather than going into walls."),
+            Prop("bodyFacing", "PlayerBodyFacing", false, "Third person: PlayerBodyFacing.Camera turns the Entity to where the camera looks, PlayerBodyFacing.Movement to where it walks."),
+            Prop("turnSpeed", "number", false, "Third person, facing the movement: degrees a second. 0 turns at once."),
+            Prop("turnBodyWithView", "boolean", false, "First person: the Entity turns with the view."),
+            Prop("hideOwnBody", "boolean", false, "First person: the player doesn't see its own Entity's Sprites and Models."),
+            Prop("idleAnimation", "string", false, "The name of the row of the Entity's first Flipbook played while standing. \"\" = none."),
+            Prop("walkAnimation", "string"),
+            Prop("runAnimation", "string", false, "\"\" uses walkAnimation."),
+            Prop("crouchAnimation", "string"),
+            Prop("crouchWalkAnimation", "string", false, "\"\" uses crouchAnimation."),
+            Prop("jumpAnimation", "string"),
+            Prop("fallAnimation", "string", false, "\"\" uses jumpAnimation."),
+            Prop("interactAnimation", "string", false, "Played when the use key is pressed. The others wait until it ends."),
             Prop("viewBob", "boolean", false, "Doom's view bob: the camera rises and falls while walking on the ground."),
             Prop("viewBobAmount", "number", false, "How far the view bob moves the camera up and down, in world units. Doom: 8."),
             Prop("viewBobSpeed", "number", false, "View bobs a second. Doom: 1.75."),
             Prop("airJumps", "number", false, "How many more times the player can jump before landing. 1 = double jump."),
             Prop("airJumpPower", "number", false, "Upward speed of a jump made in the air."),
+            Prop("stayOnSteps", "boolean", false, "When true, walking down stairs keeps the player on the steps, for drops up to the collider's step size. When false, walking off a step is a fall."),
             Prop("variableJumpHeight", "boolean", false, "When true, letting go of the jump key early makes a shorter jump."),
             Prop("shortJumpMultiplier", "number", false, "What the upward speed is multiplied by when the jump key is let go early."),
             Prop("canCrouch", "boolean", false, "When true, the crouch key lowers the view and the collider."),
             Prop("toggleCrouch", "boolean", false, "When true, one press crouches and the next stands up."),
             Prop("crouchHeight", "number", false, "Height while crouched, as a share of the standing height (eyes and colliders)."),
-            Prop("crouchSpeed", "number", false, "Movement speeds are multiplied by this while crouched."),
+            Prop("crouchSpeed", "number", false, "Top speed while crouched, in every direction, in units per second. The run key doesn't change it."),
             Prop("crouchTime", "number", false, "Seconds to go all the way down or up."),
             Prop("strafeTilt", "boolean", false, "The view leans to the side the player is moving to."),
             Prop("strafeTiltAmount", "number", false, "Degrees of lean at strafeSpeed. Negative leans the other way."),
@@ -318,6 +368,8 @@ namespace {
             Prop("aspectRatio", "number"),
             Prop("nearPlane", "number"),
             Prop("farPlane", "number"),
+            Prop("viewModelFov", "number", false, "Vertical field of view, in degrees, of the models under this camera with drawAsViewModel on."),
+            Prop("viewModelDrawOrder", "integer", false, "Where those models come in the UI's draw order: UISprites and UITexts with a lower drawOrder are behind them."),
             Prop("positionOffset", "Vector3", false, "Added to where the view is drawn from, on the world axes. Raycast and GetEyePosition don't include it."),
             Prop("rotationOffset", "Vector3", false, "Degrees added to where the view looks: x up, y yaw, z leans right. yaw, pitch, forward and Raycast don't include it."),
             Prop("forward", "Vector3", true, "Updated when a frame is drawn. Camera:Raycast uses yaw/pitch directly instead."),
@@ -325,13 +377,17 @@ namespace {
         }, {
             Method("Raycast", {Param("length", "number?"), Param("requireCollider", "boolean?"), Param("rayType", "RayType?"),
                                Param("requiredTags", "string[]?"), Param("ignoredTags", "string[]?")}, "table",
-                   "Shoots a ray from GetEyePosition() through the middle of the screen, ignoring this camera's own entity. "
+                   "Shoots a ray from GetEyePosition() (in third person, from beside the player) through the middle of the screen, ignoring this camera's own entity (for a player's cameraEntity, the player). "
                    "length defaults to farPlane, requireCollider to false. A rayType other than RayType.General (the default) "
-                   "fires the Receive Ray events of what it hits, with this camera's entity as the instigator. "
+                   "fires the Receive Ray events of what it hits, with this camera's entity (or that player) as the instigator. "
                    "requiredTags and ignoredTags work as in Game.Raycast. "
                    "Returns nil on a miss, else the same table as Game.Raycast."),
             Method("GetEyePosition", {}, "Vector3",
-                   "Where the camera sees from: the Transform position, raised by eyeHeight when the entity has an active PlayerController."),
+                   "Where the camera sees from: the Transform position, raised by eyeHeight when the entity has an active PlayerController. "
+                   "For a player's cameraEntity, the player's eye without the view bob and smooth steps."),
+            Method("ViewModelToWorld", {Param("point", "Vector3")}, "Vector3",
+                   "The world point that shows at the same place on screen as `point` on a view model, just as far away. For starting tracers, "
+                   "smoke or sparks in the world at a held weapon's muzzle: view models have their own field of view, so the two differ."),
             Method("WorldToScreen", {Param("point", "Vector3")}, "Vector2?",
                    "Where `point` appears on screen, normalized: (0, 0) top-left, (1, 1) bottom-right, like UITransform anchors. "
                    "Values outside 0..1 are off screen. nil when the point is behind the camera."),
@@ -507,6 +563,7 @@ namespace {
             Prop("isActive", "boolean", false, "false = not drawn."),
             Prop("sideCount", "integer", false, "0 = single, 1 = 8-sided (45 deg steps), 2 = 4-sided (90 deg steps). Other values are ignored."),
             Prop("color", "Vector4"),
+            Prop("shadow", "string", false, "\"outline\" = its own shape, away from Lights that cast shadows. \"blob\" = a soft dark circle on the floor under it. \"none\". Any other text is ignored."),
             Prop("northTextureFileName", "string"),
             Prop("northEastTextureFileName", "string"),
             Prop("eastTextureFileName", "string"),
@@ -535,7 +592,13 @@ namespace {
 void LuaScriptSystem::RegisterComponentBindings(luau::state& lua) {
     RegisterComponentMetadata();
 
-    lua.new_enum( "ColliderType","Sphere", COLLIDERTYPE_SPHERE, "Box", COLLIDERTYPE_BOX, "Capsule", COLLIDERTYPE_CAPSULE);
+    lua.new_enum( "ColliderType","Sphere", COLLIDERTYPE_SPHERE, "Box", COLLIDERTYPE_BOX, "Capsule", COLLIDERTYPE_CAPSULE, "Mesh", COLLIDERTYPE_MESH);
+    lua.new_enum("PlayerView",
+                 "FirstPerson", static_cast<int>(PlayerView::FIRST_PERSON),
+                 "ThirdPerson", static_cast<int>(PlayerView::THIRD_PERSON));
+    lua.new_enum("PlayerBodyFacing",
+                 "Camera", static_cast<int>(PlayerBodyFacing::CAMERA),
+                 "Movement", static_cast<int>(PlayerBodyFacing::MOVEMENT));
     lua.new_enum("HeightMode",
                  "Free", static_cast<int>(HeightMode::FREE),
                  "Floor", static_cast<int>(HeightMode::FLOOR),
@@ -755,6 +818,16 @@ void LuaScriptSystem::RegisterComponentBindings(luau::state& lua) {
         "color", luau::property(
             &ScriptSprite::GetColor,
             &ScriptSprite::SetColor
+        ),
+
+        "shadow", luau::property(
+            [](const ScriptSprite& sprite) -> std::string {
+                const ComponentSprite* component = sprite.GetComponent();
+                return component == nullptr ? "" : SHADOW_MODE_NAMES[static_cast<int>(component->shadow)];
+            },
+            [](const ScriptSprite& sprite, const std::string& name) {
+                if (ComponentSprite* component = sprite.GetComponent()) SetShadowModeByName(component->shadow, name);
+            }
         ),
 
         "GetTextureFileName",

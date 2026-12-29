@@ -207,38 +207,6 @@ namespace ModelAnimationIO {
         }
         return true;
     }
-
-    int RenameModelReferenceInProject(const std::string& oldReference, const std::string& newReference) {
-        if (oldReference == newReference) return 0;
-
-        const fs::path assetsPath = ProjectManager::GetAssetsPath();
-        int rewritten = 0;
-
-        const std::shared_ptr<const AssetFileIndex::FileList> files = AssetFileIndex::Files(assetsPath);
-        for (const fs::path& file : *files) {
-            std::string extension = file.extension().string();
-            std::ranges::transform(extension, extension.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            if (extension != kExtension) continue;
-
-            ModelAnimationAsset asset;
-            std::string error;
-            if (!Load(file, asset, &error)) {
-                spdlog::warn("Model rename: skipped a model animation that could not be read: {}", error);
-                continue;
-            }
-            if (asset.model != oldReference) continue;
-
-            asset.model = newReference;
-            if (!Save(file, asset, &error)) {
-                spdlog::error("Model rename: {}", error);
-                continue;
-            }
-
-            ModelAnimationLibrary::Invalidate(file.lexically_relative(assetsPath).generic_string());
-            ++rewritten;
-        }
-        return rewritten;
-    }
 }
 
 namespace ModelAnimationLibrary {

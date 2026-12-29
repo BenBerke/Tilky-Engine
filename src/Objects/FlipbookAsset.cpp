@@ -257,50 +257,6 @@ namespace FlipbookIO {
 
         return true;
     }
-
-    int RenameTextureReferenceInProject(const std::string& oldReference, const std::string& newReference) {
-        if (oldReference == newReference) return 0;
-
-        const fs::path assetsPath = ProjectManager::GetAssetsPath();
-        int rewritten = 0;
-
-        // Through the index: moving many textures at once asks once for each.
-        const std::shared_ptr<const AssetFileIndex::FileList> files = AssetFileIndex::Files(assetsPath);
-        for (const fs::path& file : *files) {
-            std::string extension = file.extension().string();
-            std::ranges::transform(extension, extension.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            if (extension != kExtension) continue;
-
-            FlipbookAsset asset;
-            std::string error;
-
-            if (!Load(file, asset, &error)) {
-                spdlog::warn("Texture rename: skipped flipbook that could not be read: {}", error);
-                continue;
-            }
-
-            bool changed = false;
-
-            for (FlipbookFrame& frame : asset.frames)
-                for (std::string& texture : frame.textures)
-                    if (texture == oldReference) {
-                        texture = newReference;
-                        changed = true;
-                    }
-
-            if (!changed) continue;
-
-            if (!Save(file, asset, &error)) {
-                spdlog::error("Texture rename: {}", error);
-                continue;
-            }
-
-            FlipbookLibrary::Invalidate(file.lexically_relative(assetsPath).generic_string());
-            ++rewritten;
-        }
-
-        return rewritten;
-    }
 }
 
 namespace FlipbookLibrary {

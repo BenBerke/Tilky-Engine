@@ -41,7 +41,13 @@ namespace fs = std::filesystem;
 // Used instead of the engine's (this file is linked first): tests replace
 // engine functions with their own (Game.Signal, math.random) to see the calls,
 // so the engine's tables stay open, and names are looked up every time.
-void luau::state::sandbox(const luau::table&) const { lua_setsafeenv(L, LUA_GLOBALSINDEX, false); }
+// Tests also get coroutines, which the engine leaves out: ExtrasTest.lua waits with them.
+void luau::state::sandbox(const luau::table&) const {
+    lua_pushcfunction(L, luaopen_coroutine, "");
+    lua_call(L, 0, 1);
+    lua_setglobal(L, LUA_COLIBNAME);
+    lua_setsafeenv(L, LUA_GLOBALSINDEX, false);
+}
 
 Uint64 HarnessCounter() {
     static Uint64 counter = 0;
@@ -241,7 +247,7 @@ static void AddNewEnemiesTest() {
     const fs::path assets = ProjectManager::GetAssetsPath();
     std::string error;
     AddPlayerTestScript("NewEnemies");
-    const fs::path file = assets / "Levels/Prefab Gallery.bson";
+    const fs::path file = LevelSerialization::FindLevelPath("Prefab Gallery");
     Level level;
     if (!LevelSerialization::LoadLevelFromFile(file, level, nullptr, &error)) std::printf("gallery: %s\n", error.c_str());
     LevelManager::ScopedCurrentLevel scope(level);
@@ -270,7 +276,7 @@ static void AddNewEnemiesTest() {
 static void PlacePrefabs(const char* levelName) {
     const char* list = std::getenv("PT_PLACE");
     if (list == nullptr || *list == 0) return;
-    const fs::path file = ProjectManager::GetAssetsPath() / "Levels" / (std::string(levelName) + ".bson");
+    const fs::path file = LevelSerialization::FindLevelPath(levelName);
     std::string error;
     Level level;
     if (!LevelSerialization::LoadLevelFromFile(file, level, nullptr, &error)) { std::printf("[place] %s\n", error.c_str()); return; }
@@ -293,7 +299,9 @@ static void PlacePrefabs(const char* levelName) {
 // Saving and loading every level must lose nothing a beginner would notice.
 static int RoundTrip(const fs::path& assets) {
     int failures = 0;
-    for (const auto& file : fs::directory_iterator(assets / "Levels")) {
+    std::vector<fs::directory_entry> files; // first, since the loop writes beside them
+    for (const auto& file : fs::recursive_directory_iterator(assets / "Levels")) files.push_back(file);
+    for (const auto& file : files) {
         if (file.path().extension() != ".bson") continue;
         Level before, after;
         std::string error;
@@ -680,6 +688,7 @@ int main(int argc, char** argv) {
         const fs::path settings = fs::path(argv[1]).parent_path() / "ProjectSettings.json";
         TagRegistry::LoadFromProjectSettings(settings);
         GlobalEventVariables::LoadFromProjectSettings(settings);
+        MessageTemplates::LoadFromProjectSettings(settings);
         return RoundTrip(ProjectManager::GetAssetsPath());
     }
     if (argc < 4) {
@@ -694,6 +703,7 @@ int main(int argc, char** argv) {
     const fs::path settings = fs::path(argv[1]).parent_path() / "ProjectSettings.json";
     TagRegistry::LoadFromProjectSettings(settings);
     GlobalEventVariables::LoadFromProjectSettings(settings);
+    MessageTemplates::LoadFromProjectSettings(settings);
     GlobalEventVariables::ResetValues();
     const bool checkCarry = argc > 5 && std::strcmp(argv[5], "--carry") == 0;
     const bool newEnemies = argc > 5 && std::strcmp(argv[5], "--newenemies") == 0;
@@ -769,7 +779,7 @@ int main(int argc, char** argv) {
             static std::uint64_t seenEpoch = LevelEpoch::current;
             if (LevelEpoch::current != seenEpoch) {
                 seenEpoch = LevelEpoch::current;
-                GameSaves::Write("afterload", GameSaves::Capture(LevelManager::CurrentLevel(), "afterload", ""));
+                GameSaves::Write(GameSaves::Capture(LevelManager::CurrentLevel(), "afterload", ""));
             }
         }
 

@@ -10,7 +10,8 @@ here are explained as they come up. [Luau](Luau.md) has the rest, such as types.
 
 ## 1. What a script is
 
-A script is a `.lua` file anywhere in your project's `Assets` folder. On its own it does nothing.
+A script is a piece of code that you write to interact with the game: open a door, hurt the player, count coins. It's a
+`.lua` file anywhere in your project's `Assets` folder. On its own it does nothing.
 It runs once you **attach** it to something:
 
 - **An entity**, through the entity's **Custom Script** component. Most scripts are these.
@@ -35,10 +36,9 @@ Scripts only run while the game is playing, and the game only plays if the level
 1. Draw at least one sector so there is floor to stand on.
 2. Switch to **Entity Mode** (`Q` cycles modes), point at the map and press `E` to create an
    entity there. Name it `Player`.
-3. Add these components: **Transform**, **Rigidbody**, **Collider** (Capsule), **Camera** and
-   **Player Controller**.
-4. In the Player Controller, tick **Is Active**.
-5. Move the entity so it stands inside the sector.
+3. Press **Add Component** and pick **Player Controller**. The **Rigidbody**, **Collider** and **Camera** a player needs
+   are added with it.
+4. Move the entity so it stands inside the sector.
 
 Press **Save & Play**. You should be able to walk around with WASD and look with the mouse. If the
 level doesn't start, the log will say why. The usual reason is a missing camera.
@@ -51,8 +51,8 @@ See [Player Controller](PlayerController.md) and [Camera](Camera.md) for what ea
 
 ### Create the file
 
-1. Open the **Asset Browser** and go into `Scripts`. Make a sub-folder if you like; they are fine.
-2. Right-click, then choose **Create File > Script (.lua)**. Call it `Hello`.
+1. Open the **Asset Browser**. Make a folder for your scripts if you like; any folder works.
+2. Right-click, then choose **Create > Scripts > Lua Script (.lua)**. Call it `Hello`.
 
 The new file already contains a template with a couple of example fields and empty `Start`,
 `Update` and `FixedUpdate` functions. Replace everything in it with this:
@@ -157,6 +157,9 @@ end
 
 Every supported type is listed in [Script](Script.md#public-fields).
 
+For several values in one field there are [lists and dictionaries](Script.md#lists-and-dictionaries):
+`public Entity[] spawnPoints`.
+
 ---
 
 ## 6. Reading and changing components
@@ -196,7 +199,7 @@ entity.transform.position = entity.transform.position + Vector3(0, 10, 0)
 
 ```lua
 -- Scripts/Jumper.lua (entity with a Rigidbody)
-public number jumpSpeed = 120
+public number jumpSpeed = 280
 
 function Update()
     local body = entity.rigidbody
@@ -342,10 +345,11 @@ end
 
 Only Lua's basic functions and its `math`, `table`, `string`, `bit32` and `utf8` libraries are
 loaded: no `os`, `io`, `require` or `coroutine` (see [What scripts can't do](Luau.md#what-scripts-cant-do)). Scripts can create entities (`Game.CreateEntity()`) and add or remove their
-components (`entity:AddComponent(Component.Sprite)`), but they can't attach scripts. Place anything that
-needs a script in the editor ahead of time and "switch it on" when you need it: move it into place, make its sprite
-visible, turn its collider on. Note that `entity.enabled = false` only pauses the entity's
-**scripts**. The entity is still drawn and still collides. See [Entity](Entity.md#enabled).
+components (`entity:AddComponent(Component.Sprite)`) and scripts (`entity:AddComponent("EnemyAI")`). For anything with
+more than a couple of parts, make a prefab and copy it with [`Game.CreateEntity(prefab, position)`](Game.md#copies-and-prefabs).
+
+`entity.enabled = false` switches a whole entity off: it isn't drawn, doesn't collide and its scripts pause. See
+[Entity](Entity.md#enabled).
 
 ---
 

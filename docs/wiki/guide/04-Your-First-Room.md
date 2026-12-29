@@ -8,6 +8,9 @@ Copy the blank level, because it already has a player, a HUD and the menus.
 2. Rename the copy to `My Level` and double-click it to open it.
 3. Press **P** to walk around the empty room, then **Shift + F1** to come back.
 
+For a 3rd person game, copy **Third Person Blank Base Level** instead. [Page 12](12-Inside-The-Player.md#play-in-3rd-person) explains
+what's different.
+
 ## Change the room
 
 1. Press **R** for Sector Mode and right-click the room on the map. Its settings open in the inspector, under **Floor 1**.
@@ -39,7 +42,7 @@ A solid wall has one texture. A wall between two sectors has three tabs: **Top**
 **Bottom** for the piece below it, and **Middle** for something in the opening itself, like bars. Top and Bottom only show
 where the two rooms' heights differ.
 
-For several walls at once, hold **Ctrl** and right-click each one, then **Ctrl + click** a texture in the Asset
+For several walls at once, hold **Ctrl** and right-click each one, then **Alt + click** a texture in the Asset
 Browser.
 
 ## Make a staircase

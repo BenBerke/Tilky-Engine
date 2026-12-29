@@ -16,28 +16,29 @@ icons, a logo. It fills the rectangle of the entity's [UI Transform](UITransform
   transparent, `0` hides it.
 - With no texture, the Image is a solid rectangle of its **Color**: panels, bars, fades. Turn
   **Fill When Empty** off and it draws nothing until it has a texture, for an image a script fills
-  in later. The UI Editor shows it only as an outline, when hovered or selected.
+  in later. The UI panel shows it only as an outline, when hovered or selected.
 - **Draw Order** decides what is on top: higher draws over lower, across all UI, whichever UI layout
   each image is in. [Texts](UIText.md) are in the same order; with equal numbers a text is on top of
   the images. Otherwise, with equal numbers, UI layouts draw in their World Settings order and
   the level's own UI is on top. Images spawned from a script count as the level's own UI, so give
   them a negative Draw Order to put them under a HUD.
 - The UI Transform's **Opacity**, and its parents', are multiplied with the alpha.
-- An inactive image (**Is Active** off) isn't drawn in the game. The UI Editor still shows it,
+- An inactive image (**Is Active** off) isn't drawn in the game. The UI panel still shows it,
   faded, so you can find and select it.
 - Like every image in `Assets`, it is packed into the texture atlas when the level loads.
 
 ## In the editor
 
-In the **UI Editor**, the component shows up as **Sprite** (**Add Sprite Component**).
+In the **UI** panel, **+ Add > Image** makes one, and so does dropping a texture on the canvas. On an existing UI
+entity, pick **Image** under **Add Component**.
 
 | Field | Lua | Notes |
 |---|---|---|
-| **Texture** | `textureIndex` | Image path relative to `Assets`, with the extension. The editor warns if the file can't be found. Empty = a solid rectangle of **Color**, unless **Fill When Empty** is off. |
+| **Texture** | `textureIndex` | Image path relative to `Assets`, with the extension. A [material](Material.md#ui-images) (`.mat`) works too, and makes the image take the light at the camera. The editor warns if the file can't be found. Empty = a solid rectangle of **Color**, unless **Fill When Empty** is off. |
 | **Fill When Empty** | `fillWhenEmpty` | On by default. Off = nothing is drawn while there's no texture. |
 | **Color** | `color` | RGBA, `0..1`, default `1, 1, 1, 1`. Multiplied with the texture; alpha below `1` makes it see-through. |
 | **Is Active** | `isActive` | On by default. Off = not drawn in the game. |
-| **Draw Order** | `drawOrder` | Whole number, default `0`. Higher draws on top of lower. Negative numbers are fine. |
+| **Draw Order** | `drawOrder` | Whole number, default `0`. Higher draws on top of lower. Negative numbers are fine. 3D hands take part too: see [View models](Camera.md#view-models). |
 | **Fill Mode**, **Fill From**, **Clockwise**, **Fill Amount** | `fillMode`, `fillOrigin`, `fillClockwise`, `fillAmount` | See [Fill](#fill). |
 | **Fill From Variable**, **Max From Variable**, **Max** | `fillMax` (the variables are set in the editor) | See [Fill](#fill). |
 | **Keep Aspect** | `keepAspect` | Draws the texture in its own proportions, as big as fits, in the middle of the rectangle. |
@@ -134,8 +135,9 @@ end
 
 ### Showing and hiding an image
 
-Set `isActive`. (`entity.enabled` only affects scripts, so it won't hide the image.) A
-[UI Text](UIText.md) on the same entity is separate and stays visible.
+Set `isActive`. A [UI Text](UIText.md) on the same entity is separate and stays visible.
+To hide the whole entity and its children, set `entity.enabled = false`; its scripts stop too, so show it again from
+another entity.
 
 ```lua
 -- Scripts/UI/Crosshair.lua (UI entity with an Image)

@@ -84,10 +84,6 @@ namespace ModelAnimationIO {
 
     bool Load(const std::filesystem::path& file, ModelAnimationAsset& outAsset, std::string* errorMessage = nullptr);
     bool Save(const std::filesystem::path& file, const ModelAnimationAsset& asset, std::string* errorMessage = nullptr);
-
-    // The model was moved or renamed: rewrites every .modelanim in the
-    // project that names it. Returns how many.
-    int RenameModelReferenceInProject(const std::string& oldReference, const std::string& newReference);
 }
 
 // Loaded .modelanim files by Assets-relative reference, like FlipbookLibrary.

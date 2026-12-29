@@ -9,15 +9,18 @@ draws differently, as "<NAME> (Phase 1).png", and Phase 1's own pictures.
 
 Everything here is Freedoom's (BSD-3-Clause): see Assets/Freedoom/COPYING.txt."""
 import json
+import math
 import os
+import random
 import shutil
 import struct
 import sys
+import wave
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from letters import GLYPHS, draw_word, rows_of  # noqa: E402
-from ttf import write_pixel_font  # noqa: E402
+from ttf import add_line_gap, write_pixel_font  # noqa: E402
 from texture_folders import all_paths  # noqa: E402
 from wad import Wad, decode_picture  # noqa: E402
 
@@ -548,6 +551,28 @@ def write_font(assets):
         if char.isalpha():
             glyphs[char.lower()] = glyphs[char]
     write_pixel_font(os.path.join(assets, "Fonts", "Classic HUD.ttf"), "Classic HUD", glyphs, height=8, descent=0)
+    write_dialogue_font(assets)
+
+
+def write_dialogue_font(assets):
+    """The message font with space between its lines, for text that wraps (the Dialogue message template)."""
+    fonts = os.path.join(assets, "Fonts")
+    add_line_gap(os.path.join(fonts, "Classic HUD.ttf"), os.path.join(fonts, "Classic Dialogue.ttf"), "Classic Dialogue", 3)
+
+
+def write_typing_sound(assets):
+    """The Dialogue message template's tick: 30 ms, not from the WAD."""
+    rate, noise, samples = 44100, random.Random(1), b""
+    for i in range(int(rate * 0.03)):
+        t = i / rate
+        square = 1 if math.sin(2 * math.pi * 620 * t) > 0 else -1
+        value = (0.7 * square + 0.3 * noise.uniform(-1, 1)) * min(1, i / 40) * math.exp(-t * 130)
+        samples += struct.pack("<h", int(value * 9000))
+    with wave.open(os.path.join(assets, "Sounds", "FX", "typing.wav"), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(rate)
+        f.writeframes(samples)
 
 
 def write_switch_plates(wad, assets):
@@ -708,6 +733,7 @@ def main():
         for lump, name in sounds.items():
             if not wad.has(lump) or not wad.sound_to_wav(lump, os.path.join(assets, "Sounds", folder, name + ".wav")):
                 missing.append(lump)
+    write_typing_sound(assets)
 
     with open(sys.argv[3], "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=1)

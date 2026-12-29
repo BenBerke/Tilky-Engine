@@ -37,19 +37,23 @@ Read these when you want to change how the game plays. Start with page 11. After
 | 16 | [More engine features](16-More-Engine-Features.md) | The full list of events and dispatches, plus gateways, linedefs, shaders and scripts |
 | 17 | [Troubleshooting](17-Troubleshooting.md) | Common problems and their fixes |
 | 18 | [Tune the feel](18-Tune-The-Feel.md) | Screen shake, blood, weapon sway and the rest, and how to turn each one off |
+| 19 | [Common changes](19-Common-Changes.md) | Recipes: remove grenades, the kick, screen shake, the crosshair and more |
+| 20 | [The Extras](20-The-Extras.md) | Optional prefabs beyond classic Doom: dialogue, shops, arenas, a companion, a modern player and more |
 
-## Words you'll meet
+Page 20 is an overview. For full instructions, see **[The Extras](../extras/README.md)** section.
+
+## Glossary
 
 | Word | Meaning |
 |---|---|
 | **Level** | One map of your game |
 | **Sector** | An area of the map with its own floor and ceiling, such as a room |
 | **Wall** | One edge of a sector |
-| **Entity** | One thing placed in a level: an enemy, a lamp, the player |
-| **Component** | One ability an entity has, such as a picture or a solid body |
+| **Entity** | An object placed in a level, such as an enemy, a lamp or the player |
+| **Component** | A part that gives an entity a feature, such as a sprite or collision |
 | **Prefab** | An entity saved as a file, ready to drag into any level |
-| **Event** | Something that happens: "the player touched me" |
-| **Dispatch** | Something to do about it: "add 10 to Health" |
+| **Event** | Something that happens in the game, such as the player touching a pickup |
+| **Dispatch** | An action that runs in response to an event, such as adding 10 to Health |
 | **Asset** | Any file your game uses: a texture, a sound, a level, a prefab |
 
 The editor has a shorter guide of its own, under **Guide** in the menu bar.

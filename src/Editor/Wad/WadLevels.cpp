@@ -1239,6 +1239,8 @@ namespace WadLevels {
                 door.requiredTag = Tag(Str(entry, "tag", key));
                 door.lockedSound = Sound("locked");
                 door.lockedMessage = Str(entry, Bool(action, "manual") ? "doorMessage" : "switchMessage", Str(entry, "doorMessage"));
+                // White for 2 seconds, whatever the project's template says.
+                door.overrideLockedDuration = door.overrideLockedColor = true;
             }
             for (const ID target : targets) {
                 const std::string name = SharedDispatch(FloorOf(target), label, door);
@@ -1719,6 +1721,7 @@ namespace WadLevels {
                 auto* transform = entity->GetComponent<ComponentTransform>();
                 transform->position = {x, floorHeight, z};
                 transform->rotation = Quaternion::FromEulerDegrees(0.0f, yaw, 0.0f);
+                level.PlaceEntityDescendants(id);
 
                 if (skills != (MTF_EASY | MTF_NORMAL | MTF_HARD)) {
                     if ((skills & MTF_EASY) != 0) entity->tagIds.push_back(easy);

@@ -219,56 +219,6 @@ namespace {
             for (int row = 0; row < 3; ++row)
                 out[column * 3 + row] = cofactor[row][column] * inverse;
     }
-
-    GpuModelInstance BuildModelInstance(const ComponentTransform& transform, const Vector3& offset, const Level& level, const bool fullbright) {
-        const Quaternion q = transform.rotation.Normalized();
-
-        // Rotation matrix columns.
-        const float rotation[3][3] = {
-            {1.0f - 2.0f * (q.y * q.y + q.z * q.z), 2.0f * (q.x * q.y + q.z * q.w), 2.0f * (q.x * q.z - q.y * q.w)},
-            {2.0f * (q.x * q.y - q.z * q.w), 1.0f - 2.0f * (q.x * q.x + q.z * q.z), 2.0f * (q.y * q.z + q.x * q.w)},
-            {2.0f * (q.x * q.z + q.y * q.w), 2.0f * (q.y * q.z - q.x * q.w), 1.0f - 2.0f * (q.x * q.x + q.y * q.y)}
-        };
-
-        // The mesh is fitted into a 1-unit box, MODEL_BASE_SIZE units at scale 1.
-        const float scale[3] = {transform.scale.x * MODEL_BASE_SIZE, transform.scale.y * MODEL_BASE_SIZE, transform.scale.z * MODEL_BASE_SIZE};
-
-        GpuModelInstance instance;
-
-        for (int column = 0; column < 3; ++column) {
-            // Normal matrix of rotation * scale is rotation * scale^-1, which
-            // keeps normals perpendicular under nonuniform scale.
-            const float inverseScale = std::abs(scale[column]) > Constants::Epsilon ? 1.0f / scale[column] : 0.0f;
-
-            for (int row = 0; row < 3; ++row) {
-                instance.modelMatrix[column * 4 + row] = rotation[column][row] * scale[column];
-                instance.normalMatrix[column * 4 + row] = rotation[column][row] * inverseScale;
-            }
-        }
-
-        const Vector3 position = transform.LocalToWorld(offset);
-
-        instance.modelMatrix[12] = position.x;
-        instance.modelMatrix[13] = position.y;
-        instance.modelMatrix[14] = position.z;
-        instance.modelMatrix[15] = 1.0f;
-
-        instance.color = {1.0f, 1.0f, 1.0f, 1.0f};
-
-        // Same sector light rule as sprites: light 255 = unlit color.
-        if (transform.sectorIndex >= 0 && transform.sectorIndex < static_cast<int>(level.sectors.size())) {
-            const Vector3 light = fullbright ? Vector3{255.0f, 255.0f, 255.0f} : level.sectors[transform.sectorIndex].light;
-
-            instance.color = {
-                std::max(light.x / 255.0f, 0.0f),
-                std::max(light.y / 255.0f, 0.0f),
-                std::max(light.z / 255.0f, 0.0f),
-                1.0f
-            };
-        }
-
-        return instance;
-    }
 }
 
 bool OpenGL::UploadModelTextures(const std::string& fileName, OpenGLRendererInternal::GpuModelUpload& upload) {
@@ -453,8 +403,9 @@ void OpenGL::BuildGpuModels() {
     ClearMaskOnly(MaskSource::Models);
 
     // Entities are grouped per asset so each mesh is drawn once, instanced,
-    // for every entity that uses its file.
-    std::unordered_map<const GpuModelAsset*, size_t> batchIndexByAsset;
+    // for every entity that uses its file. Each ModelCulling
+    // needs a draw of its own.
+    std::unordered_map<const GpuModelAsset*, size_t> batchIndexByAsset[MODEL_CULLING_COUNT];
     std::vector<std::vector<GpuModelInstance>> instancesByBatch;
 
     // The game waits for its models: have them read side by side.
@@ -462,7 +413,7 @@ void OpenGL::BuildGpuModels() {
         for (const ComponentModel& modelComponent : level.models.components) {
             const std::string& file = modelComponent.fileName;
             if (file.empty() || !modelComponent.ownerEnabled || modelAssets.contains(file) || failedModelFiles.contains(file)) continue;
-            if (!IsEntityCulled(*level.transforms.Get(modelComponent.ownerID))) ModelCache::Find(file);
+            if (modelComponent.drawAsViewModel || !IsEntityCulled(*level.transforms.Get(modelComponent.ownerID))) ModelCache::Find(file);
         }
 
     for (const ComponentModel& modelComponent : level.models.components) {
@@ -473,40 +424,33 @@ void OpenGL::BuildGpuModels() {
 
         const ComponentTransform* transform = level.transforms.Get(modelComponent.ownerID);
 
-        if (IsEntityCulled(*transform)) continue;
+        if (SkipsModel(modelComponent, *transform)) continue;
 
         GpuModelAsset* asset = AcquireModelAsset(modelComponent.fileName);
 
-        if (asset == nullptr) continue;
+        if (asset == nullptr) {
+            shadowCasterLoading |= !failedModelFiles.contains(modelComponent.fileName);
+            continue;
+        }
 
         asset->lastUsedTicks = nowTicks;
 
         // One whose parts are moved (a Model Animation) is drawn by itself.
         const bool posed = modelComponent.pose.parts.size() == asset->draws.size();
         size_t batchIndex = modelBatches.size();
-        if (!posed) batchIndex = batchIndexByAsset.try_emplace(asset, batchIndex).first->second;
+        if (!posed) batchIndex = batchIndexByAsset[static_cast<int>(modelComponent.culling)].try_emplace(asset, batchIndex).first->second;
 
         if (batchIndex == modelBatches.size()) {
             // Bones place a model at rest too.
             const ModelPose& pose = posed ? modelComponent.pose : asset->restPose;
-            modelBatches.push_back({asset, 0, 0, pose.parts.empty() ? -1 : static_cast<int>(modelPartPoses.size()), static_cast<int>(modelBones.size())});
+            modelBatches.push_back({asset, 0, 0, pose.parts.empty() ? -1 : static_cast<int>(modelPartPoses.size()), static_cast<int>(modelBones.size()),
+                                    modelComponent.culling});
             instancesByBatch.emplace_back();
             modelPartPoses.insert(modelPartPoses.end(), pose.parts.begin(), pose.parts.end());
             modelBones.insert(modelBones.end(), pose.bones.begin(), pose.bones.end());
         }
 
-        GpuModelInstance instance = BuildModelInstance(*transform, modelComponent.offset, level, fullbright);
-        // The component's colour tints the sector light, as a sprite's does.
-        instance.color.x *= std::max(modelComponent.color.x, 0.0f);
-        instance.color.y *= std::max(modelComponent.color.y, 0.0f);
-        instance.color.z *= std::max(modelComponent.color.z, 0.0f);
-        instance.color.w = static_cast<float>(EntityMetaData(modelComponent.ownerID));
-        // For the project's vertex shader (Vertex() in Rendering.vs.glsl).
-        const Entity* owner = level.GetEntity(modelComponent.ownerID);
-        instance.info = {owner != nullptr ? owner->state : 0,
-                         owner != nullptr ? PackShaderMask(owner->shaderMask, owner->HasFlag(Entity::EntityFlag::MASK_ONLY), MaskSource::Models) : 0, 0, 0};
-
-        instancesByBatch[batchIndex].push_back(instance);
+        instancesByBatch[batchIndex].push_back(PackModel(modelComponent, *transform));
     }
 
     for (size_t i = 0; i < modelBatches.size(); ++i) {
@@ -560,6 +504,16 @@ void OpenGL::DrawGpuModels() const {
     glActiveTexture(GL_TEXTURE0 + MODEL_TEXTURE_UNIT);
 
     for (const GpuModelBatch& batch : modelBatches) {
+        // Light is blocked from either side, whatever the culling.
+        const ModelCulling culling = shadowPass == nullptr ? batch.culling : ModelCulling::NONE;
+        if (culling == ModelCulling::BOTH) continue;
+
+        if (culling == ModelCulling::NONE) SetCullFace(false);
+        else {
+            SetCullFace(true);
+            glCullFace(culling == ModelCulling::FRONTFACE ? GL_FRONT : GL_BACK);
+        }
+
         glUniform1i(modelInstanceOffsetUniform, batch.firstInstance);
 
         for (size_t i = 0; i < batch.asset->draws.size(); ++i) {
@@ -590,6 +544,8 @@ void OpenGL::DrawGpuModels() const {
             glDrawElementsInstanced(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr, batch.instanceCount);
         }
     }
+
+    SetCullFace(false);
 
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE0);

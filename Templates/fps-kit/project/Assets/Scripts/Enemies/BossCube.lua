@@ -4,9 +4,8 @@
 -- through walls as in Doom, and turns it into a monster there with a flash of
 -- teleport fog. The monster goes straight after the nearest player.
 --
--- The Boss Spitter leaves its orders in a shared table, because a new entity's
--- scripts don't start until the next frame:
---     Global.CubeOrders[cube.id] = { to = position, monster = prefab }
+-- The Boss Spitter leaves its orders with it (see Combat/Spawn.lua):
+--     Spawn.Give(cube, { to = position, monster = prefab })
 -- As in Doom, the monster doesn't add to the level's total of monsters.
 
 public number speed = 350
@@ -18,12 +17,8 @@ local orders = nil
 local hum = 0
 
 function Start()
-    orders = Global.CubeOrders and Global.CubeOrders[entity.id]
-    if orders == nil then
-        entity:Destroy()
-        return
-    end
-    Global.CubeOrders[entity.id] = nil
+    orders = Spawn.Take(entity)
+    if orders == nil then entity:Destroy() end
 end
 
 local function Arrive()
@@ -36,8 +31,7 @@ local function Arrive()
 
     local monster = Game.CreateEntity(orders.monster, at)
     if monster ~= nil then
-        Global.WakeOrders = Global.WakeOrders or {}
-        Global.WakeOrders[monster.id] = { target = Game.FindNearestWithTag("Player", at) }
+        Spawn.Give(monster, { why = "wake" })
         -- Its Count Me adds it to the total a moment from now; Doom's spawned monsters don't count.
         Game.SetVariable("TotalKills", Game.GetVariable("TotalKills") - 1)
     end

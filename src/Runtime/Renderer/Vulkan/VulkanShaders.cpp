@@ -988,7 +988,8 @@ VkPipeline Vulkan::GetPipeline(const PipelineKey& key) {
     const VkFormat colorFormats[2] = {key.colorFormat, key.maskFormat};
 
     VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-    blend.attachmentCount = hasMask ? 2 : 1;
+    const bool depthOnly = key.colorFormat == VK_FORMAT_UNDEFINED; // the shadow atlas
+    blend.attachmentCount = depthOnly ? 0 : hasMask ? 2 : 1;
     blend.pAttachments = attachments;
 
     std::vector<VkDynamicState> dynamicStates = {
@@ -1006,10 +1007,10 @@ VkPipeline Vulkan::GetPipeline(const PipelineKey& key) {
     dynamic.pDynamicStates = dynamicStates.data();
 
     VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
-    rendering.colorAttachmentCount = hasMask ? 2 : 1;
+    rendering.colorAttachmentCount = depthOnly ? 0 : hasMask ? 2 : 1;
     rendering.pColorAttachmentFormats = colorFormats;
     rendering.depthAttachmentFormat = key.depthFormat;
-    rendering.stencilAttachmentFormat = key.depthFormat;
+    rendering.stencilAttachmentFormat = depthOnly ? VK_FORMAT_UNDEFINED : key.depthFormat;
 
     VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
     info.pNext = &rendering;
@@ -1166,8 +1167,8 @@ bool Vulkan::PrepareDraw(const VkPrimitiveTopology topology) {
     key.blendFunc = state.blendFunc;
     key.colorMask = state.colorMask;
     key.wireframe = wireframe;
-    key.colorFormat = target.color != nullptr ? target.color->format : swapchainFormat;
-    key.depthFormat = depthFormat;
+    key.colorFormat = target.depthOnly ? VK_FORMAT_UNDEFINED : target.color != nullptr ? target.color->format : swapchainFormat;
+    key.depthFormat = target.depthOnly ? target.depth->format : depthFormat;
     key.maskFormat = target.mask != nullptr ? target.mask->format : VK_FORMAT_UNDEFINED;
     key.maskWrite = target.mask != nullptr && state.maskWrite;
 
@@ -1197,7 +1198,7 @@ bool Vulkan::PrepareDraw(const VkPrimitiveTopology topology) {
     const VkRect2D scissor = ToVulkanRect(state.scissorTest ? state.scissor : full, target.width, target.height);
     vkCmdSetScissor(commands, 0, 1, &scissor);
 
-    vkCmdSetCullMode(commands, state.cull ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE);
+    vkCmdSetCullMode(commands, state.cull);
     vkCmdSetFrontFace(commands, VK_FRONT_FACE_COUNTER_CLOCKWISE);
     vkCmdSetDepthTestEnable(commands, state.depthTest ? VK_TRUE : VK_FALSE);
     // GL writes no depth while its test is off.
@@ -1297,7 +1298,7 @@ void Vulkan::DrawVertices(const void* vertices, const size_t bytes, const uint32
     vkCmdDraw(commands, vertexCount, 1, 0, 0);
 }
 
-void Vulkan::ClearDepth() {
+void Vulkan::ClearDepth(const bool stencil) {
     VkCommandBuffer commands = Commands();
     if (!rendering) BeginRendering(false, {}, false);
     if (!rendering) return;
@@ -1305,7 +1306,7 @@ void Vulkan::ClearDepth() {
     const Target target = CurrentTarget();
 
     VkClearAttachment clear{};
-    clear.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    clear.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT | (stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
     clear.clearValue.depthStencil = {0.0f, 0};
 
     VkClearRect rect{};

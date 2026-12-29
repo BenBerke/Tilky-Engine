@@ -59,9 +59,9 @@ void OpenGL::DrawBackground(const ComponentCamera& camera, const SkySettings& sk
     const Vector3 right = CameraSystem::ViewRight(camera.view);
     const Vector3 up = CameraSystem::ViewUp(camera.view);
 
-    glDisable(GL_DEPTH_TEST);
+    SetDepthTest(false);
     glDepthMask(GL_FALSE);
-    glDisable(GL_BLEND);
+    SetBlend(false);
 
     backgroundShader->use();
     const Shader& shader = *backgroundShader;
@@ -104,8 +104,8 @@ void OpenGL::DrawBackground(const ComponentCamera& camera, const SkySettings& sk
         glBindTexture(GL_TEXTURE_2D, 0);
     }
 
-    glEnable(GL_BLEND);
+    SetBlend(true);
     glDepthMask(GL_TRUE);
-    glEnable(GL_DEPTH_TEST);
+    SetDepthTest(true);
     glDepthFunc(GL_GREATER);
 }

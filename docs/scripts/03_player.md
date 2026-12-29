@@ -1,7 +1,7 @@
 # 03 - Player
 
 The built-in `PlayerController` already handles walking, mouse look, jumping, sprinting
-(`LShift` + `W`) and no-clip (`V`). These scripts tweak it by reading and writing its properties, or
+(see **Always Run**), and has crouching, air jumps, view effects and a third-person view you can tick on. These scripts tweak it by reading and writing its properties, or
 by nudging the player's `Rigidbody`.
 
 In the usual setup the player Entity carries the `PlayerController`, `Rigidbody`, and
@@ -21,8 +21,8 @@ included: tick **Can Crouch**. This script is for when you want to change how it
 ```lua
 -- Scripts/Player/Crouch.lua (entity script)
 public Key crouchKey = Key.LCtrl
-public number crouchSpeed = 22
-public number crouchEyeHeight = 6
+public number crouchSpeed = 100
+public number crouchEyeHeight = 24
 
 local pc
 local standingSpeed, standingRunSpeed, standingEye
@@ -69,7 +69,8 @@ end
 
 **Attach to:** the player.
 
-The controller handles the first jump from the ground. This script adds extra jumps in the air by
+The Player Controller can do this by itself: set **Air Jumps** to `1`. This script shows how to do it yourself.
+The controller handles the first jump from the ground, and the script adds extra jumps in the air by
 overwriting the vertical velocity.
 
 ```lua
@@ -106,6 +107,41 @@ end
   work.)
 - Make the extra jump stronger or weaker than the first by using a different number instead of
   `pc.jumpPower`.
+
+---
+
+## Switch between first and third person
+
+**Attach to:** the player.
+
+```lua
+-- Scripts/Player/ViewSwitch.lua (entity script)
+public Key switchKey = Key.C
+public number distance = 128
+
+function Start()
+    entity.playerController.cameraDistance = distance
+end
+
+function Update()
+    if not Input.GetKeyDown(switchKey) then return end
+
+    local pc = entity.playerController
+    if pc.view == PlayerView.FirstPerson then
+        pc.view = PlayerView.ThirdPerson
+        pc.bodyFacing = PlayerBodyFacing.Movement   -- the body turns the way it walks
+    else
+        pc.view = PlayerView.FirstPerson
+    end
+end
+```
+
+**Notes**
+
+- The player needs a Sprite or a Model to be seen. The controller's **Idle Animation**, **Walk Animation** and the
+  others play its Flipbook clips for you.
+- The distance, height and shoulder offset are fields on the Player Controller too. See
+  [Third person](../wiki/PlayerController.md#third-person).
 
 ---
 
@@ -190,7 +226,7 @@ Launches the player upward when they stand on the sector.
 ```lua
 -- Scripts/Player/JumpPad.lua (sector script)
 public Entity player = nil
-public number launchSpeed = 160
+public number launchSpeed = 500
 
 local rb
 
@@ -218,6 +254,7 @@ end
 
 **Notes**
 
+- With the default gravity (1225), a launch speed `v` reaches `v * v / 2450` units: 500 gives about 100.
 - Because it only fires while `isGrounded`, holding still on the pad launches once per landing.
 - Stronger pads (more `launchSpeed`) may need a taller sector ceiling so the player doesn't hit
   their head.

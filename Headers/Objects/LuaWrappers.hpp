@@ -29,6 +29,7 @@
 #include "Headers/Math/Vector/Vector3Math.hpp"
 #include "Headers/Math/Quaternion/QuaternionMath.hpp"
 #include "Headers/Runtime/Gameplay/CameraSystem.hpp"
+#include "Headers/Runtime/Gameplay/PlayerCamera.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaScriptRuntime.hpp"
 #include "Headers/Runtime/Gameplay/FlipbookSystem.hpp"
 #include "Headers/Runtime/Gameplay/ModelAnimationSystem.hpp"
@@ -855,6 +856,17 @@ public:
 // Model
 // ---------------------------------------------------------
 
+// A Sprite's or Model's `shadow` as scripts read and write it. Any other
+// text changes nothing.
+inline constexpr const char* SHADOW_MODE_NAMES[] = {"none", "blob", "outline"};
+
+inline void SetShadowModeByName(ShadowMode& mode, const std::string& name) {
+    for (int i = 0; i < 3; ++i) if (name == SHADOW_MODE_NAMES[i]) mode = static_cast<ShadowMode>(i);
+}
+
+// A Model's `culling` as scripts read and write it. Any other text changes nothing.
+inline constexpr const char* MODEL_CULLING_NAMES[MODEL_CULLING_COUNT] = {"backface", "frontface", "both", "none"};
+
 struct ScriptModel {
     Level* level = nullptr;
     ID ownerID = static_cast<ID>(-1);
@@ -912,6 +924,35 @@ struct ScriptModel {
         ComponentModel* model = GetComponent();
         if (model == nullptr) return;
         model->color = color;
+    }
+
+    [[nodiscard]] std::string GetCulling() const {
+        const ComponentModel* model = GetComponent();
+        return model == nullptr ? "" : MODEL_CULLING_NAMES[static_cast<int>(model->culling)];
+    }
+
+    void SetCulling(const std::string& name) const {
+        ComponentModel* model = GetComponent();
+        if (model == nullptr) return;
+        for (int i = 0; i < MODEL_CULLING_COUNT; ++i) if (name == MODEL_CULLING_NAMES[i]) model->culling = static_cast<ModelCulling>(i);
+    }
+
+    [[nodiscard]] std::string GetShadow() const {
+        const ComponentModel* model = GetComponent();
+        return model == nullptr ? "" : SHADOW_MODE_NAMES[static_cast<int>(model->shadow)];
+    }
+
+    void SetShadow(const std::string& name) const {
+        if (ComponentModel* model = GetComponent()) SetShadowModeByName(model->shadow, name);
+    }
+
+    [[nodiscard]] bool GetDrawAsViewModel() const {
+        const ComponentModel* model = GetComponent();
+        return model != nullptr && model->drawAsViewModel;
+    }
+
+    void SetDrawAsViewModel(const bool on) const {
+        if (ComponentModel* model = GetComponent()) model->drawAsViewModel = on;
     }
 
 public:
@@ -1380,6 +1421,23 @@ public:
 // Monster AI
 // ---------------------------------------------------------
 
+// Its fields are bound straight to the component in LuaGameplayComponentBindings.cpp.
+struct ScriptLight {
+    Level* level = nullptr;
+    ID ownerID = static_cast<ID>(-1);
+    // Which of the owner's Lights this is (an entity can have several).
+    ComponentInstanceID instanceID = INVALID_COMPONENT_INSTANCE_ID;
+    // See ScriptMonsterAI's epoch.
+    std::uint32_t epoch = LevelEpoch::current;
+
+    [[nodiscard]] ComponentLight* GetComponent() const {
+        if (level == nullptr || !level->IsEntityHandleCurrent(ownerID, epoch)) return nullptr;
+        return level->lights.GetInstance(instanceID);
+    }
+
+    [[nodiscard]] bool IsValid() const { return GetComponent() != nullptr; }
+};
+
 // Its plain fields are bound straight to the component in
 // LuaGameplayComponentBindings.cpp, entities being handed over as IDs there too.
 struct ScriptParticleEmitter {
@@ -1518,6 +1576,25 @@ struct ScriptCollider {
         ComponentCollider* collider = GetComponent();
         if (collider == nullptr) return;
         collider->maxSlope = std::clamp(maxSlope, 0.0f, 90.0f);
+    }
+
+    [[nodiscard]] std::string GetMeshFile() const {
+        const ComponentCollider* collider = GetComponent();
+        return collider != nullptr ? collider->meshFile : std::string{};
+    }
+
+    // Takes effect the next time physics runs.
+    void SetMeshFile(const std::string& fileName) const {
+        if (ComponentCollider* collider = GetComponent()) collider->meshFile = fileName;
+    }
+
+    [[nodiscard]] int GetSimplify() const {
+        const ComponentCollider* collider = GetComponent();
+        return collider != nullptr ? collider->simplify : 0;
+    }
+
+    void SetSimplify(const int percent) const {
+        if (ComponentCollider* collider = GetComponent()) collider->simplify = std::clamp(percent, 0, ComponentCollider::MAX_SIMPLIFY);
     }
 
 public:
@@ -1766,6 +1843,58 @@ struct ScriptPlayerController {
         return pc->currentSpeed;
     }
 
+    // INVALID_ENTITY_ID without a camera entity that still exists.
+    [[nodiscard]] ID GetCameraEntityID() const {
+        const ComponentPlayerController* pc = GetComponent();
+        return pc != nullptr && level->GetEntity(pc->cameraEntityID) != nullptr ? pc->cameraEntityID : INVALID_ENTITY_ID;
+    }
+
+    // Where it is now becomes its place on the player.
+    void SetCameraEntityID(const ID cameraID) const {
+        ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr || pc->cameraEntityID == cameraID) return;
+
+        if (cameraID != INVALID_ENTITY_ID && (!level->cameras.Has(cameraID) || level->IsEntityAncestor(cameraID, ownerID))) {
+            spdlog::warn("PlayerController.cameraEntity: entity {} needs a Camera, and can't be the player or its parent", cameraID);
+            return;
+        }
+
+        pc->cameraEntityID = cameraID;
+        pc->cameraMeasured = false;
+    }
+
+    [[nodiscard]] std::string GetAnimation(std::uint32_t PlayerAnimations::* row) const {
+        const ComponentPlayerController* pc = GetComponent();
+        const ComponentFlipbook* flipbook = pc != nullptr ? level->flipbooks.Get(ownerID) : nullptr;
+        const FlipbookEntry* entry = flipbook != nullptr ? FlipbookSystem::FindEntry(*flipbook, pc->animations.*row) : nullptr;
+        return entry != nullptr ? entry->name : std::string{};
+    }
+
+    void SetAnimation(std::uint32_t PlayerAnimations::* row, const std::string& name, const char* property) const {
+        ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr) return;
+
+        const ComponentFlipbook* flipbook = level->flipbooks.Get(ownerID);
+        const FlipbookEntry* entry = flipbook != nullptr && !name.empty() ? FlipbookSystem::FindEntryByName(*flipbook, name) : nullptr;
+        if (entry == nullptr && !name.empty()) {
+            spdlog::warn("PlayerController.{}: the player's first Flipbook has no '{}' in its list", property, name);
+            return;
+        }
+        pc->animations.*row = entry != nullptr ? entry->id : 0;
+    }
+
+    [[nodiscard]] Vector3 GetCameraOffset() const {
+        const ComponentPlayerController* pc = GetComponent();
+        return pc != nullptr ? pc->cameraOffset : Vector3{0.0f, 0.0f, 0.0f};
+    }
+
+    void SetCameraOffset(const Vector3& offset) const {
+        ComponentPlayerController* pc = GetComponent();
+        if (pc == nullptr || pc->cameraEntityID == INVALID_ENTITY_ID) return;
+        pc->cameraOffset = offset;
+        pc->cameraMeasured = true;
+    }
+
     [[nodiscard]] float GetCurrentEyeHeight() const {
         const ComponentPlayerController* pc = GetComponent();
         if (pc == nullptr) return 0.0f;
@@ -1883,6 +2012,45 @@ struct ScriptCamera {
         camera->farPlane = farPlane;
     }
 
+    [[nodiscard]] float GetViewModelFov() const {
+        const ComponentCamera* camera = GetComponent();
+        return camera != nullptr ? camera->viewModelFov : 60.0f;
+    }
+
+    void SetViewModelFov(const float fov) const {
+        if (ComponentCamera* camera = GetComponent()) camera->viewModelFov = fov;
+    }
+
+    [[nodiscard]] int GetViewModelDrawOrder() const {
+        const ComponentCamera* camera = GetComponent();
+        return camera != nullptr ? camera->viewModelDrawOrder : 1;
+    }
+
+    void SetViewModelDrawOrder(const int drawOrder) const {
+        if (ComponentCamera* camera = GetComponent()) camera->viewModelDrawOrder = drawOrder;
+    }
+
+    // A point on a view model (where its Transform puts it) -> the world point
+    // that shows at the same place on screen, as far away. They differ because
+    // view models are drawn with a field of view of their own.
+    [[nodiscard]] Vector3 ViewModelToWorld(const Vector3& point) const {
+        const ComponentCamera* component = GetComponent();
+        const ComponentTransform* transform = component != nullptr ? level->transforms.Get(ownerID) : nullptr;
+        if (transform == nullptr) return point;
+
+        ComponentCamera camera = *component; // DrawnView fills in the view effects
+        const Vector3 eye = PlayerCamera::DrawnView(*level, camera, *transform).position;
+
+        Vector3 forward, right, up;
+        GetViewBasis(camera, forward, right, up);
+
+        const float wider = std::tan(CameraSystem::DrawnFov(camera) * 0.5f * Constants::DegToRad) /
+                            std::tan(CameraSystem::ViewModelFov(camera) * 0.5f * Constants::DegToRad);
+        const Vector3 delta = point - eye;
+        return eye + forward * Vector3Math::Dot(delta, forward) + right * (Vector3Math::Dot(delta, right) * wider) +
+               up * (Vector3Math::Dot(delta, up) * wider);
+    }
+
     [[nodiscard]] Vector3 GetPositionOffset() const {
         const ComponentCamera* camera = GetComponent();
         if (camera == nullptr) return {0.0f, 0.0f, 0.0f};
@@ -1920,20 +2088,20 @@ struct ScriptCamera {
     }
 
     // Where the camera sees from: the owner's Transform, raised by the eye
-    // height of an active PlayerController on the same entity. This is the
-    // body's eye, without the renderer's stair smoothing.
+    // height of an active PlayerController on the same entity, or the eye of
+    // the player it is the camera entity of. Without the drawn view's stair
+    // smoothing and bob.
     [[nodiscard]] Vector3 GetEyePosition() const {
         if (level == nullptr) return {0.0f, 0.0f, 0.0f};
 
-        const ComponentTransform* transform = level->transforms.Get(ownerID);
-        if (transform == nullptr) return {0.0f, 0.0f, 0.0f};
+        const ComponentCamera* camera = GetComponent();
+        return camera != nullptr ? PlayerCamera::EyePosition(*level, *camera) : Vector3{0.0f, 0.0f, 0.0f};
+    }
 
-        Vector3 eye = transform->position;
-
-        for (const ComponentPlayerController* controller : level->playerControllers.GetAll(ownerID))
-            if (controller->isActive) eye.y += controller->EyeHeight();
-
-        return eye;
+    // Who a ray from this camera ignores and is cast by: the player, for its camera entity.
+    [[nodiscard]] ID GetBodyID() const {
+        const ComponentCamera* camera = GetComponent();
+        return camera != nullptr ? PlayerCamera::BodyOf(*level, *camera) : ownerID;
     }
 
     // The eye the picture is drawn from: Position Offset included.
@@ -2674,6 +2842,9 @@ struct ScriptEntity {
     [[nodiscard]] bool HasParticleEmitter() const {
         return LiveLevel() != nullptr && LiveLevel()->particleEmitters.Has(ownerID);
     }
+    [[nodiscard]] bool HasLight() const {
+        return LiveLevel() != nullptr && LiveLevel()->lights.Has(ownerID);
+    }
 
     [[nodiscard]] bool HasUITransform() const {
         return LiveLevel() != nullptr && LiveLevel()->ui_transforms.Has(ownerID);
@@ -2787,6 +2958,11 @@ struct ScriptEntity {
     // The first one; GetComponents lists them all.
     [[nodiscard]] ScriptParticleEmitter GetParticleEmitter() const {
         return {LiveLevel(), ownerID, FirstInstance(&Level::particleEmitters)};
+    }
+
+    // The first one; GetComponents lists them all.
+    [[nodiscard]] ScriptLight GetLight() const {
+        return {LiveLevel(), ownerID, FirstInstance(&Level::lights)};
     }
 
     [[nodiscard]] ScriptUITransform GetUITransform() const {

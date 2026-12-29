@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <fstream>
 
 #include <cpr/cpr.h>
@@ -35,6 +36,13 @@ namespace SampleProjectManager {
         // ============================================================================
         constexpr const char* SAMPLES_MANIFEST_URL =
             "https://raw.githubusercontent.com/BenBerke/Tilky-Showcase/main/samples.json";
+
+        // TILKY_SAMPLES_MANIFEST_URL replaces it, to try a manifest before it's
+        // published (or to test against a local server).
+        std::string ManifestUrl() {
+            const char* overrideUrl = std::getenv("TILKY_SAMPLES_MANIFEST_URL");
+            return overrideUrl != nullptr && overrideUrl[0] != '\0' ? std::string(overrideUrl) : std::string(SAMPLES_MANIFEST_URL);
+        }
 
         constexpr long CONNECT_TIMEOUT_MS = 8000;
         constexpr long MANIFEST_TIMEOUT_MS = 15000;
@@ -195,7 +203,7 @@ namespace SampleProjectManager {
         cpr::Session session;
         const auto cacheBust = std::chrono::system_clock::now().time_since_epoch().count();
 
-        session.SetUrl(cpr::Url{std::string(SAMPLES_MANIFEST_URL) + "?nocache=" + std::to_string(cacheBust)});
+        session.SetUrl(cpr::Url{ManifestUrl() + "?nocache=" + std::to_string(cacheBust)});
         session.SetHeader(cpr::Header{{"Cache-Control", "no-cache"}, {"Pragma", "no-cache"}});
         session.SetTimeout(cpr::Timeout{MANIFEST_TIMEOUT_MS});
         session.SetConnectTimeout(cpr::ConnectTimeout{CONNECT_TIMEOUT_MS});
@@ -208,7 +216,7 @@ namespace SampleProjectManager {
         manifestFetched_ = true;
 
         if (response.error.code != cpr::ErrorCode::OK) {
-            manifestError_ = "could not reach " + std::string(SAMPLES_MANIFEST_URL) + ": " + response.error.message;
+            manifestError_ = "could not reach " + ManifestUrl() + ": " + response.error.message;
             spdlog::error("Sample project manifest fetch failed: {}", *manifestError_);
             return;
         }

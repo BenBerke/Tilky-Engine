@@ -2,6 +2,7 @@
 // Created by berke on 5/26/2026.
 //
 
+#include "Headers/Objects/Prefab.hpp"
 #include "Headers/Objects/Level.hpp"
 #include "Headers/Engine/BuildVariant.hpp"
 #include "Headers/Map/LevelManager.hpp"
@@ -132,6 +133,10 @@ namespace {
         controller.crouchScale = 1.0f;
         controller.landedSpeed = 0.0f;
         controller.viewEffects = {};
+        controller.cameraReach = -1.0f;
+        controller.isMoving = false;
+        controller.isRunning = false;
+        controller.shownAnimation = 0;
     }
 
     void ResetCopiedRuntimeState(ComponentCollider& collider) {
@@ -299,6 +304,7 @@ ID Level::CreateEntity(Entity& copy) {
     CopyComponents(monsterAIs, copy.id, entity.id, entity.componentsMask, CMP_MONSTER_AI);
     CopyComponents(particleEmitters, copy.id, entity.id, entity.componentsMask, CMP_PARTICLE_EMITTER);
     CopyComponents(modelAnimations, copy.id, entity.id, entity.componentsMask, CMP_MODEL_ANIMATION);
+    CopyComponents(lights, copy.id, entity.id, entity.componentsMask, CMP_LIGHT);
     CopyComponents(ui_transforms, copy.id, entity.id, entity.componentsMask, CMP_UI_TRANSFORM);
     CopyComponents(ui_sprites, copy.id, entity.id, entity.componentsMask, CMP_UI_SPRITE);
     CopyComponents(ui_texts, copy.id, entity.id, entity.componentsMask, CMP_UI_TEXT);
@@ -399,6 +405,7 @@ void Level::DestroyEntity(const ID entityID) {
     monsterAIs.RemoveAll(entityID);
     particleEmitters.RemoveAll(entityID);
     modelAnimations.RemoveAll(entityID);
+    lights.RemoveAll(entityID);
     audioSources.RemoveAll(entityID);
     scripts.RemoveAll(entityID);
     playerControllers.RemoveAll(entityID);
@@ -462,6 +469,7 @@ void Level::ApplyEntityEnabled(Entity& entity) {
     SetOwnerEnabled(monsterAIs, entity.id, enabled);
     SetOwnerEnabled(particleEmitters, entity.id, enabled);
     SetOwnerEnabled(modelAnimations, entity.id, enabled);
+    SetOwnerEnabled(lights, entity.id, enabled);
     SetOwnerEnabled(ui_sprites, entity.id, enabled);
     SetOwnerEnabled(ui_texts, entity.id, enabled);
     SetOwnerEnabled(ui_buttons, entity.id, enabled);
@@ -804,6 +812,28 @@ std::vector<ID> Level::CopyEntityWithChildren(const ID originalID) {
         }
     }
 
+    // A copied prefab instance is one with the copied children.
+    const auto copyOf = [&copied](ID& id) {
+        if (const auto it = copied.find(id); it != copied.end()) id = it->second;
+    };
+
+    // A copied player sees through its own copy of the camera entity.
+    for (const ID id : copies)
+        for (ComponentPlayerController* controller : playerControllers.GetAll(id)) copyOf(controller->cameraEntityID);
+
+    bool linkedChildren = false;
+    for (const ID id : copies) {
+        PrefabLink& link = GetEntity(id)->prefabLink;
+        for (PrefabEntityLink& child : link.entities) copyOf(child.entityID);
+        copyOf(link.rootID);
+        linkedChildren |= link.IsChild();
+    }
+    // Copied without the rest of its instance.
+    if (linkedChildren) {
+        Prefab::PointCopiesAtEachOther(*this, copied);
+        Prefab::CleanLinks(*this, copies);
+    }
+
     return copies;
 }
 
@@ -908,7 +938,7 @@ void Level::SyncEntityToParent(const ID entityID) {
     }
 }
 
-Level::LocalTransform Level::GetEntityLocalTransform(const ID entityID) {
+Level::LocalTransform Level::GetEntityLocalTransform(const ID entityID) const {
     const Entity* entity = GetEntity(entityID);
     const ComponentTransform* transform = transforms.Get(entityID);
     if (entity == nullptr || transform == nullptr) return {};
@@ -945,6 +975,14 @@ void Level::SetEntityLocalTransform(const ID entityID, const LocalTransform& loc
     StoreWorld(link, world);
     link.linkedParent = entity->parentID;
 }
+
+void Level::PlaceEntityDescendants(const ID entityID) {
+    for (const ID id : GetEntityDescendants(entityID)) {
+        const Entity* entity = GetEntity(id);
+        if (entity->parentLink.linkedParent == entity->parentID) SetEntityLocalTransform(id, LocalOf(entity->parentLink));
+    }
+}
+
 Sector* Level::GetSector(const ID sectorID) {
     const auto it = sectorIDToIndex.find(sectorID);
     if (it == sectorIDToIndex.end()) return nullptr;

@@ -19,6 +19,7 @@
 
 public bool canKick = true
 public bool canThrowGrenades = true
+public string healthVariable = "Health"
 public Key kickKey = Key.F
 public Key grenadeKey = Key.G
 
@@ -31,6 +32,7 @@ local useRayType = RayType.Interact -- the Player Controller's Use Ray Type
 -- Kick.
 public int kickDamageMin = 6
 public int kickDamageMax = 14
+public string berserkVariable = "Berserk"
 public number berserkMultiplier = 5     -- damage multiplier while Berserk isn't 0
 public number kickRange = 96
 public number kickForce = 680           -- how hard it shoves, in units per second
@@ -62,21 +64,23 @@ public string noneSound = "Sounds/Player/no way.wav"
 local GRENADE_HUD = { "Grenade Icon", "Grenades Number", "Grenades Digit 1", "Grenades Digit 2" }
 local grenadeHudShown = nil
 
+local thirdPerson = false   -- the player is seen from outside, so aim from its eye (see Aim.lua)
+
 local kickWait = 0
 local kickLands = -1
 local throwWait = 0
 local throwLeaves = -1
 local actionLeft = 0
 
-local function ViewDirection(yawOffset, pitchOffset)
-    local yaw = mathT.DegToRad(entity.camera.yaw + yawOffset)
-    local pitch = mathT.DegToRad(entity.camera.pitch + pitchOffset)
-    return Vector3(math.sin(yaw) * math.cos(pitch), math.sin(pitch), math.cos(yaw) * math.cos(pitch))
-end
-
 local function ShowAction(flipbook, seconds)
     actionLeft = seconds
     Global.FiringBlocked = true
+
+    -- In 3rd person the body does it instead of a picture on the HUD.
+    if thirdPerson then
+        local body = entity:GetScript("ThirdPersonBody")
+        if body.isValid then body:ShowAttack(true) end
+    end
 
     local view = Global.ActionView
     if view == nil or not view.isValid or flipbook == nil then return end
@@ -94,9 +98,10 @@ end
 local KICK_FAN = { { 0, 0 }, { -14, 0 }, { 14, 0 }, { 0, -16 }, { -14, -16 }, { 14, -16 } }
 
 local function FindKickTarget(eye)
+    local yaw, pitch = Aim.Look(entity, eye, thirdPerson)
     local wallHit = nil
     for index, angles in ipairs(KICK_FAN) do
-        local direction = ViewDirection(angles[1], angles[2])
+        local direction = Aim.Direction(yaw + angles[1], pitch + angles[2])
         -- Only the straight one counts as a shot, for shootable switches.
         local rayType = index == 1 and RayType.Bullet or RayType.General
         local hit = Game.Raycast(eye, direction, kickRange, entity.id, true, rayType)
@@ -110,7 +115,7 @@ local function FindKickTarget(eye)
 end
 
 local function LandKick()
-    local eye = entity.camera:GetEyePosition()
+    local eye = Aim.Eye(entity, thirdPerson)
     local hit, direction = FindKickTarget(eye)
 
     Game.NoiseAlert(entity)
@@ -144,7 +149,7 @@ local function LandKick()
     end
 
     local damage = mathT.Random(kickDamageMin, kickDamageMax)
-    if Game.GetVariable("Berserk") ~= 0 then damage = damage * berserkMultiplier end
+    if Game.GetVariable(berserkVariable) ~= 0 then damage = damage * berserkMultiplier end
     Global.ApplyDamage(target, damage, entity)
 
     if target:HasTag("Bleeds") then
@@ -158,23 +163,21 @@ end
 local function ThrowGrenade()
     if grenadePrefab == nil then return end
 
-    local direction = ViewDirection(0, 0)
+    local eye = Aim.Eye(entity, thirdPerson)
+    local direction = Aim.Direction(Aim.Look(entity, eye, thirdPerson))
     local grenade = Game.CreateEntity(grenadePrefab)
-    local start = entity.camera:GetEyePosition() + direction * 20
-    grenade.transform.position = start - Vector3(0, grenade.boxSize.y * 0.5, 0)
-
-    Global.LaunchOrders = Global.LaunchOrders or {}
-    Global.LaunchOrders[grenade.id] = {
+    Aim.PutCentreAt(grenade, eye + direction * 20)
+    Spawn.Give(grenade, {
         owner = entity,
         velocity = direction * throwSpeed + Vector3(0, throwLift, 0) + entity.rigidbody.velocity * 0.5,
-    }
+    })
     Game.SetVariable(ammoVariable, Game.GetVariable(ammoVariable) - 1)
     Audio.Play2D(throwSound)
 end
 
 -- A dead monster or a Ray Ignore thing in front of a switch. The Player Controller's own Use
--- ray stops at the first entity's box, and these have one even without a collider, so the
--- switch behind never hears it. Doom's use goes through them, so when one comes first,
+-- ray stops at the first entity with a collider, so behind one of these that has one, the
+-- switch never hears it. Doom's use goes through them, so when one comes first,
 -- everything like it in the way is moved aside for a moment and the same Use ray goes on
 -- from where the Player Controller's stopped. When none is in the way this does nothing:
 -- the Player Controller's ray already did it.
@@ -188,14 +191,21 @@ end
 
 local OUT_OF_THE_WAY = Vector3(0, -1000000, 0)
 
+-- The Player Controller's own Use ray, without firing anything. In 3rd person it starts
+-- beside the player, not at the camera, and only the camera knows where that is.
+local function UseRay()
+    local camera = entity.camera
+    if thirdPerson then return camera:Raycast(useReach, false, RayType.General) end
+    return Game.Raycast(camera:GetEyePosition(), Aim.View(camera), useReach, entity.id, false, RayType.General)
+end
+
 local function UseThroughThings()
     local controller = entity.playerController
     if controller == nil or not controller.isActive then return end
 
-    local eye = entity.camera:GetEyePosition()
-    local direction = ViewDirection(0, 0)
+    local direction = Aim.View(entity.camera)
     -- Looks without firing anything: where the Player Controller's ray stopped.
-    local hit = Game.Raycast(eye, direction, useReach, entity.id, false, RayType.General)
+    local hit = UseRay()
     if hit == nil or not UsePassesThrough(hit.entity) then return end
     local from, left = hit.position, useReach - hit.distance
 
@@ -206,7 +216,7 @@ local function UseThroughThings()
         local thing = hit.entity
         table.insert(moved, { thing = thing, position = thing.transform.position })
         thing.transform.position = thing.transform.position + OUT_OF_THE_WAY
-        hit = Game.Raycast(eye, direction, useReach, entity.id, false, RayType.General)
+        hit = UseRay()
     end
 
     -- With the player as the ignored entity, so it's the instigator, like the real one.
@@ -225,6 +235,10 @@ local function ShowGrenadeHud(show)
     end
 end
 
+function Start()
+    thirdPerson = Aim.IsThirdPerson(entity)
+end
+
 function Update()
     local dt = GameTime.deltaTime
     ShowGrenadeHud(canThrowGrenades)
@@ -234,7 +248,7 @@ function Update()
     Global.FiringBlocked = actionLeft > 0
 
     -- What's already under way finishes, unless you've died.
-    local alive = Game.GetVariable("Health") > 0
+    local alive = Game.GetVariable(healthVariable) > 0
     if kickLands >= 0 then
         kickLands = kickLands - dt
         if kickLands < 0 and alive then LandKick() end

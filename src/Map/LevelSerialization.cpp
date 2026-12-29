@@ -27,6 +27,7 @@
 #include "Headers/Objects/SectorPreset.hpp"
 #include "Headers/Objects/Sector.hpp"
 #include "Headers/Objects/Wall.hpp"
+#include "Headers/Project/MessageTemplates.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Map/EntityScaleUpgrade.hpp"
@@ -52,6 +53,8 @@ namespace {
             case ScriptValueType::Asset: return "Asset";
             case ScriptValueType::Wall: return "Wall";
             case ScriptValueType::Sector: return "Sector";
+            case ScriptValueType::List: return "List";
+            case ScriptValueType::Dictionary: return "Dictionary";
         }
 
         return "Unknown";
@@ -72,6 +75,8 @@ namespace {
         if (type == "Asset") return ScriptValueType::Asset;
         if (type == "Wall") return ScriptValueType::Wall;
         if (type == "Sector") return ScriptValueType::Sector;
+        if (type == "List") return ScriptValueType::List;
+        if (type == "Dictionary") return ScriptValueType::Dictionary;
 
         return ScriptValueType::String;
     }
@@ -131,6 +136,17 @@ namespace {
                 } else if constexpr (std::is_same_v<T, SectorRefValue>) {
                     valueJson["type"] = "Sector";
                     valueJson["sectorId"] = typedValue.sectorId;
+                } else if constexpr (std::is_same_v<T, ScriptListValue>) {
+                    // Every item says its own type, so they can be nested.
+                    valueJson["type"] = "List";
+                    json &items = valueJson["items"] = json::array();
+                    for (const ScriptListItem &item: typedValue.items) items.push_back(ScriptValueToJson(item.value));
+                } else if constexpr (std::is_same_v<T, ScriptDictionaryValue>) {
+                    // Not a JSON object: keys can be numbers, and keep their order.
+                    valueJson["type"] = "Dictionary";
+                    json &entries = valueJson["entries"] = json::array();
+                    for (const ScriptDictionaryEntry &entry: typedValue.entries)
+                        entries.push_back(json{{"key", ScriptValueToJson(entry.key)}, {"value", ScriptValueToJson(entry.value)}});
                 }
             },
             value
@@ -214,6 +230,19 @@ namespace {
 
             case ScriptValueType::Sector:
                 return SectorRefValue{valueJson.value("sectorId", INVALID_ID)};
+
+            case ScriptValueType::List: {
+                ScriptListValue list;
+                for (const json &item: valueJson.value("items", json::array())) list.items.push_back({ScriptValueFromJson(item)});
+                return list;
+            }
+
+            case ScriptValueType::Dictionary: {
+                ScriptDictionaryValue dictionary;
+                for (const json &entry: valueJson.value("entries", json::array()))
+                    dictionary.entries.push_back({ScriptValueFromJson(entry.at("key")), ScriptValueFromJson(entry.at("value"))});
+                return dictionary;
+            }
         }
 
         return std::string{};
@@ -291,28 +320,6 @@ namespace {
         return fallback;
     }
 
-    // A level's own event variables: [{id, name, value}]. Broken entries,
-    // global-scope IDs and duplicates are skipped with a warning.
-    // MessageStyle enums by name, in enum order, so files never depend on enum values.
-    constexpr const char* kMessageAnchorNames[] = {
-        "top_left", "top_center", "top_right",
-        "middle_left", "center", "middle_right",
-        "bottom_left", "bottom_center", "bottom_right"
-    };
-    constexpr const char* kMessageTextAlignNames[] = {"left", "center", "right"};
-
-    template <typename Enum, size_t N>
-    void ReadEnumByName(const json& j, const char* key, const char* const (&names)[N], Enum& out) {
-        if (!j.contains(key)) return;
-        const std::string name = j.at(key).get<std::string>();
-        for (size_t i = 0; i < N; ++i)
-            if (name == names[i]) {
-                out = static_cast<Enum>(i);
-                return;
-            }
-        spdlog::warn("worldSettings: unknown {} \"{}\", ignored", key, name);
-    }
-
     constexpr std::pair<MusicSettings::Mode, const char*> kMusicModeNames[] = {
         {MusicSettings::ONCE, "once"},
         {MusicSettings::LOOP, "loop"},
@@ -352,76 +359,8 @@ namespace {
         return music;
     }
 
-    json MessageStyleToJson(const MessageStyle& style) {
-        const auto vec2 = [](const Vector2& v) { return json::array({v.x, v.y}); };
-        const auto vec4 = [](const Vector4& v) { return json::array({v.x, v.y, v.z, v.w}); };
-
-        return {
-            {"font", style.font},
-            {"fontSize", style.fontSize},
-            {"anchor", kMessageAnchorNames[static_cast<size_t>(style.anchor)]},
-            {"offset", vec2(style.offset)},
-            {"align", kMessageTextAlignNames[static_cast<size_t>(style.align)]},
-            {"wrapWidth", style.wrapWidth},
-            {"background", style.background},
-            {"backgroundColor", vec4(style.backgroundColor)},
-            {"backgroundTexture", style.backgroundTexture},
-            {"padding", vec2(style.padding)},
-            {"shadow", style.shadow},
-            {"shadowColor", vec4(style.shadowColor)},
-            {"shadowOffset", vec2(style.shadowOffset)},
-            {"outline", style.outline},
-            {"outlineColor", vec4(style.outlineColor)},
-            {"outlineThickness", style.outlineThickness},
-            {"fadeIn", style.fadeIn},
-            {"fadeOut", style.fadeOut},
-            {"stack", style.stack},
-            {"maxMessages", style.maxMessages},
-            {"spacing", style.spacing}
-        };
-    }
-
-    // Missing fields keep their defaults; a bad one is skipped with a warning.
-    MessageStyle MessageStyleFromJson(const json& j) {
-        MessageStyle style;
-
-        const auto read = [&](const char* key, auto&& apply) {
-            if (!j.contains(key)) return;
-            try { apply(j.at(key)); }
-            catch (const std::exception& exception) {
-                spdlog::warn("worldSettings: message style \"{}\" skipped: {}", key, exception.what());
-            }
-        };
-        const auto vec2 = [](const json& v) { return Vector2{v.at(0).get<float>(), v.at(1).get<float>()}; };
-        const auto vec4 = [](const json& v) {
-            return Vector4{v.at(0).get<float>(), v.at(1).get<float>(), v.at(2).get<float>(), v.at(3).get<float>()};
-        };
-
-        read("font", [&](const json& v) { style.font = v.get<std::string>(); });
-        read("fontSize", [&](const json& v) { style.fontSize = std::max(1.0f, v.get<float>()); });
-        read("anchor", [&](const json&) { ReadEnumByName(j, "anchor", kMessageAnchorNames, style.anchor); });
-        read("offset", [&](const json& v) { style.offset = vec2(v); });
-        read("align", [&](const json&) { ReadEnumByName(j, "align", kMessageTextAlignNames, style.align); });
-        read("wrapWidth", [&](const json& v) { style.wrapWidth = std::max(0.0f, v.get<float>()); });
-        read("background", [&](const json& v) { style.background = v.get<bool>(); });
-        read("backgroundColor", [&](const json& v) { style.backgroundColor = vec4(v); });
-        read("backgroundTexture", [&](const json& v) { style.backgroundTexture = v.get<std::string>(); });
-        read("padding", [&](const json& v) { style.padding = vec2(v); });
-        read("shadow", [&](const json& v) { style.shadow = v.get<bool>(); });
-        read("shadowColor", [&](const json& v) { style.shadowColor = vec4(v); });
-        read("shadowOffset", [&](const json& v) { style.shadowOffset = vec2(v); });
-        read("outline", [&](const json& v) { style.outline = v.get<bool>(); });
-        read("outlineColor", [&](const json& v) { style.outlineColor = vec4(v); });
-        read("outlineThickness", [&](const json& v) { style.outlineThickness = std::max(0.0f, v.get<float>()); });
-        read("fadeIn", [&](const json& v) { style.fadeIn = std::max(0.0f, v.get<float>()); });
-        read("fadeOut", [&](const json& v) { style.fadeOut = std::max(0.0f, v.get<float>()); });
-        read("stack", [&](const json& v) { style.stack = v.get<bool>(); });
-        read("maxMessages", [&](const json& v) { style.maxMessages = std::max(1, v.get<int>()); });
-        read("spacing", [&](const json& v) { style.spacing = v.get<float>(); });
-
-        return style;
-    }
-
+    // A level's own event variables: [{id, name, value}]. Broken entries,
+    // global-scope IDs and duplicates are skipped with a warning.
     void LoadEventVariables(const json& worldSettingsJson, WorldSettings& worldSettings) {
         worldSettings.eventVariables.clear();
         worldSettings.eventVariableNames.clear();
@@ -869,9 +808,10 @@ namespace {
             worldSettings.hideCursorOnStart = worldSettingsJson.value("hideCursorOnStart", true);
 
             LoadEventVariables(worldSettingsJson, worldSettings);
-            worldSettings.messageStyle = worldSettingsJson.contains("messageStyle")
-                ? MessageStyleFromJson(worldSettingsJson.at("messageStyle"))
-                : MessageStyle{};
+            worldSettings.messageTemplate = worldSettingsJson.value("messageTemplate", DEFAULT_MESSAGE_TEMPLATE_ID);
+            worldSettings.messageStyleOverride.reset();
+            if (worldSettingsJson.contains("messageStyle") && worldSettingsJson.at("messageStyle").is_object())
+                worldSettings.messageStyleOverride = MessageTemplates::StyleFromJson(worldSettingsJson.at("messageStyle"));
             worldSettings.music = worldSettingsJson.contains("music")
                 ? MusicSettingsFromJson(worldSettingsJson.at("music"))
                 : MusicSettings{};
@@ -904,10 +844,16 @@ namespace {
                 rendererSettingsJson.value("distanceLightDarkest", RendererSettings{}.distanceLightDarkest), 0.0f, 1.0f);
             rendererSettings.wallEdgeShading = std::clamp(
                 rendererSettingsJson.value("wallEdgeShading", RendererSettings{}.wallEdgeShading), 0.0f, 1.0f);
+            rendererSettings.lightSteps = std::clamp(rendererSettingsJson.value("lightSteps", RendererSettings{}.lightSteps), 0, MAX_LIGHT_STEPS);
+            rendererSettings.shadowEdges = static_cast<ShadowEdges>(std::clamp(rendererSettingsJson.value("shadowEdges", 0), 0, 1));
+            rendererSettings.shadowResolution = std::clamp(rendererSettingsJson.value("shadowResolution", RendererSettings{}.shadowResolution),
+                                                           MIN_SHADOW_RESOLUTION, MAX_SHADOW_RESOLUTION);
             rendererSettings.maxParticles = std::max(rendererSettingsJson.value("maxParticles", RendererSettings{}.maxParticles), 0);
             rendererSettings.maxStains = std::max(rendererSettingsJson.value("maxStains", RendererSettings{}.maxStains), 0);
             rendererSettings.gatewayDepth = std::clamp(
                 rendererSettingsJson.value("gatewayDepth", RendererSettings{}.gatewayDepth), 0, MAX_GATEWAY_DEPTH);
+            rendererSettings.wallBackfaceCulling = rendererSettingsJson.value("wallBackfaceCulling", true);
+            rendererSettings.flatBackfaceCulling = rendererSettingsJson.value("flatBackfaceCulling", true);
         }
 
         if (levelStatsJson.contains("sky") && levelStatsJson["sky"].is_object()) LoadSky(levelStatsJson["sky"], level.sky);
@@ -938,7 +884,7 @@ namespace {
                     {"hideCursorOnStart", worldSettings.hideCursorOnStart},
                     {"eventVariables", SaveEventVariables(worldSettings)},
                     {"nextEventVariableId", worldSettings.nextEventVariableID},
-                    {"messageStyle", MessageStyleToJson(worldSettings.messageStyle)},
+                    {"messageTemplate", worldSettings.messageTemplate},
                     {"music", MusicSettingsToJson(worldSettings.music)},
                     {"uiLayouts", worldSettings.uiLayouts}
                 }
@@ -950,13 +896,21 @@ namespace {
                     {"distanceLightEnd", rendererSettings.distanceLightEnd},
                     {"distanceLightDarkest", rendererSettings.distanceLightDarkest},
                     {"wallEdgeShading", rendererSettings.wallEdgeShading},
+                    {"lightSteps", rendererSettings.lightSteps},
+                    {"shadowEdges", static_cast<int>(rendererSettings.shadowEdges)},
+                    {"shadowResolution", rendererSettings.shadowResolution},
                     {"maxParticles", rendererSettings.maxParticles},
                     {"maxStains", rendererSettings.maxStains},
-                    {"gatewayDepth", rendererSettings.gatewayDepth}
+                    {"gatewayDepth", rendererSettings.gatewayDepth},
+                    {"wallBackfaceCulling", rendererSettings.wallBackfaceCulling},
+                    {"flatBackfaceCulling", rendererSettings.flatBackfaceCulling}
                 }
             },
             {"sky", SaveSky(level.sky)}
         };
+
+        if (worldSettings.messageStyleOverride)
+            levelData["levelStats"]["worldSettings"]["messageStyle"] = MessageTemplates::StyleToJson(*worldSettings.messageStyleOverride);
 
         json &rendererJson = levelData["levelStats"]["rendererSettings"];
         for (size_t use = 0; use < TEXTURE_USE_COUNT; ++use) {
@@ -978,12 +932,23 @@ namespace {
         for (const PrefabRemovedComponent& r : link.removed)
             removed.push_back({r.componentType, r.prefabInstanceID});
 
-        return {
+        json linkJson = {
             {"path", link.prefab},
             {"components", components},
             {"removed", removed},
             {"overrides", link.overrides}
         };
+
+        // Only with children, so files without any stay the same.
+        if (!link.entities.empty()) {
+            json& entities = linkJson["entities"] = json::array();
+            for (const PrefabEntityLink& e : link.entities) entities.push_back({e.entityID, e.prefabEntityID});
+        }
+        if (link.IsChild()) {
+            linkJson["root"] = link.rootID;
+            linkJson["entity"] = link.prefabEntityID;
+        }
+        return linkJson;
     }
 
     PrefabLink PrefabLinkFromJson(const json& linkJson) {
@@ -999,6 +964,11 @@ namespace {
                 link.removed.push_back({r[0].get<int>(), r[1].get<std::uint64_t>()});
 
         link.overrides = linkJson.value("overrides", std::vector<std::string>{});
+
+        if (linkJson.contains("entities"))
+            for (const json& e : linkJson["entities"]) link.entities.push_back({e[0].get<ID>(), e[1].get<ID>()});
+        link.rootID = linkJson.value("root", INVALID_ID);
+        link.prefabEntityID = linkJson.value("entity", INVALID_ID);
         return link;
     }
 
@@ -2032,6 +2002,11 @@ namespace LevelSerialization {
         return true;
     }
 
+    // Sprites and Models. Older levels have none: the default.
+    ShadowMode ShadowModeFromJson(const json& j) {
+        return static_cast<ShadowMode>(std::clamp(j.value("shadow", static_cast<int>(ShadowMode::OUTLINE)), 0, 2));
+    }
+
     json ComponentOwnFieldsToJson(const ComponentSprite& c) {
         return {
             {"offset", Vec3Json(c.offset)},
@@ -2039,6 +2014,7 @@ namespace LevelSerialization {
             {"sideCount", static_cast<int>(c.sideCount)},
             {"color", {c.color.x, c.color.y, c.color.z, c.color.w}},
             {"isStatic", c.isStatic},
+            {"shadow", static_cast<int>(c.shadow)},
             {"isActive", c.isActive}
         };
     }
@@ -2060,6 +2036,7 @@ namespace LevelSerialization {
             j["color"][3].get<float>()
         };
         c.isStatic = j.value("isStatic", false);
+        c.shadow = ShadowModeFromJson(j);
         c.isActive = j.value("isActive", true);
         if (j.contains("offset")) c.offset = Vec3FromJson(j["offset"]);
         return true;
@@ -2362,18 +2339,38 @@ namespace LevelSerialization {
             {"alwaysRun", c.alwaysRun},
             {"canJump", c.canJump},
             {"eyeHeight", c.eyeHeight},
+            {"cameraEntityID", c.cameraEntityID},
+            {"view", static_cast<int>(c.view)},
+            {"cameraDistance", c.cameraDistance},
+            {"cameraHeight", c.cameraHeight},
+            {"shoulderOffset", c.shoulderOffset},
+            {"cameraCollision", c.cameraCollision},
+            {"bodyFacing", static_cast<int>(c.bodyFacing)},
+            {"turnSpeed", c.turnSpeed},
+            {"turnBodyWithView", c.turnBodyWithView},
+            {"hideOwnBody", c.hideOwnBody},
+            {"idleAnimation", c.animations.idle},
+            {"walkAnimation", c.animations.walk},
+            {"runAnimation", c.animations.run},
+            {"crouchAnimation", c.animations.crouch},
+            {"crouchWalkAnimation", c.animations.crouchWalk},
+            {"jumpAnimation", c.animations.jump},
+            {"fallAnimation", c.animations.fall},
+            {"interactAnimation", c.animations.interact},
             {"viewBob", c.viewBob},
             {"viewBobAmount", c.viewBobAmount},
             {"viewBobSpeed", c.viewBobSpeed},
             {"coyoteTimeMs", c.coyoteTimeMs},
             {"airJumps", c.airJumps},
             {"airJumpPower", c.airJumpPower},
+            {"stayOnSteps", c.stayOnSteps},
             {"variableJumpHeight", c.variableJumpHeight},
             {"shortJumpMultiplier", c.shortJumpMultiplier},
             {"canCrouch", c.canCrouch},
             {"toggleCrouch", c.toggleCrouch},
             {"crouchHeight", c.crouchHeight},
             {"crouchSpeed", c.crouchSpeed},
+            {"crouchSpeedInUnits", true},
             {"crouchTime", c.crouchTime},
             {"strafeTilt", c.strafeTilt},
             {"strafeTiltAmount", c.strafeTiltAmount},
@@ -2428,10 +2425,31 @@ namespace LevelSerialization {
         c.canOnlyRunForwards = j.value("canOnlyRunForwards", true);
         // Off for files from before Always Run, so they play the same.
         c.alwaysRun = j.value("alwaysRun", false);
+        // Off for files from before Stay On Steps: walking off a step was a fall.
+        c.stayOnSteps = j.value("stayOnSteps", false);
         // On for files from before Can Jump: they could always jump.
         c.canJump = j.value("canJump", true);
         c.jumpPower = j.value("jumpPower", 100.0f);
         c.eyeHeight = j.value("eyeHeight", 12.0f);
+        c.cameraEntityID = j.value("cameraEntityID", INVALID_ID);
+        c.view = static_cast<PlayerView>(std::clamp(j.value("view", 0), 0, static_cast<int>(PlayerView::THIRD_PERSON)));
+        c.cameraDistance = j.value("cameraDistance", c.cameraDistance);
+        c.cameraHeight = j.value("cameraHeight", c.cameraHeight);
+        c.shoulderOffset = j.value("shoulderOffset", c.shoulderOffset);
+        c.cameraCollision = j.value("cameraCollision", c.cameraCollision);
+        c.bodyFacing = static_cast<PlayerBodyFacing>(std::clamp(j.value("bodyFacing", 0), 0, static_cast<int>(PlayerBodyFacing::MOVEMENT)));
+        c.turnSpeed = j.value("turnSpeed", c.turnSpeed);
+        c.turnBodyWithView = j.value("turnBodyWithView", c.turnBodyWithView);
+        // Off for files from before it: a model on the player was always drawn.
+        c.hideOwnBody = j.value("hideOwnBody", false);
+        c.animations.idle = j.value("idleAnimation", 0u);
+        c.animations.walk = j.value("walkAnimation", 0u);
+        c.animations.run = j.value("runAnimation", 0u);
+        c.animations.crouch = j.value("crouchAnimation", 0u);
+        c.animations.crouchWalk = j.value("crouchWalkAnimation", 0u);
+        c.animations.jump = j.value("jumpAnimation", 0u);
+        c.animations.fall = j.value("fallAnimation", 0u);
+        c.animations.interact = j.value("interactAnimation", 0u);
         // Off for files from before the view bob, so they look the same.
         c.viewBob = j.value("viewBob", false);
         c.viewBobAmount = j.value("viewBobAmount", 8.0f);
@@ -2446,7 +2464,9 @@ namespace LevelSerialization {
         c.canCrouch = j.value("canCrouch", c.canCrouch);
         c.toggleCrouch = j.value("toggleCrouch", c.toggleCrouch);
         c.crouchHeight = j.value("crouchHeight", c.crouchHeight);
-        c.crouchSpeed = j.value("crouchSpeed", c.crouchSpeed);
+        // It used to multiply the movement speeds: the one the player normally had.
+        c.crouchSpeed = j.value("crouchSpeedInUnits", false) ? j.value("crouchSpeed", c.crouchSpeed)
+                                                             : j.value("crouchSpeed", 0.5f) * (c.alwaysRun ? c.runningSpeed : c.speed);
         c.crouchTime = j.value("crouchTime", c.crouchTime);
         c.strafeTilt = j.value("strafeTilt", c.strafeTilt);
         c.strafeTiltAmount = j.value("strafeTiltAmount", c.strafeTiltAmount);
@@ -2504,6 +2524,8 @@ namespace LevelSerialization {
             {"aspectRatio", c.aspectRatio},
             {"nearPlane", c.nearPlane},
             {"farPlane", c.farPlane},
+            {"viewModelFov", c.viewModelFov},
+            {"viewModelDrawOrder", c.viewModelDrawOrder},
             {"positionOffset", Vec3Json(c.positionOffset)},
             {"rotationOffset", Vec3Json(c.rotationOffset)},
             {"smoothStep", c.smoothStep},
@@ -2521,6 +2543,8 @@ namespace LevelSerialization {
         c.aspectRatio = j.value("aspectRatio", 1680.0f / 960.0f);
         c.nearPlane = j.value("nearPlane", 0.1f);
         c.farPlane = j.value("farPlane", 10000.0f);
+        c.viewModelFov = j.value("viewModelFov", c.viewModelFov);
+        c.viewModelDrawOrder = j.value("viewModelDrawOrder", c.viewModelDrawOrder);
         if (j.contains("positionOffset")) c.positionOffset = Vec3FromJson(j["positionOffset"]);
         if (j.contains("rotationOffset")) c.rotationOffset = Vec3FromJson(j["rotationOffset"]);
         c.smoothStep = j.value("smoothStep", false);
@@ -2538,7 +2562,9 @@ namespace LevelSerialization {
             {"type", c.type},
             {"scale", Vec3Json(c.scale)},
             {"stepSize", c.stepSize},
-            {"maxSlope", c.maxSlope}
+            {"maxSlope", c.maxSlope},
+            {"meshFile", c.meshFile},
+            {"simplify", c.simplify}
         };
     }
 
@@ -2548,6 +2574,8 @@ namespace LevelSerialization {
         c.type = j.value("type", COLLIDERTYPE_SPHERE);
         c.stepSize = j.value("stepSize", c.stepSize);
         c.maxSlope = j.value("maxSlope", c.maxSlope);
+        c.meshFile = j.value("meshFile", std::string{});
+        c.simplify = std::clamp(j.value("simplify", 0), 0, ComponentCollider::MAX_SIMPLIFY);
         if (j.contains("scale")) c.scale = Vec3FromJson(j["scale"]);
         if (j.contains("offset")) c.offset = Vec3FromJson(j["offset"]);
         return true;
@@ -2574,7 +2602,10 @@ namespace LevelSerialization {
         return {
             {"offset", Vec3Json(c.offset)},
             {"fileName", c.fileName},
-            {"color", Vec3Json(c.color)}
+            {"color", Vec3Json(c.color)},
+            {"culling", static_cast<int>(c.culling)},
+            {"shadow", static_cast<int>(c.shadow)},
+            {"drawAsViewModel", c.drawAsViewModel}
         };
     }
 
@@ -2583,6 +2614,11 @@ namespace LevelSerialization {
         if (j.contains("offset")) c.offset = Vec3FromJson(j["offset"]);
         // Older levels have none: white, as before.
         if (j.contains("color")) c.color = Vec3FromJson(j["color"]);
+        // Was an on/off "backfaceCulling" at first.
+        const ModelCulling before = j.value("backfaceCulling", true) ? ModelCulling::BACKFACE : ModelCulling::NONE;
+        c.culling = static_cast<ModelCulling>(std::clamp(j.value("culling", static_cast<int>(before)), 0, MODEL_CULLING_COUNT - 1));
+        c.shadow = ShadowModeFromJson(j);
+        c.drawAsViewModel = j.value("drawAsViewModel", false);
         return true;
     }
 
@@ -2673,6 +2709,29 @@ namespace LevelSerialization {
             entry.thenPlay = row.value("thenPlay", 0u);
             c.clips.push_back(std::move(entry));
         }
+        return true;
+    }
+
+    json ComponentOwnFieldsToJson(const ComponentLight& c) {
+        return {
+            {"isActive", c.isActive}, {"type", static_cast<int>(c.type)}, {"color", Vec3Json(c.color)},
+            {"intensity", c.intensity}, {"range", c.range},
+            {"innerAngle", c.innerAngle}, {"outerAngle", c.outerAngle}, {"offset", Vec3Json(c.offset)},
+            {"castShadows", c.castShadows}
+        };
+    }
+
+    bool ComponentOwnFieldsFromJson(const json& j, ComponentLight& c) {
+        const ComponentLight d{};
+        c.isActive = j.value("isActive", d.isActive);
+        c.type = static_cast<LightType>(std::clamp(j.value("type", 0), 0, 1));
+        if (j.contains("color")) c.color = Vec3FromJson(j["color"]);
+        c.intensity = std::max(j.value("intensity", d.intensity), 0.0f);
+        c.range = std::max(j.value("range", d.range), 0.0f);
+        c.outerAngle = std::clamp(j.value("outerAngle", d.outerAngle), MIN_SPOT_ANGLE, MAX_SPOT_ANGLE);
+        c.innerAngle = std::clamp(j.value("innerAngle", d.innerAngle), 0.0f, c.outerAngle);
+        c.castShadows = j.value("castShadows", d.castShadows);
+        if (j.contains("offset")) c.offset = Vec3FromJson(j["offset"]);
         return true;
     }
 
@@ -3000,6 +3059,7 @@ namespace {
         LoadComponentArray<ComponentMonsterAI>(componentsJson, "monsterAIs", level, level.monsterAIs, CMP_MONSTER_AI);
         LoadComponentArray<ComponentParticleEmitter>(componentsJson, "particleEmitters", level, level.particleEmitters, CMP_PARTICLE_EMITTER);
         LoadComponentArray<ComponentModelAnimation>(componentsJson, "modelAnimations", level, level.modelAnimations, CMP_MODEL_ANIMATION);
+        LoadComponentArray<ComponentLight>(componentsJson, "lights", level, level.lights, CMP_LIGHT);
     }
 
     // A storage's components grouped by entity, each entity's in their own
@@ -3063,6 +3123,7 @@ namespace {
         SaveComponentArray(componentsJson, "monsterAIs", entities, level.monsterAIs);
         SaveComponentArray(componentsJson, "particleEmitters", entities, level.particleEmitters);
         SaveComponentArray(componentsJson, "modelAnimations", entities, level.modelAnimations);
+        SaveComponentArray(componentsJson, "lights", entities, level.lights);
 
         levelData["components"] = componentsJson;
     }
@@ -3457,8 +3518,12 @@ namespace LevelSerialization {
 
         // Always the file's name: that's what identifies a level, and the saved
         // one is out of date once the file is copied or renamed.
-        return ReadLevelData(levelData, CleanLevelName(levelFile.stem().string()), levelFile.string(), outLevel,
-                             outExtraData, errorMessage, true);
+        if (!ReadLevelData(levelData, CleanLevelName(levelFile.stem().string()), levelFile.string(), outLevel,
+                           outExtraData, errorMessage, true)) return false;
+
+        // BACKWARD COMPATIBILITY: before message templates each level had its own style.
+        MessageTemplates::ConvertLevelStyle(outLevel);
+        return true;
     }
 
     bool LoadRenderSettingsFromFile(const fs::path& levelFile, RendererSettings& outRendererSettings, SkySettings& outSky,
@@ -3578,27 +3643,47 @@ namespace LevelSerialization {
             return false;
         }
 
-        if (loaded.entities.size() != 1) {
-            SetError(errorMessage, "A prefab must hold exactly one entity, found " +
-                     std::to_string(loaded.entities.size()) + ": " + prefabFile.string());
+        if (loaded.entities.empty()) {
+            SetError(errorMessage, "A prefab must hold an entity: " + prefabFile.string());
             return false;
         }
 
-        // A prefab is never itself an instance of another prefab, nor anyone's child.
+        // The first entity is the prefab's top one: never itself an instance
+        // of another prefab, nor anyone's child. The others are under it.
+        const ID rootID = loaded.entities.front().id;
         loaded.entities.front().prefabLink = {};
         loaded.entities.front().parentID = INVALID_ID;
+
+        std::vector<ID> outside;
+        for (const Entity& entity : loaded.entities)
+            if (!loaded.IsEntityAncestor(rootID, entity.id) ||
+                loaded.ui_transforms.Has(entity.id) != loaded.ui_transforms.Has(rootID)) outside.push_back(entity.id);
+
+        if (!outside.empty()) {
+            spdlog::warn("Prefab {} held {} entities that aren't under its top one; they were left out", prefabFile.string(), outside.size());
+            for (const ID id : outside) loaded.DestroyEntity(id);
+        }
+
+        // So a deleted child's ID isn't given to another one, which instances
+        // in levels that aren't open would take for the old one.
+        loaded.nextEntityID = std::max(loaded.nextEntityID, data.value("nextEntityID", ID{0}));
 
         outPrefab = std::move(loaded);
         return true;
     }
 
     bool SavePrefabToFile(const fs::path& prefabFile, const Level& prefab, std::string* errorMessage) {
-        if (prefab.entities.size() != 1) {
-            SetError(errorMessage, "A prefab must hold exactly one entity: " + prefabFile.string());
+        if (prefab.entities.empty()) {
+            SetError(errorMessage, "A prefab must hold an entity: " + prefabFile.string());
             return false;
         }
 
-        return WriteBsonFile(prefabFile, "prefab", EntitiesToJson(prefab, {prefab.entities.front().id}), errorMessage);
+        const std::vector<ID> ids = prefab.WithEntityDescendants({prefab.entities.front().id});
+        json data = EntitiesToJson(prefab, ids);
+
+        // Only when it says something, so a prefab without children stays the same.
+        if (ids.size() > 1 || prefab.nextEntityID > *std::ranges::max_element(ids) + 1) data["nextEntityID"] = prefab.nextEntityID;
+        return WriteBsonFile(prefabFile, "prefab", data, errorMessage);
     }
 
     bool ReadUILayoutID(const fs::path& layoutFile, std::uint64_t& outID, std::string* errorMessage) {
@@ -3660,25 +3745,51 @@ namespace LevelSerialization {
     }
 }
 
+namespace {
+    // What a field's type adds to its manifest entry: "enumOptions" and so on,
+    // and for a list or dictionary the types in it, the same way.
+    void ScriptFieldTypeToJson(json& out, const ScriptFieldType& type) {
+        json options = json::array();
+        for (const ScriptEnumOption& option : type.enumOptions)
+            options.push_back(json{{"name", option.name}, {"value", option.value}});
+
+        out["type"] = ScriptValueTypeToString(type.type);
+        out["enumOptions"] = std::move(options);
+        out["componentType"] = type.componentType;
+        out["assetKind"] = static_cast<int>(type.assetKind);
+
+        for (const ScriptFieldType& argument : type.arguments) {
+            json argumentJson;
+            ScriptFieldTypeToJson(argumentJson, argument);
+            out["arguments"].push_back(std::move(argumentJson));
+        }
+    }
+
+    void ScriptFieldTypeFromJson(const json& data, ScriptFieldType& type) {
+        type.type = ScriptValueTypeFromString(data.at("type").get<std::string>());
+        type.componentType = data.value("componentType", -1);
+        type.assetKind = static_cast<ScriptAssetKind>(data.value("assetKind", 0));
+
+        for (const json& option : data.value("enumOptions", json::array()))
+            type.enumOptions.push_back({option.at("name").get<std::string>(), option.at("value").get<int>()});
+        for (const json& argument : data.value("arguments", json::array()))
+            ScriptFieldTypeFromJson(argument, type.arguments.emplace_back());
+    }
+}
+
 namespace LevelSerialization {
     std::string ScriptPublicFieldsToJsonText(const std::vector<ScriptPublicField>& fields) {
         json fieldsJson = json::array();
 
         for (const ScriptPublicField& field : fields) {
-            json options = json::array();
-            for (const ScriptEnumOption& option : field.enumOptions)
-                options.push_back(json{{"name", option.name}, {"value", option.value}});
-
-            fieldsJson.push_back(json{
+            json fieldJson{
                 {"name", field.name},
-                {"type", ScriptValueTypeToString(field.type)},
                 {"default", ScriptValueToJson(field.defaultValue)},
                 {"displayName", field.displayName},
-                {"enumOptions", options},
-                {"componentType", field.componentType},
-                {"assetKind", static_cast<int>(field.assetKind)},
                 {"private", field.isPrivate},
-            });
+            };
+            ScriptFieldTypeToJson(fieldJson, field);
+            fieldsJson.push_back(std::move(fieldJson));
         }
 
         return fieldsJson.dump(1, '	');
@@ -3691,15 +3802,10 @@ namespace LevelSerialization {
             for (const json& fieldJson : json::parse(text)) {
                 ScriptPublicField field;
                 field.name = fieldJson.at("name").get<std::string>();
-                field.type = ScriptValueTypeFromString(fieldJson.at("type").get<std::string>());
+                ScriptFieldTypeFromJson(fieldJson, field);
                 field.defaultValue = ScriptValueFromJson(fieldJson.at("default"));
                 field.displayName = fieldJson.value("displayName", field.name);
-                field.componentType = fieldJson.value("componentType", -1);
-                field.assetKind = static_cast<ScriptAssetKind>(fieldJson.value("assetKind", 0));
                 field.isPrivate = fieldJson.value("private", false);
-
-                for (const json& option : fieldJson.value("enumOptions", json::array()))
-                    field.enumOptions.push_back({option.at("name").get<std::string>(), option.at("value").get<int>()});
 
                 outFields.push_back(std::move(field));
             }
@@ -3716,6 +3822,9 @@ namespace LevelSerialization {
 namespace LevelSerialization {
     // One-element levels, so these stay exactly the save format's per-wall
     // and per-sector objects instead of a second copy of it.
+    json ScriptValueToJson(const ScriptValue& value) { return ::ScriptValueToJson(value); }
+    ScriptValue ScriptValueFromJson(const json& data) { return ::ScriptValueFromJson(data); }
+
     json WallToJson(const Wall& wall) {
         Level level;
         level.walls.push_back(wall);

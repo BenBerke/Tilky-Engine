@@ -12,6 +12,7 @@
 #include "Headers/Project/AutomapSettings.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Gameplay/CameraSystem.hpp"
+#include "Headers/Runtime/Gameplay/PlayerCamera.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
 #include "Headers/Runtime/Renderer/Editor2DTypes.hpp"
 #include "Headers/Runtime/Renderer/IRenderer.hpp"
@@ -224,7 +225,9 @@ namespace {
         const ComponentCamera* camera = LevelSystem::GetActiveCamera(level);
         if (camera == nullptr || !camera->ownerEnabled) return false;
 
-        const ComponentTransform* transform = level.transforms.Get(camera->ownerID);
+        // The player, when it sees through a camera entity.
+        const ID viewerID = PlayerCamera::BodyOf(level, *camera);
+        const ComponentTransform* transform = level.transforms.Get(viewerID);
         if (transform == nullptr) return false;
 
         const int width = renderer.screenWidth;
@@ -282,7 +285,7 @@ namespace {
         // ---- Entities and the player ----
         const float playerSize = std::max(12.0f, screenHeight * PLAYER_PIXELS_PER_SCREEN_PIXEL);
 
-        if (settings.showEntities) AddEntities(level, view, camera->ownerID, playerSize * 0.15f);
+        if (settings.showEntities) AddEntities(level, view, viewerID, playerSize * 0.15f);
 
         if (settings.showPlayer) {
             const Vector3 forward = CameraSystem::GetCameraForwardEngineSpace(camera->yaw, 0.0f);

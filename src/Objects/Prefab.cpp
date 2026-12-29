@@ -1,17 +1,26 @@
+#include "Headers/Engine/AssetFileIndex.hpp"
 #include "Headers/Objects/Prefab.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
+#include <optional>
+#include <ranges>
+#include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
+#include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/LevelSerialization.hpp"
 #include "Headers/Objects/ComponentRegistry.hpp"
+#include "Headers/Objects/EntityTransfer.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 
 using json = nlohmann::json;
@@ -45,6 +54,7 @@ namespace {
     TILKY_PREFAB_TRAITS(ComponentMonsterAI, CMP_MONSTER_AI, monsterAIs, "monsterAIs")
     TILKY_PREFAB_TRAITS(ComponentParticleEmitter, CMP_PARTICLE_EMITTER, particleEmitters, "particleEmitters")
     TILKY_PREFAB_TRAITS(ComponentModelAnimation, CMP_MODEL_ANIMATION, modelAnimations, "modelAnimations")
+    TILKY_PREFAB_TRAITS(ComponentLight, CMP_LIGHT, lights, "lights")
     TILKY_PREFAB_TRAITS(ComponentUITransform, CMP_UI_TRANSFORM, ui_transforms, "uiTransforms")
     TILKY_PREFAB_TRAITS(ComponentUISprite, CMP_UI_SPRITE, ui_sprites, "uiSprites")
     TILKY_PREFAB_TRAITS(ComponentUIText, CMP_UI_TEXT, ui_texts, "uiTexts")
@@ -61,13 +71,14 @@ namespace {
 #undef TILKY_PREFAB_VISIT
     }
 
-    // The fields that place the entity, so never follow the prefab.
+    // The fields that place the instance, so never follow the prefab. A child's
+    // place counts from its parent, and does follow it.
     template<typename T>
-    bool IsInstanceOwnedField(const std::string& field) {
+    bool IsInstanceOwnedField(const std::string& field, const bool child) {
         if constexpr (std::is_same_v<T, ComponentTransform>)
-            return field == "position" || field == "rotation" || field == "sectorIndex";
+            return field == "sectorIndex" || (!child && (field == "position" || field == "rotation"));
         else if constexpr (std::is_same_v<T, ComponentUITransform>)
-            return field == "position" || field == "rotation";
+            return !child && (field == "position" || field == "rotation");
         else return false;
     }
 
@@ -155,80 +166,322 @@ namespace {
     }
 
     // ── Reference remapping ──────────────────────────────────────────────
-    // A prefab's components can point at each other (a Flipbook at its
-    // Sprite, a script field at its own entity or one of its components).
-    // Between the prefab and an instance those IDs differ; IdMap translates
-    // one side's IDs to the other's. References to anything else are kept.
+    // What's in a prefab can point at the rest of it (a Flipbook at its
+    // Sprite, a script field or a dispatch at one of its entities). Between
+    // the prefab and an instance those IDs differ; IdMap translates one
+    // side's IDs to the other's.
+
+    // Set on IDs of anything outside the prefab while the two are compared:
+    // the level's entity 2 isn't the prefab's entity 2.
+    constexpr ID OUTSIDE_ENTITY = ID{1} << 31;
+    constexpr std::uint64_t OUTSIDE_COMPONENT = std::uint64_t{1} << 62;
 
     struct IdMap {
-        ID fromEntity = INVALID_ID;
-        ID toEntity = INVALID_ID;
-        std::map<std::pair<int, std::uint64_t>, std::uint64_t> instances;
+        // What to do with an ID that isn't listed.
+        enum class Others {
+            Keep,       // a copy still points at it (at no component, for one of its own)
+            Mark,       // into the space both sides are compared in
+            Unmark,     // and back out of it
+            IntoPrefab  // kept, unless it would mean one of `target`'s own entities
+        };
 
-        // 0 (no component) when `from` has no counterpart.
-        [[nodiscard]] std::uint64_t Map(const int type, const std::uint64_t from) const {
+        std::unordered_map<ID, ID> entities;
+        std::map<std::pair<int, std::uint64_t>, std::uint64_t> instances;
+        Others others = Others::Keep;
+        const Level* target = nullptr;
+
+        [[nodiscard]] ID Entity(const ID from) const {
+            if (from == INVALID_ID) return INVALID_ID;
+            if (const auto it = entities.find(from); it != entities.end()) return it->second;
+
+            switch (others) {
+                case Others::Mark: return from | OUTSIDE_ENTITY;
+                // Not marked: a prefab child the instance doesn't have.
+                case Others::Unmark: return (from & OUTSIDE_ENTITY) != 0 ? from & ~OUTSIDE_ENTITY : INVALID_ID;
+                case Others::IntoPrefab: return target != nullptr && target->GetEntity(from) != nullptr ? INVALID_ID : from;
+                default: return from;
+            }
+        }
+
+        [[nodiscard]] std::optional<std::uint64_t> Find(const int type, const std::uint64_t from) const {
             const auto it = instances.find({type, from});
-            return it == instances.end() ? 0 : it->second;
+            return it == instances.end() ? std::nullopt : std::optional(it->second);
+        }
+
+        // A component of a listed entity. 0 (none) when it has no counterpart.
+        [[nodiscard]] std::uint64_t Component(const int type, const std::uint64_t from) const {
+            return from == 0 ? 0 : Find(type, from).value_or(Unlisted(from));
+        }
+
+        [[nodiscard]] std::uint64_t Unlisted(const std::uint64_t from) const {
+            if (others == Others::Mark) return from | OUTSIDE_COMPONENT;
+            if (others == Others::Unmark && (from & OUTSIDE_COMPONENT) != 0) return from & ~OUTSIDE_COMPONENT;
+            return 0;
         }
     };
 
+    template<typename InstanceID>
+    void RemapComponentRef(const int type, ID& owner, InstanceID& instance, const IdMap& map) {
+        const bool listed = map.entities.contains(owner);
+        owner = map.Entity(owner);
+        if (listed) instance = map.Component(type, instance);
+        else if (owner == INVALID_ID) instance = 0;
+    }
+
     void RemapScriptValue(ScriptValue& value, const IdMap& map) {
-        if (auto* entityRef = std::get_if<EntityRefValue>(&value)) {
-            if (entityRef->entityId == map.fromEntity) entityRef->entityId = map.toEntity;
-        }
-        else if (auto* componentRef = std::get_if<ComponentRefValue>(&value)) {
-            if (componentRef->entityId == map.fromEntity) {
-                componentRef->entityId = map.toEntity;
-                componentRef->instanceId = map.Map(componentRef->componentType, componentRef->instanceId);
-            }
-        }
-        else if (auto* behaviourRef = std::get_if<BehaviourRefValue>(&value)) {
-            if (behaviourRef->entityId == map.fromEntity) {
-                behaviourRef->entityId = map.toEntity;
-                behaviourRef->instanceId = map.Map(CMP_SCRIPT, behaviourRef->instanceId);
-            }
-        }
+        if (auto* entityRef = std::get_if<EntityRefValue>(&value)) entityRef->entityId = map.Entity(entityRef->entityId);
+        else if (auto* componentRef = std::get_if<ComponentRefValue>(&value))
+            RemapComponentRef(componentRef->componentType, componentRef->entityId, componentRef->instanceId, map);
+        else if (auto* behaviourRef = std::get_if<BehaviourRefValue>(&value))
+            RemapComponentRef(CMP_SCRIPT, behaviourRef->entityId, behaviourRef->instanceId, map);
     }
 
     template<typename T>
     void RemapRefs(T& component, const IdMap& map) {
         if constexpr (std::is_same_v<T, ComponentScript>) {
-            for (auto& [name, value] : component.publicValues) RemapScriptValue(value, map);
+            for (auto& [name, value] : component.publicValues)
+                ForEachScriptValue(value, [&map](ScriptValue& each) { RemapScriptValue(each, map); });
         }
         else if constexpr (std::is_same_v<T, ComponentFlipbook>) {
             // A world entity's flipbook drives a Sprite, a UI entity's a UI Sprite.
-            std::uint64_t mapped = map.Map(CMP_SPRITE, component.spriteInstanceID);
-            if (mapped == 0) mapped = map.Map(CMP_UI_SPRITE, component.spriteInstanceID);
-            component.spriteInstanceID = mapped;
+            if (component.spriteInstanceID == 0) return;
+            std::optional<std::uint64_t> mapped = map.Find(CMP_SPRITE, component.spriteInstanceID);
+            if (!mapped) mapped = map.Find(CMP_UI_SPRITE, component.spriteInstanceID);
+            component.spriteInstanceID = mapped.value_or(map.Unlisted(component.spriteInstanceID));
         }
         else if constexpr (std::is_same_v<T, ComponentModelAnimation>) {
-            component.modelInstanceID = map.Map(CMP_MODEL, component.modelInstanceID);
+            component.modelInstanceID = map.Component(CMP_MODEL, component.modelInstanceID);
         }
         else if constexpr (std::is_same_v<T, ComponentPathfinder>) {
-            if (component.targetEntityID == map.fromEntity) component.targetEntityID = map.toEntity;
+            component.targetEntityID = map.Entity(component.targetEntityID);
+        }
+        else if constexpr (std::is_same_v<T, ComponentPlayerController>) {
+            component.cameraEntityID = map.Entity(component.cameraEntityID);
         }
     }
 
-    // instance -> prefab (`toPrefab`) or prefab -> instance, from the link.
-    IdMap MakeIdMap(const Entity& instance, const Entity& prefabRoot, const bool toPrefab) {
-        IdMap map;
-        map.fromEntity = toPrefab ? instance.id : prefabRoot.id;
-        map.toEntity = toPrefab ? prefabRoot.id : instance.id;
+    void RemapEvents(std::vector<Event>& events, std::vector<Dispatch>& dispatches, const IdMap& map) {
+        EntityTransfer::ReferenceVisitor visitor;
+        visitor.entity = [&map](ID& id) { id = map.Entity(id); };
+        EntityTransfer::VisitEvents(events, dispatches, visitor);
+    }
 
-        for (const PrefabComponentLink& link : instance.prefabLink.components) {
-            if (toPrefab) map.instances[{link.componentType, link.instanceID}] = link.prefabInstanceID;
-            else map.instances[{link.componentType, link.prefabInstanceID}] = link.instanceID;
+    // ── Instances ────────────────────────────────────────────────────────
+
+    // Whether a child the instance's top entity lists is still part of it.
+    // A copy of the child isn't (the list names the original), nor is one
+    // that was moved out from under the top entity.
+    bool IsMember(const Level& level, const Entity& root, const PrefabEntityLink& child) {
+        const Entity* entity = level.GetEntity(child.entityID);
+        return entity != nullptr && entity->prefabLink.rootID == root.id && entity->prefabLink.prefabEntityID == child.prefabEntityID &&
+               entity->prefabLink.prefab == root.prefabLink.prefab && level.IsEntityAncestor(root.id, entity->id);
+    }
+
+    const PrefabEntityLink* FindChild(const PrefabLink& link, const ID prefabEntityID) {
+        const auto it = std::ranges::find(link.entities, prefabEntityID, &PrefabEntityLink::prefabEntityID);
+        return it != link.entities.end() ? &*it : nullptr;
+    }
+
+    // The instance `entity` is part of: its top entity, or null.
+    const Entity* RootOfInstance(const Level& level, const Entity& entity) {
+        if (!entity.prefabLink.IsInstance()) return nullptr;
+        if (!entity.prefabLink.IsChild()) return &entity;
+
+        const Entity* root = level.GetEntity(entity.prefabLink.rootID);
+        if (root == nullptr || !root->prefabLink.IsInstance() || root->prefabLink.IsChild()) return nullptr;
+
+        const PrefabEntityLink* child = FindChild(root->prefabLink, entity.prefabLink.prefabEntityID);
+        return child != nullptr && child->entityID == entity.id && IsMember(level, *root, *child) ? root : nullptr;
+    }
+
+    // Prefab entity -> the instance's, top one first and parents before their
+    // children. Only those it has.
+    std::vector<PrefabEntityLink> MembersOf(const Level& level, const Entity& root, const Level& prefab) {
+        const ID prefabRoot = Prefab::RootOf(prefab).id;
+        std::vector<PrefabEntityLink> members{{root.id, prefabRoot}};
+        if (root.prefabLink.entities.empty()) return members;
+
+        for (const ID prefabID : prefab.GetEntityDescendants(prefabRoot))
+            if (const PrefabEntityLink* child = FindChild(root.prefabLink, prefabID); child != nullptr && IsMember(level, root, *child))
+                members.push_back(*child);
+        return members;
+    }
+
+    // instance -> prefab (`toPrefab`) or prefab -> instance, from the links.
+    IdMap MakeIdMap(const Level& level, const ID rootID, const Level& prefab, const bool toPrefab) {
+        const Entity& root = *level.GetEntity(rootID);
+        IdMap map;
+        map.others = toPrefab ? IdMap::Others::Mark : IdMap::Others::Unmark;
+
+        for (const PrefabEntityLink& member : MembersOf(level, root, prefab)) {
+            if (toPrefab) map.entities[member.entityID] = member.prefabEntityID;
+            else map.entities[member.prefabEntityID] = member.entityID;
+
+            for (const PrefabComponentLink& link : level.GetEntity(member.entityID)->prefabLink.components) {
+                if (toPrefab) map.instances[{link.componentType, link.instanceID}] = link.prefabInstanceID;
+                else map.instances[{link.componentType, link.prefabInstanceID}] = link.instanceID;
+            }
+        }
+
+        // What still points at a child that was deleted means that child, so
+        // it isn't an override, and is right again once it's restored.
+        for (const PrefabEntityLink& child : root.prefabLink.entities) {
+            if (child.entityID == INVALID_ID || level.GetEntity(child.entityID) != nullptr) continue;
+            if (toPrefab) map.entities.try_emplace(child.entityID, child.prefabEntityID);
+            else map.entities.try_emplace(child.prefabEntityID, child.entityID);
         }
         return map;
     }
 
-    // A component's saved fields with its references in the prefab's IDs,
-    // so an instance and its prefab compare equal when nothing was changed.
+    // The prefab's own IDs, for comparing it with an instance.
+    IdMap MakeSelfMap(const Level& prefab) {
+        IdMap map;
+        map.others = IdMap::Others::Mark;
+        for (const Entity& entity : prefab.entities) map.entities[entity.id] = entity.id;
+        ForEachComponentType([&]<typename T>(T*) {
+            for (const T& component : Traits<T>::Storage(prefab).components)
+                map.instances[{Traits<T>::bit, component.instanceID}] = component.instanceID;
+        });
+        return map;
+    }
+
+    // instance -> prefab, for values that are written into `edited`.
+    IdMap MakeApplyMap(const Level& level, const ID rootID, const Level& edited) {
+        IdMap map = MakeIdMap(level, rootID, edited, true);
+        map.others = IdMap::Others::IntoPrefab;
+        map.target = &edited;
+        return map;
+    }
+
+    void SetLocal(ComponentTransform& transform, const Level::LocalTransform& local) {
+        transform.position = local.position;
+        transform.rotation = local.rotation;
+        transform.scale = local.scale;
+    }
+
+    Level::LocalTransform LocalIn(const ComponentTransform& transform) {
+        return {transform.position, transform.rotation, transform.scale};
+    }
+
+    // Working out a place relative to the parent and back doesn't give the
+    // same numbers, further off the further from the origin: those that are
+    // as good as `other`'s become them. `world`: where the entity stands.
+    void SnapLocal(ComponentTransform& local, const ComponentTransform& other, const ComponentTransform& world, const Vector3& parentScale) {
+        const float furthest = std::max({std::abs(world.position.x), std::abs(world.position.y), std::abs(world.position.z)});
+        const auto near = [](const float a, const float b, const float tolerance) { return std::abs(a - b) <= tolerance; };
+        const auto positionTolerance = [&](const float scale) { return std::max(0.002f, furthest * 2e-6f) / std::max(std::abs(scale), 1e-3f); };
+
+        // Height Mode moves it up and down by itself.
+        const bool ownHeight = local.heightMode == HeightMode::FREE;
+        if (near(local.position.x, other.position.x, positionTolerance(parentScale.x)) &&
+            (!ownHeight || near(local.position.y, other.position.y, positionTolerance(parentScale.y))) &&
+            near(local.position.z, other.position.z, positionTolerance(parentScale.z))) local.position = other.position;
+
+        const Quaternion& a = local.rotation;
+        const Quaternion& b = other.rotation;
+        const float dot = std::abs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w);
+        // q and -q are the same rotation.
+        if (1.0f - dot < 1e-6f) local.rotation = other.rotation;
+
+        const auto scaleTolerance = [](const float scale) { return std::max(1e-5f, std::abs(scale) * 1e-4f); };
+        if (near(local.scale.x, other.scale.x, scaleTolerance(other.scale.x)) &&
+            near(local.scale.y, other.scale.y, scaleTolerance(other.scale.y)) &&
+            near(local.scale.z, other.scale.z, scaleTolerance(other.scale.z))) local.scale = other.scale;
+    }
+
+    // One component as it is compared: a child's Transform counts from its
+    // parent (a UI Transform always does).
     template<typename T>
-    json ComparableJson(T component, const IdMap* toPrefab) {
-        if (toPrefab != nullptr) RemapRefs(component, *toPrefab);
+    T Comparable(const Level& level, const ID entityID, const bool child, const T& component) {
+        T result = component;
+        if constexpr (std::is_same_v<T, ComponentTransform>)
+            if (child) SetLocal(result, level.GetEntityLocalTransform(entityID));
+        return result;
+    }
+
+    // The same for an instance's, next to the prefab's one it follows.
+    template<typename T>
+    T Comparable(const Level& level, const ID entityID, const bool child, const T& component, const T& prefabComponent) {
+        T result = Comparable(level, entityID, child, component);
+        if constexpr (std::is_same_v<T, ComponentTransform>) {
+            if (child) {
+                const Entity* entity = level.GetEntity(entityID);
+                const ComponentTransform* parent = entity != nullptr ? level.transforms.Get(entity->parentID) : nullptr;
+                SnapLocal(result, prefabComponent, component, parent != nullptr ? parent->scale : Vector3{1.0f, 1.0f, 1.0f});
+            }
+        }
+        return result;
+    }
+
+    // A component's saved fields with its references translated, so an
+    // instance and its prefab compare equal when nothing was changed.
+    template<typename T>
+    json ComparableJson(T component, const IdMap& map) {
+        RemapRefs(component, map);
         return LevelSerialization::ComponentFieldsToJson(component);
     }
+
+    // Everything under an entity stays where it is relative to its parent
+    // while the parents, and some of their own places, change.
+    class Placement {
+    public:
+        Placement(Level& level, const ID rootID) : level(level), rootID(rootID) {
+            for (const ID id : level.WithEntityDescendants({rootID})) Capture(id);
+        }
+
+        [[nodiscard]] Level::LocalTransform LocalOf(const ID id) const {
+            const auto it = items.find(id);
+            return it != items.end() ? it->second.local : level.GetEntityLocalTransform(id);
+        }
+
+        void Set(const ID id, const Level::LocalTransform& local) {
+            if (!level.transforms.Has(id)) return;
+            Item& item = items[id];
+            item.local = local;
+            item.changed = true;
+        }
+
+        // Keeps where it is in the world.
+        void Reparent(const ID id, const ID parentID) {
+            if (level.SetEntityParent(id, parentID, true)) Set(id, level.GetEntityLocalTransform(id));
+        }
+
+        // Call once everything has its final values.
+        void Apply() {
+            std::unordered_set<ID> moved;
+            if (const auto root = items.find(rootID); root != items.end() && !SameWorld(root->second, *level.transforms.Get(rootID))) moved.insert(rootID);
+
+            for (const ID id : level.GetEntityDescendants(rootID)) {
+                const auto it = items.find(id);
+                if (it == items.end()) continue;
+                if (!it->second.changed && !moved.contains(level.GetEntity(id)->parentID)) continue;
+
+                level.SetEntityLocalTransform(id, it->second.local);
+                moved.insert(id);
+            }
+        }
+
+    private:
+        struct Item {
+            Level::LocalTransform local;
+            Vector3 position, scale;
+            Quaternion rotation;
+            bool changed = false;
+        };
+
+        static bool SameWorld(const Item& item, const ComponentTransform& transform) {
+            return item.position == transform.position && item.rotation == transform.rotation && item.scale == transform.scale;
+        }
+
+        void Capture(const ID id) {
+            if (const ComponentTransform* transform = level.transforms.Get(id))
+                items[id] = {level.GetEntityLocalTransform(id), transform->position, transform->scale, transform->rotation, false};
+        }
+
+        Level& level;
+        ID rootID;
+        std::unordered_map<ID, Item> items;
+    };
 
     std::string ComponentPath(const char* key, const std::uint64_t prefabInstanceID, const std::string& field) {
         return std::string(key) + "/" + std::to_string(prefabInstanceID) + "/" + field;
@@ -242,7 +495,7 @@ namespace {
     // every comparable field of one linked component.
     template<typename F>
     void ForEachField(const char* key, const std::uint64_t prefabInstanceID, const json& instanceJson,
-                      const json& prefabJson, F&& f, bool (*instanceOwned)(const std::string&)) {
+                      const json& prefabJson, F&& f, bool (*instanceOwned)(const std::string&, bool), const bool child) {
         static const json null;
 
         std::vector<std::string> fields;
@@ -251,7 +504,7 @@ namespace {
             if (!prefabJson.contains(field)) fields.push_back(field);
 
         for (const std::string& field : fields) {
-            if (instanceOwned(field)) continue;
+            if (instanceOwned(field, child)) continue;
 
             const json& instanceValue = instanceJson.contains(field) ? instanceJson[field] : null;
             const json& prefabValue = prefabJson.contains(field) ? prefabJson[field] : null;
@@ -302,13 +555,83 @@ namespace {
 
     // ── Sync ─────────────────────────────────────────────────────────────
 
+    // An entity's own fields that differ from the prefab entity's, as the part
+    // of the override path after "entity/".
+    std::vector<std::string> EntityFieldOverrides(const Entity& instance, const Entity& prefabEntity, const bool child,
+                                                  const IdMap& toPrefab, const IdMap& self) {
+        using Flag = Entity::EntityFlag;
+        const auto flagDiffers = [&](const Flag flag) { return instance.HasFlag(flag) != prefabEntity.HasFlag(flag); };
+
+        std::vector<std::string> fields;
+        // A child's name is in the same row as its Enabled box: one override.
+        if (flagDiffers(Flag::ENABLED) || (child && instance.name != prefabEntity.name)) fields.emplace_back("enabled");
+        if (instance.tagIds != prefabEntity.tagIds) fields.emplace_back("tags");
+        if (instance.state != prefabEntity.state || flagDiffers(Flag::SAVE_STATE)) fields.emplace_back("state");
+        if (instance.shaderMask != prefabEntity.shaderMask || flagDiffers(Flag::MASK_ONLY)) fields.emplace_back("shaderMask");
+        if (flagDiffers(Flag::PERSISTENT)) fields.emplace_back("persistent");
+        if (flagDiffers(Flag::AFFECTED_BY_POST_SHADERS)) fields.emplace_back("affectedByPostShaders");
+        if (instance.persistenceKey != prefabEntity.persistenceKey) fields.emplace_back("persistenceKey");
+        if (child && toPrefab.Entity(instance.parentID) != self.Entity(prefabEntity.parentID)) fields.emplace_back("parent");
+
+        if (instance.events.empty() && prefabEntity.events.empty() && instance.dispatches.empty() && prefabEntity.dispatches.empty()) return fields;
+
+        std::vector<Event> events = instance.events, prefabEvents = prefabEntity.events;
+        std::vector<Dispatch> dispatches = instance.dispatches, prefabDispatches = prefabEntity.dispatches;
+        RemapEvents(events, dispatches, toPrefab);
+        RemapEvents(prefabEvents, prefabDispatches, self);
+        if (events != prefabEvents) fields.emplace_back("events");
+        if (dispatches != prefabDispatches) fields.emplace_back("dispatches");
+        return fields;
+    }
+
+    // One of an entity's rows, by its name above. `map` translates `from`'s
+    // references to `to`'s side. Not "parent", which moves the entity.
+    void CopyEntityField(const Entity& from, Entity& to, const std::string& field, const bool child, const IdMap& map) {
+        using Flag = Entity::EntityFlag;
+        const auto copyFlag = [&](const Flag flag) { to.SetFlag(flag, from.HasFlag(flag)); };
+
+        if (field == "enabled") {
+            copyFlag(Flag::ENABLED);
+            if (child) to.name = from.name;
+        }
+        else if (field == "tags") to.tagIds = from.tagIds;
+        // Object State and its Save Permanently box are one row, one override.
+        else if (field == "state") {
+            to.state = from.state;
+            copyFlag(Flag::SAVE_STATE);
+        }
+        // Shader Mask and its Draw Only To Mask box: one row, one override.
+        else if (field == "shaderMask") {
+            to.shaderMask = from.shaderMask;
+            copyFlag(Flag::MASK_ONLY);
+        }
+        else if (field == "persistent") copyFlag(Flag::PERSISTENT);
+        else if (field == "affectedByPostShaders") copyFlag(Flag::AFFECTED_BY_POST_SHADERS);
+        else if (field == "persistenceKey") to.persistenceKey = from.persistenceKey;
+        else if (field == "events") {
+            std::vector<Dispatch> none;
+            to.events = from.events;
+            RemapEvents(to.events, none, map);
+        }
+        else if (field == "dispatches") {
+            std::vector<Event> none;
+            to.dispatches = from.dispatches;
+            RemapEvents(none, to.dispatches, map);
+        }
+    }
+
+    constexpr const char* ENTITY_FIELDS[] = {
+        "enabled", "tags", "state", "shaderMask", "persistent", "affectedByPostShaders", "persistenceKey", "events", "dispatches"
+    };
+
     template<typename T>
-    void RefreshComponentOverrides(Level& level, Entity& instance, const Level& prefab, const IdMap& toPrefab,
+    void RefreshComponentOverrides(const Level& level, const Entity& instance, const Level& prefab, const ID prefabEntityID,
+                                   const IdMap& toPrefab, const IdMap& self,
                                    std::vector<std::string>& overrides, std::vector<PrefabRemovedComponent>& removed) {
         constexpr int bit = Traits<T>::bit;
-        const Entity& root = Prefab::RootOf(prefab);
+        const bool child = instance.prefabLink.IsChild();
 
-        for (const std::uint64_t prefabID : InstancesOf<T>(prefab, root.id)) {
+        for (const std::uint64_t prefabID : InstancesOf<T>(prefab, prefabEntityID)) {
             const PrefabComponentLink* link = FindLinkByPrefabID(instance.prefabLink, bit, prefabID);
             const T* instanceComponent = link != nullptr ? FindInstance<T>(level, link->instanceID) : nullptr;
 
@@ -317,23 +640,29 @@ namespace {
                 continue;
             }
 
-            const json instanceJson = ComparableJson(*instanceComponent, &toPrefab);
-            const json prefabJson = ComparableJson(*FindInstance<T>(prefab, prefabID), nullptr);
+            const T prefabComponent = Comparable(prefab, prefabEntityID, child, *FindInstance<T>(prefab, prefabID));
 
-            ForEachField(Traits<T>::key, prefabID, instanceJson, prefabJson,
+            ForEachField(Traits<T>::key, prefabID,
+                ComparableJson(Comparable(level, instance.id, child, *instanceComponent, prefabComponent), toPrefab),
+                ComparableJson(prefabComponent, self),
                 [&overrides](const std::string& path, const json& instanceValue, const json& prefabValue) {
                     if (instanceValue != prefabValue) overrides.push_back(path);
-                }, &IsInstanceOwnedField<T>);
+                }, &IsInstanceOwnedField<T>, child);
         }
     }
 
+    // {CMP_*, instance ID} of components that were only just added.
+    using NewComponents = std::set<std::pair<int, std::uint64_t>>;
+
+    // Gives the entity the components the prefab's has and takes away those
+    // it no longer has. Their values come after, once every link is in place.
     template<typename T>
-    void SyncComponents(Level& level, Entity& instance, const Level& prefab) {
+    void LinkComponents(Level& level, const ID entityID, const Level& prefab, const ID prefabEntityID, NewComponents& added) {
         constexpr int bit = Traits<T>::bit;
-        const Entity& root = Prefab::RootOf(prefab);
+        Entity& instance = *level.GetEntity(entityID);
         PrefabLink& link = instance.prefabLink;
 
-        const std::vector<std::uint64_t> prefabIDs = InstancesOf<T>(prefab, root.id);
+        const std::vector<std::uint64_t> prefabIDs = InstancesOf<T>(prefab, prefabEntityID);
 
         // Links to prefab components that no longer exist: the prefab
         // removed them, so the instance loses them too. Links whose instance
@@ -358,7 +687,6 @@ namespace {
         });
 
         // New prefab components the instance never had.
-        std::vector<std::uint64_t> added;
         for (const std::uint64_t prefabID : prefabIDs) {
             if (FindLinkByPrefabID(link, bit, prefabID) != nullptr || IsRemoved(link, bit, prefabID)) continue;
 
@@ -366,30 +694,44 @@ namespace {
             // the entity has instead of adding another.
             std::uint64_t instanceID;
             if constexpr (IsSingleComponent<T>) {
-                const std::vector<std::uint64_t> existing = InstancesOf<T>(level, instance.id);
+                const std::vector<std::uint64_t> existing = InstancesOf<T>(level, entityID);
                 if (existing.empty()) continue;
                 instanceID = existing.front();
             }
             else instanceID = AddInstance<T>(level, instance, *FindInstance<T>(prefab, prefabID));
 
             link.components.push_back({bit, instanceID, prefabID});
-            added.push_back(instanceID);
+            added.insert({bit, instanceID});
         }
+    }
 
-        // Every link is in place now, so references can be translated.
-        const IdMap toPrefab = MakeIdMap(instance, root, true);
-        const IdMap toInstance = MakeIdMap(instance, root, false);
+    // The prefab's values for every field that isn't overridden, and the
+    // prefab's order. A child's place goes to `placement`.
+    template<typename T>
+    void SyncComponents(Level& level, const ID entityID, const Level& prefab, const ID prefabEntityID, const NewComponents& added,
+                        const IdMap& toPrefab, const IdMap& self, const IdMap& toInstance, Placement& placement) {
+        constexpr int bit = Traits<T>::bit;
+        Entity& instance = *level.GetEntity(entityID);
+        const PrefabLink& link = instance.prefabLink;
+        const bool child = link.IsChild();
+
+        const std::vector<std::uint64_t> prefabIDs = InstancesOf<T>(prefab, prefabEntityID);
 
         for (const std::uint64_t prefabID : prefabIDs) {
             const PrefabComponentLink* c = FindLinkByPrefabID(link, bit, prefabID);
             if (c == nullptr) continue;
 
             const T* instanceComponent = FindInstance<T>(level, c->instanceID);
-            const T* prefabComponent = FindInstance<T>(prefab, prefabID);
-            const bool isNew = std::ranges::find(added, c->instanceID) != added.end();
+            const T prefabComponent = Comparable(prefab, prefabEntityID, child, *FindInstance<T>(prefab, prefabID));
+            const bool isNew = added.contains({bit, c->instanceID});
 
-            json merged = ComparableJson(*instanceComponent, &toPrefab);
-            const json prefabJson = ComparableJson(*prefabComponent, nullptr);
+            T current = *instanceComponent;
+            // Not worked out from where it stands now: its parent may have a
+            // new scale already.
+            if constexpr (std::is_same_v<T, ComponentTransform>) if (child) SetLocal(current, placement.LocalOf(entityID));
+
+            json merged = ComparableJson(current, toPrefab);
+            const json prefabJson = ComparableJson(prefabComponent, self);
 
             ForEachField(Traits<T>::key, prefabID, json(merged), prefabJson,
                 [&](const std::string& path, const json&, const json& prefabValue) {
@@ -406,11 +748,23 @@ namespace {
 
                     if (prefabValue.is_null()) target->erase(leaf);
                     else (*target)[leaf] = prefabValue;
-                }, &IsInstanceOwnedField<T>);
+                }, &IsInstanceOwnedField<T>, child);
 
             T updated = *instanceComponent; // keeps runtime-only state
             if (!LevelSerialization::ComponentFieldsFromJson(merged, updated)) continue;
             RemapRefs(updated, toInstance);
+
+            if constexpr (std::is_same_v<T, ComponentTransform>) {
+                if (child) {
+                    // Only where it moved: working out the place it has again
+                    // would nudge it.
+                    ComponentTransform snapped = updated;
+                    SnapLocal(snapped, current, *instanceComponent, {1.0f, 1.0f, 1.0f});
+                    if (isNew || snapped.position != current.position || snapped.rotation != current.rotation || snapped.scale != current.scale)
+                        placement.Set(entityID, LocalIn(updated));
+                    SetLocal(updated, LocalIn(*instanceComponent));
+                }
+            }
             AssignInstance<T>(level, c->instanceID, updated);
         }
 
@@ -420,10 +774,148 @@ namespace {
             std::vector<std::uint64_t> order;
             for (const std::uint64_t prefabID : prefabIDs)
                 if (const PrefabComponentLink* c = FindLinkByPrefabID(link, bit, prefabID)) order.push_back(c->instanceID);
-            for (const std::uint64_t id : InstancesOf<T>(level, instance.id))
+            for (const std::uint64_t id : InstancesOf<T>(level, entityID))
                 if (std::ranges::find(order, id) == order.end()) order.push_back(id);
 
             for (size_t i = 0; i < order.size(); ++i) MoveInstance<T>(level, order[i], i);
+        }
+    }
+
+    // SyncInstance, for the instance's top entity. Can add and remove
+    // entities, so nothing here keeps a pointer to one.
+    void Sync(Level& level, const ID rootID, const Level& prefab) {
+        const ID prefabRoot = Prefab::RootOf(prefab).id;
+        const std::string reference = level.GetEntity(rootID)->prefabLink.prefab;
+
+        Placement placement(level, rootID);
+        NewComponents added;
+
+        // Children the prefab no longer has.
+        std::vector<ID> doomed;
+        {
+            Entity& root = *level.GetEntity(rootID);
+            for (const PrefabEntityLink& child : root.prefabLink.entities)
+                if (prefab.GetEntity(child.prefabEntityID) == nullptr && IsMember(level, root, child)) doomed.push_back(child.entityID);
+            std::erase_if(root.prefabLink.entities, [&](const PrefabEntityLink& child) { return prefab.GetEntity(child.prefabEntityID) == nullptr; });
+        }
+
+        // Children it has and the instance never had. One under a child the
+        // instance removed counts as removed with it.
+        std::unordered_map<ID, ID> toLevel{{prefabRoot, rootID}};
+        std::vector<PrefabEntityLink> members{{rootID, prefabRoot}};
+        std::unordered_set<ID> newEntities;
+
+        for (const ID prefabID : prefab.GetEntityDescendants(prefabRoot)) {
+            const Entity& root = *level.GetEntity(rootID);
+
+            if (const PrefabEntityLink* child = FindChild(root.prefabLink, prefabID)) {
+                if (!IsMember(level, root, *child)) continue;
+                toLevel[prefabID] = child->entityID;
+                members.push_back(*child);
+                continue;
+            }
+
+            const auto parent = toLevel.find(prefab.GetEntity(prefabID)->parentID);
+            if (parent == toLevel.end()) {
+                level.GetEntity(rootID)->prefabLink.entities.push_back({INVALID_ID, prefabID});
+                continue;
+            }
+
+            const ID newID = level.CreateEntity(prefab.ui_transforms.Has(prefabID));
+            PrefabLink& link = level.GetEntity(newID)->prefabLink;
+            link.prefab = reference;
+            link.rootID = rootID;
+            link.prefabEntityID = prefabID;
+            level.GetEntity(rootID)->prefabLink.entities.push_back({newID, prefabID});
+            level.SetEntityParent(newID, parent->second, true);
+
+            toLevel[prefabID] = newID;
+            members.push_back({newID, prefabID});
+            newEntities.insert(newID);
+        }
+
+        // Moved to another parent in the prefab. Parents come first, so the
+        // new one is never still under the child.
+        for (const PrefabEntityLink& member : members) {
+            if (member.entityID == rootID || newEntities.contains(member.entityID)) continue;
+
+            const Entity& entity = *level.GetEntity(member.entityID);
+            if (HasOverride(entity.prefabLink, "entity/parent")) continue;
+
+            const auto parent = toLevel.find(prefab.GetEntity(member.prefabEntityID)->parentID);
+            if (parent == toLevel.end() || parent->second == entity.parentID) continue;
+
+            // Its place relative to the new parent comes from the prefab,
+            // or stays the numbers it has if that's overridden.
+            const Level::LocalTransform local = placement.LocalOf(member.entityID);
+            placement.Reparent(member.entityID, parent->second);
+            placement.Set(member.entityID, local);
+        }
+
+        // What was put under a child that goes moves up to its parent.
+        for (const ID id : doomed) {
+            const ID parentID = level.GetEntity(id)->parentID;
+            for (const ID childID : level.GetEntityChildren(id)) placement.Reparent(childID, parentID);
+            level.DestroyEntity(id);
+        }
+
+        for (const PrefabEntityLink& member : members)
+            ForEachComponentType([&]<typename T>(T*) { LinkComponents<T>(level, member.entityID, prefab, member.prefabEntityID, added); });
+
+        // Every link is in place now, so references can be translated.
+        const IdMap toPrefab = MakeIdMap(level, rootID, prefab, true);
+        const IdMap toInstance = MakeIdMap(level, rootID, prefab, false);
+        const IdMap self = MakeSelfMap(prefab);
+
+        for (const PrefabEntityLink& member : members) {
+            Entity& entity = *level.GetEntity(member.entityID);
+            Entity source = *prefab.GetEntity(member.prefabEntityID);
+            RemapEvents(source.events, source.dispatches, self);
+
+            const bool child = entity.prefabLink.IsChild();
+            for (const char* field : ENTITY_FIELDS)
+                if (newEntities.contains(entity.id) || !HasOverride(entity.prefabLink, std::string("entity/") + field))
+                    CopyEntityField(source, entity, field, child, toInstance);
+
+            ForEachComponentType([&]<typename T>(T*) {
+                SyncComponents<T>(level, member.entityID, prefab, member.prefabEntityID, added, toPrefab, self, toInstance, placement);
+            });
+        }
+
+        placement.Apply();
+    }
+
+    // RefreshOverrides, for the instance's top entity.
+    void Refresh(Level& level, const ID rootID, const Level& prefab) {
+        const std::vector<PrefabEntityLink> members = MembersOf(level, *level.GetEntity(rootID), prefab);
+
+        // Links whose instance component was removed on the instance.
+        for (const PrefabEntityLink& member : members)
+            std::erase_if(level.GetEntity(member.entityID)->prefabLink.components, [&](const PrefabComponentLink& c) {
+                bool exists = false;
+                ForEachComponentType([&]<typename T>(T*) {
+                    if (Traits<T>::bit == c.componentType) exists = FindInstance<T>(level, c.instanceID) != nullptr;
+                });
+                return !exists;
+            });
+
+        const IdMap toPrefab = MakeIdMap(level, rootID, prefab, true);
+        const IdMap self = MakeSelfMap(prefab);
+
+        for (const PrefabEntityLink& member : members) {
+            Entity& entity = *level.GetEntity(member.entityID);
+            std::vector<std::string> overrides;
+            std::vector<PrefabRemovedComponent> removed;
+
+            for (const std::string& field : EntityFieldOverrides(entity, *prefab.GetEntity(member.prefabEntityID), entity.prefabLink.IsChild(), toPrefab, self))
+                overrides.push_back("entity/" + field);
+
+            ForEachComponentType([&]<typename T>(T*) {
+                RefreshComponentOverrides<T>(level, entity, prefab, member.prefabEntityID, toPrefab, self, overrides, removed);
+            });
+
+            entity.prefabLink.overrides = std::move(overrides);
+            entity.prefabLink.removed = std::move(removed);
         }
     }
 
@@ -464,155 +956,342 @@ namespace {
         return source->contains(leaf) ? (*source)[leaf] : json(nullptr);
     }
 
-    // Copies fields of one of the instance's linked components into the
-    // matching component of `edited` (a copy of the prefab). All of them
-    // when `fields` is empty.
-    template<typename T>
-    void CopyFieldsToPrefab(const Level& level, const Entity& instance, Level& edited, const PrefabComponentLink& link,
-                            const std::vector<std::string>& fields) {
-        const T* instanceComponent = FindInstance<T>(level, link.instanceID);
-        T* prefabComponent = FindInstance<T>(edited, link.prefabInstanceID);
-        if (instanceComponent == nullptr || prefabComponent == nullptr) return;
-
-        const IdMap toPrefab = MakeIdMap(instance, Prefab::RootOf(edited), true);
-        const json instanceJson = ComparableJson(*instanceComponent, &toPrefab);
-        json prefabJson = ComparableJson(*prefabComponent, nullptr);
-
-        if (fields.empty()) {
-            for (const auto& [field, value] : instanceJson.items())
-                if (!IsInstanceOwnedField<T>(field)) prefabJson[field] = value;
-        }
-        else {
-            for (const std::string& field : fields) SetJsonField(prefabJson, field, GetJsonField(instanceJson, field));
-        }
-
-        T updated = *prefabComponent;
-        if (LevelSerialization::ComponentFieldsFromJson(prefabJson, updated))
-            AssignInstance<T>(edited, link.prefabInstanceID, updated);
-    }
-
-    // Adds one of the instance's added components to `edited` and links it.
-    template<typename T>
-    void AddComponentToPrefab(const Level& level, Entity& instance, Level& edited, const std::uint64_t instanceID) {
-        const T* instanceComponent = FindInstance<T>(level, instanceID);
-        if (instanceComponent == nullptr) return;
-
-        Entity& root = edited.entities.front();
-        T data = *instanceComponent;
-        RemapRefs(data, MakeIdMap(instance, root, true));
-
-        const std::uint64_t prefabID = AddInstance<T>(edited, root, data);
-        instance.prefabLink.components.push_back({Traits<T>::bit, instanceID, prefabID});
-    }
-
-    // Writes `edited` to the prefab's file and brings the level's instances up to date.
-    bool SaveAndReplace(Level& level, const std::string& reference, const Level& edited, std::string* errorMessage) {
-        if (!LevelSerialization::SavePrefabToFile(ProjectManager::GetAssetsPath() / reference, edited, errorMessage)) return false;
-        Prefab::Replace(reference, edited, level);
-        return true;
-    }
-
     const PrefabComponentLink* FindLinkByInstanceID(const PrefabLink& link, const int type, const std::uint64_t instanceID) {
         for (const PrefabComponentLink& c : link.components)
             if (c.componentType == type && c.instanceID == instanceID) return &c;
         return nullptr;
     }
 
-    // Applies one override path to `edited`.
-    void ApplyPathToPrefab(const Level& level, const Entity& instance, Level& edited, const std::string& path) {
-        Entity& root = edited.entities.front();
+    // ── Copying entities between levels ──────────────────────────────────
 
-        if (path == "entity/enabled") { root.SetFlag(Entity::EntityFlag::ENABLED, instance.HasFlag(Entity::EntityFlag::ENABLED)); return; }
-        if (path == "entity/tags") { root.tagIds = instance.tagIds; return; }
-        // Object State and its Save Permanently box are one row, one override.
-        if (path == "entity/state") { root.state = instance.state; root.SetFlag(Entity::EntityFlag::SAVE_STATE, instance.HasFlag(Entity::EntityFlag::SAVE_STATE)); return; }
-        // Shader Mask and its Draw Only To Mask box: one row, one override.
-        if (path == "entity/shaderMask") { root.shaderMask = instance.shaderMask; root.SetFlag(Entity::EntityFlag::MASK_ONLY, instance.HasFlag(Entity::EntityFlag::MASK_ONLY)); return; }
-        if (path == "entity/persistent") { root.SetFlag(Entity::EntityFlag::PERSISTENT, instance.HasFlag(Entity::EntityFlag::PERSISTENT)); return; }
-        if (path == "entity/affectedByPostShaders") {
-            root.SetFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS, instance.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS));
-            return;
-        }
-        if (path == "entity/persistenceKey") { root.persistenceKey = instance.persistenceKey; return; }
-        if (path == "entity/events") { root.events = instance.events; return; }
-        if (path == "entity/dispatches") { root.dispatches = instance.dispatches; return; }
+    struct EntityCopies {
+        IdMap map; // source -> copy
+        std::vector<PrefabEntityLink> entities; // {the copy, its source}
+        // Of each copy, by its ID: {type, the copy's component, its source's}.
+        std::unordered_map<ID, std::vector<PrefabComponentLink>> components;
+    };
 
-        const size_t first = path.find('/');
-        const size_t second = first == std::string::npos ? std::string::npos : path.find('/', first + 1);
-        if (second == std::string::npos) return;
+    // Copies entities of `from` into `to`, parents before their children, with
+    // the same components in the same order. What they point at among
+    // themselves, or that `known` lists, follows. A copy whose parent isn't
+    // copied or known gets none. Prefab links are kept, as links between the
+    // copies.
+    EntityCopies CopyEntities(Level& to, const Level& from, const std::vector<ID>& ids, IdMap known = {}) {
+        EntityCopies copies;
+        copies.map = std::move(known);
 
-        const int type = ComponentTypeOfKey(path.substr(0, first));
-        const std::uint64_t prefabID = std::stoull(path.substr(first + 1, second - first - 1));
-        const std::string field = path.substr(second + 1);
+        for (const ID sourceID : ids) {
+            const Entity& source = *from.GetEntity(sourceID);
 
-        const PrefabComponentLink* link = FindLinkByPrefabID(instance.prefabLink, type, prefabID);
-        if (link == nullptr) return;
+            // CreateEntity gives the new entity its Transform (or UITransform);
+            // the source's is copied into it below.
+            const ID newID = to.CreateEntity(from.ui_transforms.Has(sourceID));
+            Entity& entity = *to.GetEntity(newID);
+            entity.name = source.name;
+            entity.tagIds = source.tagIds;
+            entity.state = source.state;
+            entity.shaderMask = source.shaderMask;
+            for (const auto flag : {Entity::EntityFlag::ENABLED, Entity::EntityFlag::SAVE_STATE, Entity::EntityFlag::MASK_ONLY,
+                                    Entity::EntityFlag::PERSISTENT, Entity::EntityFlag::AFFECTED_BY_POST_SHADERS})
+                entity.SetFlag(flag, source.HasFlag(flag));
+            entity.persistenceKey = source.persistenceKey;
+            entity.events = source.events;
+            entity.dispatches = source.dispatches;
+            entity.prefabLink = source.prefabLink;
 
-        WithComponentType(type, [&]<typename T>(T*) { CopyFieldsToPrefab<T>(level, instance, edited, *link, {field}); });
-    }
+            copies.map.entities[sourceID] = newID;
+            copies.entities.push_back({newID, sourceID});
+            std::vector<PrefabComponentLink>& links = copies.components[newID];
 
-    // Copies `source` (an entity of `from`) into `to` as a new entity with
-    // the same components in the same order, references to itself pointed
-    // at the copy. `links` gets one {type, copy's ID, source's ID} entry per
-    // component. Returns the new entity's ID.
-    ID CopyEntity(Level& to, const Level& from, const Entity& source, std::vector<PrefabComponentLink>& links) {
-        const bool uiEntity = from.ui_transforms.Has(source.id);
+            ForEachComponentType([&]<typename T>(T*) {
+                for (const std::uint64_t componentID : InstancesOf<T>(from, sourceID)) {
+                    const T& data = *FindInstance<T>(from, componentID);
+                    std::uint64_t copyID;
 
-        // CreateEntity gives the new entity its Transform (or UITransform);
-        // the source's is copied into it below.
-        const ID newID = to.CreateEntity(uiEntity);
-        Entity& entity = *to.GetEntity(newID);
-        entity.name = source.name;
-        entity.SetFlag(Entity::EntityFlag::ENABLED, source.HasFlag(Entity::EntityFlag::ENABLED));
-        entity.tagIds = source.tagIds;
-        entity.state = source.state;
-        entity.SetFlag(Entity::EntityFlag::SAVE_STATE, source.HasFlag(Entity::EntityFlag::SAVE_STATE));
-        entity.shaderMask = source.shaderMask;
-        entity.SetFlag(Entity::EntityFlag::MASK_ONLY, source.HasFlag(Entity::EntityFlag::MASK_ONLY));
-        entity.SetFlag(Entity::EntityFlag::PERSISTENT, source.HasFlag(Entity::EntityFlag::PERSISTENT));
-        entity.SetFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS, source.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS));
-        entity.persistenceKey = source.persistenceKey;
-        entity.events = source.events;
-        entity.dispatches = source.dispatches;
+                    if constexpr (IsSingleComponent<T>) {
+                        copyID = InstancesOf<T>(to, newID).front();
+                        AssignInstance<T>(to, copyID, data);
+                    }
+                    else copyID = AddInstance<T>(to, entity, data);
 
-        IdMap toCopy;
-        toCopy.fromEntity = source.id;
-        toCopy.toEntity = newID;
-
-        ForEachComponentType([&]<typename T>(T*) {
-            for (const std::uint64_t sourceID : InstancesOf<T>(from, source.id)) {
-                const T& data = *FindInstance<T>(from, sourceID);
-                std::uint64_t copyID;
-
-                if constexpr (IsSingleComponent<T>) {
-                    copyID = InstancesOf<T>(to, newID).front();
-                    AssignInstance<T>(to, copyID, data);
+                    copies.map.instances[{Traits<T>::bit, componentID}] = copyID;
+                    links.push_back({Traits<T>::bit, copyID, componentID});
                 }
-                else copyID = AddInstance<T>(to, entity, data);
-
-                toCopy.instances[{Traits<T>::bit, sourceID}] = copyID;
-                links.push_back({Traits<T>::bit, copyID, sourceID});
-            }
-        });
-
-        // Self-references now that every component exists.
-        for (const PrefabComponentLink& link : links) {
-            if (link.componentType == CMP_SCRIPT) {
-                if (ComponentScript* script = to.scripts.GetByID(link.instanceID)) RemapRefs(*script, toCopy);
-            }
-            else if (link.componentType == CMP_FLIPBOOK) {
-                if (ComponentFlipbook* flipbook = to.flipbooks.GetInstance(link.instanceID)) RemapRefs(*flipbook, toCopy);
-            }
-            else if (link.componentType == CMP_MODEL_ANIMATION) {
-                if (ComponentModelAnimation* animation = to.modelAnimations.GetInstance(link.instanceID)) RemapRefs(*animation, toCopy);
-            }
-            else if (link.componentType == CMP_PATHFINDER) {
-                if (ComponentPathfinder* pathfinder = to.pathfinders.GetInstance(link.instanceID)) RemapRefs(*pathfinder, toCopy);
-            }
+            });
         }
 
-        return newID;
+        // References and parents, now that everything exists.
+        for (const PrefabEntityLink& copy : copies.entities) {
+            Entity& entity = *to.GetEntity(copy.entityID);
+            RemapEvents(entity.events, entity.dispatches, copies.map);
+
+            PrefabLink& link = entity.prefabLink;
+            const auto copyOf = [&](const ID id) {
+                const auto it = copies.map.entities.find(id);
+                return it != copies.map.entities.end() ? it->second : INVALID_ID;
+            };
+            for (PrefabComponentLink& c : link.components) c.instanceID = copies.map.Find(c.componentType, c.instanceID).value_or(0);
+            for (PrefabEntityLink& child : link.entities) child.entityID = copyOf(child.entityID);
+            link.rootID = copyOf(link.rootID);
+
+            for (const PrefabComponentLink& c : copies.components[copy.entityID])
+                WithComponentType(c.componentType, [&]<typename T>(T*) {
+                    if (T* component = FindInstance<T>(to, c.instanceID)) RemapRefs(*component, copies.map);
+                });
+
+            // They stand where their sources do, so a world entity keeps its
+            // place, and a UI entity's already counts from its parent.
+            const ID parentID = copyOf(from.GetEntity(copy.prefabEntityID)->parentID);
+            if (parentID != INVALID_ID) to.SetEntityParent(copy.entityID, parentID, to.transforms.Has(copy.entityID));
+        }
+
+        return copies;
     }
+
+    // ── Applying to the prefab ───────────────────────────────────────────
+
+    // One instance and the version of its prefab being edited.
+    struct Edit {
+        Level& level;
+        ID rootID;
+        std::string reference;
+        Level edited;
+        Placement placement; // of `edited`
+
+        Edit(Level& level, const ID rootID, const Level& prefab)
+            : level(level), rootID(rootID), reference(level.GetEntity(rootID)->prefabLink.prefab), edited(prefab),
+              placement(edited, Prefab::RootOf(edited).id) {}
+        Edit(const Edit&) = delete;
+
+        [[nodiscard]] ID PrefabEntityOf(const ID entityID) const {
+            return entityID == rootID ? Prefab::RootOf(edited).id : level.GetEntity(entityID)->prefabLink.prefabEntityID;
+        }
+
+        // Copies fields of one of the entity's linked components into the
+        // matching component of the prefab. All of them when `fields` is empty.
+        template<typename T>
+        void CopyFields(const ID entityID, const PrefabComponentLink& link, const std::vector<std::string>& fields, const IdMap& map) {
+            const T* instanceComponent = FindInstance<T>(level, link.instanceID);
+            T* prefabComponent = FindInstance<T>(edited, link.prefabInstanceID);
+            if (instanceComponent == nullptr || prefabComponent == nullptr) return;
+
+            const ID prefabID = PrefabEntityOf(entityID);
+            const bool child = entityID != rootID;
+
+            T current = *prefabComponent;
+            if constexpr (std::is_same_v<T, ComponentTransform>) if (child) SetLocal(current, placement.LocalOf(prefabID));
+
+            const json instanceJson = ComparableJson(Comparable(level, entityID, child, *instanceComponent, current), map);
+            json prefabJson = LevelSerialization::ComponentFieldsToJson(current);
+
+            if (fields.empty()) {
+                for (const auto& [field, value] : instanceJson.items())
+                    if (!IsInstanceOwnedField<T>(field, child)) prefabJson[field] = value;
+            }
+            else {
+                for (const std::string& field : fields) SetJsonField(prefabJson, field, GetJsonField(instanceJson, field));
+            }
+
+            T updated = *prefabComponent;
+            if (!LevelSerialization::ComponentFieldsFromJson(prefabJson, updated)) return;
+
+            if constexpr (std::is_same_v<T, ComponentTransform>) {
+                if (child) {
+                    placement.Set(prefabID, LocalIn(updated));
+                    SetLocal(updated, LocalIn(*prefabComponent));
+                }
+            }
+            AssignInstance<T>(edited, link.prefabInstanceID, updated);
+        }
+
+        // Gives the prefab one of the entity's added components and links it.
+        // Its values come with CopyFields.
+        template<typename T>
+        PrefabComponentLink AddComponent(const ID entityID, const std::uint64_t instanceID) {
+            const std::uint64_t prefabID = AddInstance<T>(edited, *edited.GetEntity(PrefabEntityOf(entityID)), *FindInstance<T>(level, instanceID));
+            return level.GetEntity(entityID)->prefabLink.components.emplace_back(PrefabComponentLink{Traits<T>::bit, instanceID, prefabID});
+        }
+
+        void ApplyPath(const ID entityID, const std::string& path, const IdMap& map) {
+            const Entity& instance = *level.GetEntity(entityID);
+            const ID prefabID = PrefabEntityOf(entityID);
+            const bool child = entityID != rootID;
+
+            if (path == "entity/parent") {
+                const auto parent = map.entities.find(instance.parentID);
+                if (!child || parent == map.entities.end()) return;
+                placement.Reparent(prefabID, parent->second);
+                if (level.transforms.Has(entityID)) placement.Set(prefabID, level.GetEntityLocalTransform(entityID));
+                return;
+            }
+            if (path.starts_with("entity/")) {
+                CopyEntityField(instance, *edited.GetEntity(prefabID), path.substr(7), child, map);
+                return;
+            }
+
+            const size_t first = path.find('/');
+            const size_t second = first == std::string::npos ? std::string::npos : path.find('/', first + 1);
+            if (second == std::string::npos) return;
+
+            const int type = ComponentTypeOfKey(path.substr(0, first));
+            const std::uint64_t componentID = std::stoull(path.substr(first + 1, second - first - 1));
+
+            const PrefabComponentLink* found = FindLinkByPrefabID(instance.prefabLink, type, componentID);
+            if (found == nullptr) return;
+
+            const PrefabComponentLink link = *found;
+            WithComponentType(type, [&]<typename T>(T*) { CopyFields<T>(entityID, link, {path.substr(second + 1)}, map); });
+        }
+
+        // Gives the prefab entities that were added under the instance
+        // (parents first) and makes them part of it. False: one is this
+        // prefab again.
+        bool AddEntities(const std::vector<ID>& ids, std::string* errorMessage) {
+            for (const ID id : ids) {
+                const PrefabLink& link = level.GetEntity(id)->prefabLink;
+                if (!link.IsInstance() || !Prefab::Uses(link.prefab, reference)) continue;
+                if (errorMessage) *errorMessage = "'" + level.GetEntity(id)->name + "' is an instance of " + link.prefab +
+                                                  ", and a prefab can't contain itself.";
+                return false;
+            }
+            if (ids.empty()) return true;
+
+            EntityCopies copies = CopyEntities(edited, level, ids, MakeApplyMap(level, rootID, edited));
+
+            for (const PrefabEntityLink& copy : copies.entities) {
+                const ID levelID = copy.prefabEntityID; // the source, here in the level
+                if (level.transforms.Has(levelID)) placement.Set(copy.entityID, level.GetEntityLocalTransform(levelID));
+
+                PrefabLink link;
+                link.prefab = reference;
+                link.rootID = rootID;
+                link.prefabEntityID = copy.entityID;
+                for (const PrefabComponentLink& c : copies.components[copy.entityID])
+                    link.components.push_back({c.componentType, c.prefabInstanceID, c.instanceID});
+
+                level.GetEntity(levelID)->prefabLink = std::move(link);
+                level.GetEntity(rootID)->prefabLink.entities.push_back({levelID, copy.entityID});
+            }
+            return true;
+        }
+
+        // Writes the prefab's file and brings every instance up to date.
+        bool Save(std::string* errorMessage) {
+            placement.Apply();
+            Prefab::RefreshAllOverrides(edited); // of the prefabs inside it
+
+            if (!LevelSerialization::SavePrefabToFile(ProjectManager::GetAssetsPath() / reference, edited, errorMessage)) return false;
+            Prefab::Replace(reference, edited, level);
+            return true;
+        }
+    };
+
+    // The prefab links of an entity and everything under it, to put back when
+    // a file couldn't be written.
+    struct SavedLinks {
+        std::vector<std::pair<ID, PrefabLink>> links;
+
+        SavedLinks(const Level& level, const ID entityID) {
+            for (const ID id : level.WithEntityDescendants({entityID}))
+                if (const Entity* entity = level.GetEntity(id)) links.emplace_back(id, entity->prefabLink);
+        }
+
+        void Restore(Level& level) const {
+            for (const auto& [id, link] : links)
+                if (Entity* entity = level.GetEntity(id)) entity->prefabLink = link;
+        }
+    };
+
+    // Everything under the instance that didn't come from its prefab, parents first.
+    std::vector<ID> AddedEntities(const Level& level, const ID rootID) {
+        std::vector<ID> added;
+        for (const ID id : level.GetEntityDescendants(rootID)) {
+            const Entity* root = RootOfInstance(level, *level.GetEntity(id));
+            if (root == nullptr || root->id != rootID) added.push_back(id);
+        }
+        return added;
+    }
+
+    // Takes children out of the instance they are linked to. One that came
+    // from a prefab inside that prefab follows the inner one from now on.
+    void Detach(Level& level, std::vector<ID> ids) {
+        while (!ids.empty()) {
+            // Prefab entity -> level entity, per instance they were part of.
+            std::map<ID, std::unordered_map<ID, ID>> together;
+            for (const ID id : ids) {
+                const PrefabLink& link = level.GetEntity(id)->prefabLink;
+                together[link.rootID][link.prefabEntityID] = id;
+            }
+
+            for (const ID id : ids) {
+                Entity& entity = *level.GetEntity(id);
+                const PrefabLink outer = std::move(entity.prefabLink);
+                entity.prefabLink = {};
+
+                const Level* prefab = Prefab::Get(outer.prefab);
+                const Entity* source = prefab != nullptr ? prefab->GetEntity(outer.prefabEntityID) : nullptr;
+                if (source == nullptr || !source->prefabLink.IsInstance()) continue;
+
+                const std::unordered_map<ID, ID>& levelIDs = together[outer.rootID];
+                const auto levelID = [&levelIDs](const ID prefabID) {
+                    const auto it = levelIDs.find(prefabID);
+                    return it != levelIDs.end() ? it->second : INVALID_ID;
+                };
+
+                PrefabLink inner = source->prefabLink;
+                std::erase_if(inner.components, [&](PrefabComponentLink& c) {
+                    const PrefabComponentLink* own = FindLinkByPrefabID(outer, c.componentType, c.instanceID);
+                    if (own != nullptr) c.instanceID = own->instanceID;
+                    return own == nullptr;
+                });
+                for (PrefabEntityLink& child : inner.entities) child.entityID = levelID(child.entityID);
+                inner.rootID = levelID(inner.rootID);
+                entity.prefabLink = std::move(inner);
+            }
+
+            // A part of the inner prefab whose top one didn't come along:
+            // maybe there's one inside that.
+            std::erase_if(ids, [&](const ID id) {
+                const Entity& entity = *level.GetEntity(id);
+                return !entity.prefabLink.IsChild() || RootOfInstance(level, entity) != nullptr;
+            });
+        }
+
+    }
+
+    // The override lists of the instances among `ids`.
+    void RefreshAmong(Level& level, const std::vector<ID>& ids) {
+        for (const ID id : ids) {
+            const Entity* entity = level.GetEntity(id);
+            if (entity == nullptr || !entity->prefabLink.IsInstance() || entity->prefabLink.IsChild()) continue;
+            if (const Level* prefab = Prefab::Get(entity->prefabLink.prefab)) Refresh(level, id, *prefab);
+        }
+    }
+
+    // The top entities of the level's instances of any of these prefabs, or
+    // of every prefab.
+    std::vector<ID> InstanceRoots(const Level& level, const std::unordered_set<std::string>* references = nullptr) {
+        std::vector<ID> roots;
+        for (const Entity& entity : level.entities)
+            if (entity.prefabLink.IsInstance() && !entity.prefabLink.IsChild() &&
+                (references == nullptr || references->contains(entity.prefabLink.prefab))) roots.push_back(entity.id);
+        return roots;
+    }
+
+    struct OpenLevels {
+        std::function<std::vector<Level*>()> levels;
+        std::function<void(const std::string&)> synced;
+    };
+
+    // Set while the program's globals are built: not one of them itself.
+    OpenLevels& Open() {
+        static OpenLevels open;
+        return open;
+    }
+
+    // The prefabs being loaded right now: one that contains itself (a file
+    // copied over another) isn't loaded again inside itself.
+    std::unordered_set<std::string> loadingPrefabs;
 }
 
 namespace Prefab {
@@ -621,28 +1300,96 @@ namespace Prefab {
 
         auto& loaded = LoadedPrefabs();
         if (const auto found = loaded.find(reference); found != loaded.end()) return found->second.prefab.get();
+        if (loadingPrefabs.contains(reference)) return nullptr;
 
         auto prefab = std::make_unique<Level>();
         std::string error;
 
-        if (!LevelSerialization::LoadPrefabFromFile(ProjectManager::GetAssetsPath() / reference, *prefab, &error)) {
+        loadingPrefabs.insert(reference);
+        if (LevelSerialization::LoadPrefabFromFile(ProjectManager::GetAssetsPath() / reference, *prefab, &error))
+            SyncAllInstances(*prefab); // the prefabs inside it
+        else {
             spdlog::error("Prefab '{}' could not be loaded: {}", reference, error);
             prefab.reset();
         }
+        loadingPrefabs.erase(reference);
 
         return loaded.emplace(reference, LibraryEntry{std::move(prefab)}).first->second.prefab.get();
     }
 
-    void Replace(const std::string& reference, const Level& newPrefab, Level& level) {
-        const Level* oldPrefab = Get(reference);
+    bool Uses(const std::string& reference, const std::string& other) {
+        if (reference == other) return true;
 
-        for (Entity& entity : level.entities) {
-            if (entity.prefabLink.prefab != reference) continue;
-            if (oldPrefab != nullptr) RefreshOverrides(level, entity, *oldPrefab);
-            SyncInstance(level, entity, newPrefab);
+        std::unordered_set<std::string> seen;
+        std::vector<std::string> pending{reference};
+        while (!pending.empty()) {
+            const std::string current = std::move(pending.back());
+            pending.pop_back();
+            if (current == other) return true;
+            if (!seen.insert(current).second) continue;
+
+            if (const Level* prefab = Get(current))
+                for (const Entity& entity : prefab->entities)
+                    if (entity.prefabLink.IsInstance()) pending.push_back(entity.prefabLink.prefab);
         }
+        return false;
+    }
+
+    void SetOpenLevels(std::function<std::vector<Level*>()> levels, std::function<void(const std::string&)> synced) {
+        Open() = {std::move(levels), std::move(synced)};
+    }
+
+    void Replace(const std::string& reference, const Level& newPrefab, Level& level) {
+        Get(reference); // the old version
+
+        // It, and the loaded prefabs it's inside of, each after those inside it.
+        std::vector<std::string> outer;
+        std::unordered_set<std::string> affected{reference};
+        for (bool found = true; found;) {
+            found = false;
+            for (const auto& [name, entry] : LoadedPrefabs()) {
+                if (entry.prefab == nullptr || affected.contains(name)) continue;
+
+                const bool holdsOne = std::ranges::any_of(entry.prefab->entities, [&](const Entity& e) { return affected.contains(e.prefabLink.prefab); });
+                if (!holdsOne) continue;
+                affected.insert(name);
+                outer.push_back(name);
+                found = true;
+                break;
+            }
+        }
+        std::ranges::stable_sort(outer, [](const std::string& a, const std::string& b) { return a != b && Uses(b, a) && !Uses(a, b); });
+
+        std::vector<Level*> levels{&level};
+        if (Open().levels)
+            for (Level* open : Open().levels())
+                if (open != &newPrefab && std::ranges::find(levels, open) == levels.end()) levels.push_back(open);
+
+        // Overrides are what differs from the old versions, so all of them
+        // are worked out before anything changes.
+        const auto refresh = [&](Level& target) {
+            CleanLinks(target);
+            for (const ID id : InstanceRoots(target, &affected))
+                if (const Level* old = Get(target.GetEntity(id)->prefabLink.prefab)) Refresh(target, id, *old);
+        };
+        const auto sync = [&](Level& target) {
+            for (const ID id : InstanceRoots(target, &affected)) {
+                // Gone with a parent that an earlier one removed.
+                const Entity* entity = target.GetEntity(id);
+                if (entity == nullptr) continue;
+                if (const Level* current = Get(entity->prefabLink.prefab)) Sync(target, id, *current);
+            }
+        };
+
+        for (const std::string& name : outer) refresh(*LoadedPrefabs().at(name).prefab);
+        for (Level* target : levels) refresh(*target);
 
         LoadedPrefabs()[reference] = LibraryEntry{std::make_unique<Level>(newPrefab)};
+
+        for (const std::string& name : outer) sync(*LoadedPrefabs().at(name).prefab);
+        for (Level* target : levels) sync(*target);
+
+        if (Open().synced) Open().synced(reference);
     }
 
     Level* GetScriptCopy(const std::string& reference) {
@@ -665,7 +1412,19 @@ namespace Prefab {
     }
 
     void Invalidate(const std::string& reference) {
-        LoadedPrefabs().erase(reference);
+        auto& loaded = LoadedPrefabs();
+
+        // The prefabs it's inside of hold its values too.
+        std::vector<std::string> pending{reference};
+        while (!pending.empty()) {
+            const std::string current = std::move(pending.back());
+            pending.pop_back();
+            loaded.erase(current);
+
+            for (const auto& [name, entry] : loaded)
+                if (entry.prefab != nullptr && std::ranges::any_of(entry.prefab->entities, [&](const Entity& e) { return e.prefabLink.prefab == current; }))
+                    pending.push_back(name);
+        }
     }
 
     void Clear() {
@@ -685,50 +1444,101 @@ namespace Prefab {
     }
 
     ID Instantiate(Level& level, const Level& prefab, const std::string& reference) {
-        std::vector<PrefabComponentLink> links;
-        const ID newID = CopyEntity(level, prefab, RootOf(prefab), links);
+        EntityCopies copies = CopyEntities(level, prefab, prefab.WithEntityDescendants({RootOf(prefab).id}));
+        const ID rootID = copies.entities.front().entityID;
+        if (reference.empty()) return rootID;
 
-        if (!reference.empty()) {
-            Entity& entity = *level.GetEntity(newID);
-            entity.prefabLink.prefab = reference;
-            entity.prefabLink.components = std::move(links);
+        for (const PrefabEntityLink& copy : copies.entities) {
+            PrefabLink& link = level.GetEntity(copy.entityID)->prefabLink;
+            link = {};
+            link.prefab = reference;
+            link.components = std::move(copies.components[copy.entityID]);
+
+            if (copy.entityID == rootID) link.entities.assign(copies.entities.begin() + 1, copies.entities.end());
+            else {
+                link.rootID = rootID;
+                link.prefabEntityID = copy.prefabEntityID;
+            }
         }
 
-        return newID;
+        return rootID;
     }
 
     bool CreateFromEntity(Level& level, const ID entityID, const std::string& reference, std::string* errorMessage) {
-        Entity* source = level.GetEntity(entityID);
-        if (source == nullptr) {
+        if (level.GetEntity(entityID) == nullptr) {
             if (errorMessage) *errorMessage = "the entity no longer exists";
             return false;
         }
 
-        // links: {type, component in the prefab, component on the entity}.
+        const std::vector<ID> ids = level.WithEntityDescendants({entityID});
+        const SavedLinks before(level, entityID);
+
+        // They become this prefab's: no longer parts of an instance they are
+        // inside of, and the top one no instance of another prefab.
+        CleanLinks(level, ids);
+        while (level.GetEntity(entityID)->prefabLink.IsInstance()) {
+            if (Entity& source = *level.GetEntity(entityID); !source.prefabLink.IsChild()) {
+                Unpack(level, source);
+                continue;
+            }
+
+            std::vector<ID> parts;
+            for (const ID id : ids) {
+                const PrefabLink& link = level.GetEntity(id)->prefabLink;
+                if (link.IsChild() && std::ranges::find(ids, link.rootID) == ids.end()) parts.push_back(id);
+            }
+            Detach(level, parts);
+        }
+
+        for (const ID id : ids) {
+            const PrefabLink link = level.GetEntity(id)->prefabLink;
+            if (!link.IsInstance() || !Uses(link.prefab, reference)) continue;
+            if (errorMessage) *errorMessage = link.prefab + " is part of it, and a prefab can't contain itself";
+            before.Restore(level);
+            return false;
+        }
+
         Level prefab;
         prefab.name = std::filesystem::path(reference).stem().string();
 
-        std::vector<PrefabComponentLink> links;
-        const ID rootID = CopyEntity(prefab, level, *source, links);
+        EntityCopies copies = CopyEntities(prefab, level, ids);
+        const ID rootID = copies.entities.front().entityID;
 
         // Where an instance stands is its own, so the prefab sits at the origin.
         if (ComponentTransform* transform = prefab.transforms.Get(rootID)) {
+            Placement placement(prefab, rootID);
             transform->SetPosition({0.0f, 0.0f, 0.0f});
             transform->rotation = Quaternion::Identity();
+            placement.Apply();
         }
 
-        if (!LevelSerialization::SavePrefabToFile(ProjectManager::GetAssetsPath() / reference, prefab, errorMessage)) return false;
+        RefreshAllOverrides(prefab);
+        if (!LevelSerialization::SavePrefabToFile(ProjectManager::GetAssetsPath() / reference, prefab, errorMessage)) {
+            before.Restore(level);
+            return false;
+        }
 
         Invalidate(reference);
 
         // The entity becomes an instance of the file it was saved as.
-        source = level.GetEntity(entityID);
-        source->prefabLink = {};
-        source->prefabLink.prefab = reference;
-        for (const PrefabComponentLink& link : links)
-            source->prefabLink.components.push_back({link.componentType, link.prefabInstanceID, link.instanceID});
+        std::vector<PrefabEntityLink> children;
+        for (const PrefabEntityLink& copy : copies.entities) {
+            const ID levelID = copy.prefabEntityID; // the source, here in the level
+            PrefabLink link;
+            link.prefab = reference;
+            for (const PrefabComponentLink& c : copies.components[copy.entityID])
+                link.components.push_back({c.componentType, c.prefabInstanceID, c.instanceID});
 
-        if (const Level* saved = Get(reference)) RefreshOverrides(level, *source, *saved);
+            if (levelID != entityID) {
+                link.rootID = entityID;
+                link.prefabEntityID = copy.entityID;
+                children.push_back({levelID, copy.entityID});
+            }
+            level.GetEntity(levelID)->prefabLink = std::move(link);
+        }
+        level.GetEntity(entityID)->prefabLink.entities = std::move(children);
+
+        if (const Level* saved = Get(reference)) Refresh(level, entityID, *saved);
 
         return true;
     }
@@ -740,113 +1550,149 @@ namespace Prefab {
     }
 
     void RefreshOverrides(Level& level, Entity& instance, const Level& prefab) {
-        PrefabLink& link = instance.prefabLink;
-        const Entity& root = RootOf(prefab);
-
-        // Links whose instance component was removed on the instance.
-        std::erase_if(link.components, [&](const PrefabComponentLink& c) {
-            bool exists = false;
-            ForEachComponentType([&]<typename T>(T*) {
-                if (Traits<T>::bit == c.componentType) exists = FindInstance<T>(level, c.instanceID) != nullptr;
-            });
-            return !exists;
-        });
-
-        std::vector<std::string> overrides;
-        std::vector<PrefabRemovedComponent> removed;
-
-        if (instance.HasFlag(Entity::EntityFlag::ENABLED) != root.HasFlag(Entity::EntityFlag::ENABLED)) overrides.emplace_back("entity/enabled");
-        if (instance.tagIds != root.tagIds) overrides.emplace_back("entity/tags");
-        if (instance.state != root.state || instance.HasFlag(Entity::EntityFlag::SAVE_STATE) != root.HasFlag(Entity::EntityFlag::SAVE_STATE)) overrides.emplace_back("entity/state");
-        if (instance.shaderMask != root.shaderMask || instance.HasFlag(Entity::EntityFlag::MASK_ONLY) != root.HasFlag(Entity::EntityFlag::MASK_ONLY)) overrides.emplace_back("entity/shaderMask");
-        if (instance.HasFlag(Entity::EntityFlag::PERSISTENT) != root.HasFlag(Entity::EntityFlag::PERSISTENT)) overrides.emplace_back("entity/persistent");
-        if (instance.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS) != root.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS))
-            overrides.emplace_back("entity/affectedByPostShaders");
-        if (instance.persistenceKey != root.persistenceKey) overrides.emplace_back("entity/persistenceKey");
-        if (instance.events != root.events) overrides.emplace_back("entity/events");
-        if (instance.dispatches != root.dispatches) overrides.emplace_back("entity/dispatches");
-
-        const IdMap toPrefab = MakeIdMap(instance, root, true);
-        ForEachComponentType([&]<typename T>(T*) {
-            RefreshComponentOverrides<T>(level, instance, prefab, toPrefab, overrides, removed);
-        });
-
-        link.overrides = std::move(overrides);
-        link.removed = std::move(removed);
+        if (const Entity* root = RootOfInstance(level, instance)) Refresh(level, root->id, prefab);
     }
 
     void SyncInstance(Level& level, Entity& instance, const Level& prefab) {
-        const Entity& root = RootOf(prefab);
-        const PrefabLink& link = instance.prefabLink;
-
-        if (!HasOverride(link, "entity/enabled")) instance.SetFlag(Entity::EntityFlag::ENABLED, root.HasFlag(Entity::EntityFlag::ENABLED));
-        if (!HasOverride(link, "entity/tags")) instance.tagIds = root.tagIds;
-        if (!HasOverride(link, "entity/state")) {
-            instance.state = root.state;
-            instance.SetFlag(Entity::EntityFlag::SAVE_STATE, root.HasFlag(Entity::EntityFlag::SAVE_STATE));
-        }
-        if (!HasOverride(link, "entity/shaderMask")) {
-            instance.shaderMask = root.shaderMask;
-            instance.SetFlag(Entity::EntityFlag::MASK_ONLY, root.HasFlag(Entity::EntityFlag::MASK_ONLY));
-        }
-        if (!HasOverride(link, "entity/persistent")) instance.SetFlag(Entity::EntityFlag::PERSISTENT, root.HasFlag(Entity::EntityFlag::PERSISTENT));
-        if (!HasOverride(link, "entity/affectedByPostShaders"))
-            instance.SetFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS, root.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS));
-        if (!HasOverride(link, "entity/persistenceKey")) instance.persistenceKey = root.persistenceKey;
-        if (!HasOverride(link, "entity/events")) instance.events = root.events;
-        if (!HasOverride(link, "entity/dispatches")) instance.dispatches = root.dispatches;
-
-        ForEachComponentType([&]<typename T>(T*) { SyncComponents<T>(level, instance, prefab); });
+        if (const Entity* root = RootOfInstance(level, instance)) Sync(level, root->id, prefab);
     }
 
     void SyncAllInstances(Level& level) {
-        for (Entity& entity : level.entities) {
-            if (!entity.prefabLink.IsInstance()) continue;
-            if (const Level* prefab = Get(entity.prefabLink.prefab)) SyncInstance(level, entity, *prefab);
+        CleanLinks(level);
+
+        for (const ID id : InstanceRoots(level)) {
+            const Entity* entity = level.GetEntity(id);
+            if (entity == nullptr) continue;
+            if (const Level* prefab = Get(entity->prefabLink.prefab)) Sync(level, id, *prefab);
         }
     }
 
     void RefreshAllOverrides(Level& level) {
-        for (Entity& entity : level.entities) {
-            if (!entity.prefabLink.IsInstance()) continue;
-            if (const Level* prefab = Get(entity.prefabLink.prefab)) RefreshOverrides(level, entity, *prefab);
+        CleanLinks(level);
+
+        for (const ID id : InstanceRoots(level))
+            if (const Level* prefab = Get(level.GetEntity(id)->prefabLink.prefab)) Refresh(level, id, *prefab);
+    }
+
+    void CleanLinks(Level& level, const std::vector<ID>& entityIDs) {
+        std::vector<ID> loose;
+        for (const ID id : entityIDs) {
+            const Entity* entity = level.GetEntity(id);
+            if (entity != nullptr && entity->prefabLink.IsChild() && RootOfInstance(level, *entity) == nullptr) loose.push_back(id);
+        }
+        if (loose.empty()) return;
+
+        Detach(level, loose);
+        RefreshAmong(level, loose);
+    }
+
+    void CleanLinks(Level& level) {
+        std::vector<ID> children;
+        for (const Entity& entity : level.entities)
+            if (entity.prefabLink.IsChild()) children.push_back(entity.id);
+        CleanLinks(level, children);
+    }
+
+    void PointCopiesAtEachOther(Level& level, const std::unordered_map<ID, ID>& copies) {
+        IdMap map;
+        map.entities = copies;
+        for (const auto& [original, copy] : copies)
+            ForEachComponentType([&]<typename T>(T*) {
+                const std::vector<std::uint64_t> from = InstancesOf<T>(level, original), to = InstancesOf<T>(level, copy);
+                for (size_t i = 0; i < std::min(from.size(), to.size()); ++i) {
+                    map.instances[{Traits<T>::bit, from[i]}] = to[i];
+                    map.instances[{Traits<T>::bit, to[i]}] = to[i]; // one that points at its own already
+                }
+            });
+
+        for (const ID copy : copies | std::views::values) {
+            Entity& entity = *level.GetEntity(copy);
+            if (RootOfInstance(level, entity) == nullptr) continue;
+
+            RemapEvents(entity.events, entity.dispatches, map);
+            ForEachComponentType([&]<typename T>(T*) {
+                for (const std::uint64_t id : InstancesOf<T>(level, copy)) RemapRefs(*FindInstance<T>(level, id), map);
+            });
         }
     }
 
-    void Unpack(Entity& instance) {
-        instance.prefabLink = {};
+    bool IsLinked(const Level& level, const Entity& entity) {
+        return RootOfInstance(level, entity) != nullptr;
+    }
+
+    ID InstanceOf(const Level& level, const Entity& entity) {
+        const Entity* root = RootOfInstance(level, entity);
+        return root != nullptr ? root->id : INVALID_ID;
+    }
+
+    ID AddedTo(const Level& level, const Entity& entity) {
+        // Part of an instance, but not its top entity: not added.
+        if (const Entity* root = RootOfInstance(level, entity); root != nullptr && root->id != entity.id) return INVALID_ID;
+
+        for (const Entity* parent = level.GetEntity(entity.parentID); parent != nullptr; parent = level.GetEntity(parent->parentID))
+            if (const Entity* root = RootOfInstance(level, *parent)) return root->id;
+        return INVALID_ID;
+    }
+
+    void Unpack(Level& level, Entity& instance) {
+        const Entity* found = RootOfInstance(level, instance);
+        if (found == nullptr) return;
+
+        const Entity& root = *found;
+        std::vector<ID> children;
+        for (const PrefabEntityLink& child : root.prefabLink.entities)
+            if (IsMember(level, root, child)) children.push_back(child.entityID);
+
+        level.GetEntity(root.id)->prefabLink = {};
+        Detach(level, children);
+        RefreshAmong(level, children);
     }
 
     void RevertOverride(Level& level, Entity& instance, const std::string& path) {
-        const Level* prefab = Get(instance.prefabLink.prefab);
+        const Entity* root = RootOfInstance(level, instance);
+        const Level* prefab = root != nullptr ? Get(root->prefabLink.prefab) : nullptr;
         if (prefab == nullptr) return;
 
-        RefreshOverrides(level, instance, *prefab);
+        const ID rootID = root->id;
+        Refresh(level, rootID, *prefab);
         std::erase(instance.prefabLink.overrides, path);
-        SyncInstance(level, instance, *prefab);
+        Sync(level, rootID, *prefab);
     }
 
     void RevertAll(Level& level, Entity& instance) {
-        const Level* prefab = Get(instance.prefabLink.prefab);
+        const Entity* root = RootOfInstance(level, instance);
+        const Level* prefab = root != nullptr ? Get(root->prefabLink.prefab) : nullptr;
         if (prefab == nullptr) return;
 
-        PrefabLink& link = instance.prefabLink;
+        const ID rootID = root->id;
+        const bool whole = instance.id == rootID;
+
+        std::vector<PrefabEntityLink> members = MembersOf(level, *root, *prefab);
+        if (!whole) std::erase_if(members, [&](const PrefabEntityLink& member) { return member.entityID != instance.id; });
 
         // Components added on the instance go; removed ones come back.
-        ForEachComponentType([&]<typename T>(T*) {
-            if constexpr (IsSingleComponent<T>) return;
-            for (const std::uint64_t id : InstancesOf<T>(level, instance.id)) {
-                const bool linked = std::ranges::any_of(link.components, [&](const PrefabComponentLink& c) {
-                    return c.componentType == Traits<T>::bit && c.instanceID == id;
-                });
-                if (!linked) RemoveInstance<T>(level, instance, id);
-            }
-        });
+        for (const PrefabEntityLink& member : members)
+            ForEachComponentType([&]<typename T>(T*) {
+                if constexpr (IsSingleComponent<T>) return;
+                Entity& entity = *level.GetEntity(member.entityID);
+                for (const std::uint64_t id : InstancesOf<T>(level, entity.id))
+                    if (FindLinkByInstanceID(entity.prefabLink, Traits<T>::bit, id) == nullptr) RemoveInstance<T>(level, entity, id);
+            });
 
-        RefreshOverrides(level, instance, *prefab);
-        link.overrides.clear();
-        link.removed.clear();
-        SyncInstance(level, instance, *prefab);
+        Refresh(level, rootID, *prefab);
+        for (const PrefabEntityLink& member : members) {
+            level.GetEntity(member.entityID)->prefabLink.overrides.clear();
+            level.GetEntity(member.entityID)->prefabLink.removed.clear();
+        }
+        if (whole) {
+            Entity& top = *level.GetEntity(rootID);
+            std::erase_if(top.prefabLink.entities, [&](const PrefabEntityLink& child) { return !IsMember(level, top, child); });
+        }
+        Sync(level, rootID, *prefab);
+
+        // So do added children, now that the prefab's own are back in place.
+        if (whole)
+            for (const ID id : AddedEntities(level, rootID)) level.DestroyEntity(id);
     }
 }
 
@@ -867,139 +1713,249 @@ namespace Prefab {
         std::vector<std::string> fields;
 
         const PrefabComponentLink* link = FindLinkByInstanceID(instance.prefabLink, componentType, instanceID);
-        const Level* prefab = link != nullptr ? Get(instance.prefabLink.prefab) : nullptr;
+        const Entity* root = link != nullptr ? RootOfInstance(level, instance) : nullptr;
+        const Level* prefab = root != nullptr ? Get(instance.prefabLink.prefab) : nullptr;
         if (prefab == nullptr) return fields;
 
         WithComponentType(componentType, [&]<typename T>(T*) {
             const T* instanceComponent = FindInstance<T>(level, instanceID);
-            const T* prefabComponent = FindInstance<T>(*prefab, link->prefabInstanceID);
-            if (instanceComponent == nullptr || prefabComponent == nullptr) return;
+            const T* found = FindInstance<T>(*prefab, link->prefabInstanceID);
+            if (instanceComponent == nullptr || found == nullptr) return;
 
-            const IdMap toPrefab = MakeIdMap(instance, RootOf(*prefab), true);
+            const bool child = instance.prefabLink.IsChild();
+            const T prefabComponent = Comparable(*prefab, found->ownerID, child, *found);
             const std::string prefix = ComponentPath(Traits<T>::key, link->prefabInstanceID, "");
 
             ForEachField(Traits<T>::key, link->prefabInstanceID,
-                ComparableJson(*instanceComponent, &toPrefab), ComparableJson(*prefabComponent, nullptr),
+                ComparableJson(Comparable(level, instance.id, child, *instanceComponent, prefabComponent), MakeIdMap(level, root->id, *prefab, true)),
+                ComparableJson(prefabComponent, MakeSelfMap(*prefab)),
                 [&](const std::string& path, const json& instanceValue, const json& prefabValue) {
                     if (instanceValue != prefabValue) fields.push_back(path.substr(prefix.size()));
-                }, &IsInstanceOwnedField<T>);
+                }, &IsInstanceOwnedField<T>, child);
         });
 
         return fields;
     }
 
-    std::vector<std::string> EntityOverrides(const Entity& instance) {
-        std::vector<std::string> fields;
-        const Level* prefab = Get(instance.prefabLink.prefab);
-        if (prefab == nullptr) return fields;
+    std::vector<std::string> EntityOverrides(const Level& level, const Entity& instance) {
+        const Entity* root = RootOfInstance(level, instance);
+        const Level* prefab = root != nullptr ? Get(root->prefabLink.prefab) : nullptr;
+        if (prefab == nullptr) return {};
 
-        const Entity& root = RootOf(*prefab);
-        if (instance.HasFlag(Entity::EntityFlag::ENABLED) != root.HasFlag(Entity::EntityFlag::ENABLED)) fields.emplace_back("enabled");
-        if (instance.tagIds != root.tagIds) fields.emplace_back("tags");
-        if (instance.state != root.state || instance.HasFlag(Entity::EntityFlag::SAVE_STATE) != root.HasFlag(Entity::EntityFlag::SAVE_STATE)) fields.emplace_back("state");
-        if (instance.shaderMask != root.shaderMask || instance.HasFlag(Entity::EntityFlag::MASK_ONLY) != root.HasFlag(Entity::EntityFlag::MASK_ONLY)) fields.emplace_back("shaderMask");
-        if (instance.HasFlag(Entity::EntityFlag::PERSISTENT) != root.HasFlag(Entity::EntityFlag::PERSISTENT)) fields.emplace_back("persistent");
-        if (instance.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS) != root.HasFlag(Entity::EntityFlag::AFFECTED_BY_POST_SHADERS))
-            fields.emplace_back("affectedByPostShaders");
-        if (instance.persistenceKey != root.persistenceKey) fields.emplace_back("persistenceKey");
-        if (instance.events != root.events) fields.emplace_back("events");
-        if (instance.dispatches != root.dispatches) fields.emplace_back("dispatches");
-        return fields;
+        const bool child = instance.prefabLink.IsChild();
+        const Entity* prefabEntity = child ? prefab->GetEntity(instance.prefabLink.prefabEntityID) : &RootOf(*prefab);
+        if (prefabEntity == nullptr) return {};
+
+        return EntityFieldOverrides(instance, *prefabEntity, child, MakeIdMap(level, root->id, *prefab, true), MakeSelfMap(*prefab));
+    }
+
+    std::vector<RemovedEntity> RemovedEntities(const Level& level, const Entity& instance) {
+        std::vector<RemovedEntity> removed;
+        const Level* prefab = Get(instance.prefabLink.prefab);
+        if (prefab == nullptr || instance.prefabLink.IsChild()) return removed;
+
+        const auto isRemoved = [&](const ID prefabID) {
+            const PrefabEntityLink* child = FindChild(instance.prefabLink, prefabID);
+            return child != nullptr && !IsMember(level, instance, *child);
+        };
+
+        for (const PrefabEntityLink& child : instance.prefabLink.entities) {
+            const Entity* entity = prefab->GetEntity(child.prefabEntityID);
+            if (entity != nullptr && isRemoved(entity->id) && !isRemoved(entity->parentID)) removed.push_back({entity->id, entity->name});
+        }
+        return removed;
+    }
+
+    void RestoreEntity(Level& level, Entity& instance, const ID prefabEntityID) {
+        const Level* prefab = Get(instance.prefabLink.prefab);
+        if (prefab == nullptr || instance.prefabLink.IsChild()) return;
+
+        const ID rootID = instance.id;
+        Refresh(level, rootID, *prefab);
+
+        // With everything under it. Forgotten, they are new again for Sync.
+        std::vector<ID> back = prefab->WithEntityDescendants({prefabEntityID});
+        std::erase_if(instance.prefabLink.entities, [&](const PrefabEntityLink& child) {
+            return std::ranges::find(back, child.prefabEntityID) != back.end() && !IsMember(level, instance, child);
+        });
+        Sync(level, rootID, *prefab);
+    }
+
+    namespace {
+        // The instance the entity is part of and its prefab, or an error.
+        const Level* PrefabFor(const Level& level, const Entity& entity, ID& rootID, std::string* errorMessage) {
+            const Entity* root = RootOfInstance(level, entity);
+            const Level* prefab = root != nullptr ? Get(root->prefabLink.prefab) : nullptr;
+            if (prefab == nullptr) {
+                if (errorMessage) *errorMessage = "The prefab " + entity.prefabLink.prefab + " could not be loaded.";
+                return nullptr;
+            }
+            rootID = root->id;
+            return prefab;
+        }
     }
 
     bool ApplyOverride(Level& level, Entity& instance, const std::string& path, std::string* errorMessage) {
-        const Level* prefab = Get(instance.prefabLink.prefab);
-        if (prefab == nullptr) {
-            if (errorMessage) *errorMessage = "The prefab " + instance.prefabLink.prefab + " could not be loaded.";
-            return false;
-        }
+        ID rootID = INVALID_ID;
+        const Level* prefab = PrefabFor(level, instance, rootID, errorMessage);
+        if (prefab == nullptr) return false;
 
-        Level edited = *prefab;
-        ApplyPathToPrefab(level, instance, edited, path);
-        return SaveAndReplace(level, instance.prefabLink.prefab, edited, errorMessage);
+        Edit edit(level, rootID, *prefab);
+        edit.ApplyPath(instance.id, path, MakeApplyMap(level, rootID, edit.edited));
+        return edit.Save(errorMessage);
     }
 
     bool ApplyComponent(Level& level, Entity& instance, const int componentType, const std::uint64_t instanceID,
                         std::string* errorMessage) {
-        const Level* prefab = Get(instance.prefabLink.prefab);
-        if (prefab == nullptr) {
-            if (errorMessage) *errorMessage = "The prefab " + instance.prefabLink.prefab + " could not be loaded.";
-            return false;
-        }
+        ID rootID = INVALID_ID;
+        const Level* prefab = PrefabFor(level, instance, rootID, errorMessage);
+        if (prefab == nullptr) return false;
 
-        Level edited = *prefab;
+        const SavedLinks before(level, rootID);
+        Edit edit(level, rootID, *prefab);
 
         WithComponentType(componentType, [&]<typename T>(T*) {
-            if (const PrefabComponentLink* link = FindLinkByInstanceID(instance.prefabLink, componentType, instanceID))
-                CopyFieldsToPrefab<T>(level, instance, edited, *link, {});
-            else if constexpr (!IsSingleComponent<T>)
-                AddComponentToPrefab<T>(level, instance, edited, instanceID);
+            std::optional<PrefabComponentLink> link;
+            if (const PrefabComponentLink* found = FindLinkByInstanceID(instance.prefabLink, componentType, instanceID)) link = *found;
+            else if constexpr (!IsSingleComponent<T>) {
+                if (FindInstance<T>(level, instanceID) != nullptr) link = edit.AddComponent<T>(instance.id, instanceID);
+            }
+            if (link) edit.CopyFields<T>(instance.id, *link, {}, MakeApplyMap(level, rootID, edit.edited));
         });
 
-        return SaveAndReplace(level, instance.prefabLink.prefab, edited, errorMessage);
+        if (edit.Save(errorMessage)) return true;
+        before.Restore(level);
+        return false;
     }
 
     void RevertComponent(Level& level, Entity& instance, const int componentType, const std::uint64_t instanceID) {
-        const Level* prefab = Get(instance.prefabLink.prefab);
+        const Entity* root = RootOfInstance(level, instance);
+        const Level* prefab = root != nullptr ? Get(root->prefabLink.prefab) : nullptr;
         if (prefab == nullptr) return;
 
-        const PrefabComponentLink* link = FindLinkByInstanceID(instance.prefabLink, componentType, instanceID);
+        const PrefabComponentLink* found = FindLinkByInstanceID(instance.prefabLink, componentType, instanceID);
 
-        if (link == nullptr) {
+        if (found == nullptr) {
             WithComponentType(componentType, [&]<typename T>(T*) {
                 if constexpr (!IsSingleComponent<T>) RemoveInstance<T>(level, instance, instanceID);
             });
             return;
         }
 
-        RefreshOverrides(level, instance, *prefab);
-        const std::string prefix = ComponentPath(ComponentKey(componentType), link->prefabInstanceID, "");
+        const ID rootID = root->id;
+        const std::string prefix = ComponentPath(ComponentKey(componentType), found->prefabInstanceID, "");
+        Refresh(level, rootID, *prefab);
         std::erase_if(instance.prefabLink.overrides, [&](const std::string& path) { return path.starts_with(prefix); });
-        SyncInstance(level, instance, *prefab);
+        Sync(level, rootID, *prefab);
     }
 
     void RestoreComponent(Level& level, Entity& instance, const int componentType, const std::uint64_t prefabInstanceID) {
-        const Level* prefab = Get(instance.prefabLink.prefab);
+        const Entity* root = RootOfInstance(level, instance);
+        const Level* prefab = root != nullptr ? Get(root->prefabLink.prefab) : nullptr;
         if (prefab == nullptr) return;
 
-        RefreshOverrides(level, instance, *prefab);
+        const ID rootID = root->id;
+        Refresh(level, rootID, *prefab);
         std::erase(instance.prefabLink.removed, PrefabRemovedComponent{componentType, prefabInstanceID});
-        SyncInstance(level, instance, *prefab);
+        Sync(level, rootID, *prefab);
     }
 
-    bool ApplyAll(Level& level, Entity& instance, std::string* errorMessage) {
-        const Level* prefab = Get(instance.prefabLink.prefab);
-        if (prefab == nullptr) {
-            if (errorMessage) *errorMessage = "The prefab " + instance.prefabLink.prefab + " could not be loaded.";
+    bool ApplyAddedEntity(Level& level, const ID entityID, std::string* errorMessage) {
+        CleanLinks(level);
+
+        // With what it needs to be under, and everything added under it.
+        const Entity* entity = level.GetEntity(entityID);
+        const ID rootID = entity != nullptr ? AddedTo(level, *entity) : INVALID_ID;
+        if (rootID == INVALID_ID) {
+            if (errorMessage) *errorMessage = "the entity isn't under a prefab instance";
             return false;
         }
 
-        RefreshOverrides(level, instance, *prefab);
+        ID ignored = INVALID_ID;
+        const Level* prefab = PrefabFor(level, *level.GetEntity(rootID), ignored, errorMessage);
+        if (prefab == nullptr) return false;
 
-        Level edited = *prefab;
-        Entity& root = edited.entities.front();
+        std::vector<ID> ids = AddedEntities(level, rootID);
+        std::erase_if(ids, [&](const ID id) { return !level.IsEntityAncestor(entityID, id) && !level.IsEntityAncestor(id, entityID); });
 
-        for (const std::string& path : instance.prefabLink.overrides) ApplyPathToPrefab(level, instance, edited, path);
+        const SavedLinks before(level, rootID);
+        Edit edit(level, rootID, *prefab);
+        if (edit.AddEntities(ids, errorMessage) && edit.Save(errorMessage)) return true;
+        before.Restore(level);
+        return false;
+    }
 
-        // Removed on the instance: removed from the prefab.
-        for (const PrefabRemovedComponent& removed : instance.prefabLink.removed)
-            WithComponentType(removed.componentType, [&]<typename T>(T*) {
-                if constexpr (!IsSingleComponent<T>)
-                    if (FindInstance<T>(edited, removed.prefabInstanceID) != nullptr) RemoveInstance<T>(edited, root, removed.prefabInstanceID);
+    bool ApplyAll(Level& level, Entity& instance, std::string* errorMessage) {
+        CleanLinks(level);
+
+        ID rootID = INVALID_ID;
+        const Level* prefab = PrefabFor(level, instance, rootID, errorMessage);
+        if (prefab == nullptr) return false;
+
+        const ID instanceID = instance.id;
+        const bool whole = instanceID == rootID;
+        const SavedLinks before(level, rootID);
+
+        Refresh(level, rootID, *prefab);
+        Edit edit(level, rootID, *prefab);
+
+        // Added children become the prefab's.
+        const std::vector<ID> added = whole ? AddedEntities(level, rootID) : std::vector<ID>{};
+        std::vector<PrefabEntityLink> members = MembersOf(level, *level.GetEntity(rootID), *prefab);
+        if (!whole) std::erase_if(members, [&](const PrefabEntityLink& member) { return member.entityID != instanceID; });
+
+        if (!edit.AddEntities(added, errorMessage)) {
+            before.Restore(level);
+            return false;
+        }
+
+        // Added components: every one first, so they can point at each other.
+        std::vector<std::pair<ID, PrefabComponentLink>> addedComponents;
+        for (const PrefabEntityLink& member : members)
+            ForEachComponentType([&]<typename T>(T*) {
+                if constexpr (!IsSingleComponent<T>) {
+                    for (const std::uint64_t id : InstancesOf<T>(level, member.entityID))
+                        if (FindLinkByInstanceID(level.GetEntity(member.entityID)->prefabLink, Traits<T>::bit, id) == nullptr)
+                            addedComponents.emplace_back(member.entityID, edit.AddComponent<T>(member.entityID, id));
+                }
             });
 
-        // Added on the instance: added to the prefab.
-        ForEachComponentType([&]<typename T>(T*) {
-            if constexpr (!IsSingleComponent<T>) {
-                for (const std::uint64_t id : InstancesOf<T>(level, instance.id))
-                    if (FindLinkByInstanceID(instance.prefabLink, Traits<T>::bit, id) == nullptr)
-                        AddComponentToPrefab<T>(level, instance, edited, id);
-            }
-        });
+        const IdMap map = MakeApplyMap(level, rootID, edit.edited);
+        for (const auto& [entityID, link] : addedComponents)
+            WithComponentType(link.componentType, [&]<typename T>(T*) { edit.CopyFields<T>(entityID, link, {}, map); });
 
-        // Removed components are gone from the prefab now, so nothing to remember.
-        instance.prefabLink.removed.clear();
+        for (const PrefabEntityLink& member : members)
+            for (const std::string& path : std::vector<std::string>(level.GetEntity(member.entityID)->prefabLink.overrides))
+                edit.ApplyPath(member.entityID, path, map);
 
-        return SaveAndReplace(level, instance.prefabLink.prefab, edited, errorMessage);
+        // Removed on the instance: removed from the prefab, and nothing left
+        // to remember.
+        for (const PrefabEntityLink& member : members) {
+            for (const PrefabRemovedComponent& removed : level.GetEntity(member.entityID)->prefabLink.removed)
+                WithComponentType(removed.componentType, [&]<typename T>(T*) {
+                    if constexpr (!IsSingleComponent<T>)
+                        if (FindInstance<T>(edit.edited, removed.prefabInstanceID) != nullptr)
+                            RemoveInstance<T>(edit.edited, *edit.edited.GetEntity(member.prefabEntityID), removed.prefabInstanceID);
+                });
+            level.GetEntity(member.entityID)->prefabLink.removed.clear();
+        }
+
+        if (whole) {
+            Entity& root = *level.GetEntity(rootID);
+            std::erase_if(root.prefabLink.entities, [&](const PrefabEntityLink& child) {
+                if (IsMember(level, root, child)) return false;
+
+                if (const Entity* gone = edit.edited.GetEntity(child.prefabEntityID)) {
+                    const ID parentID = gone->parentID;
+                    for (const ID childID : edit.edited.GetEntityChildren(child.prefabEntityID)) edit.placement.Reparent(childID, parentID);
+                    edit.edited.DestroyEntity(child.prefabEntityID);
+                }
+                return true;
+            });
+        }
+
+        if (edit.Save(errorMessage)) return true;
+        before.Restore(level);
+        return false;
     }
 }

@@ -324,6 +324,8 @@ void Vulkan::CompileVertexProgram(VertexShaderProgram& entry, const std::string&
 
     entry.world = std::move(program);
     entry.wallSeenTried = false;
+    entry.usesClock = parsed.usesClock;
+    entry.build = ++vertexShaderBuilds;
     entry.vertexSource = std::move(vertexSource);
     entry.uniforms = parsed.uniforms;
 
@@ -393,6 +395,11 @@ void Vulkan::SetVertexShaderUniforms() {
             case PostShaders::UniformType::Texture: break; // post shaders only
         }
     }
+}
+
+RendererCore::WorldVertexShader Vulkan::FrameVertexShader() const {
+    if (frameVertexProgram == nullptr) return {};
+    return {true, frameVertexProgram->usesClock, PostShaders::ValuesPrint(frameVertexShader, frameVertexProgram->uniforms) + frameVertexProgram->build};
 }
 
 Vulkan::Program* Vulkan::FrameWallSeenProgram() {
@@ -525,7 +532,7 @@ void Vulkan::DrawPostTriangle() {
     state.depthTest = false;
     state.depthWrite = false;
     state.blend = false;
-    state.cull = false;
+    state.cull = VK_CULL_MODE_NONE;
     state.stencilTest = false;
     state.scissorTest = false;
     state.polygonOffset = false;
@@ -685,14 +692,11 @@ void Vulkan::RunPostShaders(const ComponentCamera& camera, const Vector3& eye) {
         input = &postSpare;
     }
 
-    // The result back into postScene, whose depth what's drawn next tests against.
-    Transition(commands, postSpare, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    // The result becomes postScene's picture, whose depth what's drawn next
+    // tests against: the two change places instead of being copied.
+    std::swap(postScene.color, postSpare);
     activePanelTarget = &postScene;
     BeginRendering(false, {}, false);
-
-    UseProgram(postCopyProgram.get());
-    SetTexture("uScene", &postSpare, SAMPLER_NEAREST_CLAMP);
-    DrawPostTriangle();
 
     // The scene's state again, for the editor overlays after this.
     state = savedState;

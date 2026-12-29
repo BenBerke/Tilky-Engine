@@ -22,6 +22,7 @@ one it is an immovable obstacle that other bodies bump into.
 | **Capsule** | `ColliderType.Capsule` | **Radius** (`scale.x`) and **Height** (`scale.y`) | Fully working. The default. |
 | **Sphere** | `ColliderType.Sphere` | **Radius** (`scale.x`) | Fully working. |
 | **AABB** (box) | `ColliderType.Box` | **Scale** (`scale.x`, `.y`, `.z`), the box size | Fully working. |
+| **Mesh** | `ColliderType.Mesh` | The entity's [Model](Model.md), or its **Collision Model** | Fully working. See [Mesh](#mesh). |
 
 A **capsule** is an upright cylinder with rounded ends. It never tilts, even when the entity
 rotates. Its **Height** is the total height from bottom to top, rounded ends included, and is never
@@ -34,12 +35,39 @@ up with the world's X, Y and Z axes. It never turns, even when the entity rotate
 bottom is at the position, the top **Scale Y** above. Use boxes for crates, pillars, blocks and
 square trigger volumes.
 
+### Mesh
+
+A **Mesh** has the exact shape of a model, so you can walk through its doorways, up its stairs and
+over its hills. Use it for scenery: houses, bridges, rocks, terrain. Characters should stay capsules.
+
+- With **Collision Model** empty it uses the entity's first [Model](Model.md). Pick a model there to
+  collide as something simpler than what's drawn: fewer triangles are faster, and smoother to walk on.
+  Make the simple model around the detailed one, in the same scene, and the two line up.
+- **Simplify** leaves out that share of the triangles, without needing a second model. The model you
+  see stays as it is, and the green outline in the Scene panel shows the shape you get. It's great for
+  rocks, statues and terrain. On buildings, watch the stairs and doorways: high values bend them.
+- It turns and scales with the entity, unlike the other shapes.
+- **Step Height** and **Max Slope** of the body *walking on it* decide which steps it climbs and which
+  slopes it stands on. Its own only matter if it has a [Rigidbody](Rigidbody.md) itself.
+- Both sides of every triangle are solid. It has no inside to be pushed out of, so don't start a body
+  inside a closed model. Give thin walls some thickness anyway.
+- As a **trigger**, being inside a closed model counts as touching it.
+- [Animations](ModelAnimation.md) don't move it: it keeps the model's own pose. Moving the entity does.
+- With a Rigidbody, it touches walls, floors and other Mesh colliders as the upright box around it, and
+  other bodies with its real shape.
+- Bodies still have to be over a [Sector](Sector.md). For a level built from models, draw one big
+  sector around it.
+
+[Pathfinders](Pathfinder.md) walk around Mesh colliders and over them, and [Monster AI](MonsterAI.md)
+can't see through them.
+
 ### Size and scale
 
 Sizes are in world units, then multiplied by the [Transform](Transform.md)'s `scale`: a sphere's
 or capsule's radius by `scale.x`, a capsule's height by `scale.y`, and a box by all three axes.
 At the default scale of `1, 1, 1` the numbers you type are the size. The `offset` is scaled per
-axis the same way. **Step Height** is always in world units.
+axis the same way. **Step Height** is always in world units. A **Mesh** has no size of its own: it is
+as big as the model is drawn.
 
 ### Where the collider sits
 
@@ -79,7 +107,8 @@ a non-static Rigidbody**:
 
 1. **Other entities.** It is pushed out of every other active, non-trigger collider nearby, whatever
    the two shapes are. If the other entity is static (no Rigidbody, or a static one), only this
-   entity moves. If both are moving bodies, each is pushed half the overlap.
+   entity moves. If both are moving bodies, they split the push by [Mass](Rigidbody.md#mass): the lighter one
+   moves more.
 2. **Walls.** It is pushed out of the solid parts of nearby [walls](Wall.md), and its velocity into
    the wall is removed so it slides along instead of sticking. A push out of one wall can go into
    another (a corner), so walls are checked again until nothing moves it.
@@ -131,8 +160,9 @@ moving uphill on it gains no height, while moving across or down it still works.
 
 **Step Height** lets a body walk up small ledges instead of being stopped by them. When the body walks
 into the solid lower part of a wall (the face of a step) whose top is no more than Step Height above
-the collider's bottom, it is lifted onto the step. The same limit applies going **down**: walking off a ledge
-no taller than Step Height snaps the body down onto the lower floor instead of making it fall.
+the collider's bottom, it is lifted onto the step. The same limit applies going **down** for a player
+whose [Player Controller](PlayerController.md) has **Stay On Steps** on: walking off a ledge no taller
+than Step Height puts the body on the lower floor. Every other body falls off it.
 
 `0` turns stepping off. For a player, `8` to `12` feels right with the default scale. The
 [Camera](Camera.md#smooth-stepping)'s Smooth Stepping hides the sudden height change.
@@ -169,9 +199,11 @@ colliders are all inactive falls through the floor.
 | Field | Lua | Default | Notes |
 |---|---|---|---|
 | **Is Active** | `isActive` | on | |
-| **Collider Type** | `type` | Capsule | Sphere, AABB or Capsule. |
+| **Collider Type** | `type` | Capsule | Sphere, AABB, Capsule or Mesh. |
 | **Is Trigger** | `isTrigger` | off | See [Triggers](#triggers). |
 | **Radius** (sphere, capsule) / **Height** (capsule) / **Scale** (AABB) | `scale` | `16, 56, 16` | World units: radius is `scale.x`, a capsule's height `scale.y`, a box's size all three. The default is Doom's player. Multiplied by the Transform's scale. See [Size and scale](#size-and-scale). |
+| **Collision Model** (mesh) | `meshFile` | empty | The model it takes its shape from. Empty: the entity's own Model. See [Mesh](#mesh). |
+| **Simplify** (mesh) | `simplify` | `0` | Percent of the triangles to leave out, `0` to `99`. See [Mesh](#mesh). |
 | **Step Height** | `stepSize` | `24` | See [Step Height](#step-height). |
 | **Max Slope** | `maxSlope` | `45` | Degrees, `0` to `90`. See [Max Slope](#max-slope). |
 | **Offset** | `offset` | `0, 0, 0` | Where the collider's bottom sits. See [Where the collider sits](#where-the-collider-sits). |
@@ -184,10 +216,12 @@ Eye Height of 41, so the camera stays inside the body.
 | Property | Type | | Description |
 |---|---|---|---|
 | `isValid` | boolean | read-only | `false` if the entity or its Collider is gone. |
-| `type` | ColliderType | read/write | `ColliderType.Capsule`, `ColliderType.Sphere` or `ColliderType.Box`. |
+| `type` | ColliderType | read/write | `ColliderType.Capsule`, `ColliderType.Sphere`, `ColliderType.Box` or `ColliderType.Mesh`. |
 | `isActive` | boolean | read/write | |
 | `isTrigger` | boolean | read/write | |
 | `scale` | Vector3 | read/write | World units: radius is `scale.x`; a capsule's height is `scale.y`; a box's size is all three. Multiplied by the Transform's scale. |
+| `meshFile` | string | read/write | Mesh only: a model file relative to `Assets`, with its extension. `""` uses the entity's Model. |
+| `simplify` | integer | read/write | Mesh only: percent of the triangles to leave out, clamped to `0`..`99`. Changing it rebuilds the shape, so don't do it every frame. |
 | `stepSize` | number | read/write | |
 | `maxSlope` | number | read/write | Degrees, clamped to `0`..`90`. |
 | `offset` | Vector3 | read/write | Position of the collider's bottom relative to the Transform, turned with its rotation. See [Where the collider sits](#where-the-collider-sits). |

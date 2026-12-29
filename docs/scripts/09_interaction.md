@@ -15,8 +15,12 @@ Two useful engine features for interaction:
   | `sector`, `sectorID` | The `Sector` involved |
 
   With `requireCollider = true` only entities that have an active, non-trigger `Collider` can be
-  hit. With `false` any entity can be hit, using a box the size of its transform's `scale`.
+  hit. With `false` any entity can be hit: on the surface of its model, else on its box
+  (`entity.boxSize`), as big as it is drawn.
   Passing the shooter's own `id` as `ignoredEntityID` stops the ray from hitting them.
+
+  Two more optional arguments, `requiredTags` and `ignoredTags`, filter entities by tag. See
+  [Filtering by tag](../wiki/Game.md#filtering-by-tag).
 
 - `camera:Raycast(length, requireCollider)` is the same ray, already aimed for you: it starts at
   the camera's eyes, goes through the middle of the screen, and ignores the camera's own entity.
@@ -42,7 +46,7 @@ Casts a ray from the player's eyes every frame. If the entity it hits has a scri
 
 ```lua
 -- Scripts/Interaction/Interactor.lua (entity script)
-public number range = 48
+public number range = 64
 public Key interactKey = Key.E
 public Entity promptLabel = nil
 
@@ -151,7 +155,7 @@ anything hit that has a `Health` script
 ```lua
 -- Scripts/Interaction/Hitscan.lua (entity script)
 public number damage = 20
-public number range = 400
+public number range = 2048
 public number fireDelay = 0.25
 public int magazineSize = 8
 public number reloadTime = 1.5
@@ -223,5 +227,6 @@ end
 
 - `GetMouseButton` is true while held (automatic fire). Use `GetMouseButtonDown` instead for
   semi-automatic.
-- The weapon skips the shooter itself by passing `entity.id` as the ignored entity.
+- `camera:Raycast` skips the shooter itself.
+- To shoot through pickups or teammates, name their tags: `camera:Raycast(range, true, nil, nil, {"Pickup"})`.
 - Enemies need a `Collider` to be hit, since `requireCollider` is `true`.

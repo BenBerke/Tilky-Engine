@@ -23,7 +23,7 @@ like Lua's `math`. Everything with `Angle` in its name, `Vector2Rotate` /
 
 | Name | Value                                             |
 |---|---------------------------------------------------|
-| `Pi` | 3.14159265359f                                    |
+| `Pi` | 3.14159265359                                    |
 | `Tau` | `2 * Pi`, one full turn in radians.               |
 | `HalfPi` | `Pi / 2`, a quarter turn in radians.              |
 | `E` | Euler's number,  2.718281828459045f               |
@@ -38,7 +38,7 @@ like Lua's `math`. Everything with `Angle` in its name, `Vector2Rotate` /
 
 | Function | Returns |                                                                                         |
 |---|---|-----------------------------------------------------------------------------------------|
-| `Abs(x)` | number | Absoulete value                                                                         |
+| `Abs(x)` | number | Absolute value                                                                         |
 | `Sign(x)` | integer | `-1`, `0` or `1`.                                                                       |
 | `Floor(x)` / `Ceil(x)` | integer |                                                                                         |
 | `Round(x)` | integer | Rounds half away from zero: `Round(2.5)` is `3`, `Round(-2.5)` is `-3`.                 |
@@ -198,8 +198,9 @@ The seed is shared by **every** script, so reseeding in one script changes what 
 
 ```lua
 -- Pick a random entry from a list.
-local sounds = {"Hit1.wav", "Hit2.wav", "Hit3.wav"}
+local sounds = {"Sounds/Hit1.wav", "Sounds/Hit2.wav", "Sounds/Hit3.wav"}
 local pick = sounds[mathT.Random(1, #sounds)]
+Audio.Play2D(pick)
 ```
 
 ---

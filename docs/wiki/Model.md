@@ -55,7 +55,33 @@ An entity can have several Models, all drawn. Each sits at the Transform positio
 ### Lighting
 
 The model's own colours and textures are shaded by the [sector](Sector.md#light)'s light: each
-channel is multiplied by `light / 255`. Pixels whose texture alpha is below 0.1 are cut out.
+channel is multiplied by `light / 255`. [Lights](Light.md) that reach it are added on top, and it casts
+their [shadows](Light.md#shadows). Pixels whose texture alpha is below 0.1 are cut out.
+
+### Hands and held weapons
+
+Tick **Draw As View Model** and the model becomes a view model: the hands or weapon the player sees
+in front of them.
+
+1. Give the player a [Camera Entity](PlayerController.md) (or use the entity that has the Camera).
+2. Make a child entity of it, and place it a little in front, to the right and below.
+3. Add a Model, tick **Draw As View Model**, and add a [Model Animation](ModelAnimation.md) if it moves.
+
+In the game, a view model:
+
+- is drawn over the world, so it never goes into walls;
+- uses the camera's own **View Model FOV**, so a wide view or the run FOV doesn't stretch it;
+- comes in the UI's draw order, at the camera's **View Model Draw Order**. See
+  [View models](Camera.md#view-models);
+- is lit by the room the camera is in and the [Lights](Light.md) there, and casts no shadow;
+- goes through the [post shaders](PostShaders.md) like the rest of the world. Its entity's
+  [Shader Mask](PostShaders.md#shader-mask) tells them which pixels it covers;
+- only shows through the camera its entity is a child of (at any depth), and not in 3rd person, not
+  through gateways and not while an automap with a solid background is open.
+
+The editor's Scene view shows it as a normal model, so you can select and place it.
+
+`uDepth` in a post shader still has the depth of the world behind a view model.
 
 ### Animation
 
@@ -65,8 +91,10 @@ A Model shows its file at rest. To play the animations inside the file, add a
 
 ### Collision
 
-A Model has **no** collision of its own. To make a model solid, add a [Collider](Collider.md)
-roughly the size of the model.
+A Model has **no** collision of its own. To make a model solid, add a [Collider](Collider.md):
+
+- a Capsule, Sphere or AABB roughly the size of the model, for anything that moves;
+- a [Mesh](Collider.md#mesh) for its exact shape, for scenery the player walks on or through.
 
 ## In the editor
 
@@ -74,6 +102,9 @@ roughly the size of the model.
 |---|---|---|
 | **Model File** | `fileName` | Path relative to `Assets`, with extension. Drag a model from the Asset Browser. |
 | **Offset** | `offset` | Position relative to the Transform. See [Several on one entity](#several-on-one-entity). |
+| **Culling** | `culling` | Which triangles are left out. **Backface** (the default): the ones seen from behind. **Frontface**: the ones seen from the front, so only the inside shows. **Both**: all of them, so the model is invisible but still casts its shadow. **None**: nothing, for thin things like leaves and cloth. |
+| **Shadow** | `shadow` | Outline by default: casts its shape away from every [Light](Light.md#shadows) with Cast Shadows on. **Blob** draws a soft dark circle on the floor under it and needs no Light. **None** casts nothing. |
+| **Draw As View Model** | `drawAsViewModel` | Off by default. For hands and weapons, see [Hands and held weapons](#hands-and-held-weapons). |
 | **Textures & Files** | | What the model depends on. |
 | **Rescan Dependencies** | | Looks for missing files again. |
 
@@ -84,6 +115,10 @@ roughly the size of the model.
 | `isValid` | boolean | read-only | `false` if the entity or its Model is gone. |
 | `fileName` | string | read/write | Model path, e.g. `"Models/crate.glb"`. Empty draws nothing. |
 | `offset` | Vector3 | read/write | Position relative to the Transform, turned with its rotation. See [Several on one entity](#several-on-one-entity). |
+| `color` | Vector3 | read/write | RGB, each `0..1`, multiplied with the model's own colours and textures. White leaves it as it is. |
+| `shadow` | string | read/write | `"none"`, `"blob"` or `"outline"`. |
+| `drawAsViewModel` | boolean | read/write | See [Hands and held weapons](#hands-and-held-weapons). |
+| `culling` | string | read/write | `"backface"`, `"frontface"`, `"both"` or `"none"`. |
 
 | Method | Description |
 |---|---|

@@ -6,6 +6,7 @@
 #define TILKY_ENGINE_COMPONENTS_HPP
 #include <algorithm>
 #include <cstddef>
+#include <memory>
 #include <type_traits>
 #include <vector>
 #include <unordered_map>
@@ -51,6 +52,9 @@ enum ComponentType {
 
     // A UI component. Here for the same reason.
     CMP_UI_TOGGLE,
+
+    // A normal component.
+    CMP_LIGHT,
 
     CMP_COUNT,
 };
@@ -531,6 +535,22 @@ struct ComponentMonsterAI {
 // drawn MODEL_BASE_SIZE units on its largest side.
 inline constexpr float MODEL_BASE_SIZE = 64.0f;
 
+// What a Sprite or Model casts.
+enum class ShadowMode : std::uint8_t {
+    NONE = 0,
+    BLOB = 1,   // a soft dark circle on the floor under it, whatever the lights
+    OUTLINE = 2 // its own shape, away from each Light with castShadows
+};
+
+// Which of a Model's triangles aren't drawn. Its shadow doesn't go by this.
+enum class ModelCulling : std::uint8_t {
+    BACKFACE = 0,  // the ones seen from behind
+    FRONTFACE = 1, // the ones seen from the front: only the inside shows
+    BOTH = 2,      // all of them
+    NONE = 3       // for thin things like leaves and cloth
+};
+inline constexpr int MODEL_CULLING_COUNT = 4;
+
 struct ComponentModel {
     ID ownerID = static_cast<ID>(-1);
     ComponentInstanceID instanceID = INVALID_COMPONENT_INSTANCE_ID;
@@ -547,6 +567,15 @@ struct ComponentModel {
     // RGB, each 0..1, multiplied with every material's colour (and the
     // sector light), as a sprite's colour is. No alpha: models are opaque.
     Vector3 color = {1.0f, 1.0f, 1.0f};
+
+    ModelCulling culling = ModelCulling::BACKFACE;
+
+    ShadowMode shadow = ShadowMode::OUTLINE;
+
+    // Hands and held weapons: in game it's drawn over the world, with the
+    // camera's View Model FOV, and only through the camera it's a child of.
+    // Casts no shadow. The editor's camera draws it as any other model.
+    bool drawAsViewModel = false;
 
     // Runtime only, not saved: where ModelAnimationSystem has put each part.
     // Empty = at rest, as in the file.
@@ -599,10 +628,12 @@ struct ComponentRigidbody {
 enum ColliderType {
     COLLIDERTYPE_SPHERE,
     COLLIDERTYPE_BOX,
-    COLLIDERTYPE_CAPSULE
+    COLLIDERTYPE_CAPSULE,
+    COLLIDERTYPE_MESH // a model's own triangles
 };
 
 struct ComponentTransform;
+struct CollisionMesh;
 
 // The collider is the body: every physics contact (walls, floors, ceilings,
 // slopes, steps, other bodies, triggers) uses its shape, never the
@@ -632,8 +663,17 @@ struct ComponentCollider {
     // Box: the AABB's size. Sphere: x is the radius (scaled by scale.x only).
     // Capsule: x is the radius (scaled by scale.x), y the total height
     // (scaled by scale.y, caps included, at least 2 * radius).
+    // Mesh: not used, it is as big as the model.
     // Defaults: Doom's player (radius 16, 56 tall) on the default Transform scale 1.
     Vector3 scale = {16.0f, 56.0f, 16.0f};
+
+    // Mesh: the model file it takes its shape from, relative to Assets like
+    // ComponentModel::fileName. Empty = the entity's first Model.
+    std::string meshFile;
+
+    // Mesh: percent of its triangles to leave out, 0..MAX_SIMPLIFY.
+    static constexpr int MAX_SIMPLIFY = 99;
+    int simplify = 0;
 
     // World units, not scaled by the Transform.
     float stepSize = 24.0f; // Doom's step height
@@ -648,20 +688,61 @@ struct ComponentCollider {
     // Below 1 while the entity's Player Controller crouches.
     float heightScale = 1.0f;
 
+    // Runtime only, Mesh: its shape (nullptr = none, or not read yet) and
+    // what puts it where the entity's Model is drawn. CollisionMeshes::Resolve
+    // keeps them up to date.
+    std::shared_ptr<const CollisionMesh> mesh;
+    Vector3 meshOffset;
+    float meshFitScale = 1.0f;
+    Vector3 meshFitOffset;
+
     // Takes part in physics, triggers and rays: ticked and its entity enabled.
     // The ones in ColliderStorage::ActiveColliders() always are.
     [[nodiscard]] bool InPhysics() const { return isActive && ownerEnabled; }
 
-    // World position of the collider's bottom.
+    // World position of the collider's bottom. A Mesh's is the middle of the
+    // bottom of the upright box around it.
     [[nodiscard]] Vector3 Base(const ComponentTransform& transform) const;
 
-    // Box: the AABB's world size.
+    // Box: the AABB's world size. Mesh: that of the upright box around it.
     [[nodiscard]] Vector3 WorldSize(const ComponentTransform& transform) const;
 
     [[nodiscard]] float Radius(const ComponentTransform& transform) const;
 
     // World height, bottom to top: a sphere is as tall as it is wide.
     [[nodiscard]] float Height(const ComponentTransform& transform) const;
+};
+
+// Where a Player Controller sees from.
+enum class PlayerView : int {
+    FIRST_PERSON = 0,
+    THIRD_PERSON = 1 // behind the player, circling it with the mouse
+};
+
+// 3rd person: which way the player's entity turns.
+enum class PlayerBodyFacing : int {
+    CAMERA = 0,  // where the camera looks: it sidesteps and walks backwards
+    MOVEMENT = 1 // where it walks, as fast in every direction
+};
+
+// The rows of the player's first Flipbook (FlipbookEntry::id) a Player
+// Controller plays by itself, 0 = none. PlayerControllerSystem::UpdateAnimation
+// says what stands in for an empty one.
+struct PlayerAnimations {
+    std::uint32_t idle = 0;
+    std::uint32_t walk = 0;
+    std::uint32_t run = 0;
+    std::uint32_t crouch = 0;
+    std::uint32_t crouchWalk = 0;
+    std::uint32_t jump = 0;
+    std::uint32_t fall = 0;
+    std::uint32_t interact = 0;
+
+    [[nodiscard]] bool Has(const std::uint32_t row) const {
+        return row != 0 && (row == idle || row == walk || row == run || row == crouch || row == crouchWalk ||
+                            row == jump || row == fall || row == interact);
+    }
+    [[nodiscard]] bool Any() const { return (idle | walk | run | crouch | crouchWalk | jump | fall | interact) != 0; }
 };
 
 struct ComponentPlayerController {
@@ -697,10 +778,13 @@ struct ComponentPlayerController {
 
     unsigned int jumpBufferMs = 5;
 
-    // All of these are off by default, like Doom.
+    // Off by default, like Doom, except stayOnSteps.
     unsigned int coyoteTimeMs = 0;  // a jump still works this long after walking off an edge
     int airJumps = 0;  // 1 = double jump
     float airJumpPower = 280.0f;
+    // true: walking down stairs keeps the player on them, for drops up to the
+    // collider's stepSize. false: like Doom, walking off a step is a fall.
+    bool stayOnSteps = true;
     // Letting go of the jump key while rising multiplies the upward speed once.
     bool variableJumpHeight = false;
     float shortJumpMultiplier = 0.5f;
@@ -710,11 +794,38 @@ struct ComponentPlayerController {
     bool canCrouch = false;
     bool toggleCrouch = false;
     float crouchHeight = 0.5f;  // share of the standing height
-    float crouchSpeed = 0.5f;  // multiplies the movement speeds
+    float crouchSpeed = 291.67f;  // top speed in every direction, running or not; half of runningSpeed
     float crouchTime = 0.17f;  // seconds, all the way down or up
 
     // Eye height above the current floor.
     float eyeHeight = 41.0f; // Doom's VIEWHEIGHT
+    // An entity with a Camera to see through instead of one on the player. The
+    // controller keeps it in the player's eye, where it was placed from the
+    // player (eyeHeight isn't used), so its children go with the view. See
+    // PlayerCamera.
+    ID cameraEntityID = static_cast<ID>(-1);
+
+    PlayerView view = PlayerView::FIRST_PERSON;
+
+    // 3rd person: the camera circles a point cameraHeight above the eye and
+    // shoulderOffset to its right, this far behind it. The camera entity's
+    // own place isn't used then. View bob, tilts and falling effects are off.
+    float cameraDistance = 128.0f;
+    float cameraHeight = 24.0f;
+    float shoulderOffset = 0.0f;
+    // Comes closer rather than going into walls, floors, ceilings and solid
+    // Mesh colliders.
+    bool cameraCollision = true;
+    PlayerBodyFacing bodyFacing = PlayerBodyFacing::CAMERA;
+    float turnSpeed = 720.0f; // MOVEMENT: degrees a second, 0 = at once
+
+    // 1st person: the entity turns with the view too (others see its sprite
+    // and model from the right side).
+    bool turnBodyWithView = false;
+    // 1st person: the player's own view leaves out its entity's Sprites and Models.
+    bool hideOwnBody = true;
+
+    PlayerAnimations animations;
 
     // Doom's view bob: while on the ground the camera rises and falls by up
     // to viewBobAmount, growing with the square of the speed until `speed`.
@@ -758,7 +869,8 @@ struct ComponentPlayerController {
     float friction = 3.445f;
     float airControl = .3f; // multiplies friction while airborne; Doom: 0
 
-    // Pressing useKey casts a ray of useRayType from the eye along the view,
+    // Pressing useKey casts a ray of useRayType from the eye along the view
+    // (entities need a collider to be hit, a trigger only with Receive Ray),
     // up to useReach, firing the Receive Ray events of what it hits.
     SDL_Scancode useKey = SDL_SCANCODE_E;
     float useReach = 64.0f; // Doom's USERANGE
@@ -807,8 +919,27 @@ struct ComponentPlayerController {
         float fov = 0.0f;
     } viewEffects;
 
+    // Runtime only: where the camera entity was placed from the player, x and
+    // z in the view's directions (z ahead, -x to the right). Measured the
+    // first time it is put in place.
+    Vector3 cameraOffset = {0.0f, 0.0f, 0.0f};
+    bool cameraMeasured = false;
+
+    // Runtime only: how far behind the player the 3rd person camera is after
+    // walls pushed it in; it eases back out. Below 0 = not known yet.
+    float cameraReach = -1.0f;
+
+    // Runtime only, for the animations: what the keys and the body do.
+    bool isMoving = false;
+    bool isRunning = false;
+    std::uint32_t shownAnimation = 0; // the row the controller last played, 0 = someone else's is on
+
+    [[nodiscard]] bool IsThirdPerson() const { return view == PlayerView::THIRD_PERSON; }
+
     // The eye's height above the feet, crouching included, without the bob.
-    [[nodiscard]] float EyeHeight() const { return eyeHeight * crouchScale; }
+    [[nodiscard]] float EyeHeight() const {
+        return (cameraMeasured && !IsThirdPerson() && cameraEntityID != static_cast<ID>(-1) ? cameraOffset.y : eyeHeight) * crouchScale;
+    }
 };
 
 struct ComponentCamera {
@@ -831,6 +962,12 @@ struct ComponentCamera {
     float aspectRatio = 1680.0f / 960.0f;
     float nearPlane = 0.1f;
     float farPlane = 32768.0f;
+
+    // The models under this camera with Draw As View Model on: their own
+    // vertical field of view, and their place in the UI's Draw Order (UI with
+    // a lower number is behind them).
+    float viewModelFov = 60.0f;
+    int viewModelDrawOrder = 1;
 
     // Added to where the view is drawn from (world axes) and to where it looks
     // (degrees: x = pitch, positive up; y = yaw; z = roll, positive leans
@@ -1178,6 +1315,7 @@ struct ComponentSprite {
 
     bool isStatic;
     bool isActive = true; // false = not uploaded to the sprite SSBO, so not drawn
+    ShadowMode shadow = ShadowMode::OUTLINE;
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
 };
 
@@ -1392,6 +1530,50 @@ struct ComponentParticleEmitter {
     ParticleEmitterClock clock;
 
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
+};
+
+// ComponentLight's cone angles, in degrees.
+inline constexpr float MIN_SPOT_ANGLE = 1.0f;
+inline constexpr float MAX_SPOT_ANGLE = 179.0f;
+
+enum class LightType : std::uint8_t {
+    POINT = 0, // shines every way
+    SPOT = 1   // a cone the way the entity faces
+};
+
+// Adds light on top of the sectors' own: to the walls, floors, ceilings,
+// sprites and models within `range` in every sector it reaches through open
+// doorways (see SectorLighting).
+struct ComponentLight {
+    ID ownerID = static_cast<ID>(-1);
+    ComponentInstanceID instanceID = INVALID_COMPONENT_INSTANCE_ID;
+    // Persist Between Levels (Entity::persistent): when the next level has an
+    // entity with the same persistence key, this component takes its values.
+    bool takeFromLevelCopy = false;
+
+    bool isActive = true;
+    LightType type = LightType::POINT;
+    Vector3 color = {1.0f, 1.0f, 1.0f}; // RGB, each 0..1
+    float intensity = 1.0f;
+    float range = 256.0f;               // world units; no light past it
+
+    // Spot only: the whole cone's width in degrees. Full light inside the
+    // inner one, fading out to none at the outer one.
+    float innerAngle = 30.0f;
+    float outerAngle = 60.0f;
+
+    // Turned with the entity's rotation. Above the feet, so a lamp standing
+    // on the floor lights the floor.
+    Vector3 offset = {0.0f, 32.0f, 0.0f};
+
+    // Walls, floors, and the Sprites and Models whose shadow is OUTLINE block
+    // it. Not those of its own entity: a lamp would stand in its own light.
+    bool castShadows = false;
+
+    bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
+
+    // Intensity 0 still counts, so a flickering light keeps its place.
+    [[nodiscard]] bool IsLit() const { return isActive && ownerEnabled && range > 0.0f; }
 };
 
 // Transform and UITransform place the entity, so there's only ever one.
@@ -1610,7 +1792,7 @@ protected:
 };
 
 struct ColliderStorage : ComponentStorage<ComponentCollider> {
-    // components layout: [active spheres and capsules | active boxes | inactive]
+    // components layout: [active spheres and capsules | active boxes and meshes | inactive]
     //                     0                  firstBoxIndex  firstInactiveIndex  size
     size_t firstBoxIndex      = 0;
     size_t firstInactiveIndex = 0;
@@ -1632,6 +1814,8 @@ struct ColliderStorage : ComponentStorage<ComponentCollider> {
         return { components.data(), firstBoxIndex };
     }
 
+    // Boxes, and meshes: the upright box around one stands in for it until
+    // its triangles are looked at.
     std::span<ComponentCollider> ActiveBoxes() {
         return { components.data() + firstBoxIndex, firstInactiveIndex - firstBoxIndex };
     }

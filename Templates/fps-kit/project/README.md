@@ -2,14 +2,17 @@
 
 Make a Doom-style game by dragging prefabs onto a map.
 
-**To start:** press **P** to play the example game, then open a level from `Assets/Levels` and read the
-yellow comment pins on its map. To build your own level, duplicate **Blank Base Level**.
+**To start:** press **P** to play the example game, then open a level from `Assets/Levels/Showcase Levels` and read the
+yellow comment pins on its map. To build your own level, duplicate **Blank Base Level**,
+or **Third Person Blank Base Level** for a game seen from behind the player.
 
 The step-by-step guide starts at `docs/wiki/guide/README.md` in the engine's documentation.
 
 | Folder | What's inside |
 |---|---|
-| `Assets/Levels` | Main Menu, four example levels, Blank Base Level, Prefab Gallery and Gateway Showcase |
+| `Assets/Levels` | Main Menu, Blank Base Level and Third Person Blank Base Level |
+| `Assets/Levels/Showcase Levels` | Four example levels, Prefab Gallery and Gateway Showcase |
+| `Assets/Levels/Advanced Levels` | Four levels that show what `Assets/Extras` can do. They need that folder. |
 | `Assets/Prefabs` | Everything you can drag into a level |
 | `Assets/UI Layouts` | The HUD, menus and the screen between levels |
 | `Assets/Textures` | Every wall and floor picture in Freedoom, in folders by kind: Doors, Wood, Technology, Stone, Floors... Names ending in `(Phase 1)` are Freedoom: Phase 1's look for the same texture |
@@ -18,6 +21,9 @@ The step-by-step guide starts at `docs/wiki/guide/README.md` in the engine's doc
 | `Assets/Scripts` | The few things that needed code, each explained in comments |
 | `Assets/Music` | Every Freedoom song as a MIDI file, named after the level it plays on in Freedoom: `Phase 1/E1M1.mid` ... and `Phase 2/MAP01.mid` .... The example levels use some of them. See `CREDITS.txt` |
 | `Assets/Freedoom` | The art's licence and a README explaining it. Keep the licence with your game. |
+
+**If the game runs slowly:** the fuzz shader (`Assets/Shaders/Fuzz.glsl`, the Stealth Worm's shimmer) runs on every level and
+might slow the game down. To turn it off, remove `Fuzz.glsl` from **Project Settings > Default Assets > Post Shaders**. Then untick **Draw Only To Mask** on the **Stealth Worm** prefab, or it will be invisible.
 
 Art, sound and music are from [Freedoom](https://freedoom.github.io/), under a BSD licence.
 

@@ -21,6 +21,8 @@ void OpenGL::Shutdown() {
     DestroyPanelTargets();
     DestroyWallSeenPass();
     DestroyWallBuild();
+    DestroyShadowAtlas();
+    ForgetShadows();
     DestroyPostShaders();
 
     if (sectorSSBO != 0) {
@@ -57,6 +59,13 @@ void OpenGL::Shutdown() {
         glDeleteBuffers(1, &editorGizmoSSBO);
         editorGizmoSSBO = 0;
     }
+
+    for (GLuint* buffer : {&lightSSBO, &lightListSSBO}) {
+        if (*buffer != 0) glDeleteBuffers(1, buffer);
+        *buffer = 0;
+    }
+    uploadedLights.clear();
+    uploadedLightLists.clear();
 
     if (sectorFloorSSBO != 0) {
         glDeleteBuffers(1, &sectorFloorSSBO);

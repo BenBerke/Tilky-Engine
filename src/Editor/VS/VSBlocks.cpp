@@ -1,5 +1,6 @@
 #include "Headers/Editor/VS/VSBlocks.hpp"
 #include "Headers/Editor/VS/VSMerge.hpp"
+#include "Headers/Editor/VS/VSPriority.hpp"
 
 #include <algorithm>
 #include <unordered_map>
@@ -32,7 +33,13 @@ namespace {
         return slot;
     }
 
+    constexpr const char* ANY_LIST = "any[]";
+    constexpr const char* ANY_DICTIONARY = "Dictionary<any, any>";
+
     std::vector<BlockDef> LanguageBlocks() {
+        const auto Statement = [](std::string key, std::string category, std::string code, std::vector<SlotDef> slots) {
+            return BlockDef{.key = std::move(key), .category = std::move(category), .code = std::move(code), .slots = std::move(slots)};
+        };
         const auto Expression = [](std::string key, std::string category, std::string type, std::string code, std::vector<SlotDef> slots) {
             return BlockDef{.key = std::move(key), .category = std::move(category), .kind = BlockKind::Expression,
                             .code = std::move(code), .type = std::move(type), .slots = std::move(slots)};
@@ -47,7 +54,9 @@ namespace {
             {.key = "flow.for", .category = "flow", .slots = {Value("from", "number", 1.0), Value("to", "number", 10.0)},
              .values = {{"index", "number"}}, .bodies = {{.open = "for %v = %0, %1 do", .isLoop = true}}, .close = "end"},
             {.key = "flow.for_each", .category = "flow", .slots = {Value("list", "table")},
-             .values = {{"item", "any"}}, .bodies = {{.open = "for _, %v in %0 do", .isLoop = true}}, .close = "end"},
+             .values = {{"item", "$value0"}}, .bodies = {{.open = "for _, %v in %0 do", .isLoop = true}}, .close = "end"},
+            {.key = "flow.for_each_pair", .category = "flow", .slots = {Value("dictionary", ANY_DICTIONARY)},
+             .values = {{"key", "$key0"}, {"value", "$value0"}}, .bodies = {{.open = "for %v in %0 do", .isLoop = true}}, .close = "end"},
             {.key = "flow.after", .category = "flow", .slots = {Value("seconds", "number", 1.0)},
              .bodies = {{.open = "Invoke(function()", .isFunction = true}}, .close = "end, %0)"},
             // Luau wants these last in their block. In one of their own they always are.
@@ -109,6 +118,41 @@ namespace {
 
             // Text
             Expression("text.join", "text", "string", "(tostring(%0) .. tostring(%1))", {Value("first", "any", std::string()), Value("second", "any", std::string())}),
+
+            // Lists. What is in a slot is written once: it could be a call. So what
+            // needs it twice is a function that is called with it.
+            Expression("list.create", "list", ANY_LIST, "({%@})", {{.name = "...", .optional = true, .variadic = true}}),
+            Expression("list.get", "list", "$value0", "%0[%1]", {Value("list", ANY_LIST), Value("index", "number", 1.0)}),
+            Statement("list.set", "list", "%0[%1] = %2", {Value("list", ANY_LIST), Value("index", "number", 1.0), Value("value", "$value0")}),
+            Statement("list.add", "list", "table.insert(%0, %1)", {Value("list", ANY_LIST), Value("value", "$value0")}),
+            Statement("list.insert", "list", "table.insert(%0, %1, %2)", {Value("list", ANY_LIST), Value("index", "number", 1.0), Value("value", "$value0")}),
+            Statement("list.remove", "list", "(function(l, v) local i = table.find(l, v) if i then table.remove(l, i) end end)(%0, %1)",
+                {Value("list", ANY_LIST), Value("value", "$value0")}),
+            Statement("list.remove_at", "list", "table.remove(%0, %1)", {Value("list", ANY_LIST), Value("index", "number", 1.0)}),
+            Statement("list.clear", "list", "table.clear(%0)", {Value("list", ANY_LIST)}),
+            Expression("list.count", "list", "number", "(#%0)", {Value("list", ANY_LIST)}),
+            Expression("list.contains", "list", "boolean", "(table.find(%0, %1) ~= nil)", {Value("list", ANY_LIST), Value("value", "$value0")}),
+            Expression("list.index_of", "list", "number?", "table.find(%0, %1)", {Value("list", ANY_LIST), Value("value", "$value0")}),
+            Statement("list.sort", "list", "table.sort(%0%1)",
+                {Value("list", ANY_LIST), Dropdown("order", {{"ascending", "editor.vs.choice.ascending", ""},
+                                                             {"descending", "editor.vs.choice.descending", ", function(a, b) return a > b end"}})}),
+            Expression("list.copy", "list", "$value0[]", "table.clone(%0)", {Value("list", ANY_LIST)}),
+
+            // Dictionaries
+            {.key = "dictionary.create", .category = "dictionary", .kind = BlockKind::Expression, .code = "({%@})", .type = ANY_DICTIONARY, .inPairs = true},
+            Expression("dictionary.get", "dictionary", "$value0", "%0[%1]", {Value("dictionary", ANY_DICTIONARY), Value("key", "$key0")}),
+            Statement("dictionary.set", "dictionary", "%0[%1] = %2",
+                {Value("dictionary", ANY_DICTIONARY), Value("key", "$key0"), Value("value", "$value0")}),
+            Statement("dictionary.remove", "dictionary", "%0[%1] = nil", {Value("dictionary", ANY_DICTIONARY), Value("key", "$key0")}),
+            Statement("dictionary.clear", "dictionary", "table.clear(%0)", {Value("dictionary", ANY_DICTIONARY)}),
+            Expression("dictionary.contains", "dictionary", "boolean", "(%0[%1] ~= nil)", {Value("dictionary", ANY_DICTIONARY), Value("key", "$key0")}),
+            Expression("dictionary.count", "dictionary", "number", "(function(d) local n = 0 for _ in d do n += 1 end return n end)(%0)",
+                {Value("dictionary", ANY_DICTIONARY)}),
+            Expression("dictionary.list", "dictionary", ANY_LIST, "(function(d) local t = {} for k, v in d do table.insert(t, %1) end return t end)(%0)",
+                {Value("dictionary", ANY_DICTIONARY),
+                 Dropdown("part", {{.key = "keys", .text = "editor.vs.choice.keys", .code = "k", .gives = "$key0[]"},
+                                   {.key = "values", .text = "editor.vs.choice.values", .code = "v", .gives = "$value0[]"}})}),
+            Expression("dictionary.copy", "dictionary", ANY_DICTIONARY, "table.clone(%0)", {Value("dictionary", ANY_DICTIONARY)}),
 
             // Vectors
             Expression("vector.vector2", "vector", "Vector2", "Vector2(%@)",
@@ -306,10 +350,30 @@ namespace {
         return nullptr;
     }
 
+    // "$value0", but not yet what it stands for.
+    bool IsPlaceholder(const std::string_view type) { return type.starts_with('$') && !type.ends_with("[]"); }
+
+    // Puts the types in the block's slot 0 where `type` names them.
+    std::string FillType(const Graph& graph, const Block& block, const std::string& type) {
+        if (!type.starts_with('$')) return type;
+        const std::string slotType = block.inputs.empty() ? std::string() : InputType(graph, block.inputs.front());
+        const auto parts = LuaScriptCompiler::SplitContainerType(slotType);
+        if (!parts) return type.ends_with("[]") ? "any[]" : "any";
+        // A list's keys are its indices.
+        const std::string part = !type.starts_with("$key0") ? parts->value : parts->key.empty() ? "number" : parts->key;
+        return type.ends_with("[]") ? part + "[]" : part;
+    }
+
     bool OneTypeFits(const std::string_view from, const std::string_view to) {
         if (from == "nil" || to == "nil") return false;
         if (from == to || from == "any" || to == "any") return true;
-        if ((from == "table" && to.ends_with("[]")) || (to == "table" && from.ends_with("[]"))) return true;
+        if (IsPlaceholder(from) || IsPlaceholder(to)) return true;
+
+        const auto fromParts = LuaScriptCompiler::SplitContainerType(from), toParts = LuaScriptCompiler::SplitContainerType(to);
+        if ((from == "table" && toParts) || (to == "table" && fromParts)) return true;
+        if (fromParts && toParts)
+            return fromParts->key.empty() == toParts->key.empty() && TypesFit(fromParts->value, toParts->value)
+                && (fromParts->key.empty() || TypesFit(fromParts->key, toParts->key));
         return to == "number" && FindEnum(from); // an enum's values are numbers
     }
 
@@ -318,6 +382,10 @@ namespace {
         if (type == "int" || type == "integer" || type == "float" || type == "number") return "number";
         if (type == "bool" || type == "boolean") return "boolean";
         if (type == "Script") return "Behaviour";
+        if (LuaScriptCompiler::SplitContainerType(type)) {
+            const std::optional<ScriptFieldType> parsed = LuaScriptCompiler::ParseFieldType(type);
+            return parsed ? LuaScriptCompiler::LuaTypeOf(*parsed) : std::string();
+        }
         if (type == "Asset" || type == "Texture" || type == "FlipbookAsset" || type == "Shader") return "any";
         return type;
     }
@@ -329,6 +397,20 @@ const BlockDef* FindBlockDef(const std::string_view key) {
     const Registry& registry = Blocks();
     const auto found = registry.byKey.find(key);
     return found == registry.byKey.end() ? nullptr : found->second;
+}
+
+const std::vector<const BlockDef*>& BlocksByPriority() {
+    static std::vector<const BlockDef*> sorted;
+    const auto& defs = AllBlockDefs();
+    if (sorted.size() == defs.size()) return sorted;
+
+    std::vector<std::pair<int, const BlockDef*>> blocks;
+    for (const BlockDef& def : defs) blocks.emplace_back(PriorityOf(def), &def);
+    // Equal ones stay in the API's order.
+    std::ranges::stable_sort(blocks, std::ranges::greater{}, &std::pair<int, const BlockDef*>::first);
+    sorted.clear();
+    for (const auto& [priority, def] : blocks) sorted.push_back(def);
+    return sorted;
 }
 
 void UpgradeBlock(Block& block) {
@@ -361,7 +443,9 @@ std::vector<BlockPick> UsualBlocks(const std::string_view type) {
         {"boolean", "logic.operation"}, {"number", "math.arithmetic"}, {"string", "text.join"},
     };
     for (const auto& [gives, key] : language) if (gives == type) return {{FindBlockDef(key)}};
-    if (type.empty() || type == "any" || type == "table" || type.ends_with("[]") || FindEnum(type)) return {};
+    if (type.ends_with("[]")) return {{FindBlockDef("list.create")}};
+    if (LuaScriptCompiler::SplitContainerType(type)) return {{FindBlockDef("dictionary.create")}};
+    if (type.empty() || type == "any" || type == "table" || FindEnum(type)) return {};
 
     const auto isType = [type](std::string_view gives) { return NextType(gives) == type && gives.empty(); };
     std::vector<BlockPick> picks;
@@ -445,7 +529,10 @@ std::string InputType(const Graph& graph, const Input& input) {
         const BlockDef* def = block ? FindBlockDef(block->def) : nullptr;
         if (!def || def->kind != BlockKind::Expression) return {};
         const ChoiceDef* choice = PickedChoice(*block);
-        return choice && !choice->gives.empty() ? choice->gives : def->type;
+        // A copy of a dictionary is of the same type.
+        if (block->def == "dictionary.copy" && !block->inputs.empty())
+            if (std::string type = InputType(graph, block->inputs.front()); !type.empty()) return type;
+        return FillType(graph, *block, choice && !choice->gives.empty() ? choice->gives : def->type);
     }
 
     if (const LocalRef* ref = std::get_if<LocalRef>(&input)) {
@@ -453,7 +540,7 @@ std::string InputType(const Graph& graph, const Input& input) {
         if (!source) return {};
         const std::vector<ValueDef> values = ValuesOf(*source);
         const auto value = std::ranges::find(values, ref->name, &ValueDef::name);
-        return value == values.end() ? std::string() : value->type;
+        return value == values.end() ? std::string() : FillType(graph, *source, value->type);
     }
 
     return {};
@@ -481,8 +568,20 @@ std::size_t SlotCount(const Graph& graph, const Block& block) {
     return def->slots.size() + (function ? function->parameters.size() : 0);
 }
 
+bool IsBlankInPair(const Block& block, const std::size_t index) {
+    if (index >= block.inputs.size() || std::holds_alternative<std::monostate>(block.inputs[index])) return true;
+    const std::string* text = std::get_if<std::string>(&block.inputs[index]);
+    return index % 2 == 0 && text && text->empty();
+}
+
 std::optional<SlotDef> SlotOf(const Graph& graph, const Block& block, const std::size_t inputIndex) {
     const BlockDef* def = FindBlockDef(block.def);
+    if (def && def->inPairs) {
+        // May be left empty as long as the other half is too.
+        SlotDef slot = Value(inputIndex % 2 == 0 ? "key" : "value", "any");
+        slot.optional = IsBlankInPair(block, inputIndex ^ 1);
+        return slot;
+    }
     if (!def || def->slots.empty()) return std::nullopt;
     if (inputIndex < def->slots.size()) {
         SlotDef slot = def->slots[inputIndex];
@@ -498,6 +597,7 @@ std::optional<SlotDef> SlotOf(const Graph& graph, const Block& block, const std:
             slot.type = choice->types[inputIndex];
             slot.defaultInput = slot.optional ? Input() : DefaultFor(slot.type);
         }
+        slot.type = FillType(graph, block, slot.type);
         return slot;
     }
     if (def->slots.back().variadic) return def->slots.back();

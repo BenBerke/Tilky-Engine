@@ -303,10 +303,25 @@
             "id": 2147483677,
             "name": "RadSuit",
             "value": 0.0
+        },
+        {
+            "id": 2147483700,
+            "name": "Money",
+            "value": 0.0
+        },
+        {
+            "id": 2147483701,
+            "name": "Magazine",
+            "value": 12.0
+        },
+        {
+            "id": 2147483702,
+            "name": "HasServicePistol",
+            "value": 1.0
         }
     ],
     "formatVersion": 1,
-    "nextEventVariableId": 52,
+    "nextEventVariableId": 55,
     "nextTagId": 57,
     "postShaders": {
         "defaultStack": [
@@ -390,5 +405,179 @@
         "doorTrackTexture": "Textures/Doors/DOORTRAK.png",
         "doorCeilingTexture": "Textures/Floors/FLAT20.png",
         "doorFloorTexture": "Textures/Floors/FLAT20.png"
+    },
+    "messageTemplates": {
+        "convertedLevelStyles": [
+            {
+                "style": {
+                    "align": "left",
+                    "anchor": "top_left",
+                    "background": false,
+                    "backgroundColor": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.6000000238418579
+                    ],
+                    "backgroundTexture": "",
+                    "fadeIn": 0.0,
+                    "fadeOut": 0.0,
+                    "font": "Fonts/Classic HUD.ttf",
+                    "fontSize": 34.0,
+                    "maxMessages": 5,
+                    "offset": [
+                        12.0,
+                        28.0
+                    ],
+                    "outline": false,
+                    "outlineColor": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        1.0
+                    ],
+                    "outlineThickness": 2.0,
+                    "padding": [
+                        16.0,
+                        8.0
+                    ],
+                    "shadow": true,
+                    "shadowColor": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.75
+                    ],
+                    "shadowOffset": [
+                        2.0,
+                        2.0
+                    ],
+                    "spacing": 8.0,
+                    "stack": false,
+                    "wrapWidth": 0.0
+                },
+                "template": 1
+            }
+        ],
+        "templates": [
+            {
+                "color": [
+                    1.0,
+                    1.0,
+                    1.0
+                ],
+                "duration": 3.0,
+                "id": 1,
+                "name": "Default",
+                "style": {
+                    "align": "left",
+                    "anchor": "top_left",
+                    "background": false,
+                    "backgroundColor": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.6000000238418579
+                    ],
+                    "backgroundTexture": "",
+                    "fadeIn": 0.0,
+                    "fadeOut": 0.0,
+                    "font": "Fonts/Classic HUD.ttf",
+                    "fontSize": 34.0,
+                    "maxMessages": 5,
+                    "offset": [
+                        12.0,
+                        28.0
+                    ],
+                    "outline": false,
+                    "outlineColor": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        1.0
+                    ],
+                    "outlineThickness": 2.0,
+                    "padding": [
+                        16.0,
+                        8.0
+                    ],
+                    "shadow": true,
+                    "shadowColor": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.75
+                    ],
+                    "shadowOffset": [
+                        2.0,
+                        2.0
+                    ],
+                    "spacing": 8.0,
+                    "stack": false,
+                    "wrapWidth": 0.0
+                }
+            },
+            {
+                "color": [
+                    1.0,
+                    1.0,
+                    1.0
+                ],
+                "duration": 4.0,
+                "id": 1146047825,
+                "name": "Dialogue",
+                "style": {
+                    "align": "left",
+                    "anchor": "bottom_center",
+                    "background": true,
+                    "backgroundColor": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.75
+                    ],
+                    "backgroundTexture": "",
+                    "fadeIn": 0.10000000149011612,
+                    "fadeOut": 0.25,
+                    "font": "Fonts/Classic Dialogue.ttf",
+                    "fontSize": 34.0,
+                    "letterDelay": 0.03500000014901161,
+                    "maxMessages": 5,
+                    "offset": [
+                        0.0,
+                        -290.0
+                    ],
+                    "outline": false,
+                    "outlineColor": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        1.0
+                    ],
+                    "outlineThickness": 2.0,
+                    "padding": [
+                        28.0,
+                        20.0
+                    ],
+                    "shadow": true,
+                    "shadowColor": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.75
+                    ],
+                    "shadowOffset": [
+                        2.0,
+                        2.0
+                    ],
+                    "spacing": 8.0,
+                    "stack": false,
+                    "typewriter": true,
+                    "typingSound": "Sounds/FX/typing.wav",
+                    "typingSoundVolume": 0.5,
+                    "wrapWidth": 1100.0
+                }
+            }
+        ]
     }
 }

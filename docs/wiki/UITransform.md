@@ -174,6 +174,27 @@ guide shows what it snapped to. Rotation snaps to 15°. Hold Alt to ignore snapp
 (or the screen without one) when one element is selected, to their combined bounds when several are. **Distribute** spaces three or
 more evenly.
 
+## UI layouts
+
+A UI layout is a UI kept in a file (`.uilayout`) that any number of levels can share: a HUD, a pause menu. Make one
+in the Asset Browser with **Create > UI Layout (.uilayout)**, double-click it to edit it, and add it to a level in
+**World Settings > UI Layouts**.
+
+Scripts show and hide a whole layout with the `UI` table. `name` is the file's name without `.uilayout`:
+
+| Function | Returns | |
+|---|---|---|
+| `UI.SetLayoutVisible(name, visible)` | | Shows or hides every UI entity of the layout. A hidden layout isn't drawn and its buttons don't respond, but its scripts and events keep running. It stays hidden in the next level if that level uses it too. |
+| `UI.IsLayoutVisible(name)` | boolean | `false` while it's hidden with `SetLayoutVisible`. |
+
+```lua
+-- Hide the HUD while H is held, for screenshots.
+function Update()
+    if Input.GetKeyDown(Key.H) then UI.SetLayoutVisible("HUD", false) end
+    if Input.GetKeyUp(Key.H) then UI.SetLayoutVisible("HUD", true) end
+end
+```
+
 ## Scripting
 
 | Property | Type | | Description |

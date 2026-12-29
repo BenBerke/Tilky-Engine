@@ -33,6 +33,12 @@ A Text component draws text on the HUD: scores, ammo counts, messages, timers.
 - **Shrink to Fit** draws the text at the largest size, up to its Font Size, that fits the
   rectangle. With Word Wrap on, it wraps first and shrinks only when the lines don't fit.
 
+### Show Variable
+
+Tick **Show Variable** and pick an event variable, and the text shows its value and follows it, with no script:
+a **Prefix** (`Health: `), the value, then a **Suffix** (` / 100`). The Text field isn't used then. Whole numbers show
+without decimals.
+
 ### Shadow and outline
 
 **Shadow** draws a copy of the text under it, moved right and down by **Shadow Offset**. **Outline**
@@ -46,8 +52,8 @@ assets: drag one onto the **Font** field (or double-click it, then click the fie
 **Clear** goes back to the default font.
 
 - The **Font** is stored as the file's path inside `Assets`, with its extension, e.g.
-  `"Fonts/title.ttf"`. Renaming or moving the file in the Asset Browser updates the Texts in the
-  open level that use it.
+  `"Fonts/title.ttf"`. Renaming or moving the file in the Asset Browser updates every Text in the
+  project that uses it.
 - A font that can't be loaded (wrong path, broken file) is reported in the log once, and the text
   is drawn in the default font instead.
 - Exported games include every file in `Assets`, so the font ships with the game.
@@ -84,7 +90,7 @@ screen size picked in its toolbar.
 
 ## In the editor
 
-In the **UI Editor**: **Add Text Component**.
+In the **UI** panel, **+ Add > Text** makes one. On an existing UI entity, pick **Text** under **Add Component**.
 
 | Field | Lua | Default | Notes |
 |---|---|---|---|
@@ -105,6 +111,7 @@ In the **UI Editor**: **Add Text Component**.
 |---|---|---|---|
 | `isValid` | boolean | read-only | `false` if the entity or its Text is gone. |
 | `text` | string | read/write | Shown from the next frame. UTF-8; `\n` starts a new line. |
+| `prefix`, `suffix` | string | read/write | Text before and after the value, with [**Show Variable**](#show-variable). |
 | `font` | string | read/write | Font path relative to `Assets`, with its extension, e.g. `"Fonts/title.ttf"`. `""` = the default font. |
 | `fontSize` | number | read/write | Pixels at the project's UI Reference Height. `0` or less hides the text. |
 | `color` | Vector4 | read/write | RGBA, each `0..1`. `color.w` is the alpha. |

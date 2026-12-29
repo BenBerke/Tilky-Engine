@@ -23,11 +23,13 @@ end
 | [`GetEntities()`](#finding-entities) | list of `Entity` | Every entity in the level. |
 | [`GetSectorAt(position)`](#getsectorat) | `Sector` or `nil` | The sector at a point on the map. |
 | [`Raycast(origin, direction, length, ignoredEntityID, requireCollider, [rayType], [requiredTags], [ignoredTags])`](#raycast) | table or `nil` | What a line hits first. |
+| [`Raycast2D(origin, direction, length, ignoredEntityID, requireCollider, [rayType], [requiredTags], [ignoredTags])`](#raycast2d) | table or `nil` | Doom-style autoaim: the first entity ahead at any up or down angle. |
 | [`EmitParticles(prefab, position, [direction], [scale])`](#emitparticles) | | Fires a prefab's Particle Emitters at a point, without spawning anything. |
 | [`StainSurface(origin, direction, length, texture, size, [color], [lifetime], [noStainTag])`](#stainsurface) | boolean | Leaves a mark where a line meets a wall, floor or ceiling. |
 | [`ClearStains()`](#stainsurface) | | Removes every stain. |
 | [`LineOfSight(from, to)`](#lineofsight) | boolean | Whether anything solid is between two points. |
 | [`Signal(name, [instigator])`](#signal) | | Fires every Lua Signal event with this name. |
+| [`NoiseAlert(target, [emitter])`](#noisealert) | | Lets monsters hear `target`, as a gunshot does. |
 | [`GetVariable(name)`](#getvariable-and-setvariable) | number | The value of an event variable. |
 | [`SetVariable(name, value)`](#getvariable-and-setvariable) | | Changes an event variable. |
 | [`LoadLevel(levelName)`](#loadlevel) | | Switches to another level at the end of this frame. |
@@ -50,7 +52,7 @@ end
 | [`levelIndex`](#levelindex) | integer or nil | read-only | The current level's place in the level list. |
 | [`isEditor`](#iseditor-and-isexported) | boolean | read-only | True while the game runs inside the editor. |
 | [`isExported`](#iseditor-and-isexported) | boolean | read-only | True in an exported game. |
-| [`MessageBox`](#messagebox) | table | read-only | The level's message box: show text in it, change how it looks. |
+| [`MessageBox`](#messagebox) | table | read-only | Shows messages on screen, in the project's message templates. |
 | [`Sky`](#sky) | table | read-only | The level's sky: its image, rotation and colours. |
 
 ---
@@ -115,6 +117,9 @@ An `Entity` field holding a prefab gives a copy of the prefab's entity that is *
 you can read it (`enemy.name`, `enemy.sprite`...) and change it, which changes what this play
 session spawns from it, but never the `.prefab` file. The new entity starts where the prefab's own
 Transform is.
+
+A prefab's children are spawned with it, and `CreateEntity` returns the top entity. Reach the others with
+[`GetChildren()`](Entity.md#parenting).
 
 Passing an entity from the level copies it as it is right now, named with `Copy` added.
 
@@ -223,7 +228,7 @@ Every entity with a [Collider](Collider.md) touching or inside the sphere, like 
 `Physics.OverlapSphere`. The list is ordinary and 1-based, empty (never `nil`) when nothing is
 there.
 
-- It tests the colliders' real shapes (capsule, sphere, box), the same shapes physics uses. An
+- It tests the colliders' real shapes (capsule, sphere, box, mesh), the same shapes physics uses. An
   entity without an active collider is never found.
 - **Trigger colliders count too.** Check `e.collider.isTrigger` to leave them out.
 - Each entity is listed **once**, even with several colliders, **nearest first** (by its position).
@@ -305,7 +310,7 @@ nothing within `length`, the result is `nil`. Otherwise it is a table:
 | `typeID` | integer | The same as a number: `1` Entity, `2` Wall, `3` SectorFloor, `4` SectorCeiling, `5` Linedef. |
 | `position` | `Vector3` | The point that was hit. |
 | `distance` | number | From `origin` to `position`. |
-| `normal` | `Vector3` | Length 1, facing back toward the ray. Tilted on a slope. For an entity it's straight back along the ray. |
+| `normal` | `Vector3` | Length 1, facing back toward the ray. Tilted on a slope. For an entity it's straight back along the ray, except on a [Mesh collider](Collider.md#mesh) or a model, which give the surface's own. |
 | `entity` | `Entity` or `nil` | Set when an entity was hit. |
 | `wall` | [`Wall`](Wall.md) or `nil` | Set when a wall was hit. |
 | `sector` | [`Sector`](Sector.md) or `nil` | Set when a floor or ceiling was hit. |
@@ -319,12 +324,14 @@ nothing within `length`, the result is `nil`. Otherwise it is a table:
 - **Floors and ceilings** of every interval of every sector, slopes included: a sloped
   surface is hit where it actually is, as drawn.
 - **Entities**, depending on `requireCollider`:
-  - `true`: only entities with an active, non-trigger [Collider](Collider.md). Sphere, capsule
-    and box shapes are all used.
-  - `false`: every entity with a [Transform](Transform.md), using its box (`entity.boxSize`,
-    see [Entity](Entity.md#scripting)) standing on its position: its sprite as drawn, else its
-    model, else 64 units times its scale. Colliders are ignored. This also hits things like
-    invisible markers, so `true` is usually what you want.
+  - `true`: only entities with an active, non-trigger [Collider](Collider.md). Sphere, capsule,
+    box and mesh shapes are all used.
+  - `false`: every entity with a [Transform](Transform.md). One with a [Model](Model.md) and no
+    active sprite is hit on the model's own surface, turned and scaled as it's drawn but without
+    its animation. Any other is hit on its box (`entity.boxSize`, see
+    [Entity](Entity.md#scripting)) standing on its position: its sprite as drawn, only as wide and
+    deep as the part of the picture that isn't transparent, else 64 units times its scale. Colliders are ignored. This also hits things like invisible markers, so
+    `true` is usually what you want.
 
 For a ray from a camera through the crosshair, use
 [`camera:Raycast([length], [requireCollider])`](Camera.md#scripting). It starts at the eye
@@ -492,6 +499,31 @@ end
 
 ---
 
+## NoiseAlert
+
+```lua
+Game.NoiseAlert(target)
+Game.NoiseAlert(target, emitter)
+```
+
+| Parameter | Type | |
+|---|---|---|
+| `target` | `Entity` | Who the monsters hear, usually the player. |
+| `emitter` | `Entity`, optional | Where the noise starts. Left out, it starts at `target`. |
+
+Wakes every [Monster AI](MonsterAI.md) the sound reaches, as firing a gun does in Doom. The noise spreads
+from sector to sector through open doorways. A closed door stops it, and so does the second wall or linedef
+with **Blocks Sound** it has to cross.
+
+```lua
+-- On the player: a noisy gun.
+function Update()
+    if Input.GetMouseButtonDown(Input.MouseLeft) then Game.NoiseAlert(entity) end
+end
+```
+
+---
+
 ## GetVariable and SetVariable
 
 ```lua
@@ -505,11 +537,11 @@ Game.SetVariable(name, value)
 | `value` | number | The new value. |
 
 These read and write **event variables**, the same numbers that event conditions check and
-**Change Variable** dispatches change. A name can be one of the current level's variables (World
+**Set Variable** dispatches change. A name can be one of the current level's variables (World
 Settings) or a global one (Project Settings). A level variable and a global can't share a name,
 so the name alone is enough.
 
-`SetVariable` does what a Change Variable dispatch with **Set** does. For **Add** or **Subtract**,
+`SetVariable` does what a Set Variable dispatch with **Set** does. For **Add** or **Subtract**,
 read the value first:
 
 ```lua
@@ -541,16 +573,41 @@ end
 
 ## MessageBox
 
-`Game.MessageBox` is the level's message box: the text **Show Message** dispatches put on screen.
-Scripts can show text in it and change how it looks. Its functions are called with a `.`, and its
-style is a set of properties.
+`Game.MessageBox` shows text on screen, like the **Show Message** dispatch. How it looks comes from a
+**message template**, made in the editor under **Project Settings > Message Templates**: font, place,
+background, effects, fades, a typewriter effect, stacking, and a text colour and duration. Every project has `Default`.
+Each level picks the template its messages use (**World Settings > Messages**), and any message can
+name another one. The functions are called with a `.`.
 
 | Function | Returns | |
 |---|---|---|
-| `SetMessage(text, [color], [duration])` | | Shows `text`, like a Show Message dispatch. |
+| `Show(text, [template], [color], [duration])` | | Shows `text` in a message template. |
+| `SetMessage(text, [color], [duration])` | | Shows `text` in the level's template, white for 3 seconds unless told otherwise. |
 | `Clear()` | | Removes every message on screen now. |
-| `Reset()` | | Puts the style back to how the level was saved. |
-| `GetMessages()` | list of strings | The texts on screen, top to bottom (newest first when stacking). |
+| `Reset()` | | Puts the style back to the template's. |
+| `GetMessages()` | list of strings | The texts on screen, top to bottom (newest first when stacking). Whole texts, even while they are being typed. |
+| `IsTyping()` | boolean | Whether the [typewriter effect](#typewriter-effect) is still typing a message. |
+| `FinishTyping()` | | Shows all of every message still being typed. Their durations start now. |
+
+### Show
+
+```lua
+Game.MessageBox.Show(text, [template], [color], [duration])
+```
+
+| Parameter | Type | |
+|---|---|---|
+| `text` | string | What to show. `\n` starts a new line. |
+| `template` | string | Optional. The template's name. The level's own by default. A name the project doesn't have raises an error that lists the ones it has. |
+| `color` | `Vector3` | Optional. The text colour, 0..255 per channel. The template's by default. |
+| `duration` | number | Optional. Seconds on screen, above 0. The template's by default. |
+
+Each template has its own stack: a message only replaces or pushes out messages of the same template.
+
+```lua
+Game.MessageBox.Show("Picked up a shotgun", "Pickup")
+Game.MessageBox.Show("The boss is awake!", "Warning", nil, 6)   -- its colour, for 6 seconds
+```
 
 ### SetMessage
 
@@ -565,7 +622,7 @@ Game.MessageBox.SetMessage(text, [color], [duration])
 | `duration` | number | Optional. Seconds on screen, 3 by default. Must be above 0. |
 
 With `stack` off, a new message (from a script or a dispatch) replaces the one shown; with it on,
-they stack, newest at the top. A message shown from a `Start` callback stays on screen.
+they stack, newest at the top. Messages of other templates are left alone. A message shown from a `Start` callback stays on screen.
 
 ```lua
 -- Scripts/Pickup.lua
@@ -579,8 +636,9 @@ Game.MessageBox.SetMessage("Hold on...", Vector3(255, 255, 255), 10)
 
 ### Style
 
-The same settings as the editor's **World Settings > Message Box**, read/write. A change applies to
-every message on screen at once, and lasts until the level loads again (or `Reset()`). Sizes are
+The settings of the level's own template, read/write. A change applies to every message of that template
+on screen at once, and lasts until the level loads again (or `Reset()`). The project's template itself
+never changes. The defaults below are those of an untouched template. Sizes are
 pixels at the project's UI Reference Height, so they scale with the window like UI Text.
 
 | Property | Type | Default | |
@@ -606,6 +664,15 @@ pixels at the project's UI Reference Height, so they scale with the window like 
 | `stack` | boolean | `false` | Off: a new message replaces the shown one. On: they stack, newest at the top. |
 | `maxMessages` | integer | `5` | With `stack`, the oldest goes once there are more. At least 1. |
 | `spacing` | number | `8` | Space between stacked messages. |
+| `typewriter` | boolean | `false` | The text appears letter by letter. See [Typewriter effect](#typewriter-effect). |
+| `letterDelay` | number | `0.03` | Seconds after each letter. |
+| `spaceDelay` | number | `0.03` | Seconds after each space. |
+| `sentencePause` | number | `0.3` | Extra seconds after a word that ends in `.`, `!` or `?`. |
+| `commaPause` | number | `0.15` | Extra seconds after a word that ends in `,`, `;` or `:`. |
+| `typingSound` | string | `""` | Sound played as letters appear, relative to Assets. `""` is silent. |
+| `typingSoundVolume` | number | `1` | 1 is the sound's own volume. |
+| `typingSoundInterval` | integer | `2` | The sound plays every this many letters. At least 1. |
+| `typingSoundPitchVariation` | number | `0.05` | How much each sound's pitch differs at random, 0..0.9. 0 is always the same. |
 
 Numbers below a property's minimum are raised to it, and colour channels are kept in 0..255. A value
 of the wrong type, an `anchor`/`align` that isn't one of the enum's values, or a name that isn't a
@@ -634,6 +701,53 @@ function EndCutscene()
 end
 ```
 
+### Typewriter effect
+
+With **Typewriter Effect** ticked in a message template (or `typewriter` set from a script), the text appears letter by
+letter, like dialogue.
+
+- The message's duration starts once all of its text is there, so a long line doesn't go before it can be read.
+- The box has its full size from the start, and words never jump to another line while they are typed.
+- Pauses only come at the end of a word: `3.5` doesn't pause, and `...` pauses once.
+- Typing follows game time, like the duration: it stops while `GameTime.timeScale` is 0.
+- `fadeIn` starts when the message is shown, and `fadeOut` is at the end of its duration.
+
+`IsTyping()` and `FinishTyping()` let the player skip ahead. They cover every message on screen, whatever its template.
+
+```lua
+-- Scripts/Conversation.lua: E shows the whole line at once, then goes to the next one.
+-- "Dialogue" is a message template with Typewriter Effect ticked.
+local lines = {
+    "You're finally awake. I was starting to worry...",
+    "The gate is locked, and the key is somewhere below.",
+    "Be careful!",
+}
+local index = 0
+
+local function NextLine()
+    index += 1
+    if lines[index] then
+        Game.MessageBox.Show(lines[index], "Dialogue", nil, 60)   -- stays until E is pressed
+    else
+        Game.MessageBox.Clear()
+    end
+end
+
+function Start()
+    NextLine()
+end
+
+function Update()
+    if index > #lines or not Input.GetKeyDown(Key.E) then return end
+
+    if Game.MessageBox.IsTyping() then
+        Game.MessageBox.FinishTyping()
+    else
+        NextLine()
+    end
+end
+```
+
 ---
 
 ## LineOfSight
@@ -648,8 +762,8 @@ Game.LineOfSight(from, to)   -- boolean
 | `to` | `Vector3` | The other end. |
 
 `true` when nothing solid is between `from` and `to`. Walls (their solid parts, the same as for
-[`Raycast`](#raycast)), floors and ceilings block the line. **Entities never do**, so there is no
-entity to ignore. If `from` and `to` are the same point, the result is `true`.
+[`Raycast`](#raycast)), floors and ceilings block the line. Entities don't, so there is no
+entity to ignore, except ones with a solid [Mesh collider](Collider.md#mesh): those are scenery and block it too. If `from` and `to` are the same point, the result is `true`.
 
 Use it for "can this enemy see the player?" checks. It is much cheaper than calling `Raycast`
 again and again to step past every entity standing in between.
@@ -657,7 +771,7 @@ again and again to step past every entity standing in between.
 ```lua
 -- Scripts/Guard.lua: notice the player when there is a clear line to their eyes.
 public Entity player
-public number eyeHeight = 12
+public number eyeHeight = 41
 
 function Update()
     if player == nil then return end
@@ -701,9 +815,18 @@ If `LoadLevel` is called several times in one frame, the last call wins. Calls m
 `OnDestroy` during a switch are ignored. Calls from the new level's `Start` are fine: they switch
 again after the new level's first frame.
 
-**What carries over.** Only the [`Global`](Global.md) table. Everything else belongs to the level.
-Each level has its own player entity, placed in the editor. Entities, sectors and walls you kept in
-variables or in `Global` don't carry over; see [Global](Global.md#rules).
+**What carries over.**
+
+- The [`Global`](Global.md) table.
+- Global event variables (**Project Settings > Global Event Variables**). Level variables start again.
+- Entities with **Persist Between Levels** ticked in the inspector, with their components and running scripts.
+  Their scripts get [`OnLevelLoaded`](CallbackFunctions.md#onlevelloaded) instead of `Start`.
+- UI layouts the new level uses too.
+- The [music](Music.md), when the new level has the same list of tracks.
+
+Everything else belongs to the level. Each level normally has its own player entity, placed in the editor.
+Entities, sectors and walls you kept in variables or in `Global` don't carry over, unless the entity
+persists; see [Global](Global.md#rules).
 
 **Errors.** A name that isn't a string, a level that doesn't exist, or a name that more than one
 level file has, raises an error at the call, and nothing is queued. If the file exists but can't be read, the error is logged and the game stays
@@ -744,7 +867,7 @@ one level, that restarts it. The **Load Level** dispatch does the same with its 
 **(Next Level)**.
 
 The list is the project's level order. Drag a level into it from the Asset Browser, and drag a row
-to move it. The game opens the top level, and renaming a level keeps its place. A new level isn't
+to move it. The game opens the top level, and renaming a level keeps its place and updates every **Load Level** dispatch. A new level isn't
 in the list until you drag it in, and exporting needs at least one level there.
 
 A level that's not in the list still ships with the game and still loads by name. From one,
@@ -768,7 +891,7 @@ Game.RestartLevel()
 
 Loads the current level again, from the start. It is exactly
 [`Game.LoadLevel(Game.levelName)`](#loadlevel): the switch happens at the end of the frame, the
-level comes from its **saved file**, and only [`Global`](Global.md) carries over. A level that has
+level comes from its **saved file**, and the same things [carry over](#loadlevel). A level that has
 never been saved has no file to load, which raises an error.
 
 ```lua
@@ -848,7 +971,7 @@ end
 Game.levelName   -- "Level2"
 ```
 
-The current level's name: its file name in the `Levels` folder, without `.bson`. It changes when
+The current level's name: its file name, without the folder or `.bson`. It changes when
 the new level starts, not when `LoadLevel` is called. Assigning to it raises an error.
 
 ---

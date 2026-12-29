@@ -43,9 +43,9 @@ namespace EventSystem {
         std::function<void(const Level& level)> resume;
         std::function<void()> quit;
 
-        // Set Field on a script: the entity's `scriptIndex`-th script
+        // Change Component Field on a script: the entity's `scriptIndex`-th script
         // (inspector order). Get gives the public field's kind and current
-        // value, nullopt when there is no such field or Set Field can't
+        // value, nullopt when there is no such field or Change Component Field can't
         // change its type. Set writes it.
         std::function<std::optional<std::pair<FieldValueKind, FieldValue>>(
             Level& level, ID entityID, int scriptIndex, const std::string& field)> getScriptField;
@@ -61,7 +61,9 @@ namespace EventSystem {
         uint64_t id; // unique for the session, to follow a message across frames
         std::string text;
         Vector3 color; // 0-255
-        float alpha;   // 0..1, from the level's fade in/out
+        float alpha;   // 0..1, from its template's fade in/out
+        MessageTemplateID messageTemplate; // resolved: an existing template
+        size_t typed; // how many bytes of `text` are visible: all of it unless the typewriter effect is still typing
     };
 
     // Rebuild after anything that adds/removes walls, sectors, entities or
@@ -85,7 +87,7 @@ namespace EventSystem {
     void Stop();
 
     // A saved game's share (GameSaves): trigger counts, timers, waiting
-    // dispatches and flows, cooldowns, doors, lifts, light effects, Set Field
+    // dispatches and flows, cooldowns, doors, lifts, light effects, Change Component Field
     // changes, Move To glides and the last frame's contacts. Restore runs
     // right after Start, on the level the save made.
     [[nodiscard]] nlohmann::json CaptureState(const Level& level);
@@ -109,17 +111,31 @@ namespace EventSystem {
     void ReportRay(Level& level, RayType type, ID casterID, const Vector3& origin, const Vector3& direction,
                    float length, const std::optional<RayHit>& hit);
 
-    // Game.MessageBox.SetMessage: shows `text` like a Show Message dispatch,
-    // styled by the level's message box. `color` is 0-255.
-    void SetMessage(const Level& level, const std::string& text, const Vector3& color, float duration);
+    // Shows `text` like a Show Message dispatch, in a message template
+    // (LEVEL_MESSAGE_TEMPLATE: the level's). `color` is 0-255. What isn't
+    // given is the template's.
+    void ShowMessage(const Level& level, MessageTemplateID messageTemplate, const std::string& text,
+                     const std::optional<Vector3>& color, const std::optional<float>& duration);
 
     // Clears the messages on screen and remembers the level's message style
-    // as saved, for ResetMessageStyle. Run when a level starts, before its
+    // as it starts, for ResetMessageStyle. Run when a level starts, before its
     // scripts: messages shown from then on (Start callbacks too) stay.
     void BeginLevelMessages(const Level& level);
 
     // Game.MessageBox.Clear: removes every message on screen.
     void ClearMessages();
+
+    // Game.MessageBox.IsTyping: whether the typewriter effect is still typing
+    // a message.
+    [[nodiscard]] bool IsTypingMessage();
+
+    // Game.MessageBox.FinishTyping: shows all of every message still typing.
+    // Their durations start now.
+    void FinishTypingMessages();
+
+    // The look of the level's message template, for a script to change in
+    // this level only (WorldSettings::messageStyleOverride).
+    MessageStyle& ChangeMessageStyle(Level& level);
 
     // Game.MessageBox.Reset: the level's message style back to how
     // BeginLevelMessages found it.
@@ -202,13 +218,13 @@ namespace EventSystem {
 
     // The value of an engine field (EventFields.hpp) of the entity's
     // `componentIndex`-th component of that type, nullopt if there is no such
-    // component or field. Changes nothing; the editor starts a Set Field's
+    // component or field. Changes nothing; the editor starts a Change Component Field's
     // value from it.
     [[nodiscard]] std::optional<FieldValue> ReadEntityField(Level& level, ID entityID, FieldComponent component,
                                                            int componentIndex, const std::string& field);
 
-    // The Show Message texts to draw this frame, oldest first. Styled by the
-    // level's WorldSettings::messageStyle.
+    // The messages to draw this frame, oldest first, every template's.
+    // Styled by MessageTemplates::StyleIn.
     [[nodiscard]] std::vector<Message> CurrentMessages();
 }
 

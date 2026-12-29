@@ -85,6 +85,7 @@ namespace OpenGLRendererInternal {
         GLsizei instanceCount = 0;
         int firstPose = -1; // into modelPartPoses, one per draw; -1 = placed by the draws themselves
         int firstBone = 0;  // into modelBones, where the pose's bones start
+        ModelCulling culling = ModelCulling::BACKFACE;
     };
 
     // Filtering, mipmaps, anisotropy and LOD range for the texture bound to
@@ -153,6 +154,20 @@ protected:
     void UploadAtlasRegionGpu(int page, int x, int y, int width, int height, const unsigned char* pixels) override;
     void RefreshAtlasGpu(const TextureSampling& sampling) override;
 
+    // ---- Shadows of Lights (OpenGLShadows.cpp) ----
+    bool CreateShadowAtlas(int width, int height) override;
+    void DestroyShadowAtlas() override;
+    void BeginShadows() override;
+    void EndShadows() override;
+    void DrawShadowViews(const std::vector<ShadowView>& views, const Vector3& eye) override;
+    GLuint shadowAtlas = 0;
+    GLuint shadowFramebuffer = 0;
+    [[nodiscard]] GLuint SceneFramebuffer() const; // what the frame is being drawn into
+    // The texture unit of uShadowAtlas: past the ones the background and
+    // models use, so it stays bound for every view.
+    static constexpr GLint SHADOW_ATLAS_UNIT = 8;
+    bool wireframe = false; // SetDrawMode
+
     // The level's UI Sprites and Texts over what's drawn (the end of Update).
     // `automap` (if any) goes over the UI Sprites with a negative Draw
     // Order and under the rest.
@@ -188,6 +203,11 @@ private:
     GLuint VAO = 0;
     GLuint wallSSBO = 0;
     GLuint sectorFloorSSBO = 0;
+    GLuint lightSSBO = 0;
+    GLuint lightListSSBO = 0;
+    std::vector<RendererGpu::GpuLight> uploadedLights;
+    std::vector<std::int32_t> uploadedLightLists;
+    void UploadLights();
 
     GLuint textVAO = 0;
     GLuint textVBO = 0;
@@ -212,8 +232,23 @@ private:
 
     // ---- Text (OpenGLText.cpp) ----
     std::vector<GLuint> glyphPages; // GL_TEXTURE_2D, GL_R8
-    GLboolean textDepthWasEnabled = GL_FALSE;
-    GLboolean textBlendWasEnabled = GL_FALSE;
+    bool textDepthWasEnabled = false;
+    bool textBlendWasEnabled = false;
+
+    // What this context has on, for what puts it back after: asking OpenGL
+    // (glIsEnabled) makes the CPU wait for the driver. These are the only
+    // places in the engine that switch them.
+    mutable bool depthTestOn = false;
+    mutable bool blendOn = false;
+    mutable bool cullFaceOn = false;
+    static void Switch(const GLenum capability, bool& now, const bool on) {
+        if (on) glEnable(capability);
+        else glDisable(capability);
+        now = on;
+    }
+    void SetDepthTest(const bool on) const { Switch(GL_DEPTH_TEST, depthTestOn, on); }
+    void SetBlend(const bool on) const { Switch(GL_BLEND, blendOn, on); }
+    void SetCullFace(const bool on) const { Switch(GL_CULL_FACE, cullFaceOn, on); }
 
     GLuint flatSSBO = 0;
     GLuint spriteSSBO = 0;
@@ -352,6 +387,14 @@ private:
     void SetupSceneShader(const Level& level, const ComponentCamera& camera, const Vector3& eye);
     void DrawSceneGeometry();
 
+    // The models under `camera` with Draw As View Model on, over what's drawn
+    // so far. With post shaders into postScene, and their depth and stencil
+    // are postViewModelDepth: the shaders and the editor's overlays still get
+    // the world's. Without, the target's own is cleared for them.
+    void DrawViewModels(const Level& level, const ComponentCamera& camera, const Vector3& eye);
+    // The stencil the UI tests against the view models with (IsBehindViewModels).
+    void TestViewModelStencil(bool on) const;
+
     // OpenGLGateway.cpp: everything seen through the gateways visible in
     // the view (recursively, Rendering > Gateway Depth deep), into the
     // stencil buffer's `stencilRef` area of the screen.
@@ -412,8 +455,8 @@ private:
     GLuint AcquirePostTexture(const std::string& texture);
 
     // The world is drawn into postScene (colour + depth/stencil textures),
-    // the shaders go back and forth between postPing[0/1], and the result is
-    // copied back into postScene for what's drawn after them, then onto the
+    // the shaders go back and forth between postPing[0/1], and the result
+    // changes places with postScene's for what's drawn after them, then goes onto the
     // real target at the end of Update.
     GLuint postSceneFramebuffer = 0;
     GLuint postSceneColor = 0;
@@ -430,6 +473,11 @@ private:
     void SetMaskWrites(bool on) const;
     // The Draw Only To Mask objects, after the rest of DrawSceneGeometry.
     void DrawMaskOnlyPass();
+    // postScene's colour and mask with the view models' own depth and
+    // stencil. Made the first time a frame has both.
+    GLuint postViewModelFramebuffer = 0;
+    GLuint postViewModelDepth = 0;
+    bool EnsurePostViewModelTarget();
     int postTargetWidth = 0;
     int postTargetHeight = 0;
     GLuint postVAO = 0;
@@ -457,8 +505,10 @@ private:
     // last working ones.
     struct VertexShaderProgram {
         std::unique_ptr<Shader> world;
-        GLuint wallSeen = 0;
+        std::unique_ptr<Shader> wallSeen;
         bool wallSeenTried = false;
+        bool usesClock = false;
+        std::uint32_t build = 0; // vertexShaderBuilds when it was compiled
         std::string vertexSource; // what `world` was built from, for wallSeen
         PostShaders::SourceWatch watch;
         std::vector<PostShaders::UserUniform> uniforms;
@@ -479,10 +529,11 @@ private:
     void LookUpSceneUniforms();
     // uTime, uDeltaTime and the vertex shader's own values, into `program`
     // (in use). Nothing without a vertex shader this frame.
-    void SetVertexShaderUniforms(GLuint program) const;
-    // The seen pass's program for this frame's vertex shader (0: use the
+    void SetVertexShaderUniforms(const Shader& program) const;
+    [[nodiscard]] WorldVertexShader FrameVertexShader() const override;
+    // The seen pass's program for this frame's vertex shader (nullptr: use the
     // engine's own).
-    GLuint FrameWallSeenProgram();
+    const Shader* FrameWallSeenProgram();
 
 public:
     void PreparePostShaders(const std::vector<std::string>& shaders) override;

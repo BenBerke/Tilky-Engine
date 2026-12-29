@@ -7,7 +7,7 @@ The example levels play:
   Level 2 - Keys        Phase 1/E1M2.mid
   Level 3 - Courtyard   Phase 1/E1M3.mid
   Level 4 - The Tripod  Phase 1/E1M8.mid
-  Blank Base Level      Phase 2/MAP01.mid
+  Blank Base Level      Phase 2/MAP01.mid (Third Person Blank Base Level too)
   Gateway Showcase      Phase 2/MAP02.mid
 
 MIDI files are played by the engine's synth: Project Settings > MIDI picks a SoundFont (the default)

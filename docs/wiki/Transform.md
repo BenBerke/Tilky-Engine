@@ -64,7 +64,7 @@ twice as big. Each component that reads it multiplies its own size:
 | [Sprite](Sprite.md) | The picture's pixel size over the project's **Texels Per Unit** (1 by default: a 62 × 58 picture is 62 × 58 units). | `scale.x` multiplies the width, `scale.y` the height. `scale.z` is not used. |
 | [Model](Model.md) | 64 units on its longest side. | Multiplies the model on each axis. |
 | [Collider](Collider.md) | Its own size, in world units. | Multiplies its size and offset: a radius by `scale.x`, a capsule's height by `scale.y`, a box on each axis. See [Size and scale](Collider.md#size-and-scale). |
-| Rays without `requireCollider` | The entity's box, see `entity.boxSize` in [Entity](Entity.md#scripting). | |
+| Rays without `requireCollider` | The model's own surface, else the entity's box, see `entity.boxSize` in [Entity](Entity.md#scripting). | |
 
 On the 2D map, the entity's square is 16 units across times `scale.x` by `scale.z` (**User
 Settings > Entity Square Size** changes the 16). Sprites and colliders don't change it: the
@@ -219,7 +219,7 @@ end
 -- Scripts/Movement/Patrol.lua (no Rigidbody needed)
 public Vector3 pointA = Vector3(0, 0, 0)
 public Vector3 pointB = Vector3(128, 0, 0)
-public number speed = 30
+public number speed = 60
 
 local target
 
@@ -247,8 +247,8 @@ end
 ```lua
 -- Scripts/Movement/Chase.lua (enemy with a Rigidbody)
 public Entity player
-public number sightRange = 300
-public number speed = 40
+public number sightRange = 600
+public number speed = 100
 
 function Update()
     if player == nil or not player.isValid then return end

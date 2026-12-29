@@ -15,6 +15,7 @@
 
 #include <SDL3/SDL_scancode.h>
 
+#include "MessageStyle.hpp"
 #include "Types.hpp"
 #include "Headers/Math/Vector/Vector3.hpp"
 #include "Headers/Math/Vector/Vector4.hpp"
@@ -891,6 +892,10 @@ struct PayloadDispatchSectorDoor {
     std::string lockedMessage; // empty: none
     float lockedMessageDuration = 2.0f;
     Vector3 lockedMessageColor = {1.0f, 1.0f, 1.0f}; // 0-1
+    // As on Show Message.
+    MessageTemplateID lockedMessageTemplate = LEVEL_MESSAGE_TEMPLATE;
+    bool overrideLockedDuration = false;
+    bool overrideLockedColor = false;
 
     // A blocked Pathfinder with Opens Doors may open it, as Doom's monsters
     // do. They never close one or open a locked one without its tag.
@@ -967,6 +972,10 @@ struct PayloadDispatchSectorLift {
     std::string lockedMessage; // empty: none
     float lockedMessageDuration = 2.0f;
     Vector3 lockedMessageColor = {1.0f, 1.0f, 1.0f}; // 0-1
+    // As on Show Message.
+    MessageTemplateID lockedMessageTemplate = LEVEL_MESSAGE_TEMPLATE;
+    bool overrideLockedDuration = false;
+    bool overrideLockedColor = false;
 };
 
 // Doom-style stairs: this sector's floor rises `stepHeight`, the next step
@@ -1209,7 +1218,8 @@ enum class ToggleableComponent : uint8_t {
     UI_SPRITE = 5,
     PATHFINDER = 6,
     MONSTER_AI = 7,
-    PARTICLE_EMITTER = 8
+    PARTICLE_EMITTER = 8,
+    LIGHT = 9
 };
 
 // Every component of the type on the owner.
@@ -1223,7 +1233,7 @@ struct PayloadDispatchEntitySetComponent {
     ToggleMode mode = ToggleMode::TOGGLE;
 };
 
-// The components a Set Field dispatch can change (fields: EventFields.hpp).
+// The components a Change Component Field dispatch can change (fields: EventFields.hpp).
 enum class FieldComponent : uint8_t {
     TRANSFORM = 0,
     SPRITE = 1,
@@ -1242,9 +1252,10 @@ enum class FieldComponent : uint8_t {
     PATHFINDER = 14,
     MONSTER_AI = 15,
     PARTICLE_EMITTER = 16,
-    WALL = 17, // the owner wall itself (a Set Field on a wall)
+    WALL = 17, // the owner wall itself (a Change Component Field on a wall)
     MODEL_ANIMATION = 18,
-    UI_TOGGLE = 19
+    UI_TOGGLE = 19,
+    LIGHT = 20
 };
 
 // What a field holds. Numbers, vectors and colours can change over time.
@@ -1259,8 +1270,12 @@ enum class FieldValueKind : uint8_t {
     COLOR,   // RGBA, each 0..1
     TEXTURE, // asset path
     SOUND,   // asset path
-    ENUM,    // a script enum, stored as its int value
-    COLOR_RGB // RGB, each 0..1 (a Model's colour)
+    ENUM,    // a dropdown (EventFieldInfo::options) or a script enum, stored as its int value
+    COLOR_RGB, // RGB, each 0..1 (a Model's colour)
+    MODEL,           // asset path
+    FLIPBOOK,        // asset path
+    MODEL_ANIMATION, // asset path
+    FONT             // asset path
 };
 
 [[nodiscard]] constexpr bool IsNumericFieldKind(const FieldValueKind kind) noexcept {
@@ -1285,6 +1300,28 @@ enum class FieldValueKind : uint8_t {
     }
 }
 
+[[nodiscard]] constexpr bool IsAssetFieldKind(const FieldValueKind kind) noexcept {
+    switch (kind) {
+        case FieldValueKind::TEXTURE: case FieldValueKind::SOUND: case FieldValueKind::MODEL:
+        case FieldValueKind::FLIPBOOK: case FieldValueKind::MODEL_ANIMATION: case FieldValueKind::FONT:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Which channels of a vector or colour a change touches: bit 0 = X or red, up
+// to bit 3 = W or alpha.
+inline constexpr uint8_t ALL_FIELD_CHANNELS = 0b1111;
+
+// `channels` cut down to the ones `kind` has. A value with one part, or that
+// isn't a number, is always changed whole: bit 0.
+[[nodiscard]] constexpr uint8_t UsedFieldChannels(const FieldValueKind kind, const uint8_t channels) noexcept {
+    const int count = FieldChannelCount(kind);
+    if (count <= 1) return 1;
+    return static_cast<uint8_t>(channels & ((1 << count) - 1));
+}
+
 // A field's value, whatever its kind: numbers and vectors in `number` (a
 // single number or an int in x), bools in `flag`, text and asset paths in
 // `text`.
@@ -1306,13 +1343,16 @@ struct PayloadDispatchEntitySetField {
     transKey saveName = "dispatch.entity.set_field"; // level file name, never change
     bool operator==(const PayloadDispatchEntitySetField&) const = default;
 
-    // Add and Multiply work on numbers, vectors and colours (per channel),
-    // Toggle on bools; everything can be Set.
+    // Add, Subtract, Multiply and Divide work on numbers, vectors and colours
+    // (per channel; dividing by 0 leaves a channel as it is), Toggle on bools;
+    // everything can be Set.
     enum Operation : uint8_t {
         SET = 0,
         ADD = 1,
         MULTIPLY = 2,
-        TOGGLE = 3
+        TOGGLE = 3,
+        SUBTRACT = 4,
+        DIVIDE = 5
     };
 
     FieldComponent component = FieldComponent::SPRITE;
@@ -1320,6 +1360,10 @@ struct PayloadDispatchEntitySetField {
     std::string field;      // an engine field's key (EventFields.hpp), or a script's public field name
 
     Operation operation = SET;
+
+    // The channels of a vector or colour it changes; the others are left
+    // alone, also while it slides or reverts. See UsedFieldChannels.
+    uint8_t channels = ALL_FIELD_CHANNELS;
 
     // The value is an event variable's (every channel gets it; a bool is
     // true when it isn't 0; text gets the number written out).
@@ -1510,7 +1554,7 @@ struct PayloadDispatchPlaySound {
     float pitch = 1.0f;
 };
 
-// A line of text at the top of the screen. A new one replaces the last.
+// Text on screen, in the look of a message template (MessageTemplates).
 struct PayloadDispatchShowMessage {
     static constexpr EventOwnerMask owners = ALL_EVENT_OWNERS;
     transKey translationKey = "event.dispatch.show_message";
@@ -1518,8 +1562,13 @@ struct PayloadDispatchShowMessage {
     bool operator==(const PayloadDispatchShowMessage&) const = default;
 
     std::string text;
-    float duration = 3.0f;
-    Vector3 color = {1.0f, 1.0f, 1.0f}; // 0-1
+    float duration = 3.0f;              // used with overrideDuration
+    Vector3 color = {1.0f, 1.0f, 1.0f}; // 0-1, used with overrideColor
+
+    MessageTemplateID messageTemplate = LEVEL_MESSAGE_TEMPLATE;
+    // Off: the template's own duration / colour.
+    bool overrideDuration = false;
+    bool overrideColor = false;
 };
 
 // Runs every dispatch linked to `target`, with this one's instigator.

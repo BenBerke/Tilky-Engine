@@ -13,6 +13,7 @@
 #include <spdlog/spdlog.h>
 
 #include "Headers/Editor/VS/VSBlocks.hpp"
+#include "Headers/Map/LevelSerialization.hpp"
 
 namespace VS {
     BlockId Graph::CreateBlock(const std::string_view def, const Vector2 position) {
@@ -33,6 +34,7 @@ namespace VS {
         }
         for (std::size_t i = 0; i < block.inputs.size(); ++i)
             if (blockDef->slots[i].kind == SlotKind::Value) block.inputs[i] = SlotOf(*this, block, i)->defaultInput;
+        if (blockDef->inPairs) block.inputs.resize(2); // a blank entry, to show what goes in
         block.bodies.assign(blockDef->bodies.size(), INVALID_ID);
 
         // A new function gets a free name; a new call, a function there is.
@@ -210,8 +212,11 @@ namespace VS {
             const auto own = std::ranges::find_if(variables, [&](const Variable& v) {
                 return sameGraph ? v.id == variable.id : v.name == variable.name && v.type == variable.type;
             });
-            newVariables[variable.id] = own != variables.end() ? own->id
-                                                               : CreateVariable(variable.name, variable.type, variable.defaultValue, variable.isPublic);
+            if (own != variables.end()) newVariables[variable.id] = own->id;
+            else {
+                newVariables[variable.id] = CreateVariable(variable.name, variable.type, variable.defaultValue, variable.isPublic);
+                variables.back().startsAs = variable.startsAs;
+            }
         }
 
         std::vector<BlockId> roots;
@@ -407,9 +412,12 @@ namespace VS {
         }
 
         json variables = json::array();
-        for (const Variable& variable : graph.variables)
-            variables.push_back({{"id", variable.id}, {"name", variable.name}, {"type", variable.type},
-                                 {"default", InputToJson(variable.defaultValue)}, {"public", variable.isPublic}});
+        for (const Variable& variable : graph.variables) {
+            json saved = {{"id", variable.id}, {"name", variable.name}, {"type", variable.type},
+                          {"default", InputToJson(variable.defaultValue)}, {"public", variable.isPublic}};
+            if (variable.startsAs) saved["startsAs"] = LevelSerialization::ScriptValueToJson(*variable.startsAs);
+            variables.push_back(std::move(saved));
+        }
 
         return {{"version", kFormatVersion}, {"nextBlockId", graph.nextBlockId}, {"nextVariableId", graph.nextVariableId},
                 {"blocks", std::move(blocks)}, {"variables", std::move(variables)}};
@@ -451,6 +459,7 @@ namespace VS {
                 variable.type = saved.at("type").get<std::string>();
                 variable.defaultValue = InputFromJson(saved.value("default", json()));
                 variable.isPublic = saved.value("public", false);
+                if (saved.contains("startsAs")) variable.startsAs = LevelSerialization::ScriptValueFromJson(saved.at("startsAs"));
 
                 loaded.nextVariableId = std::max(loaded.nextVariableId, variable.id + 1);
                 loaded.variables.push_back(std::move(variable));

@@ -18,6 +18,7 @@
 #include "Headers/Engine/Profiler/Profiler.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Math/Vector/Vector3Math.hpp"
+#include "Headers/Objects/MaterialAsset.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Gameplay/CameraSystem.hpp"
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
@@ -221,7 +222,7 @@ void Vulkan::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     BindStorage(BINDING_TEXTURE_REGIONS, textureRegionBuffer.address);
 
     SetInt("uFullbright", fullbright ? 1 : 0);
-    SetInt("uNoBackfaceCulling", CullsBackfaces() ? 0 : 1);
+    SetInt("uNoBackfaceCulling", DrawnBackfaces(level.rendererSettings));
 
     // The fade needs End above Start, whatever the sliders say mid-drag.
     const RendererSettings& renderer = level.rendererSettings;
@@ -229,6 +230,13 @@ void Vulkan::SetupSceneShader(const Level& level, const ComponentCamera& camera,
     SetFloat("uDistanceLightEnd", std::max(renderer.distanceLightEnd, renderer.distanceLightStart + 1.0f));
     SetFloat("uDistanceLightDarkest", renderer.distanceLightDarkest);
     SetFloat("uWallEdgeShading", renderer.wallEdgeShading);
+
+    SetInt("uLightListCount", lightListCount);
+    SetInt("uLightSteps", renderer.lightSteps);
+    SetInt("uShadowHard", renderer.shadowEdges == ShadowEdges::HARD ? 1 : 0);
+    SetTexture("uShadowAtlas", shadowAtlas.image != VK_NULL_HANDLE ? &shadowAtlas : nullptr, SAMPLER_NEAREST_CLAMP);
+    BindStorage(LIGHT_BINDING, lightAddress);
+    BindStorage(LIGHT_LIST_BINDING, lightListAddress);
 
     SetVec2("uViewportSize", static_cast<float>(screenWidth), static_cast<float>(screenHeight));
 }
@@ -278,14 +286,12 @@ void Vulkan::DrawSceneGeometry() {
         BuildGpuModels();
 
         state.blend = true;
-        state.cull = true;
         state.blendFunc = Blend::Alpha;
         state.depthWrite = true;
         state.depthCompare = VK_COMPARE_OP_GREATER;
 
         DrawGpuModels();
         state.blend = false;
-        state.cull = false;
     }
 
     {
@@ -308,6 +314,82 @@ void Vulkan::DrawSceneGeometry() {
 
     DrawMaskOnlyPass();
     SetMaskWrites(false);
+}
+
+void Vulkan::SwapPostViewModelDepth() {
+    VkCommandBuffer commands = Commands();
+    EndRendering();
+    std::swap(postScene.depth, postWork.depth);
+
+    // The next rendering loads what the last one drew, in the same layouts:
+    // Transition would do nothing.
+    const auto wait = [&](const Image& image) {
+        if (image.layout != VK_IMAGE_LAYOUT_UNDEFINED) Transition(commands, image.image, image.aspect, image.layout, image.layout);
+    };
+    wait(postScene.color);
+    wait(postScene.depth);
+    if (postScene.mask != nullptr) wait(*postScene.mask);
+}
+
+void Vulkan::DrawViewModels(const Level& level, const ComponentCamera& camera, const Vector3& eye) {
+    if (!PrepareViewModels(camera, eye)) return;
+
+    ZoneScopedN("Draw View Models");
+    ProfileZone("models");
+
+    if (!postFramePrograms.empty()) SwapPostViewModelDepth();
+    ClearDepth(true);
+
+    SetupSceneShader(level, CameraSystem::ViewModelCamera(camera), eye);
+
+    drawingViewModels = true;
+    BuildGpuModels();
+    drawingViewModels = false;
+
+    SetMaskWrites(true);
+    state.stencilTest = true;
+    state.stencilWriteMask = 0xFF;
+    state.stencilCompare = VK_COMPARE_OP_ALWAYS;
+    state.stencilReference = 1;
+    state.stencilCompareMask = 0xFF;
+    state.stencilFail = state.stencilDepthFail = VK_STENCIL_OP_KEEP;
+    state.stencilPass = VK_STENCIL_OP_REPLACE;
+
+    state.depthTest = true;
+    state.depthWrite = true;
+    state.depthCompare = VK_COMPARE_OP_GREATER;
+    state.blend = true;
+    state.blendFunc = Blend::Alpha;
+    DrawGpuModels();
+
+    // Draw Only To Mask ones, as DrawMaskOnlyPass does the world's.
+    if (maskFrameActive && maskOnlyIn[static_cast<int>(MaskSource::Models)]) {
+        SetInt("uMaskPass", 1);
+        SetInt("uMaskGhost", 0);
+        state.depthWrite = false;
+        state.depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
+        DrawGpuModels();
+        SetInt("uMaskPass", 0);
+        state.depthWrite = true;
+        state.depthCompare = VK_COMPARE_OP_GREATER;
+    }
+
+    state.blend = false;
+    state.stencilPass = VK_STENCIL_OP_KEEP;
+    state.stencilTest = false;
+    SetMaskWrites(false);
+    SetSceneCamera(camera, eye);
+
+    viewModelsDrawn = true;
+}
+
+void Vulkan::TestViewModelStencil(const bool on) {
+    state.stencilTest = on;
+    if (!on) return;
+    state.stencilCompare = VK_COMPARE_OP_EQUAL;
+    state.stencilReference = 0;
+    state.stencilCompareMask = 0xFF;
+    state.stencilFail = state.stencilDepthFail = state.stencilPass = VK_STENCIL_OP_KEEP;
 }
 
 void Vulkan::DrawMaskOnlyPass() {
@@ -336,9 +418,7 @@ void Vulkan::DrawMaskOnlyPass() {
     UseAtlasSampling(TextureUse::Walls);
     DrawWallPieces();
 
-    state.cull = true;
     DrawGpuModels();
-    state.cull = false;
 
     SetInt("renderMode", RENDER_SPRITE);
     UseAtlasSampling(TextureUse::Sprites);
@@ -390,7 +470,7 @@ void Vulkan::CollectWallSeenPass() {
 
 void Vulkan::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye) {
     WallSeenSlot& slot = wallSeenSlots[frameIndex];
-    if (slot.inFlight || builtWallCount == 0) return;
+    if (slot.inFlight || builtWallCount == 0 || !AnyUnseenWallInView()) return;
 
     if (!InitWallSeenPass()) {
         MarkVisibleWallsSeen();
@@ -423,6 +503,7 @@ void Vulkan::DrawWallSeenPass(const ComponentCamera& camera, const Vector3& eye)
     SetInt("uTextureCount", static_cast<int>(textureRegions.size()));
     SetFloat("uTexelsPerUnit", ProjectManager::GetTexelsPerUnit());
     SetInt("renderMode", RENDER_WALL);
+    SetInt("uNoBackfaceCulling", DrawnBackfaces(LevelManager::CurrentLevel().rendererSettings));
     SetWallCulling();
     BindStorage(BINDING_WALL_SEEN, slot.buffer.address);
 
@@ -537,6 +618,15 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
     }
 
     {
+        ZoneScopedN("Lights");
+        ProfileZone("lights");
+        BuildGpuLights(renderCameraTransform.position);
+        lightAddress = gpuLights.empty() ? 0 : UploadFrame(gpuLights.data(), gpuLights.size() * sizeof(GpuLight));
+        lightListAddress = gpuLights.empty() ? 0 : UploadFrame(gpuLightLists.data(), gpuLightLists.size() * sizeof(gpuLightLists[0]));
+        BuildUILights(level, *camera, renderCameraTransform);
+    }
+
+    {
         ZoneScopedN("Upload GPU Sectors");
         ProfileZone("flats");
 
@@ -554,6 +644,7 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
     }
 
     SetupSceneShader(level, *camera, renderCameraTransform.position);
+    if (DrawShadows()) SetupSceneShader(level, *camera, renderCameraTransform.position);
     DrawSceneGeometry();
 
     {
@@ -600,8 +691,13 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
     }
 
     if (postShaders) {
+        DrawViewModels(level, *camera, renderCameraTransform.position);
+
         // UI ticked "Affected by Post Shaders" goes under them with the world.
         if (drawUI) DrawLevelUI(level, nullptr, static_cast<int>(UIPass::AffectedByPostShaders));
+
+        // The world's depth back, for the shaders and the editor's overlays.
+        if (viewModelsDrawn) SwapPostViewModelDepth();
 
         ProfileZone("post_shaders");
         RunPostShaders(*camera, renderCameraTransform.position);
@@ -621,7 +717,6 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
                 state.depthTest = true;
 
                 SetInt("renderMode", RENDER_COLLIDER);
-                Draw(VK_PRIMITIVE_TOPOLOGY_LINE_LIST, static_cast<uint32_t>(colliderCount * COLLIDER_VERTICES_PER_COLLIDER));
                 Draw(VK_PRIMITIVE_TOPOLOGY_LINE_LIST, static_cast<uint32_t>(colliderCount * COLLIDER_VERTICES_PER_COLLIDER));
             }
         }
@@ -692,9 +787,15 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
 #else
     (void)renderDebug;
 #endif
+    // Last before the UI: they take over the depth buffer.
+    if (!postShaders) DrawViewModels(level, *camera, renderCameraTransform.position);
+    else if (viewModelsDrawn) SwapPostViewModelDepth();
+
     if (drawUI) DrawLevelUI(level, automapFrame, static_cast<int>(postShaders ? UIPass::NotAffectedByPostShaders : UIPass::All));
 
     if (postShaders) {
+        if (viewModelsDrawn) SwapPostViewModelDepth();
+
         ProfileZone("post_shaders");
         EndPostFrame();
     }
@@ -719,11 +820,17 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
         ProfileZone("ui");
 
         state.depthTest = false;
-        state.cull = false;
+        state.cull = VK_CULL_MODE_NONE;
         state.blend = true;
         state.blendFunc = Blend::Alpha;
 
         UseProgram(uiProgram.get());
+
+        SetVec2("uViewTan", uiLights.viewTan.x, uiLights.viewTan.y);
+        SetVec3("uSectorLoss", uiLights.sectorLoss.x, uiLights.sectorLoss.y, uiLights.sectorLoss.z);
+        SetInt("uLightCount", uiLights.count);
+        SetInt("uLightSteps", level.rendererSettings.lightSteps);
+        if (uiLights.count > 0) SetVec4Array("uLights", &uiLights.lights[0].x, uiLights.count * 3);
 
         // Once a frame: the pass after the post shaders reuses them.
         if (pass != UIPass::NotAffectedByPostShaders) UISystem::UpdateAllTransforms(level, screenWidth, screenHeight);
@@ -740,7 +847,7 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
             DrawEditor2D(*automap);
             automap = nullptr;
             state.depthTest = false;
-            state.cull = false;
+            state.cull = VK_CULL_MODE_NONE;
             spriteStateSet = false;
         };
 
@@ -752,6 +859,8 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
 
                 const std::optional<UISpriteDraw> draw = PrepareUISprite(level, sprite);
                 if (!draw) return;
+
+                TestViewModelStencil(IsBehindViewModels(sprite.drawOrder));
 
                 if (!spriteStateSet) {
                     state.blend = true;
@@ -767,11 +876,13 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
                 SetInt("uMaskGhost", useEditorCamera && !maskFrameActive ? 1 : 0);
                 SetMaskWrites(pass == UIPass::AffectedByPostShaders);
 
+                SetInt("uLit", uiLights.active && MaterialIO::IsMaterial(*draw->texture) ? 1 : 0);
                 DrawUIRectangle(draw->image, draw->color255, draw->rotation, *draw->texture);
 
                 SetMaskWrites(false);
                 // Other UI rectangles (the loading screen) have none.
                 SetInt("uShaderMask", 0);
+                SetInt("uLit", 0);
             },
             [&](const ComponentUIText& text) {
                 if (text.drawOrder >= 0) drawAutomap();
@@ -788,17 +899,21 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
                 if (spriteStateSet) state.blend = false;
                 spriteStateSet = false;
 
+                TestViewModelStencil(IsBehindViewModels(text.drawOrder));
                 RenderUIText(text, level.ShownUIText(text), *transform);
             });
 
         drawAutomap();
 
+        TestViewModelStencil(false);
         state.blend = false;
     }
 }
 
 void Vulkan::DrawLoadingScreen(Level& uiLevel) {
     if (!UpdateScreenSize()) return;
+    uiLights = {}; // the last level's
+    viewModelsDrawn = false;
 
     SetViewport(screenWidth, screenHeight);
     ClearColor({0.0f, 0.0f, 0.0f, 1.0f});
@@ -833,7 +948,7 @@ void Vulkan::DrawGatewayBox(const Gateways::Opening& opening, const float depthB
     SetInt("renderMode", RENDER_GATEWAY);
 
     state.blend = false;
-    state.cull = false;
+    state.cull = VK_CULL_MODE_NONE;
 
     // The opening's own wall is drawn whole: the box is pulled a little
     // toward the camera so it covers it there (reverse Z: nearer is greater).
@@ -1036,7 +1151,7 @@ void Vulkan::DrawScreenRectangle(const Vector2 position, const Vector2 size, con
     Program* previous = program;
 
     state.depthTest = false;
-    state.cull = false;
+    state.cull = VK_CULL_MODE_NONE;
     state.blend = true;
     state.blendFunc = Blend::Alpha;
 

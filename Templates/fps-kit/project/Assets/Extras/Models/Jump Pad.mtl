@@ -1,0 +1,10 @@
+newmtl side
+Ka 1 1 1
+Kd 1 1 1
+map_Kd Jump Pad side.png
+
+newmtl top
+Ka 1 1 1
+Kd 1 1 1
+map_Kd Jump Pad top.png
+

@@ -5,10 +5,9 @@
 --
 -- Why this is a script: no dispatch can aim a shot at something that moves.
 --
--- Whoever fires it spawns the prefab, then leaves it its orders in a shared table,
--- because a new entity's scripts don't start until the next frame:
---     Global.LaunchOrders[shot.id] = { owner = owner, direction = direction }
--- (see Weapon.lua and Enemies/DoomMonster.lua). Target is optional, only
+-- Whoever fires it spawns the prefab, then leaves it its orders (see Spawn.lua):
+--     Spawn.Give(shot, { owner = owner, direction = direction })
+-- (see Weapons/Attacks.lua and Enemies/Monsters/Monster.lua). Target is optional, only
 -- Homing uses it. An optional velocity (units per second) replaces direction and
 -- speed: Doom's monsters aim their missiles up or down on top of their speed.
 --
@@ -36,9 +35,8 @@ local tic = 0
 
 -- Picks up the orders left by whoever fired it.
 function Start()
-    local orders = Global.LaunchOrders and Global.LaunchOrders[entity.id]
+    local orders = Spawn.Take(entity)
     if orders == nil then return end
-    Global.LaunchOrders[entity.id] = nil
     owner = orders.owner
     target = orders.target
     direction = mathT.Vector3Normalize(orders.direction)
@@ -48,11 +46,6 @@ end
 local function Velocity()
     if velocity == nil then velocity = direction * speed end
     return velocity
-end
-
--- The middle of the sprite: the Transform's position is at the sprite's bottom.
-local function Centre()
-    return entity.transform.position + Vector3(0, entity.boxSize.y * 0.5, 0)
 end
 
 -- A damage roll. With damageMultipleOf, only multiples of it (Doom's 1d8 x damage).
@@ -66,10 +59,11 @@ local function RollDamage()
 end
 
 local function Explode(hit)
-    local at = Centre()
+    local at = Aim.Centre(entity)
 
     if hit ~= nil then
         -- Back out of the wall, so the flash isn't drawn inside it.
+        local struck = at
         at = hit.position - direction * 8
 
         -- Monsters of one kind never hurt each other with missiles, as in Doom.
@@ -78,20 +72,17 @@ local function Explode(hit)
         if hit.entity ~= nil and ownerAlive and Global.SameSpecies ~= nil and Global.SameSpecies(owner, hit.entity) then sameKind = true end
         if hit.entity ~= nil and not sameKind then
             -- Shoved away from where it struck, not from whoever fired it.
-            Global.ApplyDamage(hit.entity, RollDamage(), owner, Centre())
+            new Hit(RollDamage(), owner, struck):Deal(hit.entity)
         end
     end
 
     if impactPrefab ~= nil then
         local impact = Game.CreateEntity(impactPrefab)
-        impact.transform.position = at - Vector3(0, impact.boxSize.y * 0.5, 0)
+        Aim.PutCentreAt(impact, at)
 
         -- An explosion wants to know who to blame for what it hits, and the SKAG's
         -- spray which way the shot was flying.
-        Global.BlastAttackers = Global.BlastAttackers or {}
-        Global.BlastAttackers[impact.id] = owner
-        Global.BlastDirections = Global.BlastDirections or {}
-        Global.BlastDirections[impact.id] = direction
+        Spawn.Give(impact, { owner = owner, direction = direction })
     end
 
     entity:Destroy()
@@ -125,7 +116,7 @@ function Update()
 
     -- Homing: bend a little toward the target each frame.
     if homing > 0 and tracerTics <= 0 and target ~= nil and target.isValid then
-        local wanted = mathT.Vector3Normalize(target.transform.position + Vector3(0, 32, 0) - Centre())
+        local wanted = mathT.Vector3Normalize(target.transform.position + Vector3(0, 32, 0) - Aim.Centre(entity))
         local turn = math.min(1, mathT.DegToRad(homing) * dt)
         direction = mathT.Vector3Normalize(direction + (wanted - direction) * turn)
         velocity = direction * Velocity().length
@@ -135,10 +126,11 @@ function Update()
     direction = mathT.Vector3Normalize(v)
     local step = v.length * dt
     local ignored = owner ~= nil and owner.isValid and owner.id or 0
+    local centre = Aim.Centre(entity)
     -- A ball touches a wall when its centre is `radius` away from it.
-    local hit = Game.Raycast(Centre(), direction, step + 4 + radius, ignored, true, RayType.Bullet)
+    local hit = Game.Raycast(centre, direction, step + 4 + radius, ignored, true, RayType.Bullet)
     if radius > 0 then
-        local touched = TouchAlong(Centre(), step, ignored, hit and hit.distance or nil)
+        local touched = TouchAlong(centre, step, ignored, hit and hit.distance or nil)
         if touched ~= nil then hit = touched end
     end
     if hit ~= nil then

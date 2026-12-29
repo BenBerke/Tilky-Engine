@@ -2496,6 +2496,10 @@ namespace MapEditorInternal {
         // positions, swapped along with the step's own state.
         std::optional<EntityTransformUndo> carriedEntities;
 
+        // Set on geometry steps that change entities in other ways too: all
+        // of them, swapped along with the step's own state.
+        std::optional<EntitiesSnapshot> withEntities;
+
         // The UI layout the step was made in (the UI editor editing one), 0
         // for the level. Undoing it edits that layout, and shows it.
         std::uint64_t uiLayout = 0;
@@ -2521,6 +2525,9 @@ namespace MapEditorInternal {
     // remove snaps too (pasting a snapped entity).
     void PushEntitiesUndo(EntitiesSnapshot before, const char* labelKey, int count = 0,
                           std::optional<WallSnap::Snaps> wallSnapsBefore = std::nullopt);
+    // Runs what was picked in an entity inspector's prefab menus, as one undo
+    // step. True when there was something: entities may be gone or moved.
+    bool RunPrefabActionWithUndo();
     void PushEntityPositionsUndo(EntityTransformUndo before, const char* labelKey, int count = 0);
 
     [[nodiscard]] CommentsSnapshot CaptureCommentsSnapshot();

@@ -6,9 +6,9 @@
 -- Why this is a script: physics bodies don't bounce. Each frame it casts a short ray
 -- along the way it's about to go, so it can't skip through a thin wall.
 --
--- Whoever throws it spawns the prefab and leaves its orders in a shared table, because a
--- new entity's scripts don't start until the next frame (see QuickActions.lua):
---     Global.LaunchOrders[grenade.id] = { owner = owner, velocity = velocity }
+-- Whoever throws it spawns the prefab and leaves its orders (see Spawn.lua and
+-- QuickActions.lua):
+--     Spawn.Give(grenade, { owner = owner, velocity = velocity })
 
 public number fuse = 2.5            -- seconds until it goes off
 public number gravity = 1040        -- units per second, each second
@@ -25,31 +25,18 @@ local age = 0
 local resting = false
 
 function Start()
-    local orders = Global.LaunchOrders and Global.LaunchOrders[entity.id]
+    local orders = Spawn.Take(entity)
     if orders == nil then return end
-    Global.LaunchOrders[entity.id] = nil
     owner = orders.owner
     velocity = orders.velocity
-end
-
--- The Transform's position is at the sprite's bottom.
-local function Centre()
-    return entity.transform.position + Vector3(0, entity.boxSize.y * 0.5, 0)
-end
-
-local function PutCentreAt(point)
-    entity.transform.position = point - Vector3(0, entity.boxSize.y * 0.5, 0)
 end
 
 local function Explode()
     if explosionPrefab ~= nil then
         local blast = Game.CreateEntity(explosionPrefab)
-        PutCentreAt(Centre())
-        blast.transform.position = Centre() - Vector3(0, blast.boxSize.y * 0.5, 0)
-
+        Aim.PutCentreAt(blast, Aim.Centre(entity))
         -- An explosion wants to know who to blame for what it hits.
-        Global.BlastAttackers = Global.BlastAttackers or {}
-        Global.BlastAttackers[blast.id] = owner
+        Spawn.Give(blast, { owner = owner })
     end
     entity:Destroy()
 end
@@ -62,7 +49,7 @@ local function Bounce(hit)
     -- Split the speed into straight off the surface and along it, and lose some of each.
     local along = velocity - normal * into
     velocity = along * rollFriction - normal * (into * bounciness)
-    PutCentreAt(hit.position + normal * radius)
+    Aim.PutCentreAt(entity, hit.position + normal * radius)
 
     if speed > 100 then Audio.PlayAt(bounceSound, hit.position, math.min(1, speed / 480)) end
 
@@ -111,7 +98,7 @@ function Update()
     if step <= 0 then return end
 
     local ignored = owner ~= nil and owner.isValid and owner.id or entity.id
-    local hit = Game.Raycast(Centre(), velocity, step + radius, ignored, true)
+    local hit = Game.Raycast(Aim.Centre(entity), velocity, step + radius, ignored, true)
     if hit ~= nil and (hit.entity == nil or hit.entity.id ~= entity.id) then
         Bounce(hit)
     else

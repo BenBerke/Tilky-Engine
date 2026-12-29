@@ -22,6 +22,24 @@ These are on the **Player Controller** component. The defaults are Doom's, excep
 The tallest step the player can climb is **Step Height** on the **Collider**. View bob and everything else about how it feels is on
 [page 18](18-Tune-The-Feel.md).
 
+## Play in 3rd person
+
+**Prefabs/Player/Third Person Player** is the same player seen from behind. It runs the same scripts, so weapons, pickups, keys and
+cheats all work. Copy **Third Person Blank Base Level** to start with it. That level also uses the **Third Person HUD** layout.
+
+| On the prefab | What it does |
+|---|---|
+| **Player Controller > View** and the camera fields under it | How far back, how high and how far to the right the camera is |
+| **Flipbook** | The list of animations. The Player Controller plays **Idle**, **Walk**, **Run**, **Jump** and **Fall**. |
+| **ThirdPersonBody** script | Plays **Attack**, **Melee**, **Pain**, **Death** and **Dead** |
+
+Shots leave from the player's body and go to what the crosshair is on. The player's picture always holds the same gun, so the HUD shows
+the weapon you have up beside the grenades. To give a new weapon a picture there, set **Icon Picture** on its prefab in
+`Prefabs/Weapons/In Hand`.
+
+A change to the **Player** prefab doesn't reach the **Third Person Player**. Make it on both if your game uses both. The example
+levels use the 1st person one.
+
 ## Events and dispatches
 
 The player has 79 dispatches. Most only set one variable, and they come in named groups. The player's events run some of
@@ -81,15 +99,21 @@ Each key has two dispatches on the player. One adds a tag such as `RedKey`, whic
 
 **To add a green key:**
 
-1. Add the tag `GreenKey` and the variable `HasGreenKey` in **Project Settings**.
-2. On the player, duplicate both **Get Red Key** dispatches. Name them **Get Green Key**, and pick the new tag and variable.
-3. Add a **New Level** dispatch that sets `HasGreenKey` to 0.
-4. Duplicate `Prefabs/Pickups/Keys/Red Key`, change its sprite, and make it call **Get Green Key**.
-5. On a door, set **Required Tag** to `GreenKey`.
+1. In **Project Settings > Tags**, add `GreenKey`. In **Project Settings > Global Event Variables**, add `HasGreenKey` with the value 0.
+2. Double-click `Prefabs/Player/Player` and open **Dispatches**. Add two dispatches and change the **Name** of both to `Get Green Key`:
+   - **Add / Remove Tag**, which adds the tag `GreenKey`. Doors check this tag.
+   - **Set Variable**, which sets `HasGreenKey` to 1. The HUD checks this variable.
+3. Add another **Set Variable** dispatch named `New Level` that sets `HasGreenKey` to 0. It takes the key away when the next level starts. Press
+   **Ctrl + S**.
+4. In the Asset Browser, right-click `Prefabs/Pickups/Keys/Red Key`, choose **Duplicate** and name it `Green Key`. Open it and change its
+   **Sprite**. In its events and dispatches, change `Get Red Key` to `Get Green Key`, and change the text of its message.
+5. Place the key in your level. On the door that needs it, open the **Door** dispatch, tick **Locked** and set **Required Tag** to `GreenKey`.
+   [Page 6](06-Doors.md#lock-it-with-a-key) shows how to lock a door.
 6. Add an icon to the HUD, as on [page 15](15-Change-The-UI.md#add-a-key-icon).
 
-**To keep keys between levels,** delete the three key dispatches from **New Level**. Then add three **On Start** events, each with a
-condition such as `HasRedKey` equals 1, that call **Get Red Key** and so on. The player is a new entity in every level, so it needs
+**To keep keys between levels,** delete the three key dispatches from **New Level**. Then add three **On Start** events
+to the player, one for each key. In the first, set **Condition** to `HasRedKey` equals 1, set **Tag** to **(no tag)**, click **+ Add Direct
+Call** and choose `Get Red Key`. Do the same for the other two keys. The player is a new entity in every level, so it needs
 its tag again.
 
 ## Powerups

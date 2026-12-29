@@ -159,56 +159,88 @@ namespace LevelManager {
         for (Dispatch& dispatch : level.worldSettings.dispatches) f(dispatch);
     }
 
+    // Calls f(text) for script fields and Change Component Field values that hold a text
+    // or an asset. They can name any asset by its path. Not for scripts,
+    // whose names have no extension: those could be any text.
+    template <typename F>
+    void ForEachFieldText(Level& level, F&& f) {
+        const auto visit = [&](ScriptAttachmentData& script) {
+            for (auto& [name, value] : script.publicValues)
+                ForEachScriptValue(value, [&f](ScriptValue& each) {
+                    if (AssetRefValue* asset = std::get_if<AssetRefValue>(&each)) f(asset->path);
+                    else if (std::string* text = std::get_if<std::string>(&each)) f(*text);
+                });
+        };
+        for (ComponentScript& script : level.scripts.components) visit(script);
+        for (Sector& sector : level.sectors) for (SectorScript& script : sector.scripts) visit(script);
+        ForEachDispatch(level, [&](Dispatch& dispatch) {
+            if (auto* setField = std::get_if<PayloadDispatchEntitySetField>(&dispatch.payload)) f(setField->value.text);
+        });
+    }
+
+    void RenameInFieldTexts(Level& level, const std::string& oldReference, const std::string& newReference) {
+        ForEachFieldText(level, [&](std::string& text) { if (text == oldReference) text = newReference; });
+    }
+
     void RenameTextureReference(const std::string& oldReference, const std::string& newReference) {
         if (!HasCurrentLevel()) return;
-
         Level& level = CurrentLevel();
+        ReplaceTextureReference(level, oldReference, newReference);
+        // The 2D map's own picture keeps showing the file it was given.
+        if (level.backgroundImage.texture == oldReference) level.backgroundImage.texture = newReference;
+    }
 
-        for (Wall& wall : level.walls) {
-            wall.top.texture.ReplaceTexture(oldReference, newReference);
-            wall.bottom.texture.ReplaceTexture(oldReference, newReference);
-            wall.middle.texture.ReplaceTexture(oldReference, newReference);
-        }
+    int ReplaceTextureReference(Level& level, const std::string& oldReference, const std::string& newReference) {
+        int replaced = 0;
+        const auto replace = [&](std::string& texture) {
+            if (texture != oldReference) return;
+            texture = newReference;
+            ++replaced;
+        };
+        const auto replaceInSurface = [&](SurfaceTexture& surface) {
+            for (TextureFrame& frame : surface.frames) replace(frame.texture);
+        };
+
+        for (Wall& wall : level.walls)
+            for (SurfaceTexture* surface : {&wall.top.texture, &wall.bottom.texture, &wall.middle.texture}) replaceInSurface(*surface);
 
         for (ComponentParticleEmitter& emitter : level.particleEmitters.components) {
-            for (std::string& texture : emitter.textures) if (texture == oldReference) texture = newReference;
-            for (std::string& texture : emitter.stainTextures) if (texture == oldReference) texture = newReference;
+            for (std::string& texture : emitter.textures) replace(texture);
+            for (std::string& texture : emitter.stainTextures) replace(texture);
         }
 
-        for (Sector& sector : level.sectors)
+        for (Sector& sector : level.sectors) {
             for (SectorFloor& floor : sector.floors) {
-                floor.floor.texture.ReplaceTexture(oldReference, newReference);
-                floor.ceiling.texture.ReplaceTexture(oldReference, newReference);
+                replaceInSurface(floor.floor.texture);
+                replaceInSurface(floor.ceiling.texture);
             }
+        }
+
+        ForEachFieldText(level, replace);
 
         for (ComponentSprite& sprite : level.sprites.components)
-            for (std::string& fileName : sprite.textureFileNames)
-                if (fileName == oldReference) fileName = newReference;
+            for (std::string& fileName : sprite.textureFileNames) replace(fileName);
 
-        for (ComponentUISprite& uiSprite : level.ui_sprites.components)
-            if (uiSprite.texture == oldReference) uiSprite.texture = newReference;
+        for (ComponentUISprite& uiSprite : level.ui_sprites.components) replace(uiSprite.texture);
 
         for (ComponentUIButton& button : level.ui_buttons.components)
-            for (std::string* texture : {&button.normalTexture, &button.hoverTexture, &button.pressedTexture, &button.disabledTexture})
-                if (*texture == oldReference) *texture = newReference;
+            for (std::string* texture : {&button.normalTexture, &button.hoverTexture, &button.pressedTexture, &button.disabledTexture}) replace(*texture);
 
         for (ComponentUIToggle& toggle : level.ui_toggles.components)
             for (UIToggleLooks* looks : {&toggle.off, &toggle.on})
-                for (std::string* texture : {&looks->normalTexture, &looks->hoverTexture, &looks->pressedTexture, &looks->disabledTexture})
-                    if (*texture == oldReference) *texture = newReference;
+                for (std::string* texture : {&looks->normalTexture, &looks->hoverTexture, &looks->pressedTexture, &looks->disabledTexture}) replace(*texture);
 
-        if (level.worldSettings.messageStyle.backgroundTexture == oldReference)
-            level.worldSettings.messageStyle.backgroundTexture = newReference;
+        if (level.worldSettings.messageStyleOverride) replace(level.worldSettings.messageStyleOverride->backgroundTexture);
+        replace(level.sky.texture);
+        for (std::string& face : level.sky.cubemapFaces) replace(face);
 
         ForEachDispatch(level, [&](Dispatch& dispatch) {
-            if (auto* line = std::get_if<PayloadDispatchLineSetTexture>(&dispatch.payload); line && line->texture == oldReference)
-                line->texture = newReference;
-            if (auto* sector = std::get_if<PayloadDispatchSectorSetTexture>(&dispatch.payload); sector && sector->texture == oldReference)
-                sector->texture = newReference;
+            if (auto* line = std::get_if<PayloadDispatchLineSetTexture>(&dispatch.payload)) replace(line->texture);
+            if (auto* sector = std::get_if<PayloadDispatchSectorSetTexture>(&dispatch.payload)) replace(sector->texture);
             if (auto* sprite = std::get_if<PayloadDispatchEntitySetSprite>(&dispatch.payload))
-                for (std::string& texture : sprite->textures)
-                    if (texture == oldReference) texture = newReference;
+                for (std::string& texture : sprite->textures) replace(texture);
         });
+        return replaced;
     }
 
     void RenameSoundReference(const std::string& oldReference, const std::string& newReference) {
@@ -239,15 +271,14 @@ namespace LevelManager {
                 rename(lift->stopSound);
                 rename(lift->lockedSound);
             }
-
-            // Only an Audio Source's sound field holds a sound (EventFields.hpp).
-            if (auto* setField = std::get_if<PayloadDispatchEntitySetField>(&dispatch.payload);
-                setField && setField->component == FieldComponent::AUDIO_SOURCE && setField->field == "sound")
-                rename(setField->value.text);
         });
+
+        RenameInFieldTexts(level, oldReference, newReference);
 
         for (std::string& track : level.worldSettings.music.tracks)
             if (track == oldReference) track = newReference;
+
+        if (level.worldSettings.messageStyleOverride) rename(level.worldSettings.messageStyleOverride->typingSound);
 
         for (ComponentUIButton& button : level.ui_buttons.components) {
             rename(button.hoverSound);
@@ -278,6 +309,13 @@ namespace LevelManager {
         });
     }
 
+    void RenameLevelReference(const std::string& oldName, const std::string& newName) {
+        if (!HasCurrentLevel()) return;
+        ForEachDispatch(CurrentLevel(), [&](Dispatch& dispatch) {
+            if (auto* load = std::get_if<PayloadDispatchLoadLevel>(&dispatch.payload); load && load->levelName == oldName) load->levelName = newName;
+        });
+    }
+
     void RenameModelReference(const std::string& oldReference, const std::string& newReference) {
         if (!HasCurrentLevel()) return;
 
@@ -285,6 +323,11 @@ namespace LevelManager {
 
         for (ComponentModel& model : level.models.components)
             if (model.fileName == oldReference) model.fileName = newReference;
+
+        for (ComponentCollider& collider : level.colliders.components)
+            if (collider.meshFile == oldReference) collider.meshFile = newReference;
+
+        RenameInFieldTexts(level, oldReference, newReference);
     }
 
     void RenameFontReference(const std::string& oldReference, const std::string& newReference) {
@@ -295,22 +338,32 @@ namespace LevelManager {
         for (ComponentUIText& text : level.ui_texts.components)
             if (text.font == oldReference) text.font = newReference;
 
-        if (level.worldSettings.messageStyle.font == oldReference) level.worldSettings.messageStyle.font = newReference;
+        if (std::optional<MessageStyle>& style = level.worldSettings.messageStyleOverride; style && style->font == oldReference)
+            style->font = newReference;
+
+        RenameInFieldTexts(level, oldReference, newReference);
     }
 
     void RenamePrefabReference(const std::string& oldReference, const std::string& newReference) {
-        if (!HasCurrentLevel()) return;
+        if (HasCurrentLevel()) RenamePrefabReference(CurrentLevel(), oldReference, newReference);
+    }
 
-        Level& level = CurrentLevel();
+    bool RenamePrefabReference(Level& level, const std::string& oldReference, const std::string& newReference) {
+        bool renamed = false;
+        const auto rename = [&](std::string& reference) {
+            if (reference != oldReference) return;
+            reference = newReference;
+            renamed = true;
+        };
 
-        for (Entity& entity : level.entities)
-            if (entity.prefabLink.prefab == oldReference) entity.prefabLink.prefab = newReference;
+        for (Entity& entity : level.entities) rename(entity.prefabLink.prefab);
 
         // Entity fields holding the prefab.
         const auto renameInScript = [&](ScriptAttachmentData& script) {
             for (auto& [name, value] : script.publicValues)
-                if (EntityRefValue* entityRef = std::get_if<EntityRefValue>(&value); entityRef != nullptr && entityRef->prefab == oldReference)
-                    entityRef->prefab = newReference;
+                ForEachScriptValue(value, [&rename](ScriptValue& each) {
+                    if (EntityRefValue* entityRef = std::get_if<EntityRefValue>(&each)) rename(entityRef->prefab);
+                });
         };
 
         for (ComponentScript& script : level.scripts.components) renameInScript(script);
@@ -319,11 +372,13 @@ namespace LevelManager {
             for (SectorScript& script : sector.scripts) renameInScript(script);
 
         ForEachDispatch(level, [&](Dispatch& dispatch) {
-            if (auto* spawn = std::get_if<PayloadDispatchSpawnPrefab>(&dispatch.payload); spawn && spawn->prefab == oldReference)
-                spawn->prefab = newReference;
-            if (auto* emit = std::get_if<PayloadDispatchEmitParticles>(&dispatch.payload); emit && emit->prefab == oldReference)
-                emit->prefab = newReference;
+            if (auto* spawn = std::get_if<PayloadDispatchSpawnPrefab>(&dispatch.payload)) rename(spawn->prefab);
+            if (auto* emit = std::get_if<PayloadDispatchEmitParticles>(&dispatch.payload)) rename(emit->prefab);
         });
+
+        ForEachFieldText(level, rename);
+
+        return renamed;
     }
 
     void RenameFlipbookReference(const std::string& oldReference, const std::string& newReference) {
@@ -341,22 +396,13 @@ namespace LevelManager {
             for (std::string* reference : {&ai.walkFlipbook, &ai.attackFlipbook, &ai.dieFlipbook})
                 if (*reference == oldReference) *reference = newReference;
 
-        // Scripts hold flipbooks in FlipbookAsset fields. Only a path ending
-        // in .fpk can be one, so a texture field with the same text can't match.
-        const auto renameInScript = [&](ScriptAttachmentData& script) {
-            for (auto& [name, value] : script.publicValues)
-                if (AssetRefValue* asset = std::get_if<AssetRefValue>(&value); asset != nullptr && asset->path == oldReference)
-                    asset->path = newReference;
-        };
-
-        for (ComponentScript& script : level.scripts.components) renameInScript(script);
-
-        for (Sector& sector : level.sectors)
-            for (SectorScript& script : sector.scripts) renameInScript(script);
+        RenameInFieldTexts(level, oldReference, newReference);
     }
 
     void RenameModelAnimationReference(const std::string& oldReference, const std::string& newReference) {
         if (!HasCurrentLevel()) return;
+
+        RenameInFieldTexts(CurrentLevel(), oldReference, newReference);
 
         for (ComponentModelAnimation& animation : CurrentLevel().modelAnimations.components) {
             if (animation.animationFile == oldReference) animation.animationFile = newReference;
@@ -366,20 +412,6 @@ namespace LevelManager {
     }
 
     void RenameShaderReference(const std::string& oldReference, const std::string& newReference) {
-        if (!HasCurrentLevel()) return;
-
-        Level& level = CurrentLevel();
-
-        // Only a path ending in .glsl can be a Shader field's value.
-        const auto renameInScript = [&](ScriptAttachmentData& script) {
-            for (auto& [name, value] : script.publicValues)
-                if (AssetRefValue* asset = std::get_if<AssetRefValue>(&value); asset != nullptr && asset->path == oldReference)
-                    asset->path = newReference;
-        };
-
-        for (ComponentScript& script : level.scripts.components) renameInScript(script);
-
-        for (Sector& sector : level.sectors)
-            for (SectorScript& script : sector.scripts) renameInScript(script);
+        if (HasCurrentLevel()) RenameInFieldTexts(CurrentLevel(), oldReference, newReference);
     }
 }

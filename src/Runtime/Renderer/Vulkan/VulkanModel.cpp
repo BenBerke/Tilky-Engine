@@ -279,8 +279,9 @@ void Vulkan::BuildGpuModels() {
     ClearMaskOnly(MaskSource::Models);
 
     // Entities are grouped per asset so each mesh is drawn once, instanced,
-    // for every entity that uses its file.
-    std::unordered_map<const ModelAsset*, size_t> batchIndexByAsset;
+    // for every entity that uses its file. Each ModelCulling
+    // needs a draw of its own.
+    std::unordered_map<const ModelAsset*, size_t> batchIndexByAsset[MODEL_CULLING_COUNT];
     std::vector<std::vector<GpuModelInstance>> instancesByBatch;
 
     // The game waits for its models: have them read side by side.
@@ -288,7 +289,7 @@ void Vulkan::BuildGpuModels() {
         for (const ComponentModel& modelComponent : level.models.components) {
             const std::string& file = modelComponent.fileName;
             if (file.empty() || !modelComponent.ownerEnabled || modelAssets.contains(file) || failedModelFiles.contains(file)) continue;
-            if (!IsEntityCulled(*level.transforms.Get(modelComponent.ownerID))) ModelCache::Find(file);
+            if (modelComponent.drawAsViewModel || !IsEntityCulled(*level.transforms.Get(modelComponent.ownerID))) ModelCache::Find(file);
         }
 
     for (const ComponentModel& modelComponent : level.models.components) {
@@ -299,40 +300,33 @@ void Vulkan::BuildGpuModels() {
 
         const ComponentTransform* transform = level.transforms.Get(modelComponent.ownerID);
 
-        if (IsEntityCulled(*transform)) continue;
+        if (SkipsModel(modelComponent, *transform)) continue;
 
         ModelAsset* asset = AcquireModelAsset(modelComponent.fileName);
 
-        if (asset == nullptr) continue;
+        if (asset == nullptr) {
+            shadowCasterLoading |= !failedModelFiles.contains(modelComponent.fileName);
+            continue;
+        }
 
         asset->lastUsedTicks = nowTicks;
 
         // One whose parts are moved (a Model Animation) is drawn by itself.
         const bool posed = modelComponent.pose.parts.size() == asset->draws.size();
         size_t batchIndex = modelBatches.size();
-        if (!posed) batchIndex = batchIndexByAsset.try_emplace(asset, batchIndex).first->second;
+        if (!posed) batchIndex = batchIndexByAsset[static_cast<int>(modelComponent.culling)].try_emplace(asset, batchIndex).first->second;
 
         if (batchIndex == modelBatches.size()) {
             // Bones place a model at rest too.
             const ModelPose& pose = posed ? modelComponent.pose : asset->restPose;
-            modelBatches.push_back({asset, 0, 0, pose.parts.empty() ? -1 : static_cast<int>(modelPartPoses.size()), static_cast<int>(modelBones.size())});
+            modelBatches.push_back({asset, 0, 0, pose.parts.empty() ? -1 : static_cast<int>(modelPartPoses.size()), static_cast<int>(modelBones.size()),
+                                    modelComponent.culling});
             instancesByBatch.emplace_back();
             modelPartPoses.insert(modelPartPoses.end(), pose.parts.begin(), pose.parts.end());
             modelBones.insert(modelBones.end(), pose.bones.begin(), pose.bones.end());
         }
 
-        GpuModelInstance instance = Models::BuildModelInstance(*transform, modelComponent.offset, level, fullbright);
-        // The component's colour tints the sector light, as a sprite's does.
-        instance.color.x *= std::max(modelComponent.color.x, 0.0f);
-        instance.color.y *= std::max(modelComponent.color.y, 0.0f);
-        instance.color.z *= std::max(modelComponent.color.z, 0.0f);
-        instance.color.w = static_cast<float>(EntityMetaData(modelComponent.ownerID));
-        // For the project's vertex shader (Vertex() in Rendering.vs.glsl).
-        const Entity* owner = level.GetEntity(modelComponent.ownerID);
-        instance.info = {owner != nullptr ? owner->state : 0,
-                         owner != nullptr ? PackShaderMask(owner->shaderMask, owner->HasFlag(Entity::EntityFlag::MASK_ONLY), MaskSource::Models) : 0, 0, 0};
-
-        instancesByBatch[batchIndex].push_back(instance);
+        instancesByBatch[batchIndex].push_back(PackModel(modelComponent, *transform));
     }
 
     for (size_t i = 0; i < modelBatches.size(); ++i) {
@@ -359,6 +353,12 @@ void Vulkan::DrawGpuModels() {
     const uint32_t sampler = SAMPLER_MODELS;
 
     for (const ModelBatch& batch : modelBatches) {
+        // Light is blocked from either side, whatever the culling.
+        const ModelCulling culling = shadowPass == nullptr ? batch.culling : ModelCulling::NONE;
+        if (culling == ModelCulling::BOTH) continue;
+
+        state.cull = culling == ModelCulling::NONE ? VK_CULL_MODE_NONE
+                   : culling == ModelCulling::FRONTFACE ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT;
         SetInt("uModelInstanceOffset", batch.firstInstance);
 
         for (size_t i = 0; i < batch.asset->draws.size(); ++i) {
@@ -383,4 +383,6 @@ void Vulkan::DrawGpuModels() {
                         static_cast<uint32_t>(batch.instanceCount));
         }
     }
+
+    state.cull = VK_CULL_MODE_NONE;
 }

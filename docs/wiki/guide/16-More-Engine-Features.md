@@ -20,7 +20,7 @@ This page is a reference. Skim it to see what's possible, and come back when you
 |---|---|
 | **Collide** | Something touches it, or walks into it if it's a trigger |
 | **Change Sector**, **Grounded In Sector** | It enters a sector, or stands on one's floor |
-| **Enabled**, **Disabled**, **Destroyed** | That happens to it |
+| **Enabled**, **Disabled**, **Destroyed** | The entity is enabled, disabled or destroyed |
 | **Target Spotted**, **Target Lost**, **Melee Ready**, **Missile Ready**, **Pain**, **Active**, **Died** | Its **Monster AI** does something |
 | **Pathfinder Arrived**, **Blocked**, **Stuck**, **Started Moving**, **Stopped Moving** | Its **Pathfinder** does something |
 | **Flipbook Finished** | A flipbook that plays once gets to its end |
@@ -47,15 +47,16 @@ This page is a reference. Skim it to see what's possible, and come back when you
 |---|---|
 | **Sectors** | Door, Lift, Raise Stairs, Move to Height, Move floor to ceiling, Move ceiling to floor, Stop Movement, Set Light, Light Effect, Set Texture, Teleport Entities Inside |
 | **Walls and linedefs** | Set Color, Set Texture, Set Collision, Enable / Disable Linedef, Teleport Entity |
-| **Entities** | Enable, Disable, Destroy, Teleport, Move To, Change Velocity, Add / Remove Tag, Enable / Disable Component, Set Sprite, Play Flipbook, Stop Flipbook, Play Model Animation, Stop Model Animation, Set Field, Pathfinder, Monster AI |
+| **Entities** | Enable, Disable, Destroy, Teleport, Move To, Change Velocity, Add / Remove Tag, Enable / Disable Component, Set Sprite, Play Flipbook, Stop Flipbook, Play Model Animation, Stop Model Animation, Change Component Field, Pathfinder, Monster AI |
 | **UI** | Set UI Text, Show Message |
-| **Making things** | Spawn Prefab, Emit Particles, Play Sound, Music, Noise Alert |
+| **Effects and spawning** | Spawn Prefab, Emit Particles, Play Sound, Music, Noise Alert |
 | **The game** | Load Level, Save Game, Load Game, Clear Saved States, Pause Game, Resume Game, Quit Game |
 | **Logic** | Set Variable, Relay, Reset Events, Call Function, Call Lua Function |
 
 A few need explaining:
 
-- **Set Field** changes almost any setting on a component while the game runs, such as a camera's **FOV**. **Over Time** changes it
+- **Change Component Field** changes almost any setting on a component while the game runs, such as a camera's **FOV**: set it,
+  or add, subtract, multiply or divide. **Channels** picks which parts of a position or colour change. **Over Time** changes it
   gradually, at the **Speed** you set, and **Revert** changes it back afterwards.
 - **Move to Height** moves a floor or ceiling anywhere. Its **Move Finished** event tells you when it arrives.
 - **Raise Stairs** turns a row of sectors into stairs, one step at a time.
@@ -70,7 +71,7 @@ A few need explaining:
 | **Name** | What events call it by |
 | **Delay** | Seconds to wait first |
 | **Cooldown** | Seconds before it can run again |
-| **+ Add Next Dispatch** | What to run after it. See [page 9](09-Events-And-Dispatches.md#doing-things-in-order). |
+| **+ Add Next Dispatch** | What to run after it. See [page 9](09-Events-And-Dispatches.md#running-dispatches-in-sequence). |
 
 ## Gateways
 
@@ -96,8 +97,39 @@ Walls have a **Collision Filter** too, which starts by blocking everything.
 
 ## Light
 
-Sectors give off light, and entities don't. To light the area around a lamp, draw a small sector around it and make it brighter.
-The **Light Effect** dispatch makes a sector flicker, pulse or strobe.
+Every sector has a light level of its own, which lights all of it evenly. The **Light Effect** dispatch makes a sector flicker, pulse
+or strobe.
+
+For a lamp, a torch or a flashlight, add a **Light** component to an entity. It lights whatever is around it, in any colour:
+
+1. Lower the sector's light, or you won't see much difference.
+2. Select the lamp's entity, press **Add Component** and pick **Light**.
+3. Change **Range** until it covers the area you want. For a cone instead, set **Type** to **Spot**.
+4. Tick **Cast Shadows** if things should block it. That costs more, so use it for the lamps that matter.
+
+See [Light](../Light.md).
+
+## Materials
+
+A material adds surface effects to a texture, such as a colour tint, bumps, highlights, glowing areas or depth. You can use one
+anywhere you would use a texture.
+
+1. Right-click a picture in the Asset Browser and choose **Create Material**.
+2. Change its settings, and press **Ctrl + S**.
+3. Drag the new `.mat` file onto a wall, floor or sprite.
+
+Bumps and highlights only show where a **Light** component shines. See [Material](../Material.md).
+
+## 3D models
+
+Drag a `.glb` file into the level to place a model. To make it move, right-click the file and choose **Create Model Animation**, then add
+a **Model Animation** component to the entity. For scenery the player can walk on and through, add a **Collider** with its type set
+to **Mesh**. See [Model](../Model.md) and [Model Animation](../ModelAnimation.md).
+
+## Third person
+
+On the player's **Player Controller**, set **View** to **3rd Person**. The camera then follows behind the player, who needs a
+sprite or a model to be seen. See [Third person](../PlayerController.md#third-person).
 
 ## Automap
 
@@ -117,10 +149,13 @@ See [Audio Source](../AudioSource.md).
 A **post shader** changes the finished picture before the HUD is drawn on it. The kit has three, in the `Shaders` folder: the Stealth Worm's
 shimmer, the grey of Invulnerability, and the shimmering weapon of Partial Invisibility.
 
+The Stealth Worm's fuzz shader runs on every level and might slow the game down.
+[Troubleshooting](17-Troubleshooting.md#playing-the-level) says how to turn it off.
+
 An object's **Shader Mask** number, under **Information**, lets a shader affect only that object. With **Draw Only To Mask** ticked, the object isn't
 drawn at all, and only the shader decides what shows there. That's how the Stealth Worm works.
 
-To make one, right-click in the Asset Browser and choose **Create File > Shader > Fragment (Post) Shader**. See [Shaders](../Shaders.md) and the
+To make one, right-click in the Asset Browser and choose **Create > Shaders > Fragment (Post) Shader**. See [Shaders](../Shaders.md) and the
 [Shader Examples](../ShaderExamples.md).
 
 ## Scripts
@@ -133,13 +168,19 @@ The kit's scripts are good to learn from, because each one does a single job and
 | To learn about | Read |
 |---|---|
 | A short, complete script | `Scripts/Level Logic/Teleporter.lua` |
-| Rays and damage | `Scripts/Weapons/Weapon.lua` |
+| Rays and damage | `Scripts/Weapons/Attacks.lua` |
+| Classes | `Scripts/Enemies/Monsters/Imp.lua`, then `Monster.lua` beside it |
 | Moving things | `Scripts/Combat/Projectile.lua` |
 | Hurting everything in an area | `Scripts/Combat/Explosion.lua` |
 | Changing a sector | `Scripts/World/Crusher.lua` |
 
-A script's `public` values show up in the inspector. **Call Lua Function** runs a script's function from an event, and
-`Game.Signal` sets off **Lua Signal** events from a script.
+If you'd rather not type code, a [**Visual Script**](../VisualScripting.md) (**Create > Scripts > Visual Script**) does the same with blocks you connect.
+
+A script's `public` values show up in the inspector, also [lists and dictionaries](../Script.md#lists-and-dictionaries).
+In a Visual Script, pick **List** or **Dictionary** as a variable's type; the blocks for them are in the palette.
+
+**Call Lua Function** runs a script's function from an event, and `Game.Signal` sets off **Lua Signal** events from a
+script.
 
 ## Read more
 

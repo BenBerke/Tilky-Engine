@@ -15,6 +15,7 @@
 #include "Headers/Objects/Types.hpp"
 #include "Headers/Objects/Level.hpp"
 #include "Headers/Runtime/Gameplay/CameraSystem.hpp"
+#include "Headers/Runtime/Gameplay/PlayerCamera.hpp"
 
 namespace {
     // Sounds through gateways. The listener is only ever in one place, so a
@@ -150,9 +151,8 @@ namespace {
         applied.valid = true;
     }
 
-    // The listener hears from the active camera: its entity's position (at
-    // eye height when that entity is the active player), facing where it
-    // looks. With no active camera the listener stays where it was.
+    // The listener hears from the active camera's eye, a player's without the
+    // view bob, facing where it looks. With no active camera the listener stays where it was.
     void UpdateListener(const Level& level) {
         const ComponentCamera* camera = nullptr;
 
@@ -164,13 +164,8 @@ namespace {
 
         if (camera == nullptr) return;
 
-        const ComponentTransform* transform = level.transforms.Get(camera->ownerID);
-        Vector3 position = transform->position;
-
-        const ComponentPlayerController* controller = level.playerControllers.Get(camera->ownerID);
-        if (controller != nullptr && controller->isActive) position.y += controller->EyeHeight();
-
-        const ComponentRigidbody* rigidbody = level.rigidbodies.Get(camera->ownerID);
+        const Vector3 position = PlayerCamera::EyePosition(level, *camera);
+        const ComponentRigidbody* rigidbody = level.rigidbodies.Get(PlayerCamera::BodyOf(level, *camera));
 
         gatewaySound.listener = position;
         gatewaySound.hasListener = true;

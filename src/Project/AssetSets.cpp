@@ -57,7 +57,7 @@ namespace {
     const std::unordered_set<std::string>& KnownExtensions() {
         static const std::unordered_set<std::string> extensions = [] {
             std::unordered_set<std::string> list = {".png", ".jpg", ".jpeg", ".wav", ".mp3", ".ogg", ".flac", ".mid", ".midi", ".lua", ".vscript", ".prefab", ".sectorpreset",
-                                                    ".uilayout", ".fpk", ".modelanim", ".bson", ".ttf", ".otf"};
+                                                    ".uilayout", ".fpk", ".modelanim", ".mat", ".bson", ".ttf", ".otf"};
             for (const std::string& model : ModelLoader::SupportedExtensions()) list.insert(model);
             return list;
         }();
@@ -221,6 +221,18 @@ void SetAlwaysLoaded(const std::string& assetPath, const bool alwaysLoaded) {
     std::ranges::sort(settings.alwaysLoaded);
 }
 
+bool RenameAlwaysLoaded(const std::string& oldPath, const std::string& newPath) {
+    const std::string from = Normalized(oldPath), to = Normalized(newPath);
+    bool changed = false;
+    for (std::string& listed : settings.alwaysLoaded) {
+        if (listed != from && !listed.starts_with(from + "/")) continue;
+        listed = to + listed.substr(from.size());
+        changed = true;
+    }
+    if (changed) std::ranges::sort(settings.alwaysLoaded);
+    return changed;
+}
+
 // ============================================================================
 // Collector
 // ============================================================================
@@ -338,7 +350,7 @@ struct Collector::State {
         const std::string extension = ExtensionOf(file);
 
         if (extension == ".bson" || extension == ".prefab" || extension == ".sectorpreset" || extension == ".uilayout" || extension == ".fpk" ||
-            extension == ".modelanim") {
+            extension == ".modelanim" || extension == ".mat") {
             WalkBson(path);
         }
         else if (extension == ".glsl") {

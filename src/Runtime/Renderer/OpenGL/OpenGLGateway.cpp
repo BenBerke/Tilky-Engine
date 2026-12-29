@@ -45,8 +45,8 @@ void OpenGL::DrawGatewayBox(const Gateways::Opening& opening, const float depthB
     glUniform1i(gatewayFarDepthUniform, farDepth ? 1 : 0);
     glUniform1i(renderModeUniform, RENDER_GATEWAY);
 
-    glDisable(GL_BLEND);
-    glDisable(GL_CULL_FACE);
+    SetBlend(false);
+    SetCullFace(false);
 
     // The opening's own wall is drawn whole: the box is pulled a little
     // toward the camera so it covers it there (reverse Z: nearer is greater).

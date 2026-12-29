@@ -4,8 +4,8 @@
 short sounds that just happen: a gunshot, an explosion, a footstep, a UI click, a pickup jingle.
 
 ```lua
-Audio.PlayAt("Sounds/explosion", entity.transform.position)   -- in the world
-Audio.Play2D("Sounds/UI/click")                                -- the same everywhere
+Audio.PlayAt("Sounds/explosion.wav", entity.transform.position)   -- in the world
+Audio.Play2D("Sounds/UI/click.wav")                                -- the same everywhere
 ```
 
 | Function | |
@@ -28,7 +28,7 @@ Audio.PlayAt(sound, position, [gain], [pitch])
 
 | Parameter | Type | |
 |---|---|---|
-| `sound` | string | A `.wav` path inside `Assets`, extension optional: `"Sounds/explosion"` or `"Sounds/explosion.wav"`. The same as an Audio Source's [`soundFileName`](AudioSource.md#sound-files). |
+| `sound` | string | A path inside `Assets`, **with its extension**: `"Sounds/explosion.wav"`. It can be a `.wav`, `.mp3`, `.ogg`, `.flac`, `.mid` or `.midi`. The same as an Audio Source's [`soundFileName`](AudioSource.md#sound-files). |
 | `position` | `Vector3` | Where in the world the sound plays. |
 | `gain` | number, optional | Volume, `1` by default. `0` is silent; above `1` is louder. Below `0` counts as `0`. |
 | `pitch` | number, optional | `1` by default. `2` is an octave up and twice as fast, `0.5` an octave down. Below `0.01` counts as `0.01`. |
@@ -58,7 +58,7 @@ volume up to the reference distance and silent at the max distance.
 ```lua
 -- Scripts/Barrel.lua: a bang where the barrel was, slightly different each time.
 public function Explode()
-    Audio.PlayAt("Sounds/explosion", entity.transform.position, 1, mathT.RandomF(0.9, 1.1))
+    Audio.PlayAt("Sounds/explosion.wav", entity.transform.position, 1, mathT.RandomF(0.9, 1.1))
     entity:Destroy()
 end
 ```
@@ -80,7 +80,7 @@ balance.
 function OnTriggerEnter(other)
     if not other.hasPlayerController then return end
 
-    Audio.Play2D("Sounds/coin", 0.8)
+    Audio.Play2D("Sounds/coin.wav", 0.8)
     Global.coins = (Global.coins or 0) + 1
     entity:Destroy()   -- the sound keeps playing: it doesn't belong to the coin
 end

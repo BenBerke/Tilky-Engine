@@ -44,7 +44,7 @@ A Middle has two switches of its own:
 | Switch | Default | Effect |
 |---|---|---|
 | **Has Collision** | on | Blocks entity colliders like a solid wall. |
-| **Ignored by Raycast** | off | Raycasts pass through it: script raycasts, `LineOfSight`, and clicking it in the runtime editor. |
+| **Ignored by Raycast** | off | Raycasts pass through it: script raycasts, `LineOfSight`, and clicking it in the Scene view. |
 
 ### Anchor
 
@@ -132,7 +132,7 @@ instead of being blocked. See [Collider](Collider.md#step-height).
 | **Animation** | `topAnimation`, ... | See [Animated textures](#animated-textures). |
 | Each frame's **Offset**, **Scale**, **Flip**, **Offset / Sec** | `topTextureOffset`, `topTextureScale`, `topScrollSpeed`, ... | Per frame. See [Animated textures](#animated-textures). |
 | **Wall Color** | `color` | Tint, `Vector4`, `0..1` per channel. One for the whole wall. |
-| **Colour** (under each texture) | `topColor`, `bottomColor`, `middleColor` | That piece's own tint, multiplied with the Wall Color. Alpha 0 hides the piece: the sky, or whatever is behind it, shows there. A **Set Field** dispatch on the wall can change any of the four colours, over time too. |
+| **Colour** (under each texture) | `topColor`, `bottomColor`, `middleColor` | That piece's own tint, multiplied with the Wall Color. Alpha 0 hides the piece: the sky, or whatever is behind it, shows there. A **Change Component Field** dispatch on the wall can change any of the four colours, over time too. |
 | **Anchor** | `topAnchor`, `bottomAnchor`, `middleAnchor` | See [Anchor](#anchor). Auto is the top edge for Middle. |
 | **Has Collision** / **Ignored by Raycast** | `middleHasCollision`, `middleIgnoredByRaycast` | Middle only. See [above](#top-bottom-and-middle-textures). |
 | **Upper/Lower Ignored by Raycast** | `upperLowerIgnoredByRaycast` | Raycasts and `LineOfSight` pass through the Top and Bottom parts. |
@@ -215,6 +215,14 @@ check `isValid`.
 | `middleTextureOffset` | Vector2 | read/write | Middle texture shift, same rules as `topTextureOffset`. |
 | `middleTextureScale` | Vector2 | read/write | Middle texture repeat multiplier, same rules. |
 | `middleAnchor` | WallAnchor | read/write | Where the middle texture is pinned. |
+| `topSky`, `bottomSky`, `middleSky` | boolean | read/write | Draws that piece as a sky: its texture wrapped around the camera, unlit. |
+| `topSkyProjection`, `bottomSkyProjection`, `middleSkyProjection` | SkyProjection | read/write | How the texture is wrapped, while that piece is a sky. |
+| `topPhaseOffset`, `bottomPhaseOffset`, `middlePhaseOffset` | number | read/write | Seconds the piece's animation is ahead of others with the same frames. |
+| `blocksPathfinders` | boolean | read/write | Entities walked by a [Pathfinder](Pathfinder.md) can't cross it (Doom's block-monsters line). |
+| `blocksSound` | boolean | read/write | A noise ([`Game.NoiseAlert`](Game.md#noisealert)) crosses one such wall and stops at the second. |
+| `state` | integer | read/write | **Object State**: a whole number that events can check and **Set Variable** can change. |
+| `shaderMask` | integer | read/write | `0` to `255`, a label [post shaders](PostShaders.md#shader-mask) read. `0` is none. |
+| `maskOnly` | boolean | read/write | **Draw Only To Mask**: the wall isn't drawn, it only writes its Shader Mask. |
 | `middleHasCollision` | boolean | read/write | The middle blocks entity colliders. |
 | `middleIgnoredByRaycast` | boolean | read/write | Raycasts and `LineOfSight` pass through the middle. |
 | `upperLowerIgnoredByRaycast` | boolean | read/write | Raycasts and `LineOfSight` pass through the upper and lower parts. |
@@ -313,7 +321,7 @@ end
 ```lua
 -- Scripts/Walls/WallSwitch.lua (on the player)
 -- Look at a wall tagged "switch" and press E to flip it.
-public number reach = 48
+public number reach = 64
 public Texture onTexture = nil
 public Sector door = nil
 
@@ -329,7 +337,7 @@ function Update()
 
     -- An unassigned Texture field is an empty string, not nil.
     if onTexture ~= nil and onTexture ~= "" then hit.wall.topTexture = onTexture end
-    if door ~= nil then door:MoveCeilingTo(1, door.floorHeight + 40, 60) end
+    if door ~= nil then door:MoveCeilingTo(1, door.floorHeight + 96, 70) end
 end
 ```
 

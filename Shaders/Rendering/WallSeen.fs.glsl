@@ -26,6 +26,9 @@ in vec2 vSurfaceCoord;
 flat in vec2 vSurfaceSize;
 in vec3 vModelNormal;
 in vec2 vModelUV;
+flat in vec2 vSpriteFace;
+flat in vec4 vLightNormal;
+in vec3 vLightTint;
 
 layout(std430, binding = 13) buffer WallSeenBuffer {
     uint wallSeen[];
@@ -34,6 +37,7 @@ layout(std430, binding = 13) buffer WallSeenBuffer {
 out vec4 FragColor;
 
 void main() {
-    wallSeen[vWallIndex] = 1u;
+    // Read first: the buffer is in the CPU's memory, where a write per pixel is slow.
+    if (wallSeen[vWallIndex] == 0u) wallSeen[vWallIndex] = 1u;
     FragColor = vec4(0.0);
 }

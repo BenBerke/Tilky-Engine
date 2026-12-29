@@ -15,6 +15,7 @@
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Math/MathFunctions.hpp"
 #include "Headers/Math/Quaternion/QuaternionMath.hpp"
+#include "Headers/Runtime/CollisionMesh.hpp"
 #include "Headers/Runtime/Gameplay/FlipbookSystem.hpp"
 #include "Headers/Runtime/Gameplay/GameFunctions.hpp"
 #include "Headers/Runtime/Gameplay/PathfinderSystem.hpp"
@@ -105,7 +106,11 @@ namespace {
             top = {base.x, base.y + height * 0.95f, base.z};
         }
 
-        return GameFunctions::LineOfSight(level, eye, middle) || GameFunctions::LineOfSight(level, eye, top);
+        // Mesh colliders are walls and floors, so they're in the way too.
+        const auto sees = [&](const Vector3& point) {
+            return GameFunctions::LineOfSight(level, eye, point) && !CollisionMeshes::BlocksLine(level, eye, point, selfID, targetID);
+        };
+        return sees(middle) || sees(top);
     }
 
     // Within the field of view of `self`, or close enough to notice anyway.
@@ -513,7 +518,7 @@ namespace MonsterAISystem {
 
             if (ai.state == MonsterAIState::DEAD) continue;
 
-            // Health set to 0 by a script or a Set Field, not through Hurt.
+            // Health set to 0 by a script or a dispatch, not through Hurt.
             if (ai.health <= 0.0f) {
                 Die(level, ai, INVALID_ID, queue);
                 continue;

@@ -89,9 +89,20 @@ struct PrefabRemovedComponent {
     friend bool operator==(const PrefabRemovedComponent&, const PrefabRemovedComponent&) = default;
 };
 
-// Set on an entity placed from a .prefab (see Prefab.hpp). Everything not
-// listed in `overrides`, and every linked component, follows the prefab.
-// Components without a link were added on the instance.
+// Ties one of a prefab instance's children to the prefab's child it came
+// from. Kept by the instance's top entity. One whose entity is no longer part
+// of the instance is a child the instance removed.
+struct PrefabEntityLink {
+    ID entityID = INVALID_ID;
+    ID prefabEntityID = INVALID_ID;
+
+    friend bool operator==(const PrefabEntityLink&, const PrefabEntityLink&) = default;
+};
+
+// Set on an entity placed from a .prefab (see Prefab.hpp), and on each of the
+// prefab's children placed with it. Everything not listed in `overrides`, and
+// every linked component, follows the prefab. Components without a link were
+// added on the instance.
 struct PrefabLink {
     std::string prefab; // asset reference, e.g. "Prefabs/Goblin.prefab"; empty = not an instance
     std::vector<PrefabComponentLink> components;
@@ -99,7 +110,15 @@ struct PrefabLink {
     // Field paths whose value differs from the prefab - see Prefab.hpp.
     std::vector<std::string> overrides;
 
+    // On the instance's top entity: every prefab child it has or had.
+    std::vector<PrefabEntityLink> entities;
+    // On a child: the instance's top entity, and which of the prefab's
+    // entities this one is.
+    ID rootID = INVALID_ID;
+    ID prefabEntityID = INVALID_ID;
+
     [[nodiscard]] bool IsInstance() const { return !prefab.empty(); }
+    [[nodiscard]] bool IsChild() const { return prefabEntityID != INVALID_ID; }
 };
 
 #endif // TILKY_ENGINE_TYPES_HPP

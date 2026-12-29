@@ -15,7 +15,7 @@ area is the rectangle of the entity's [UI Transform](UITransform.md), rotation i
 - **The topmost button wins.** When buttons overlap, only the one drawn on top reacts. It also
   blocks the ones under it, even if it isn't interactable. Images and texts follow their
   [Draw Order](UISprite.md), and otherwise later components are over earlier ones, the same order
-  the UI Editor shows.
+  the UI panel shows.
 - **A click happens when the left mouse button goes down** on the button. The release comes when
   the button is let go, wherever the cursor is by then.
 - **Buttons work while the game is paused** (`GameTime.timeScale` 0, for example after
@@ -44,14 +44,15 @@ Each state has a **Tint** and a **Texture**. They change the entity's **first**
 - **Texture**, when set, is drawn instead of the Image's own texture. Empty = the Image's
   texture.
 - Without an Image, the button still works but nothing shows its state.
-- The UI Editor shows the Normal (or Disabled) look.
+- The UI panel shows the Normal (or Disabled) look.
 
 Defaults: Normal `1, 1, 1, 1`, Hover `0.9, 0.9, 0.9, 1`, Pressed `0.7, 0.7, 0.7, 1`, Disabled
 `0.7, 0.7, 0.7, 0.5`.
 
 ## In the editor
 
-In the **UI Editor**, pick **Button** under **Add Component**.
+In the **UI** panel, **+ Add > Button** makes one with an Image and a label. On an existing UI entity, pick **Button**
+under **Add Component**.
 
 | Field | Lua | Notes |
 |---|---|---|
@@ -60,8 +61,8 @@ In the **UI Editor**, pick **Button** under **Add Component**.
 | **Normal / Hover / Pressed / Disabled: Texture** | `normalTexture`, `hoverTexture`, `pressedTexture`, `disabledTexture` | Image path relative to `Assets`, with the extension. Empty = the Image's own texture. |
 | **Hover Sound / Click Sound** | `hoverSound`, `clickSound` | Sound path relative to `Assets`, with the extension, played (not positional) when the cursor comes onto the button / when it is clicked, only while it is interactable. Empty = none. New buttons start with Project Settings > Default Assets. |
 
-The UI Editor's entity window also has **Events** and **Dispatches** sections, the same as the
-entity inspector in the map editor.
+The inspector of a UI entity also has **Events** and **Dispatches** sections, the same as any other
+entity's.
 
 ## Events
 
@@ -88,7 +89,7 @@ Dispatches that are useful for menus:
 | **Resume Game** | `GameTime.timeScale` back to 1, and the cursor back to the level's World Settings (**Lock Cursor** / **Hide Cursor on Level Start**). |
 | **Quit Game** | Like `Game.Quit()`: the exported game closes; in the editor, Play stops. |
 | **Set UI Text** | Replaces the text of the entity's first [Text](UIText.md). |
-| **Load Level**, **Play Sound**, **Change Variable**, **Lua Signal**, ... | As everywhere else. |
+| **Load Level**, **Play Sound**, **Set Variable**, **Lua Signal**, ... | As everywhere else. |
 
 Pause, Resume and Quit can go on any object, not only on UI entities.
 

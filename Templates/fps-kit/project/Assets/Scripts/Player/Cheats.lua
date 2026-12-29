@@ -55,6 +55,8 @@ public number invulnerabilitySeconds = 30
 public number radiationSuitSeconds = 60
 public number invisibilitySeconds = 60
 public number visionGogglesSeconds = 120
+public string healthVariable = "Health"
+public string berserkVariable = "Berserk"
 
 local MAX_TYPED = 16
 
@@ -117,7 +119,7 @@ local function StopFlying()
     if entity.collider ~= nil then entity.collider.isTrigger = false end
     if entity.rigidbody ~= nil then entity.rigidbody.gravityScale = savedGravityScale end
     -- Dead players keep their jump at 0 (the Die dispatch).
-    if entity.playerController ~= nil and Game.GetVariable("Health") > 0 then
+    if entity.playerController ~= nil and Game.GetVariable(healthVariable) > 0 then
         entity.playerController.jumpPower = savedJumpPower
     end
 end
@@ -164,7 +166,7 @@ end
 local function ToggleGodMode()
     Global.GodMode = not Global.GodMode
     if Global.GodMode then
-        if Game.GetVariable("Health") > 0 then Game.SetVariable("Health", 100) end
+        if Game.GetVariable(healthVariable) > 0 then Game.SetVariable(healthVariable, 100) end
         Say("Degreelessness Mode On")
     else
         Say("Degreelessness Mode Off")
@@ -192,11 +194,11 @@ local function TogglePowerUp(letter)
             invulnerabilityLeft = invulnerabilitySeconds
         end
     elseif letter == "s" then
-        if Game.GetVariable("Berserk") ~= 0 then
-            Game.SetVariable("Berserk", 0)
+        if Game.GetVariable(berserkVariable) ~= 0 then
+            Game.SetVariable(berserkVariable, 0)
         else
-            Game.SetVariable("Berserk", 1)
-            if Game.GetVariable("Health") > 0 and Game.GetVariable("Health") < 100 then Game.SetVariable("Health", 100) end
+            Game.SetVariable(berserkVariable, 1)
+            if Game.GetVariable(healthVariable) > 0 and Game.GetVariable(healthVariable) < 100 then Game.SetVariable(healthVariable, 100) end
         end
     elseif letter == "r" then
         if Game.GetVariable("RadSuit") ~= 0 then
@@ -352,7 +354,7 @@ function Update()
     if flyingSetUp then Fly() end
 
     -- Typing only counts while playing: not in a menu, not dead.
-    if not Allowed() or GameTime.timeScale == 0 or Game.GetVariable("Health") <= 0 then return end
+    if not Allowed() or GameTime.timeScale == 0 or Game.GetVariable(healthVariable) <= 0 then return end
 
     -- One call when nothing was pressed, instead of one per letter.
     if Input.GetAnyKeyDown() == nil then return end

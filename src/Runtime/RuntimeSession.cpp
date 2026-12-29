@@ -34,6 +34,7 @@
 #include "Headers/Map/LevelSerialization.hpp"
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Project/AssetSets.hpp"
+#include "Headers/Project/MessageTemplates.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Sound/SoundManager.hpp"
 #include "Headers/Engine/BuildVariant.hpp"
@@ -410,8 +411,9 @@ namespace {
         if (!request) return;
 
         ZoneScopedN("SaveGame");
-        const nlohmann::json save = GameSaves::Capture(level, request->slot, request->title);
-        if (GameSaves::Write(request->slot, save)) spdlog::info("Saved the game to \"{}\"", request->slot);
+        // Only the snapshot needs the game to stand still; it becomes a file on
+        // another thread while the game carries on.
+        GameSaves::Write(GameSaves::Capture(level, request->slot, request->title));
     }
 
     // Game.LoadGame, after the frame that asked for it. The save is read
@@ -531,16 +533,10 @@ namespace {
     // place in the stack so the others slide when one goes. By Message::id.
     std::unordered_map<uint64_t, float> messageBoxTops;
 
-    // The Show Message dispatches' text, styled by the level's MessageStyle.
-    void RenderEventMessages(const Level& level) {
-        const std::vector<EventSystem::Message> messages = EventSystem::CurrentMessages();
-        if (messages.empty() || renderer->screenHeight <= 0) {
-            messageBoxTops.clear();
-            return;
-        }
-
-        const MessageStyle& style = level.worldSettings.messageStyle;
-
+    // One message template's stack, `messages` oldest first. Adds where each
+    // box is drawn to `boxTops`.
+    void RenderMessageStack(const MessageStyle& style, const std::vector<const EventSystem::Message*>& messages,
+                            std::unordered_map<uint64_t, float>& boxTops) {
         // Style sizes are pixels at the UI Reference Height, like UI Text.
         const float scale = static_cast<float>(renderer->screenHeight) / std::max(1.0f, ProjectManager::GetUIReferenceHeight());
         const float pixelSize = style.fontSize * scale;
@@ -561,7 +557,7 @@ namespace {
         std::vector<Laid> laid;
         float stackHeight = 0.0f;
         for (auto it = messages.rbegin(); it != messages.rend(); ++it) {
-            Laid entry{&*it, UITextLayout::WrapLines(*renderer, it->text, style.font, pixelSize, style.wrapWidth * scale)};
+            Laid entry{*it, UITextLayout::WrapLines(*renderer, (*it)->text, style.font, pixelSize, style.wrapWidth * scale)};
             for (const std::string& line : entry.lines) {
                 entry.lineWidths.push_back(renderer->MeasureTextLine(style.font, pixelSize, line));
                 entry.textWidth = std::max(entry.textWidth, entry.lineWidths.back());
@@ -588,7 +584,6 @@ namespace {
         // Exponential ease: about 95% of the way in a quarter second.
         const float ease = 1.0f - std::exp(-12.0f * GameTime::unscaledDeltaTime);
 
-        std::unordered_map<uint64_t, float> boxTops;
         float targetTop = stackTop;
 
         for (const Laid& entry : laid) {
@@ -614,7 +609,16 @@ namespace {
             const Vector4 outlineColor = {style.outlineColor.x, style.outlineColor.y, style.outlineColor.z, style.outlineColor.w * alpha};
             const float outline = style.outlineThickness * scale;
 
+            // The typewriter effect only cuts what is drawn: the lines and the
+            // box are the whole text's, so nothing moves while it types.
+            // Lines are the text split at single spaces and new lines.
+            size_t lineStart = 0;
+
             for (size_t i = 0; i < entry.lines.size(); ++i) {
+                const size_t typed = message.typed > lineStart ? message.typed - lineStart : 0;
+                if (typed == 0 && !entry.lines[i].empty()) break;
+                lineStart += entry.lines[i].size() + 1;
+
                 const float slack = entry.textWidth - entry.lineWidths[i];
                 const float alignShift = style.align == MessageTextAlign::LEFT ? 0.0f
                                        : style.align == MessageTextAlign::CENTER ? slack * 0.5f
@@ -623,7 +627,7 @@ namespace {
                     left + padding.x + alignShift,
                     top + padding.y + metrics.ascender + metrics.lineHeight * static_cast<float>(i)
                 };
-                const std::string& line = entry.lines[i];
+                const std::string line = entry.lines[i].substr(0, typed);
 
                 if (style.shadow)
                     renderer->DrawTextLine(style.font, pixelSize, line, baseline + style.shadowOffset * scale, shadowColor);
@@ -634,6 +638,22 @@ namespace {
                         renderer->DrawTextLine(style.font, pixelSize, line, baseline + offset, outlineColor);
 
                 renderer->DrawTextLine(style.font, pixelSize, line, baseline, textColor);
+            }
+        }
+    }
+
+    // The messages on screen, each template's in its own stack, in the order
+    // of the project's list.
+    void RenderEventMessages(const Level& level) {
+        const std::vector<EventSystem::Message> messages = EventSystem::CurrentMessages();
+        std::unordered_map<uint64_t, float> boxTops;
+
+        if (!messages.empty() && renderer->screenHeight > 0) {
+            for (const MessageTemplate& entry : MessageTemplates::All()) {
+                std::vector<const EventSystem::Message*> stack;
+                for (const EventSystem::Message& message : messages)
+                    if (message.messageTemplate == entry.id) stack.push_back(&message);
+                if (!stack.empty()) RenderMessageStack(MessageTemplates::StyleIn(level, entry.id), stack, boxTops);
             }
         }
 

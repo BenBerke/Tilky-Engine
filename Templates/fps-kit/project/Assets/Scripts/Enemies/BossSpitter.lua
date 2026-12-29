@@ -95,8 +95,7 @@ local function Spit()
     local monster = PickMonster()
     if monster == nil then return end
     local cube = Game.CreateEntity(cubePrefab, entity.transform.position)
-    Global.CubeOrders = Global.CubeOrders or {}
-    Global.CubeOrders[cube.id] = { to = target.transform.position, monster = monster }
+    Spawn.Give(cube, { to = target.transform.position, monster = monster })
     if spitSound ~= "" then Audio.PlayAt(spitSound, entity.transform.position) end
 end
 

@@ -66,7 +66,8 @@ end
 - **Don't keep entities, sectors or walls across levels.** They belong to the level they came
   from. After a level change, one you stored may point at nothing, or at an unrelated thing in the
   new level that happens to have the same ID. Store plain values (numbers, strings, tables of them)
-  for anything that should carry over.
+  for anything that should carry over. An entity with **Persist Between Levels** ticked is the
+  exception: it goes along, so a reference to it still works.
 
 ---
 

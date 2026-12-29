@@ -3,9 +3,9 @@
 The rules of the kit's game aren't built into the engine. They're in prefabs, variables and scripts that you can open and
 change. This page is the overview, and the next ones go through each part.
 
-## Parts talk through variables
+## Shared variables
 
-Most of the kit's parts don't know about each other. They read and change shared **variables** instead.
+Most parts of the kit aren't connected directly. They communicate by reading and changing shared **variables**.
 
 ```
    A Medikit                             The HUD
@@ -41,6 +41,9 @@ Everything is in the project's `Assets` folder.
 | `UI Layouts` | The HUD and menus |
 | `Animations` | Flipbooks for enemies and weapons |
 | `Scripts`, `Shaders` | The code. Each file starts with a comment that explains it. |
+
+The kit's fuzz shader (`Shaders/Fuzz.glsl`) runs on every level and might slow the game down.
+[Troubleshooting](17-Troubleshooting.md#playing-the-level) says how to turn it off.
 
 ## Variables
 
@@ -83,7 +86,7 @@ Tags are labels on entities and floors. They're in **Project Settings > Tags**.
 | `HUD`, `Pause Menu`, `Death Screen` and so on | On everything belonging to that screen, so one call can show it all |
 
 **Event tags** are a separate list, in **Project Settings > Event Tags**. They connect events to dispatches, as on
-[page 9](09-Events-And-Dispatches.md#connecting-two-things).
+[page 9](09-Events-And-Dispatches.md#connecting-events-to-dispatches).
 
 ## How the player gets hurt
 
@@ -103,6 +106,14 @@ Global.ApplyDamage(target, 20, entity)   -- who, how much, and who did it
 
 That works on enemies too. An enemy's **DoomMonster** script takes the hit, decides whether it flinches and whether to turn on
 its attacker, and lowers the **Health** on its **Monster AI**.
+
+A hit also shoves an enemy away from whoever did it. To choose where the shove comes from, or to leave it out, make a `Hit`:
+
+```lua
+local hit = new Hit(20, entity, explosionCentre)   -- how much, who did it, where it came from
+hit.push = false                                   -- or no shove at all
+hit:Deal(target)
+```
 
 ## How a level starts and ends
 

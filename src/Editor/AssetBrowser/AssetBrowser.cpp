@@ -1,4 +1,5 @@
 #include "Headers/Editor/AssetBrowser/AssetBrowser.hpp"
+#include "Headers/Editor/AssetBrowser/AssetReferences.hpp"
 #include "Headers/Engine/AssetFileIndex.hpp"
 
 #include <algorithm>
@@ -29,6 +30,7 @@
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/LevelSerialization.hpp"
 #include "Headers/Objects/FlipbookAsset.hpp"
+#include "Headers/Objects/MaterialAsset.hpp"
 #include "Headers/Objects/ModelAnimationAsset.hpp"
 #include "Headers/Runtime/Renderer/ModelRig.hpp"
 #include "Headers/Objects/Prefab.hpp"
@@ -42,6 +44,7 @@
 #include "Headers/Editor/CodeEditor/GlslIntellisense.hpp"
 #include "Headers/Project/AssetSets.hpp"
 #include "Headers/Project/DefaultAssets.hpp"
+#include "Headers/Project/MessageTemplates.hpp"
 #include "Headers/Project/FileDialogs.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Engine/InputManager.hpp"
@@ -813,7 +816,7 @@ end
 
     // --- Extension registry, backing CreateAssetEntry ------------------------
 
-    enum class RegisteredExtensionKind { Texture, Sound, Script, Model, ModelAnimation, Flipbook, Font, Prefab, UILayout, SectorPreset, Level, SoundBank, Shader, Icon };
+    enum class RegisteredExtensionKind { Texture, Material, Sound, Script, Model, ModelAnimation, Flipbook, Font, Prefab, UILayout, SectorPreset, Level, SoundBank, Shader, Icon };
 
     // Extension -> first-class kind. Matching is case-insensitive (see
     // LowerCopy). Add an entry here (and, if it needs behavior beyond just
@@ -830,6 +833,7 @@ end
             { ".png",  RegisteredExtensionKind::Texture },
             { ".jpg",  RegisteredExtensionKind::Texture },
             { ".jpeg", RegisteredExtensionKind::Texture },
+            { std::string(MaterialIO::kExtension), RegisteredExtensionKind::Material },
             { ".wav",  RegisteredExtensionKind::Sound   },
             { ".mp3",  RegisteredExtensionKind::Sound   },
             { ".ogg",  RegisteredExtensionKind::Sound   },
@@ -870,6 +874,7 @@ end
     constexpr std::array kTypeFilters = {
         TypeFilterInfo{"editor.asset_browser.filter.all", std::nullopt},
         TypeFilterInfo{"editor.asset_browser.filter.textures", RegisteredExtensionKind::Texture},
+        TypeFilterInfo{"editor.asset_browser.filter.materials", RegisteredExtensionKind::Material},
         TypeFilterInfo{"editor.asset_browser.filter.models", RegisteredExtensionKind::Model},
         TypeFilterInfo{"editor.asset_browser.filter.sounds", RegisteredExtensionKind::Sound},
         TypeFilterInfo{"editor.asset_browser.filter.scripts", RegisteredExtensionKind::Script},
@@ -952,8 +957,14 @@ end
         return entry.GetAssetKind() == AssetKind::Shader && ShaderTileKind(entry.GetPath()) == PostShaders::ShaderKind::Vertex;
     }
 
+    bool IsMaterialEntry(const AssetEntry& entry) {
+        return entry.GetAssetKind() == AssetKind::Texture && MaterialIO::IsMaterial(entry.GetPath().filename().string());
+    }
+
     std::string EntryVisualTag(const AssetEntry& entry) {
         if (entry.GetType() == AssetEntryType::Level) return "lvl";
+
+        if (IsMaterialEntry(entry)) return "material";
 
         switch (entry.GetAssetKind()) {
             case AssetKind::Sound: return LowerCopy(entry.GetPath().extension().string()).substr(1);
@@ -978,6 +989,8 @@ end
     const char* EntryIcon(const AssetEntry& entry) {
         if (entry.GetType() == AssetEntryType::Level) return ICON_FA_MAP;
 
+        if (IsMaterialEntry(entry)) return ICON_FA_SWATCHBOOK;
+
         switch (entry.GetAssetKind()) {
             case AssetKind::Sound: return ICON_FA_FILE_AUDIO;
             case AssetKind::Script: return VS::IsVisualScript(entry.GetPath()) ? ICON_FA_PUZZLE_PIECE : ICON_FA_FILE_CODE;
@@ -998,6 +1011,8 @@ end
 
     ImU32 EntryTileTint(const AssetEntry& entry) {
         if (entry.GetType() == AssetEntryType::Level) return IM_COL32(90, 60, 110, 255);
+
+        if (IsMaterialEntry(entry)) return IM_COL32(85, 60, 105, 255);
 
         switch (entry.GetAssetKind()) {
             case AssetKind::Sound: return IM_COL32(45, 70, 90, 255);
@@ -3024,7 +3039,19 @@ TextureEntry::TextureEntry(std::filesystem::path absolutePath, std::filesystem::
     : GenericFileEntry(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::Texture)
     , textureReference(AssetBrowser::ToAssetReference(absolutePath, AssetKind::Texture)) {}
 
+void TextureEntry::OnDoubleClick(AssetBrowser& browser) {
+    if (MaterialIO::IsMaterial(textureReference)) browser.RequestOpenMaterial(GetPath());
+    else GenericFileEntry::OnDoubleClick(browser);
+}
+
 void TextureEntry::DrawContextMenu(AssetBrowser& browser) {
+    if (MaterialIO::IsMaterial(textureReference)) {
+        if (ImGui::MenuItem(Loc("editor.asset_browser.menu.open").c_str())) browser.RequestOpenMaterial(GetPath());
+        const bool hasPicture = !MaterialLibrary::PictureOf(textureReference).empty();
+        if (ImGui::MenuItem(Loc("material_replace.button").c_str(), nullptr, false, hasPicture)) browser.RequestMaterialReplace(textureReference, false);
+        if (ImGui::MenuItem(Loc("material_replace.menu_back").c_str(), nullptr, false, hasPicture)) browser.RequestMaterialReplace(textureReference, true);
+        ImGui::Separator();
+    }
     // Size in pixels, greyed: information, not an action. The cache may
     // still be loading it (or it failed to decode), hence the fallback.
     if (const EditorTextureCache::Texture* texture = EditorTextureCache::Get(textureReference))
@@ -3054,18 +3081,18 @@ std::optional<std::string> PrefabEntry::GetThumbnailReference() const {
     const Level* prefab = Prefab::Get(prefabReference);
     if (prefab == nullptr || prefab->entities.empty()) return std::nullopt;
 
-    const ID root = Prefab::RootOf(*prefab).id;
+    // The top entity's, else the first child's that shows something.
+    for (const ID id : prefab->WithEntityDescendants({Prefab::RootOf(*prefab).id})) {
+        // A Model wins over a Sprite: the first one with a file.
+        for (const ComponentInstanceID instanceID : prefab->models.InstancesOf(id))
+            if (const ComponentModel* model = prefab->models.GetInstance(instanceID); model != nullptr && !model->fileName.empty())
+                return EditorTextureCache::ModelPreviewName(model->fileName);
 
-    // A Model wins over a Sprite: the first one with a file.
-    for (const ComponentInstanceID instanceID : prefab->models.InstancesOf(root))
-        if (const ComponentModel* model = prefab->models.GetInstance(instanceID); model != nullptr && !model->fileName.empty())
-            return EditorTextureCache::ModelPreviewName(model->fileName);
-
-    // Else the prefab entity's first Sprite, north slot (slot 0).
-    const ComponentSprite* sprite = prefab->sprites.Get(root);
-    if (sprite == nullptr || sprite->textureFileNames[0].empty()) return std::nullopt;
-
-    return sprite->textureFileNames[0];
+        // Else the entity's first Sprite, north slot (slot 0).
+        if (const ComponentSprite* sprite = prefab->sprites.Get(id); sprite != nullptr && !sprite->textureFileNames[0].empty())
+            return sprite->textureFileNames[0];
+    }
+    return std::nullopt;
 }
 
 SectorPresetEntry::SectorPresetEntry(std::filesystem::path absolutePath, std::filesystem::path relativePath, std::string displayName)
@@ -3118,6 +3145,7 @@ std::unique_ptr<AssetEntry> CreateAssetEntry(
 
     switch (it->second) {
         case RegisteredExtensionKind::Texture:
+        case RegisteredExtensionKind::Material:
             return std::make_unique<TextureEntry>(absolutePath, std::move(relativePath), std::move(displayName));
         case RegisteredExtensionKind::Sound:
             return std::make_unique<GenericFileEntry>(absolutePath, std::move(relativePath), std::move(displayName), AssetKind::Sound);
@@ -4136,13 +4164,7 @@ void AssetBrowser::PerformPendingMove() {
     const AssetBrowserPendingMove move = std::move(*pendingMove);
     pendingMove.reset();
 
-    struct Moved {
-        fs::path from;
-        fs::path to;
-        AssetKind kind;
-        bool isDirectory;
-    };
-    std::vector<Moved> moved;
+    std::vector<MovedAsset> moved;
     std::vector<std::pair<fs::path, std::string>> failed;
 
     for (const AssetBrowserItem& item : move.items) {
@@ -4161,22 +4183,15 @@ void AssetBrowser::PerformPendingMove() {
     lastOperationError = BatchError(move.items.size(), failed);
     if (moved.empty()) return;
 
-    {
-        // Told after every file is in its new place, so one list of the
-        // Assets folder serves them all.
-        const AssetFileIndex::ScopedReuse oneWalk;
-        for (const Moved& item : moved) {
-            if (item.to == item.from) continue;
-            if (pendingConfirmedPath.has_value() && *pendingConfirmedPath == item.from) pendingConfirmedPath = item.to;
-            NotifyAssetReferenceRenamed(item.kind, item.from, item.to);
-            if (item.isDirectory) RenamePinned(rootDirectory, item.from, item.to);
-        }
-    }
+    for (const MovedAsset& item : moved)
+        if (pendingConfirmedPath.has_value() && *pendingConfirmedPath == item.from) pendingConfirmedPath = item.to;
+    // Told after every file is in its new place.
+    UpdateReferences(moved);
 
     if (!move.selectAfter.empty()) SelectOnly(move.selectAfter);
     else {
         std::vector<fs::path> arrived;
-        for (const Moved& item : moved) if (IsInShownFolders(item.to)) arrived.push_back(item.to);
+        for (const MovedAsset& item : moved) if (IsInShownFolders(item.to)) arrived.push_back(item.to);
         if (!arrived.empty()) SelectPaths(arrived);
     }
 
@@ -4185,6 +4200,7 @@ void AssetBrowser::PerformPendingMove() {
 
 void AssetBrowser::PerformPendingCopy() {
     if (!pendingModelAnimation.empty()) CreateModelAnimationFor(std::exchange(pendingModelAnimation, {}));
+    if (!pendingMaterial.empty()) CreateMaterialFor(std::exchange(pendingMaterial, {}));
 
     if (!pendingCopy.has_value()) return;
 
@@ -4265,6 +4281,8 @@ void AssetBrowser::DrawEditMenuItems() {
         // Made after the list is drawn, which it changes.
         if (ModelLoader::IsModelFile(selected) && ImGui::MenuItem(Loc("editor.asset_browser.menu.model_animation_for").c_str()))
             pendingModelAnimation = ToAssetReference(selected, AssetKind::Model);
+        if (AssetSets::IsImageFile(selected.filename().string()) && ImGui::MenuItem(Loc("editor.asset_browser.menu.material_for").c_str()))
+            pendingMaterial = ToAssetReference(selected, AssetKind::Texture);
     }
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.duplicate").c_str(), "Ctrl+D")) RequestDuplicateSelected();
     ImGui::Separator();
@@ -4275,10 +4293,65 @@ void AssetBrowser::DrawEditMenuItems() {
     if (ImGui::MenuItem(Loc("editor.asset_browser.menu.delete").c_str(), "Del")) RequestDeleteSelected();
 }
 
-// See this function's declaration in AssetBrowser.hpp for the full
-// rationale. LevelManager::RenameTextureReference() /
-// RenameSoundReference() / RenameScriptReference() do not exist yet - this
-// will not compile until they're added there.
+void AssetBrowser::UpdateReferences(const std::vector<MovedAsset>& moved) {
+    // One list of the Assets folder serves everything below.
+    const AssetFileIndex::ScopedReuse oneWalk;
+    const fs::path assets = ProjectManager::GetAssetsPath().lexically_normal();
+
+    std::vector<MovedAsset> files; // with what's inside moved folders
+    bool alwaysLoadedChanged = false;
+    for (const MovedAsset& item : moved) {
+        if (item.to == item.from) continue;
+        const std::string from = item.from.lexically_normal().lexically_relative(assets).generic_string();
+        const std::string to = item.to.lexically_normal().lexically_relative(assets).generic_string();
+        alwaysLoadedChanged |= AssetSets::RenameAlwaysLoaded(from, to);
+
+        if (!item.isDirectory) {
+            files.push_back(item);
+            continue;
+        }
+        RenamePinned(rootDirectory, item.from, item.to);
+        for (const fs::path& file : *AssetFileIndex::Files(ProjectManager::GetAssetsPath())) {
+            const std::string reference = file.lexically_normal().lexically_relative(assets).generic_string();
+            if (!reference.starts_with(to + "/")) continue;
+            const AssetKind kind = CreateAssetEntry(file, rootDirectory, false)->GetAssetKind();
+            files.push_back({item.from / fs::path(reference.substr(to.size() + 1)), file, kind, false});
+        }
+    }
+    if (alwaysLoadedChanged && !MapEditorInternal::SaveProjectSettings()) spdlog::error("Couldn't save Always Loaded to the project settings");
+
+    std::vector<AssetReferences::Rename> renames;
+    for (const MovedAsset& file : files) {
+        if (file.from.extension() == kLevelFileExtension && file.from.stem() != file.to.stem())
+            renames.push_back({file.from.stem().string(), file.to.stem().string(), AssetKind::Other});
+        // UI layouts are named by their ID.
+        if (file.kind == AssetKind::Other || file.kind == AssetKind::UILayout) continue;
+        AssetReferences::Rename rename{ToAssetReference(file.from, file.kind), ToAssetReference(file.to, file.kind), file.kind};
+        if (rename.from != rename.to) renames.push_back(std::move(rename));
+    }
+    if (renames.empty()) return;
+
+    const AssetReferences::Report report = AssetReferences::RenameInProject(renames, prefabEditor);
+    for (const MovedAsset& file : files) NotifyAssetReferenceRenamed(file.kind, file.from, file.to);
+
+    // Shown where move errors are.
+    const auto show = [&](const char* key, const std::vector<std::string>& lines) {
+        if (lines.empty()) return;
+        std::string text = LocFmt(key, {std::to_string(lines.size())});
+        for (std::size_t i = 0; i < std::min<std::size_t>(lines.size(), 5); ++i) text += "\n" + lines[i];
+        if (lines.size() > 5) text += "\n...";
+        lastOperationError += (lastOperationError.empty() ? "" : "\n") + text;
+    };
+    std::vector<std::string> scriptLines;
+    for (const AssetReferences::ScriptLine& script : report.scripts) {
+        scriptLines.push_back(script.line > 0 ? script.reference + ":" + std::to_string(script.line) : script.reference);
+        spdlog::warn("Asset rename: a script still names the old one: {}", scriptLines.back());
+    }
+    show("editor.asset_browser.error.rename_files", report.problems);
+    show("editor.asset_browser.error.rename_scripts", scriptLines);
+}
+
+// See this function's declaration in AssetBrowser.hpp for the full rationale.
 void AssetBrowser::NotifyAssetReferenceRenamed(
     const AssetKind kind, const std::filesystem::path& oldAbsolutePath, const std::filesystem::path& newAbsolutePath
 ) {
@@ -4290,49 +4363,48 @@ void AssetBrowser::NotifyAssetReferenceRenamed(
 
     switch (kind) {
         case AssetKind::Texture:
-            LevelManager::RenameTextureReference(oldReference, newReference);
-            // Flipbook frames name textures too: the files on disk and any
-            // flipbook open in the editor (which may have unsaved changes).
-            FlipbookIO::RenameTextureReferenceInProject(oldReference, newReference);
-            flipbookEditor.RenameTextureReference(oldReference, newReference);
+            // Open in their own windows, maybe with unsaved changes.
+            flipbookEditor.RenameReference(oldReference, newReference);
+            // A material may be what moved.
+            materialEditor.RenameTextureReference(oldReference, newReference);
+            MaterialLibrary::Invalidate(oldReference);
+            materialEditor.OnFileMoved(oldAbsolutePath, newAbsolutePath);
             if (DefaultAssets::RenameTextureReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
                 spdlog::error("Couldn't save the renamed default texture to the project settings");
             if (PostShaders::RenameTextureReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
                 spdlog::error("Couldn't save the renamed post shader texture to the project settings");
+            if (MessageTemplates::RenameTextureReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
+                spdlog::error("Couldn't save the renamed message template texture to the project settings");
             break;
         case AssetKind::Flipbook:
-            LevelManager::RenameFlipbookReference(oldReference, newReference);
             FlipbookLibrary::Invalidate(oldReference);
             flipbookEditor.OnFileMoved(oldAbsolutePath, newAbsolutePath);
             break;
         case AssetKind::ModelAnimation:
-            LevelManager::RenameModelAnimationReference(oldReference, newReference);
             ModelAnimationLibrary::Invalidate(oldReference);
             modelAnimationEditor.OnFileMoved(oldAbsolutePath, newAbsolutePath);
             break;
         case AssetKind::Sound:
-            LevelManager::RenameSoundReference(oldReference, newReference);
+            flipbookEditor.RenameReference(oldReference, newReference);
             if (DefaultAssets::RenameSoundReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
                 spdlog::error("Couldn't save the renamed default sound to the project settings");
+            if (MessageTemplates::RenameSoundReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
+                spdlog::error("Couldn't save the renamed message template sound to the project settings");
             break;
         case AssetKind::Script:
-            LevelManager::RenameScriptReference(oldReference, newReference);
             visualScriptEditor.OnFileMoved(oldAbsolutePath, newAbsolutePath);
             break;
         case AssetKind::Model:
-            LevelManager::RenameModelReference(oldReference, newReference);
-            // Its .modelanim files name it too: on disk, and open in the editor.
-            ModelAnimationIO::RenameModelReferenceInProject(oldReference, newReference);
             modelAnimationEditor.RenameModelReference(oldReference, newReference);
             ModelRigs::Invalidate(oldReference);
             break;
         case AssetKind::Font:
-            LevelManager::RenameFontReference(oldReference, newReference);
             if (DefaultAssets::RenameFontReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
                 spdlog::error("Couldn't save the renamed default font to the project settings");
+            if (MessageTemplates::RenameFontReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
+                spdlog::error("Couldn't save the renamed message template font to the project settings");
             break;
         case AssetKind::Prefab:
-            LevelManager::RenamePrefabReference(oldReference, newReference);
             Prefab::Invalidate(oldReference);
             prefabEditor.OnFileMoved(oldAbsolutePath, newAbsolutePath);
             break;
@@ -4346,7 +4418,6 @@ void AssetBrowser::NotifyAssetReferenceRenamed(
             break;
         }
         case AssetKind::Shader:
-            LevelManager::RenameShaderReference(oldReference, newReference);
             if (PostShaders::RenameReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
                 spdlog::error("Couldn't save the renamed default post shader to the project settings");
             break;
@@ -4360,9 +4431,8 @@ void AssetBrowser::NotifyAssetReferenceRenamed(
             break;
         }
         case AssetKind::SectorPreset:
-            if (LevelManager::HasCurrentLevel())
-                SectorPreset::RenameReference(LevelManager::CurrentLevel(), oldReference, newReference);
-            else SectorPreset::Invalidate(oldReference);
+            SectorPreset::Invalidate(oldReference);
+            SectorPreset::Invalidate(newReference);
             ImGuiDrawFunctions::SectorPresetFileMoved(oldReference, newReference);
             break;
         default: break; // AssetKind::Other already handled above; AssetKind::Folder does not exist as a GetAssetKind() value
@@ -4608,15 +4678,16 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
             );
     };
 
-    if (texture != ImTextureID{} && (entry.GetAssetKind() == AssetKind::Prefab || entry.GetAssetKind() == AssetKind::SectorPreset)) {
+    if (texture != ImTextureID{} && (entry.GetAssetKind() == AssetKind::Prefab || entry.GetAssetKind() == AssetKind::SectorPreset || IsMaterialEntry(entry))) {
         // A prefab's sprite (or a sector preset's floor/ceiling): a card in
         // the asset's colour, the picture inset on a checkerboard, a coloured
         // frame and a badge in the corner, so it can't be mistaken for the
         // .png it uses.
         const bool isPreset = entry.GetAssetKind() == AssetKind::SectorPreset;
-        const ImU32 accent = isPreset ? IM_COL32(220, 175, 85, 255) : IM_COL32(90, 190, 210, 255);
-        const ImU32 checkerDark = isPreset ? IM_COL32(58, 48, 28, 255) : IM_COL32(30, 52, 58, 255);
-        const ImU32 checkerLight = isPreset ? IM_COL32(74, 62, 38, 255) : IM_COL32(40, 66, 74, 255);
+        const bool isMaterial = IsMaterialEntry(entry);
+        const ImU32 accent = isMaterial ? IM_COL32(190, 140, 230, 255) : isPreset ? IM_COL32(220, 175, 85, 255) : IM_COL32(90, 190, 210, 255);
+        const ImU32 checkerDark = isMaterial ? IM_COL32(48, 36, 58, 255) : isPreset ? IM_COL32(58, 48, 28, 255) : IM_COL32(30, 52, 58, 255);
+        const ImU32 checkerLight = isMaterial ? IM_COL32(62, 48, 74, 255) : isPreset ? IM_COL32(74, 62, 38, 255) : IM_COL32(40, 66, 74, 255);
         const float inset = std::max(4.0f, tileSize * 0.1f);
         const ImVec2 imageMin = {topLeft.x + inset, topLeft.y + inset};
         const ImVec2 imageMax = {boxMax.x - inset, boxMax.y - inset};
@@ -4640,7 +4711,8 @@ void AssetBrowser::DrawEntryTile(AssetEntry& entry, const float tileSize, const 
         const ImVec2 badgeMin = {boxMax.x - badgeSize, boxMax.y - badgeSize};
         drawList->AddRectFilled(badgeMin, boxMax, accent, 6.0f, ImDrawFlags_RoundCornersTopLeft | ImDrawFlags_RoundCornersBottomRight);
 
-        const char* badgeGlyph = iconFont != nullptr ? (isPreset ? ICON_FA_VECTOR_SQUARE : ICON_FA_CUBES) : (isPreset ? "S" : "P");
+        const char* badgeGlyph = iconFont != nullptr ? (isMaterial ? ICON_FA_SWATCHBOOK : isPreset ? ICON_FA_VECTOR_SQUARE : ICON_FA_CUBES)
+                                                      : (isMaterial ? "M" : isPreset ? "S" : "P");
         ImFont* badgeFont = iconFont != nullptr ? iconFont : ImGui::GetFont();
         const float badgeFontSize = badgeSize * 0.6f;
         ImGui::PushFont(badgeFont, badgeFontSize);
@@ -5090,6 +5162,11 @@ void AssetBrowser::DrawCreateFileModal() {
                 else spdlog::error("Asset browser: {}", error);
             }
 
+            if (created && LowerCopy(createdFilePath.extension().string()) == MaterialIO::kExtension) {
+                if (MaterialIO::Save(createdFilePath, MaterialAsset{}, &error)) RequestOpenMaterial(createdFilePath);
+                else spdlog::error("Asset browser: {}", error);
+            }
+
             if (created && LowerCopy(createdFilePath.extension().string()) == ModelAnimationIO::kExtension) {
                 if (ModelAnimationIO::Save(createdFilePath, ModelAnimationAsset{}, &error)) RequestOpenModelAnimation(createdFilePath);
                 else spdlog::error("Asset browser: {}", error);
@@ -5189,8 +5266,8 @@ void AssetBrowser::DrawRenameModal() {
                 if (selectedFile == oldPath) SelectOnly(newPath);
                 if (pendingConfirmedPath.has_value() && *pendingConfirmedPath == oldPath) pendingConfirmedPath = newPath;
 
-                if (newPath != oldPath) NotifyAssetReferenceRenamed(renamedKind, oldPath, newPath);
-                if (activeModal.targetIsDirectory) RenamePinned(rootDirectory, oldPath, newPath);
+                lastOperationError.clear();
+                UpdateReferences({{oldPath, newPath, renamedKind, activeModal.targetIsDirectory}});
 
                 if (!activeModal.targetIsDirectory && oldPath.extension() == kLevelFileExtension)
                     Editor::LevelFileRenamed(oldPath.stem().string(), newPath.stem().string());
@@ -5643,6 +5720,40 @@ void AssetBrowser::RequestOpenFlipbook(const std::filesystem::path& absolutePath
 void AssetBrowser::DrawFlipbookEditorWindows() {
     flipbookEditor.Draw();
     modelAnimationEditor.Draw();
+    materialEditor.Draw();
+
+    if (const std::string material = materialEditor.TakeUseEverywhere(); !material.empty()) RequestMaterialReplace(material, false);
+    if (const std::optional<std::filesystem::path> script = materialReplace.Draw(prefabEditor, flipbookEditor)) RequestOpenScript(*script);
+}
+
+void AssetBrowser::RequestOpenMaterial(const std::filesystem::path& absolutePath) {
+    if (!IsPathWithinRoot(absolutePath)) {
+        lastOperationError = LocFmt("editor.asset_browser.error.material_outside_root", {absolutePath.string()});
+        return;
+    }
+
+    materialEditor.Open(absolutePath);
+}
+
+std::string AssetBrowser::CreateMaterialFor(const std::string& textureReference) {
+    const std::filesystem::path picture = ProjectManager::GetAssetsPath() / textureReference;
+
+    std::filesystem::path file = picture;
+    file.replace_extension(MaterialIO::kExtension);
+    for (int number = 2; std::filesystem::exists(file); ++number)
+        file = picture.parent_path() / (picture.stem().string() + " " + std::to_string(number) + std::string(MaterialIO::kExtension));
+
+    MaterialAsset asset;
+    asset.texture = textureReference;
+    if (std::string error; !MaterialIO::Save(file, asset, &error)) {
+        lastOperationError = error;
+        spdlog::error("Asset browser: {}", error);
+        return {};
+    }
+
+    Refresh();
+    RequestOpenMaterial(file);
+    return ToAssetReference(file, AssetKind::Texture);
 }
 
 void AssetBrowser::RequestOpenModelAnimation(const std::filesystem::path& absolutePath) {
@@ -5753,6 +5864,7 @@ void AssetBrowser::DrawCreateMenu(const std::filesystem::path& destinationDirect
     }
     ImGui::Separator();
 
+    file("editor.asset_browser.menu.new_material", MaterialIO::kExtension);
     file("editor.asset_browser.menu.new_flipbook", FlipbookIO::kExtension);
     file("editor.asset_browser.menu.new_model_animation", ModelAnimationIO::kExtension);
     file("editor.asset_browser.menu.new_ui_layout", UILayouts::kExtension);

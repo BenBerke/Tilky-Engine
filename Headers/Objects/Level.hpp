@@ -23,6 +23,7 @@
 #include "VectorIndexCache.hpp"
 #include "Linedef.hpp"
 #include "Event.hpp"
+#include "MessageStyle.hpp"
 #include "Headers/GlobalEventVariables.hpp"
 #include "Headers/Runtime/Renderer/RendererBackend.hpp"
 
@@ -36,55 +37,6 @@ struct ListenerSettings {
     // lifts and Audio.PlayAt. The defaults are a new Audio Source's.
     float oneShotReferenceDistance = 1.0f;
     float oneShotMaxDistance = 10000.0f;
-};
-
-// Where Show Message text sits on screen.
-enum class MessageAnchor : uint8_t {
-    TOP_LEFT, TOP_CENTER, TOP_RIGHT,
-    MIDDLE_LEFT, CENTER, MIDDLE_RIGHT,
-    BOTTOM_LEFT, BOTTOM_CENTER, BOTTOM_RIGHT
-};
-
-enum class MessageTextAlign : uint8_t { LEFT, CENTER, RIGHT };
-
-// How the level's Show Message dispatches look (their text colour is the
-// dispatch's own). Sizes are pixels at the project's UI Reference Height,
-// scaled with the window like UI Text's Font Size.
-struct MessageStyle {
-    std::string font; // relative to Assets, with its extension; empty = the default font
-    float fontSize = 36.0f;
-
-    MessageAnchor anchor = MessageAnchor::TOP_CENTER;
-    Vector2 offset = {0.0f, 100.0f}; // from the anchor, +x right, +y down
-    MessageTextAlign align = MessageTextAlign::CENTER; // the lines inside the box
-    float wrapWidth = 0.0f; // lines longer than this wrap between words; 0 = no wrapping
-
-    bool background = false;
-    Vector4 backgroundColor = {0.0f, 0.0f, 0.0f, 0.6f}; // RGBA 0..1, tints the texture
-    std::string backgroundTexture; // stretched over the box; empty = a solid box
-    Vector2 padding = {16.0f, 8.0f}; // between the text and the box's edges
-
-    bool shadow = false;
-    Vector4 shadowColor = {0.0f, 0.0f, 0.0f, 0.75f};
-    Vector2 shadowOffset = {2.0f, 2.0f};
-
-    bool outline = false;
-    Vector4 outlineColor = {0.0f, 0.0f, 0.0f, 1.0f};
-    float outlineThickness = 2.0f;
-
-    // Seconds, inside the message's duration (shortened together if they
-    // don't fit in it).
-    float fadeIn = 0.0f;
-    float fadeOut = 0.0f;
-
-    // Off: a new message replaces the shown one. On: messages stack, newest
-    // at the top, `spacing` apart, the oldest going once there are more
-    // than `maxMessages`.
-    bool stack = false;
-    int maxMessages = 5;
-    float spacing = 8.0f;
-
-    bool operator==(const MessageStyle&) const = default;
 };
 
 // The level's music: a list of sound files played one after another by
@@ -137,7 +89,15 @@ struct WorldSettings {
     std::vector<Event> events;
     std::vector<Dispatch> dispatches;
 
-    MessageStyle messageStyle;
+    // Project Settings > Message Templates: what this level's messages use
+    // when they don't name a template (MessageTemplates).
+    MessageTemplateID messageTemplate = DEFAULT_MESSAGE_TEMPLATE_ID;
+
+    // The look of `messageTemplate` in this level only, while playing: made
+    // when a script changes Game.MessageBox, and kept in saved games. Level
+    // files from before templates have one too, until loading turns it into a
+    // template (MessageTemplates::ConvertLevelStyle).
+    std::optional<MessageStyle> messageStyleOverride;
 
     MusicSettings music;
 
@@ -252,6 +212,15 @@ struct TextureFilterSetting {
     std::optional<CustomRendererSettings> custom;
 };
 
+inline constexpr int MAX_LIGHT_STEPS = 16; // RendererSettings::lightSteps
+inline constexpr int MIN_SHADOW_RESOLUTION = 128; // RendererSettings::shadowResolution
+inline constexpr int MAX_SHADOW_RESOLUTION = 2048;
+
+enum class ShadowEdges : std::uint8_t {
+    SOFT = 0,
+    HARD = 1 // blocky, each block one pixel of the shadow map
+};
+
 struct RendererSettings {
     std::array<TextureFilterSetting, TEXTURE_USE_COUNT> textureFilters; // by TextureUse
 
@@ -273,6 +242,15 @@ struct RendererSettings {
     // fraction of their light at the very edge. 0 turns it off.
     float wallEdgeShading = 0.28f;
 
+    // Splits Lights' fade into this many visible bands, for a look closer to
+    // Doom's. 0 = smooth.
+    int lightSteps = 0;
+
+    // Lights with castShadows. The resolution is a Spot light's, in pixels
+    // each way; a Point light has half of it in each of its six directions.
+    ShadowEdges shadowEdges = ShadowEdges::SOFT;
+    int shadowResolution = 1024;
+
     // How many Particle Emitter particles and stains can exist at once. Over
     // the cap, the oldest are removed to make room.
     int maxParticles = 2048;
@@ -282,6 +260,13 @@ struct RendererSettings {
     // through a gateway seen in it. Openings past it are drawn black.
     // Sounds are heard through chains of gateways up to the same depth.
     int gatewayDepth = 2;
+
+    // Off: walls, or flats (floors and ceilings), are drawn from behind too.
+    // The Scene view goes by its own toggle instead
+    // (IRenderer::SetEditorBackfaceCulling), and Models by
+    // ComponentModel::culling.
+    bool wallBackfaceCulling = true;
+    bool flatBackfaceCulling = true;
 };
 
 // What one of a level's texture settings asks the GPU for: the preset, or
@@ -494,6 +479,7 @@ struct Level {
     ComponentStorage<ComponentMonsterAI> monsterAIs;
     ComponentStorage<ComponentParticleEmitter> particleEmitters;
     ComponentStorage<ComponentModelAnimation> modelAnimations;
+    ComponentStorage<ComponentLight> lights;
 
     ComponentStorage<ComponentUITransform> ui_transforms;
     ComponentStorage<ComponentUISprite> ui_sprites;
@@ -640,8 +626,12 @@ struct Level {
         Quaternion rotation = Quaternion::Identity();
         Vector3 scale = {1.0f, 1.0f, 1.0f};
     };
-    [[nodiscard]] LocalTransform GetEntityLocalTransform(ID entityID);
+    [[nodiscard]] LocalTransform GetEntityLocalTransform(ID entityID) const;
     void SetEntityLocalTransform(ID entityID, const LocalTransform& local);
+    // Puts every descendant where it belongs relative to its parent, as last
+    // measured: for an entity just spawned with its children and then placed.
+    // Unlike UpdateEntityParenting this moves children with a Rigidbody too.
+    void PlaceEntityDescendants(ID entityID);
 
     Sector* GetSector(ID sectorID);
     const Sector* GetSector(ID sectorID) const;

@@ -14,6 +14,7 @@ public number damage = 20          -- Doom's: 20
 public number interval = 0.914     -- seconds between hits. Doom's: 32 tics
 public number exitHealth = 10      -- the level ends at this much health or less. Doom's: 10
 public string level = ""           -- where the Intermission goes after: empty = the next level
+public string healthVariable = "Health"
 
 local clock = 0
 local exited = false
@@ -37,7 +38,7 @@ function FixedUpdate()
 
             if hit and Global.ApplyDamage ~= nil then Global.ApplyDamage(e, damage, nil) end
 
-            if Game.GetVariable("Health") <= exitHealth then
+            if Game.GetVariable(healthVariable) <= exitHealth then
                 exited = true
                 Global.ExitLevel = level ~= "" and level or nil
                 Game.Signal("Exit Level")

@@ -164,6 +164,7 @@ namespace {
         Kind<ComponentPathfinder, ScriptPathfinder, &ScriptEntity::GetPathfinder>("Pathfinder", CMP_PATHFINDER, LuaComponentPlacement::World),
         Kind<ComponentMonsterAI, ScriptMonsterAI, &ScriptEntity::GetMonsterAI>("MonsterAI", CMP_MONSTER_AI, LuaComponentPlacement::World),
         Kind<ComponentParticleEmitter, ScriptParticleEmitter, &ScriptEntity::GetParticleEmitter>("ParticleEmitter", CMP_PARTICLE_EMITTER, LuaComponentPlacement::World),
+        Kind<ComponentLight, ScriptLight, &ScriptEntity::GetLight>("Light", CMP_LIGHT, LuaComponentPlacement::World),
         Kind<ComponentUITransform, ScriptUITransform, &ScriptEntity::GetUITransform>("UITransform", CMP_UI_TRANSFORM, LuaComponentPlacement::UI),
         Kind<ComponentUISprite, ScriptUISprite, &ScriptEntity::GetUISprite>("UISprite", CMP_UI_SPRITE, LuaComponentPlacement::UI),
         Kind<ComponentUIText, ScriptUIText, &ScriptEntity::GetUIText>("UIText", CMP_UI_TEXT, LuaComponentPlacement::UI),
@@ -242,6 +243,8 @@ namespace {
                 {.name = "hasParticleEmitter", .luaType = "boolean", .readOnly = true, .doc = "True if this Entity has a Particle Emitter."},
                 {.name = "monsterAI", .luaType = "MonsterAI?", .readOnly = true, .doc = "nil if this Entity has no Monster AI."},
                 {.name = "particleEmitter", .luaType = "ParticleEmitter?", .readOnly = true, .doc = "nil if this Entity has no Particle Emitter."},
+                {.name = "hasLight", .luaType = "boolean", .readOnly = true, .doc = "True if this Entity has a Light."},
+                {.name = "light", .luaType = "Light?", .readOnly = true, .doc = "nil if this Entity has no Light."},
                 {.name = "hasUITransform", .luaType = "boolean", .readOnly = true, .doc = "True if this Entity has a UITransform."},
                 {.name = "uiTransform", .luaType = "UITransform?", .readOnly = true, .doc = "nil if this Entity has no UITransform."},
                 {.name = "hasUISprite", .luaType = "boolean", .readOnly = true, .doc = "True if this Entity has a UISprite."},
@@ -255,7 +258,7 @@ namespace {
                 {.name = "hasScript", .luaType = "boolean", .readOnly = true, .doc = "True if any script is attached."},
                 {.name = "tagCount", .luaType = "integer", .readOnly = true, .doc = "How many tags this Entity has."},
                 {.name = "boxSize", .luaType = "Vector3", .readOnly = true,
-                 .doc = "The box this Entity takes up in rays without requireCollider: width (x), height above its feet (y) and depth (z). Its widest Sprite as drawn (as deep as wide, up to the highest sprite's top), else its Model (64 times the Transform's scale), else 64 times the scale. Zero without a Transform."},
+                 .doc = "The box this Entity takes up in rays without requireCollider: width (x), height above its feet (y) and depth (z). Its widest Sprite as drawn (as deep as wide, up to the highest sprite's top; rays leave out the picture's transparent sides), else its Model (64 times the Transform's scale; rays hit the model's own surface instead), else 64 times the scale. Zero without a Transform."},
             },
             .methods = {
                 {.name = "Destroy", .params = {}, .returnType = "", .doc = "Queues this Entity for destruction at the end of the current frame."},
@@ -505,12 +508,26 @@ void LuaScriptSystem::RegisterEntityBindings(luau::state& lua) {
         "hasParticleEmitter",
         luau::property(&ScriptEntity::HasParticleEmitter),
 
+        "hasLight",
+        luau::property(&ScriptEntity::HasLight),
+
         "monsterAI",
         luau::property(
             [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
                 if (!entity.HasMonsterAI()) return luau::lua_nil;
 
                 return LuaWrapperCache::Get(state, entity.GetMonsterAI());
+            }
+        ),
+
+        "light",
+        luau::property(
+            [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
+                const ScriptLight light = entity.GetLight();
+
+                if (!light.IsValid()) return luau::lua_nil;
+
+                return LuaWrapperCache::Get(state, light);
             }
         ),
 

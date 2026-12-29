@@ -20,6 +20,7 @@ them for public fields.
 | [`OnTriggerExit(other)`](#ontriggerenter--ontrigger--ontriggerexit) | ✓ | | They stop overlapping |
 | [`OnSectorChange(sector)`](#onsectorchange) | ✓ | | This entity moved into a different sector |
 | [`OnLevelLoaded()`](#onlevelloaded) | ✓ | | This entity was carried into a new level |
+| [`OnTeleport(from)`](#onteleport) | ✓ | | A teleport dispatch moved this entity |
 | [`OnSaveGame(data)`](#onsavegame--onloadgame) | ✓ | ✓ | The game is being saved with `Game.SaveGame` |
 | [`OnLoadGame(data)`](#onsavegame--onloadgame) | ✓ | ✓ | A saved game was loaded, instead of `Start` |
 | [`OnClick()`](#onclick--onrelease--onhoverenter--onhoverexit) | ✓ | | The left mouse button went down on this entity's [UI Button](UIButton.md) or [UI Toggle](UIToggle.md) |
@@ -223,7 +224,7 @@ whose `isValid` is `false`. Check `other.isValid` before using it in `OnCollisio
 ```lua
 -- Scripts/BouncePad.lua: launch whatever bumps into this entity straight up.
 -- Give the pad a Sphere Collider (not a trigger) and no Rigidbody.
-public number launchSpeed = 180
+public number launchSpeed = 500
 
 function OnCollisionEnter(other)
     local body = other.rigidbody
@@ -263,7 +264,7 @@ pass straight through, and the engine reports the overlap instead.
 - A trigger does **not** need a Rigidbody. A static trigger volume is the usual setup.
 - Two overlapping triggers call each other too.
 - A pair involving a trigger only ever calls the `OnTrigger*` callbacks, never `OnCollision*`.
-- Only Sphere and Capsule colliders are checked. The trigger's entity must be inside a sector.
+- Every [Collider](Collider.md) shape works, [Mesh](Collider.md#mesh) included. The trigger's entity must be inside a sector.
 - They fire at the end of the frame, just after the collision callbacks.
 
 ```lua
@@ -344,6 +345,31 @@ the new level shows too.
 -- Scripts/Player.lua: say which level we arrived in.
 function OnLevelLoaded()
     Debug.Print("Arrived in " .. Game.levelName)
+end
+```
+
+---
+
+## OnTeleport
+
+```lua
+function OnTeleport(from) end
+```
+
+| Parameter | Type | |
+|---|---|---|
+| `from` | `Vector3` | Where the entity was before. |
+
+Called on entity scripts right after a **Teleport**, **Teleport Entity** or **Teleport Entities Inside**
+dispatch moved the entity. It isn't called when a script sets the position itself.
+
+```lua
+-- Scripts/TeleportSound.lua: a sound at both ends of the trip.
+public string sound = "Sounds/teleport.wav"
+
+function OnTeleport(from)
+    Audio.PlayAt(sound, from)
+    Audio.PlayAt(sound, entity.transform.position)
 end
 ```
 
@@ -524,7 +550,7 @@ function OnDeath(attacker) end
 
 Called by this entity's [Monster AI](MonsterAI.md). It decides, and these are where your attack and
 sounds go: the AI does no attacking itself. `attacker` is `nil` when `Hurt` was called with nobody.
-`OnDeath` also runs when a script or Set Field sets its health to 0, with `attacker` as `nil`.
+`OnDeath` also runs when a script or Change Component Field sets its health to 0, with `attacker` as `nil`.
 
 ## Flipbook frame events
 
@@ -557,7 +583,7 @@ See [Flipbook: Frame events](Flipbook.md#frame-events).
 | 0 | UI Buttons | `OnHoverExit`, `OnHoverEnter`, `OnClick`, `OnRelease` (only while the cursor is free). |
 | 1 | Scripts | For each script in turn: `OnEnable`/`Start` or `OnDisable` if its active state changed, then `Update`. Then all `FixedUpdate` steps. |
 | 2 | Sector movement | Floor/ceiling moves and light fades advance. |
-| 3 | Flipbooks | Every [Flipbook](Flipbook.md) advances and updates its sprite, then frame events fire. |
+| 3 | Animations | Every [Flipbook](Flipbook.md) and [Model Animation](ModelAnimation.md) advances and updates its sprite, then their frame events and calls fire. |
 | 4 | Monster AI and Pathfinders | Every [Monster AI](MonsterAI.md) thinks and its callbacks fire. Then every [Pathfinder](Pathfinder.md) picks its direction and sets its entity moving, then its callbacks fire. |
 | 5 | Player controller | WASD movement, jumping, mouse look. |
 | 6 | Physics | Gravity, velocity, collisions. |

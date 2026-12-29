@@ -700,6 +700,8 @@ inline Str MakeWeaponView(const WeaponSpec& s) {
         v["triggerSound"] = s.triggerSound.empty() ? Str() : Sound(s.triggerSound);
         v["fireSound"] = s.fireSound.empty() ? Str() : Sound(s.fireSound);
         v["hitSound"] = s.hitSound.empty() ? Str() : Sound(s.hitSound);
+        // What the 3rd person HUD shows while it's up. There is no fist to pick up.
+        if (const Str icon = "Sprites/Pickups/" + s.name + "/A.png"; fs::exists(gAssets / icon)) v["iconPicture"] = icon;
         v["pellets"] = s.pellets;
         v["spread"] = s.spread;
         // Doom's bullets only scatter sideways, except the Super Shotgun's: its slope
@@ -709,6 +711,7 @@ inline Str MakeWeaponView(const WeaponSpec& s) {
         v["damageMax"] = s.damageMax;
         v["range"] = s.range;
         v["berserkMultiplier"] = s.berserk;
+        if (s.name == "Chainsaw") v["pushes"] = false; // Doom's chainsaw doesn't shove what it cuts
         if (const auto feel = kFeel.find(s.name); feel != kFeel.end()) {
             v["recoil"] = feel->second.recoil;
             v["shake"] = feel->second.shake;
@@ -972,20 +975,25 @@ inline void MakeDecorations() {
 
 inline void MakeLevelLogic() {
     // A flat picture of a switch that goes on a wall (Snap to Wall in the inspector).
-    // You press it with Use, then something happens. It has no collider, so it doesn't
-    // stick out of the wall: the Use ray hits an entity's Transform box without one.
+    // You press it with Use, then something happens. Its collider is a trigger, so it doesn't
+    // stick out of the wall: the Use ray hits one that has a Receive Ray event.
     // The picture is drawn at its true size (scale z is the drawn height, the width
     // follows the picture) and `raisePx` above the entity's feet; the box reaches from
     // the floor to the picture's top, so the switch is pressable wherever you aim at it.
     const auto useSwitch = [](const Str& name, const float widthPx, const float heightPx, const float raisePx,
                               const Str& offTexture, const Str& onTexture, const Str& sound,
                               const std::function<void(Entity&, std::vector<DirectCall>&)>& extra, const uint32_t maxTriggers) {
-        MakePrefab("Prefabs/Level Logic/" + name + ".prefab", false, [&](Level&, Entity& e) {
+        MakePrefab("Prefabs/Level Logic/" + name + ".prefab", false, [&](Level& level, Entity& e) {
             auto* sprite = AddSprite(e, widthPx, heightPx, false);
             sprite->isStatic = true;
             sprite->textureFileNames.fill(offTexture);
             sprite->offset.y = raisePx * 0.25f;
             e.GetComponent<ComponentTransform>()->scale.y = (raisePx + heightPx) * 0.25f;
+
+            const Vector3 scale = e.GetComponent<ComponentTransform>()->scale;
+            auto* collider = AddCapsule(level, e, 1.0f, 1.0f, true);
+            collider->type = COLLIDERTYPE_BOX;
+            collider->scale = {widthPx * 0.25f / scale.x, (raisePx + heightPx) * 0.25f / scale.y, widthPx * 0.25f / scale.z};
 
             PayloadReceiveRay use;
             use.rayType = RayType::INTERACT;
@@ -1082,6 +1090,28 @@ inline void MakeLevelLogic() {
     });
 }
 
+// ── People ──────────────────────────────────────────────────────────────────
+
+// Talks when the player presses Use on it: change its Talk dispatch's text.
+inline void MakeNpc() {
+    MakePrefab("Prefabs/NPCs/NPC.prefab", false, [&](Level& level, Entity& e) {
+        auto* sprite = AddSprite(e, 72, 54, true);
+        for (size_t side = 0; side < sprite->textureFileNames.size(); ++side)
+            sprite->textureFileNames[side] = "Sprites/Player/Player/A" + std::to_string(side) + ".png";
+        AddCapsule(level, e, 5.0f, 14.0f);
+        // Only Use notices this one. In 3rd person the crosshair is beside and above the player,
+        // and would miss the body of somebody standing right in front.
+        AddCapsule(level, e, 8.0f, 24.0f, true);
+        e.GetComponent<ComponentTransform>()->heightMode = HeightMode::FLOOR;
+
+        PayloadReceiveRay use;
+        use.rayType = RayType::INTERACT;
+        use.filter = Only("Player");
+        e.events.push_back(Ev(use, {Self("Talk")}));
+        e.dispatches.push_back(Dp("Talk", Say("Hello, marine. I didn't expect to see anyone else alive down here. Watch your step!")));
+    });
+}
+
 // ── The player ──────────────────────────────────────────────────────────────
 
 inline void MakePlayer(const std::vector<Str>& weaponViews) {
@@ -1100,6 +1130,7 @@ inline void MakePlayer(const std::vector<Str>& weaponViews) {
         controller->strafeSpeed = 96.0f;
         controller->runningStrafeSpeed = 105.6f;
         controller->canOnlyRunForwards = false;
+        controller->stayOnSteps = false; // Doom falls off steps
         controller->alwaysRun = true; // runs without Shift; holding Shift walks
         controller->friction = 3.445f;
         controller->viewBob = true;

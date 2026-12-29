@@ -1,6 +1,7 @@
 #include "Headers/Runtime/Renderer/PostShaders.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <charconv>
 #include <cstdlib>
@@ -19,6 +20,7 @@
 #include "Headers/Engine/AssetFS.hpp"
 #include "Headers/Engine/AssetFSImage.hpp"
 #include "Headers/Engine/AssetFileIndex.hpp"
+#include "Headers/Objects/MaterialAsset.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Renderer/EmbeddedShaders.hpp"
 #include "Headers/Runtime/RuntimeEditor/EditorFunctions.hpp"
@@ -378,6 +380,8 @@ ParsedSource Parse(const std::string_view userSource) {
     result.kind = FindTopLevelCall(code, "Vertex") != std::string::npos ? ShaderKind::Vertex : ShaderKind::Post;
     static const std::regex maskCall(R"(\bSurfaceMask\s*\()");
     result.usesMask = result.kind == ShaderKind::Post && std::regex_search(code, maskCall);
+    static const std::regex clock(R"(\b(uTime|uDeltaTime)\b)");
+    result.usesClock = std::regex_search(code, clock);
     if (result.kind == ShaderKind::Vertex) {
         // The engine calls it as Vertex(v) with v inout; another shape would
         // compile and quietly change nothing.
@@ -716,6 +720,8 @@ R"glsl(// A vertex shader: moves the corners of the world's walls, floors,
 //   vec2  v.uv         where on the texture: walls and floors count texture repeats,
 //                      sprites go 0..1, models use their own
 //   vec4  v.color      tint with the sector's light in it (rgb), and alpha
+//                      In a level with Lights, Vertex() is called twice: once with
+//                      the plain tint here, for what the Lights shine on.
 //   int   v.kind       VERTEX_WALL, VERTEX_FLAT, VERTEX_SPRITE or VERTEX_MODEL
 //   int   v.state      the Object State of the wall, floor or entity it belongs to
 //   bool  v.ceiling    true on a ceiling (v.kind == VERTEX_FLAT)
@@ -980,6 +986,18 @@ const UniformValue* FindParam(const std::string& shader, const std::string& name
     return it == shaderIt->second.end() ? nullptr : &it->second;
 }
 
+std::uint64_t ValuesPrint(const std::string& shader, const std::vector<UserUniform>& uniforms) {
+    std::uint64_t print = 14695981039346656037ull;
+    for (const UserUniform& uniform : uniforms) {
+        const UniformValue* set = FindParam(shader, uniform.name);
+        for (const float number : (set != nullptr ? *set : uniform.startValue).v) {
+            print = (print ^ std::bit_cast<std::uint32_t>(number)) * 1099511628211ull;
+            print ^= print >> 32;
+        }
+    }
+    return print;
+}
+
 // ----------------------------------------------------------------------
 // Texture uniforms
 // ----------------------------------------------------------------------
@@ -1016,8 +1034,10 @@ std::set<std::string> TextureAssets() {
 
 bool LoadTextureImage(const std::string& texture, const bool bottomRowFirst, TextureImage& out, std::string& error) {
     out = {};
-    const fs::path path = ProjectManager::GetAssetsPath() / fs::path(texture).lexically_normal();
-    if (texture.empty() || !AssetFS::IsFile(path)) {
+    // A material here is just its picture.
+    const std::string picture = MaterialLibrary::PictureOf(texture);
+    const fs::path path = ProjectManager::GetAssetsPath() / fs::path(picture).lexically_normal();
+    if (picture.empty() || !AssetFS::IsFile(path)) {
         error = "there's no such image in Assets";
         return false;
     }

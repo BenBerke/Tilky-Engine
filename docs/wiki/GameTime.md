@@ -3,8 +3,8 @@
 `GameTime` tells a script how much time has passed, and sets how fast the game runs. Every value
 is read-only except `timeScale`.
 
-| Property | Type |                                                                       |
-|---|---|-----------------------------------------------------------------------|
+| Property | Type | |
+|---|---|---|
 | `deltaTime` | number | Seconds since the previous frame, times `timeScale`. Use it in `Update`. |
 | `unscaledDeltaTime` | number | Real seconds since the previous frame. `timeScale` doesn't change it. |
 | [`timeScale`](#timescale) | number | **read/write.** How fast the game runs: `1` normal, `0.5` half speed, `0` paused. |
@@ -12,9 +12,10 @@ is read-only except `timeScale`.
 | `unscaledTime` | number | Real seconds the game has run since it started. |
 | `frameCount` | integer | Frames the game has run since it started. |
 | `fixedDeltaTime` | number | The fixed step `FixedUpdate` runs on: 1 / the project's **Fixed Update Rate**, by default `1/35` (about `0.0286`). |
-| `osTime` | integer | The real-world clock: whole seconds since 1 January 1970 (UTC).       |
- |`fps`| integer | Frames-per-second smoothed to the closes integer                      |
-| `timeInSeconds` | integer | Time since the engine start in seconds |
+| `osTime` | integer | The real-world clock: whole seconds since 1 January 1970 (UTC). |
+| [`fps`](#fps) | integer | Frames per second, smoothed to the nearest whole number. |
+| [`timeInSeconds`](#timeinseconds) | integer | Whole seconds since the program started. |
+
 ---
 
 ## deltaTime
@@ -174,21 +175,24 @@ function OnTriggerEnter(other)
 end
 ```
 
+---
+
 ## fps
 
-`fps` is the current frames-per-second smoothed to the nearest integer. Useful for debugging
+`fps` is the number of frames per second right now, smoothed and rounded to a whole number. Use it for a
+debug display:
 
 ```lua
+-- Scripts/UI/FpsCounter.lua (UI entity with a Text)
 function Update()
-    Debug.Print("Current FPS:" .., GameTime.fps)
+    entity.uiText.text = "FPS: " .. GameTime.fps
 end
 ```
 
+---
+
 ## timeInSeconds
 
-`timeInSeconds` is ng
-
-```lua
-function Update()
-    Debug.Print("Current FPS:" ... GameTime.fps)
-end
+`timeInSeconds` is how long the program has been running, in whole seconds. In the editor that includes the
+time before you pressed Play. For time since the game started, use [`time`](#time-unscaledtime-and-framecount)
+or `unscaledTime`.

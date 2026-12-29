@@ -275,6 +275,8 @@ The **Classic FPS Kit** is a project template for making a Doom-style game by dr
 * Art, sound, and MIDI music from [Freedoom](https://freedoom.github.io/) under a BSD licence.
 * Works in Doom units, so Doom's numbers work as they are. Drop in a Doom WAD to swap the art for Doom's.
 
+**Note:** the kit's fuzz shader (the Stealth Worm's shimmer) runs on every level and might slow the game down. You can remove it in **Project Settings > Default Assets > Post Shaders**.
+
 New to the engine? Start with the **[Beginner's Guide](https://github.com/BenBerke/Tilky-Engine/wiki/Beginners-Guide)**.
 
 ---
@@ -289,7 +291,7 @@ New to the engine? Start with the **[Beginner's Guide](https://github.com/BenBer
 | **UI**                        | Dear ImGui, ImGuiColorTextEdit        |
 | **Audio**                     | OpenAL, dr_libs, stb_vorbis, ymfm, TinySoundFont |
 | **Scripting**                 | Luau                                  |
-| **Assets**                    | SDL3_image, FreeType, Assimp          |
+| **Assets**                    | SDL3_image, FreeType, Assimp, meshoptimizer |
 | **Serialization and Logging** | nlohmann/json, spdlog                 |
 | **Downloads and Archives**    | cpr, minizip-ng                       |
 | **Profiling**                 | Tracy                                 |

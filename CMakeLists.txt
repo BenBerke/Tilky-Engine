@@ -328,6 +328,21 @@ else()
     set(TILKY_MIDI_SOURCE_OPTIONS "")
 endif()
 
+# meshoptimizer's simplifier (MIT): the Mesh collider's Simplify setting.
+# Optimized in Debug too, as the slider rebuilds the shape while it's dragged.
+add_library(tilky_meshoptimizer STATIC
+        External/meshoptimizer/simplifier.cpp
+        External/meshoptimizer/allocator.cpp
+)
+
+target_include_directories(tilky_meshoptimizer PUBLIC
+        External/meshoptimizer
+)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(tilky_meshoptimizer PRIVATE -O2)
+endif()
+
 # TinySoundFont's implementation lives in MidiSynth.cpp; keep it out of unity batches.
 set_source_files_properties(
         src/Runtime/Sound/MidiSynth.cpp
@@ -345,6 +360,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
             src/Runtime/Renderer/ModelCache.cpp
             src/Runtime/Renderer/ModelLoader.cpp
             src/Runtime/Renderer/ModelRig.cpp
+            src/Runtime/CollisionMesh.cpp
             src/Editor/AssetBrowser/ModelPreview.cpp
             PROPERTIES
             SKIP_PRECOMPILE_HEADERS ON
@@ -572,12 +588,15 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/Renderer/Core/RendererCoreTextures.cpp
         src/Runtime/Renderer/Core/RendererCoreText.cpp
         src/Runtime/Renderer/Core/RendererCoreScene.cpp
+        src/Runtime/Renderer/Core/RendererCoreShadows.cpp
+        src/Runtime/Renderer/Core/RendererCoreUILights.cpp
         Headers/Runtime/Renderer/RendererCore.hpp
         src/Runtime/Renderer/Vulkan/VulkanContext.cpp
         src/Runtime/Renderer/Vulkan/VulkanShaders.cpp
         src/Runtime/Renderer/Vulkan/VulkanTextures.cpp
         src/Runtime/Renderer/Vulkan/VulkanScene.cpp
         src/Runtime/Renderer/Vulkan/VulkanWallBuild.cpp
+        src/Runtime/Renderer/Vulkan/VulkanShadows.cpp
         src/Runtime/Renderer/Vulkan/VulkanModel.cpp
         src/Runtime/Renderer/Vulkan/VulkanEditor2D.cpp
         src/Runtime/Renderer/Vulkan/VulkanInit.cpp
@@ -601,6 +620,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Objects/Event.cpp
         src/Objects/Dispatch.cpp
         src/Objects/FlipbookAsset.cpp
+        src/Objects/MaterialAsset.cpp
         src/Objects/ModelAnimationAsset.cpp
         src/Objects/Prefab.cpp
         src/Objects/SectorPreset.cpp
@@ -616,11 +636,13 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/Gameplay/MonsterAISystem.cpp
         src/Runtime/Gameplay/UIButtonSystem.cpp
         src/Runtime/Gameplay/AutomapSystem.cpp
+        src/Runtime/Gameplay/PlayerCamera.cpp
 
         src/Runtime/RuntimeSession.cpp
         src/Runtime/LevelSystem.cpp
         src/Runtime/LevelTransfer.cpp
         src/Runtime/EventSystem.cpp
+        src/Runtime/SaveWriter.cpp
         src/Runtime/SaveSystem.cpp
         src/Runtime/ObjectStateSaves.cpp
         src/Runtime/GameSaves.cpp
@@ -643,6 +665,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Runtime/Renderer/OpenGL/OpenGLText.cpp
         src/Runtime/Renderer/OpenGL/OpenGLMapBuild.cpp
         src/Runtime/Renderer/OpenGL/OpenGLWallBuild.cpp
+        src/Runtime/Renderer/OpenGL/OpenGLShadows.cpp
         src/Runtime/Renderer/OpenGL/OpenGLUpdate.cpp
         src/Runtime/Renderer/OpenGL/OpenGLDestroy.cpp
         src/Runtime/Renderer/OpenGL/OpenGLBackground.cpp
@@ -657,6 +680,7 @@ set(TILKY_RUNTIME_SOURCES
 
         src/Runtime/PhysicsSystem.cpp
         src/Runtime/Blockmap.cpp
+        src/Runtime/CollisionMesh.cpp
 
         src/Runtime/Scripting/Lua/LuauBind.cpp
         src/Runtime/Scripting/Lua/LuaSystem.cpp
@@ -685,7 +709,9 @@ set(TILKY_RUNTIME_SOURCES
         src/Project/AssetSets.cpp
         src/Project/DefaultAssets.cpp
         src/Project/AutomapSettings.cpp
+        src/Project/MessageTemplates.cpp
         src/Map/MapQueries.cpp
+        src/Map/SectorLighting.cpp
         src/Map/WallPieces.cpp
         src/Map/Gateways.cpp
         src/Map/TextureTiling.cpp
@@ -714,6 +740,7 @@ set(TILKY_RUNTIME_SOURCES
         Headers/Map/LevelManager.hpp
         Headers/Map/LevelSerialization.hpp
         Headers/Map/MapQueries.hpp
+        Headers/Map/SectorLighting.hpp
         Headers/Map/WallPieces.hpp
         Headers/Map/Gateways.hpp
         Headers/Map/TextureTiling.hpp
@@ -744,6 +771,7 @@ set(TILKY_RUNTIME_SOURCES
 
         Headers/Runtime/PhysicsSystem.hpp
         Headers/Runtime/Blockmap.hpp
+        Headers/Runtime/CollisionMesh.hpp
         Headers/UISystem.hpp
         Headers/UITextLayout.hpp
         Headers/Math/Quaternion/Quaternion.hpp
@@ -951,6 +979,8 @@ set(TILKY_SHARED_SUPPORT_SOURCES
         src/Editor/VS/VSBlocks.cpp
         Headers/Editor/VS/VSMerge.hpp
         src/Editor/VS/VSMerge.cpp
+        Headers/Editor/VS/VSPriority.hpp
+        src/Editor/VS/VSPriority.cpp
         Headers/Editor/VS/VSCompiler.hpp
         src/Editor/VS/VSCompiler.cpp
         Headers/Editor/VS/VSFile.hpp
@@ -965,12 +995,17 @@ set(TILKY_EDITOR_SOURCES
         src/Editor/MapEditor/MapEditorInput.cpp
 
         src/Editor/Widgets/ImGuiDrawFunctions.cpp
+        src/Editor/Widgets/ComponentClipboard.cpp
+        Headers/Editor/Widgets/ComponentClipboard.hpp
 
         src/Editor/Editor.cpp
         src/Editor/AssetBrowser/EditorTextureCache.cpp
         src/Editor/AssetBrowser/ModelPreview.cpp
         src/Editor/AssetBrowser/AssetBrowser.cpp
+        src/Editor/AssetBrowser/AssetReferences.cpp
         src/Editor/AssetEditors/FlipbookEditor.cpp
+        src/Editor/AssetEditors/MaterialEditor.cpp
+        src/Editor/AssetEditors/MaterialReplace.cpp
         src/Editor/AssetEditors/ModelAnimationEditor.cpp
         src/Editor/AssetEditors/PrefabEditor.cpp
         src/Editor/AssetEditors/VisualScriptEditor.cpp
@@ -1033,6 +1068,7 @@ set(TILKY_EDITOR_SOURCES
         Headers/Map/LevelSerialization.hpp
         Headers/Runtime/PhysicsSystem.hpp
         Headers/Runtime/Blockmap.hpp
+        Headers/Runtime/CollisionMesh.hpp
         Headers/Math/Constants.hpp
         Headers/Math/SIMD/SSECompat.hpp
         Headers/Objects/ComponentRegistry.hpp
@@ -1372,6 +1408,7 @@ function(configure_tilky_engine_executable target_name)
             Freetype::Freetype
             glad
             tilky_midi_libs
+            tilky_meshoptimizer
             Tilky_Project
             Tilky_Local
             nlohmann_json::nlohmann_json

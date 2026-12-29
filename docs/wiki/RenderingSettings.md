@@ -5,7 +5,8 @@ the distance fades to dark, how much walls are shaded, the sky, and limits on pa
 
 They're in the **World Settings** panel, in the **Rendering** and **Sky** sections. **Each level has its own**, saved
 in the level file. A level made with **Create Level** starts with the defaults in the tables below, so to give
-several levels the same look, copy the numbers across.
+several levels the same look, use **Copy** and **Paste** in the **⋮** menu of the section's header, or drag a level file
+from the Asset Browser onto the header to take that level's settings.
 
 Every change shows in the editor's 3D view straight away, and in Play.
 
@@ -19,9 +20,23 @@ Every change shows in the editor's 3D view straight away, and in Play.
 | **Distance Light End** | 1536 | How far from the camera surfaces reach their darkest. Keep it above Start: if it isn't, the renderer uses Start + 1. |
 | **Distance Light Darkest** | 0.18 | How dark the farthest surfaces get. 0 is black, 1 turns the distance fade off. |
 | **Wall Edge Shading** | 0.28 | How much walls darken toward their edges, like a soft shadow in the corners. 0 turns it off, so walls (and secret doors) join without a seam; 1 makes the very edge black. |
+| **Light Steps** | 0 | Splits the fade of [Lights](Light.md) into this many visible bands, for a look closer to Doom's. 0 is smooth. |
+| **Shadow Edges** | Soft | How the [shadows](#shadows) of Lights end: **Soft** is smooth, **Hard** is blocky, like big pixels. |
+| **Shadow Resolution** | 1024 | How detailed those shadows are, in pixels: any number from 128 to 2048. Higher is sharper, but slower and uses more video memory. |
 | **Max Particles** | 2048 | How many [Particle Emitter](ParticleEmitter.md) particles can exist at once. Past this, the oldest are removed. |
 | **Max Stains** | 256 | How many stains (blood, bullet holes, scorch marks) can exist at once. Past this, the oldest are removed. |
 | **Gateway Depth** | 2 | How many [gateways](Wall.md) deep a view goes. 1 shows through a gateway, but not through another gateway seen in it. Openings past the limit are drawn black. 0 draws every gateway black. Up to 8. Sounds carry through chains of gateways up to the same depth (0: not at all). |
+| **Wall Backface Culling** | on | A wall is drawn only from the side it faces. Off draws it from behind too. Middle textures always show from both sides. |
+| **Flat Backface Culling** | on | A floor is drawn only from above, a ceiling only from below. Off draws them from both sides. |
+
+The two **Backface Culling** settings are for the game. The Scene view ignores them and follows **Backface Culling** in
+its own **...** menu. [Models](Model.md) have theirs on the component. Sprites always face the camera, so they need none.
+
+### Shadows
+
+These two only matter for [Lights](Light.md#shadows) with **Cast Shadows** on. A level without one uses no video memory
+for them. For a retro look, pick **Hard** with a low **Shadow Resolution**: the shadows get chunky pixels. A Point spreads
+its resolution over six directions, so its shadows are coarser than a narrow Spot's.
 
 ### The distance fade
 
@@ -129,7 +144,7 @@ These aren't per level, but change how the game is drawn too.
 |---|---|---|
 | **Switch Renderer** | **Project** menu | The graphics API the editor and Play draw with: **OpenGL** (works on nearly every computer) or **Vulkan** (needs Vulkan 1.3; where it can't start, OpenGL is used). Saved in the project. The editor restarts to switch, saving the level first. |
 | Renderer of the exported game | Asked when you **Export** | The same choice, for the exported game. Vulkan falls back to OpenGL if it fails. A macOS export always uses Vulkan. |
-| **Vsync** | **Engine Settings** | Frame pacing in Play and the runtime editor. **Vsync** locks to the monitor's refresh rate, **Adaptive Vsync** does too but doesn't wait for a late frame, **Off** is uncapped. Applies from the next Play. |
+| **Vsync** | **Engine Settings** | Frame pacing in Play and the Scene view. **Vsync** locks to the monitor's refresh rate, **Adaptive Vsync** does too but doesn't wait for a late frame, **Off** is uncapped. Applies from the next Play. |
 | **Post Shaders**, **Vertex Shader** | **Project Settings > Default Assets** | The [shaders](Shaders.md) every level starts with. |
 | Post shaders, the vertex shader, fullbright | Lua, while the game runs | The [Renderer](Renderer.md) table. |
 | Camera FOV, near and far plane | The [Camera](Camera.md) component | How wide the view is and how near and far it draws. |

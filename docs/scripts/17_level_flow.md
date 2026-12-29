@@ -15,7 +15,7 @@ another teleporter for a two-way pair.
 -- Scripts/Flow/Teleporter.lua (entity script)
 public Entity player = nil
 public Entity destination = nil
-public number radius = 16
+public number radius = 32
 
 local function Teleport()
     -- Positions are measured at the feet, so the player lands where the destination stands.
@@ -68,7 +68,7 @@ player back at the last checkpoint (or where they started) if they fall out of t
 ```lua
 -- Scripts/Flow/Checkpoint.lua (entity script)
 public Entity player = nil
-public number radius = 20
+public number radius = 48
 
 local reached = false
 
@@ -93,7 +93,7 @@ end
 
 ```lua
 -- Scripts/Flow/KillPlane.lua (entity script)
-public number killHeight = -200
+public number killHeight = -1000
 
 local transform, rb
 local startPosition
@@ -156,7 +156,8 @@ Loads another level when the player reaches it. It can also require a channel to
 example the `exit` channel the kill counter above turns on.
 
 `Game.LoadLevel` switches at the end of the frame, so the script stops checking once it has asked
-(`loading`). Only the `Global` table carries over to the next level. See
+(`loading`). The `Global` table carries over to the next level, and so do
+entities with **Persist Between Levels** ticked. See
 [Game.LoadLevel](../wiki/Game.md#loadlevel).
 
 ```lua
@@ -164,7 +165,7 @@ example the `exit` channel the kill counter above turns on.
 public Entity player = nil
 public string nextLevel = ""
 public string requiredChannel = ""
-public number radius = 20
+public number radius = 48
 
 local loading = false
 

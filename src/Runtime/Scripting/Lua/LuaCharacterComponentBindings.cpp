@@ -129,6 +129,16 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
         "maxSlope", luau::property(
             &ScriptCollider::GetMaxSlope,
             &ScriptCollider::SetMaxSlope
+        ),
+
+        "meshFile", luau::property(
+            &ScriptCollider::GetMeshFile,
+            &ScriptCollider::SetMeshFile
+        ),
+
+        "simplify", luau::property(
+            &ScriptCollider::GetSimplify,
+            &ScriptCollider::SetSimplify
         )
     );
 
@@ -176,6 +186,18 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
             &ScriptPlayerController::GetEyeHeight,
             &ScriptPlayerController::SetEyeHeight
         ),
+
+        "cameraEntity", luau::property(
+            [](const ScriptPlayerController& self, const luau::this_state state) -> luau::object {
+                const ID cameraID = self.GetCameraEntityID();
+                if (cameraID == INVALID_ENTITY_ID) return luau::make_object(state, luau::lua_nil);
+                return luau::make_object(state, ScriptEntity{self.level, cameraID});
+            },
+            [](const ScriptPlayerController& self, const luau::optional<ScriptEntity> entity) {
+                self.SetCameraEntityID(entity && entity->GetEntity() != nullptr ? entity->ownerID : INVALID_ENTITY_ID);
+            }
+        ),
+        "cameraOffset", luau::property(&ScriptPlayerController::GetCameraOffset, &ScriptPlayerController::SetCameraOffset),
 
         "strafeSpeed", luau::property(
             &ScriptPlayerController::GetStrafeSpeed,
@@ -241,6 +263,7 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
 
         TILKY_PLAYER_FIELD(int, airJumps),
         TILKY_PLAYER_FIELD(float, airJumpPower),
+        TILKY_PLAYER_FIELD(bool, stayOnSteps),
         TILKY_PLAYER_FIELD(bool, variableJumpHeight),
         TILKY_PLAYER_FIELD(float, shortJumpMultiplier),
         TILKY_PLAYER_FIELD(bool, canCrouch),
@@ -267,7 +290,41 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
         TILKY_PLAYER_FIELD(bool, runFov),
         TILKY_PLAYER_FIELD(float, runFovAmount),
         TILKY_PLAYER_FIELD(float, runFovSpeed),
+        TILKY_PLAYER_FIELD(float, cameraDistance),
+        TILKY_PLAYER_FIELD(float, cameraHeight),
+        TILKY_PLAYER_FIELD(float, shoulderOffset),
+        TILKY_PLAYER_FIELD(bool, cameraCollision),
+        TILKY_PLAYER_FIELD(float, turnSpeed),
+        TILKY_PLAYER_FIELD(bool, turnBodyWithView),
+        TILKY_PLAYER_FIELD(bool, hideOwnBody),
 #undef TILKY_PLAYER_FIELD
+
+        "view", luau::property(
+            [](const ScriptPlayerController& self) { const auto* c = self.GetComponent(); return c != nullptr ? static_cast<int>(c->view) : 0; },
+            [](const ScriptPlayerController& self, const int value) {
+                if (auto* c = self.GetComponent()) c->view = value == 1 ? PlayerView::THIRD_PERSON : PlayerView::FIRST_PERSON;
+            }),
+        "bodyFacing", luau::property(
+            [](const ScriptPlayerController& self) { const auto* c = self.GetComponent(); return c != nullptr ? static_cast<int>(c->bodyFacing) : 0; },
+            [](const ScriptPlayerController& self, const int value) {
+                if (auto* c = self.GetComponent()) c->bodyFacing = value == 1 ? PlayerBodyFacing::MOVEMENT : PlayerBodyFacing::CAMERA;
+            }),
+
+// By the name of a row of the player's first Flipbook, "" = none.
+#define TILKY_PLAYER_ANIMATION(name, field) \
+        name, luau::property( \
+            [](const ScriptPlayerController& self) { return self.GetAnimation(&PlayerAnimations::field); }, \
+            [](const ScriptPlayerController& self, const std::string& row) { self.SetAnimation(&PlayerAnimations::field, row, name); })
+
+        TILKY_PLAYER_ANIMATION("idleAnimation", idle),
+        TILKY_PLAYER_ANIMATION("walkAnimation", walk),
+        TILKY_PLAYER_ANIMATION("runAnimation", run),
+        TILKY_PLAYER_ANIMATION("crouchAnimation", crouch),
+        TILKY_PLAYER_ANIMATION("crouchWalkAnimation", crouchWalk),
+        TILKY_PLAYER_ANIMATION("jumpAnimation", jump),
+        TILKY_PLAYER_ANIMATION("fallAnimation", fall),
+        TILKY_PLAYER_ANIMATION("interactAnimation", interact),
+#undef TILKY_PLAYER_ANIMATION
 
         "isCrouching", luau::property([](const ScriptPlayerController& self) {
             const auto* c = self.GetComponent();
@@ -319,6 +376,16 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
             &ScriptCamera::SetFarPlane
         ),
 
+        "viewModelFov", luau::property(
+            &ScriptCamera::GetViewModelFov,
+            &ScriptCamera::SetViewModelFov
+        ),
+
+        "viewModelDrawOrder", luau::property(
+            &ScriptCamera::GetViewModelDrawOrder,
+            &ScriptCamera::SetViewModelDrawOrder
+        ),
+
         "positionOffset", luau::property(
             &ScriptCamera::GetPositionOffset,
             &ScriptCamera::SetPositionOffset
@@ -340,10 +407,10 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
 
             return LuaRayHit::ToLua(state, *self.level, GameFunctions::Raycast(
                 *self.level,
-                self.GetEyePosition(),
+                PlayerCamera::AimPosition(*self.level, *camera),
                 self.GetViewForward(),
                 length.value_or(camera->farPlane),
-                self.ownerID,
+                self.GetBodyID(),
                 requireCollider.value_or(false),
                 LuaRayHit::ToRayType(rayType, "Camera:Raycast"),
                 LuaRayHit::ToTagFilter(requiredTags, ignoredTags)
@@ -351,6 +418,8 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
         },
 
         "GetEyePosition", &ScriptCamera::GetEyePosition,
+
+        "ViewModelToWorld", &ScriptCamera::ViewModelToWorld,
 
         "WorldToScreen", [](luau::this_state state, const ScriptCamera& self, const Vector3& point) -> luau::object {
             const std::optional<Vector2> screen = self.WorldToScreen(point);

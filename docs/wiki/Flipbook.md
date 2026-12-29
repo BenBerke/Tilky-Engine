@@ -81,7 +81,7 @@ frames that are missing a texture the sprite will actually show.
 
 ### On UI entities
 
-The same component works on UI entities. Add it in the **UI Editor** with **Add Component >
+The same component works on UI entities. Select one in the **UI** panel and use **Add Component >
 Flipbook**, or from a script with `entity:AddComponent(Component.Flipbook)`. It animates one of
 the entity's UI Sprites, and everything else on this page applies unchanged: same `.fpk` files,
 same settings, same frame events, same `entity.flipbook` in Lua.
@@ -98,7 +98,7 @@ after you reorder them. An entity can have several Flipbooks, for example one pe
 
 ### When it runs
 
-Flipbooks only play in the game. In the editors (including the UI Editor's canvas), a sprite
+Flipbooks only play in the game. In the editor (the UI panel's canvas too), a sprite
 shows its own textures.
 
 Each frame, after every script's `Update`, every Flipbook advances and copies its frame into its
@@ -174,7 +174,7 @@ Explode calls **Play Sound**, and **Flipbook Finished** (Explode) calls **Destro
 ### Making a flipbook
 
 1. In the Asset Browser, right-click a folder (or empty space) and choose
-   **Create File > Flipbook (.fpk)**. The new file opens in the flipbook editor.
+   **Create > Flipbook (.fpk)**. The new file opens in the flipbook editor.
 2. Press **Add Frame** for each picture of the animation.
 3. Press **Edit** on a frame and drag a texture from the Asset Browser onto each direction you
    need.
@@ -201,8 +201,8 @@ error when they run.
 
 ### Renaming and moving files
 
-Renaming or moving a `.fpk` in the Asset Browser updates the Flipbook components and
-`FlipbookAsset` script fields in the open level. Renaming or moving a texture updates every
+Renaming or moving a `.fpk` in the Asset Browser updates everything that uses
+it in the whole project: every level, prefab and layout, not only the open level. Renaming or moving a texture updates every
 `.fpk` under `Assets` that uses it, including ones open in the flipbook editor.
 
 ### The Flipbook component

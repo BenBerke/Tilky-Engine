@@ -84,9 +84,9 @@ You can change any key in **User Settings > Key Bindings**.
 
 | Window | What it holds |
 |---|---|
-| **World Settings** | This level |
+| **World Settings** | The current level |
 | **Project Settings** | The whole game: the level list, tags, variables, export |
-| **User Settings** | You, in every project: keys, colours, camera speed |
+| **User Settings** | Your personal preferences in every project: keys, colours, camera speed |
 | **Engine Settings** | The editor itself, such as auto save |
 
 ---

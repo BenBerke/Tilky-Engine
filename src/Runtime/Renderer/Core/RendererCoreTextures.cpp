@@ -3,10 +3,12 @@
 
 #include "Headers/Runtime/Renderer/RendererCore.hpp"
 #include "Headers/Engine/AssetFS.hpp"
+#include "Headers/Engine/AssetFileIndex.hpp"
 #include "Headers/Engine/AssetFSImage.hpp"
 #include "Headers/Engine/CpuThreads.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <cstdint>
@@ -25,7 +27,9 @@
 #include "Headers/Engine/FolderWatcher.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/TextureTiling.hpp"
+#include "Headers/Objects/MaterialAsset.hpp"
 #include "Headers/Project/AssetSets.hpp"
+#include "Headers/Project/MessageTemplates.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Renderer/PostShaders.hpp"
 
@@ -34,7 +38,8 @@ namespace fs = std::filesystem;
 namespace {
     using namespace RendererGpu;
 
-    std::vector<std::string> CollectReferencedTextureFileNames(const Level& level) {
+    // The names as the level has them, materials (.mat) included.
+    std::vector<std::string> CollectReferencedTextureNames(const Level& level) {
         std::set<std::string> uniqueNames;
 
         // Every frame, so an animation never waits on the atlas mid-Play.
@@ -66,8 +71,8 @@ namespace {
     }
 
     // Everything the level draws from the atlas: its surfaces and sprites
-    // above, then its UI images, in that order without repeats.
-    std::vector<std::string> CollectLevelImageFileNames(const Level& level) {
+    // above, then its UI images, in that order without repeats. Materials included.
+    std::vector<std::string> CollectLevelTextureNames(const Level& level) {
         std::vector<std::string> names;
         std::set<std::string> listed;
 
@@ -75,7 +80,7 @@ namespace {
             if (!fileName.empty() && listed.insert(fileName).second) names.push_back(fileName);
         };
 
-        for (const std::string& fileName : CollectReferencedTextureFileNames(level)) add(fileName);
+        for (const std::string& fileName : CollectReferencedTextureNames(level)) add(fileName);
         for (const ComponentUISprite& uiSprite : level.ui_sprites.components) add(uiSprite.texture);
         for (const ComponentUIButton& button : level.ui_buttons.components)
             for (const std::string* texture : {&button.normalTexture, &button.hoverTexture, &button.pressedTexture, &button.disabledTexture})
@@ -84,8 +89,51 @@ namespace {
             for (const UIToggleLooks* looks : {&toggle.off, &toggle.on})
                 for (const std::string* texture : {&looks->normalTexture, &looks->hoverTexture, &looks->pressedTexture, &looks->disabledTexture})
                     add(*texture);
-        add(level.worldSettings.messageStyle.backgroundTexture);
+        // Every message template: a script can show any of them.
+        for (const MessageTemplate& entry : MessageTemplates::All()) add(entry.style.backgroundTexture);
+        if (level.worldSettings.messageStyleOverride) add(level.worldSettings.messageStyleOverride->backgroundTexture);
         return names;
+    }
+
+    // The same with each material's pictures in its place: the files the atlas needs.
+    std::vector<std::string> CollectLevelImageFileNames(const Level& level) {
+        std::vector<std::string> names;
+        std::set<std::string> listed;
+        const auto add = [&](const std::string& picture) {
+            if (!picture.empty() && listed.insert(picture).second) names.push_back(picture);
+        };
+        for (const std::string& name : CollectLevelTextureNames(level)) {
+            if (!MaterialIO::IsMaterial(name)) add(name);
+            else if (const std::optional<MaterialAsset> material = MaterialLibrary::Get(name))
+                for (const std::string* picture : material->Pictures()) add(*picture);
+        }
+        return names;
+    }
+
+    // Every .mat under Assets. Cheap: a list kept by AssetFileIndex, or the pack's.
+    std::vector<std::string> CollectProjectMaterialNames() {
+        const fs::path assetsPath = ProjectManager::GetAssetsPath();
+        std::vector<std::string> names;
+        const auto add = [&](const fs::path& file) {
+            if (MaterialIO::IsMaterial(file.filename().string())) names.push_back(file.lexically_relative(assetsPath).generic_string());
+        };
+
+        if (AssetFS::IsPacked())
+            for (const fs::path& file : AssetFS::ListPackedFiles(assetsPath, true)) add(file);
+        else
+            for (const fs::path& file : *AssetFileIndex::Files(assetsPath)) add(file);
+        return names;
+    }
+
+    // RGBA8 pixels times a material's colour.
+    void TintPixels(unsigned char* pixels, const size_t count, const Vector3& tint) {
+        for (int channel = 0; channel < 3; ++channel) {
+            const float factor = std::clamp(channel == 0 ? tint.x : channel == 1 ? tint.y : tint.z, 0.0f, 1.0f);
+            if (factor >= 1.0f) continue;
+            std::array<unsigned char, 256> table{};
+            for (int value = 0; value < 256; ++value) table[value] = static_cast<unsigned char>(static_cast<float>(value) * factor + 0.5f);
+            for (size_t i = channel; i < count * 4; i += 4) pixels[i] = table[pixels[i]];
+        }
     }
 
     // Every image the Asset Browser shows as a texture, anywhere under
@@ -494,6 +542,7 @@ bool RendererCore::BuildTextureAtlasFromLevel() {
     }
 
     if (AtlasExists() && signature == atlasSignature) {
+        if (AddLevelMaterials()) RefreshAtlasGpu(ResolveTextureSampling(level.rendererSettings, TextureUse::Walls));
         spdlog::info("Texture atlas unchanged, reusing it");
         return true;
     }
@@ -651,6 +700,7 @@ bool RendererCore::BuildTextureAtlasFromLevel() {
         UploadAtlasPage(currentPage, atlasPixels.data());
     }
 
+    AddLevelMaterials();
     FinishAtlasGpu(ResolveTextureSampling(level.rendererSettings, TextureUse::Walls));
 
     atlasSignature = signature;
@@ -686,6 +736,15 @@ bool RendererCore::PlaceInAtlas(const int width, const int height, const int pag
     cursor.x += width;
     cursor.shelfHeight = std::max(cursor.shelfHeight, height);
     return true;
+}
+
+namespace {
+    // Whether light gets through some of it (Rendering.fs.glsl's BlocksLight).
+    bool HasHoles(const DecodedImage& image) {
+        const unsigned char* pixels = image.pixels.data();
+        for (size_t i = 3; i < image.pixels.size(); i += 4) if (pixels[i] < 128) return true;
+        return false;
+    }
 }
 
 RendererCore::AtlasBlockLayout RendererCore::LayoutAtlasBlock(const int imageWidth, const int imageHeight) {
@@ -823,7 +882,7 @@ RendererGpu::GPUTextureRegion RendererCore::MakeAtlasRegion(const DecodedImage& 
         rectOf(layout.levels[0]),
         {1.0f, static_cast<float>(page), static_cast<float>(image.width), static_cast<float>(image.height)},
         SkyCapOf(image),
-        {firstLevel, static_cast<float>(layout.levels.size()), 0.0f, 0.0f}
+        {firstLevel, static_cast<float>(layout.levels.size()), HasHoles(image) ? 1.0f : 0.0f, 0.0f}
     };
 }
 
@@ -847,11 +906,120 @@ std::vector<RendererGpu::GPUTextureRegion> RendererCore::AtlasRegionBuffer() con
     return buffer;
 }
 
+// A material's own region: its picture's, plus the rest of it in an entry of
+// the level list (GPUTextureRegion::mip.w). False when its picture isn't in the
+// atlas, or it has none.
+bool RendererCore::PlaceMaterial(const std::string& name) {
+    const std::optional<MaterialAsset> material = MaterialLibrary::Get(name);
+    const auto picture = material && !MaterialIO::IsMaterial(material->texture) ? textureRegionIndexByName.find(material->texture)
+                                                                                 : textureRegionIndexByName.end();
+
+    if (picture == textureRegionIndexByName.end()) {
+        textureRegionIndexByName.erase(name);
+        return false;
+    }
+
+    const Vector3 color = material->color;
+    RendererGpu::GPUTextureRegion region = textureRegions[static_cast<size_t>(picture->second)];
+    region.skyCap = {region.skyCap.x * color.x, region.skyCap.y * color.y, region.skyCap.z * color.z, region.skyCap.w};
+
+    // Its other pictures' regions + 1, 0 for one that isn't in the atlas (yet, MapMissing).
+    const auto regionOf = [&](const std::string& map) {
+        const auto found = textureRegionIndexByName.find(map);
+        return found != textureRegionIndexByName.end() ? static_cast<float>(found->second + 1) : 0.0f;
+    };
+    const float normalRegion = material->normalStrength > 0.0f ? regionOf(material->normalMap) : 0.0f;
+    const float specularRegion = regionOf(material->specularMap);
+    // Without its map nothing shines, rather than all of it.
+    const float specularStrength = material->specularMap.empty() || specularRegion > 0.0f ? material->specularStrength : 0.0f;
+    const float glowRegion = regionOf(material->glowMap);
+    // The same for its glow.
+    const float glowStrength = material->glowMap.empty() || glowRegion > 0.0f ? material->glowStrength : 0.0f;
+    const float heightRegion = material->heightDepth > 0.0f ? regionOf(material->heightMap) : 0.0f;
+
+    const RendererGpu::GPUTextureRegion entry{
+        {color.x, color.y, color.z, 1.0f},
+        {normalRegion, material->normalStrength, material->normalFlipY ? -material->normalStrength : material->normalStrength, 0.0f},
+        {material->SpecularExponent(), specularStrength, glowStrength, glowRegion},
+        {heightRegion, material->heightDepth, specularRegion, 0.0f}
+    };
+
+    // Changed: in the place it has, so nothing that holds its index notices.
+    if (const auto placed = textureRegionIndexByName.find(name); placed != textureRegionIndexByName.end()) {
+        RendererGpu::GPUTextureRegion& own = textureRegions[static_cast<size_t>(placed->second)];
+        region.mip.w = own.mip.w;
+        atlasLevelRegions[static_cast<size_t>(own.mip.w) - 1] = entry;
+        own = region;
+        return true;
+    }
+
+    atlasLevelRegions.push_back(entry);
+    region.mip.w = static_cast<float>(atlasLevelRegions.size());
+    textureRegions.push_back(region);
+    textureRegionIndexByName[name] = static_cast<int>(textureRegions.size()) - 1;
+    return true;
+}
+
+// Its normal, specular, glow or height map isn't in the atlas, and is worth a try (ServiceLateTextures).
+bool RendererCore::MapMissing(const std::string& name) const {
+    const std::optional<MaterialAsset> material = MaterialLibrary::Get(name);
+    return material && std::ranges::any_of(std::array{&material->normalMap, &material->specularMap, &material->glowMap, &material->heightMap},
+                                           [&](const std::string* map) {
+               return !map->empty() && !textureRegionIndexByName.contains(*map) && !unresolvedLevelTextures.contains(*map);
+           });
+}
+
+// The materials that may be drawn, ahead of their first frame: the level's,
+// the ones used before, and in a game the rest of what it may switch to. One
+// still missing when it's drawn comes through ServiceLateTextures.
+bool RendererCore::AddLevelMaterials() {
+    for (const std::string& name : CollectLevelTextureNames(LevelManager::CurrentLevel()))
+        if (MaterialIO::IsMaterial(name)) atlasMaterials.insert(name);
+
+#ifdef TILKY_STANDALONE
+    const bool all = true;
+#else
+    const bool all = AssetSets::HasCurrentSet();
+#endif
+    if (all)
+        for (std::string& name : CollectProjectMaterialNames())
+            if (!AssetSets::HasCurrentSet() || AssetSets::InCurrentSet(name)) atlasMaterials.insert(std::move(name));
+
+    bool added = false;
+    for (const std::string& name : atlasMaterials)
+        if (!textureRegionIndexByName.contains(name) && PlaceMaterial(name)) {
+            added = true;
+            if (MapMissing(name)) missedTextures.insert(name);
+        }
+    return added;
+}
+
+// A material was edited: its region and the rest again. One whose new picture
+// or map isn't in the atlas goes through the late textures below.
+bool RendererCore::UpdateChangedMaterials() {
+    if (atlasMaterialsGeneration == MaterialLibrary::Generation()) return false;
+    atlasMaterialsGeneration = MaterialLibrary::Generation();
+
+    std::erase_if(unresolvedLevelTextures, [](const std::string& name) { return MaterialIO::IsMaterial(name); });
+
+    bool changed = false;
+    for (const std::string& name : atlasMaterials) {
+        changed = true;
+        if (!PlaceMaterial(name) || MapMissing(name)) missedTextures.insert(name);
+    }
+    if (changed) ++atlasMaterialsVersion;
+    return changed;
+}
+
 // Textures first used last frame that the atlas lacks (the editor, and
 // exported games with per-level sets): into the spare room, or a rebuild
 // once it's full.
 void RendererCore::ServiceLateTextures() {
-    if (missedTextures.empty()) return;
+    const bool materialsChanged = AtlasExists() && !backgroundAtlas && UpdateChangedMaterials();
+    if (missedTextures.empty()) {
+        if (materialsChanged) RefreshAtlasGpu(ResolveTextureSampling(LevelManager::CurrentLevel().rendererSettings, TextureUse::Walls));
+        return;
+    }
 
     // The level's images are decoding in the background (the editor opened
     // another level): the atlas built from them will have these.
@@ -864,10 +1032,26 @@ void RendererCore::ServiceLateTextures() {
     missedTextures.clear();
     std::ranges::sort(names);
 
-    if (!lateTexturesEnabled || !AtlasExists()) return;
+    if (!AtlasExists()) return;
+
+    // Materials come after the pictures, theirs among them.
+    std::vector<std::string> materials;
+    std::erase_if(names, [&](const std::string& name) {
+        if (!MaterialIO::IsMaterial(name)) return false;
+        if (!unresolvedLevelTextures.contains(name)) materials.push_back(name);
+        return true;
+    });
+    for (const std::string& name : materials) {
+        atlasMaterials.insert(name);
+        if (const std::optional<MaterialAsset> material = MaterialLibrary::Get(name))
+            for (const std::string* picture : material->Pictures())
+                if (!picture->empty() && std::ranges::find(names, *picture) == names.end()) names.push_back(*picture);
+    }
+    // A game with every image in the atlas already.
+    if (!lateTexturesEnabled) names.clear();
 
     const Level& level = LevelManager::CurrentLevel();
-    bool added = false;
+    bool added = materialsChanged;
     bool rebuild = false;
 
     for (const std::string& fileName : names) {
@@ -908,7 +1092,15 @@ void RendererCore::ServiceLateTextures() {
         spdlog::info("The atlas's spare room is used up: rebuilding it with the late textures");
         atlasSignature = 0;
         if (!BuildTextureAtlasFromLevel()) spdlog::error("Failed to rebuild the texture atlas");
+        // Didn't fit: not again every frame.
+        for (const std::string& fileName : names)
+            if (!backgroundAtlas && !textureRegionIndexByName.contains(fileName)) unresolvedLevelTextures.insert(fileName);
         return;
+    }
+
+    for (const std::string& name : materials) {
+        if (PlaceMaterial(name)) added = true;
+        else unresolvedLevelTextures.insert(name); // until the material changes
     }
 
     if (added) RefreshAtlasGpu(ResolveTextureSampling(level.rendererSettings, TextureUse::Walls));
@@ -1016,7 +1208,7 @@ void RendererCore::RefreshTexturesIfLevelNeedsNew() {
     // to the atlas's spare room at the start of the next frame.
     if (lateTexturesEnabled) return;
 
-    const std::vector<std::string> referenced = CollectReferencedTextureFileNames(LevelManager::CurrentLevel());
+    const std::vector<std::string> referenced = CollectReferencedTextureNames(LevelManager::CurrentLevel());
 
     const auto isNew = [&](const std::string& name) {
         return !textureRegionIndexByName.contains(name) && !unresolvedLevelTextures.contains(name);
@@ -1044,7 +1236,7 @@ int RendererCore::GetTextureRegionIndex(const std::string& fileName) const {
 
     if (found == textureRegionIndexByName.end()) {
         // Loaded at the start of the next frame (exported games with per-level sets).
-        if (lateTexturesEnabled) missedTextures.insert(fileName);
+        if (lateTexturesEnabled || MaterialIO::IsMaterial(fileName)) missedTextures.insert(fileName);
         return -1;
     }
 
@@ -1071,7 +1263,7 @@ int RendererCore::PeekTextureRegionIndex(const std::string& fileName, bool& note
     const auto found = textureRegionIndexByName.find(fileName);
 
     if (found == textureRegionIndexByName.end()) {
-        if (lateTexturesEnabled) note = true;
+        if (lateTexturesEnabled || MaterialIO::IsMaterial(fileName)) note = true;
         return -1;
     }
 
@@ -1104,7 +1296,7 @@ Vector2 RendererCore::SurfaceScroll(const SurfaceTexture& texture, const int reg
 // Standalone textures
 // ============================================================================
 
-bool RendererCore::LoadTextureFile(const fs::path& path, GPUTexture& out) {
+bool RendererCore::LoadTextureFile(const fs::path& path, GPUTexture& out, const Vector3& tint) {
     SDL_Surface* loadedSurface = AssetFS::IsPacked() ? AssetFS::LoadImage(path) : IMG_Load(path.string().c_str());
 
     if (loadedSurface == nullptr) {
@@ -1125,16 +1317,19 @@ bool RendererCore::LoadTextureFile(const fs::path& path, GPUTexture& out) {
     std::vector<unsigned char> pixels;
     const void* rows = convertedSurface->pixels;
 
-    if (convertedSurface->pitch != convertedSurface->w * 4) {
+    const bool tinted = tint.x < 1.0f || tint.y < 1.0f || tint.z < 1.0f;
+    if (convertedSurface->pitch != convertedSurface->w * 4 || tinted) {
         pixels.resize(static_cast<size_t>(convertedSurface->w) * convertedSurface->h * 4);
         for (int row = 0; row < convertedSurface->h; ++row)
             std::memcpy(pixels.data() + static_cast<size_t>(row) * convertedSurface->w * 4,
                         static_cast<const unsigned char*>(convertedSurface->pixels) + row * convertedSurface->pitch,
                         static_cast<size_t>(convertedSurface->w) * 4);
+        TintPixels(pixels.data(), pixels.size() / 4, tint);
         rows = pixels.data();
     }
 
     UploadTexturePixels(path, rows, convertedSurface->w, convertedSurface->h, out);
+    out.tint = tint;
 
     SDL_DestroySurface(convertedSurface);
 
@@ -1171,7 +1366,16 @@ bool RendererCore::AddDecodedTexture(const std::string& fileName, const fs::path
         return false;
     }
 
+    // A material's is its picture with the colour in it.
+    std::vector<unsigned char> tinted;
     GPUTexture texture;
+    if (const auto material = MaterialIO::IsMaterial(fileName) ? MaterialLibrary::Get(fileName) : std::nullopt) {
+        const size_t count = static_cast<size_t>(width) * height;
+        tinted.assign(static_cast<const unsigned char*>(pixels), static_cast<const unsigned char*>(pixels) + count * 4);
+        TintPixels(tinted.data(), count, material->color);
+        pixels = tinted.data();
+        texture.tint = material->color;
+    }
     UploadTexturePixels(path, pixels, width, height, texture);
     textures.push_back(std::move(texture));
     textureIndexByName.emplace(fileName, static_cast<int>(textures.size()) - 1);
@@ -1179,12 +1383,21 @@ bool RendererCore::AddDecodedTexture(const std::string& fileName, const fs::path
 }
 
 int RendererCore::CreateTexture(const std::string& fileName) {
-    fs::path path(fileName);
+    Vector3 tint = {1.0f, 1.0f, 1.0f};
+    std::string picture = fileName;
+    if (MaterialIO::IsMaterial(fileName)) {
+        const std::optional<MaterialAsset> material = MaterialLibrary::Get(fileName);
+        if (!material || material->texture.empty()) return -1;
+        picture = material->texture;
+        tint = material->color;
+    }
 
-    if (!path.is_absolute()) path = ProjectManager::GetAssetsPath() / fs::path(fileName).lexically_normal();
+    fs::path path(picture);
+
+    if (!path.is_absolute()) path = ProjectManager::GetAssetsPath() / path.lexically_normal();
 
     GPUTexture texture;
-    if (!LoadTextureFile(path, texture)) return -1;
+    if (!LoadTextureFile(path, texture, tint)) return -1;
 
     textures.push_back(std::move(texture));
 
@@ -1201,11 +1414,46 @@ void RendererCore::ReloadChangedTextures() {
         if (!AssetFS::WriteTime(texture.path, writeTime) || writeTime == texture.writeTime) continue;
 
         GPUTexture reloaded;
-        if (!LoadTextureFile(texture.path, reloaded)) continue;
+        if (!LoadTextureFile(texture.path, reloaded, texture.tint)) continue;
 
         DestroyTextureGpu(texture.id);
         texture = std::move(reloaded);
     }
+}
+
+// The previews and skies that show a material, after it changed. Between
+// frames only: it replaces textures ImGui may have been given.
+void RendererCore::UpdateMaterialTextures() {
+    if (materialTexturesGeneration == MaterialLibrary::Generation()) return;
+    materialTexturesGeneration = MaterialLibrary::Generation();
+
+    std::erase_if(textureIndexByName, [&](const auto& entry) {
+        if (!MaterialIO::IsMaterial(entry.first)) return false;
+        if (entry.second < 0 || entry.second >= GetTextureCount()) return true; // failed: worth another try
+
+        GPUTexture& texture = textures[entry.second];
+        const std::optional<MaterialAsset> material = MaterialLibrary::Get(entry.first);
+        const fs::path path = material && !material->texture.empty()
+                                  ? ProjectManager::GetAssetsPath() / fs::path(material->texture).lexically_normal()
+                                  : fs::path();
+
+        if (path == texture.path && material->color.x == texture.tint.x && material->color.y == texture.tint.y && material->color.z == texture.tint.z)
+            return false;
+
+        std::string error;
+        const DecodedImage* image = path.empty() ? nullptr : GetDecodedImage(path, &error);
+        // Dropped, not kept: a colour being dragged comes here every frame, and
+        // EditorTextureCache asks for the id again after this.
+        DropTextureGpu(texture.id);
+        texture = {};
+        if (image == nullptr) return true; // no picture (yet); its slot stays empty
+
+        std::vector<unsigned char> pixels = image->pixels;
+        TintPixels(pixels.data(), pixels.size() / 4, material->color);
+        UploadTexturePixels(path, pixels.data(), image->width, image->height, texture);
+        texture.tint = material->color;
+        return false;
+    });
 }
 
 // Lazy, filename-keyed resolution on top of the plain textures[] list
@@ -1262,16 +1510,20 @@ Vector4 RendererCore::GetSkyCapColor(const std::string& fileName) {
     const GPUTexture& texture = GetTexture(textureIndex);
     if (texture.path.empty()) return {};
 
+    const auto tinted = [&texture](const Vector4& color) {
+        return Vector4{color.x * texture.tint.x, color.y * texture.tint.y, color.z * texture.tint.z, color.w};
+    };
+
     const std::string key = texture.path.string();
     if (const auto found = skyCapColors.find(key); found != skyCapColors.end() && found->second.writeTime == texture.writeTime)
-        return found->second.color;
+        return tinted(found->second.color);
 
     Vector4 color{};
     std::string error;
     if (const DecodedImage* image = GetDecodedImage(texture.path, &error); image != nullptr) color = SkyCapOf(*image);
 
     skyCapColors[key] = {texture.writeTime, color};
-    return color;
+    return tinted(color);
 }
 
 void RendererCore::RefreshTexturesFromLevel() {

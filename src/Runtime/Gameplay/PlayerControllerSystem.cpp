@@ -11,8 +11,11 @@
 
 #include "Headers/Engine/GameTime.hpp"
 #include "Headers/Engine/InputManager.hpp"
+#include "Headers/Math/Constants.hpp"
+#include "Headers/Math/Quaternion/QuaternionMath.hpp"
 #include "Headers/Math/Vector/Vector2Math.hpp"
 #include "Headers/Objects/Level.hpp"
+#include "Headers/Runtime/Gameplay/FlipbookSystem.hpp"
 #include "Headers/Runtime/PhysicsSystem.hpp"
 
 /// This is a built-in script for handling player movement.
@@ -118,6 +121,53 @@ namespace {
 
         view.roll = view.strafeRoll + view.turnRoll + swayRoll;
         view.pitch = view.fallPitch + swayPitch + view.kick;
+    }
+
+    // Turns the entity toward a yaw (degrees), at most `maxTurn` degrees.
+    void TurnBody(ComponentTransform& transform, const float wantedYaw, const float maxTurn) {
+        const Vector3 facing = QuaternionMath::Rotate(transform.rotation, {0.0f, 0.0f, 1.0f});
+        const float yaw = std::atan2(facing.x, facing.z) * Constants::RadToDeg;
+        const float turn = std::clamp(std::remainder(wantedYaw - yaw, 360.0f), -maxTurn, maxTurn);
+        const float radians = (yaw + turn) * Constants::DegToRad;
+
+        Quaternion rotation;
+        if (QuaternionMath::LookRotation({std::sin(radians), 0.0f, std::cos(radians)}, true, rotation)) transform.rotation = rotation;
+    }
+
+    // The row for what the player is doing. An empty one is replaced: Run by
+    // Walk, Crouch Walk by Crouch, Fall by Jump, and what is left by Walk
+    // while moving, then Idle.
+    std::uint32_t WantedAnimation(const ComponentPlayerController& controller, const ComponentRigidbody& rigidbody) {
+        const PlayerAnimations& rows = controller.animations;
+        const auto firstOf = [](const std::initializer_list<std::uint32_t> choices) {
+            for (const std::uint32_t row : choices) if (row != 0) return row;
+            return std::uint32_t{0};
+        };
+
+        // Walking down stairs drops from step to step: not a fall yet.
+        constexpr float FALL_DELAY = 0.25f;
+        if (!rigidbody.isGrounded && (controller.jumpedSinceGrounded || controller.secondsSinceGrounded > FALL_DELAY))
+            return rigidbody.velocity.y > 0.0f ? firstOf({rows.jump, rows.idle}) : firstOf({rows.fall, rows.jump, rows.idle});
+
+        if (controller.crouchAmount > 0.5f)
+            return controller.isMoving ? firstOf({rows.crouchWalk, rows.crouch, rows.walk, rows.idle}) : firstOf({rows.crouch, rows.idle});
+        if (!controller.isMoving) return rows.idle;
+        return controller.isRunning ? firstOf({rows.run, rows.walk, rows.idle}) : firstOf({rows.walk, rows.idle});
+    }
+
+    // Plays a row, or for 0 stops on the frame it's at.
+    void ShowAnimation(ComponentFlipbook& flipbook, ComponentPlayerController& controller, const std::uint32_t row) {
+        if (row == controller.shownAnimation) return;
+
+        if (row == 0) {
+            FlipbookSystem::Pause(flipbook);
+            controller.shownAnimation = 0;
+            return;
+        }
+
+        const FlipbookEntry* entry = FlipbookSystem::FindEntry(flipbook, row);
+        // Held off by priority: asks again next frame.
+        if (entry != nullptr && FlipbookSystem::PlayEntry(flipbook, *entry, false, false)) controller.shownAnimation = row;
     }
 }
 
@@ -231,13 +281,18 @@ namespace PlayerControllerSystem {
         }
 
         // Always Run flips the run key: holding it walks.
+        // Facing where it walks, every direction is forward.
+        const bool facesMovement = controller.IsThirdPerson() && controller.bodyFacing == PlayerBodyFacing::MOVEMENT;
         const bool running = (InputManager::GetKey(controller.run) != controller.alwaysRun) &&
-                             (!controller.canOnlyRunForwards || InputManager::GetKey(controller.forward));
+                             (facesMovement || !controller.canOnlyRunForwards || InputManager::GetKey(controller.forward));
 
-        const float crouchSlowdown = 1.0f + (controller.crouchSpeed - 1.0f) * controller.crouchAmount;
+        // Going down, both speeds ease into Crouch Speed.
+        const auto crouched = [&controller](const float standing) {
+            return standing + (controller.crouchSpeed - standing) * controller.crouchAmount;
+        };
 
-        controller.currentSpeed = (running ? controller.runningSpeed : controller.speed) * crouchSlowdown;
-        const float currentStrafeSpeed = (running ? controller.runningStrafeSpeed : controller.strafeSpeed) * crouchSlowdown;
+        controller.currentSpeed = crouched(running ? controller.runningSpeed : controller.speed);
+        const float currentStrafeSpeed = crouched(running ? controller.runningStrafeSpeed : controller.strafeSpeed);
 
         float turned = 0.0f; // degrees to the right this frame
 
@@ -277,8 +332,14 @@ namespace PlayerControllerSystem {
         // Like Doom, forward and side speeds add up rather than being
         // normalised, so a diagonal is faster than either alone.
         const Vector2 currentVelocity = {rigidbody.velocity.x, rigidbody.velocity.z};
-        const Vector2 targetVelocity =
+        Vector2 targetVelocity =
             forward * (input.y * controller.currentSpeed) + right * (input.x * currentStrafeSpeed);
+
+        if (facesMovement) {
+            targetVelocity = forward * input.y + right * input.x;
+            const float length = std::sqrt(targetVelocity.x * targetVelocity.x + targetVelocity.y * targetVelocity.y);
+            if (length > 0.0f) targetVelocity = targetVelocity * (controller.currentSpeed / length);
+        }
 
         const bool hasInput = input.x != 0.0f || input.y != 0.0f;
         const float control = rigidbody.isGrounded ? 1.0f : controller.airControl;
@@ -319,7 +380,7 @@ namespace PlayerControllerSystem {
         const float bobShare = rigidbody.isGrounded ? std::min(planarSpeedSquared / (fullSpeed * fullSpeed), 1.0f) : 0.0f;
 
         float bob = 0.0f;
-        if (controller.viewBob) {
+        if (controller.viewBob && !controller.IsThirdPerson()) {
             controller.viewBobCurrent += (bobShare * controller.viewBobAmount - controller.viewBobCurrent) * std::min(dt * 10.0f, 1.0f);
             controller.viewBobTime = std::fmod(controller.viewBobTime + dt * controller.viewBobSpeed, 1.0f);
             bob = std::sin(controller.viewBobTime * 2.0f * std::numbers::pi_v<float>) * controller.viewBobCurrent;
@@ -337,5 +398,58 @@ namespace PlayerControllerSystem {
         UpdateViewEffects(controller, rigidbody, rightSpeed, dt > 0.0f ? turned / dt : 0.0f, bobShare,
                           running && hasInput, runShare, dt);
         controller.landedSpeed = 0.0f;
+
+        // Friction slides the player on a little after the keys: still walking.
+        constexpr float WALKING_SHARE = 0.4f;
+        controller.isMoving = hasInput || planarSpeedSquared > fullSpeed * fullSpeed * WALKING_SHARE * WALKING_SHARE;
+        controller.isRunning = running && controller.isMoving;
+
+        if (facesMovement) {
+            if (hasInput && (targetVelocity.x != 0.0f || targetVelocity.y != 0.0f))
+                TurnBody(playerTransform, std::atan2(targetVelocity.x, targetVelocity.y) * Constants::RadToDeg,
+                         controller.turnSpeed > 0.0f ? controller.turnSpeed * dt : 180.0f);
+        }
+        else if ((controller.IsThirdPerson() || controller.turnBodyWithView) && moveCamera != nullptr)
+            TurnBody(playerTransform, moveYaw, 180.0f);
+    }
+
+    void UpdateAnimation(Level& level, ComponentPlayerController& controller, const ComponentRigidbody& rigidbody, const bool used) {
+        const PlayerAnimations& rows = controller.animations;
+        if (!rows.Any()) return;
+
+        // Before its own first update it is still to put Start With on.
+        ComponentFlipbook* flipbook = level.flipbooks.Get(controller.ownerID);
+        if (flipbook == nullptr || !flipbook->started) return;
+
+        const bool playsOnce = flipbook->playing && FlipbookSystem::PlaysOnce(*flipbook);
+
+        if (!rows.Has(flipbook->currentEntryID)) {
+            // Someone else's. Once it's over, the player's own comes back.
+            if (playsOnce || !flipbook->playing) controller.shownAnimation = 0;
+            if (playsOnce) return;
+        }
+
+        if (used)
+            if (const FlipbookEntry* interact = FlipbookSystem::FindEntry(*flipbook, rows.interact);
+                interact != nullptr && FlipbookSystem::PlayEntry(*flipbook, *interact, true, false)) {
+                controller.shownAnimation = rows.interact;
+                return;
+            }
+
+        // One that loops has no end: it goes on while the key is held.
+        if (rows.interact != 0 && controller.shownAnimation == rows.interact && flipbook->currentEntryID == rows.interact &&
+            (playsOnce || (flipbook->playing && InputManager::GetKey(controller.useKey)))) return;
+
+        ShowAnimation(*flipbook, controller, WantedAnimation(controller, rigidbody));
+    }
+
+    void ReleaseAnimation(Level& level, ComponentPlayerController& controller) {
+        ComponentFlipbook* flipbook = level.flipbooks.Get(controller.ownerID);
+        if (flipbook != nullptr && controller.shownAnimation != 0 && flipbook->currentEntryID == controller.shownAnimation)
+            ShowAnimation(*flipbook, controller, controller.animations.idle);
+
+        controller.shownAnimation = 0;
+        controller.isMoving = false;
+        controller.isRunning = false;
     }
 }

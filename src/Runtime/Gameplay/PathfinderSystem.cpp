@@ -12,6 +12,7 @@
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Math/MathFunctions.hpp"
 #include "Headers/Math/Quaternion/QuaternionMath.hpp"
+#include "Headers/Runtime/CollisionMesh.hpp"
 #include "Headers/Runtime/EventSystem.hpp"
 #include "Headers/Runtime/PhysicsSystem.hpp"
 
@@ -58,6 +59,7 @@ namespace {
         int sectorHint = -1;
         bool air = false;
         bool canDropOff = false;
+        float minGroundNormalY = 0.7071f; // a mesh's ground is no steeper than this
     };
 
     // The floor and ceiling a point ahead stands under.
@@ -91,6 +93,41 @@ namespace {
         const int sectorIndex = MapQueries::FindSectorContainingPoint(level.sectors, {x, z}, hint);
         if (sectorIndex < 0) return false;
         return SampleSector(level.sectors[sectorIndex], x, z, referenceY, out, source);
+    }
+
+    using Meshes = std::vector<MeshPlacement>;
+
+    // The same with the Mesh colliders at (x, z) as floors and ceilings: the
+    // first thing down from as high as the body can step (a flyer: from its
+    // middle), and the first thing up from there.
+    void AddMeshGround(const Meshes& meshes, const float x, const float z, const Body& body, Ground& ground) {
+        const float reach = body.air ? body.height * 0.5f : body.stepSize;
+        const float from = std::min(body.feetY + reach + Constants::LargeEpsilon, ground.ceiling);
+
+        for (const MeshPlacement& mesh : meshes)
+            if (const auto hit = CollisionMeshes::Raycast(mesh, {x, from, z}, {0.0f, -1.0f, 0.0f}, from - ground.floor); hit.has_value())
+                ground.floor = from - hit->distance;
+
+        for (const MeshPlacement& mesh : meshes)
+            if (const auto hit = CollisionMeshes::Raycast(mesh, {x, from, z}, {0.0f, 1.0f, 0.0f}, ground.ceiling - from); hit.has_value())
+                ground.ceiling = from + hit->distance;
+    }
+
+    // Whether the body standing at (x, z) on `floor` runs into the side or
+    // the underside of a mesh, and how deep.
+    float MeshBlockDepth(const Meshes& meshes, const float x, const float z, const float floor, const Body& body, const float minGroundNormalY) {
+        // Standing against a wall isn't being in it.
+        constexpr float SKIN = 0.1f;
+        const CollisionMeshes::Shape shape{{x, floor + SKIN, z}, std::max(0.0f, body.height - SKIN * 2.0f), std::max(0.0f, body.radius - SKIN)};
+
+        thread_local std::vector<CollisionMeshes::Contact> contacts;
+        float deepest = 0.0f;
+        for (const MeshPlacement& mesh : meshes) {
+            CollisionMeshes::FindContacts(mesh, shape, 0.0f, contacts);
+            for (const CollisionMeshes::Contact& contact : contacts)
+                if (contact.normal.y < minGroundNormalY) deepest = std::max(deepest, contact.depth);
+        }
+        return deepest;
     }
 
     // The walls and blocking linedefs near a body, gathered once a frame so
@@ -169,6 +206,7 @@ namespace {
         const Level& level;
         const Body& body;
         const NearbyLines& lines;
+        const Meshes& meshes;
         ID ownerID;
         float x, z;
         float standingFloor;
@@ -247,7 +285,24 @@ namespace {
             if (!SampleGround(level, body.sectorHint, centerX + SAMPLE_X[i] * body.radius, centerZ + SAMPLE_Z[i] * body.radius, body.feetY, ground, &source))
                 return false;
 
+            // Around the body's circle, not the corners of its box: those can
+            // be inside a mesh it only stands beside.
+            if (!context.meshes.empty()) {
+                const float reach = i > 4 ? body.radius * Constants::InvSqrt2 : body.radius;
+                const float ceiling = ground.ceiling;
+                AddMeshGround(context.meshes, centerX + SAMPLE_X[i] * reach, centerZ + SAMPLE_Z[i] * reach, body, ground);
+                if (ground.ceiling != ceiling) source = {}; // no door
+            }
+
             take(ground, source);
+        }
+
+        // Into a mesh. One it is in already only counts when it goes deeper,
+        // so it can always get away from it.
+        if (!context.meshes.empty()) {
+            const float before = MeshBlockDepth(context.meshes, context.x, context.z, std::max(context.standingFloor, body.feetY), body, body.minGroundNormalY);
+            const float after = MeshBlockDepth(context.meshes, centerX, centerZ, std::max(highestFloor, body.air ? body.feetY : highestFloor), body, body.minGroundNormalY);
+            if (after > before + Constants::LargeEpsilon) return false;
         }
 
         if (aheadOut != nullptr) *aheadOut = {highestFloor, lowestCeiling};
@@ -432,6 +487,7 @@ namespace PathfinderSystem {
         std::vector<EventSystem::WalkerDoorRequest> doorRequests;
 
         NearbyLines lines;
+        Meshes meshes;
 
         for (ComponentPathfinder& pathfinder : level.pathfinders.components) {
             // A disabled entity is frozen, its velocity kept.
@@ -501,6 +557,7 @@ namespace PathfinderSystem {
                 body.radius = collider->Radius(*transform);
                 body.height = collider->Height(*transform);
                 body.stepSize = collider->stepSize;
+                body.minGroundNormalY = std::cos(std::min(collider->maxSlope, 60.0f) * Constants::DegToRad);
                 body.feetY = collider->Base(*transform).y;
             }
             body.feetOffset = body.feetY - transform->position.y;
@@ -514,6 +571,15 @@ namespace PathfinderSystem {
 
             const float speed = std::max(0.0f, pathfinder.speed);
             const float frameStep = speed * deltaTime;
+
+            // The Mesh colliders its next step could touch, at any height: one
+            // far below is still the floor of a drop.
+            {
+                constexpr float ANY_HEIGHT = 1.0e6f;
+                const float reach = body.radius + std::max(frameStep, 0.5f) + 1.0f;
+                CollisionMeshes::Gather(level, {x - reach, -ANY_HEIGHT, z - reach}, {x + reach, ANY_HEIGHT, z + reach}, ownerID, meshes);
+            }
+            if (!meshes.empty()) AddMeshGround(meshes, x, z, body, standing);
             const float deadzone = std::max(pathfinder.deadzone, 0.0f);
 
             // Did physics cut the last step short (a wall, another body)? A
@@ -563,7 +629,7 @@ namespace PathfinderSystem {
                 GatherLines(level, x, z, body.radius + std::max(frameStep, 0.5f) + Constants::Epsilon,
                             walker != nullptr ? walker->tagIds : noTags, lines);
 
-                ChaseContext context{level, body, lines, ownerID, x, z, standing.floor, frameStep, doorRequests};
+                ChaseContext context{level, body, lines, meshes, ownerID, x, z, standing.floor, frameStep, doorRequests};
 
                 pathfinder.moveTimer -= deltaTime;
 
@@ -609,7 +675,10 @@ namespace PathfinderSystem {
 
                         Ground landing;
                         if (!body.air && SampleGround(level, body.sectorHint, position.x, position.z, body.feetY, landing))
+                        {
+                            AddMeshGround(meshes, position.x, position.z, body, landing);
                             position.y = landing.floor - body.feetOffset;
+                        }
 
                         transform->SetPosition(position);
                     }

@@ -1,6 +1,7 @@
 # Sector API
 
-Everything a Lua script can do with a sector.
+A sector is an area of the map with its own floor, ceiling and light: a room, a step, a pool. This page has the
+editor features that belong to sectors and everything a script can do with one.
 
 ## Getting a sector
 
@@ -353,6 +354,15 @@ would reach its ceiling or overlap another interval.
 The floor's tags (see [Tags, events and dispatches are on floors](#tags-events-and-dispatches-are-on-floors)):
 `floor.tagCount`, `floor:HasTag(tag)` and `floor:GetTag(index)` (1-based).
 
+| More on a `SectorFloor` | Type | |
+|---|---|---|
+| `floorSky`, `ceilingSky` | boolean | Draws the surface as a sky: its texture wrapped around the camera, unlit. |
+| `floorSkyProjection`, `ceilingSkyProjection` | SkyProjection | How the texture is wrapped, while the surface is a sky. |
+| `floorPhaseOffset`, `ceilingPhaseOffset` | number | Seconds its animation is ahead of others with the same frames. |
+| `state` | integer | **Object State**: a whole number that events can check and **Set Variable** can change. |
+| `shaderMask` | integer | `0` to `255`, a label [post shaders](PostShaders.md#shader-mask) read. `0` is none. |
+| `maskOnly` | boolean | **Draw Only To Mask**: the floor isn't drawn, it only writes its Shader Mask. |
+
 ### GetFloorIndexAt
 
 ```lua
@@ -687,9 +697,9 @@ is inside the sector. Child sectors cut out of this one count as **outside**, sa
 Raises an error if the entity has no Transform.
 
 ```lua
--- Open a door when the player comes within 30 units of it.
-if sector:DistanceToSector(player) <= 30 then
-    sector:MoveCeilingToFloor(1, 60, 40)
+-- Open a door when the player comes within 64 units of it.
+if sector:DistanceToSector(player) <= 64 then
+    sector:MoveCeilingToFloor(1, 70, 96)   -- 96 units of headroom
 end
 ```
 

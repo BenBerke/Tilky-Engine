@@ -8,6 +8,7 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <map>
 #include <cmath>
 #include <fstream>
 #include <sstream>
@@ -75,24 +76,34 @@ namespace {
         return program;
     }
 
+    // Where a uniform is. Asked once per program: every glGetUniformLocation
+    // makes the CPU wait for the driver. Cleared by DestroyEditor2D.
+    std::map<std::pair<GLuint, std::string>, GLint, std::less<>> uniformPlaces;
+
+    GLint Uniform(const GLuint program, const char* name) {
+        const auto [it, isNew] = uniformPlaces.try_emplace({program, name}, -1);
+        if (isNew) it->second = glGetUniformLocation(program, name);
+        return it->second;
+    }
+
     void SetInt(const GLuint program, const char* name, const int value) {
-        glUniform1i(glGetUniformLocation(program, name), value);
+        glUniform1i(Uniform(program, name), value);
     }
 
     void SetFloat(const GLuint program, const char* name, const float value) {
-        glUniform1f(glGetUniformLocation(program, name), value);
+        glUniform1f(Uniform(program, name), value);
     }
 
     void SetVec2(const GLuint program, const char* name, const Vector2 value) {
-        glUniform2f(glGetUniformLocation(program, name), value.x, value.y);
+        glUniform2f(Uniform(program, name), value.x, value.y);
     }
 
     void SetVec3(const GLuint program, const char* name, const Vector4 value) {
-        glUniform3f(glGetUniformLocation(program, name), value.x, value.y, value.z);
+        glUniform3f(Uniform(program, name), value.x, value.y, value.z);
     }
 
     void SetVec4(const GLuint program, const char* name, const Vector4 value) {
-        glUniform4f(glGetUniformLocation(program, name), value.x, value.y, value.z, value.w);
+        glUniform4f(Uniform(program, name), value.x, value.y, value.z, value.w);
     }
 
     // As OpenGLText.cpp rounds a font size to whole pixels.
@@ -156,6 +167,7 @@ bool OpenGL::InitEditor2D() {
 }
 
 void OpenGL::DestroyEditor2D() {
+    uniformPlaces.clear();
     for (GLuint& program : editor2DPrograms) {
         if (program != 0) glDeleteProgram(program);
         program = 0;
@@ -372,12 +384,12 @@ void OpenGL::DrawEditor2D(const Editor2D::Frame& frame) {
     const Vector2 screen = {static_cast<float>(frame.view.width), static_cast<float>(frame.view.height)};
 
     glViewport(0, 0, frame.view.width, frame.view.height);
-    glDisable(GL_DEPTH_TEST);
+    SetDepthTest(false);
     glDisable(GL_STENCIL_TEST);
-    glDisable(GL_CULL_FACE);
+    SetCullFace(false);
     glDisable(GL_SCISSOR_TEST);
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-    glEnable(GL_BLEND);
+    SetBlend(true);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 

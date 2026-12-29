@@ -1,6 +1,7 @@
 # 06 - Lifts and Platforms
 
-Lifts, crushers, and floods are **sector scripts** that move a sector's *floor* or *ceiling*.
+Lifts, crushers, and floods are **sector scripts** that move a sector's *floor* or *ceiling*. For an ordinary Doom lift you
+don't need one: **Make Lift...**, in the **⋮** menu of a sector's floor, builds it with events and dispatches.
 
 ```lua
 local f = sector:GetFloor(1)
@@ -84,7 +85,7 @@ sector:MoveCeilingToFloor(1, 60, 0, SectorCollision.Retract) -- a door that boun
 - The target follows the other surface. The floor stops `gap` below the ceiling's *current*
   height, so it still stops in the right place if something else moves the ceiling meanwhile.
 - If the surfaces are already closer than `gap`, the surface moves *away* until the gap is
-  reached. `sector:MoveCeilingToFloor(1, 60, 40)` on a closed door opens it to 40 units.
+  reached. `sector:MoveCeilingToFloor(1, 70, 96)` on a closed door opens it to 96 units.
 - A gap below `0.01` is raised to `0.01`: a floor can never touch its ceiling. A negative gap,
   a speed of 0 or less, or a negative time raises an error.
 - The floor and the ceiling of an interval move independently, so both can move at once. Starting
@@ -97,13 +98,13 @@ sector:MoveCeilingToFloor(1, 60, 0, SectorCollision.Retract) -- a door that boun
 
 **Attach to:** the lift sector.
 
-When the player steps on, the floor rises to 16 units below the ceiling over two seconds.
+When the player steps on, the floor rises to 72 units below the ceiling (the player is 56 tall) over two seconds.
 
 ```lua
 -- Scripts/Platforms/OneShotLift.lua (sector script)
 public Entity player = nil
 public number travelTime = 2
-public number headroom = 16
+public number headroom = 72
 
 local started = false
 
@@ -133,8 +134,8 @@ Press the use key inside the sector to open the door, and again to close it.
 ```lua
 -- Scripts/Doors/BuiltinDoor.lua (sector script)
 public Entity player = nil
-public number openHeight = 40
-public number speed = 60
+public number openHeight = 96
+public number speed = 70
 public Key useKey = Key.E
 
 local open = false
@@ -169,8 +170,8 @@ Rises while the player is standing on it and sinks back when they step off.
 ```lua
 -- Scripts/Platforms/Lift.lua (sector script)
 public Entity player = nil
-public number rise = 32
-public number speed = 30
+public number rise = 64
+public number speed = 70
 
 local MIN_GAP = 0.5
 
@@ -227,8 +228,8 @@ Stands still until the player is aboard and presses a key, then travels to the o
 ```lua
 -- Scripts/Platforms/Elevator.lua (sector script)
 public Entity player = nil
-public number travel = 64
-public number speed = 40
+public number travel = 128
+public number speed = 70
 public Key callKey = Key.E
 
 local MIN_GAP = 0.5
@@ -408,8 +409,8 @@ After a delay the floor rises slowly to a maximum height. Combine with the damag
 ```lua
 -- Scripts/Platforms/RisingFloor.lua (sector script)
 public number startDelay = 10
-public number riseSpeed = 2
-public number maxHeight = 30
+public number riseSpeed = 8
+public number maxHeight = 64
 
 local MIN_GAP = 0.5
 

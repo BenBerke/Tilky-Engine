@@ -25,6 +25,7 @@
 #include "Headers/Objects/Prefab.hpp"
 #include "Headers/Objects/UILayouts.hpp"
 #include "Headers/Project/AutomapSettings.hpp"
+#include "Headers/Project/MessageTemplates.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/TagRegistry.hpp"
 
@@ -119,7 +120,16 @@ inline PayloadDispatchChangeVariable AddVar(const Str& v, float value) { return 
 
 inline PayloadDispatchPlaySound Play(const Str& sound, float gain = 1.0f) { return {Sound(sound), gain, 1.0f}; }
 inline PayloadDispatchShowMessage Msg(const Str& text, float seconds = 3.0f) {
-    return {text, seconds, {1.0f, 0.22f, 0.16f}};
+    return {text, seconds, {1.0f, 0.22f, 0.16f}, LEVEL_MESSAGE_TEMPLATE, true, true};
+}
+// The Dialogue message template (main.cpp): what people say, typed out letter by letter.
+inline constexpr MessageTemplateID kDialogueTemplate = 1146047825;
+// In the template's own colour and time.
+inline PayloadDispatchShowMessage Say(const Str& text) {
+    PayloadDispatchShowMessage say;
+    say.text = text;
+    say.messageTemplate = kDialogueTemplate;
+    return say;
 }
 inline PayloadDispatchSpawnPrefab Spawn(const Str& prefab, Vector3 offset = {0, 0, 0}) { return {prefab, offset, {}, false}; }
 

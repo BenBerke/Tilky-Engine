@@ -31,7 +31,7 @@ namespace UIButtonSystem {
     // Uses this frame's mouse input; works while the game is paused.
     void Update(Level& level, const CallbackDispatcher& dispatch);
 
-    // Turns a toggle on or off from outside Update (Lua, a Set Field
+    // Turns a toggle on or off from outside Update (Lua, a Change Component Field
     // dispatch): writes its variable and shows its new look now; its Toggle
     // Set True / False events fire in the next Update.
     void SetToggleState(Level& level, ComponentUIToggle& toggle, bool state);

@@ -16,7 +16,9 @@
 //   do not hijack keyboard during runtime – WASD/Space/CTRL stay functional
 // • DrawRuntimeHUD: compact transparent overlay with keybind hints
 
+#include "Headers/Editor/Widgets/ComponentClipboard.hpp"
 #include "Headers/Editor/Widgets/EditorStyle.hpp"
+#include "Headers/Runtime/Gameplay/PlayerCamera.hpp"
 #include "Headers/Editor/Widgets/ImGuiDrawFunctions.hpp"
 #include "Headers/Editor/Widgets/SearchCombo.hpp"
 #include "Headers/Engine/AssetFileIndex.hpp"
@@ -26,6 +28,8 @@
 #include "misc/cpp/imgui_stdlib.h"
 
 #include <array>
+#include <bit>
+#include <span>
 #include <tuple>
 #include <optional>
 #include <cctype>
@@ -50,7 +54,9 @@
 #include "Headers/TagRegistry.hpp"
 #include "Headers/GlobalEventVariables.hpp"
 #include "Headers/Project/DefaultAssets.hpp"
+#include "Headers/Project/MessageTemplates.hpp"
 #include "Headers/Project/ProjectManager.hpp"
+#include "Headers/Runtime/CollisionMesh.hpp"
 #include "Headers/Runtime/Gameplay/ParticleSystem.hpp"
 #include "Headers/Runtime/Renderer/ModelLoader.hpp"
 #include "Headers/Runtime/Sound/SoundManager.hpp"
@@ -599,51 +605,54 @@ namespace {
         return changed;
     }
 
+    void DrawScriptListEditor(const ScriptFieldType &type, const std::string &label, ScriptValue &value, const ScriptValue *original);
+
     // Script public-field editor. Dispatches on the field's schema type
     // (from the script's `public` declarations - see LuaScriptCompiler) to
-    // the matching typed control.
-    void DrawScriptValueEditor(const ScriptPublicField &field, ScriptValue &value) {
+    // the matching typed control. `original`: what a list starts as in the
+    // script, for a button that brings that back.
+    void DrawScriptValueEditor(const ScriptFieldType &field, const std::string &label, ScriptValue &value, const ScriptValue *original = nullptr) {
         switch (field.type) {
             case ScriptValueType::Int: {
                 int *iv = std::get_if<int>(&value);
                 if (!iv) return;
-                ImGui::DragInt(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), iv);
+                ImGui::DragInt(ImGuiDrawFunctions::LabelRow(label).c_str(), iv);
                 break;
             }
             case ScriptValueType::Float: {
                 float *fv = std::get_if<float>(&value);
                 if (!fv) return;
-                ImGui::DragFloat(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), fv, 0.1f);
+                ImGui::DragFloat(ImGuiDrawFunctions::LabelRow(label).c_str(), fv, 0.1f);
                 break;
             }
             case ScriptValueType::Bool: {
                 bool *bv = std::get_if<bool>(&value);
                 if (!bv) return;
-                ImGuiDrawFunctions::CheckboxRow(field.displayName.c_str(), bv);
+                ImGuiDrawFunctions::CheckboxRow(label.c_str(), bv);
                 break;
             }
             case ScriptValueType::String: {
                 std::string *sv = std::get_if<std::string>(&value);
                 if (!sv) return;
-                ImGui::InputText(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), sv);
+                ImGui::InputText(ImGuiDrawFunctions::LabelRow(label).c_str(), sv);
                 break;
             }
             case ScriptValueType::Vector2: {
                 Vector2 *vv = std::get_if<Vector2>(&value);
                 if (!vv) return;
-                ImGui::DragFloat2(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), &vv->x, 0.1f);
+                ImGui::DragFloat2(ImGuiDrawFunctions::LabelRow(label).c_str(), &vv->x, 0.1f);
                 break;
             }
             case ScriptValueType::Vector3: {
                 Vector3 *vv = std::get_if<Vector3>(&value);
                 if (!vv) return;
-                ImGui::DragFloat3(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), &vv->x, 0.1f, 0.0f, 0.0f, "%.3f", ImGuiSliderFlags_ColorMarkers);
+                ImGui::DragFloat3(ImGuiDrawFunctions::LabelRow(label).c_str(), &vv->x, 0.1f, 0.0f, 0.0f, "%.3f", ImGuiSliderFlags_ColorMarkers);
                 break;
             }
             case ScriptValueType::Vector4: {
                 Vector4 *vv = std::get_if<Vector4>(&value);
                 if (!vv) return;
-                ImGui::DragFloat4(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), &vv->x, 0.1f);
+                ImGui::DragFloat4(ImGuiDrawFunctions::LabelRow(label).c_str(), &vv->x, 0.1f);
                 break;
             }
             case ScriptValueType::Enum: {
@@ -654,7 +663,7 @@ namespace {
                 for (std::size_t i = 0; i < field.enumOptions.size(); ++i)
                     if (field.enumOptions[i].value == *iv) { currentIndex = i; break; }
 
-                if (SearchCombo::Begin(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), field.enumOptions[currentIndex].name.c_str())) {
+                if (SearchCombo::Begin(ImGuiDrawFunctions::LabelRow(label).c_str(), field.enumOptions[currentIndex].name.c_str())) {
                     for (std::size_t i = 0; i < field.enumOptions.size(); ++i) {
                         const bool isSelected = i == currentIndex;
 
@@ -671,45 +680,376 @@ namespace {
             case ScriptValueType::Entity: {
                 EntityRefValue *ev = std::get_if<EntityRefValue>(&value);
                 if (!ev) return;
-                DrawEntityField(field.displayName.c_str(), *ev);
+                DrawEntityField(label.c_str(), *ev);
                 break;
             }
             case ScriptValueType::Component: {
                 ComponentRefValue *cv = std::get_if<ComponentRefValue>(&value);
                 if (!cv) return;
-                DrawComponentField(field.displayName.c_str(), *cv, field.componentType);
+                DrawComponentField(label.c_str(), *cv, field.componentType);
                 break;
             }
             case ScriptValueType::Behaviour: {
                 BehaviourRefValue *bv = std::get_if<BehaviourRefValue>(&value);
                 if (!bv) return;
-                DrawBehaviourField(field.displayName.c_str(), *bv);
+                DrawBehaviourField(label.c_str(), *bv);
                 break;
             }
             case ScriptValueType::Asset: {
                 AssetRefValue *av = std::get_if<AssetRefValue>(&value);
                 if (!av) return;
                 if (field.assetKind == ScriptAssetKind::Flipbook)
-                    MapEditorInternal::DrawAssetField(field.displayName.c_str(), av->path, AssetKind::Flipbook);
+                    MapEditorInternal::DrawAssetField(label.c_str(), av->path, AssetKind::Flipbook);
                 else if (field.assetKind == ScriptAssetKind::Shader)
-                    MapEditorInternal::DrawAssetField(field.displayName.c_str(), av->path, AssetKind::Shader);
+                    MapEditorInternal::DrawAssetField(label.c_str(), av->path, AssetKind::Shader);
                 else
-                    MapEditorInternal::DrawAssetField(field.displayName.c_str(), av->path, AssetKind::Texture, 48.0f);
+                    MapEditorInternal::DrawAssetField(label.c_str(), av->path, AssetKind::Texture, 48.0f);
                 break;
             }
             case ScriptValueType::Wall: {
                 WallRefValue *wv = std::get_if<WallRefValue>(&value);
                 if (!wv) return;
-                DrawWallField(field.displayName.c_str(), *wv);
+                DrawWallField(label.c_str(), *wv);
                 break;
             }
             case ScriptValueType::Sector: {
                 SectorRefValue *sv = std::get_if<SectorRefValue>(&value);
                 if (!sv) return;
-                DrawSectorField(field.displayName.c_str(), *sv);
+                DrawSectorField(label.c_str(), *sv);
                 break;
             }
+            case ScriptValueType::List:
+            case ScriptValueType::Dictionary:
+                DrawScriptListEditor(field, label, value, original);
+                break;
         }
+    }
+
+    // The row whose drag started in one list can only be dropped in it.
+    struct ScriptRowPayload {
+        ImGuiID list;
+        std::size_t index;
+    };
+
+    // A short text for a row that is a list itself, or a key: "ammo", "3".
+    std::string DescribeScriptKey(const ScriptFieldType &type, const ScriptValue &key) {
+        if (const std::string *text = std::get_if<std::string>(&key)) return "\"" + *text + "\"";
+        const int number = std::get_if<int>(&key) != nullptr ? std::get<int>(key) : 0;
+        const auto option = std::ranges::find(type.enumOptions, number, &ScriptEnumOption::value);
+        return option != type.enumOptions.end() ? option->name : std::to_string(number);
+    }
+
+    // A key no entry has yet, for a new one. nullopt: an enum's options are all used.
+    std::optional<ScriptValue> UnusedScriptKey(const ScriptFieldType &type, const ScriptDictionaryValue &dictionary) {
+        const auto unused = [&](const ScriptValue &key) {
+            return std::ranges::find(dictionary.entries, key, &ScriptDictionaryEntry::key) == dictionary.entries.end();
+        };
+        if (type.type == ScriptValueType::Enum) {
+            for (const ScriptEnumOption &option : type.enumOptions) if (unused(option.value)) return ScriptValue{option.value};
+            return std::nullopt;
+        }
+        if (type.type == ScriptValueType::Int) {
+            for (int number = 1;; ++number) if (unused(number)) return ScriptValue{number};
+        }
+        std::string name = "key";
+        for (int number = 2; !unused(name); ++number) name = "key" + std::to_string(number);
+        return ScriptValue{name};
+    }
+
+    // What a value holds in a few words, for a folded list: `1, 2, 3` or `apple = 5`.
+    std::string DescribeScriptValue(const ScriptFieldType &type, const ScriptValue &value, const bool inside = false) {
+        constexpr std::size_t ENOUGH = 80;
+        const auto numbers = [](const std::initializer_list<float> values) {
+            std::string text;
+            for (const float number : values) {
+                char buffer[32];
+                snprintf(buffer, sizeof(buffer), "%g", number);
+                text += (text.empty() ? "" : ", ") + std::string(buffer);
+            }
+            return text;
+        };
+        const std::string none = "(None)";
+
+        if (const float *number = std::get_if<float>(&value)) return numbers({*number});
+        if (const bool *yes = std::get_if<bool>(&value)) return Localisation::Get(*yes ? "editor.vs.ui.true" : "editor.vs.ui.false");
+        if (std::holds_alternative<int>(value) || std::holds_alternative<std::string>(value)) return DescribeScriptKey(type, value);
+        if (const Vector2 *v = std::get_if<Vector2>(&value)) return "(" + numbers({v->x, v->y}) + ")";
+        if (const Vector3 *v = std::get_if<Vector3>(&value)) return "(" + numbers({v->x, v->y, v->z}) + ")";
+        if (const Vector4 *v = std::get_if<Vector4>(&value)) return "(" + numbers({v->x, v->y, v->z, v->w}) + ")";
+        if (const AssetRefValue *asset = std::get_if<AssetRefValue>(&value)) return asset->path.empty() ? none : std::filesystem::path(asset->path).stem().string();
+        if (const EntityRefValue *ref = std::get_if<EntityRefValue>(&value); ref != nullptr && !ref->prefab.empty())
+            return std::filesystem::path(ref->prefab).stem().string();
+
+        ID entityID = INVALID_ID;
+        if (const EntityRefValue *ref = std::get_if<EntityRefValue>(&value)) entityID = ref->entityId;
+        if (const ComponentRefValue *ref = std::get_if<ComponentRefValue>(&value)) entityID = ref->entityId;
+        if (const BehaviourRefValue *ref = std::get_if<BehaviourRefValue>(&value)) entityID = ref->entityId;
+        if (entityID != INVALID_ID)
+            if (const Entity *entity = LevelManager::CurrentLevel().GetEntity(entityID)) return DescribeEntity(*entity);
+        if (const WallRefValue *ref = std::get_if<WallRefValue>(&value); ref != nullptr && ref->wallId != INVALID_ID) return type.typeName + " " + std::to_string(ref->wallId);
+        if (const SectorRefValue *ref = std::get_if<SectorRefValue>(&value); ref != nullptr && ref->sectorId != INVALID_ID) return type.typeName + " " + std::to_string(ref->sectorId);
+
+        std::string text;
+        const auto add = [&](const std::string &part) {
+            if (text.size() > ENOUGH) return false;
+            text += (text.empty() ? "" : ", ") + part;
+            if (text.size() > ENOUGH) text += "...";
+            return true;
+        };
+        if (const ScriptListValue *list = std::get_if<ScriptListValue>(&value)) {
+            for (const ScriptListItem &item : list->items) if (!add(DescribeScriptValue(type.arguments[0], item.value, true))) break;
+        }
+        else if (const ScriptDictionaryValue *dictionary = std::get_if<ScriptDictionaryValue>(&value)) {
+            for (const ScriptDictionaryEntry &entry : dictionary->entries)
+                if (!add(DescribeScriptKey(type.arguments[0], entry.key) + " = " + DescribeScriptValue(type.arguments[1], entry.value, true))) break;
+        }
+        else return none;
+        return inside ? "{" + text + "}" : text;
+    }
+
+    bool IsScriptList(const ScriptFieldType &type) { return type.type == ScriptValueType::List || type.type == ScriptValueType::Dictionary; }
+
+    void AddScriptListItem(const ScriptFieldType &type, ScriptValue &value) {
+        if (ScriptListValue *list = std::get_if<ScriptListValue>(&value)) list->items.push_back({EmptyScriptValue(type.arguments[0])});
+        else if (ScriptDictionaryValue *dictionary = std::get_if<ScriptDictionaryValue>(&value))
+            if (std::optional<ScriptValue> key = UnusedScriptKey(type.arguments[0], *dictionary))
+                dictionary->entries.push_back({std::move(*key), EmptyScriptValue(type.arguments[1])});
+    }
+
+    // A list's or dictionary's own line: a triangle, its name if it has one,
+    // what is in it while it is folded, and its size. One in another list has
+    // no name, and a + here. True when it is open.
+    bool DrawScriptListHeader(const ScriptFieldType &type, const std::string &label, ScriptValue &value, const ScriptValue *original = nullptr) {
+        const ScriptListValue *list = std::get_if<ScriptListValue>(&value);
+        const ScriptDictionaryValue *dictionary = std::get_if<ScriptDictionaryValue>(&value);
+        const std::size_t count = list != nullptr ? list->items.size() : dictionary != nullptr ? dictionary->entries.size() : 0;
+
+        const std::string shown(label.c_str(), ImGui::FindRenderedTextEnd(label.c_str())); // what is after a ## isn't
+        const float valueX = ImGui::GetCursorScreenPos().x + ImGuiDrawFunctions::ValueColumnOffset();
+        const ImGuiID openID = ImGui::GetID("##list");
+        const bool open = ImGuiDrawFunctions::MiniHeader("##list");
+        if (open) ImGui::TreePop();
+
+        const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+        const float gap = ImGui::GetStyle().ItemSpacing.x;
+        const float textY = min.y + (max.y - min.y - ImGui::GetTextLineHeight()) * 0.5f;
+        const float labelX = min.x + ImGui::GetTreeNodeToLabelSpacing();
+        const std::string size = std::to_string(count);
+        const float sizeX = max.x - ImGui::CalcTextSize(size.c_str()).x - ImGui::GetStyle().FramePadding.x;
+
+        // The button left of the size.
+        const float buttonSize = ImGui::GetFrameHeight();
+        const bool canReset = original != nullptr && !(value == *original);
+        const bool hasButton = shown.empty() || canReset;
+        const float textEnd = sizeX - gap - (hasButton ? buttonSize : 0.0f);
+        bool add = false, reset = false;
+        if (hasButton) {
+            ImGui::SameLine();
+            ImGui::SetCursorScreenPos(ImVec2(textEnd, min.y));
+            if (canReset) reset = ImGuiDrawFunctions::ResetIconButton("reset");
+            else {
+                add = ImGui::Button("+##add", ImVec2(buttonSize, buttonSize));
+                ImGuiDrawFunctions::Tooltip(Localisation::Get("editor.script_list.add").c_str());
+            }
+        }
+
+        ImDrawList *drawList = ImGui::GetWindowDrawList();
+        const auto text = [&](const float x, const float end, const std::string &content, const ImGuiCol color) {
+            if (end <= x) return;
+            drawList->PushClipRect(ImVec2(x, min.y), ImVec2(end, max.y), true);
+            drawList->AddText(ImVec2(x, textY), ImGui::GetColorU32(color), content.c_str());
+            drawList->PopClipRect();
+        };
+        const bool summary = !open && count > 0;
+        text(labelX, summary && !shown.empty() ? std::min(valueX, textEnd) - gap : textEnd, shown, ImGuiCol_Text);
+        if (summary) text(shown.empty() ? labelX : std::max(valueX, labelX), textEnd - gap, DescribeScriptValue(type, value), ImGuiCol_TextDisabled);
+        drawList->AddText(ImVec2(sizeX, textY), ImGui::GetColorU32(ImGuiCol_TextDisabled), size.c_str());
+
+        if (add) {
+            AddScriptListItem(type, value);
+            ImGui::GetStateStorage()->SetInt(openID, 1);
+        }
+        if (reset) value = *original;
+        return open;
+    }
+
+    void DrawScriptListRows(const ScriptFieldType &type, const std::string &name, ScriptValue &value, bool addButton);
+
+    void DrawScriptListEditor(const ScriptFieldType &type, const std::string &label, ScriptValue &value, const ScriptValue *original) {
+        if (!ScriptValueFits(value, type)) return;
+        ImGui::PushID(ImGui::GetID(label.c_str()));
+        if (DrawScriptListHeader(type, label, value, original)) {
+            const float indent = ImGui::GetStyle().IndentSpacing * 0.5f;
+            ImGui::Indent(indent);
+            const std::string shown(label.c_str(), ImGui::FindRenderedTextEnd(label.c_str()));
+            DrawScriptListRows(type, shown, value, !shown.empty());
+            ImGui::Unindent(indent);
+        }
+        ImGui::PopID();
+    }
+
+    // A list in a list: open from the start, so what is in it can be seen, unless that is a lot.
+    void OpenShortScriptList(const ScriptValue &value) {
+        constexpr std::size_t SHORT = 8;
+        const ScriptListValue *list = std::get_if<ScriptListValue>(&value);
+        const ScriptDictionaryValue *dictionary = std::get_if<ScriptDictionaryValue>(&value);
+        const std::size_t count = list != nullptr ? list->items.size() : dictionary != nullptr ? dictionary->entries.size() : 0;
+        ImGui::SetNextItemOpen(count <= SHORT, ImGuiCond_FirstUseEver);
+    }
+
+    // A dictionary's key and value, side by side. Vectors get more of the line.
+    bool BeginScriptPair(const ScriptFieldType &valueType) {
+        if (!ImGui::BeginTable("##pair", 2, ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_NoPadOuterX | ImGuiTableFlags_SizingStretchProp)) return false;
+        const bool wide = valueType.type == ScriptValueType::Vector3 || valueType.type == ScriptValueType::Vector4;
+        ImGui::TableSetupColumn("key", ImGuiTableColumnFlags_WidthStretch, wide ? 0.3f : 0.42f);
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, wide ? 0.7f : 0.58f);
+        return true;
+    }
+
+    // One row per value, with a menu to move, duplicate or delete it. Rows can be
+    // dragged by their number. What is in a row can be a list again.
+    void DrawScriptListRows(const ScriptFieldType &type, const std::string &name, ScriptValue &value, const bool addButton) {
+        ScriptListValue *list = std::get_if<ScriptListValue>(&value);
+        ScriptDictionaryValue *dictionary = std::get_if<ScriptDictionaryValue>(&value);
+        const ScriptFieldType &itemType = type.arguments.back();
+        const std::size_t count = list != nullptr ? list->items.size() : dictionary->entries.size();
+        const ImGuiID listID = ImGui::GetID("##rows");
+        ImDrawList *drawList = ImGui::GetWindowDrawList();
+        const float numberWidth = ImGui::CalcTextSize("000").x;
+
+        // Applied after the rows are drawn.
+        std::optional<std::size_t> moved, duplicated, removed;
+        std::size_t target = 0;
+        const float menuSize = ImGui::GetFrameHeight();
+        const auto fieldsWidth = [&] { return std::max(60.0f, ImGui::GetContentRegionAvail().x - menuSize - ImGui::GetStyle().ItemSpacing.x); };
+        constexpr ImGuiTableFlags fieldsFlags = ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_NoPadOuterX | ImGuiTableFlags_SizingStretchSame;
+
+        // What the two columns are.
+        if (dictionary != nullptr && count > 0) {
+            ImGui::Dummy(ImVec2(numberWidth, ImGui::GetTextLineHeight()));
+            ImGui::SameLine();
+            ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(ImGui::GetStyle().CellPadding.x, 0.0f));
+            if (ImGui::BeginTable("##titles", 1, fieldsFlags, ImVec2(fieldsWidth(), 0.0f))) {
+                ImGui::TableNextColumn();
+                if (BeginScriptPair(itemType)) {
+                    ImGui::TableNextColumn();
+                    ImGui::TextDisabled("%s", Localisation::Get("editor.script_list.key").c_str());
+                    ImGui::TableNextColumn();
+                    ImGui::TextDisabled("%s", Localisation::Get("editor.script_list.value").c_str());
+                    ImGui::EndTable();
+                }
+                ImGui::EndTable();
+            }
+            ImGui::PopStyleVar();
+        }
+
+        for (std::size_t i = 0; i < count; ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            ScriptValue &item = list != nullptr ? list->items[i].value : dictionary->entries[i].value;
+
+            // The number, as scripts count, is what a row is dragged by.
+            const std::string number = std::to_string(i + 1);
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            ImGui::InvisibleButton("##number", ImVec2(numberWidth, menuSize));
+            const bool numberHovered = ImGui::IsItemHovered();
+            bool openMenu = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+            drawList->AddText(ImVec2(at.x, at.y + ImGui::GetStyle().FramePadding.y), ImGui::GetColorU32(numberHovered ? ImGuiCol_Text : ImGuiCol_TextDisabled), number.c_str());
+            ImGuiDrawFunctions::Tooltip(Localisation::Get("editor.tooltip.script_list.row").c_str());
+
+            if (ImGui::BeginDragDropSource()) {
+                const ScriptRowPayload payload{listID, i};
+                ImGui::SetDragDropPayload("TILKY_SCRIPT_LIST_ROW", &payload, sizeof(payload));
+                ImGui::Text("%s %s", name.c_str(), number.c_str());
+                ImGui::EndDragDropSource();
+            }
+            if (ImGui::BeginDragDropTarget()) {
+                if (const ImGuiPayload *dropped = ImGui::AcceptDragDropPayload("TILKY_SCRIPT_LIST_ROW"))
+                    if (const auto *payload = static_cast<const ScriptRowPayload *>(dropped->Data); payload->list == listID) {
+                        moved = payload->index;
+                        target = i;
+                    }
+                ImGui::EndDragDropTarget();
+            }
+            ImGui::SameLine();
+
+            // A table, so that the fields end where the menu button begins.
+            ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(ImGui::GetStyle().CellPadding.x, 0.0f)); // in line with the number
+            if (ImGui::BeginTable("##fields", 1, fieldsFlags, ImVec2(fieldsWidth(), 0.0f))) {
+                ImGui::TableNextColumn();
+                if (dictionary == nullptr) {
+                    if (IsScriptList(itemType)) OpenShortScriptList(item);
+                    DrawScriptValueEditor(itemType, "##value", item);
+                }
+                else {
+                    ScriptValue &key = dictionary->entries[i].key;
+                    const bool taken = std::ranges::find(dictionary->entries, key, &ScriptDictionaryEntry::key) - dictionary->entries.begin() < static_cast<std::ptrdiff_t>(i);
+                    bool open = false;
+                    if (BeginScriptPair(itemType)) {
+                        ImGui::TableNextColumn();
+                        DrawScriptValueEditor(type.arguments[0], "##key", key);
+                        ImGui::TableNextColumn();
+                        if (IsScriptList(itemType)) {
+                            OpenShortScriptList(item);
+                            open = DrawScriptListHeader(itemType, "", item);
+                        }
+                        else DrawScriptValueEditor(itemType, "##value", item);
+                        ImGui::EndTable();
+                    }
+                    if (taken) {
+                        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.65f, 0.3f, 1.0f));
+                        ImGui::TextWrapped("%s", Localisation::Get("editor.script_list.key_taken").c_str());
+                        ImGui::PopStyleColor();
+                    }
+                    // Under both, or there would be no room for them.
+                    if (open) {
+                        ImGui::PushID("value");
+                        DrawScriptListRows(itemType, DescribeScriptKey(type.arguments[0], key), item, false);
+                        ImGui::PopID();
+                    }
+                }
+                ImGui::EndTable();
+            }
+            ImGui::PopStyleVar();
+
+            ImGui::SameLine();
+            if (ImGuiDrawFunctions::MenuDotsButton("##row_menu", menuSize) || openMenu) ImGui::OpenPopup("row_menu");
+            if (ImGui::BeginPopup("row_menu")) {
+                if (ImGuiDrawFunctions::MenuAction(Localisation::Get("entity.component_menu.move_up"), nullptr, i > 0)) { moved = i; target = i - 1; }
+                if (ImGuiDrawFunctions::MenuAction(Localisation::Get("entity.component_menu.move_down"), nullptr, i + 1 < count)) { moved = i; target = i + 1; }
+                const bool canDuplicate = dictionary == nullptr || UnusedScriptKey(type.arguments[0], *dictionary).has_value();
+                if (ImGuiDrawFunctions::MenuAction(Localisation::Get("flipbook_editor.duplicate"), nullptr, canDuplicate)) duplicated = i;
+                ImGui::Separator();
+                if (ImGuiDrawFunctions::DangerMenuAction(Localisation::Get("common.delete"))) removed = i;
+                ImGui::EndPopup();
+            }
+            ImGui::PopID();
+        }
+
+        const std::optional<ScriptValue> newKey = dictionary != nullptr ? UnusedScriptKey(type.arguments[0], *dictionary) : std::nullopt;
+        bool added = false;
+        if (addButton) {
+            ImGui::BeginDisabled(dictionary != nullptr && !newKey);
+            added = ImGui::Button(("+ " + Localisation::Get("editor.script_list.add")).c_str(), ImVec2(-FLT_MIN, 0.0f));
+            ImGui::EndDisabled();
+        }
+
+        const auto apply = [&](auto &rows) {
+            const auto row = [&](const std::size_t index) { return rows.begin() + static_cast<std::ptrdiff_t>(index); };
+            if (moved && *moved < rows.size() && target < rows.size() && *moved != target) {
+                auto taken = std::move(rows[*moved]);
+                rows.erase(row(*moved));
+                rows.insert(row(target), std::move(taken));
+            }
+            else if (duplicated) {
+                auto copy = rows[*duplicated];
+                if constexpr (std::is_same_v<decltype(copy), ScriptDictionaryEntry>) copy.key = *newKey;
+                rows.insert(row(*duplicated + 1), std::move(copy));
+            }
+            else if (removed) rows.erase(row(*removed));
+        };
+        if (list != nullptr) apply(list->items);
+        else apply(dictionary->entries);
+        if (added) AddScriptListItem(type, value);
     }
 
 } // anonymous namespace
@@ -719,6 +1059,12 @@ namespace {
 // ─────────────────────────────────────────────────────────────────────────────
 namespace ImGuiDrawFunctions {
     using namespace Localisation;
+
+    bool DrawScriptValue(const ScriptFieldType &type, const std::string &label, ScriptValue &value) {
+        const ScriptValue before = value;
+        DrawScriptValueEditor(type, label, value);
+        return !(value == before);
+    }
 
     // Selection summary bar – compact coloured header line
     // e.g.  DrawInspectorHeader("Sector", "#3")
@@ -935,6 +1281,11 @@ namespace ImGuiDrawFunctions {
     float ValueColumnOffset() { return LabelColumnWidth() + ImGui::GetStyle().CellPadding.x * 2.0f; }
 
     void RowLabel(const char *label) {
+        if (std::string_view(label).starts_with("##")) {
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            return;
+        }
+
         const float labelWidth = LabelColumnWidth();
         const float valueX = ImGui::GetCursorPosX() + ValueColumnOffset();
 
@@ -960,6 +1311,8 @@ namespace ImGuiDrawFunctions {
     }
 
     bool CheckboxRow(const char *label, bool *value) {
+        if (std::string_view(label).starts_with("##")) return ImGui::Checkbox(label, value);
+
         const float width = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(label, nullptr, true).x;
         const float offset = ValueColumnOffset();
         if (offset + width <= ImGui::GetContentRegionAvail().x) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + offset);
@@ -1002,7 +1355,7 @@ namespace ImGuiDrawFunctions {
     // A collapsible row inside a component (a flipbook, a texture frame): only
     // the triangle, no background, so it doesn't read as a component header.
     // The caller draws the title over it. Open = ImGui::TreePop() is needed.
-    static bool MiniHeader(const char *id) {
+    bool MiniHeader(const char *id) {
         constexpr ImVec4 none{0.0f, 0.0f, 0.0f, 0.0f};
         ImGui::PushStyleColor(ImGuiCol_Header, none);
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered, none);
@@ -1168,7 +1521,7 @@ namespace ImGuiDrawFunctions {
     }
 
     // A menu item with its tooltip.
-    static bool MenuAction(const std::string &label, const char *tooltipKey = nullptr, const bool enabled = true) {
+    bool MenuAction(const std::string &label, const char *tooltipKey, const bool enabled) {
         const bool pressed = ImGui::MenuItem(label.c_str(), nullptr, false, enabled);
         if (tooltipKey != nullptr && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
             ShowWrappedTooltip(Get(tooltipKey).c_str());
@@ -1176,7 +1529,7 @@ namespace ImGuiDrawFunctions {
     }
 
     // The same in red, for Delete / Remove.
-    static bool DangerMenuAction(const std::string &label, const char *tooltipKey = nullptr, const bool enabled = true) {
+    bool DangerMenuAction(const std::string &label, const char *tooltipKey, const bool enabled) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.90f, 0.30f, 0.30f, 1.0f));
         const bool pressed = ImGui::MenuItem(label.c_str(), nullptr, false, enabled);
         ImGui::PopStyleColor();
@@ -2853,6 +3206,16 @@ namespace ImGuiDrawFunctions {
         {RayType::CUSTOM, "events.ray_type.custom"}
     };
 
+    constexpr std::pair<PlayerView, const char *> kPlayerViewOptions[] = {
+        {PlayerView::FIRST_PERSON, "component.player_controller.view.first"},
+        {PlayerView::THIRD_PERSON, "component.player_controller.view.third"}
+    };
+
+    constexpr std::pair<PlayerBodyFacing, const char *> kPlayerBodyFacingOptions[] = {
+        {PlayerBodyFacing::CAMERA, "component.player_controller.body_facing.camera"},
+        {PlayerBodyFacing::MOVEMENT, "component.player_controller.body_facing.movement"}
+    };
+
     constexpr std::pair<SectorSurfacePick, const char *> kSurfaceOptions[] = {
         {SectorSurfacePick::FLOOR, "events.surface.floor"},
         {SectorSurfacePick::CEILING, "events.surface.ceiling"},
@@ -2951,6 +3314,7 @@ namespace ImGuiDrawFunctions {
         {FieldComponent::MODEL, "component.model"},
         {FieldComponent::FLIPBOOK, "component.flipbook"},
         {FieldComponent::MODEL_ANIMATION, "component.model_animation"},
+        {FieldComponent::LIGHT, "component.light"},
         {FieldComponent::UI_TRANSFORM, "component.ui_transform"},
         {FieldComponent::UI_SPRITE, "component.ui_sprite"},
         {FieldComponent::UI_TEXT, "component.ui_text"},
@@ -2965,7 +3329,9 @@ namespace ImGuiDrawFunctions {
     constexpr std::pair<PayloadDispatchEntitySetField::Operation, const char *> kSetFieldNumberOperations[] = {
         {PayloadDispatchEntitySetField::SET, "events.operation.set"},
         {PayloadDispatchEntitySetField::ADD, "events.operation.add"},
-        {PayloadDispatchEntitySetField::MULTIPLY, "events.operation.multiply"}
+        {PayloadDispatchEntitySetField::SUBTRACT, "events.operation.subtract"},
+        {PayloadDispatchEntitySetField::MULTIPLY, "events.operation.multiply"},
+        {PayloadDispatchEntitySetField::DIVIDE, "events.operation.divide"}
     };
 
     constexpr std::pair<PayloadDispatchEntitySetField::Operation, const char *> kSetFieldBoolOperations[] = {
@@ -3018,7 +3384,8 @@ namespace ImGuiDrawFunctions {
         {ToggleableComponent::UI_SPRITE, "component.ui_sprite"},
         {ToggleableComponent::PATHFINDER, "component.pathfinder"},
         {ToggleableComponent::MONSTER_AI, "component.monster_ai"},
-        {ToggleableComponent::PARTICLE_EMITTER, "component.particle_emitter"}
+        {ToggleableComponent::PARTICLE_EMITTER, "component.particle_emitter"},
+        {ToggleableComponent::LIGHT, "component.light"}
     };
 
     constexpr std::pair<PathfinderAction, const char *> kPathfinderActionOptions[] = {
@@ -3093,7 +3460,7 @@ namespace ImGuiDrawFunctions {
     // ones, each in ID order.
     // `allowNone` starts the list with "(none)", which sets 0. `allowStates`
     // puts Object State and Instigator State at the top (Set Variable and
-    // conditions only: they aren't variables a UI Text or Set Field can use).
+    // conditions only: they aren't variables a UI Text or Change Component Field can use).
     static bool DrawEventVariableCombo(const char *label, EventVariableID &id, const float width, const bool allowNone = false,
                                        const bool allowStates = false) {
         const Level &level = LevelManager::CurrentLevel();
@@ -4220,7 +4587,7 @@ namespace ImGuiDrawFunctions {
         DrawAddEntryCombo("events.add_placeholder", events, kind, ownerID);
     }
 
-    // ── Set Field ──────────────────────────────────────────────────────────
+    // ── Change Component Field (Set Field in the code) ──────────────────────────────────────────────────────────
 
     // How many components of the type the entity has.
     static int FieldComponentCount(Level &level, const ID owner, const FieldComponent component) {
@@ -4244,9 +4611,25 @@ namespace ImGuiDrawFunctions {
             case FieldComponent::PATHFINDER: return static_cast<int>(level.pathfinders.InstancesOf(owner).size());
             case FieldComponent::MONSTER_AI: return static_cast<int>(level.monsterAIs.InstancesOf(owner).size());
             case FieldComponent::PARTICLE_EMITTER: return static_cast<int>(level.particleEmitters.InstancesOf(owner).size());
+            case FieldComponent::LIGHT: return static_cast<int>(level.lights.InstancesOf(owner).size());
             case FieldComponent::WALL: return 0; // only on a wall, which DrawSetFieldSettings handles itself
         }
         return 0;
+    }
+
+    // Whether Add Component offers it on such an entity.
+    static bool FieldComponentFits(const FieldComponent component, const bool uiEntity) {
+        switch (component) {
+            case FieldComponent::SCRIPT:
+            case FieldComponent::FLIPBOOK: return true;
+            case FieldComponent::UI_TRANSFORM:
+            case FieldComponent::UI_SPRITE:
+            case FieldComponent::UI_TEXT:
+            case FieldComponent::UI_BUTTON:
+            case FieldComponent::UI_TOGGLE: return uiEntity;
+            case FieldComponent::WALL: return false;
+            default: return !uiEntity;
+        }
     }
 
     static const char *FieldComponentKey(const FieldComponent component) {
@@ -4274,6 +4657,7 @@ namespace ImGuiDrawFunctions {
         std::string label;
         FieldValueKind kind;
         const ScriptPublicField *script = nullptr; // script fields only
+        std::span<const EventFieldOption> options = {}; // an engine field's dropdown
     };
 
     static std::vector<FieldChoice> FieldChoices(Level &level, const ID owner, const FieldComponent component, const int index) {
@@ -4281,7 +4665,7 @@ namespace ImGuiDrawFunctions {
 
         if (component != FieldComponent::SCRIPT) {
             for (const EventFieldInfo &info: EVENT_FIELDS)
-                if (info.component == component) choices.push_back({info.key, Get(info.translationKey), info.kind});
+                if (info.component == component) choices.push_back({info.key, Get(info.translationKey), info.kind, nullptr, info.options});
             return choices;
         }
 
@@ -4300,7 +4684,7 @@ namespace ImGuiDrawFunctions {
         return choices;
     }
 
-    // A script value as a Set Field value.
+    // A script value as a Change Component Field value.
     static FieldValue ScriptValueToField(const ScriptValue &value) {
         FieldValue field;
         std::visit([&]<typename T>(const T &v) {
@@ -4331,9 +4715,56 @@ namespace ImGuiDrawFunctions {
         return ScriptValueToField(choice.script->defaultValue);
     }
 
+    // "X", or "R" for a colour.
+    static const char *FieldChannelName(const FieldValueKind kind, const int channel) {
+        constexpr const char *AXES[] = {"X", "Y", "Z", "W"};
+        constexpr const char *COLORS[] = {"R", "G", "B", "A"};
+        return (kind == FieldValueKind::COLOR || kind == FieldValueKind::COLOR_RGB ? COLORS : AXES)[channel];
+    }
+
+    // Property row: a tick per channel of a vector or colour. One always stays ticked.
+    static void DrawFieldChannelsRow(uint8_t &channels, const FieldValueKind kind) {
+        const int count = FieldChannelCount(kind);
+        if (count <= 1) return;
+
+        Property(Get("events.channels").c_str());
+        for (int i = 0; i < count; ++i) {
+            if (i > 0) ImGui::SameLine();
+            const auto bit = static_cast<uint8_t>(1 << i);
+            bool on = (channels & bit) != 0;
+            if (ImGui::Checkbox(FieldChannelName(kind, i), &on)) {
+                const auto changed = static_cast<uint8_t>(channels ^ bit);
+                if (UsedFieldChannels(kind, changed) != 0) channels = changed;
+            }
+            Tooltip(Get("editor.tooltip.dispatches.set_field_channels").c_str());
+        }
+    }
+
     // The value row(s) for a fixed value of `choice`'s kind.
-    static void DrawFieldValueEditor(FieldValue &value, const FieldChoice &choice, const bool draggable) {
+    static void DrawFieldValueEditor(FieldValue &value, const FieldChoice &choice, const uint8_t channels, const bool draggable) {
         Property(Get("events.value").c_str());
+
+        // Only some channels: a field for each of those.
+        if (const uint8_t used = UsedFieldChannels(choice.kind, channels);
+            used != UsedFieldChannels(choice.kind, ALL_FIELD_CHANNELS)) {
+            float *numbers[] = {&value.number.x, &value.number.y, &value.number.z, &value.number.w};
+            const bool color = choice.kind == FieldValueKind::COLOR || choice.kind == FieldValueKind::COLOR_RGB;
+
+            ImGui::PushMultiItemsWidths(std::popcount(used), ImGui::GetContentRegionAvail().x);
+            bool first = true;
+            for (int i = 0; i < 4; ++i) {
+                if (!(used & (1 << i))) continue;
+                if (!first) ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+                first = false;
+
+                ImGui::PushID(i);
+                const std::string format = std::string(FieldChannelName(choice.kind, i)) + ": %.3f";
+                ImGui::DragFloat("##Channel", numbers[i], color ? 0.005f : 0.1f, 0.0f, color ? 1.0f : 0.0f, format.c_str());
+                ImGui::PopID();
+                ImGui::PopItemWidth();
+            }
+            return;
+        }
 
         switch (choice.kind) {
             case FieldValueKind::FLOAT:
@@ -4367,19 +4798,33 @@ namespace ImGuiDrawFunctions {
                 break;
             case FieldValueKind::TEXTURE:
             case FieldValueKind::SOUND:
+            case FieldValueKind::MODEL:
+            case FieldValueKind::FLIPBOOK:
+            case FieldValueKind::MODEL_ANIMATION:
+            case FieldValueKind::FONT: {
+                const AssetKind asset = choice.kind == FieldValueKind::SOUND ? AssetKind::Sound
+                                      : choice.kind == FieldValueKind::MODEL ? AssetKind::Model
+                                      : choice.kind == FieldValueKind::FLIPBOOK ? AssetKind::Flipbook
+                                      : choice.kind == FieldValueKind::MODEL_ANIMATION ? AssetKind::ModelAnimation
+                                      : choice.kind == FieldValueKind::FONT ? AssetKind::Font : AssetKind::Texture;
                 ImGui::PushID("ValueAsset");
-                MapEditorInternal::DrawAssetField("", value.text,
-                                                  choice.kind == FieldValueKind::SOUND ? AssetKind::Sound : AssetKind::Texture);
+                MapEditorInternal::DrawAssetField("", value.text, asset);
                 ImGui::PopID();
                 break;
+            }
             case FieldValueKind::ENUM: {
                 const int current = static_cast<int>(std::round(value.number.x));
                 std::string preview = std::to_string(current);
+                for (const EventFieldOption &option: choice.options)
+                    if (option.value == current) preview = Get(option.translationKey);
                 if (choice.script)
                     for (const ScriptEnumOption &option: choice.script->enumOptions)
                         if (option.value == current) preview = option.name;
 
                 if (SearchCombo::Begin("##Value", preview.c_str())) {
+                    for (const EventFieldOption &option: choice.options)
+                        if (SearchCombo::Item(Get(option.translationKey).c_str(), option.value == current))
+                            value.number.x = static_cast<float>(option.value);
                     if (choice.script)
                         for (const ScriptEnumOption &option: choice.script->enumOptions)
                             if (SearchCombo::Item(option.name.c_str(), option.value == current))
@@ -4439,6 +4884,21 @@ namespace ImGuiDrawFunctions {
             SearchCombo::End();
         }
         Tooltip(Get(tooltipKey).c_str());
+    }
+
+    // One of the Player Controller's animations: a row of the player's Flipbook.
+    static void DrawPlayerAnimationRow(std::uint32_t &entryID, const ComponentFlipbook &flipbook, const std::string &key) {
+        const auto label = [](const FlipbookEntry &entry) { return entry.name.empty() ? Get("component.flipbook.unnamed") : entry.name; };
+        const FlipbookEntry *picked = FlipbookSystem::FindEntry(flipbook, entryID);
+        const std::string preview = picked != nullptr ? label(*picked) : Get(entryID == 0 ? "component.player_controller.animation.none" : "events.field.missing");
+
+        if (SearchCombo::Begin(LabelRow(Get("component.player_controller.animation." + key)).c_str(), preview.c_str())) {
+            if (SearchCombo::Item(Get("component.player_controller.animation.none").c_str(), entryID == 0)) entryID = 0;
+            for (const FlipbookEntry &entry : flipbook.flipbooks)
+                if (SearchCombo::Item((label(entry) + "##" + std::to_string(entry.id)).c_str(), entry.id == entryID)) entryID = entry.id;
+            SearchCombo::End();
+        }
+        Tooltip(Get("editor.tooltip.component.player_controller.animation." + key).c_str());
     }
 
     static void DrawFlipbookFinishedSettings(PayloadFlipbookFinished &finished, const ID ownerID) {
@@ -4713,8 +5173,17 @@ namespace ImGuiDrawFunctions {
             set.field.clear();
         }
 
-        // Component: the types the owner has, plus the picked one if it
-        // doesn't have it (any more).
+        // Nothing picked yet: start on a component the owner has (a UI entity has no Transform).
+        if (!onWall && set.field.empty() && FieldComponentCount(level, ownerID, set.component) == 0) {
+            for (const auto &[component, key]: kFieldComponentOptions) {
+                if (FieldComponentCount(level, ownerID, component) == 0) continue;
+                set.component = component;
+                set.componentIndex = 0;
+                break;
+            }
+        }
+
+        // Component: the types the owner has, then greyed out the ones it could have.
         if (!onWall) Property(Get("events.component").c_str());
         if (!onWall && SearchCombo::Begin("##Component", Get(FieldComponentKey(set.component)).c_str())) {
             for (const auto &[component, key]: kFieldComponentOptions) {
@@ -4725,6 +5194,20 @@ namespace ImGuiDrawFunctions {
                     set.field.clear();
                 }
                 OptionTooltip(key);
+            }
+
+            const bool uiEntity = FieldComponentCount(level, ownerID, FieldComponent::UI_TRANSFORM) > 0;
+            bool titled = false;
+            for (const auto &[component, key]: kFieldComponentOptions) {
+                if (component == set.component || !FieldComponentFits(component, uiEntity) ||
+                    FieldComponentCount(level, ownerID, component) > 0) continue;
+                if (!titled) SearchCombo::SeparatorText(Get("events.field.not_on_entity").c_str());
+                titled = true;
+
+                // Never picks: Enter in the search box can still press it.
+                SearchCombo::Item(Get(key).c_str(), false, ImGuiSelectableFlags_Disabled);
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip("%s", Get("editor.tooltip.dispatches.set_field_not_on_entity").c_str());
             }
             SearchCombo::End();
         }
@@ -4764,6 +5247,7 @@ namespace ImGuiDrawFunctions {
 
                 set.field = choice.key;
                 set.value = CurrentFieldValue(level, ownerID, set, choice);
+                set.channels = ALL_FIELD_CHANNELS;
 
                 // Keep the operation only where the new kind allows it.
                 const bool numeric = IsNumericFieldKind(choice.kind);
@@ -4791,9 +5275,11 @@ namespace ImGuiDrawFunctions {
         }
         else set.operation = Set::SET;
 
+        DrawFieldChannelsRow(set.channels, choice.kind);
+
         // Value: fixed or a variable (not for asset paths, nor Toggle).
         if (set.operation != Set::TOGGLE) {
-            const bool variableAllowed = choice.kind != FieldValueKind::TEXTURE && choice.kind != FieldValueKind::SOUND;
+            const bool variableAllowed = !IsAssetFieldKind(choice.kind);
             if (!variableAllowed) set.fromVariable = false;
 
             if (variableAllowed) {
@@ -4806,7 +5292,7 @@ namespace ImGuiDrawFunctions {
                 Property(Get("events.variable").c_str());
                 DrawEventVariableCombo("##Variable", set.variable, -FLT_MIN);
             }
-            else DrawFieldValueEditor(set.value, choice, draggable);
+            else DrawFieldValueEditor(set.value, choice, set.channels, draggable);
         }
 
         // Over time.
@@ -4987,6 +5473,57 @@ namespace ImGuiDrawFunctions {
         Tooltip(Get("editor.tooltip.dispatches.flow_add").c_str());
 
         EndProperties();
+    }
+
+    bool DrawMessageTemplateCombo(const char *id, MessageTemplateID &messageTemplate, const bool levelOption) {
+        const bool level = levelOption && messageTemplate == LEVEL_MESSAGE_TEMPLATE;
+        const MessageTemplate *current = MessageTemplates::Find(messageTemplate);
+        const std::string preview = level ? Get("events.message_template.level")
+                                    : current != nullptr ? current->name : Get("events.message_template.missing");
+
+        bool changed = false;
+        const auto item = [&](const std::string &name, const MessageTemplateID value) {
+            ImGui::PushID(static_cast<int>(value));
+            if (SearchCombo::Item(name.c_str(), value == messageTemplate)) {
+                messageTemplate = value;
+                changed = true;
+            }
+            ImGui::PopID();
+        };
+
+        if (SearchCombo::Begin(id, preview.c_str())) {
+            if (levelOption) item(Get("events.message_template.level"), LEVEL_MESSAGE_TEMPLATE);
+            for (const MessageTemplate &entry: MessageTemplates::All()) item(entry.name, entry.id);
+            SearchCombo::End();
+        }
+        return changed;
+    }
+
+    // The template a message uses, and its own duration and colour when they
+    // are ticked: Show Message and the locked message of doors and lifts.
+    static void DrawMessageLookRows(MessageTemplateID &messageTemplate, bool &overrideDuration, float &duration,
+                                    bool &overrideColor, Vector3 &color, const bool draggable) {
+        Property(Get("events.message_template").c_str());
+        DrawMessageTemplateCombo("##MessageTemplate", messageTemplate, true);
+        Tooltip(Get("editor.tooltip.dispatches.message_template").c_str());
+
+        const auto overrideBox = [](const char *id, bool &on, const char *tooltipKey) {
+            ImGui::Checkbox(id, &on);
+            Tooltip(Get(tooltipKey).c_str());
+            ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+            if (!on) ImGui::TextDisabled("%s", Get("events.message_template.from_template").c_str());
+            else ImGui::SetNextItemWidth(-FLT_MIN);
+            return on;
+        };
+
+        Property(Get("events.duration").c_str());
+        if (overrideBox("##OverrideDuration", overrideDuration, "editor.tooltip.dispatches.message_override_duration") &&
+            InputOrDrag("##MessageDuration", &duration, draggable, 0.05f))
+            duration = std::max(0.0f, duration);
+
+        Property(Get("events.color").c_str());
+        if (overrideBox("##OverrideColor", overrideColor, "editor.tooltip.dispatches.message_override_color"))
+            ImGui::ColorEdit3("##MessageColor", &color.x, CompactColorFlags(ImGui::GetContentRegionAvail().x, 3));
     }
 
     static void DrawDispatchesEditor(std::vector<Dispatch> &dispatches, const EventOwnerKind kind, const ID ownerID,
@@ -5493,13 +6030,8 @@ namespace ImGuiDrawFunctions {
                                     ImGui::InputText("##LockedMessage", &payload.lockedMessage);
                                     Tooltip(Get("editor.tooltip.dispatches.door_locked_message").c_str());
 
-                                    Property(Get("events.duration").c_str());
-                                    if (InputOrDrag("##LockedDuration", &payload.lockedMessageDuration, draggable, 0.05f))
-                                        payload.lockedMessageDuration = std::max(0.0f, payload.lockedMessageDuration);
-
-                                    Property(Get("events.color").c_str());
-                                    ImGui::ColorEdit3("##LockedColor", &payload.lockedMessageColor.x,
-                                                      CompactColorFlags(ImGui::GetContentRegionAvail().x, 3));
+                                    DrawMessageLookRows(payload.lockedMessageTemplate, payload.overrideLockedDuration, payload.lockedMessageDuration,
+                                                        payload.overrideLockedColor, payload.lockedMessageColor, draggable);
                                 }
 
                                 Property(Get("events.door.pathfinders_can_open").c_str());
@@ -5594,13 +6126,8 @@ namespace ImGuiDrawFunctions {
                                     ImGui::InputText("##LockedMessage", &payload.lockedMessage);
                                     Tooltip(Get("editor.tooltip.dispatches.door_locked_message").c_str());
 
-                                    Property(Get("events.duration").c_str());
-                                    if (InputOrDrag("##LockedDuration", &payload.lockedMessageDuration, draggable, 0.05f))
-                                        payload.lockedMessageDuration = std::max(0.0f, payload.lockedMessageDuration);
-
-                                    Property(Get("events.color").c_str());
-                                    ImGui::ColorEdit3("##LockedColor", &payload.lockedMessageColor.x,
-                                                      CompactColorFlags(ImGui::GetContentRegionAvail().x, 3));
+                                    DrawMessageLookRows(payload.lockedMessageTemplate, payload.overrideLockedDuration, payload.lockedMessageDuration,
+                                                        payload.overrideLockedColor, payload.lockedMessageColor, draggable);
                                 }
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadDispatchSectorRaiseStairs>) {
@@ -5814,13 +6341,8 @@ namespace ImGuiDrawFunctions {
                                 Property(Get("events.text").c_str());
                                 ImGui::InputText("##Text", &payload.text);
 
-                                Property(Get("events.duration").c_str());
-                                if (InputOrDrag("##Duration", &payload.duration, draggable, 0.05f))
-                                    payload.duration = std::max(0.0f, payload.duration);
-
-                                Property(Get("events.color").c_str());
-                                ImGui::ColorEdit3("##Color", &payload.color.x,
-                                                  CompactColorFlags(ImGui::GetContentRegionAvail().x, 3));
+                                DrawMessageLookRows(payload.messageTemplate, payload.overrideDuration, payload.duration,
+                                                    payload.overrideColor, payload.color, draggable);
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadDispatchRelay>) {
                                 Property(Get("events.relay_mode").c_str());
@@ -6021,7 +6543,7 @@ namespace ImGuiDrawFunctions {
             }
 
             PrefabField prefabField("publicValues/" + field.name);
-            DrawScriptValueEditor(field, valueIt->second);
+            DrawScriptValueEditor(field, field.displayName, valueIt->second, &field.defaultValue);
         }
 
         EndSection();
@@ -7071,6 +7593,16 @@ namespace ImGuiDrawFunctions {
         if (presetEditor.open && presetEditor.reference == oldReference) presetEditor.reference = newReference;
     }
 
+    void EditOpenSectorPreset(const std::function<void(Level &)> &edit) {
+        if (!presetEditor.open) return;
+        const bool dirty = PresetEditorDirty();
+        Level level;
+        level.sectors.push_back(std::move(presetEditor.working.sector));
+        edit(level);
+        presetEditor.working.sector = std::move(level.sectors.front());
+        if (!dirty) presetEditor.savedSector = LevelSerialization::SectorToJson(presetEditor.working.sector);
+    }
+
     void DrawSectorPresetEditor() {
         if (!presetEditor.open) return;
 
@@ -7617,11 +8149,10 @@ namespace ImGuiDrawFunctions {
     namespace {
         constexpr ImU32 PREFAB_OVERRIDE_BAR = IM_COL32(60, 150, 255, 255);
 
-        // A prefab action picked in the inspector. Run by EndPrefabFields
-        // (or at the end of the entity window), after the widgets that might
-        // still hold pointers into the component storages are done.
+        // A prefab action picked in the inspector (or another one that adds entities). Run by RunPrefabAction once
+        // the window is drawn: it can add and remove entities and components.
         struct PrefabAction {
-            enum class Kind { None, RevertPath, ApplyPath, RevertComponent, ApplyComponent, RestoreComponent, RevertAll, ApplyAll, Unpack };
+            enum class Kind { None, RevertPath, ApplyPath, RevertComponent, ApplyComponent, RestoreComponent, RevertAll, ApplyAll, Unpack, ApplyEntity, RestoreEntity, CreateCameraEntity, AddPlayerBody, PasteComponent };
             Kind kind = Kind::None;
             ID entityID = INVALID_ID;
             std::string path;
@@ -7646,7 +8177,7 @@ namespace ImGuiDrawFunctions {
 
             Level& level = LevelManager::CurrentLevel();
             Entity* entity = level.GetEntity(action.entityID);
-            if (entity == nullptr || !entity->prefabLink.IsInstance()) return;
+            if (entity == nullptr) return;
 
             std::string error;
             bool ok = true;
@@ -7659,11 +8190,21 @@ namespace ImGuiDrawFunctions {
                 case PrefabAction::Kind::RestoreComponent: Prefab::RestoreComponent(level, *entity, action.componentType, action.instanceID); break;
                 case PrefabAction::Kind::RevertAll: Prefab::RevertAll(level, *entity); break;
                 case PrefabAction::Kind::ApplyAll: ok = Prefab::ApplyAll(level, *entity, &error); break;
-                case PrefabAction::Kind::Unpack: Prefab::Unpack(*entity); break;
+                case PrefabAction::Kind::Unpack: Prefab::Unpack(level, *entity); break;
+                case PrefabAction::Kind::ApplyEntity: ok = Prefab::ApplyAddedEntity(level, action.entityID, &error); break;
+                case PrefabAction::Kind::RestoreEntity: Prefab::RestoreEntity(level, *entity, static_cast<ID>(action.instanceID)); break;
+                case PrefabAction::Kind::CreateCameraEntity:
+                    PlayerCamera::CreateCameraEntity(level, action.entityID, action.instanceID, Get("component.player_controller.camera_entity.name"));
+                    break;
+                case PrefabAction::Kind::AddPlayerBody: PlayerCamera::AddBodyComponents(level, action.entityID); break;
+                case PrefabAction::Kind::PasteComponent: ComponentClipboard::Paste(level, action.componentType, action.instanceID); break;
                 case PrefabAction::Kind::None: break;
             }
 
-            if (!ok) spdlog::error("Prefab: {}", error);
+            if (!ok) {
+                spdlog::error("Prefab: {}", error);
+                ShowNotification(error.c_str(), true);
+            }
         }
 
         // Revert / Apply to Prefab for one component, on its card or window.
@@ -7680,13 +8221,13 @@ namespace ImGuiDrawFunctions {
 
     void BeginPrefabFields(Entity &entity, const int componentType, const std::uint64_t instanceID) {
         prefabFieldContext = {};
-        if (!entity.prefabLink.IsInstance()) return;
+        if (!Prefab::IsLinked(LevelManager::CurrentLevel(), entity)) return;
 
         if (componentType < 0) {
             prefabFieldContext.active = true;
             prefabFieldContext.entityID = entity.id;
             prefabFieldContext.pathPrefix = "entity/";
-            prefabFieldContext.overridden = Prefab::EntityOverrides(entity);
+            prefabFieldContext.overridden = Prefab::EntityOverrides(LevelManager::CurrentLevel(), entity);
             return;
         }
 
@@ -7701,7 +8242,6 @@ namespace ImGuiDrawFunctions {
 
     void EndPrefabFields() {
         prefabFieldContext = {};
-        RunPendingPrefabAction();
     }
 
     PrefabField::PrefabField(std::string fieldName) : field(std::move(fieldName)) {
@@ -7746,7 +8286,20 @@ namespace ImGuiDrawFunctions {
     }
 
     void DrawPrefabInstanceBar(Entity &entity) {
-        if (!entity.prefabLink.IsInstance()) return;
+        const Level& level = LevelManager::CurrentLevel();
+
+        // Put under an instance by hand: not in its prefab yet.
+        if (const Entity* root = level.GetEntity(Prefab::AddedTo(level, entity))) {
+            ImGui::PushID("prefab_added_bar");
+            ImGui::TextColored(EditorStyle::OverrideText(), Get("prefab.added_to").c_str(), root->prefabLink.prefab.c_str());
+            if (ImGui::SmallButton(Get("prefab.apply_added").c_str())) pendingPrefabAction = {PrefabAction::Kind::ApplyEntity, entity.id};
+            Tooltip(Get("editor.tooltip.prefab.apply_added").c_str());
+            ImGui::Separator();
+            ImGui::PopID();
+        }
+
+        if (!Prefab::IsLinked(level, entity)) return;
+        const bool child = entity.prefabLink.IsChild();
 
         ImGui::PushID("prefab_instance_bar");
 
@@ -7758,13 +8311,26 @@ namespace ImGuiDrawFunctions {
             MapEditorInternal::assetBrowser.RequestOpenPrefab(ProjectManager::GetAssetsPath() / entity.prefabLink.prefab);
         ImGui::SameLine();
         if (ImGui::SmallButton("Apply All")) pendingPrefabAction = {PrefabAction::Kind::ApplyAll, entity.id};
-        Tooltip("Writes every override, added and removed component into the prefab, so every instance gets them.");
+        Tooltip(Get(child ? "editor.tooltip.prefab.apply_all_child" : "editor.tooltip.prefab.apply_all").c_str());
         ImGui::SameLine();
         if (ImGui::SmallButton("Revert All")) pendingPrefabAction = {PrefabAction::Kind::RevertAll, entity.id};
-        Tooltip("Drops every override, removes added components and brings back removed ones.");
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Unpack")) pendingPrefabAction = {PrefabAction::Kind::Unpack, entity.id};
-        Tooltip("Turns this into a plain entity that no longer follows the prefab.");
+        Tooltip(Get(child ? "editor.tooltip.prefab.revert_all_child" : "editor.tooltip.prefab.revert_all").c_str());
+        // The whole instance's, so on its top entity.
+        if (!child) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Unpack")) pendingPrefabAction = {PrefabAction::Kind::Unpack, entity.id};
+            Tooltip(Get("editor.tooltip.prefab.unpack").c_str());
+        }
+
+        // Prefab children this instance removed, each restorable.
+        for (const Prefab::RemovedEntity& removed : Prefab::RemovedEntities(level, entity)) {
+            ImGui::PushID(static_cast<int>(removed.prefabEntityID));
+            ImGui::TextDisabled(Get("prefab.removed_child").c_str(), removed.name.c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton(Get("prefab.restore").c_str()))
+                pendingPrefabAction = {PrefabAction::Kind::RestoreEntity, entity.id, {}, -1, removed.prefabEntityID};
+            ImGui::PopID();
+        }
 
         // Prefab components this instance removed, each restorable.
         for (const PrefabRemovedComponent& removed : entity.prefabLink.removed) {
@@ -7783,12 +8349,12 @@ namespace ImGuiDrawFunctions {
     }
 
     std::string PrefabCardLabel(const Entity &entity, const int componentType, const std::uint64_t instanceID, const std::string &label) {
-        if (!entity.prefabLink.IsInstance() || componentType == CMP_TRANSFORM || componentType == CMP_UI_TRANSFORM) return label;
+        if (!Prefab::IsLinked(LevelManager::CurrentLevel(), entity) || componentType == CMP_TRANSFORM || componentType == CMP_UI_TRANSFORM) return label;
         return Prefab::PrefabInstanceIDOf(entity, componentType, instanceID) == 0 ? "+ " + label : label;
     }
 
     void DrawPrefabCardMarks(const Entity &entity, const int componentType, const std::uint64_t instanceID) {
-        if (!entity.prefabLink.IsInstance()) return;
+        if (!Prefab::IsLinked(LevelManager::CurrentLevel(), entity)) return;
 
         const bool added = Prefab::PrefabInstanceIDOf(entity, componentType, instanceID) == 0 &&
                            componentType != CMP_TRANSFORM && componentType != CMP_UI_TRANSFORM;
@@ -7804,8 +8370,17 @@ namespace ImGuiDrawFunctions {
 
     }
 
-    void FlushPrefabActions() {
-        RunPendingPrefabAction();
+    bool HasPrefabAction() { return pendingPrefabAction.kind != PrefabAction::Kind::None; }
+
+    void RunPrefabAction() { RunPendingPrefabAction(); }
+
+    const char *PrefabActionLabelKey() {
+        switch (pendingPrefabAction.kind) {
+            case PrefabAction::Kind::CreateCameraEntity: return "editor.history.create_camera_entity";
+            case PrefabAction::Kind::AddPlayerBody: return "editor.history.add_sprite_and_flipbook";
+            case PrefabAction::Kind::PasteComponent: return "editor.history.paste_component_values";
+            default: return "editor.history.prefab_action";
+        }
     }
 
     // The ⋮ menu button: three dots drawn by hand, so no icon font is needed.
@@ -7956,12 +8531,26 @@ namespace ImGuiDrawFunctions {
             ImGui::TextDisabled("%s", header.label.c_str());
             ImGui::Separator();
 
+            if (ImGui::MenuItem(Get("entity.component_menu.copy_values").c_str()))
+                ComponentClipboard::Copy(LevelManager::CurrentLevel(), header.componentType, header.instanceID);
+            Tooltip(Get("editor.tooltip.entity.copy_component_values").c_str());
+
+            // Run by RunPrefabAction, not here: as its own undo step, and with
+            // several entities selected a pasted Transform must move only this one.
+            const bool canPaste = ComponentClipboard::CanPaste(LevelManager::CurrentLevel(), header.componentType, header.instanceID);
+            if (ImGui::MenuItem(Get("entity.component_menu.paste_values").c_str(), nullptr, false, canPaste))
+                pendingPrefabAction = {PrefabAction::Kind::PasteComponent, entity.id, {}, header.componentType, header.instanceID};
+            TooltipEvenDisabled(Get(canPaste ? "editor.tooltip.entity.paste_component_values"
+                                    : header.componentType == CMP_SCRIPT ? "editor.tooltip.entity.paste_component_values_no_script"
+                                    : "editor.tooltip.entity.paste_component_values_none").c_str());
+            ImGui::Separator();
+
             if (ImGui::MenuItem(Get("entity.component_menu.move_up").c_str(), nullptr, false, header.canMoveUp))
                 result.moveUpRequested = true;
             if (ImGui::MenuItem(Get("entity.component_menu.move_down").c_str(), nullptr, false, header.canMoveDown))
                 result.moveDownRequested = true;
 
-            if (entity.prefabLink.IsInstance() &&
+            if (Prefab::IsLinked(LevelManager::CurrentLevel(), entity) &&
                 header.componentType != CMP_TRANSFORM && header.componentType != CMP_UI_TRANSFORM) {
                 ImGui::Separator();
                 DrawPrefabComponentMenuItems(entity, header.componentType, header.instanceID);
@@ -8061,13 +8650,18 @@ namespace ImGuiDrawFunctions {
         // stands on it, and only the components UI uses.
         const bool uiEntity = entity.HasComponent<ComponentUITransform>();
 
-        ImGui::SetNextWindowSize(ImVec2(340, 0), ImGuiCond_FirstUseEver);
+        if (!state.embedded) ImGui::SetNextWindowSize(ImVec2(340, 0), ImGuiCond_FirstUseEver);
         const std::string entityWindowTitle = state.windowTitle.empty() ? Get("entity.title") : state.windowTitle;
 
-        const bool windowVisible = ImGui::Begin(entityWindowTitle.c_str(), state.closeButton ? open : nullptr, kInspectorFlags);
+        const bool windowVisible = state.embedded ? ImGui::BeginChild("##Inspector")
+                                                  : ImGui::Begin(entityWindowTitle.c_str(), state.closeButton ? open : nullptr, kInspectorFlags);
+        const auto endWindow = [&state] {
+            if (state.embedded) ImGui::EndChild();
+            else ImGui::End();
+        };
 
         if (!windowVisible) {
-            ImGui::End();
+            endWindow();
             return false;
         }
 
@@ -8314,6 +8908,9 @@ namespace ImGuiDrawFunctions {
                 case CMP_PARTICLE_EMITTER:
                     if (const auto *c = entity.GetComponentInstance<ComponentParticleEmitter>(instanceID)) { enabled = c->isActive; header.enabled = &enabled; }
                     break;
+                case CMP_LIGHT:
+                    if (const auto *c = entity.GetComponentInstance<ComponentLight>(instanceID)) { enabled = c->isActive; header.enabled = &enabled; }
+                    break;
                 case CMP_UI_SPRITE:
                     if (const auto *c = entity.GetComponentInstance<ComponentUISprite>(instanceID)) { enabled = c->isActive; header.enabled = &enabled; }
                     break;
@@ -8370,6 +8967,13 @@ namespace ImGuiDrawFunctions {
                             case CMP_MODEL:
                                 if (const auto reference = acceptAsset(AssetKind::Model))
                                     if (auto *c = entity.GetComponentInstance<ComponentModel>(instanceID)) c->fileName = *reference;
+                                break;
+                            case CMP_COLLIDER:
+                                // Only a Mesh has a file.
+                                if (const auto *collider = entity.GetComponentInstance<ComponentCollider>(instanceID);
+                                    collider != nullptr && collider->type == COLLIDERTYPE_MESH)
+                                    if (const auto reference = acceptAsset(AssetKind::Model))
+                                        if (auto *c = entity.GetComponentInstance<ComponentCollider>(instanceID)) c->meshFile = *reference;
                                 break;
                             case CMP_AUDIO_SOURCE:
                                 if (const auto reference = acceptAsset(AssetKind::Sound))
@@ -8436,6 +9040,9 @@ namespace ImGuiDrawFunctions {
                         break;
                     case CMP_PARTICLE_EMITTER:
                         if (auto *c = entity.GetComponentInstance<ComponentParticleEmitter>(instanceID)) c->isActive = enabled;
+                        break;
+                    case CMP_LIGHT:
+                        if (auto *c = entity.GetComponentInstance<ComponentLight>(instanceID)) c->isActive = enabled;
                         break;
                     case CMP_MONSTER_AI:
                         if (auto *c = entity.GetComponentInstance<ComponentMonsterAI>(instanceID)) c->isActive = enabled;
@@ -8563,10 +9170,14 @@ namespace ImGuiDrawFunctions {
                 PrefabField prefabField("tags");
                 DrawTagsEditor(entity.tagIds);
             }
-            // Parent. Per instance, never a prefab field, and not inside a
-            // prefab (it has nothing to follow). A UI layout's entities have one.
-            if (!LevelManager::IsCurrentLevelScoped() || (uiEntity && MapEditorInternal::UIEditedLayout() == &LevelManager::CurrentLevel()))
+            // Parent. A prefab field on an instance's children only: its top
+            // entity's is its own. Not in the prefab window, whose list moves
+            // entities. A UI layout's entities have one.
+            if (!LevelManager::IsCurrentLevelScoped() || (uiEntity && MapEditorInternal::UIEditedLayout() == &LevelManager::CurrentLevel())) {
+                std::optional<PrefabField> prefabField;
+                if (entity.prefabLink.IsChild()) prefabField.emplace("parent");
                 DrawEntityParentField(entity);
+            }
             {
                 PrefabField prefabField("state");
                 DrawObjectStateField(entity, Entity::EntityFlag::SAVE_STATE);
@@ -8599,10 +9210,11 @@ namespace ImGuiDrawFunctions {
             ImGui::EndDragDropTarget();
         }
 
-        // Runs a Revert/Apply picked from the bar, a card or a field.
+        // A Revert/Apply picked from the bar, a card or a field runs once the
+        // caller is done with the entity (RunPrefabAction).
         EndPrefabFields();
 
-        ImGui::End();
+        endWindow();
         return deleteRequested;
     }
 
@@ -8738,17 +9350,22 @@ namespace ImGuiDrawFunctions {
         drawList->AddCircle(dot, 5.0f, IM_COL32(20, 20, 20, 255), 0, 1.5f);
     }
 
-    static void DrawUITransformFields(ComponentUITransform &transform) {
-        // Position and rotation belong to each instance, never a prefab field.
+    static void DrawUITransformFields(ComponentUITransform &transform, const bool prefabChild) {
+        // An instance's own place is never a prefab field; its children's is.
+        std::optional<PrefabField> placeField;
+        if (prefabChild) placeField.emplace("position");
         if (Float2Row(Get("editor.ui.transform.position"), "##UIPosition", &transform.position.x, 1.0f, 0.0f, 0.0f, "%.1f",
                       "editor.ui.transform.tooltip_position").reset) transform.position = {0.0f, 0.0f};
 
+        placeField.reset();
+        if (prefabChild) placeField.emplace("rotation");
         RowLabel(Get("editor.ui.transform.rotation").c_str());
         ImGui::SetNextItemWidth(WidthBeforeReset());
         ImGui::DragFloat("##UIRotation", &transform.rotation, 1.0f, 0.0f, 0.0f, "%.2f deg");
         Tooltip(Get("editor.ui.transform.tooltip_rotation").c_str());
         ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
         if (ResetIconButton("##UIRotation")) transform.rotation = 0.0f;
+        placeField.reset();
 
         {
             PrefabField prefabField("opacity");
@@ -9255,6 +9872,19 @@ namespace ImGuiDrawFunctions {
             }
         };
 
+        // Sprite and Model.
+        auto DrawShadowModeRow = [](ShadowMode& shadow) {
+            PrefabField prefabField("shadow");
+            const std::string labels[] = {Get("component.shadow.none"), Get("component.shadow.blob"), Get("component.shadow.outline")};
+            const int value = static_cast<int>(shadow);
+            if (SearchCombo::Begin(LabelRow(Get("component.shadow")).c_str(), labels[value].c_str())) {
+                for (int i = 0; i < 3; ++i)
+                    if (SearchCombo::Item(labels[i].c_str(), value == i)) shadow = static_cast<ShadowMode>(i);
+                SearchCombo::End();
+            }
+            Tooltip(Get("editor.tooltip.component.shadow").c_str());
+        };
+
         // ════════════════════════════════════════════════════════════════════
         //  Transform
         // ════════════════════════════════════════════════════════════════════
@@ -9262,10 +9892,17 @@ namespace ImGuiDrawFunctions {
             auto* c = entity.GetComponent<ComponentTransform>();
 
             if (c) {
+                // An instance's own place is never a prefab field; its children's is.
+                std::optional<PrefabField> placeField;
+                if (entity.prefabLink.IsChild()) placeField.emplace("position");
+
                 if (const Float3RowResult row = Float3Row(Get("component.transform.position"), "##pos", &c->position.x, draggable); row.changed || row.reset) {
                     if (row.reset) c->position = {0.0f, 0.0f, 0.0f};
                     c->isDirty = true;
                 }
+
+                placeField.reset();
+                if (entity.prefabLink.IsChild()) placeField.emplace("rotation");
 
                 static ID rotationEditorOwner = INVALID_ENTITY_ID;
                 static Vector3 rotationEuler = {0.0f, 0.0f, 0.0f};
@@ -9290,6 +9927,7 @@ namespace ImGuiDrawFunctions {
                     c->rotation = Quaternion::FromEulerDegrees(rotationEuler.x, rotationEuler.y, rotationEuler.z);
                     c->isDirty = true;
                 }
+                placeField.reset();
 
                 {
                     PrefabField prefabField("scale");
@@ -9310,7 +9948,7 @@ namespace ImGuiDrawFunctions {
         //  UI components
         // ════════════════════════════════════════════════════════════════════
         else if (componentType == CMP_UI_TRANSFORM) {
-            if (auto *c = entity.GetComponent<ComponentUITransform>()) DrawUITransformFields(*c);
+            if (auto *c = entity.GetComponent<ComponentUITransform>()) DrawUITransformFields(*c, entity.prefabLink.IsChild());
         }
         else if (componentType == CMP_UI_SPRITE) {
             if (auto *c = entity.GetComponentInstance<ComponentUISprite>(instanceID))
@@ -9393,6 +10031,8 @@ namespace ImGuiDrawFunctions {
                     CheckboxRow(Get("component.sprite.is_static").c_str(), &c->isStatic);
                     Tooltip(Get("editor.tooltip.component.sprite.is_static").c_str());
                 }
+
+                DrawShadowModeRow(c->shadow);
 
                 DrawOffsetRow(c->offset);
             }
@@ -9492,6 +10132,93 @@ namespace ImGuiDrawFunctions {
         else if (componentType == CMP_PLAYER_CONTROLLER) {
             auto *c = entity.GetComponentInstance<ComponentPlayerController>(instanceID);
             if (c) {
+                BeginSection(Get("component.player_controller.section.view").c_str());
+                {
+                    PrefabField prefabField("view");
+                    DrawEnumCombo(LabelRow(Get("component.player_controller.view")).c_str(), c->view, kPlayerViewOptions);
+                    Tooltip(Get("editor.tooltip.component.player_controller.view").c_str());
+                }
+                const bool thirdPerson = c->IsThirdPerson();
+                // Every direction is forward then: no speeds of its own sideways.
+                const bool facesMovement = thirdPerson && c->bodyFacing == PlayerBodyFacing::MOVEMENT;
+                if (thirdPerson) {
+                    {
+                        PrefabField prefabField("cameraDistance");
+                        InputOrDrag(LabelRow(Get("component.player_controller.camera_distance")).c_str(), &c->cameraDistance, draggable);
+                        c->cameraDistance = std::max(c->cameraDistance, 0.0f);
+                        Tooltip(Get("editor.tooltip.component.player_controller.camera_distance").c_str());
+                    }
+                    {
+                        PrefabField prefabField("cameraHeight");
+                        InputOrDrag(LabelRow(Get("component.player_controller.camera_height")).c_str(), &c->cameraHeight, draggable);
+                        Tooltip(Get("editor.tooltip.component.player_controller.camera_height").c_str());
+                    }
+                    {
+                        PrefabField prefabField("shoulderOffset");
+                        InputOrDrag(LabelRow(Get("component.player_controller.shoulder_offset")).c_str(), &c->shoulderOffset, draggable);
+                        Tooltip(Get("editor.tooltip.component.player_controller.shoulder_offset").c_str());
+                    }
+                    {
+                        PrefabField prefabField("cameraCollision");
+                        CheckboxRow(Get("component.player_controller.camera_collision").c_str(), &c->cameraCollision);
+                        Tooltip(Get("editor.tooltip.component.player_controller.camera_collision").c_str());
+                    }
+                    {
+                        PrefabField prefabField("bodyFacing");
+                        DrawEnumCombo(LabelRow(Get("component.player_controller.body_facing")).c_str(), c->bodyFacing, kPlayerBodyFacingOptions);
+                        Tooltip(Get("editor.tooltip.component.player_controller.body_facing").c_str());
+                    }
+                    if (facesMovement) {
+                        PrefabField prefabField("turnSpeed");
+                        InputOrDrag(LabelRow(Get("component.player_controller.turn_speed")).c_str(), &c->turnSpeed, draggable);
+                        c->turnSpeed = std::max(c->turnSpeed, 0.0f);
+                        Tooltip(Get("editor.tooltip.component.player_controller.turn_speed").c_str());
+                    }
+                }
+                else {
+                    {
+                        PrefabField prefabField("hideOwnBody");
+                        CheckboxRow(Get("component.player_controller.hide_own_body").c_str(), &c->hideOwnBody);
+                        Tooltip(Get("editor.tooltip.component.player_controller.hide_own_body").c_str());
+                    }
+                    {
+                        PrefabField prefabField("turnBodyWithView");
+                        CheckboxRow(Get("component.player_controller.turn_body_with_view").c_str(), &c->turnBodyWithView);
+                        Tooltip(Get("editor.tooltip.component.player_controller.turn_body_with_view").c_str());
+                    }
+                }
+                EndSection();
+
+                BeginSection(Get("component.player_controller.section.animations").c_str());
+                {
+                    const Level &level = LevelManager::CurrentLevel();
+                    const ComponentFlipbook *flipbook = level.flipbooks.Get(entity.id);
+
+                    if (flipbook == nullptr || !level.sprites.Has(entity.id)) {
+                        if (ImGui::Button(Get("component.player_controller.add_sprite_and_flipbook").c_str()))
+                            pendingPrefabAction = {PrefabAction::Kind::AddPlayerBody, entity.id, {}, -1, c->instanceID};
+                        Tooltip(Get("editor.tooltip.component.player_controller.add_sprite_and_flipbook").c_str());
+                    }
+
+                    if (flipbook != nullptr) {
+                        if (flipbook->flipbooks.empty()) ImGui::TextWrapped("%s", Get("component.player_controller.animations_need_list").c_str());
+
+                        const auto row = [&](const char *field, std::uint32_t &entryID, const char *key) {
+                            PrefabField prefabField(field);
+                            DrawPlayerAnimationRow(entryID, *flipbook, key);
+                        };
+                        row("idleAnimation", c->animations.idle, "idle");
+                        row("walkAnimation", c->animations.walk, "walk");
+                        row("runAnimation", c->animations.run, "run");
+                        row("crouchAnimation", c->animations.crouch, "crouch");
+                        row("crouchWalkAnimation", c->animations.crouchWalk, "crouch_walk");
+                        row("jumpAnimation", c->animations.jump, "jump");
+                        row("fallAnimation", c->animations.fall, "fall");
+                        row("interactAnimation", c->animations.interact, "interact");
+                    }
+                }
+                EndSection();
+
                 BeginSection("Movement");
                 {
                     PrefabField prefabField("speed");
@@ -9501,19 +10228,24 @@ namespace ImGuiDrawFunctions {
                     PrefabField prefabField("runningSpeed");
                     InputOrDrag(LabelRow(Get("component.player_controller.running_speed")).c_str(), &c->runningSpeed, draggable);
                 }
-                {
+                if (!facesMovement) {
                     PrefabField prefabField("strafeSpeed");
                     InputOrDrag(LabelRow(Get("component.player_controller.strafe_speed")).c_str(), &c->strafeSpeed, draggable);
                     Tooltip(Get("editor.tooltip.component.player_controller.strafe_speed").c_str());
                 }
-                {
+                if (!facesMovement) {
                     PrefabField prefabField("runningStrafeSpeed");
                     InputOrDrag(LabelRow(Get("component.player_controller.running_strafe_speed")).c_str(), &c->runningStrafeSpeed, draggable);
                 }
-                {
+                if (!facesMovement) {
                     PrefabField prefabField("canOnlyRunForwards");
                     CheckboxRow(Get("component.player_controller.can_only_run_forwards").c_str(), &c->canOnlyRunForwards);
                     Tooltip(Get("editor.tooltip.component.player_controller.can_only_run_forwards").c_str());
+                }
+                {
+                    PrefabField prefabField("stayOnSteps");
+                    CheckboxRow(Get("component.player_controller.stay_on_steps").c_str(), &c->stayOnSteps);
+                    Tooltip(Get("editor.tooltip.component.player_controller.stay_on_steps").c_str());
                 }
                 {
                     PrefabField prefabField("alwaysRun");
@@ -9600,7 +10332,7 @@ namespace ImGuiDrawFunctions {
                     }
                     {
                         PrefabField prefabField("crouchSpeed");
-                        InputOrDrag(LabelRow(Get("component.player_controller.crouch_speed")).c_str(), &c->crouchSpeed, draggable, 0.01f);
+                        InputOrDrag(LabelRow(Get("component.player_controller.crouch_speed")).c_str(), &c->crouchSpeed, draggable);
                         Tooltip(Get("editor.tooltip.component.player_controller.crouch_speed").c_str());
                     }
                     {
@@ -9614,22 +10346,66 @@ namespace ImGuiDrawFunctions {
 
                 BeginSection("Camera");
                 {
+                    PrefabField prefabField("cameraEntityID");
+                    Level &level = LevelManager::CurrentLevel();
+                    const Entity *cameraEntity = c->cameraEntityID == INVALID_ID ? nullptr : level.GetEntity(c->cameraEntityID);
+                    const ID selfID = entity.id;
+                    // Any entity with a Camera that the player isn't, and isn't under.
+                    const auto accept = [&level, selfID](const ID id) {
+                        return level.cameras.Has(id) && !level.IsEntityAncestor(id, selfID);
+                    };
+
+                    if (DrawLevelObjectRefField(
+                        Get("component.player_controller.camera_entity").c_str(), c->cameraEntityID,
+                        cameraEntity != nullptr ? DescribeEntity(*cameraEntity) : "(None)",
+                        MapEditorInternal::ObjectPickKind::ENTITY, "editor.tooltip.component.player_controller.camera_entity",
+                        [&level, &accept](ID &id, bool &changed) {
+                            for (const Entity &candidate : level.entities) {
+                                if (!accept(candidate.id)) continue;
+                                if (SearchCombo::Item(DescribeEntity(candidate).c_str(), candidate.id == id)) {
+                                    id = candidate.id;
+                                    changed = true;
+                                }
+                            }
+                        },
+                        accept, "editor.object_pick.needs_camera"))
+                        c->cameraMeasured = false;
+                }
+
+                const bool usesCameraEntity = PlayerCamera::UsesCameraEntity(LevelManager::CurrentLevel(), *c);
+                if (usesCameraEntity && thirdPerson) ImGui::TextWrapped("%s", Get("component.player_controller.camera_entity.third_person").c_str());
+                if (usesCameraEntity) {
+                    // A leftover one on the player would still be the view while it's active.
+                    if (entity.HasComponent<ComponentCamera>())
+                        ImGui::TextWrapped("%s", Get("component.player_controller.camera_entity.extra_camera").c_str());
+                }
+                else if (c->cameraEntityID != INVALID_ID) {
+                    ImGui::TextWrapped("%s", Get("component.player_controller.camera_entity.unusable").c_str());
+                }
+                else {
+                    if (ImGui::Button(Get("component.player_controller.camera_entity.create").c_str()))
+                        pendingPrefabAction = {PrefabAction::Kind::CreateCameraEntity, entity.id, {}, -1, c->instanceID};
+                    Tooltip(Get("editor.tooltip.component.player_controller.camera_entity.create").c_str());
+                }
+
+                if (!usesCameraEntity || thirdPerson) {
                     PrefabField prefabField("eyeHeight");
                     InputOrDrag(LabelRow(Get("component.player_controller.eye_height")).c_str(), &c->eyeHeight, draggable);
                     Tooltip(Get("editor.tooltip.component.player_controller.eye_height").c_str());
                 }
-                {
+                // The rest of these move the view as the player's own eyes would.
+                if (!thirdPerson) {
                     PrefabField prefabField("viewBob");
                     CheckboxRow(Get("component.player_controller.view_bob").c_str(), &c->viewBob);
                     Tooltip(Get("editor.tooltip.component.player_controller.view_bob").c_str());
                 }
-                if (c->viewBob) {
+                if (!thirdPerson && c->viewBob) {
                     PrefabField prefabField("viewBobAmount");
                     InputOrDrag(LabelRow(Get("component.player_controller.view_bob_amount")).c_str(), &c->viewBobAmount, draggable);
                     Tooltip(Get("editor.tooltip.component.player_controller.view_bob_amount").c_str());
                 }
                 // Side Bob keeps time with the View Bob.
-                if (c->viewBob || c->sideBob) {
+                if (!thirdPerson && (c->viewBob || c->sideBob)) {
                     PrefabField prefabField("viewBobSpeed");
                     InputOrDrag(LabelRow(Get("component.player_controller.view_bob_speed")).c_str(), &c->viewBobSpeed, draggable);
                     Tooltip(Get("editor.tooltip.component.player_controller.view_bob_speed").c_str());
@@ -9668,108 +10444,110 @@ namespace ImGuiDrawFunctions {
 
                 EndSection();
 
-                BeginSection(Get("component.player_controller.section.sway").c_str());
-                {
-                    PrefabField prefabField("strafeTilt");
-                    CheckboxRow(Get("component.player_controller.strafe_tilt").c_str(), &c->strafeTilt);
-                    Tooltip(Get("editor.tooltip.component.player_controller.strafe_tilt").c_str());
-                }
-                if (c->strafeTilt) {
+                if (!thirdPerson) {
+                    BeginSection(Get("component.player_controller.section.sway").c_str());
                     {
-                        PrefabField prefabField("strafeTiltAmount");
-                        InputOrDrag(LabelRow(Get("component.player_controller.strafe_tilt_amount")).c_str(), &c->strafeTiltAmount, draggable, 0.1f);
-                        Tooltip(Get("editor.tooltip.component.player_controller.strafe_tilt_amount").c_str());
+                        PrefabField prefabField("strafeTilt");
+                        CheckboxRow(Get("component.player_controller.strafe_tilt").c_str(), &c->strafeTilt);
+                        Tooltip(Get("editor.tooltip.component.player_controller.strafe_tilt").c_str());
                     }
-                }
-                {
-                    PrefabField prefabField("turnTilt");
-                    CheckboxRow(Get("component.player_controller.turn_tilt").c_str(), &c->turnTilt);
-                    Tooltip(Get("editor.tooltip.component.player_controller.turn_tilt").c_str());
-                }
-                if (c->turnTilt) {
+                    if (c->strafeTilt) {
+                        {
+                            PrefabField prefabField("strafeTiltAmount");
+                            InputOrDrag(LabelRow(Get("component.player_controller.strafe_tilt_amount")).c_str(), &c->strafeTiltAmount, draggable, 0.1f);
+                            Tooltip(Get("editor.tooltip.component.player_controller.strafe_tilt_amount").c_str());
+                        }
+                    }
                     {
-                        PrefabField prefabField("turnTiltAmount");
-                        InputOrDrag(LabelRow(Get("component.player_controller.turn_tilt_amount")).c_str(), &c->turnTiltAmount, draggable, 0.1f);
-                        Tooltip(Get("editor.tooltip.component.player_controller.turn_tilt_amount").c_str());
+                        PrefabField prefabField("turnTilt");
+                        CheckboxRow(Get("component.player_controller.turn_tilt").c_str(), &c->turnTilt);
+                        Tooltip(Get("editor.tooltip.component.player_controller.turn_tilt").c_str());
                     }
-                }
-                if (c->strafeTilt || c->turnTilt || c->fallTilt) {
+                    if (c->turnTilt) {
+                        {
+                            PrefabField prefabField("turnTiltAmount");
+                            InputOrDrag(LabelRow(Get("component.player_controller.turn_tilt_amount")).c_str(), &c->turnTiltAmount, draggable, 0.1f);
+                            Tooltip(Get("editor.tooltip.component.player_controller.turn_tilt_amount").c_str());
+                        }
+                    }
+                    if (c->strafeTilt || c->turnTilt || c->fallTilt) {
+                        {
+                            PrefabField prefabField("tiltSpeed");
+                            InputOrDrag(LabelRow(Get("component.player_controller.tilt_speed")).c_str(), &c->tiltSpeed, draggable, 0.1f);
+                            Tooltip(Get("editor.tooltip.component.player_controller.tilt_speed").c_str());
+                        }
+                    }
                     {
-                        PrefabField prefabField("tiltSpeed");
-                        InputOrDrag(LabelRow(Get("component.player_controller.tilt_speed")).c_str(), &c->tiltSpeed, draggable, 0.1f);
-                        Tooltip(Get("editor.tooltip.component.player_controller.tilt_speed").c_str());
+                        PrefabField prefabField("sideBob");
+                        CheckboxRow(Get("component.player_controller.side_bob").c_str(), &c->sideBob);
+                        Tooltip(Get("editor.tooltip.component.player_controller.side_bob").c_str());
                     }
-                }
-                {
-                    PrefabField prefabField("sideBob");
-                    CheckboxRow(Get("component.player_controller.side_bob").c_str(), &c->sideBob);
-                    Tooltip(Get("editor.tooltip.component.player_controller.side_bob").c_str());
-                }
-                if (c->sideBob) {
-                    {
-                        PrefabField prefabField("sideBobAmount");
-                        InputOrDrag(LabelRow(Get("component.player_controller.side_bob_amount")).c_str(), &c->sideBobAmount, draggable, 0.1f);
-                        Tooltip(Get("editor.tooltip.component.player_controller.side_bob_amount").c_str());
+                    if (c->sideBob) {
+                        {
+                            PrefabField prefabField("sideBobAmount");
+                            InputOrDrag(LabelRow(Get("component.player_controller.side_bob_amount")).c_str(), &c->sideBobAmount, draggable, 0.1f);
+                            Tooltip(Get("editor.tooltip.component.player_controller.side_bob_amount").c_str());
+                        }
                     }
-                }
-                EndSection();
+                    EndSection();
 
-                BeginSection(Get("component.player_controller.section.fall").c_str());
-                {
-                    PrefabField prefabField("fallTilt");
-                    CheckboxRow(Get("component.player_controller.fall_tilt").c_str(), &c->fallTilt);
-                    Tooltip(Get("editor.tooltip.component.player_controller.fall_tilt").c_str());
-                }
-                if (c->fallTilt) {
+                    BeginSection(Get("component.player_controller.section.fall").c_str());
                     {
-                        PrefabField prefabField("fallTiltAmount");
-                        InputOrDrag(LabelRow(Get("component.player_controller.fall_tilt_amount")).c_str(), &c->fallTiltAmount, draggable, 0.1f);
-                        Tooltip(Get("editor.tooltip.component.player_controller.fall_tilt_amount").c_str());
+                        PrefabField prefabField("fallTilt");
+                        CheckboxRow(Get("component.player_controller.fall_tilt").c_str(), &c->fallTilt);
+                        Tooltip(Get("editor.tooltip.component.player_controller.fall_tilt").c_str());
                     }
-                }
-                {
-                    PrefabField prefabField("fallSway");
-                    CheckboxRow(Get("component.player_controller.fall_sway").c_str(), &c->fallSway);
-                    Tooltip(Get("editor.tooltip.component.player_controller.fall_sway").c_str());
-                }
-                if (c->fallSway) {
-                    {
-                        PrefabField prefabField("fallSwayAmount");
-                        InputOrDrag(LabelRow(Get("component.player_controller.fall_sway_amount")).c_str(), &c->fallSwayAmount, draggable, 0.1f);
-                        Tooltip(Get("editor.tooltip.component.player_controller.fall_sway_amount").c_str());
+                    if (c->fallTilt) {
+                        {
+                            PrefabField prefabField("fallTiltAmount");
+                            InputOrDrag(LabelRow(Get("component.player_controller.fall_tilt_amount")).c_str(), &c->fallTiltAmount, draggable, 0.1f);
+                            Tooltip(Get("editor.tooltip.component.player_controller.fall_tilt_amount").c_str());
+                        }
                     }
                     {
-                        PrefabField prefabField("fallSwaySpeed");
-                        InputOrDrag(LabelRow(Get("component.player_controller.fall_sway_speed")).c_str(), &c->fallSwaySpeed, draggable, 0.1f);
-                        Tooltip(Get("editor.tooltip.component.player_controller.fall_sway_speed").c_str());
+                        PrefabField prefabField("fallSway");
+                        CheckboxRow(Get("component.player_controller.fall_sway").c_str(), &c->fallSway);
+                        Tooltip(Get("editor.tooltip.component.player_controller.fall_sway").c_str());
                     }
-                }
-                {
-                    PrefabField prefabField("landingKick");
-                    CheckboxRow(Get("component.player_controller.landing_kick").c_str(), &c->landingKick);
-                    Tooltip(Get("editor.tooltip.component.player_controller.landing_kick").c_str());
-                }
-                if (c->landingKick) {
+                    if (c->fallSway) {
+                        {
+                            PrefabField prefabField("fallSwayAmount");
+                            InputOrDrag(LabelRow(Get("component.player_controller.fall_sway_amount")).c_str(), &c->fallSwayAmount, draggable, 0.1f);
+                            Tooltip(Get("editor.tooltip.component.player_controller.fall_sway_amount").c_str());
+                        }
+                        {
+                            PrefabField prefabField("fallSwaySpeed");
+                            InputOrDrag(LabelRow(Get("component.player_controller.fall_sway_speed")).c_str(), &c->fallSwaySpeed, draggable, 0.1f);
+                            Tooltip(Get("editor.tooltip.component.player_controller.fall_sway_speed").c_str());
+                        }
+                    }
                     {
-                        PrefabField prefabField("landingKickAmount");
-                        InputOrDrag(LabelRow(Get("component.player_controller.landing_kick_amount")).c_str(), &c->landingKickAmount, draggable, 0.1f);
-                        Tooltip(Get("editor.tooltip.component.player_controller.landing_kick_amount").c_str());
+                        PrefabField prefabField("landingKick");
+                        CheckboxRow(Get("component.player_controller.landing_kick").c_str(), &c->landingKick);
+                        Tooltip(Get("editor.tooltip.component.player_controller.landing_kick").c_str());
                     }
-                    {
-                        PrefabField prefabField("landingKickSpeed");
-                        InputOrDrag(LabelRow(Get("component.player_controller.landing_kick_speed")).c_str(), &c->landingKickSpeed, draggable, 0.1f);
-                        Tooltip(Get("editor.tooltip.component.player_controller.landing_kick_speed").c_str());
+                    if (c->landingKick) {
+                        {
+                            PrefabField prefabField("landingKickAmount");
+                            InputOrDrag(LabelRow(Get("component.player_controller.landing_kick_amount")).c_str(), &c->landingKickAmount, draggable, 0.1f);
+                            Tooltip(Get("editor.tooltip.component.player_controller.landing_kick_amount").c_str());
+                        }
+                        {
+                            PrefabField prefabField("landingKickSpeed");
+                            InputOrDrag(LabelRow(Get("component.player_controller.landing_kick_speed")).c_str(), &c->landingKickSpeed, draggable, 0.1f);
+                            Tooltip(Get("editor.tooltip.component.player_controller.landing_kick_speed").c_str());
+                        }
                     }
+                    if (c->fallTilt || c->fallSway || c->landingKick) {
+                        {
+                            PrefabField prefabField("fullFallSpeed");
+                            InputOrDrag(LabelRow(Get("component.player_controller.full_fall_speed")).c_str(), &c->fullFallSpeed, draggable);
+                            c->fullFallSpeed = std::max(c->fullFallSpeed, 1.0f);
+                            Tooltip(Get("editor.tooltip.component.player_controller.full_fall_speed").c_str());
+                        }
+                    }
+                    EndSection();
                 }
-                if (c->fallTilt || c->fallSway || c->landingKick) {
-                    {
-                        PrefabField prefabField("fullFallSpeed");
-                        InputOrDrag(LabelRow(Get("component.player_controller.full_fall_speed")).c_str(), &c->fullFallSpeed, draggable);
-                        c->fullFallSpeed = std::max(c->fullFallSpeed, 1.0f);
-                        Tooltip(Get("editor.tooltip.component.player_controller.full_fall_speed").c_str());
-                    }
-                }
-                EndSection();
 
                 BeginSection(Get("component.player_controller.section.fov").c_str());
                 {
@@ -9856,6 +10634,19 @@ namespace ImGuiDrawFunctions {
                 }
                 EndSection();
 
+                BeginSection(Get("component.camera.view_model").c_str());
+                {
+                    PrefabField prefabField("viewModelFov");
+                    ImGui::SliderFloat(LabelRow(Get("component.camera.view_model_fov")).c_str(), &c->viewModelFov, 1.0f, 179.0f);
+                    Tooltip(Get("editor.tooltip.component.camera.view_model_fov").c_str());
+                }
+                {
+                    PrefabField prefabField("viewModelDrawOrder");
+                    ImGui::DragInt(LabelRow(Get("component.camera.view_model_draw_order")).c_str(), &c->viewModelDrawOrder, 0.1f);
+                    Tooltip(Get("editor.tooltip.component.camera.view_model_draw_order").c_str());
+                }
+                EndSection();
+
                 BeginSection(Get("component.camera.offset").c_str());
                 {
                     PrefabField prefabField("positionOffset");
@@ -9894,12 +10685,13 @@ namespace ImGuiDrawFunctions {
                 BeginSection("Shape");
 
                 // In ColliderType order, so the index is the type.
-                const std::array<std::string, 3> typeLabels = {
+                const std::array<std::string, 4> typeLabels = {
                     Get("component.collider.type.sphere"),
                     Get("component.collider.type.box"),
-                    Get("component.collider.type.capsule")
+                    Get("component.collider.type.capsule"),
+                    Get("component.collider.type.mesh")
                 };
-                const char *items[] = { typeLabels[0].c_str(), typeLabels[1].c_str(), typeLabels[2].c_str() };
+                const char *items[] = { typeLabels[0].c_str(), typeLabels[1].c_str(), typeLabels[2].c_str(), typeLabels[3].c_str() };
                 int selectedColliderIndex = static_cast<int>(c->type);
 
                 {
@@ -9914,7 +10706,46 @@ namespace ImGuiDrawFunctions {
                     }
                 }
 
-                {
+                if (c->type == COLLIDERTYPE_MESH) {
+                    {
+                        PrefabField prefabField("meshFile");
+                        RowLabel(Get("component.collider.mesh.file").c_str());
+                        MapEditorInternal::DrawAssetField("", c->meshFile, AssetKind::Model, 64.0f);
+                        Tooltip(Get("editor.tooltip.component.collider.mesh_file").c_str());
+                    }
+                    {
+                        PrefabField prefabField("simplify");
+                        ImGui::SliderInt(LabelRow(Get("component.collider.mesh.simplify")).c_str(), &c->simplify, 0,
+                                         ComponentCollider::MAX_SIMPLIFY, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+                        Tooltip(Get("editor.tooltip.component.collider.mesh_simplify").c_str());
+                    }
+
+                    // The outlines do this too, but they can be off.
+                    CollisionMeshes::Resolve(LevelManager::CurrentLevel(), false);
+
+                    // Whose shape it has now, or why it has none.
+                    const std::string &file = CollisionMeshes::FileOf(LevelManager::CurrentLevel(), *c);
+                    std::string error;
+                    if (file.empty()) ImGui::TextWrapped("%s", Get("component.collider.mesh.none").c_str());
+                    else switch (CollisionMeshes::StatusOf(file, &error)) {
+                        case CollisionMeshes::Status::Loading:
+                            ImGui::TextDisabled("%s", Get("component.collider.mesh.loading").c_str());
+                            break;
+                        case CollisionMeshes::Status::Failed:
+                            ImGui::TextWrapped("%s %s", Get("component.collider.mesh.failed").c_str(), error.c_str());
+                            break;
+                        case CollisionMeshes::Status::Ready:
+                            if (c->meshFile.empty()) ImGui::TextDisabled("%s", Get("component.collider.mesh.from_model").c_str());
+                            if (c->mesh != nullptr) {
+                                if (c->mesh->triangles.size() == c->mesh->fullCount)
+                                    ImGui::TextDisabled("%s: %zu", Get("component.collider.mesh.triangles").c_str(), c->mesh->fullCount);
+                                else
+                                    ImGui::TextDisabled("%s: %zu / %zu", Get("component.collider.mesh.triangles").c_str(), c->mesh->triangles.size(), c->mesh->fullCount);
+                            }
+                            break;
+                    }
+                }
+                else {
                     PrefabField prefabField("scale");
                     // World units (times the Transform's scale).
                     constexpr float COLLIDER_SIZE_SPEED = 0.5f;
@@ -10033,6 +10864,30 @@ namespace ImGuiDrawFunctions {
                     RowLabel(Get("component.model.color").c_str());
                     ImGui::ColorEdit3("##ModelColor", &c->color.x, ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float);
                     Tooltip(Get("editor.tooltip.component.model.color").c_str());
+                }
+
+                {
+                    PrefabField prefabField("culling");
+                    const std::string labels[MODEL_CULLING_COUNT] = {Get("component.model.culling.backface"), Get("component.model.culling.frontface"),
+                                                                     Get("component.model.culling.both"), Get("component.model.culling.none")};
+                    const int value = static_cast<int>(c->culling);
+                    if (SearchCombo::Begin(LabelRow(Get("component.model.culling")).c_str(), labels[value].c_str())) {
+                        for (int i = 0; i < MODEL_CULLING_COUNT; ++i)
+                            if (SearchCombo::Item(labels[i].c_str(), value == i)) c->culling = static_cast<ModelCulling>(i);
+                        SearchCombo::End();
+                    }
+                    Tooltip(Get("editor.tooltip.component.model.culling").c_str());
+                }
+
+                // A view model casts none.
+                ImGui::BeginDisabled(c->drawAsViewModel);
+                DrawShadowModeRow(c->shadow);
+                ImGui::EndDisabled();
+
+                {
+                    PrefabField prefabField("drawAsViewModel");
+                    CheckboxRow(Get("component.model.draw_as_view_model").c_str(), &c->drawAsViewModel);
+                    Tooltip(Get("editor.tooltip.component.model.draw_as_view_model").c_str());
                 }
 
                 EndSection();
@@ -10265,6 +11120,59 @@ namespace ImGuiDrawFunctions {
                 if (!entity.HasComponent<ComponentRigidbody>())
                     ImGui::TextWrapped("%s", Get("component.pathfinder.no_rigidbody").c_str());
             } else { ImGui::TextDisabled("Pathfinder component missing"); }
+        }
+
+        // ════════════════════════════════════════════════════════════════════
+        //  Light
+        // ════════════════════════════════════════════════════════════════════
+        else if (componentType == CMP_LIGHT) {
+            auto *c = entity.GetComponentInstance<ComponentLight>(instanceID);
+            if (c) {
+                const auto number = [&](const char *field, const char *key, float *value, const float low, const float high) {
+                    PrefabField prefabField(field);
+                    InputOrDrag(LabelRow(Get(std::string("component.light.") + key)).c_str(), value, draggable);
+                    Tooltip(Get(std::string("editor.tooltip.component.light.") + key).c_str());
+                    *value = std::clamp(*value, low, high);
+                };
+
+                {
+                    PrefabField prefabField("type");
+                    const std::string labels[] = {Get("component.light.type.point"), Get("component.light.type.spot")};
+                    const int value = static_cast<int>(c->type);
+                    if (SearchCombo::Begin(LabelRow(Get("component.light.type")).c_str(), labels[value].c_str())) {
+                        for (int i = 0; i < 2; ++i)
+                            if (SearchCombo::Item(labels[i].c_str(), value == i)) c->type = static_cast<LightType>(i);
+                        SearchCombo::End();
+                    }
+                    Tooltip(Get("editor.tooltip.component.light.type").c_str());
+                }
+                {
+                    PrefabField prefabField("color");
+                    ImGui::ColorEdit3(LabelRow(Get("component.light.color")).c_str(), &c->color.x);
+                    Tooltip(Get("editor.tooltip.component.light.color").c_str());
+                }
+                {
+                    PrefabField prefabField("intensity");
+                    ImGui::DragFloat(LabelRow(Get("component.light.intensity")).c_str(), &c->intensity, 0.01f, 0.0f, 100.0f, "%.2f");
+                    Tooltip(Get("editor.tooltip.component.light.intensity").c_str());
+                    c->intensity = std::max(c->intensity, 0.0f);
+                }
+                number("range", "range", &c->range, 0.0f, 100000.0f);
+                if (c->type == LightType::SPOT) {
+                    number("outerAngle", "outer_angle", &c->outerAngle, MIN_SPOT_ANGLE, MAX_SPOT_ANGLE);
+                    number("innerAngle", "inner_angle", &c->innerAngle, 0.0f, c->outerAngle);
+                }
+                {
+                    PrefabField prefabField("offset");
+                    InputOrDrag3(LabelRow(Get("component.light.offset")).c_str(), &c->offset.x, draggable);
+                    Tooltip(Get("editor.tooltip.component.light.offset").c_str());
+                }
+                {
+                    PrefabField prefabField("castShadows");
+                    CheckboxRow(Get("component.light.cast_shadows").c_str(), &c->castShadows);
+                    Tooltip(Get("editor.tooltip.component.light.cast_shadows").c_str());
+                }
+            } else { ImGui::TextDisabled("Light component missing"); }
         }
 
         // ════════════════════════════════════════════════════════════════════

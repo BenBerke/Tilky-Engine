@@ -151,10 +151,10 @@ local steps = {
     { "room again", 30, nil, function() return "" end, function()
         check("stands up once there is room", not pc.isCrouching and BodyAt(45) and near(cam:GetEyePosition().y - floorY, pc.eyeHeight, 0.1))
     end },
-    { "crouch walk", 90, function() pc.canCrouch = true pc.speed = 100 end, function() return "LCtrl,W" end, function()
+    { "crouch walk", 90, function() pc.canCrouch = true pc.speed = 100 pc.crouchSpeed = 50 end, function() return "LCtrl,W" end, function()
         local v = body.velocity
         local speed = math.sqrt(v.x * v.x + v.z * v.z)
-        check("crouched speed is halved", near(speed, 50, 3), speed)
+        check("moves at Crouch Speed", near(speed, 50, 3), speed)
     end },
     { "settle", 30, function() end, function() return "" end, function() end },
     { "toggle", 40, function() pc.canCrouch = true pc.toggleCrouch = true end, function(f) return f < 3 and "LCtrl" or "" end, function()

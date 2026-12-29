@@ -45,6 +45,8 @@ namespace {
             if (name.ends_with('?')) return Luau(name.substr(0, name.size() - 1)) + "?";
             if (name.ends_with("[]")) return "{" + Luau(name.substr(0, name.size() - 2)) + "}";
 
+            if (const auto parts = LuaScriptCompiler::SplitContainerType(name)) return "{[" + Luau(parts->key) + "]: " + Luau(parts->value) + "}";
+
             if (name == "number" || name == "string" || name == "boolean" || name == "nil") return std::string(name);
             if (name == "integer") return "number";
             if (name == "function") return "(...any) -> ...any";
@@ -115,6 +117,7 @@ namespace {
     // The type a `public` field has in the script. References can be empty.
     std::string FieldType(const TypeNames& names, const LuaScriptCompiler::DeclarationInfo& field) {
         if (IsVector(field.luaType)) return field.luaType;
+        if (LuaScriptCompiler::SplitContainerType(field.luaType)) return names.Luau(field.luaType); // empty, but never nil
         if (!field.luaType.empty()) return names.Luau(field.luaType) + "?";
         if (field.typeName == "number" || field.typeName == "float" || field.typeName == "int" || field.typeName == "enum") return "number";
         if (field.typeName == "bool") return "boolean";

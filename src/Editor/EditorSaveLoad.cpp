@@ -33,6 +33,7 @@
 #include "Headers/Project/AssetSets.hpp"
 #include "Headers/Project/DefaultAssets.hpp"
 #include "Headers/Project/AutomapSettings.hpp"
+#include "Headers/Project/MessageTemplates.hpp"
 #include "Headers/Runtime/Renderer/PostShaders.hpp"
 #include "Headers/Engine/FolderWatcher.hpp"
 #include "Headers/Engine/Profiler/Profiler.hpp"
@@ -81,6 +82,7 @@ namespace {
         AssetSets::WriteToProjectSettings(settings);
         DefaultAssets::WriteToProjectSettings(settings);
         AutomapSettings::WriteToProjectSettings(settings);
+        MessageTemplates::WriteToProjectSettings(settings);
         PostShaders::WriteToProjectSettings(settings);
 
         return settings;
@@ -140,6 +142,7 @@ namespace MapEditorInternal {
         AssetSets::LoadFromProjectSettings(settingsPath);
         DefaultAssets::LoadFromProjectSettings(settingsPath);
         AutomapSettings::LoadFromProjectSettings(settingsPath);
+        MessageTemplates::LoadFromProjectSettings(settingsPath);
         PostShaders::LoadFromProjectSettings(settingsPath);
 
         // The Editor Panel's New Sector Properties start with the default

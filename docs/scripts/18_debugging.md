@@ -116,7 +116,8 @@ end
 
 - Sectors, walls, and Entities all have `tagCount` and `GetTag(i)`, which is why one
   `TagList` helper works for all three.
-- The function keys (`F1`...) aren't available to scripts, so debug hotkeys use letters.
+- `Key.F1` to `Key.F12` work too. In the editor's Play, **Shift + F1** stops the game and **Shift + F2** frees the mouse, so
+  letters are safer for debug hotkeys.
   `Input.GetKeyName(Input.GetAnyKeyDown())` gives the name of whatever key was pressed this frame
   (check `GetAnyKeyDown()` isn't `nil` first), which is handy for finding out what a key is called.
 

@@ -635,30 +635,11 @@ namespace {
             case ScriptValueType::Asset:      return "Asset";
             case ScriptValueType::Wall:       return "Wall";
             case ScriptValueType::Sector:     return "Sector";
+            case ScriptValueType::List:       return "List";
+            case ScriptValueType::Dictionary: return "Dictionary";
         }
 
         return "Unknown";
-    }
-
-    bool IsScriptValueTypeValid(const ScriptValue& value, const ScriptValueType type) {
-        switch (type) {
-            case ScriptValueType::Int:        return std::holds_alternative<int>(value);
-            case ScriptValueType::Float:      return std::holds_alternative<float>(value);
-            case ScriptValueType::Bool:       return std::holds_alternative<bool>(value);
-            case ScriptValueType::String:     return std::holds_alternative<std::string>(value);
-            case ScriptValueType::Vector2:    return std::holds_alternative<Vector2>(value);
-            case ScriptValueType::Vector3:    return std::holds_alternative<Vector3>(value);
-            case ScriptValueType::Vector4:    return std::holds_alternative<Vector4>(value);
-            case ScriptValueType::Enum:       return std::holds_alternative<int>(value);
-            case ScriptValueType::Entity: return std::holds_alternative<EntityRefValue>(value);
-            case ScriptValueType::Component:  return std::holds_alternative<ComponentRefValue>(value);
-            case ScriptValueType::Behaviour:  return std::holds_alternative<BehaviourRefValue>(value);
-            case ScriptValueType::Asset:      return std::holds_alternative<AssetRefValue>(value);
-            case ScriptValueType::Wall:       return std::holds_alternative<WallRefValue>(value);
-            case ScriptValueType::Sector:     return std::holds_alternative<SectorRefValue>(value);
-        }
-
-        return false;
     }
 
     void HashCombine(std::uint64_t& seed, const std::uint64_t value) {
@@ -712,9 +693,34 @@ namespace {
                     HashCombine(seed, std::hash<ID>{}(typedValue.wallId));
                 else if constexpr (std::is_same_v<T, SectorRefValue>)
                     HashCombine(seed, std::hash<ID>{}(typedValue.sectorId));
+                else if constexpr (std::is_same_v<T, ScriptListValue>) {
+                    HashCombine(seed, typedValue.items.size());
+                    for (const ScriptListItem& item : typedValue.items) HashScriptValue(seed, item.value);
+                }
+                else if constexpr (std::is_same_v<T, ScriptDictionaryValue>) {
+                    HashCombine(seed, typedValue.entries.size());
+                    for (const ScriptDictionaryEntry& entry : typedValue.entries) {
+                        HashScriptValue(seed, entry.key);
+                        HashScriptValue(seed, entry.value);
+                    }
+                }
             },
             value
         );
+    }
+
+    // The types in a list or dictionary.
+    void HashTypeArguments(std::uint64_t& seed, const ScriptFieldType& type) {
+        for (const ScriptFieldType& argument : type.arguments) {
+            HashCombine(seed, static_cast<std::uint64_t>(argument.type));
+            HashCombine(seed, static_cast<std::uint64_t>(argument.componentType + 1));
+            HashCombine(seed, static_cast<std::uint64_t>(argument.assetKind));
+            for (const ScriptEnumOption& option : argument.enumOptions) {
+                HashCombine(seed, std::hash<std::string>{}(option.name));
+                HashCombine(seed, std::hash<int>{}(option.value));
+            }
+            HashTypeArguments(seed, argument);
+        }
     }
 
     std::uint64_t HashPublicFields(const std::vector<ScriptPublicField>& fields) {
@@ -730,6 +736,7 @@ namespace {
             // Same for `expose` fields.
             if (field.isPrivate) HashCombine(hash, 0x9E3779B97F4A7C15ULL);
             HashScriptValue(hash, field.defaultValue);
+            HashTypeArguments(hash, field);
 
             for (const ScriptEnumOption& option : field.enumOptions) {
                 HashCombine(hash, std::hash<std::string>{}(option.name));
@@ -844,7 +851,7 @@ namespace {
                 continue;
             }
 
-            if (!IsScriptValueTypeValid(valueIt->second, field.type)) {
+            if (!ScriptValueFits(valueIt->second, field)) {
                 spdlog::warn(
                     "Public field '{}.{}' on {} had wrong type. Expected {}. Resetting to default.",
                     script.fileName,
@@ -899,6 +906,7 @@ namespace {
             case CMP_PATHFINDER: return ResolveInstanceRef<ScriptPathfinder>(luaView, level, level.pathfinders, ref);
             case CMP_MONSTER_AI: return ResolveInstanceRef<ScriptMonsterAI>(luaView, level, level.monsterAIs, ref);
             case CMP_PARTICLE_EMITTER: return ResolveInstanceRef<ScriptParticleEmitter>(luaView, level, level.particleEmitters, ref);
+            case CMP_LIGHT: return ResolveInstanceRef<ScriptLight>(luaView, level, level.lights, ref);
 
             default: break;
         }
@@ -945,6 +953,23 @@ namespace {
                     if (!sector.IsValid()) return luau::make_object(luaView, luau::lua_nil);
 
                     return luau::make_object(luaView, sector);
+                }
+                else if constexpr (std::is_same_v<T, ScriptListValue>) {
+                    // A new table every time, so no two scripts share one.
+                    // Empty references are left out: a nil would end the list early.
+                    const luau::table list = luaView.create_table(static_cast<int>(typedValue.items.size()));
+                    int count = 0;
+                    for (const ScriptListItem& item : typedValue.items)
+                        if (const luau::object itemObject = ResolveScriptValueImpl(luaView, level, item.value); itemObject.valid())
+                            list.raw_set(++count, itemObject);
+                    return luau::make_object(luaView, list);
+                }
+                else if constexpr (std::is_same_v<T, ScriptDictionaryValue>) {
+                    const luau::table dictionary = luaView.create_table(0, static_cast<int>(typedValue.entries.size()));
+                    // Backwards: of two entries with one key, the first counts.
+                    for (const ScriptDictionaryEntry& entry : typedValue.entries | std::views::reverse)
+                        dictionary.raw_set(ResolveScriptValueImpl(luaView, level, entry.key), ResolveScriptValueImpl(luaView, level, entry.value));
+                    return luau::make_object(luaView, dictionary);
                 }
                 else return luau::make_object(luaView, typedValue);
             },
@@ -3035,8 +3060,13 @@ namespace {
     // Everything a save can name instead of writing it out.
     class NamedValues {
     public:
+        // Saving asks for a value's name (PathOf), loading for the value of a
+        // name (Push). Push's half costs a text key and a reference per
+        // function, so it is only kept for loading.
+        enum class Use { SAVING, LOADING };
+
         // Global is saved by value, though engine tables hold it too.
-        NamedValues(lua_State* L, const luau::table& global) : L(L) {
+        NamedValues(lua_State* L, const luau::table& global, const Use use) : L(L), use(use) {
             global.push(L);
             neverNamed = lua_topointer(L, -1);
             lua_pop(L, 1);
@@ -3069,9 +3099,11 @@ namespace {
             while (lua_next(L, env) != 0) {
                 if (lua_type(L, -2) == LUA_TSTRING) {
                     const std::string key = lua_tostring(L, -2);
-                    json path = OwnerPath("e", instance, key);
-                    if (lua_type(L, -1) == LUA_TFUNCTION) Add(path, -1);
-                    else if (lua_type(L, -1) == LUA_TTABLE && !IsInjectedEnvName(key)) WalkFunctions(lua_gettop(L), path, visited, 0);
+                    if (lua_type(L, -1) == LUA_TFUNCTION) Add(OwnerPath("e", instance, key), -1);
+                    else if (lua_type(L, -1) == LUA_TTABLE && !IsInjectedEnvName(key)) {
+                        json path = OwnerPath("e", instance, key);
+                        WalkFunctions(lua_gettop(L), path, visited, 0);
+                    }
                 }
                 lua_pop(L, 1);
             }
@@ -3080,9 +3112,11 @@ namespace {
             for (const UpvalueSlot& slot : upvalues) {
                 slot.function.push(L);
                 lua_getupvalue(L, -1, slot.index);
-                json path = OwnerPath("u", instance, slot.key);
-                if (lua_type(L, -1) == LUA_TFUNCTION) Add(path, -1);
-                else if (lua_type(L, -1) == LUA_TTABLE) WalkFunctions(lua_gettop(L), path, visited, 0);
+                if (lua_type(L, -1) == LUA_TFUNCTION) Add(OwnerPath("u", instance, slot.key), -1);
+                else if (lua_type(L, -1) == LUA_TTABLE) {
+                    json path = OwnerPath("u", instance, slot.key);
+                    WalkFunctions(lua_gettop(L), path, visited, 0);
+                }
                 lua_pop(L, 2);
             }
         }
@@ -3105,6 +3139,7 @@ namespace {
 
     private:
         lua_State* L;
+        Use use;
         std::unordered_map<const void*, json> pathByPointer;
         std::unordered_map<std::string, luau::reference> valueByPath;
         const void* neverNamed = nullptr;
@@ -3144,7 +3179,7 @@ namespace {
             const int absolute = lua_absindex(L, index);
             if (lua_topointer(L, absolute) == neverNamed) return;
             pathByPointer.try_emplace(lua_topointer(L, absolute), path);
-            valueByPath.try_emplace(path.dump(), luau::reference(L, absolute));
+            if (use == Use::LOADING) valueByPath.try_emplace(path.dump(), luau::reference(L, absolute));
         }
 
         // The functions in a table and the tables in it, by their path of
@@ -3169,12 +3204,20 @@ namespace {
         }
     };
 
+    // A handle's saved form. One into a prefab (an Entity field holding a prefab, or
+    // something reached through it) also names the prefab: its IDs are the prefab's
+    // own, and mean something else in the level.
+    json HandleJson(const Level* level, json handle) {
+        if (std::string prefab = Prefab::ScriptCopyReference(level); !prefab.empty()) handle["prefab"] = std::move(prefab);
+        return handle;
+    }
+
     // Handles to one component of an entity, saved as owner + instance.
     template <typename Handle>
     bool EncodeInstanceHandle(lua_State* L, const int index, const char* kind, json& out) {
         if (!luau::stack::check<Handle>(L, index)) return false;
         const Handle& handle = luau::stack::get<Handle>(L, index);
-        out = {{"u", kind}, {"id", handle.ownerID}, {"inst", handle.instanceID}};
+        out = HandleJson(handle.level, {{"u", kind}, {"id", handle.ownerID}, {"inst", handle.instanceID}});
         return true;
     }
 
@@ -3275,24 +3318,34 @@ namespace {
                 const Vector4 v = luau::stack::get<Vector4>(L, at);
                 return json{{"u", "Vector4"}, {"v", {v.x, v.y, v.z, v.w}}};
             }
-            if (luau::stack::check<ScriptEntity>(L, at))
-                return json{{"u", "Entity"}, {"id", luau::stack::get<ScriptEntity>(L, at).ownerID}};
+            if (luau::stack::check<ScriptEntity>(L, at)) {
+                const ScriptEntity& handle = luau::stack::get<ScriptEntity>(L, at);
+                return HandleJson(handle.level, {{"u", "Entity"}, {"id", handle.ownerID}});
+            }
             if (luau::stack::check<ScriptBehaviourRef>(L, at)) {
                 const ScriptBehaviourRef& ref = luau::stack::get<ScriptBehaviourRef>(L, at);
-                return json{{"u", "Script"}, {"id", ref.ownerID}, {"inst", ref.instanceID}};
+                return HandleJson(ref.level, {{"u", "Script"}, {"id", ref.ownerID}, {"inst", ref.instanceID}});
             }
-            if (luau::stack::check<ScriptSector>(L, at))
-                return json{{"u", "Sector"}, {"id", luau::stack::get<ScriptSector>(L, at).sectorID}};
+            if (luau::stack::check<ScriptSector>(L, at)) {
+                const ScriptSector& handle = luau::stack::get<ScriptSector>(L, at);
+                return HandleJson(handle.level, {{"u", "Sector"}, {"id", handle.sectorID}});
+            }
             if (luau::stack::check<ScriptSectorFloor>(L, at)) {
                 const ScriptSectorFloor& floor = luau::stack::get<ScriptSectorFloor>(L, at);
-                return json{{"u", "SectorFloor"}, {"id", floor.sectorID}, {"floor", floor.floorIndex}};
+                return HandleJson(floor.level, {{"u", "SectorFloor"}, {"id", floor.sectorID}, {"floor", floor.floorIndex}});
             }
-            if (luau::stack::check<ScriptWall>(L, at))
-                return json{{"u", "Wall"}, {"id", luau::stack::get<ScriptWall>(L, at).wallID}};
-            if (luau::stack::check<ScriptTransform>(L, at))
-                return json{{"u", "Transform"}, {"id", luau::stack::get<ScriptTransform>(L, at).ownerID}};
-            if (luau::stack::check<ScriptUITransform>(L, at))
-                return json{{"u", "UITransform"}, {"id", luau::stack::get<ScriptUITransform>(L, at).ownerID}};
+            if (luau::stack::check<ScriptWall>(L, at)) {
+                const ScriptWall& handle = luau::stack::get<ScriptWall>(L, at);
+                return HandleJson(handle.level, {{"u", "Wall"}, {"id", handle.wallID}});
+            }
+            if (luau::stack::check<ScriptTransform>(L, at)) {
+                const ScriptTransform& handle = luau::stack::get<ScriptTransform>(L, at);
+                return HandleJson(handle.level, {{"u", "Transform"}, {"id", handle.ownerID}});
+            }
+            if (luau::stack::check<ScriptUITransform>(L, at)) {
+                const ScriptUITransform& handle = luau::stack::get<ScriptUITransform>(L, at);
+                return HandleJson(handle.level, {{"u", "UITransform"}, {"id", handle.ownerID}});
+            }
 
             json out;
             if (EncodeInstanceHandle<ScriptAudioSource>(L, at, "AudioSource", out) ||
@@ -3303,6 +3356,7 @@ namespace {
                 EncodeInstanceHandle<ScriptModelAnimation>(L, at, "ModelAnimation", out) ||
                 EncodeInstanceHandle<ScriptPathfinder>(L, at, "Pathfinder", out) ||
                 EncodeInstanceHandle<ScriptParticleEmitter>(L, at, "ParticleEmitter", out) ||
+                EncodeInstanceHandle<ScriptLight>(L, at, "Light", out) ||
                 EncodeInstanceHandle<ScriptMonsterAI>(L, at, "MonsterAI", out) ||
                 EncodeInstanceHandle<ScriptCollider>(L, at, "Collider", out) ||
                 EncodeInstanceHandle<ScriptPlayerController>(L, at, "PlayerController", out) ||
@@ -3458,6 +3512,17 @@ namespace {
                 return true;
             }
 
+            Level* owner = &this->level;
+            if (const std::string prefab = value.value("prefab", std::string()); !prefab.empty()) {
+                owner = Prefab::GetScriptCopy(prefab);
+                if (owner == nullptr) {
+                    if (warned.insert(prefab).second)
+                        spdlog::warn("Game.LoadGame: the save uses the prefab {}, which isn't there any more; it is left out", prefab);
+                    return false;
+                }
+            }
+
+            Level& level = *owner;
             const ID id = value.value("id", INVALID_ID);
             if (kind == "Entity") { luau::stack::push(L, ScriptEntity{&level, id}); return true; }
             if (kind == "Script") {
@@ -3488,6 +3553,7 @@ namespace {
             if (kind == "ModelAnimation") { PushInstanceHandle<ScriptModelAnimation>(L, level, value); return true; }
             if (kind == "Pathfinder") { PushInstanceHandle<ScriptPathfinder>(L, level, value); return true; }
             if (kind == "ParticleEmitter") { PushInstanceHandle<ScriptParticleEmitter>(L, level, value); return true; }
+            if (kind == "Light") { PushInstanceHandle<ScriptLight>(L, level, value); return true; }
             if (kind == "MonsterAI") { PushInstanceHandle<ScriptMonsterAI>(L, level, value); return true; }
             if (kind == "Collider") { PushInstanceHandle<ScriptCollider>(L, level, value); return true; }
             if (kind == "PlayerController") { PushInstanceHandle<ScriptPlayerController>(L, level, value); return true; }
@@ -3539,7 +3605,7 @@ json LuaScriptSystem::CaptureSavedState(Level& level) {
     const luau::table global = lua["Global"];
 
     std::vector<std::vector<UpvalueSlot>> upvalues(scriptInstances.size());
-    NamedValues named(L, global);
+    NamedValues named(L, global, NamedValues::Use::SAVING);
     for (std::size_t i = 0; i < scriptInstances.size(); ++i) {
         if (scriptInstances[i].destroyed) continue;
         upvalues[i] = CollectUpvalues(L, scriptInstances[i], global);
@@ -3694,7 +3760,7 @@ void LuaScriptSystem::StartFromSave(Level& level, const json& state) {
                                    saved.value("inst", INVALID_SCRIPT_INSTANCE_ID))] = &saved;
 
     std::vector<std::vector<UpvalueSlot>> upvalues(scriptInstances.size());
-    NamedValues named(L, global);
+    NamedValues named(L, global, NamedValues::Use::LOADING);
     for (std::size_t i = 0; i < scriptInstances.size(); ++i) {
         upvalues[i] = CollectUpvalues(L, scriptInstances[i], global);
         named.AddScript(scriptInstances[i], upvalues[i]);

@@ -85,6 +85,7 @@ appear on the opposite sides from what you expected, swap E with W (and NE with 
 | **Color** | `color` | `1, 1, 1, 1` | Tint. |
 | **Is Static** | | off | Editor only. |
 | **Is Active** | `isActive` | on | Off = not drawn. See [Is Active](#is-active). |
+| **Shadow** | `shadow` | Outline | **Outline** casts its shape away from every [Light](Light.md#shadows) with Cast Shadows on, **Blob** draws a soft dark circle on the floor under it and needs no Light, **None** casts nothing. |
 | **Offset** | `offset` | `0, 0, 0` | See [Several on one entity](#several-on-one-entity). |
 
 ## Scripting
@@ -93,6 +94,7 @@ appear on the opposite sides from what you expected, swap E with W (and NE with 
 |---|---|---|---|
 | `isValid` | boolean | read-only | `false` if the entity or its Sprite is gone. |
 | `isActive` | boolean | read/write | `false` hides the sprite. |
+| `shadow` | string | read/write | `"none"`, `"blob"` or `"outline"`. |
 | `offset` | Vector3 | read/write | Position relative to the Transform, turned with its rotation. See [Several on one entity](#several-on-one-entity). |
 | `size` | Vector2 | read-only | World width (`x`) and height (`y`) as drawn, from the first picture set. See [Size and position](#size-and-position). |
 | `color` | Vector4 | read/write | Tint, `0..1`. |
@@ -117,7 +119,7 @@ appear on the opposite sides from what you expected, swap E with W (and NE with 
 > outside `0..7` is ignored: getters return `""` and setters do nothing.
 
 Texture paths are the same strings the inspector stores, relative to `Assets` with the extension,
-e.g. `"Textures/Monsters/imp_front.png"`.
+e.g. `"Textures/Monsters/imp_front.png"`. A [material](Material.md) (`.mat`) works the same way.
 
 > **Any image in `Assets` can be switched to.** When the level loads, the engine packs every
 > `.png`, `.jpg` and `.jpeg` file under `Assets` into the texture atlas, so a script can switch to

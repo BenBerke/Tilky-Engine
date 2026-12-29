@@ -24,7 +24,7 @@ active, and only if no other camera in the level is.
 - Unticking the active camera leaves **no** camera active, and nothing is drawn until a script
   ticks one.
 - Adding a Camera in the editor ticks it, so it takes over. A Camera added by a script
-  (`entity:AddComponent("Camera")`) starts unticked.
+  (`entity:AddComponent(Component.Camera)`) starts unticked.
 - A copied entity's camera starts unticked. The original stays active.
 
 When the level starts:
@@ -40,10 +40,12 @@ The view is placed at the camera entity's [Transform](Transform.md) position:
 - If the **same entity** also has an active [Player Controller](PlayerController.md), the view is
   raised by the controller's **Eye Height**. A player stands with its position at the
   bottom of its collider, so this puts the eye at head height.
+- If it is a Player Controller's [Camera Entity](PlayerController.md#camera-entity), the controller moves
+  and turns its entity with the player's view.
 - Otherwise the view is **exactly** at the Transform position. For a standalone camera, put its
   Transform at the height you want to see from.
 
-The Transform's rotation is **not** used. The camera has its own direction.
+The Transform's rotation is only added to `yaw` and `pitch` when the level starts. After that the camera has its own direction.
 
 ### Which way it looks
 
@@ -81,6 +83,28 @@ camera, facing where it looks, so you hear from where you see.
 - **`aspectRatio`** is width divided by height. The engine sets it from the window size **every
   frame**, so changing it has no lasting effect.
 
+### View models
+
+[Models](Model.md#hands-and-held-weapons) under the camera with **Draw As View Model** on have two
+settings here:
+
+- **View Model FOV** is their own vertical field of view. The world's FOV doesn't change them.
+- **View Model Draw Order** is their place in the UI's **Draw Order**. Images and texts with a lower
+  number are behind them, and ones with the same or a higher number are in front. At the default
+  of `1` they cover UI that is still at `0`. Give menus and the crosshair a higher number.
+
+A post shader that moves the picture (a wobble, say) moves the view models but not the place where
+they cover the UI behind them, so their edges can look slightly off there. UI ticked **Affected by Post
+Shaders** doesn't have that problem.
+
+Because of the separate FOV, a gun's barrel shows somewhere else on screen than the same point in the
+world. `ViewModelToWorld(point)` turns one into the other, for a tracer or smoke that starts at the
+muzzle:
+
+```lua
+local start = entity.camera:ViewModelToWorld(muzzle.transform.position)
+```
+
 ### Smooth stepping
 
 When a physics body walks up a step, physics lifts it onto the step in a single frame. Without
@@ -89,7 +113,9 @@ smoothing, the view would jump up. With **Smooth Stepping** on, the view moves t
 - **Up a step**, the view starts where it was and rises back to the eye, quickly at first and
   speeding up: a 24-unit step takes about a fifth of a second. Climbing stairs fast, the view is
   never more than half the **Eye Height** below the body (Doom's limit), so it can't fall behind.
-- **Down a step**, nothing is smoothed: as in Doom, the body walks off the edge and falls onto the
+- **Down a step**, with the [Player Controller](PlayerController.md)'s **Stay On Steps** on, the body
+  goes straight onto the lower step and the view glides down after it, faster the further it is
+  behind. With it off nothing is smoothed: as in Doom, the body walks off the edge and falls onto the
   lower step under gravity, and the view goes with it.
 - **Landing hard** (falling faster than 8 Doom tics of the level's **Gravity**, about 280 units a
   second at Doom's gravity), the view squats like Doom's: it dips at an eighth of the landing speed,
@@ -99,7 +125,7 @@ smoothing, the view would jump up. With **Smooth Stepping** on, the view moves t
 - **Smoothing Speed** plays that motion faster or slower: `1` is Doom's speed, `2` twice as fast,
   `0.5` half as fast.
 - Walking up and down slopes, riding lifts, jumping, falling and teleporting are never smoothed.
-  Only steps up and hard landings are.
+  Only steps and hard landings are.
 
 ## In the editor
 
@@ -110,6 +136,8 @@ smoothing, the view would jump up. With **Smooth Stepping** on, the view moves t
 | **Aspect Ratio** | `aspectRatio` | `1.75` | Overwritten from the window size while playing. |
 | **Near Plane** | `nearPlane` | `0.1` | |
 | **Far Plane** | `farPlane` | `32768` | |
+| **View Model FOV** | `viewModelFov` | `60` | Vertical, degrees. See [View models](#view-models). |
+| **View Model Draw Order** | `viewModelDrawOrder` | `1` | See [View models](#view-models). |
 | **Position Offset** | `positionOffset` | `0, 0, 0` | Added to where the view is drawn from, on the world axes. It doesn't turn with the camera. |
 | **Rotation Offset** | `rotationOffset` | `0, 0, 0` | Degrees added to where the view looks: X looks up, Y turns (yaw), Z leans to the right. |
 | **Smooth Stepping** | | on | Editor only. |
@@ -130,6 +158,8 @@ a script sets them.
 | `aspectRatio` | number | read/write | Overwritten every frame. Treat it as read-only. |
 | `nearPlane` | number | read/write | |
 | `farPlane` | number | read/write | |
+| `viewModelFov` | number | read/write | The view models' own vertical field of view, degrees. |
+| `viewModelDrawOrder` | integer | read/write | The view models' place in the UI's draw order. |
 | `positionOffset` | Vector3 | read/write | Added to the drawn view's position, on the world axes. |
 | `rotationOffset` | Vector3 | read/write | Degrees added to the drawn view's direction: `x` up, `y` yaw, `z` leans right. |
 | `forward` | Vector3 | read-only | Unit look direction, updated once per rendered frame. |
@@ -151,7 +181,8 @@ The methods below don't have that delay: they read `yaw` and `pitch` when you ca
 | Method | Returns | Description |
 |---|---|---|
 | `Raycast([length], [requireCollider], [rayType], [requiredTags], [ignoredTags])` | table or `nil` | Shoots a ray from the eye through the middle of the screen (the crosshair), ignoring the camera's own entity. `length` defaults to `farPlane`, `requireCollider` to `false` and `rayType` to `RayType.General` (see [Ray types](Game.md#ray-types)). `requiredTags` and `ignoredTags` are lists of tag names that choose which entities it can hit (see [Filtering by tag](Game.md#filtering-by-tag)). Returns the same hit table as [`Game.Raycast`](Game.md#raycast), or `nil` on a miss. |
-| `GetEyePosition()` | Vector3 | Where the camera sees from: the Transform position, raised by **Eye Height** when the entity has an active Player Controller. See [Where the camera is](#where-the-camera-is). |
+| `GetEyePosition()` | Vector3 | Where the camera sees from: the Transform position, raised by **Eye Height** when the entity has an active Player Controller. For a player's Camera Entity, the player's eye without the view bob. See [Where the camera is](#where-the-camera-is). |
+| `ViewModelToWorld(point)` | Vector3 | The world point that shows at the same place on screen as `point` on a view model, just as far away. See [View models](#view-models). |
 | `WorldToScreen(point)` | Vector2 or `nil` | Where a world `point` shows up on screen, from `(0, 0)` top-left to `(1, 1)` bottom-right, the same space as UI anchors. Values outside `0`–`1` are off screen. `nil` when the point is behind the camera. |
 | `ScreenToRay(x, y)` | Vector3, Vector3 | The ray through a screen point (same `0`–`1` space): returns `origin, direction`, ready for `Game.Raycast`. `ScreenToRay(0.5, 0.5)` is the ray `Raycast` uses. |
 
@@ -163,7 +194,7 @@ Two details:
   `fov`, `forward` and `Raycast` don't include them. `WorldToScreen` and `ScreenToRay` do. The same
   goes for **Position Offset** and **Rotation Offset**.
 - `Raycast` skips the camera's own entity. That matters most with `requireCollider = false`, where
-  every entity counts as its box (`entity.boxSize`), and the eye is inside your own box.
+  every entity without a model counts as its box (`entity.boxSize`), and the eye is inside your own box.
 
 ## Examples
 

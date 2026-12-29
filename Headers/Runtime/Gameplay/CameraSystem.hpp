@@ -50,6 +50,21 @@ namespace CameraSystem {
         return std::clamp(camera.fov + camera.viewFov, 1.0f, 179.0f);
     }
 
+    inline float ViewModelFov(const ComponentCamera& camera) { return std::clamp(camera.viewModelFov, 1.0f, 179.0f); }
+
+    // The same view with the lens of its view models (ComponentModel::drawAsViewModel).
+    // A far Near Plane doesn't cut them open.
+    inline ComponentCamera ViewModelCamera(const ComponentCamera& camera) {
+        constexpr float VIEW_MODEL_NEAR = 0.1f;
+
+        ComponentCamera lens = camera;
+        lens.fov = ViewModelFov(camera);
+        lens.viewFov = 0.0f; // a run's wider view would stretch them
+        lens.nearPlane = std::min(camera.nearPlane, VIEW_MODEL_NEAR);
+        lens.projection = Matrix4::PerspectiveReverseZ(lens.fov, lens.aspectRatio, lens.nearPlane, lens.farPlane);
+        return lens;
+    }
+
     // The drawn view's axes, view effects included. Same as Matrix4::LookAt,
     // but right comes from the yaw alone, so it stays defined when looking
     // straight up or down.

@@ -62,6 +62,8 @@ namespace AssetSets {
     // Whether it is listed itself (the toggle's state; a parent may still cover it).
     bool IsListedAlwaysLoaded(const std::string& assetPath);
     void SetAlwaysLoaded(const std::string& assetPath, bool alwaysLoaded);
+    // A file or folder moved: the list follows, also what's inside a folder. Whether it changed.
+    bool RenameAlwaysLoaded(const std::string& oldPath, const std::string& newPath);
 
     // ---- Working the sets out (the exporter, and editor Play) ----
 

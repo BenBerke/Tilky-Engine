@@ -10,6 +10,7 @@ uniform vec2 uSize;
 uniform float rotation;
 
 out vec2 vUV;
+out vec2 vScreen; // -1..1 across the screen, y up
 
 void main() {
     float s = sin(rotation);
@@ -25,6 +26,7 @@ void main() {
     ndc.y = 1.0 - (pixelPos.y / uScreenSize.y) * 2.0;
 
     gl_Position = vec4(ndc, 0.0, 1.0);
+    vScreen = ndc;
 
     vUV = vec2(aUV.x, 1.0 - aUV.y);
 }

@@ -7,6 +7,8 @@
 --
 --     Global.ApplyDamage(target, amount, attacker)
 --
+-- For a hit with more to say about it, see Hit.lua.
+--
 -- Why this is a script: dispatches can only take away a fixed number, and how
 -- much a bullet does changes from shot to shot.
 --
@@ -21,8 +23,8 @@ public number gibOverkill = 1
 local startingHealth = {}
 
 -- Top level, not inside Start: this runs before any Start callback in the level.
--- `from` (optional): where the hit came from, which way it shoves a Doom monster
--- (an explosion's centre, a rocket's impact). Left out: from the attacker.
+-- `from` (optional): a Hit (see Hit.lua), or where the hit came from, which way it shoves
+-- a Doom monster (an explosion's centre, a rocket's impact). Left out: from the attacker.
 function Global.ApplyDamage(target, amount, attacker, from)
     if target == nil or not target.isValid or amount <= 0 then return end
 

@@ -4539,6 +4539,7 @@ namespace MapEditorInternal {
             }
 
             transform->isDirty = true;
+            level.PlaceEntityDescendants(id);
         }
 
         if (Entity* entity = level.GetEntity(id); entity != nullptr && !placeDefaultTag.empty()) {
@@ -5345,6 +5346,11 @@ namespace MapEditorInternal {
             if (step.wallSnaps.has_value()) std::swap(*step.wallSnaps, WallSnap::All());
             if (step.floorSnapOff.has_value()) std::swap(*step.floorSnapOff, level.floorSnapOff);
             if (step.carriedEntities.has_value()) SwapEntityPositions(level, *step.carriedEntities);
+            if (step.withEntities.has_value()) {
+                EntitiesSnapshot current = CaptureEntitiesSnapshot();
+                RestoreEntitiesSnapshot(level, *step.withEntities);
+                step.withEntities = std::move(current);
+            }
 
             switch (step.kind) {
                 case UNDO_GEOMETRY: {
@@ -5627,6 +5633,26 @@ namespace MapEditorInternal {
         step.wallSnaps = std::move(wallSnapsBefore);
 
         PushUndoStep(std::move(step));
+    }
+
+    bool RunPrefabActionWithUndo() {
+        if (!ImGuiDrawFunctions::HasPrefabAction()) return false;
+
+        EntitiesSnapshot before = CaptureEntitiesSnapshot();
+        std::unordered_set<ID> floorSnapOffBefore = LevelManager::CurrentLevel().floorSnapOff;
+        const char* labelKey = ImGuiDrawFunctions::PrefabActionLabelKey();
+        ImGuiDrawFunctions::RunPrefabAction();
+
+        UndoStep step;
+        step.kind = UNDO_ENTITIES;
+        step.labelKey = labelKey;
+        step.count = 1;
+        step.entities = std::move(before);
+        // A created camera entity starts with Snap to Floor off. Undone, its
+        // ID is free again, and the next entity must not get the flag with it.
+        step.floorSnapOff = std::move(floorSnapOffBefore);
+        PushUndoStep(std::move(step));
+        return true;
     }
 
     void PushEntityPositionsUndo(EntityTransformUndo before, const char* labelKey, const int count) {

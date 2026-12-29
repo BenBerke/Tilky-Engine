@@ -19,6 +19,8 @@
 #include "Headers/Editor/CodeEditor/ScriptTypeCheck.hpp"
 
 #include "Headers/Editor/AssetEditors/FlipbookEditor.hpp"
+#include "Headers/Editor/AssetEditors/MaterialEditor.hpp"
+#include "Headers/Editor/AssetEditors/MaterialReplace.hpp"
 #include "Headers/Editor/AssetEditors/ModelAnimationEditor.hpp"
 #include "Headers/Editor/AssetEditors/VisualScriptEditor.hpp"
 #include "Headers/Editor/AssetEditors/PrefabEditor.hpp"
@@ -208,7 +210,8 @@ private:
     mutable std::optional<std::vector<std::string>> infoLines;
 };
 
-// Texture-kind files - .png/.jpg/.jpeg, see the extension registry in
+// Texture-kind files - .png/.jpg/.jpeg and materials (.mat), which are
+// taken wherever a picture is - see the extension registry in
 // AssetBrowser.cpp. Named for the asset's purpose (matching
 // AssetKind::Texture) rather than "PngEntry": the existing engine already
 // treats all three extensions identically as textures, and giving jpg/jpeg
@@ -217,6 +220,7 @@ class TextureEntry final : public GenericFileEntry {
 public:
     TextureEntry(std::filesystem::path absolutePath, std::filesystem::path relativePath, std::string displayName);
 
+    void OnDoubleClick(AssetBrowser& browser) override;
     void DrawContextMenu(AssetBrowser& browser) override;
     [[nodiscard]] AssetEntryType GetType() const override { return AssetEntryType::Texture; }
     [[nodiscard]] std::optional<std::string> GetThumbnailReference() const override { return textureReference; }
@@ -473,7 +477,17 @@ public:
     // already showing it). Every editor that hosts this browser draws the
     // windows with DrawFlipbookEditorWindows().
     void RequestOpenFlipbook(const std::filesystem::path& absolutePath);
-    void DrawFlipbookEditorWindows(); // and the model animation editor's
+    // Lists everything that shows the material's picture and offers to show
+    // the material there, or the other way round.
+    void RequestMaterialReplace(const std::string& material, bool backToPicture) { materialReplace.Open(material, backToPicture); }
+
+    void DrawFlipbookEditorWindows(); // and the model animation and material editors'
+
+    // The same for a .mat.
+    void RequestOpenMaterial(const std::filesystem::path& absolutePath);
+    // Makes one for the picture next to it and opens it. Returns its
+    // reference, empty if it couldn't be written.
+    std::string CreateMaterialFor(const std::string& textureReference);
 
     // The same for a .modelanim.
     void RequestOpenModelAnimation(const std::filesystem::path& absolutePath);
@@ -760,6 +774,8 @@ private:
 
     FlipbookEditor flipbookEditor;
     ModelAnimationEditor modelAnimationEditor;
+    MaterialEditor materialEditor;
+    MaterialReplacePopup materialReplace;
     VisualScriptEditor visualScriptEditor; // drawn with the script windows
     PrefabEditor prefabEditor;
 
@@ -926,24 +942,19 @@ private:
     // Performs a Paste or Duplicate, after DrawEntries() for the same reason.
     void PerformPendingCopy();
 
-    // Called after a Texture/Sound/Script entry is successfully moved
-    // (PerformPendingMove()) or renamed (DrawRenameModal()) to whichever
-    // absolute path it's now at. Textures, sounds, and scripts are all
-    // referenced elsewhere (wall/sector/sprite textures; sound and script
-    // components) by the exact string ToAssetReference() computes for
-    // their kind - moving or renaming the underlying file without telling
-    // whoever holds that string leaves it pointing at a name nothing
-    // resolves to anymore, which is why "moving a sprite's texture breaks
-    // it" in the first place. This looks up the old and new reference
-    // strings and asks LevelManager to rewrite any match in the currently
-    // loaded level. A no-op for AssetKind::Other (folders, Levels, and
-    // anything else with no tracked reference) or when the computed
-    // reference string doesn't actually change.
-    //
-    // Requires LevelManager to expose RenameTextureReference(),
-    // RenameSoundReference(), and RenameScriptReference() (each taking the
-    // old and new reference strings and rewriting every matching field in
-    // the current level) - these do not exist yet as of this writing.
+    // Files or folders are in their new place. Everything in the project that
+    // names them follows (AssetReferences::RenameInProject), as do pins and
+    // the Always Loaded list. What couldn't be changed goes to lastOperationError.
+    struct MovedAsset {
+        std::filesystem::path from;
+        std::filesystem::path to;
+        AssetKind kind = AssetKind::Other;
+        bool isDirectory = false;
+    };
+    void UpdateReferences(const std::vector<MovedAsset>& moved);
+
+    // UpdateReferences()'s part for one file: the asset editors' windows, the
+    // loaded copy, and the project settings that name it.
     void NotifyAssetReferenceRenamed(
         AssetKind kind, const std::filesystem::path& oldAbsolutePath, const std::filesystem::path& newAbsolutePath
     );
@@ -987,6 +998,7 @@ private:
     using PendingCopy = std::vector<CopyItem>;
     std::optional<PendingCopy> pendingCopy;
     std::string pendingModelAnimation; // the model to make a .modelanim for
+    std::string pendingMaterial;       // the picture to make a .mat for
 
     // An entity dragged from a hierarchy or the canvas and dropped on the
     // browser: saved as a prefab into `destinationDirectory` by

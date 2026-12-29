@@ -142,7 +142,7 @@ Renderer.SetShaderParam(shader, name, value)
 |---|---|---|
 | `shader` | Shader field or string | The shader. Post and vertex shaders both work. |
 | `name` | string | The `uniform`'s name in the file, as written. Names are case-sensitive. |
-| `value` | number, boolean, `Vector2`, `Vector3` or `Vector4` | The new value. |
+| `value` | number, boolean, `Vector2`, `Vector3`, `Vector4` or string | The new value. A string is an image's path, for a texture. |
 
 Sets one of the shader's **own** values, the `uniform` lines at the top of its file:
 
@@ -161,6 +161,7 @@ Renderer.SetShaderParam(effect, "tint", Vector3(0, 1, 0))
 | number | `float`, or `int` (the whole-number part) |
 | `true` / `false` | `bool` |
 | `Vector2` / `Vector3` / `Vector4` | `vec2` / `vec3` / `vec4` |
+| string, an image's path in `Assets` | `sampler2D` (post shaders only). `""` is no picture, which reads black. |
 
 - The value holds until the level ends, **whether or not the shader is on**. Set values before
   `AddPostShader` and it starts with them.
@@ -188,7 +189,7 @@ Renderer.SetFullbright(enabled)
 ```
 
 `true` draws every sector at full light, with no distance darkening or wall shading. It's the same as
-the runtime editor's **Toggle Fullbright**. It turns off when the play session ends.
+the Scene view's **Toggle Fullbright** (**L**). It turns off when the play session ends.
 
 ---
 

@@ -168,7 +168,7 @@ namespace VulkanInternal {
         VkCompareOp depthCompare = VK_COMPARE_OP_LESS;
         bool blend = false;
         Blend blendFunc = Blend::Alpha;
-        bool cull = false;
+        VkCullModeFlags cull = VK_CULL_MODE_NONE;
         bool stencilTest = false;
         VkCompareOp stencilCompare = VK_COMPARE_OP_ALWAYS;
         uint32_t stencilReference = 0;
@@ -228,6 +228,7 @@ namespace VulkanInternal {
         int instanceCount = 0;
         int firstPose = -1; // into modelPartPoses, one per draw; -1 = placed by the draws themselves
         int firstBone = 0;  // into modelBones, where the pose's bones start
+        ModelCulling culling = ModelCulling::BACKFACE;
     };
 
     struct PanelTargetImages {
@@ -321,6 +322,13 @@ protected:
     void UploadAtlasRegionGpu(int page, int x, int y, int width, int height, const unsigned char* pixels) override;
     void RefreshAtlasGpu(const TextureSampling& sampling) override;
 
+    // ---- Shadows of Lights (VulkanShadows.cpp) ----
+    bool CreateShadowAtlas(int width, int height) override;
+    void DestroyShadowAtlas() override;
+    void BeginShadows() override;
+    void EndShadows() override;
+    void DrawShadowViews(const std::vector<ShadowView>& views, const Vector3& eye) override;
+
     // The level's UI Sprites and Texts over what's drawn (the end of Update).
     // `automap` (if any) goes over the UI Sprites with a negative Draw
     // Order and under the rest. `uiPass` is a UIPass: all of it, or only the
@@ -333,6 +341,7 @@ protected:
 
     unsigned UploadTextureGpu(const void* pixels, int width, int height) override;
     void DestroyTextureGpu(unsigned id) override;
+    void DropTextureGpu(unsigned id) override;
     [[nodiscard]] ImTextureID TextureImGuiID(unsigned id) const override;
 
     void AddGlyphPageGpu() override;
@@ -491,7 +500,13 @@ private:
         int width = 0;
         int height = 0;
         Image* mask = nullptr;  // the shader mask, a second colour attachment
+        bool depthOnly = false; // the shadow atlas: no colour, no stencil
     };
+
+    Image shadowAtlas;
+    bool drawingShadows = false; // draws go to shadowAtlas
+    DrawState stateBeforeShadows;
+    bool wireframeBeforeShadows = false;
 
     VulkanInternal::PanelTargetImages panelTargets[static_cast<int>(PanelTarget::Count)];
     VulkanInternal::PanelTargetImages* activePanelTarget = nullptr;
@@ -506,6 +521,9 @@ private:
     std::vector<ModelPartPose> modelPartPoses;
     std::vector<ModelBone> modelBones;
     VkDeviceAddress modelInstanceAddress = 0;
+    // This frame's lights and light lists, 0 = none.
+    VkDeviceAddress lightAddress = 0;
+    VkDeviceAddress lightListAddress = 0;
 
     Image atlas;
     Buffer textureRegionBuffer; // binding 5
@@ -627,14 +645,20 @@ private:
     void DrawVertices(const void* vertices, size_t bytes, uint32_t stride, uint32_t vertexCount);
     // Prepares a draw: rendering, pipeline, dynamic state, uniforms. False when it can't be drawn.
     bool PrepareDraw(VkPrimitiveTopology topology);
-    // glClear(GL_DEPTH_BUFFER_BIT) in the middle of drawing.
-    void ClearDepth();
+    // glClear(GL_DEPTH_BUFFER_BIT) in the middle of drawing, or with the stencil too.
+    void ClearDepth(bool stencil = false);
 
     // ---- VulkanScene.cpp ----
     bool UpdateScreenSize();
     void SetSceneCamera(const ComponentCamera& camera, const Vector3& eye);
     void SetupSceneShader(const Level& level, const ComponentCamera& camera, const Vector3& eye);
     void DrawSceneGeometry();
+    // As OpenGL's. With post shaders their depth and stencil are postWork's
+    // (which nothing else uses), swapped into postScene while they or the UI
+    // are drawn.
+    void DrawViewModels(const Level& level, const ComponentCamera& camera, const Vector3& eye);
+    void SwapPostViewModelDepth();
+    void TestViewModelStencil(bool on);
     void DrawFlats();
     void UploadFlatTriangles();
 
@@ -696,7 +720,7 @@ private:
     // The world draws into postScene (as if it were a panel target, so the
     // drawing code is unchanged). Each shader reads the picture so far and
     // draws into postWork's colour, which then swaps with postSpare, so
-    // postSpare holds the latest. The result goes back into postScene for
+    // postSpare holds the latest. The result changes places with postScene's for
     // what's drawn after the shaders, and onto the real target at the end.
     VulkanInternal::PanelTargetImages postScene;
     VulkanInternal::PanelTargetImages postWork; // its depth only to match the pipelines
@@ -742,6 +766,8 @@ private:
         std::unique_ptr<Program> world;
         std::unique_ptr<Program> wallSeen;
         bool wallSeenTried = false;
+        bool usesClock = false;
+        std::uint32_t build = 0; // vertexShaderBuilds when it was compiled
         std::string vertexSource; // what `world` was built from, for wallSeen
         PostShaders::SourceWatch watch;
         std::vector<PostShaders::UserUniform> uniforms;
@@ -760,6 +786,7 @@ private:
     // uTime, uDeltaTime and the vertex shader's own values, into the program
     // in use. Nothing without a vertex shader this frame.
     void SetVertexShaderUniforms();
+    [[nodiscard]] WorldVertexShader FrameVertexShader() const override;
     // The seen pass's program for this frame's vertex shader (nullptr: the engine's own).
     Program* FrameWallSeenProgram();
 

@@ -23,7 +23,8 @@ public Entity player = nil
 public enum(Health, Coin, Key) kind = Health
 public number amount = 25
 public string keyName = "red"
-public number pickupRadius = 14
+public string pickupSound = ""   -- such as "Sounds/coin.wav"
+public number pickupRadius = 36
 
 local KIND_HEALTH, KIND_COIN, KIND_KEY = 0, 1, 2
 
@@ -74,9 +75,7 @@ function Update()
     if math.sqrt(dx * dx + dz * dz) > pickupRadius then return end
 
     if Apply() then
-        local sound = entity.audioSource
-        if sound ~= nil then sound:Play() end
-
+        if pickupSound ~= "" then Audio.Play2D(pickupSound) end
         entity:Destroy()
     end
 end
@@ -87,8 +86,7 @@ end
 - Health pickups are only consumed if the player actually needs the health.
 - `Global.coins = (Global.coins or 0) + amount` works even before anything has created the
   counter, since a missing value is `nil` and `nil or 0` is `0`.
-- Destroying the Entity also removes its `AudioSource`, so the sound may be cut off. If that
-  happens, play the pickup sound from an `AudioSource` on the player instead.
+- The sound is played with `Audio.Play2D`, not an `AudioSource` on the pickup: destroying the Entity would cut that off.
 - Enum options are numbered from `0` in the order they appear in the annotation, which is why the
   `KIND_...` constants match `enum(Health,Coin,Key)`.
 

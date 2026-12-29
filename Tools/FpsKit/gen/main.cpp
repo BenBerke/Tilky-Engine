@@ -8,6 +8,7 @@
 #include "Levels.hpp"
 
 namespace {
+    const Str kShowcase = "Showcase Levels"; // their folder in Assets/Levels
     const std::vector<Str> kLevels = {"Level 1 - Outpost", "Level 2 - Keys", "Level 3 - Courtyard", "Level 4 - The Tripod"};
 
     void DefineVariables() {
@@ -51,6 +52,8 @@ namespace {
         };
         data["levels"] = json::array({"Main Menu"});
         for (const Str& level : kLevels) data["levels"].push_back(level);
+        for (const char* level : {"Advanced 1 - The Last Camp", "Advanced 2 - The Sludge Works", "Advanced 3 - Blackout", "Advanced 4 - Proving Ground"})
+            data["levels"].push_back(level); // made by AdvancedLevels.cpp
         data["levels"].push_back("Blank Base Level");
         data["levels"].push_back("Prefab Gallery");
     data["levels"].push_back("Gateway Showcase");
@@ -70,6 +73,35 @@ namespace {
         };
         GlobalEventVariables::WriteToProjectSettings(settings);
         AutomapSettings::WriteToProjectSettings(settings); // Doom's automap on Tab
+
+        // Every level's messages: Doom's, in the top left corner.
+        MessageStyle& messages = MessageTemplates::Find(DEFAULT_MESSAGE_TEMPLATE_ID)->style;
+        messages.font = "Fonts/Classic HUD.ttf";
+        messages.fontSize = 34.0f;
+        messages.shadow = true;
+        messages.anchor = MessageAnchor::TOP_LEFT;
+        messages.align = MessageTextAlign::LEFT;
+        messages.offset = {12.0f, 28.0f}; // below the FPS counter of the editor's Play mode
+
+        // What people say: a box above the status bar, typed out letter by letter. A fixed ID, for the prefabs.
+        MessageTemplate& dialogue = *MessageTemplates::Find(MessageTemplates::Create("Dialogue"));
+        dialogue.id = kDialogueTemplate;
+        dialogue.duration = 4.0f;
+        dialogue.style.font = "Fonts/Classic Dialogue.ttf";
+        dialogue.style.anchor = MessageAnchor::BOTTOM_CENTER;
+        dialogue.style.offset = {0.0f, -290.0f};
+        dialogue.style.wrapWidth = 1100.0f;
+        dialogue.style.background = true;
+        dialogue.style.backgroundColor = {0.0f, 0.0f, 0.0f, 0.75f};
+        dialogue.style.padding = {28.0f, 20.0f};
+        dialogue.style.fadeIn = 0.1f;
+        dialogue.style.fadeOut = 0.25f;
+        dialogue.style.typewriter = true;
+        dialogue.style.letterDelay = 0.035f;
+        dialogue.style.typingSound = Sound("FX/typing");
+        dialogue.style.typingSoundVolume = 0.5f;
+        MessageTemplates::WriteToProjectSettings(settings);
+
         // The spectre fuzz runs on every level (Stealth Worms are drawn only by it).
         // The shaders are hand-written files in the template's Assets/Shaders.
         settings["postShaders"] = {{"defaultStack", {"Shaders/Fuzz.glsl"}}};
@@ -203,31 +235,36 @@ int main(int argc, char** argv) {
     MakeEnemies();
     MakeDecorations();
     MakeLevelLogic();
+    MakeNpc();
     MakePlayer(MakeWeaponViews());
 
     const LayoutIDs layouts = MakeLayouts();
     gLoadingLayoutID = layouts.loading;
 
     BuildLevel("Main Menu", layouts, LevelMainMenu);
-    BuildLevel(kLevels[0], layouts, Level1);
-    BuildLevel(kLevels[1], layouts, Level2);
-    BuildLevel(kLevels[2], layouts, Level3);
-    BuildLevel(kLevels[3], layouts, Level4);
+    BuildLevel(kLevels[0], layouts, Level1, kShowcase);
+    BuildLevel(kLevels[1], layouts, Level2, kShowcase);
+    BuildLevel(kLevels[2], layouts, Level3, kShowcase);
+    BuildLevel(kLevels[3], layouts, Level4, kShowcase);
     BuildLevel("Blank Base Level", layouts, LevelBlank);
     // Made here, not with the other enemies: tags get the next free ID when first
     // used, and levels store IDs, so new tags go after every tag the levels above make.
     MakeSpecialEnemies();
     MakeCrusherPreset(); // before the Prefab Gallery, which has a crusher
     MakeDoomSectorPresets();
-    BuildLevel("Prefab Gallery", layouts, LevelGallery);
-    BuildLevel("Gateway Showcase", layouts, LevelGateways);
+    BuildLevel("Prefab Gallery", layouts, LevelGallery, kShowcase);
+    BuildLevel("Gateway Showcase", layouts, LevelGateways, kShowcase);
 
     FinishReservedTags();
     WriteSettings(project);
 
     // The kit is still built in its old quarter-Doom units (4 texels per unit);
     // Tools/FpsKit/doom_units.py turns the result into Doom units afterwards.
+    // After that, ThirdPerson.cpp adds the 3rd person player, HUD and blank level.
     std::cout << (gErrors == 0 ? "OK. Now run: python -I Tools/FpsKit/doom_units.py <template project folder>\n"
+                                 "Then: thirdperson.exe <template project folder> (gen/ThirdPerson.cpp)\n"
+                                 "Then: extras.exe <template project folder> <art_manifest.json> (gen/Extras.cpp)\n"
+                                 "Then: advanced.exe <template project folder> <art_manifest.json> (gen/AdvancedLevels.cpp)\n"
                                : "FAILED: " + std::to_string(gErrors) + " errors\n");
     return gErrors == 0 ? 0 : 3;
 }

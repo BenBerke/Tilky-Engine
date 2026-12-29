@@ -32,6 +32,10 @@ struct RayTagFilter {
     std::vector<TagId> required;
     // ...and none of these. A tag in both lists is ignored.
     std::vector<TagId> ignored;
+    // For a ray that needs colliders, which goes through triggers: it hits
+    // those of entities with a Receive Ray event for this type after all
+    // (GENERAL: none). The Use ray's, so a switch needn't stick out of its wall.
+    RayType triggerReceivers = RayType::GENERAL;
 
     [[nodiscard]] bool Allows(const std::vector<TagId>& entityTags) const {
         const auto has = [&](const TagId tag) { return std::ranges::find(entityTags, tag) != entityTags.end(); };
@@ -70,7 +74,7 @@ struct RayHit {
     int sectorFloorIndex = -1;
 
     // Unit length, facing back along the ray. For an entity, straight back along
-    // the ray, because colliders don't report a surface.
+    // the ray, because colliders don't report a surface; a Mesh collider does.
     Vector3 normal = {0.0f, 1.0f, 0.0f};
 
     // A wall hit only: which piece was hit, and its height where the ray hit it.

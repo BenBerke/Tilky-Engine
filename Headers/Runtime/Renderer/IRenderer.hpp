@@ -72,6 +72,9 @@ public:
     [[nodiscard]] virtual SDL_Window* GetWindow() const = 0;
 
     virtual int CreateTexture(const std::string& fileName) = 0;
+    // The editor: redoes the textures of materials (.mat) edited since the
+    // last call. Before anything of the frame is drawn.
+    virtual void UpdateMaterialTextures() {}
 
     virtual void RefreshTexturesFromLevel() = 0;
 
@@ -299,11 +302,9 @@ public:
     void SetEntityMarkers(const EntityMarkers markers) { entityMarkers = markers; }
 
     // Backface culling of walls, floors and ceilings in the editor's view
-    // (the runtime editor's "..." menu). The game's views always cull.
+    // (the runtime editor's "..." menu). The game's views go by the level's
+    // RendererSettings instead.
     void SetEditorBackfaceCulling(const bool enabled) { editorBackfaceCulling = enabled; }
-
-    // Whether this frame's view culls back faces.
-    [[nodiscard]] bool CullsBackfaces() const { return !useEditorCamera || editorBackfaceCulling; }
 
     // The automap (AutomapSystem): a 2D canvas frame Update() draws over the
     // game, between the UI Sprites with a negative Draw Order (the weapon)

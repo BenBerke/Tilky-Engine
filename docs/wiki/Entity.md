@@ -43,7 +43,7 @@ Hierarchy and the Scene view select them in any mode.
 | **Name** | Display name. `Game.FindEntity("Name")` looks entities up by it. Names don't have to be unique. |
 | **Tags** | Labels from the project's tag list (Project Settings > **Tags**). Every project has a **Player** tag, added automatically; give it to your player so things like [Make Door](Sector.md#make-door) react to it. Scripts can test tags with `HasTag`, and `Game.FindEntitiesWithTag` finds every entity with one. Scripts can also give an entity a tag or take one away while the game runs ([`AddTag` / `RemoveTag`](#tags)), but only tags from this list. **Event Tags** (their own list in Project Settings) aren't offered here: they only link events to dispatches. |
 | **Parent** | Under **Information**, below Tags (world entities only). Pick an entity from the list, or press **Pick** and click one on the map (right-click in the Scene view). See [Parenting](#parenting). |
-| **Components** | The components on this entity, each a section you can fold and unfold by clicking its header (the editor remembers this per component type). Components that can be switched off have a checkbox on the header. The **⋮** button (or right-click on the header) has **Move Up**, **Move Down**, the prefab **Revert** / **Apply to Prefab** and **Remove Component**. **Add component...** at the bottom adds one. |
+| **Components** | The components on this entity, each a section you can fold and unfold by clicking its header (the editor remembers this per component type). Components that can be switched off have a checkbox on the header. The **⋮** button (or right-click on the header) has [**Copy Values** and **Paste Values**](#copying-component-values), **Move Up**, **Move Down**, the prefab **Revert** / **Apply to Prefab** and **Remove Component**. **Add component...** at the bottom adds one. |
 
 An entity can hold **one** of each component, except scripts: it can have any number of
 **Custom Script** components, even several copies of the same script.
@@ -81,8 +81,11 @@ nothing. Check `isValid` on any entity you keep around between frames.
 | `isValid` | boolean | read-only | `false` once the entity has been destroyed. |
 | `name` | string | read/write | The display name. |
 | `enabled` | boolean | read/write | Whether the entity is switched on: drawn, solid, heard and running its scripts. See [enabled](#enabled). |
+| `state` | integer | read/write | **Object State**: a whole number that events can check and **Set Variable** can change. |
+| `shaderMask` | integer | read/write | `0` to `255`, a label [post shaders](PostShaders.md#shader-mask) read. `0` is none. |
+| `maskOnly` | boolean | read/write | **Draw Only To Mask**: the entity isn't drawn, it only writes its Shader Mask. |
 | `tagCount` | integer | read-only | Number of tags. |
-| `boxSize` | Vector3 | read-only | The box the entity takes up in rays without `requireCollider`: width (`x`), height above its feet (`y`) and depth (`z`). Its widest active [Sprite](Sprite.md) as drawn (as deep as it is wide, and up to the top of its highest sprite, offset included), else its [Model](Model.md) (64 × the Transform's scale), else 64 × the scale. |
+| `boxSize` | Vector3 | read-only | The box the entity takes up in rays without `requireCollider`: width (`x`), height above its feet (`y`) and depth (`z`). Its widest active [Sprite](Sprite.md) as drawn (as deep as it is wide, and up to the top of its highest sprite, offset included; rays leave out the transparent sides of the picture), else its [Model](Model.md) (64 × the Transform's scale; rays hit the model's own surface instead), else 64 × the scale. |
 | `hasScript` | boolean | read-only | `true` if any script is attached. |
 
 ### Components
@@ -107,6 +110,7 @@ except Transform and UI Transform). The property returns the **first** one, and
 | `hasPathfinder` | `pathfinder` | [Pathfinder](Pathfinder.md) |
 | `hasMonsterAI` | `monsterAI` | [Monster AI](MonsterAI.md) |
 | `hasParticleEmitter` | `particleEmitter` | [Particle Emitter](ParticleEmitter.md) |
+| `hasLight` | `light` | [Light](Light.md) |
 | `hasUITransform` | `uiTransform` | [UI Transform](UITransform.md) |
 | `hasUISprite` | `uiSprite` | [UI Sprite](UISprite.md) |
 | `hasUIText` | `uiText` | [UI Text](UIText.md) |
@@ -271,7 +275,7 @@ its values as you type `Component.`:
 
 | World entities | UI entities |
 |---|---|
-| `Component.Transform`, `Component.Sprite`, `Component.Model`, `Component.Flipbook`, `Component.ModelAnimation`, `Component.AudioSource`, `Component.PlayerController`, `Component.Camera`, `Component.Collider`, `Component.Rigidbody`, `Component.Pathfinder`, `Component.MonsterAI` | `Component.UITransform`, `Component.UISprite`, `Component.UIText`, `Component.UIButton`, `Component.UIToggle`, `Component.Flipbook` |
+| `Component.Transform`, `Component.Sprite`, `Component.Model`, `Component.Flipbook`, `Component.ModelAnimation`, `Component.AudioSource`, `Component.PlayerController`, `Component.Camera`, `Component.Collider`, `Component.Rigidbody`, `Component.Pathfinder`, `Component.MonsterAI`, `Component.ParticleEmitter`, `Component.Light` | `Component.UITransform`, `Component.UISprite`, `Component.UIText`, `Component.UIButton`, `Component.UIToggle`, `Component.Flipbook` |
 
 `Component.Flipbook` is the only one that goes on both: on a UI entity it animates a UI Sprite.
 
@@ -362,6 +366,19 @@ function OnTriggerEnter(other)
 end
 ```
 
+## Copying component values
+
+In the inspector, **Copy Values** in a component's **⋮** menu (or right-click its header) copies everything set
+on that component. **Paste Values** on the same kind of component of another entity puts the values there. Only the
+entity the inspector shows changes, and Undo takes the paste back.
+
+- **Several at once.** Each kind of component keeps its own copy: copy a Transform, then a Sprite, and you can still
+  paste both. Scripts are kept per file, so values only go onto the same script.
+- **Transform.** The position is pasted too, so the entity moves to where the copied one was.
+- **Camera and Player Controller.** The target stays on or off as it was, since a level has one active one.
+- **References.** Pasted in the same level, a field that points to an entity still points to that entity. Pasted in
+  another level or in a prefab, it is left empty.
+
 ## Several components of one type
 
 Every component except Transform and UI Transform can be added more than once: two Audio Sources
@@ -373,7 +390,7 @@ shape.
   returns all of them in order. In the inspector each one has its own section. Drag a section's
   header onto another of the same type, or use **Move Up** / **Move Down** in its **⋮** menu, to
   reorder them. The order is saved with the level.
-- **Offsets.** Sprite, Model, Collider and Audio Source have an `offset`: a position relative to the
+- **Offsets.** Sprite, Model, Collider, Light and Audio Source have an `offset`: a position relative to the
   [Transform](Transform.md), turned with the entity's rotation. Use it to place several of them
   at different spots on one entity.
 - **References.** A `public AudioSource door` field (and the other component fields) points at one
@@ -386,6 +403,7 @@ shape.
 | Sprite, Model | Each is drawn, at its own offset. They all use the Transform's scale. |
 | Audio Source | Each plays its own sound at its own offset, so they don't cut each other off. |
 | Collider | Together they are one compound shape. Each sits at its offset and pushes the whole entity. Collision and trigger callbacks still fire once per pair of entities. See [Collider](Collider.md#several-on-one-entity). |
+| Light | Each shines from its own offset. |
 | Rigidbody | Only the **first** one simulates. The others are kept but do nothing. |
 | Camera, Player Controller | Still only one active in the whole level, counting each component: ticking one unticks every other, including the ones on the same entity. |
 | UI Sprite, UI Text | Each is drawn in the UI Transform's rectangle. UI components have no offset. |
@@ -401,7 +419,7 @@ function Start()
 end
 
 function Speak()
-    voice.soundFileName = "Sounds/beep"
+    voice.soundFileName = "Sounds/beep.wav"
     voice:Play()
 end
 ```

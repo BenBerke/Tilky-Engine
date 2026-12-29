@@ -31,6 +31,8 @@
 // Sprite.flags.x bits (RendererCoreScene.cpp).
 #define SPRITE_STATIC 1
 #define SPRITE_SIZE_FROM_TEXTURE 2
+#define SPRITE_BLOB 4
+#define BLOB_TEXTURE -2 // vSpriteTextureIndex, as in Rendering.fs.glsl
 
 struct Sprite {
     vec4 positionSize;
@@ -53,6 +55,8 @@ struct Sprite {
 // positionSize.w = sprite height (a multiplier of the picture's height with SPRITE_SIZE_FROM_TEXTURE)
 // flags.y = SurfaceMetaData flags of the owning entity
 // flags.z = the owning entity's Object State (0 for particles and stains)
+
+    vec4 light; // as Wall.light
 };
 
 struct Wall {
@@ -80,6 +84,10 @@ struct Wall {
 // info.y = Shader Mask (bits 0-7) and Draw Only To Mask (bit 8)
 // info.z = the level wall's index (the automap's seen pass)
 // info.w = culling key (IsWallPieceCulled)
+
+    vec4 light;
+// light.rgb = the colour before the sector's light, which Lights shine on
+// light.w = the light list (Rendering.fs.glsl), -1 for none
 };
 
 struct FlatTriangle {
@@ -134,6 +142,11 @@ struct SectorFloor {
 
     ivec4 info;
 // info.x = the floor layer's Object State
+
+    vec4 floorTint;
+    vec4 ceilingTint;
+// The colours before the sector's light, as Wall.light.rgb. The layer's light
+// list has the layer's own index.
 };
 
 struct Collider {
@@ -150,6 +163,7 @@ struct ModelInstance {
 // color.a = SurfaceMetaData flags of the owning entity
     ivec4 info;
 // info.x = the owning entity's Object State
+    vec4 light; // as Wall.light
 };
 
 layout(std430, binding = 0) readonly buffer WallBuffer {
@@ -260,8 +274,8 @@ uniform float uTime;
 // 0: the normal draw, which leaves out Draw Only To Mask objects. 1: the draw
 // of only those, after everything else (OpenGL/Vulkan DrawSceneGeometry).
 uniform int uMaskPass;
-// 1: walls, floors and ceilings are drawn from both sides (the editor's
-// view with Backface Culling off). 0, the default: back faces are culled.
+// Bits: 1 = walls, 2 = floors and ceilings are drawn from both sides
+// (RendererCore::DrawnBackfaces). 0, the default: back faces are culled.
 uniform int uNoBackfaceCulling;
 uniform float uDeltaTime;
 
@@ -326,6 +340,17 @@ flat out vec2 vSurfaceSize;
 
 out vec3 vModelNormal;
 out vec2 vModelUV;
+
+// For Lights (Rendering.fs.glsl's AddLights). xyz = the way the surface faces,
+// 0 = no fixed side (a camera-facing sprite, see vSpriteFace) and for models, which use
+// vModelNormal; w = its light list, -1 for none.
+flat out vec4 vLightNormal;
+// A Sprite that turns to the camera: the way to the camera on the map, which
+// is the side of it that shows. 0 for everything else, particles too.
+flat out vec2 vSpriteFace;
+// The surface's colour before the sector's light.
+out vec3 vLightTint;
+uniform int uLightListCount; // 0 = the level has no lit Light
 
 // What the project's vertex shader (Vertex(), near the end) is told about the
 // corner being drawn. The draw functions below fill them in; hookKind stays -1
@@ -520,13 +545,26 @@ void RenderColliderVertex() {
     // Spheres and capsules (types 0 and 2) are round; boxes are type 1.
     bool isRound = abs(collider.positionType.w - 1.0) > 0.5;
 
-    vec3 worldPosition = isRound
-    ? GetSphereVertex(collider, localVertex)
-    : GetBoxVertex(collider, localVertex);
+    vec3 worldPosition;
 
-    vColor = isRound
-    ? vec4(0.2, 0.8, 1.0, 1.0)
-    : vec4(1.0, 0.8, 0.2, 1.0);
+    // Some lines of a mesh: which ones is in scale, see BuildGpuColliders.
+    // Past the last, every vertex is the same point.
+    if (collider.positionType.w > 2.5) {
+        int count = int(collider.scale.y + 0.5);
+        int line = localVertex / 2;
+        Collider ends = colliders[int(collider.scale.x + 0.5) + min(line, count - 1)];
+        worldPosition = line < count && localVertex % 2 == 1 ? ends.scale.xyz : ends.positionType.xyz;
+        vColor = vec4(0.4, 1.0, 0.4, 1.0);
+    }
+    else {
+        worldPosition = isRound
+        ? GetSphereVertex(collider, localVertex)
+        : GetBoxVertex(collider, localVertex);
+
+        vColor = isRound
+        ? vec4(0.2, 0.8, 1.0, 1.0)
+        : vec4(1.0, 0.8, 0.2, 1.0);
+    }
 
     vWorldPos = worldPosition;
     vSurfaceCoord = vec2(0.0);
@@ -675,14 +713,24 @@ void renderSprite() {
     spriteUp * heightT * spriteHeight;
 
     vSpriteUV = uv;
-    vSpriteTextureIndex = textureIndex;
+    vSpriteTextureIndex = (sprite.flags.x & SPRITE_BLOB) != 0 ? BLOB_TEXTURE : textureIndex;
     vColor = sprite.color;
     vSurfaceMetaData = sprite.flags.y;
+    vLightTint = sprite.light.rgb;
+    vLightNormal = vec4(0.0, 0.0, 0.0, sprite.light.w);
 
     hookKind = 2; // VERTEX_SPRITE
     hookState = sprite.flags.z;
     vShaderMask = sprite.flags.w;
     hookNormal = normalize(cross(spriteRight, spriteUp));
+    // A flat picture is lit on the side being looked at. One that turns to the
+    // camera is lit as a round body, by where the light stands around it.
+    if ((sprite.flags.x & SPRITE_STATIC) != 0)
+        vLightNormal.xyz = dot(hookNormal, uCameraWorldPos - spriteWorldPos) < 0.0 ? -hookNormal : hookNormal;
+    else if ((sprite.flags.x & SPRITE_SIZE_FROM_TEXTURE) != 0) {
+        vec2 toCamera = uCameraWorldPos.xz - spriteWorldPos.xz;
+        if (dot(toCamera, toCamera) > 0.000001) vSpriteFace = normalize(toCamera);
+    }
 
     vWallUV = vec2(0.0);
     vFlatUV = vec2(0.0);
@@ -692,7 +740,7 @@ void renderSprite() {
 
     vWorldPos = worldPos;
     vSurfaceCoord = uv;
-    vSurfaceSize = vec2(1.0);
+    vSurfaceSize = bottomCenter.xz; // where it stands, for its shadows (LightShadow)
 
     gl_Position = uProjection * uView * vec4(worldPos, 1.0);
 }
@@ -781,7 +829,7 @@ void renderFlat() {
     // depend on the triangles' winding and is the same on both renderers.
     vec3 cameraPosition = ViewCameraPosition();
     float planeUnderCamera = baseHeight + GetSlopeOffset(cameraPosition.xz, sector.bounds, slopeDirection, slopeStrength);
-    if (uNoBackfaceCulling == 0 && (isCeiling ? cameraPosition.y >= planeUnderCamera : cameraPosition.y <= planeUnderCamera)) {
+    if ((uNoBackfaceCulling & 2) == 0 && (isCeiling ? cameraPosition.y >= planeUnderCamera : cameraPosition.y <= planeUnderCamera)) {
         gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
         return;
     }
@@ -829,6 +877,15 @@ void renderFlat() {
     vShaderMask = sectorFloor.info.y;
     hookCeiling = isCeiling;
     hookNormal = isCeiling ? vec3(0.0, -1.0, 0.0) : vec3(0.0, 1.0, 0.0);
+
+    // Across the slope, unlike hookNormal.
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    if (slopeDirection == SLOPE_PLUS_X) up.x = -slopeStrength;
+    else if (slopeDirection == SLOPE_MINUS_X) up.x = slopeStrength;
+    else if (slopeDirection == SLOPE_PLUS_Z) up.z = -slopeStrength;
+    else if (slopeDirection == SLOPE_MINUS_Z) up.z = slopeStrength;
+    vLightNormal = vec4(normalize(isCeiling ? -up : up), float(packedFloorIndex));
+    vLightTint = isCeiling ? sectorFloor.ceilingTint.rgb : sectorFloor.floorTint.rgb;
 
     vWorldPos = worldPos;
     vSurfaceCoord = point.xy;
@@ -913,7 +970,7 @@ void renderWall() {
     // the front, one facing the back only from the back. Done here, not by
     // the rasteriser, as every piece has the same winding and two-sided
     // pieces (data.y 2) are drawn in the same call.
-    if (uNoBackfaceCulling == 0 && wall.data.y < 1.5 && seenFromFront != (wall.data.y < 0.5)) {
+    if ((uNoBackfaceCulling & 1) == 0 && wall.data.y < 1.5 && seenFromFront != (wall.data.y < 0.5)) {
         gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
         return;
     }
@@ -1018,6 +1075,8 @@ void renderWall() {
     // The side the camera is on.
     vec2 facing = normalize(seenFromFront ? -wallNormal : wallNormal);
     hookNormal = vec3(facing.x, 0.0, facing.y);
+    vLightNormal = vec4(hookNormal, wall.light.w);
+    vLightTint = wall.light.rgb;
 
     vWorldPos = worldPos;
     vSurfaceCoord = surfaceCoords[gl_VertexID];
@@ -1075,6 +1134,8 @@ void renderModel() {
     hookState = instance.info.x;
     vShaderMask = instance.info.y;
     hookNormal = vModelNormal;
+    vLightNormal = vec4(0.0, 0.0, 0.0, instance.light.w);
+    vLightTint = instance.light.rgb;
 
     vWallUV = vec2(0.0);
     vFlatUV = vec2(0.0);
@@ -1106,6 +1167,7 @@ const vec3 GIZMO_ARROW_COLOR = vec3(1.0, 0.82, 0.1);
 const float GIZMO_BEAM_PIXELS = 10.0;
 const float GIZMO_BEAM_MAX_RADIUS = 0.4;
 const vec3 GIZMO_BEAM_COLOR = vec3(1.0, 0.3, 0.85);
+const float GIZMO_LINE_PIXELS = 2.0; // beams with a colour (b.w): as wide at any distance
 
 float GizmoRadius(vec3 point, float pixels, float maxRadius) {
     float depth = max(dot(point - uGizmoEye, uGizmoForward), 0.05);
@@ -1144,8 +1206,11 @@ void RenderEditorGizmoVertex() {
         vec3 span = b - a;
 
         if (dot(span, span) > 1e-6) {
-            float startRadius = GizmoRadius(a, GIZMO_BEAM_PIXELS, GIZMO_BEAM_MAX_RADIUS);
-            float endRadius = GizmoRadius(b, GIZMO_BEAM_PIXELS, GIZMO_BEAM_MAX_RADIUS);
+            bool line = gizmo.b.w > 0.5;
+            float pixels = line ? GIZMO_LINE_PIXELS : GIZMO_BEAM_PIXELS;
+            float maxRadius = line ? 1e6 : GIZMO_BEAM_MAX_RADIUS;
+            float startRadius = GizmoRadius(a, pixels, maxRadius);
+            float endRadius = GizmoRadius(b, pixels, maxRadius);
             vec3 axis = normalize(span);
             vec3 start = a - axis * startRadius;
             vec3 end = b + axis * endRadius;
@@ -1222,6 +1287,13 @@ void RenderEditorGizmoVertex() {
     vec3 lightDirection = normalize(vec3(0.4, 1.0, 0.3));
     float light = 0.45 + 0.55 * max(0.0, dot(normal, lightDirection));
 
+    // A line is one flat colour (RendererGpu::GpuEditorGizmo::b.w).
+    if (beam && gizmo.b.w > 0.5) {
+        int packedColor = int(gizmo.b.w + 0.5) - 1;
+        color = vec3(float(packedColor & 255), float((packedColor >> 8) & 255), float((packedColor >> 16) & 255)) / 255.0;
+        light = 1.0;
+    }
+
     vColor = vec4(color * light, 1.0);
 
     vWorldPos = position;
@@ -1272,7 +1344,7 @@ struct VertexData {
     vec3 position; // the corner in the world (Y up); move it
     vec3 normal;   // the way the surface faces (walls and sprites: towards the camera)
     vec2 uv;       // texture place: walls/flats in texture repeats, sprites 0..1, models the mesh's
-    vec4 color;    // tint with the sector's light in it, alpha
+    vec4 color;    // tint with the sector's light in it, alpha (called again with the plain tint for Lights)
     int kind;      // VERTEX_WALL, VERTEX_FLAT, VERTEX_SPRITE or VERTEX_MODEL
     int state;     // Object State of the wall, floor layer or entity it belongs to
     bool ceiling;  // a flat that is a ceiling
@@ -1298,6 +1370,13 @@ void ApplyVertexHook() {
     v.state = hookState;
     v.ceiling = hookCeiling;
 
+    // What Lights shine on, and what glows, goes through it too, as the
+    // colour, so a tint it gives also tints them.
+    VertexData tint = v;
+    tint.color.rgb = vLightTint;
+    Vertex(tint);
+    vLightTint = tint.color.rgb;
+
     Vertex(v);
 
     vWorldPos = v.position;
@@ -1321,6 +1400,9 @@ void main() {
     vSurfaceMetaData = 0;
     vHookColor = vec4(1.0);
     vShaderMask = 0;
+    vLightNormal = vec4(0.0, 0.0, 0.0, -1.0);
+    vSpriteFace = vec2(0.0);
+    vLightTint = vec3(0.0);
 #ifdef HAS_WALL_INDEX
     vWallIndex = 0;
 #endif

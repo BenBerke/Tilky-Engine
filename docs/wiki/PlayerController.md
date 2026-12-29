@@ -2,8 +2,8 @@
 
 **Inspector name:** Player Controller · **Lua:** `entity.playerController` · **Public field type:** `PlayerController`
 
-The Player Controller is built-in first-person movement: WASD to walk, the mouse to look, Space to
-jump. Add it to your player entity and you have a playable character without writing any code.
+The Player Controller is built-in movement for a first-person or [third-person](#third-person)
+player: WASD to walk, the mouse to look, Space to jump. Add it to your player entity and you have a playable character without writing any code.
 Everything it does could also be written as a Lua script. It's there so you don't have to.
 
 ## Setting up a player
@@ -15,7 +15,7 @@ The player entity needs:
 | [Transform](Transform.md) | Where the player is. |
 | [Rigidbody](Rigidbody.md) | **Required.** The controller moves the player by setting the Rigidbody's velocity. Without one the controller is skipped and an error is logged. Leave **Is Static** off. |
 | [Collider](Collider.md), Capsule | The player's body: needed to stand on floors, bump into walls and ceilings and climb steps. Keep its offset at `0, 0, 0` so the player's position is at the bottom of the capsule, and make it taller than **Eye Height**. Give it a **Step Height** (e.g. `24`, Doom's) so the player can walk up stairs. |
-| [Camera](Camera.md) | What you see through. It is normally on the same entity, so the view sits at **Eye Height** above the player's position. |
+| [Camera](Camera.md) | What you see through. On the same entity, the view sits at **Eye Height** above the player's position. It can also be on [an entity of its own](#camera-entity). |
 | Player Controller | Tick **Is Active**. |
 
 ## How it works
@@ -35,6 +35,92 @@ Only one Player Controller runs: the one with **Is Active** ticked.
 - Adding a Player Controller in the editor ticks it and its Camera, so it takes over. A copied
   entity's controller starts unticked.
 - If several controllers were saved ticked, the first one keeps Is Active when the level starts.
+
+### Camera Entity
+
+Normally the Camera is on the player. The player itself never turns when you look around, so nothing
+parented to it can follow the view. With a **Camera Entity**, the Camera is on an entity of its own
+that the controller keeps in the player's eye and turns with the view. Everything parented to it
+follows too: a flashlight, a gun model, a lamp.
+
+**Create Camera Entity** in the inspector sets it up: it makes an entity called Camera under the
+player at Eye Height, moves the player's Camera onto it and fills in the field. Then parent things to
+that entity in the Hierarchy. For a flashlight, add a child with a [Light](Light.md) set to Spot.
+
+- **Where you place it is where the eye is.** Its position from the player replaces Eye Height, and
+  crouching lowers it. A distance to the side or back turns with the view. For a camera behind the
+  player, use [View](#third-person) instead: it goes around the player and avoids walls. In 3rd Person
+  the Camera Entity's place is not used, and what is parented to it follows the camera.
+- Its Transform is the **drawn** view, with the view bob, smooth steps, tilt and `positionOffset`, so
+  a gun under it doesn't shake against the picture. The aim (`yaw`, `pitch`, `camera:Raycast`,
+  `GetEyePosition()`, the use ray) doesn't have those.
+- Moving or turning it from a script has no effect while it is a Camera Entity. Use `cameraOffset`,
+  or the Camera's `yaw` and `pitch`.
+- Keep it a child of the player, so deleting, copying, disabling and carrying the player to the next
+  level includes it.
+- `entity.camera` on the player is `nil` then. Use `entity.playerController.cameraEntity.camera`.
+
+### Third person
+
+Set **View** to **3rd Person** and the player's Camera goes around the player instead of sitting in
+their eyes. Everything else works the same, so a game can switch between the two while playing
+(`playerController.view = PlayerView.ThirdPerson`).
+
+- The camera looks at a point **Camera Height** above Eye Height, from **Camera Distance** away.
+  **Shoulder Offset** moves it to the player's right, or left when negative.
+- With **Stop At Walls** ticked, walls, floors, ceilings and solid mesh colliders pull the camera
+  in. It moves in at once and eases back out. When it is almost inside the player, the player isn't
+  drawn.
+- View bob, tilts, side bob, falling and landing effects are for 1st Person and do nothing here. Run FOV
+  works in both.
+- The use ray and `camera:Raycast` follow the middle of the screen but start at the player, so
+  **Use Reach** is counted from the player and nothing between the camera and the player is hit. Shoot
+  with `camera:Raycast`, not from `camera:GetEyePosition()`, which is where the camera is.
+
+**Body Faces** is where the player's body points:
+
+- **Camera**: always where the camera looks. The player sidesteps and walks backwards. For shooters.
+- **Movement**: where the player walks, turning at **Turn Speed** degrees a second. Standing still, the
+  mouse moves the camera around the player. **Speed**, **Running Speed** and **Crouch Speed** count in
+  every direction, so Strafe Speed, Running Strafe Speed and Can Only Run Forwards aren't used.
+
+The body is the player's Transform, so everything parented to the player turns with it. In 1st Person the
+Transform doesn't turn unless **Turn Body With View** is ticked, and **Hide Own Body** hides the player's own
+Sprites and Models from their own camera only: other cameras still see them.
+
+### Animations
+
+Under **Animations**, choose which row of the player's [Flipbook](Flipbook.md) list to play for each
+thing they do. **Add Sprite and Flipbook** adds the two components when they are missing. Set the
+Sprite's direction level to 8-Sided to draw the player from every side.
+
+| Field | Plays while | Empty plays |
+|---|---|---|
+| **Idle** | Standing still | Nothing: the Flipbook is left alone |
+| **Walk** | Walking | Idle |
+| **Run** | Running | Walk |
+| **Crouch** | Crouched and still | Idle |
+| **Crouch Walk** | Crouched and moving | Crouch, then Walk |
+| **Jump** | Rising after a jump | Idle |
+| **Fall** | Falling, after a moment in the air | Jump |
+| **Interact** | From pressing the use key until it has finished | What the player is doing |
+
+- An Interact flipbook that loops plays for as long as the use key is held.
+- A flipbook that a script or dispatch plays and that isn't in these fields (an attack, getting hurt)
+  plays to its end when it is a Once flipbook, then these take over again. A looping one is replaced at
+  once.
+- For a death animation, set `playerController.isActive = false` too, so nothing takes over after it.
+- They play in 1st Person too, for other cameras.
+- Only the player's first Flipbook is used. Model Animations aren't supported here: play them from a
+  script.
+
+### Use key
+
+Pressing **Use Key** casts a ray of **Use Ray Type** from the eye along the view, **Use Reach** long.
+It hits walls, floors and entities with a [Collider](Collider.md). Entities without one don't receive
+it and don't block it. A trigger Collider counts only when its entity has a Receive Ray event for
+that ray type, so a switch on a wall can be pressed without being solid. With the camera behind the player, the reach is
+counted from the player.
 
 ### Movement
 
@@ -100,7 +186,7 @@ entity, so a crouched player fits under lower ceilings and shots pass over them.
 they are. `collider.scale` and `eyeHeight` keep their standing values.
 
 - A Capsule is never shorter than twice its radius: the default one (radius 16) goes down to 32.
-- Movement speeds are multiplied by **Crouch Speed Multiplier**, and going all the way down or up
+- The player moves at **Crouch Speed**, running or not, and going all the way down or up
   takes **Crouch Time** seconds.
 - With **Toggle Crouch** ticked, one press goes down and the next stands up.
 - Letting go under a low ceiling, a door frame or another body leaves the player as high as they fit.
@@ -160,17 +246,29 @@ the player's eye position, facing where they look.
 | Field | Lua | Default | Notes |
 |---|---|---|---|
 | **Is Active** | `isActive` | off | Must be ticked for the controller to do anything. |
+| **View** | `view` | 1st Person | Where the camera is: in the player's eyes or behind them. See [Third person](#third-person). |
+| **Camera Distance** | `cameraDistance` | `128` | 3rd Person. How far the camera is from the player. |
+| **Camera Height** | `cameraHeight` | `24` | 3rd Person. How far above Eye Height the point is that the camera goes around. |
+| **Shoulder Offset** | `shoulderOffset` | `0` | 3rd Person. How far to the right the camera is. Negative is left. |
+| **Stop At Walls** | `cameraCollision` | on | 3rd Person. Walls, floors and ceilings pull the camera in. |
+| **Body Faces** | `bodyFacing` | Camera | 3rd Person. Camera or Movement. |
+| **Turn Speed** | `turnSpeed` | `720` | Body Faces Movement. Degrees a second. 0 = at once. |
+| **Turn Body With View** | `turnBodyWithView` | off | 1st Person. The player's Transform turns with the view. |
+| **Hide Own Body** | `hideOwnBody` | on | 1st Person. The player's own camera doesn't draw their Sprites and Models. Levels saved before this setting existed have it off. |
+| **Idle** … **Interact** | `idleAnimation` … `interactAnimation` | none | See [Animations](#animations). |
 | **Speed** | `speed` | `291.67` | Walking speed, units per second. Doom's. |
 | **Running Speed** | `runningSpeed` | `583.33` | Forward speed while holding Left Shift. Doom's. |
 | **Strafe Speed** | `strafeSpeed` | `280` | Sideways walking speed. Doom's. |
 | **Running Strafe Speed** | `runningStrafeSpeed` | `466.67` | Sideways speed while holding Left Shift. Doom's. |
+| **Stay On Steps** | `stayOnSteps` | on | Walking down stairs or off a small ledge keeps the player on the ground, for drops up to the [Collider](Collider.md)'s Step Size. Off, walking off a step is a fall, like in Doom. Levels saved before this setting existed have it off. |
 | **Can Only Run Forwards** | `canOnlyRunForwards` | off | Running only works while W is held. Levels saved before this setting existed have it ticked. |
 | **Always Run** | `alwaysRun` | on | Runs without holding Left Shift; holding it walks. Levels saved before this setting existed have it off. |
 | **Can Jump** | `canJump` | on | When off, the jump key does nothing. |
 | **Friction** | `friction` | `3.445` | Per second. How quickly the player reaches the keys' velocity, stops and turns. See [Movement](#movement). |
 | **Jump Strength** | `jumpPower` | `280` | Upward speed at the start of a jump. |
 | **Jump Buffer Milliseconds** | | `5` | How early before landing a jump press is kept. Editor only. |
-| **Eye Height** | `eyeHeight` | `41` | Camera height above the player's position. |
+| **Camera Entity** | `cameraEntity` | none | A separate entity with a Camera to see through. See [Camera Entity](#camera-entity). |
+| **Eye Height** | `eyeHeight` | `41` | Camera height above the player's position. Hidden while there is a Camera Entity, which is placed by hand. |
 | **View Bob** | `viewBob` | on | The camera bobs while walking. See [View bob](#view-bob). |
 | **View Bob Amount** | `viewBobAmount` | `8` | Units up and down at full speed. Doom's. |
 | **View Bob Speed** | `viewBobSpeed` | `1.75` | Bobs a second. Doom's. |
@@ -182,7 +280,7 @@ the player's eye position, facing where they look.
 | **Can Crouch** | `canCrouch` | off | When on, the crouch key lowers the view and the collider. The player stays down where there is no room to stand. |
 | **Toggle Crouch** | `toggleCrouch` | off | When on, one press of the crouch key crouches and the next one stands up. When off, the key has to be held. |
 | **Crouch Height** | `crouchHeight` | `0.5` | Height while crouched, as a share of the standing height, for both the eyes and the colliders. A capsule is never shorter than twice its radius. |
-| **Crouch Speed Multiplier** | `crouchSpeed` | `0.5` | Movement speeds are multiplied by this while crouched. |
+| **Crouch Speed** | `crouchSpeed` | `291.67` | Top speed while crouched, in every direction, in units per second. The run key doesn't change it. |
 | **Crouch Time** | `crouchTime` | `0.17` | Seconds to go all the way down or up. 0 = at once. |
 | **Strafe Tilt** | `strafeTilt` | off | When on, the view leans to the side the player is moving to. |
 | **Strafe Tilt Amount** | `strafeTiltAmount` | `2` | Degrees of lean at Strafe Speed. Negative leans the other way. |
@@ -215,10 +313,20 @@ the player's eye position, facing where they look.
 |---|---|---|---|
 | `isValid` | boolean | read-only | `false` if the entity or its Player Controller is gone. |
 | `isActive` | boolean | read/write | `true` switches control to this controller and unticks the others. `false` pauses movement and mouse look. |
+| `view` | PlayerView | read/write | `PlayerView.FirstPerson` or `PlayerView.ThirdPerson`. |
+| `cameraDistance`, `cameraHeight`, `shoulderOffset` | number | read/write | Where the 3rd person camera is. |
+| `cameraCollision` | boolean | read/write | Walls, floors and ceilings pull the 3rd person camera in. |
+| `bodyFacing` | PlayerBodyFacing | read/write | `PlayerBodyFacing.Camera` or `PlayerBodyFacing.Movement`. |
+| `turnSpeed` | number | read/write | Degrees a second with `PlayerBodyFacing.Movement`. 0 = at once. |
+| `turnBodyWithView` | boolean | read/write | 1st person: the Transform turns with the view. |
+| `hideOwnBody` | boolean | read/write | 1st person: the player's own camera doesn't draw them. |
+| `idleAnimation`, `walkAnimation`, `runAnimation`, `crouchAnimation`, `crouchWalkAnimation`, `jumpAnimation`, `fallAnimation`, `interactAnimation` | string | read/write | Names of flipbooks in the player's Flipbook list. `""` = none. |
 | `speed` | number | read/write | |
 | `runningSpeed` | number | read/write | |
 | `jumpPower` | number | read/write | |
-| `eyeHeight` | number | read/write | Takes effect on the next frame. |
+| `eyeHeight` | number | read/write | Takes effect on the next frame. Not used while `cameraEntity` is set. |
+| `cameraEntity` | Entity or nil | read/write | The [Camera Entity](#camera-entity). Setting it takes where that entity is now as its place on the player. |
+| `cameraOffset` | Vector3 | read/write | Where `cameraEntity` sits from the player, turning with the view: `y` up, `z` ahead, `x` to the left. Starts as where you placed it. |
 | `viewBob` | boolean | read/write | |
 | `viewBobAmount` | number | read/write | |
 | `viewBobSpeed` | number | read/write | |
@@ -229,12 +337,13 @@ the player's eye position, facing where they look.
 | `canJump` | boolean | read/write | `false` makes the jump key do nothing. |
 | `airJumps` | number | read/write | How many more times the player can jump before landing. 1 = double jump. |
 | `airJumpPower` | number | read/write | Upward speed of a jump made in the air. |
+| `stayOnSteps` | boolean | read/write | When true, walking down stairs keeps the player on the steps, for drops up to the collider's step size. When false, walking off a step is a fall. |
 | `variableJumpHeight` | boolean | read/write | When true, letting go of the jump key early makes a shorter jump. |
 | `shortJumpMultiplier` | number | read/write | What the upward speed is multiplied by when the jump key is let go early. |
 | `canCrouch` | boolean | read/write | When true, the crouch key lowers the view and the collider. |
 | `toggleCrouch` | boolean | read/write | When true, one press crouches and the next stands up. |
 | `crouchHeight` | number | read/write | Height while crouched, as a share of the standing height (eyes and colliders). |
-| `crouchSpeed` | number | read/write | Movement speeds are multiplied by this while crouched. |
+| `crouchSpeed` | number | read/write | Top speed while crouched, in every direction, in units per second. The run key doesn't change it. |
 | `crouchTime` | number | read/write | Seconds to go all the way down or up. |
 | `strafeTilt` | boolean | read/write | The view leans to the side the player is moving to. |
 | `strafeTiltAmount` | number | read/write | Degrees of lean at strafeSpeed. Negative leans the other way. |
@@ -266,7 +375,8 @@ the player's eye position, facing where they look.
 | `currentEyeHeight` | number | read-only | `eyeHeight`, lowered while crouching, plus this frame's view bob. |
 
 Whatever you aim "from the player's eyes" (raycasts, projectiles) should start at
-`camera:GetEyePosition()`, not at the Transform position. It includes crouching.
+`camera:GetEyePosition()`, not at the Transform position. It includes crouching. In 3rd Person that
+is the camera's place behind the player: use `camera:Raycast` there.
 
 ## Examples
 
@@ -303,7 +413,7 @@ Same as setting **Air Jumps** to `1`, done from a script.
 
 ```lua
 -- Scripts/Player/DoubleJump.lua (on the player)
-public number airJumpPower = 90
+public number airJumpPower = 280
 
 local usedAirJump = false
 

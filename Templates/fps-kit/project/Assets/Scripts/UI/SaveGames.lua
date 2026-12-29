@@ -23,6 +23,7 @@ public bool autosave = true             -- save into Autosave Slot when a level 
 public string autosaveSlot = "autosave"
 public string savedMessage = "Game saved."
 public string deadMessage = "You can't save if you aren't playing!"
+public string healthVariable = "Health"
 
 local autosavePending = false
 local askedSlot = nil
@@ -34,7 +35,7 @@ local function Title()
 end
 
 local function Alive()
-    return Game.GetVariable("Health") > 0
+    return Game.GetVariable(healthVariable) > 0
 end
 
 local function Playing()

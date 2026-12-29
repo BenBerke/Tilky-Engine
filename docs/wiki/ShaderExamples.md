@@ -1,7 +1,7 @@
 # Shader Examples
 
 > **⚠ Advanced feature.** These are complete `.glsl` files. Make a shader in the Asset Browser
-> (**Create File > Shader**), replace its contents with an example, save, and look at it with the
+> (**Create > Shaders**), replace its contents with an example, save, and look at it with the
 > Scene view's **Post Shader Preview** or **Vertex Shader Preview** (in the **⋯** More menu). See
 > [Shaders](Shaders.md) for the basics.
 

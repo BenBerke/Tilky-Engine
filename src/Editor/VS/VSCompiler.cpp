@@ -112,12 +112,16 @@ namespace {
         int indent = 0;
         int loops = 0; // how many a break could be for
 
+        // `enum` needs its options written out, which there is no place for.
+        static bool IsFieldType(const std::string& type) {
+            return type.find("enum") == std::string::npos && LuaScriptCompiler::ParseFieldType(type).has_value();
+        }
+
         bool CheckParameters(const Block& function) {
             std::unordered_set<std::string> names;
-            const std::vector<std::string> types = LuaScriptCompiler::FieldTypeNames();
             for (const Parameter& parameter : function.parameters) {
                 const bool goodName = IsIdentifier(parameter.name) && names.insert(parameter.name).second;
-                if (goodName && (parameter.type == "any" || std::ranges::find(types, parameter.type) != types.end())) continue;
+                if (goodName && (parameter.type == "any" || IsFieldType(parameter.type))) continue;
                 Fail(function.id, -1, goodName ? "parameter_type" : "parameter_name", parameter.name);
                 return false;
             }
@@ -142,11 +146,9 @@ namespace {
 
         void Variables() {
             std::unordered_set<std::string> names;
-            const std::vector<std::string> types = LuaScriptCompiler::FieldTypeNames();
 
             for (const Variable& variable : graph.variables) {
-                // `enum` needs its options written out, which a Variable has no place for.
-                if (variable.type == "enum" || std::ranges::find(types, variable.type) == types.end()) {
+                if (!IsFieldType(variable.type)) {
                     Fail(INVALID_ID, -1, "variable_type", variable.name);
                     continue;
                 }
@@ -169,6 +171,15 @@ namespace {
                     else value = Literal(INVALID_ID, -1, variable.defaultValue);
                 }
 
+                if (variable.startsAs) {
+                    const std::optional<ScriptFieldType> type = LuaScriptCompiler::ParseFieldType(variable.type);
+                    if (!type || HoldsScriptReferences(*type) || !ScriptValueFits(*variable.startsAs, *type)) {
+                        Fail(INVALID_ID, -1, "variable_default", variable.name);
+                        continue;
+                    }
+                    value = StartingValue(*type, *variable.startsAs);
+                }
+
                 if (variable.isPublic) Line(INVALID_ID, "public " + variable.type + " " + variable.name + (value.empty() ? "" : " = " + value));
                 else {
                     if (value.empty()) value = EmptyValue(InputType(graph, VariableRef{variable.id}));
@@ -177,11 +188,43 @@ namespace {
             }
         }
 
+        // As a public field's starting value is written: plain, with no expressions.
+        static std::string StartingValue(const ScriptFieldType& type, const ScriptValue& value) {
+            const auto number = [](const float n) {
+                char buffer[64];
+                return std::string(buffer, std::to_chars(buffer, buffer + sizeof(buffer), std::isfinite(n) ? n : 0.0f).ptr);
+            };
+            if (const float* n = std::get_if<float>(&value)) return number(*n);
+            if (const bool* b = std::get_if<bool>(&value)) return *b ? "true" : "false";
+            if (const std::string* text = std::get_if<std::string>(&value)) return Quoted(*text);
+            if (const Vector2* v = std::get_if<Vector2>(&value)) return "Vector2(" + number(v->x) + ", " + number(v->y) + ")";
+            if (const Vector3* v = std::get_if<Vector3>(&value)) return "Vector3(" + number(v->x) + ", " + number(v->y) + ", " + number(v->z) + ")";
+            if (const Vector4* v = std::get_if<Vector4>(&value))
+                return "Vector4(" + number(v->x) + ", " + number(v->y) + ", " + number(v->z) + ", " + number(v->w) + ")";
+            if (const int* n = std::get_if<int>(&value)) {
+                if (type.type != ScriptValueType::Enum) return std::to_string(*n);
+                const auto option = std::ranges::find(type.enumOptions, *n, &ScriptEnumOption::value);
+                const std::string& name = option != type.enumOptions.end() ? option->name : type.enumOptions.front().name;
+                return type.typeName == "Key" ? "Key." + name : name;
+            }
+
+            std::string code;
+            if (const ScriptListValue* list = std::get_if<ScriptListValue>(&value))
+                for (const ScriptListItem& item : list->items) code += (code.empty() ? "" : ", ") + StartingValue(type.arguments[0], item.value);
+            if (const ScriptDictionaryValue* dictionary = std::get_if<ScriptDictionaryValue>(&value))
+                for (auto entry = dictionary->entries.begin(); entry != dictionary->entries.end(); ++entry) {
+                    if (std::ranges::find(dictionary->entries.begin(), entry, entry->key, &ScriptDictionaryEntry::key) != entry) continue; // the first counts
+                    code += (code.empty() ? "[" : ", [") + StartingValue(type.arguments[0], entry->key) + "] = " + StartingValue(type.arguments[1], entry->value);
+                }
+            return "{" + code + "}";
+        }
+
         // What a public field of the type starts as.
         static std::string EmptyValue(const std::string& type) {
             if (type == "number") return "0";
             if (type == "boolean") return "false";
             if (type == "string") return "\"\"";
+            if (LuaScriptCompiler::SplitContainerType(type)) return "{}";
             if (type.starts_with("Vector")) return type + "()";
             return "nil";
         }
@@ -322,6 +365,20 @@ namespace {
         }
 
         std::string Arguments(const Block& block, const BlockDef& def) {
+            if (def.inPairs) {
+                std::string entries;
+                for (std::size_t i = 0; i < block.inputs.size(); i += 2) {
+                    if (IsBlankInPair(block, i)) {
+                        if (!IsBlankInPair(block, i + 1)) Fail(block.id, static_cast<int>(i), "missing_input", "key");
+                        continue;
+                    }
+                    entries += entries.empty() ? "[" : ", [";
+                    entries += InputCode(block, i) + "] = ";
+                    entries += InputCode(block, i + 1);
+                }
+                return entries;
+            }
+
             // A dropdown picks which function it is, it isn't passed.
             std::vector<std::size_t> passed;
             for (std::size_t i = static_cast<std::size_t>(def.firstArgument); i < std::max(SlotCount(graph, block), block.inputs.size()); ++i)

@@ -180,7 +180,8 @@ namespace {
         {ToggleableComponent::UI_SPRITE, "ui_sprite"},
         {ToggleableComponent::PATHFINDER, "pathfinder"},
         {ToggleableComponent::MONSTER_AI, "monster_ai"},
-        {ToggleableComponent::PARTICLE_EMITTER, "particle_emitter"}
+        {ToggleableComponent::PARTICLE_EMITTER, "particle_emitter"},
+        {ToggleableComponent::LIGHT, "light"}
     };
 
     constexpr std::pair<PathfinderAction, const char*> kPathfinderActionNames[] = {
@@ -255,6 +256,7 @@ namespace {
         {FieldComponent::MODEL, "model"},
         {FieldComponent::FLIPBOOK, "flipbook"},
         {FieldComponent::MODEL_ANIMATION, "model_animation"},
+        {FieldComponent::LIGHT, "light"},
         {FieldComponent::UI_TRANSFORM, "ui_transform"},
         {FieldComponent::UI_SPRITE, "ui_sprite"},
         {FieldComponent::UI_TEXT, "ui_text"},
@@ -270,7 +272,9 @@ namespace {
         {PayloadDispatchEntitySetField::SET, "set"},
         {PayloadDispatchEntitySetField::ADD, "add"},
         {PayloadDispatchEntitySetField::MULTIPLY, "multiply"},
-        {PayloadDispatchEntitySetField::TOGGLE, "toggle"}
+        {PayloadDispatchEntitySetField::TOGGLE, "toggle"},
+        {PayloadDispatchEntitySetField::SUBTRACT, "subtract"},
+        {PayloadDispatchEntitySetField::DIVIDE, "divide"}
     };
 
     constexpr std::pair<PayloadDispatchSetUIText::Part, const char*> kUITextPartNames[] = {
@@ -530,6 +534,9 @@ namespace {
             j["lockedMessage"] = payload.lockedMessage;
             j["lockedMessageDuration"] = payload.lockedMessageDuration;
             j["lockedMessageColor"] = {payload.lockedMessageColor.x, payload.lockedMessageColor.y, payload.lockedMessageColor.z};
+            j["lockedMessageTemplate"] = payload.lockedMessageTemplate;
+            j["overrideLockedDuration"] = payload.overrideLockedDuration;
+            j["overrideLockedColor"] = payload.overrideLockedColor;
             j["pathfindersCanOpen"] = payload.pathfindersCanOpen;
         }
 
@@ -567,6 +574,9 @@ namespace {
             j["lockedMessage"] = payload.lockedMessage;
             j["lockedMessageDuration"] = payload.lockedMessageDuration;
             j["lockedMessageColor"] = {payload.lockedMessageColor.x, payload.lockedMessageColor.y, payload.lockedMessageColor.z};
+            j["lockedMessageTemplate"] = payload.lockedMessageTemplate;
+            j["overrideLockedDuration"] = payload.overrideLockedDuration;
+            j["overrideLockedColor"] = payload.overrideLockedColor;
         }
 
         if constexpr (std::is_same_v<Payload, PayloadDispatchSectorRaiseStairs>) {
@@ -593,6 +603,7 @@ namespace {
             j["componentIndex"] = payload.componentIndex;
             j["field"] = payload.field;
             j["operation"] = EnumName(kSetFieldOperationNames, payload.operation);
+            j["channels"] = payload.channels;
             j["fromVariable"] = payload.fromVariable;
             j["variable"] = payload.variable;
             j["number"] = {payload.value.number.x, payload.value.number.y, payload.value.number.z, payload.value.number.w};
@@ -662,6 +673,9 @@ namespace {
             j["text"] = payload.text;
             j["duration"] = payload.duration;
             j["color"] = {payload.color.x, payload.color.y, payload.color.z};
+            j["messageTemplate"] = payload.messageTemplate;
+            j["overrideDuration"] = payload.overrideDuration;
+            j["overrideColor"] = payload.overrideColor;
         }
 
         if constexpr (std::is_same_v<Payload, PayloadDispatchRelay> || std::is_same_v<Payload, PayloadDispatchResetEvent>)
@@ -871,6 +885,10 @@ namespace {
             ReadOptional(j, "lockedMessage", payload.lockedMessage);
             ReadOptional(j, "lockedMessageDuration", payload.lockedMessageDuration);
             ReadOptionalVector3(j, "lockedMessageColor", payload.lockedMessageColor);
+            ReadOptional(j, "lockedMessageTemplate", payload.lockedMessageTemplate);
+            // Saved before templates: the duration and colour are its own.
+            payload.overrideLockedDuration = j.value("overrideLockedDuration", true);
+            payload.overrideLockedColor = j.value("overrideLockedColor", true);
             ReadOptional(j, "lockedByState", payload.lockedByState);
             ReadOptional(j, "pathfindersCanOpen", payload.pathfindersCanOpen);
         }
@@ -909,6 +927,10 @@ namespace {
             ReadOptional(j, "lockedMessage", payload.lockedMessage);
             ReadOptional(j, "lockedMessageDuration", payload.lockedMessageDuration);
             ReadOptionalVector3(j, "lockedMessageColor", payload.lockedMessageColor);
+            ReadOptional(j, "lockedMessageTemplate", payload.lockedMessageTemplate);
+            // Saved before templates: the duration and colour are its own.
+            payload.overrideLockedDuration = j.value("overrideLockedDuration", true);
+            payload.overrideLockedColor = j.value("overrideLockedColor", true);
         }
 
         if constexpr (std::is_same_v<Payload, PayloadDispatchSectorRaiseStairs>) {
@@ -935,6 +957,7 @@ namespace {
             ReadOptional(j, "componentIndex", payload.componentIndex);
             ReadOptional(j, "field", payload.field);
             ReadOptionalEnum(j, "operation", kSetFieldOperationNames, payload.operation);
+            ReadOptional(j, "channels", payload.channels); // none in older levels: all of them
             ReadOptional(j, "fromVariable", payload.fromVariable);
             ReadOptional(j, "variable", payload.variable);
             if (j.contains("number")) {
@@ -1007,6 +1030,10 @@ namespace {
             ReadOptional(j, "text", payload.text);
             ReadOptional(j, "duration", payload.duration);
             ReadOptionalVector3(j, "color", payload.color);
+            ReadOptional(j, "messageTemplate", payload.messageTemplate);
+            // Saved before templates: the duration and colour are its own.
+            payload.overrideDuration = j.value("overrideDuration", true);
+            payload.overrideColor = j.value("overrideColor", true);
         }
 
         if constexpr (std::is_same_v<Payload, PayloadDispatchRelay> || std::is_same_v<Payload, PayloadDispatchResetEvent>)

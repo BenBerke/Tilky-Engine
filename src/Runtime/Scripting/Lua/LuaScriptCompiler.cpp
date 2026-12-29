@@ -16,6 +16,7 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdlib>
+#include <map>
 #include <optional>
 #include <unordered_set>
 
@@ -185,7 +186,8 @@ namespace {
         ScriptAssetKind assetKind = ScriptAssetKind::Texture; // type == Asset only
     };
 
-    // `enum(A, B, C)` and `Key` are handled on top of this table - see ParseType.
+    // `enum(A, B, C)`, `Key`, `Dictionary<K, V>` and `Type[]` are handled on top
+    // of this table - see ReadType.
     const std::vector<FieldTypeDef>& FieldTypes() {
         static const std::vector<FieldTypeDef> types = {
             {"int",              ScriptValueType::Int,       ""},
@@ -222,6 +224,8 @@ namespace {
             {"Pathfinder",       ScriptValueType::Component, "Pathfinder",       CMP_PATHFINDER},
             {"MonsterAI",        ScriptValueType::Component, "MonsterAI",        CMP_MONSTER_AI},
             {"ParticleEmitter",  ScriptValueType::Component, "ParticleEmitter",  CMP_PARTICLE_EMITTER},
+            {"Light",            ScriptValueType::Component, "Light",            CMP_LIGHT},
+            {"Dictionary",       ScriptValueType::Dictionary, ""},
         };
         return types;
     }
@@ -243,9 +247,8 @@ namespace {
     struct Declaration {
         std::string keyword;
         std::vector<AttributeUse> attributes;
-        const FieldTypeDef* type = nullptr;
+        ScriptFieldType type;
         std::string typeName;
-        std::vector<ScriptEnumOption> enumOptions;
         std::string name;
         ScriptValue defaultValue;
         std::string luaValue; // what `name` is assigned in the compiled Lua
@@ -330,11 +333,8 @@ namespace {
 
         ScriptPublicField field;
         field.name = declaration.name;
-        field.type = declaration.type->type;
-        field.componentType = declaration.type->componentType;
-        field.assetKind = declaration.type->assetKind;
+        static_cast<ScriptFieldType&>(field) = declaration.type;
         field.isPrivate = isPrivate;
-        field.enumOptions = declaration.enumOptions;
         field.defaultValue = declaration.defaultValue;
         field.displayName = LuaScriptCompiler::DisplayNameFromIdentifier(declaration.name);
 
@@ -412,24 +412,14 @@ namespace {
         return options;
     }
 
-    ScriptValue ZeroValue(const ScriptValueType type, const std::vector<ScriptEnumOption>& enumOptions) {
-        switch (type) {
-            case ScriptValueType::Int:       return ScriptValue{0};
-            case ScriptValueType::Float:     return ScriptValue{0.0f};
-            case ScriptValueType::Bool:      return ScriptValue{false};
-            case ScriptValueType::String:    return ScriptValue{std::string{}};
-            case ScriptValueType::Vector2:   return ScriptValue{Vector2{0.0f, 0.0f}};
-            case ScriptValueType::Vector3:   return ScriptValue{Vector3{0.0f, 0.0f, 0.0f}};
-            case ScriptValueType::Vector4:   return ScriptValue{Vector4{0.0f, 0.0f, 0.0f, 0.0f}};
-            case ScriptValueType::Enum:      return ScriptValue{enumOptions.empty() ? 0 : enumOptions.front().value};
-            case ScriptValueType::Entity:    return ScriptValue{EntityRefValue{}};
-            case ScriptValueType::Component: return ScriptValue{ComponentRefValue{}};
-            case ScriptValueType::Behaviour: return ScriptValue{BehaviourRefValue{}};
-            case ScriptValueType::Asset:     return ScriptValue{AssetRefValue{}};
-            case ScriptValueType::Wall:      return ScriptValue{WallRefValue{}};
-            case ScriptValueType::Sector:    return ScriptValue{SectorRefValue{}};
-        }
-        return ScriptValue{0};
+    bool IsContainer(const ScriptFieldType& type) { return type.type == ScriptValueType::List || type.type == ScriptValueType::Dictionary; }
+
+    // The type as one writes it, without an enum's options.
+    std::string WrittenType(const ScriptFieldType& type) {
+        if (type.type == ScriptValueType::List) return WrittenType(type.arguments[0]) + "[]";
+        if (type.type == ScriptValueType::Dictionary)
+            return "Dictionary<" + WrittenType(type.arguments[0]) + ", " + WrittenType(type.arguments[1]) + ">";
+        return type.typeName;
     }
 
     // Body of a short string literal with the common escapes resolved.
@@ -465,6 +455,14 @@ namespace {
             FindIfExpressions();
             ComputeLineStarts();
             ComputeTopLevel();
+        }
+
+        // The source as one type and nothing else.
+        [[nodiscard]] std::optional<ScriptFieldType> WholeType() const {
+            ScriptFieldType type;
+            std::size_t i = 0;
+            if (ReadType(i, type) || i != tokens.size()) return std::nullopt;
+            return type;
         }
 
         Result Run() {
@@ -871,8 +869,8 @@ namespace {
                     i = NextLine(i, tokens.size());
                     continue;
                 }
-                if (IsPlainName(i) && IsPlainName(i + 1) && LineOf(i + 1) == LineOf(i)) {
-                    i = CompileField(i, info, context) + 1;
+                if (const std::size_t name = TypeEnd(i) + 1; IsPlainName(i) && IsPlainName(name) && LineOf(name) == LineOf(i)) {
+                    i = CompileField(i, name, info, context) + 1;
                     continue;
                 }
 
@@ -906,11 +904,30 @@ namespace {
                 || std::ranges::any_of(info.methods, [&](const auto& m) { return m.name == name; });
         }
 
+        // The last token of a class field's type at `i`: past a dictionary's
+        // <...> and a list's []. The types in it can be classes, so they aren't checked.
+        [[nodiscard]] std::size_t TypeEnd(const std::size_t i) const {
+            std::size_t last = i;
+            if (IsWord(i, "Dictionary") && IsSymbol(i + 1, "<")) {
+                int depth = 0;
+                for (std::size_t j = i + 1; j < tokens.size() && LineOf(j) == LineOf(i); ++j) {
+                    if (IsSymbol(j, "<")) ++depth;
+                    else if (IsSymbol(j, ">")) --depth;
+                    else if (IsSymbol(j, ">>")) depth -= 2;
+                    if (depth > 0) continue;
+                    last = j;
+                    break;
+                }
+            }
+            while (IsSymbol(last + 1, "[") && IsSymbol(last + 2, "]")) last += 2;
+            return last;
+        }
+
         // `Type name [= default]` at `typeIndex`. Returns its last token.
-        std::size_t CompileField(const std::size_t typeIndex, LuaScriptCompiler::ClassInfo& info, CompileContext& context) {
-            const std::size_t nameIndex = typeIndex + 1;
+        std::size_t CompileField(const std::size_t typeIndex, const std::size_t nameIndex, LuaScriptCompiler::ClassInfo& info, CompileContext& context) {
             const int line = LineOf(typeIndex);
-            const std::string typeName(Text(typeIndex));
+            const std::string typeName(Span(typeIndex, nameIndex - 1));
+            const bool isContainer = nameIndex > typeIndex + 1;
             const std::string name(Text(nameIndex));
 
             std::size_t last = nameIndex;
@@ -939,7 +956,7 @@ namespace {
             info.fields.push_back({typeName, name, line});
 
             const FieldTypeDef* type = FindFieldType(typeName);
-            const ScriptValueType valueType = type != nullptr ? type->type : ScriptValueType::Entity; // Entity: "anything nil by default"
+            const ScriptValueType valueType = type != nullptr && !isContainer ? type->type : ScriptValueType::Entity; // Entity: "anything nil by default"
 
             if (first == npos) {
                 std::string value;
@@ -954,6 +971,7 @@ namespace {
                     case ScriptValueType::Vector4: value = "nil, function() return Vector4(0, 0, 0, 0) end"; break;
                     default: break; // nil
                 }
+                if (isContainer) value = "nil, function() return {} end";
                 Replace(tokens[typeIndex].begin, tokens[nameIndex].end,
                         value.empty() ? std::string() : fmt::format("__field(\"{}\", {})", name, value));
                 return last;
@@ -1282,15 +1300,16 @@ namespace {
                 if (!valueLast) return;
                 last = *valueLast;
             } else {
-                declaration.defaultValue = ZeroValue(declaration.type->type, declaration.enumOptions);
-                declaration.luaValue = "nil";
+                declaration.defaultValue = EmptyScriptValue(declaration.type);
+                declaration.luaValue = IsContainer(declaration.type) ? "{}" : "nil";
             }
 
             std::string lua = keyword.compile(declaration, context);
             if (lua.empty()) return;
 
             context.result.declarations.push_back({
-                keywordName, declaration.typeName, std::string(declaration.type->luaType), declaration.name, line, hidden
+                keywordName, declaration.typeName, IsContainer(declaration.type) ? LuaScriptCompiler::LuaTypeOf(declaration.type)
+                    : std::string(FindFieldType(declaration.typeName)->luaType), declaration.name, line, hidden
             });
             Replace(tokens[startIndex].begin, tokens[last].end, std::move(lua));
         }
@@ -1491,62 +1510,123 @@ namespace {
             return false;
         }
 
-        // Reads the type at `i` (and `enum(...)`'s options); leaves `i` after it.
-        bool ParseType(std::size_t& i, Declaration& declaration, CompileContext& context) {
-            declaration.type = FindFieldType(Text(i));
-            declaration.typeName = std::string(Text(i));
-            const int line = declaration.line;
+        // Reads the type at `i` into `type`; leaves `i` after it. An error if
+        // there is no type there.
+        std::optional<std::string> ReadType(std::size_t& i, ScriptFieldType& type) const {
+            bool halfClosed = false;
+            return ReadType(i, type, halfClosed);
+        }
+
+        // `halfClosed`: the first half of the `>>` at `i` closed the inner of
+        // two dictionaries.
+        std::optional<std::string> ReadType(std::size_t& i, ScriptFieldType& type, bool& halfClosed) const {
+            const FieldTypeDef* def = i < tokens.size() ? FindFieldType(Text(i)) : nullptr;
+            if (def == nullptr) return i < tokens.size() ? fmt::format("unknown type '{}'", Text(i)) : std::string("expected a type");
+
+            type = {};
+            type.type = def->type;
+            type.typeName = std::string(def->name);
+            type.componentType = def->componentType;
+            type.assetKind = def->assetKind;
             ++i;
 
-            if (declaration.typeName == "Key") {
-                declaration.enumOptions = KeyOptions();
-            } else if (declaration.typeName == "enum") {
-                if (!IsSymbol(i, "(") || match[i] == npos) {
-                    context.Error(line, "enum needs its options: enum(OptionA, OptionB, ...)");
-                    return false;
-                }
+            if (type.typeName == "Key") {
+                type.enumOptions = KeyOptions();
+            } else if (type.typeName == "enum") {
+                if (!IsSymbol(i, "(") || match[i] == npos) return "enum needs its options: enum(OptionA, OptionB, ...)";
 
                 for (const std::string& option : Arguments(i)) {
                     const bool validName = !option.empty() && IsNameStart(option.front())
                         && std::ranges::all_of(option, IsNameChar) && !IsLuaKeyword(option);
-                    if (!validName) {
-                        context.Error(line, fmt::format("enum option '{}' is not a valid name", option));
-                        return false;
-                    }
-                    if (std::ranges::any_of(declaration.enumOptions, [&](const ScriptEnumOption& o) { return o.name == option; })) {
-                        context.Error(line, fmt::format("enum option '{}' is listed twice", option));
-                        return false;
-                    }
-                    declaration.enumOptions.push_back({option, static_cast<int>(declaration.enumOptions.size())});
+                    if (!validName) return fmt::format("enum option '{}' is not a valid name", option);
+                    if (std::ranges::any_of(type.enumOptions, [&](const ScriptEnumOption& o) { return o.name == option; }))
+                        return fmt::format("enum option '{}' is listed twice", option);
+                    type.enumOptions.push_back({option, static_cast<int>(type.enumOptions.size())});
                 }
 
-                if (declaration.enumOptions.empty()) {
-                    context.Error(line, "enum needs at least one option");
-                    return false;
-                }
+                if (type.enumOptions.empty()) return "enum needs at least one option";
                 i = match[i] + 1;
+            } else if (type.type == ScriptValueType::Dictionary) {
+                static constexpr const char* kShape = "a dictionary needs its key and value types: Dictionary<string, number>";
+                type.typeName.clear();
+                type.arguments.resize(2);
+
+                if (!IsSymbol(i, "<")) return kShape;
+                ++i;
+                if (auto error = ReadType(i, type.arguments[0], halfClosed)) return error;
+                const ScriptValueType key = type.arguments[0].type;
+                if (key != ScriptValueType::String && key != ScriptValueType::Int && key != ScriptValueType::Enum)
+                    return "a dictionary's keys must be string, int, enum(...) or Key";
+                if (halfClosed || !IsSymbol(i, ",")) return kShape;
+                ++i;
+                if (auto error = ReadType(i, type.arguments[1], halfClosed)) return error;
+
+                if (halfClosed) {
+                    halfClosed = false;
+                    ++i;
+                }
+                else if (IsSymbol(i, ">>")) halfClosed = true;
+                else if (IsSymbol(i, ">")) ++i;
+                else return kShape;
             }
 
-            if (IsSymbol(i, "[") && IsSymbol(i + 1, "]")) {
-                context.Error(line, "list/array fields are not supported yet");
+            while (!halfClosed && IsSymbol(i, "[") && IsSymbol(i + 1, "]")) {
+                ScriptFieldType list;
+                list.type = ScriptValueType::List;
+                list.arguments.push_back(std::move(type));
+                type = std::move(list);
+                i += 2;
+            }
+            return std::nullopt;
+        }
+
+        bool ParseType(std::size_t& i, Declaration& declaration, CompileContext& context) const {
+            if (const std::optional<std::string> error = ReadType(i, declaration.type)) {
+                context.Error(declaration.line, *error);
                 return false;
             }
+            declaration.typeName = WrittenType(declaration.type);
             return true;
         }
 
         // Parses the literal after `=` at `first` into the declaration's
         // default. Returns the literal's last token, or nullopt after an error.
-        std::optional<std::size_t> ParseDefault(const std::size_t first, Declaration& declaration, CompileContext& context) {
-            const int line = declaration.line;
-            const ScriptValueType type = declaration.type->type;
-            const std::string& typeName = declaration.typeName;
+        std::optional<std::size_t> ParseDefault(const std::size_t first, Declaration& declaration, CompileContext& context) const {
+            std::map<std::size_t, std::string> enumNumbers;
+            const std::optional<std::size_t> last = ParseValue(first, declaration.type, declaration, declaration.defaultValue, enumNumbers, false, context);
+            if (!last) return std::nullopt;
+
+            if (!IsContainer(declaration.type)) {
+                const auto number = enumNumbers.find(first);
+                declaration.luaValue = number != enumNumbers.end() ? number->second : std::string(Span(first, *last));
+                return last;
+            }
+
+            // On one line: Replace adds the line breaks that were in it. Comments go.
+            for (std::size_t i = first; i <= *last; ++i) {
+                const auto number = enumNumbers.find(i);
+                if (i > first) declaration.luaValue += ' ';
+                declaration.luaValue += number != enumNumbers.end() ? number->second : std::string(Text(i));
+            }
+            return last;
+        }
+
+        // One literal of the type, at `first`. `inside`: in the braces of a
+        // list or dictionary. `enumNumbers` gets the tokens that are an enum's
+        // option, with its number: that is what scripts see.
+        std::optional<std::size_t> ParseValue(const std::size_t first, const ScriptFieldType& fieldType, const Declaration& declaration, ScriptValue& out,
+                                              std::map<std::size_t, std::string>& enumNumbers, const bool inside, CompileContext& context) const {
+            const int line = first < tokens.size() && inside ? LineOf(first) : declaration.line;
+            const ScriptValueType type = fieldType.type;
+            const std::string& typeName = fieldType.typeName;
 
             const auto fail = [&](const std::string& expected) -> std::optional<std::size_t> {
-                context.Error(line, fmt::format("the default value of '{}' must be {}", declaration.name, expected));
+                context.Error(line, inside ? fmt::format("a value in '{}' must be {}", declaration.name, expected)
+                                           : fmt::format("the default value of '{}' must be {}", declaration.name, expected));
                 return std::nullopt;
             };
 
-            // Extent: [-] Number | String | Name{.Name}[(args)]
+            // Extent: [-] Number | String | Name{.Name}[(args)] | {...}
             std::size_t last = first;
             const bool negative = IsSymbol(first, "-");
             const std::size_t valueStart = negative ? first + 1 : first;
@@ -1556,18 +1636,23 @@ namespace {
                 last = valueStart;
                 while (IsSymbol(last + 1, ".") && IsPlainName(last + 2)) last += 2;
                 if (IsSymbol(last + 1, "(") && match[last + 1] != npos) last = match[last + 1];
+            } else if (IsContainer(fieldType) && IsSymbol(first, "{") && match[first] != npos) {
+                last = match[first];
             } else {
                 last = valueStart;
             }
 
             // Only a plain value: `= 15 * 2` would run fine but store 15 as the default.
-            if ((tokens.size() > last + 1 && tokens[last + 1].kind == TokenKind::Symbol && !IsSymbol(last + 1, ";") && !IsSymbol(last + 1, "::"))
+            const auto endsValue = [&](const std::size_t i) {
+                if (IsSymbol(i, ";") || IsSymbol(i, "::")) return true;
+                return inside && (IsSymbol(i, ",") || IsSymbol(i, "}") || IsSymbol(i, "]"));
+            };
+            if ((tokens.size() > last + 1 && tokens[last + 1].kind == TokenKind::Symbol && !endsValue(last + 1))
                 || IsWord(last + 1, "and") || IsWord(last + 1, "or"))
                 return fail("a plain value, not an expression");
 
             const TokenKind kind = tokens[valueStart].kind;
             const std::string_view value = Text(valueStart);
-            declaration.luaValue = std::string(Span(first, last));
 
             const auto numberAt = [&](const std::string& text, float& out) {
                 char* end = nullptr;
@@ -1583,25 +1668,25 @@ namespace {
                     const bool hex = text.starts_with("0x") || text.starts_with("0X");
                     const long parsed = std::strtol(text.c_str(), &end, hex ? 16 : 10);
                     if (end != text.c_str() + text.size()) return fail("a whole number");
-                    declaration.defaultValue = ScriptValue{static_cast<int>(negative ? -parsed : parsed)};
+                    out = ScriptValue{static_cast<int>(negative ? -parsed : parsed)};
                     break;
                 }
 
                 case ScriptValueType::Float: {
                     float parsed = 0.0f;
                     if (kind != TokenKind::Number || last != valueStart || !numberAt(std::string(value), parsed)) return fail("a number");
-                    declaration.defaultValue = ScriptValue{negative ? -parsed : parsed};
+                    out = ScriptValue{negative ? -parsed : parsed};
                     break;
                 }
 
                 case ScriptValueType::Bool:
                     if (negative || (value != "true" && value != "false") || last != valueStart) return fail("true or false");
-                    declaration.defaultValue = ScriptValue{value == "true"};
+                    out = ScriptValue{value == "true"};
                     break;
 
                 case ScriptValueType::String:
                     if (negative || kind != TokenKind::String) return fail("a string in quotes");
-                    declaration.defaultValue = ScriptValue{UnquoteString(value)};
+                    out = ScriptValue{UnquoteString(value)};
                     break;
 
                 case ScriptValueType::Vector2:
@@ -1621,9 +1706,9 @@ namespace {
                         if (!numberAt(text, components[c])) return fail(expected + " with plain numbers");
                     }
 
-                    if (size == 2) declaration.defaultValue = ScriptValue{Vector2{components[0], components[1]}};
-                    else if (size == 3) declaration.defaultValue = ScriptValue{Vector3{components[0], components[1], components[2]}};
-                    else declaration.defaultValue = ScriptValue{Vector4{components[0], components[1], components[2], components[3]}};
+                    if (size == 2) out = ScriptValue{Vector2{components[0], components[1]}};
+                    else if (size == 3) out = ScriptValue{Vector3{components[0], components[1], components[2]}};
+                    else out = ScriptValue{Vector4{components[0], components[1], components[2], components[3]}};
                     break;
                 }
 
@@ -1632,22 +1717,22 @@ namespace {
                         // Stays `Key.E` in the Lua; the Key table holds the number.
                         const bool shape = !negative && value == "Key" && last == valueStart + 2 && IsSymbol(valueStart + 1, ".");
                         const auto option = shape
-                            ? std::ranges::find(declaration.enumOptions, Text(last), &ScriptEnumOption::name)
-                            : declaration.enumOptions.end();
-                        if (option == declaration.enumOptions.end()) return fail("a key such as Key.E");
-                        declaration.defaultValue = ScriptValue{option->value};
+                            ? std::ranges::find(fieldType.enumOptions, Text(last), &ScriptEnumOption::name)
+                            : fieldType.enumOptions.end();
+                        if (option == fieldType.enumOptions.end()) return fail("a key such as Key.E");
+                        out = ScriptValue{option->value};
                         break;
                     }
 
                     std::vector<std::string> names;
-                    for (const ScriptEnumOption& option : declaration.enumOptions) names.push_back(option.name);
-                    const auto option = std::ranges::find(declaration.enumOptions, value, &ScriptEnumOption::name);
-                    if (negative || last != valueStart || option == declaration.enumOptions.end())
+                    for (const ScriptEnumOption& option : fieldType.enumOptions) names.push_back(option.name);
+                    const auto option = std::ranges::find(fieldType.enumOptions, value, &ScriptEnumOption::name);
+                    if (negative || last != valueStart || option == fieldType.enumOptions.end())
                         return fail(fmt::format("one of its options ({})", fmt::join(names, ", ")));
 
                     // Scripts see enum fields as numbers: `mode = Patrol` compiles to `mode = 1`.
-                    declaration.defaultValue = ScriptValue{option->value};
-                    declaration.luaValue = std::to_string(option->value);
+                    out = ScriptValue{option->value};
+                    enumNumbers[valueStart] = std::to_string(option->value);
                     break;
                 }
 
@@ -1659,8 +1744,55 @@ namespace {
                 case ScriptValueType::Sector:
                     if (negative || value != "nil" || last != valueStart)
                         return fail("nil (pick the " + typeName + " in the Inspector)");
-                    declaration.defaultValue = ZeroValue(type, declaration.enumOptions);
+                    out = EmptyScriptValue(fieldType);
                     break;
+
+                case ScriptValueType::List: {
+                    if (!IsSymbol(first, "{") || match[first] == npos) return fail("a list in braces: {...}");
+                    ScriptListValue list;
+                    for (std::size_t i = first + 1; i < last;) {
+                        ScriptValue item;
+                        const std::optional<std::size_t> itemLast = ParseValue(i, fieldType.arguments[0], declaration, item, enumNumbers, true, context);
+                        if (!itemLast) return std::nullopt;
+                        list.items.push_back({std::move(item)});
+                        i = *itemLast + 1;
+                        if (i < last && !IsSymbol(i, ",") && !IsSymbol(i, ";")) return fail("a list with commas between its values");
+                        ++i;
+                    }
+                    out = std::move(list);
+                    break;
+                }
+
+                case ScriptValueType::Dictionary: {
+                    static constexpr const char* kShape = "a dictionary in braces: {name = value} or {[key] = value}";
+                    if (!IsSymbol(first, "{") || match[first] == npos) return fail(kShape);
+                    const ScriptFieldType& keyType = fieldType.arguments[0];
+                    ScriptDictionaryValue dictionary;
+                    for (std::size_t i = first + 1; i < last;) {
+                        ScriptDictionaryEntry entry;
+                        if (IsSymbol(i, "[") && match[i] != npos) {
+                            const std::optional<std::size_t> keyLast = ParseValue(i + 1, keyType, declaration, entry.key, enumNumbers, true, context);
+                            if (!keyLast) return std::nullopt;
+                            if (*keyLast + 1 != match[i]) return fail(kShape);
+                            i = match[i] + 1;
+                        }
+                        else if (IsPlainName(i) && keyType.type == ScriptValueType::String) entry.key = std::string(Text(i++));
+                        else return fail(keyType.type == ScriptValueType::String ? kShape : "a dictionary with its keys in brackets: {[key] = value}");
+
+                        if (!IsSymbol(i, "=")) return fail(kShape);
+                        const std::optional<std::size_t> valueLast = ParseValue(i + 1, fieldType.arguments[1], declaration, entry.value, enumNumbers, true, context);
+                        if (!valueLast) return std::nullopt;
+                        if (std::ranges::find(dictionary.entries, entry.key, &ScriptDictionaryEntry::key) != dictionary.entries.end())
+                            return fail("a dictionary with every key only once");
+                        dictionary.entries.push_back(std::move(entry));
+
+                        i = *valueLast + 1;
+                        if (i < last && !IsSymbol(i, ",") && !IsSymbol(i, ";")) return fail("a dictionary with commas between its entries");
+                        ++i;
+                    }
+                    out = std::move(dictionary);
+                    break;
+                }
             }
 
             return last;
@@ -2077,6 +2209,38 @@ namespace LuaScriptCompiler {
         for (const DeclarationKeyword& keyword : DeclarationKeywords()) names.emplace_back(keyword.name);
         names.emplace_back(kHiddenKeyword);
         return names;
+    }
+
+    std::optional<ScriptFieldType> ParseFieldType(const std::string_view type) { return Compiler(type).WholeType(); }
+
+    std::string LuaTypeOf(const ScriptFieldType& type) {
+        switch (type.type) {
+            case ScriptValueType::Int:
+            case ScriptValueType::Float:
+            case ScriptValueType::Enum:   return "number";
+            case ScriptValueType::Bool:   return "boolean";
+            case ScriptValueType::String:
+            case ScriptValueType::Asset:  return "string";
+            case ScriptValueType::List:   return LuaTypeOf(type.arguments[0]) + "[]";
+            case ScriptValueType::Dictionary:
+                return "Dictionary<" + LuaTypeOf(type.arguments[0]) + ", " + LuaTypeOf(type.arguments[1]) + ">";
+            default: break;
+        }
+        const FieldTypeDef* def = FindFieldType(type.typeName);
+        return def != nullptr ? std::string(def->luaType) : "any";
+    }
+
+    std::optional<ContainerParts> SplitContainerType(const std::string_view type) {
+        if (type.ends_with("[]")) return ContainerParts{{}, std::string(type.substr(0, type.size() - 2))};
+
+        static constexpr std::string_view kStart = "Dictionary<";
+        if (!type.starts_with(kStart) || !type.ends_with('>')) return std::nullopt;
+        const std::string_view inner = type.substr(kStart.size(), type.size() - kStart.size() - 1);
+        const std::size_t comma = inner.find(','); // a key has none in it
+        if (comma == std::string_view::npos) return std::nullopt;
+        std::string_view value = inner.substr(comma + 1);
+        while (value.starts_with(' ')) value.remove_prefix(1);
+        return ContainerParts{std::string(inner.substr(0, comma)), std::string(value)};
     }
 
     std::vector<std::string> FieldTypeNames() {

@@ -1,4 +1,4 @@
-g# Monster AI
+# Monster AI
 
 **Inspector name:** Monster AI · **Lua:** `entity.monsterAI` · **Public field type:** `MonsterAI`
 
@@ -91,7 +91,7 @@ run the Monster AI dispatch's **Hurt** action:
 
 ### Dying
 
-When **Health** reaches 0, through `Hurt`, a script or a Set Field, this is what happens:
+When **Health** reaches 0, through `Hurt`, a script or a Change Component Field, this is what happens:
 
 - It stops thinking, and its Pathfinder is switched off even with **Drive Pathfinder** unticked. A
   flyer with a Rigidbody falls.
@@ -207,7 +207,7 @@ instigator, and what the event's tag filter checks.
 
 The **Monster AI** dispatch has these actions: Wake On Player, Wake On Instigator, Wake On Entity,
 Sleep, and Hurt (the instigator is the attacker, with a **Damage** field). **Noise Alert** works on any object, and its target
-is the player, the instigator or the entity it's on. Every number above also has a **Set Field**
+is the player, the instigator or the entity it's on. Every number above also has a **Change Component Field**
 entry, and the component has an **Enable / Disable Component** entry.
 
 ## Scripting

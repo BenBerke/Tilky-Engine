@@ -158,6 +158,7 @@ With no default, a field starts as:
 | `bool`, `boolean` | `false` |
 | `string` | `""` |
 | `Vector2`, `Vector3`, `Vector4` | a zero vector, a new one for each object |
+| `T[]`, `Dictionary<K, V>` ([lists and dictionaries](Script.md#lists-and-dictionaries)) | an empty one, a new one for each object |
 | anything else | `nil` |
 
 The type can be any [public field type](Script.md#types), `table`, `any`, or the name of a class.
