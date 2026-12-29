@@ -83,6 +83,7 @@ namespace ImGuiDrawFunctions {
     // Where the value column starts, from the cursor.
     float ValueColumnOffset();
     // Draws `label` and moves to the value column; the next item fills it.
+    // With nothing to show ("##x") there is no label column.
     void RowLabel(const char *label);
     // The same, returning "##label" for the widget's own (hidden) label:
     // ImGui::DragFloat(LabelRow(Get("...")).c_str(), &value).
@@ -190,9 +191,25 @@ namespace ImGuiDrawFunctions {
     // Its file is getting the same change: the open copy follows. `edit` gets a level with only its sector.
     void EditOpenSectorPreset(const std::function<void(Level&)>& edit);
 
+    // A dropdown over the project's message templates. `levelOption` adds
+    // "Level Default" (LEVEL_MESSAGE_TEMPLATE) at the top. True when changed.
+    bool DrawMessageTemplateCombo(const char *id, MessageTemplateID &messageTemplate, bool levelOption);
+
     // The ⋮ menu button the component cards use, `size` pixels square, at the
     // cursor. True when clicked.
     bool MenuDotsButton(const char *id, float size);
+
+    // A menu item with a tooltip, and the same in red for Delete / Remove.
+    bool MenuAction(const std::string &label, const char *tooltipKey = nullptr, bool enabled = true);
+    bool DangerMenuAction(const std::string &label, const char *tooltipKey = nullptr, bool enabled = true);
+
+    // A collapsible row inside a component: only the triangle, the caller draws
+    // the title over it. Open = ImGui::TreePop() is needed.
+    bool MiniHeader(const char *id);
+
+    // The field for a script value of any type, lists and dictionaries too.
+    // True if it changed.
+    bool DrawScriptValue(const ScriptFieldType &type, const std::string &label, ScriptValue &value);
 
     // The level's own Events and Dispatches sections (World Settings).
     void DrawLevelEventSections(Level &level, bool draggable);

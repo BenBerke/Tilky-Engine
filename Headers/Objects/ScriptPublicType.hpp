@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <variant>
 #include <vector>
@@ -37,7 +38,9 @@ enum class ScriptValueType : std::uint8_t {
     Behaviour,  // -> BehaviourRefValue (another script attached somewhere in the level)
     Asset,      // -> AssetRefValue (a path-based asset reference, e.g. a texture)
     Wall,       // -> WallRefValue
-    Sector      // -> SectorRefValue
+    Sector,     // -> SectorRefValue
+    List,       // -> ScriptListValue, `number[]`
+    Dictionary  // -> ScriptDictionaryValue, `Dictionary<string, number>`
 };
 
 // A serialized reference to an Entity, by stable ID only - or to a prefab,
@@ -104,6 +107,26 @@ struct SectorRefValue {
     friend bool operator==(const SectorRefValue&, const SectorRefValue&) = default;
 };
 
+struct ScriptListItem;
+struct ScriptDictionaryEntry;
+
+// The values of a `Type[]` field, in order. Lists and dictionaries can hold
+// each other to any depth; ForEachScriptValue below reaches everything inside.
+struct ScriptListValue {
+    std::vector<ScriptListItem> items;
+
+    friend bool operator==(const ScriptListValue& a, const ScriptListValue& b);
+};
+
+// The entries of a `Dictionary<Key, Value>` field, in the order the Inspector
+// shows them. A key is a string or an int (enum and Key too). While one is
+// being typed two entries can have the same key: scripts get the first.
+struct ScriptDictionaryValue {
+    std::vector<ScriptDictionaryEntry> entries;
+
+    friend bool operator==(const ScriptDictionaryValue& a, const ScriptDictionaryValue& b);
+};
+
 using ScriptValue = std::variant<
     int,
     float,
@@ -117,8 +140,44 @@ using ScriptValue = std::variant<
     BehaviourRefValue,
     AssetRefValue,
     WallRefValue,
-    SectorRefValue
+    SectorRefValue,
+    ScriptListValue,
+    ScriptDictionaryValue
 >;
+
+struct ScriptListItem {
+    ScriptValue value;
+
+    friend bool operator==(const ScriptListItem&, const ScriptListItem&) = default;
+};
+
+struct ScriptDictionaryEntry {
+    ScriptValue key;
+    ScriptValue value;
+
+    friend bool operator==(const ScriptDictionaryEntry&, const ScriptDictionaryEntry&) = default;
+};
+
+inline bool operator==(const ScriptListValue& a, const ScriptListValue& b) { return a.items == b.items; }
+inline bool operator==(const ScriptDictionaryValue& a, const ScriptDictionaryValue& b) { return a.entries == b.entries; }
+
+// Calls visit(value) for `value`, or for everything in it if it's a list or a
+// dictionary (keys too). What follows references or asset paths goes through
+// this, so it also finds the ones inside lists.
+template<typename Value, typename Visit>
+    requires std::is_same_v<std::remove_const_t<Value>, ScriptValue>
+void ForEachScriptValue(Value& value, Visit&& visit) {
+    if (auto* list = std::get_if<ScriptListValue>(&value)) {
+        for (auto& item : list->items) ForEachScriptValue(item.value, visit);
+    }
+    else if (auto* dictionary = std::get_if<ScriptDictionaryValue>(&value)) {
+        for (auto& entry : dictionary->entries) {
+            ForEachScriptValue(entry.key, visit);
+            ForEachScriptValue(entry.value, visit);
+        }
+    }
+    else visit(value);
+}
 
 // Which kind of file an Asset-typed field accepts: `public Texture t` or
 // `public FlipbookAsset f`. Picks the Inspector's drag-drop kind; the stored
@@ -137,14 +196,12 @@ struct ScriptEnumOption {
     int value = 0;
 };
 
-// One field of a script's schema, from its `public <Type> <name> = <value>`
-// declarations (see LuaScriptCompiler) - never by executing the script. This is intentionally plain data: the editor inspector, the
-// serializer, and the future LuaLS stub generator all read the same struct.
-struct ScriptPublicField {
-    std::string name;
-    ScriptValueType type;
-    ScriptValue defaultValue;
-    std::string displayName;
+// What a field holds, or the items of a list or dictionary.
+struct ScriptFieldType {
+    ScriptValueType type = ScriptValueType::Float;
+
+    // As written, for a type that isn't a list or dictionary: "number", "Key".
+    std::string typeName;
 
     // Only meaningful when type == Enum. Ordered name<->value table parsed
     // from the field's `enum(...)` type.
@@ -158,15 +215,77 @@ struct ScriptPublicField {
     // Only meaningful when type == Asset.
     ScriptAssetKind assetKind = ScriptAssetKind::Texture;
 
+    // List: the items' type. Dictionary: the keys' type, then the values'.
+    std::vector<ScriptFieldType> arguments;
+};
+
+// The value a new field or list item of the type starts with.
+[[nodiscard]] inline ScriptValue EmptyScriptValue(const ScriptFieldType& type) {
+    switch (type.type) {
+        case ScriptValueType::Int:        return 0;
+        case ScriptValueType::Float:      return 0.0f;
+        case ScriptValueType::Bool:       return false;
+        case ScriptValueType::String:     return std::string{};
+        case ScriptValueType::Vector2:    return Vector2{0.0f, 0.0f};
+        case ScriptValueType::Vector3:    return Vector3{0.0f, 0.0f, 0.0f};
+        case ScriptValueType::Vector4:    return Vector4{0.0f, 0.0f, 0.0f, 0.0f};
+        case ScriptValueType::Enum:       return type.enumOptions.empty() ? 0 : type.enumOptions.front().value;
+        case ScriptValueType::Entity:     return EntityRefValue{};
+        case ScriptValueType::Component:  return ComponentRefValue{};
+        case ScriptValueType::Behaviour:  return BehaviourRefValue{};
+        case ScriptValueType::Asset:      return AssetRefValue{};
+        case ScriptValueType::Wall:       return WallRefValue{};
+        case ScriptValueType::Sector:     return SectorRefValue{};
+        case ScriptValueType::List:       return ScriptListValue{};
+        case ScriptValueType::Dictionary: return ScriptDictionaryValue{};
+    }
+    return 0;
+}
+
+// Whether the type is, or holds, something only the Inspector can pick: an
+// Entity, a Texture... A script can't write one as a starting value.
+[[nodiscard]] inline bool HoldsScriptReferences(const ScriptFieldType& type) {
+    switch (type.type) {
+        case ScriptValueType::Entity:
+        case ScriptValueType::Component:
+        case ScriptValueType::Behaviour:
+        case ScriptValueType::Asset:
+        case ScriptValueType::Wall:
+        case ScriptValueType::Sector: return true;
+        default: break;
+    }
+    for (const ScriptFieldType& argument : type.arguments) if (HoldsScriptReferences(argument)) return true;
+    return false;
+}
+
+// Whether the value is of the type, with everything in it.
+[[nodiscard]] inline bool ScriptValueFits(const ScriptValue& value, const ScriptFieldType& type) {
+    if (value.index() != EmptyScriptValue(type).index()) return false;
+
+    if (const auto* list = std::get_if<ScriptListValue>(&value)) {
+        if (type.arguments.size() != 1) return false;
+        for (const ScriptListItem& item : list->items)
+            if (!ScriptValueFits(item.value, type.arguments[0])) return false;
+    }
+    if (const auto* dictionary = std::get_if<ScriptDictionaryValue>(&value)) {
+        if (type.arguments.size() != 2) return false;
+        for (const ScriptDictionaryEntry& entry : dictionary->entries)
+            if (!ScriptValueFits(entry.key, type.arguments[0]) || !ScriptValueFits(entry.value, type.arguments[1])) return false;
+    }
+    return true;
+}
+
+// One field of a script's schema, from its `public <Type> <name> = <value>`
+// declarations (see LuaScriptCompiler) - never by executing the script. This is intentionally plain data: the editor inspector, the
+// serializer, and the future LuaLS stub generator all read the same struct.
+struct ScriptPublicField : ScriptFieldType {
+    std::string name;
+    ScriptValue defaultValue;
+    std::string displayName;
+
     // Declared `expose` instead of `public`: shown in the Inspector, but other
     // scripts can't read or write it through a Behaviour reference.
     bool isPrivate = false;
-
-    // Reserved for future list/array field support (see the scripting
-    // redesign notes). Always false today - the schema parser recognizes and
-    // rejects `Type[]` declarations with an error instead of misinterpreting
-    // them as a single value of an unknown type.
-    bool isArray = false;
 };
 
 // The owner-agnostic, serialized half of one attached script: which script

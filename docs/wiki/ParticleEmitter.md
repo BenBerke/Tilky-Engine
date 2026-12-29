@@ -1,4 +1,4 @@
-   # Particle Emitter
+# Particle Emitter
 
 **Inspector name:** Particle Emitter · **Lua:** `entity.particleEmitter` · **Public field type:** `ParticleEmitter`
 
@@ -42,11 +42,11 @@ Loop off:  burst, 2 s of stream, ends
 
 ## Previewing it
 
-In the runtime editor, select the entity. Each Particle Emitter in the inspector has **Play** and **Stop** buttons. The game
+In the Scene view, select the entity. Each Particle Emitter in the inspector has **Play** and **Stop** buttons. The game
 isn't running there, so this runs just that emitter, exactly as the game would, with its collisions and stains.
 
 **Play** starts it from the beginning, and you can change its settings while it plays. Later particles use them. **Stop**
-removes everything that emitter made. Nothing a preview does is saved, and leaving the runtime editor ends every preview.
+removes everything that emitter made. Nothing a preview does is saved, and pressing Play ends every preview.
 
 A preview keeps going while you select something else, so reselect the entity to stop it. The buttons work on an emitter in
 a level, so to preview one of your effect prefabs, drag it into a level first.

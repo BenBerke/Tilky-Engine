@@ -239,7 +239,8 @@ namespace {
     template<typename T>
     void RemapRefs(T& component, const IdMap& map) {
         if constexpr (std::is_same_v<T, ComponentScript>) {
-            for (auto& [name, value] : component.publicValues) RemapScriptValue(value, map);
+            for (auto& [name, value] : component.publicValues)
+                ForEachScriptValue(value, [&map](ScriptValue& each) { RemapScriptValue(each, map); });
         }
         else if constexpr (std::is_same_v<T, ComponentFlipbook>) {
             // A world entity's flipbook drives a Sprite, a UI entity's a UI Sprite.

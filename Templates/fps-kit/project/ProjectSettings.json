@@ -390,5 +390,118 @@
         "doorTrackTexture": "Textures/Doors/DOORTRAK.png",
         "doorCeilingTexture": "Textures/Floors/FLAT20.png",
         "doorFloorTexture": "Textures/Floors/FLAT20.png"
+    },
+    "messageTemplates": {
+        "convertedLevelStyles": [
+            {
+                "style": {
+                    "align": "left",
+                    "anchor": "top_left",
+                    "background": false,
+                    "backgroundColor": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.6000000238418579
+                    ],
+                    "backgroundTexture": "",
+                    "fadeIn": 0.0,
+                    "fadeOut": 0.0,
+                    "font": "Fonts/Classic HUD.ttf",
+                    "fontSize": 34.0,
+                    "maxMessages": 5,
+                    "offset": [
+                        12.0,
+                        28.0
+                    ],
+                    "outline": false,
+                    "outlineColor": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        1.0
+                    ],
+                    "outlineThickness": 2.0,
+                    "padding": [
+                        16.0,
+                        8.0
+                    ],
+                    "shadow": true,
+                    "shadowColor": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.75
+                    ],
+                    "shadowOffset": [
+                        2.0,
+                        2.0
+                    ],
+                    "spacing": 8.0,
+                    "stack": false,
+                    "wrapWidth": 0.0
+                },
+                "template": 1
+            }
+        ],
+        "templates": [
+            {
+                "color": [
+                    1.0,
+                    1.0,
+                    1.0
+                ],
+                "duration": 3.0,
+                "id": 1,
+                "name": "Default",
+                "style": {
+                    "align": "left",
+                    "anchor": "top_left",
+                    "background": false,
+                    "backgroundColor": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.6000000238418579
+                    ],
+                    "backgroundTexture": "",
+                    "fadeIn": 0.0,
+                    "fadeOut": 0.0,
+                    "font": "Fonts/Classic HUD.ttf",
+                    "fontSize": 34.0,
+                    "maxMessages": 5,
+                    "offset": [
+                        12.0,
+                        28.0
+                    ],
+                    "outline": false,
+                    "outlineColor": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        1.0
+                    ],
+                    "outlineThickness": 2.0,
+                    "padding": [
+                        16.0,
+                        8.0
+                    ],
+                    "shadow": true,
+                    "shadowColor": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.75
+                    ],
+                    "shadowOffset": [
+                        2.0,
+                        2.0
+                    ],
+                    "spacing": 8.0,
+                    "stack": false,
+                    "wrapWidth": 0.0
+                }
+            }
+        ]
     }
 }

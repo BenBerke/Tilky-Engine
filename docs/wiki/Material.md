@@ -123,5 +123,5 @@ the material's window, or right-click the `.mat` in the Asset Browser and choose
 Use a material's path wherever a script names a picture:
 
 ```lua
-self.entity.sprite.northTextureFileName = "Materials/Brick Red.mat"
+entity.sprite.northTextureFileName = "Materials/Brick Red.mat"
 ```

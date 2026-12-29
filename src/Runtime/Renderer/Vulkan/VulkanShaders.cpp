@@ -1298,7 +1298,7 @@ void Vulkan::DrawVertices(const void* vertices, const size_t bytes, const uint32
     vkCmdDraw(commands, vertexCount, 1, 0, 0);
 }
 
-void Vulkan::ClearDepth() {
+void Vulkan::ClearDepth(const bool stencil) {
     VkCommandBuffer commands = Commands();
     if (!rendering) BeginRendering(false, {}, false);
     if (!rendering) return;
@@ -1306,7 +1306,7 @@ void Vulkan::ClearDepth() {
     const Target target = CurrentTarget();
 
     VkClearAttachment clear{};
-    clear.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    clear.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT | (stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
     clear.clearValue.depthStencil = {0.0f, 0};
 
     VkClearRect rect{};

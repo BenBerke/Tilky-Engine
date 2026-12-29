@@ -148,9 +148,10 @@ namespace {
     //   and it rises back at 1/8 of the gap per tic, speeding up by 1/4
     //   unit per tic every tic. It is never more than half the eye height
     //   below the body, so climbing stairs fast it can't fall behind.
-    // - Stepping down, Doom's player falls onto the lower step at 1 unit
-    //   per tic per tic. The body here is put on it at once, so the view
-    //   falls that way instead.
+    // - Stepping down is not Doom's, whose player falls off the step. With the
+    //   Player Controller's Stay On Steps the body is put on the lower one at
+    //   once and the view glides after it, faster the further it is behind,
+    //   so it sinks evenly down stairs however short and quick the steps are.
     // - Landing hard (falling faster than 8 tics of gravity), Doom squats
     //   the view: it drops at 1/8 of the landing speed, then the same
     //   acceleration as a step up brings it back. Never below half the eye
@@ -162,7 +163,10 @@ namespace {
     constexpr float DOOM_VIEW_HEIGHT = 41.0f;
     constexpr float DOOM_STEP_UP_CATCH_UP = 1.0f / 8.0f;                                            // of the gap, per tic
     constexpr float DOOM_STEP_UP_ACCELERATION = 0.25f * DOOM_TICS_PER_SECOND * DOOM_TICS_PER_SECOND; // units/s^2
-    constexpr float DOOM_GRAVITY = 1.0f * DOOM_TICS_PER_SECOND * DOOM_TICS_PER_SECOND;               // units/s^2
+    constexpr float STEP_DOWN_CATCH_UP = 8.0f;             // of the gap, per second
+    constexpr float STEP_DOWN_CATCH_UP_PER_GAP = 40.0f;    // more of it per second for every eye height of gap
+    constexpr float STEP_DOWN_EASE_IN = 300.0f;            // how fast that speed is reached, eye heights/s^2
+    constexpr float STEP_DOWN_MAX_GAP = 0.75f;             // of the eye height
     constexpr float DOOM_SQUAT_GRAVITY_TICS = 8.0f;  // momz < -GRAVITY*8 squats
     constexpr float DOOM_SQUAT_FRACTION = 1.0f / 8.0f; // deltaviewheight = momz >> 3
 
@@ -223,7 +227,7 @@ namespace {
                     speed = -landedSpeed * DOOM_SQUAT_FRACTION; // per tic in Doom, per second here: same ratio
                 }
 
-                offset = std::clamp(offset, -maxOffset, maxOffset);
+                offset = std::clamp(offset, -maxOffset, eyeHeight * STEP_DOWN_MAX_GAP);
 
                 // A squat starts at offset 0 going down.
                 if (offset == 0.0f && speed >= 0.0f) {
@@ -250,10 +254,14 @@ namespace {
                     }
                 }
                 else {
-                    offset -= speed * dt + 0.5f * DOOM_GRAVITY * dt * dt;
-                    speed += DOOM_GRAVITY * dt;
+                    // Here `speed` is how fast the view sinks.
+                    const float rate = STEP_DOWN_CATCH_UP + STEP_DOWN_CATCH_UP_PER_GAP * offset / eyeHeight;
+                    speed = std::min(offset * rate, speed + STEP_DOWN_EASE_IN * eyeHeight * dt);
 
-                    if (offset <= 0.0f) {
+                    // Never past the body, however long the frame.
+                    offset *= std::exp(-speed / offset * dt);
+
+                    if (offset <= 0.01f) {
                         offset = 0.0f;
                         speed = 0.0f;
                     }
@@ -369,8 +377,10 @@ namespace LevelSystem {
             if (const std::string& vertex = PostShaders::CurrentVertexShader(); !vertex.empty()) shaders.push_back(vertex);
             const auto addFields = [&](const ScriptAttachmentData& script) {
                 for (const auto& [name, value] : script.publicValues)
-                    if (const AssetRefValue* asset = std::get_if<AssetRefValue>(&value); asset != nullptr && PostShaders::IsShaderPath(asset->path))
-                        if (std::ranges::find(shaders, asset->path) == shaders.end()) shaders.push_back(asset->path);
+                    ForEachScriptValue(value, [&shaders](const ScriptValue& each) {
+                        if (const AssetRefValue* asset = std::get_if<AssetRefValue>(&each); asset != nullptr && PostShaders::IsShaderPath(asset->path))
+                            if (std::ranges::find(shaders, asset->path) == shaders.end()) shaders.push_back(asset->path);
+                    });
             };
 
             for (const ComponentScript& script : level.scripts.components) addFields(script);

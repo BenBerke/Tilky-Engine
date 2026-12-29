@@ -336,6 +336,7 @@ struct LevelB {
             door->requiredTag = Tag(requiredTag);
             door->lockedSound = Sound("Player/no way");
             door->lockedMessage = lockedMessage;
+            door->overrideLockedDuration = door->overrideLockedColor = true;
         }
     }
 
@@ -480,13 +481,6 @@ struct LevelB {
     void Finish(const bool withHud = true, const Str& skyTexture = "") {
         auto& world = level.worldSettings;
         if (withHud) world.uiLayouts = {layouts.hud, layouts.intermission, layouts.victory, layouts.death, layouts.pause};
-
-        world.messageStyle.font = "Fonts/Classic HUD.ttf";
-        world.messageStyle.fontSize = 34.0f;
-        world.messageStyle.shadow = true;
-        world.messageStyle.anchor = MessageAnchor::TOP_LEFT;
-        world.messageStyle.align = MessageTextAlign::LEFT;
-        world.messageStyle.offset = {12.0f, 28.0f}; // below the FPS counter of the editor's Play mode
 
         // Doom's sound falloff, at this kit's scale: full volume up close, silent far away.
         level.listenerSettings.distanceModel = AL_LINEAR_DISTANCE_CLAMPED;

@@ -70,6 +70,17 @@ namespace {
         };
         GlobalEventVariables::WriteToProjectSettings(settings);
         AutomapSettings::WriteToProjectSettings(settings); // Doom's automap on Tab
+
+        // Every level's messages: Doom's, in the top left corner.
+        MessageStyle& messages = MessageTemplates::Find(DEFAULT_MESSAGE_TEMPLATE_ID)->style;
+        messages.font = "Fonts/Classic HUD.ttf";
+        messages.fontSize = 34.0f;
+        messages.shadow = true;
+        messages.anchor = MessageAnchor::TOP_LEFT;
+        messages.align = MessageTextAlign::LEFT;
+        messages.offset = {12.0f, 28.0f}; // below the FPS counter of the editor's Play mode
+        MessageTemplates::WriteToProjectSettings(settings);
+
         // The spectre fuzz runs on every level (Stealth Worms are drawn only by it).
         // The shaders are hand-written files in the template's Assets/Shaders.
         settings["postShaders"] = {{"defaultStack", {"Shaders/Fuzz.glsl"}}};

@@ -645,14 +645,20 @@ private:
     void DrawVertices(const void* vertices, size_t bytes, uint32_t stride, uint32_t vertexCount);
     // Prepares a draw: rendering, pipeline, dynamic state, uniforms. False when it can't be drawn.
     bool PrepareDraw(VkPrimitiveTopology topology);
-    // glClear(GL_DEPTH_BUFFER_BIT) in the middle of drawing.
-    void ClearDepth();
+    // glClear(GL_DEPTH_BUFFER_BIT) in the middle of drawing, or with the stencil too.
+    void ClearDepth(bool stencil = false);
 
     // ---- VulkanScene.cpp ----
     bool UpdateScreenSize();
     void SetSceneCamera(const ComponentCamera& camera, const Vector3& eye);
     void SetupSceneShader(const Level& level, const ComponentCamera& camera, const Vector3& eye);
     void DrawSceneGeometry();
+    // As OpenGL's. With post shaders their depth and stencil are postWork's
+    // (which nothing else uses), swapped into postScene while they or the UI
+    // are drawn.
+    void DrawViewModels(const Level& level, const ComponentCamera& camera, const Vector3& eye);
+    void SwapPostViewModelDepth();
+    void TestViewModelStencil(bool on);
     void DrawFlats();
     void UploadFlatTriangles();
 

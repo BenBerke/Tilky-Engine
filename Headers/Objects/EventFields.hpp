@@ -163,6 +163,7 @@ inline constexpr EventFieldInfo EVENT_FIELDS[] = {
     {FieldComponent::PLAYER_CONTROLLER, "turnSpeed", "component.player_controller.turn_speed", FieldValueKind::FLOAT},
     {FieldComponent::PLAYER_CONTROLLER, "airJumps", "component.player_controller.air_jumps", FieldValueKind::INT},
     {FieldComponent::PLAYER_CONTROLLER, "airJumpPower", "component.player_controller.air_jump_power", FieldValueKind::FLOAT},
+    {FieldComponent::PLAYER_CONTROLLER, "stayOnSteps", "component.player_controller.stay_on_steps", FieldValueKind::BOOL},
     {FieldComponent::PLAYER_CONTROLLER, "variableJumpHeight", "component.player_controller.variable_jump_height", FieldValueKind::BOOL},
     {FieldComponent::PLAYER_CONTROLLER, "shortJumpMultiplier", "component.player_controller.short_jump_multiplier", FieldValueKind::FLOAT},
     {FieldComponent::PLAYER_CONTROLLER, "canCrouch", "component.player_controller.can_crouch", FieldValueKind::BOOL},
@@ -212,6 +213,8 @@ inline constexpr EventFieldInfo EVENT_FIELDS[] = {
     {FieldComponent::CAMERA, "rotationOffset", "component.camera.rotation_offset", FieldValueKind::VECTOR3},
     {FieldComponent::CAMERA, "nearPlane", "component.camera.near_plane", FieldValueKind::FLOAT},
     {FieldComponent::CAMERA, "farPlane", "component.camera.far_plane", FieldValueKind::FLOAT},
+    {FieldComponent::CAMERA, "viewModelFov", "component.camera.view_model_fov", FieldValueKind::FLOAT},
+    {FieldComponent::CAMERA, "viewModelDrawOrder", "component.camera.view_model_draw_order", FieldValueKind::INT},
 
     {FieldComponent::COLLIDER, "isActive", "events.field.is_active", FieldValueKind::BOOL},
     {FieldComponent::COLLIDER, "isTrigger", "events.field.is_trigger", FieldValueKind::BOOL},
@@ -234,6 +237,7 @@ inline constexpr EventFieldInfo EVENT_FIELDS[] = {
     {FieldComponent::MODEL, "fileName", "component.model.file_name", FieldValueKind::MODEL},
     {FieldComponent::MODEL, "culling", "component.model.culling", FieldValueKind::ENUM, CULLING_FIELD_OPTIONS},
     {FieldComponent::MODEL, "shadow", "component.shadow", FieldValueKind::ENUM, SHADOW_FIELD_OPTIONS},
+    {FieldComponent::MODEL, "drawAsViewModel", "component.model.draw_as_view_model", FieldValueKind::BOOL},
 
     {FieldComponent::FLIPBOOK, "speed", "events.field.playback_speed", FieldValueKind::FLOAT},
     {FieldComponent::FLIPBOOK, "flipbookFileName", "component.flipbook.file_name", FieldValueKind::FLIPBOOK},

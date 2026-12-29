@@ -17,13 +17,12 @@ For a sound that just has to play once (a gunshot, a click) you don't need this 
 
 ### Sound files
 
-- Sounds must be **`.wav`** files, 8- or 16-bit, mono or stereo.
-- They can be **anywhere inside the project's `Assets` folder**. Every `.wav` there is loaded
-  ahead of time, so playing one never waits for the disk.
-- `soundFileName` is the path **inside `Assets`**. The extension is optional:
-  `Assets/Sounds/Doors/open.wav` can be written `"Sounds/Doors/open"` (the form the inspector
-  stores) or `"Sounds/Doors/open.wav"`. Dragging the file from the Asset Browser onto the
-  **Sound** field fills it in for you.
+- Sounds can be **`.wav`**, **`.mp3`**, **`.ogg`**, **`.flac`**, **`.mid`** or **`.midi`** files, mono or stereo.
+- They can be **anywhere inside the project's `Assets` folder**. They're loaded ahead of time, so playing
+  one doesn't wait for the disk. A MIDI file is the exception: it's turned into sound the first time it's used.
+- `soundFileName` is the path **inside `Assets`, with its extension**: `Assets/Sounds/Doors/open.wav` is
+  `"Sounds/Doors/open.wav"`. Without the extension the sound isn't found. Dragging the file from the Asset
+  Browser onto the **Sound** field fills it in for you.
 - **Use mono files for 3D sounds.** Stereo files usually play without distance fading or direction.
 
 ### Where the sound is and who hears it

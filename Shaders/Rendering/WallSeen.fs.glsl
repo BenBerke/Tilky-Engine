@@ -37,6 +37,7 @@ layout(std430, binding = 13) buffer WallSeenBuffer {
 out vec4 FragColor;
 
 void main() {
-    wallSeen[vWallIndex] = 1u;
+    // Read first: the buffer is in the CPU's memory, where a write per pixel is slow.
+    if (wallSeen[vWallIndex] == 0u) wallSeen[vWallIndex] = 1u;
     FragColor = vec4(0.0);
 }

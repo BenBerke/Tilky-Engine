@@ -29,6 +29,7 @@
 #include "Headers/Map/TextureTiling.hpp"
 #include "Headers/Objects/MaterialAsset.hpp"
 #include "Headers/Project/AssetSets.hpp"
+#include "Headers/Project/MessageTemplates.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/Renderer/PostShaders.hpp"
 
@@ -88,7 +89,9 @@ namespace {
             for (const UIToggleLooks* looks : {&toggle.off, &toggle.on})
                 for (const std::string* texture : {&looks->normalTexture, &looks->hoverTexture, &looks->pressedTexture, &looks->disabledTexture})
                     add(*texture);
-        add(level.worldSettings.messageStyle.backgroundTexture);
+        // Every message template: a script can show any of them.
+        for (const MessageTemplate& entry : MessageTemplates::All()) add(entry.style.backgroundTexture);
+        if (level.worldSettings.messageStyleOverride) add(level.worldSettings.messageStyleOverride->backgroundTexture);
         return names;
     }
 

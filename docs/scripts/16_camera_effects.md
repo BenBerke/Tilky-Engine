@@ -9,6 +9,8 @@ These scripts go on the Entity that holds the `Camera` component, which is norma
 | `yaw`, `pitch` | Look angles in degrees. The `PlayerController` changes these from the mouse every frame |
 | `forward` | Read-only `Vector3`, the direction the camera faces |
 | `nearPlane`, `farPlane`, `aspectRatio` | Projection settings |
+| `viewModelFov`, `viewModelDrawOrder` | Lens and UI draw order of the models with Draw As View Model on |
+| `positionOffset`, `rotationOffset` | Moves and turns the drawn view only, not the aim |
 | `isActive` | Whether this camera is the one rendering. Setting it to `true` switches to it and unticks the others |
 
 ---
@@ -25,11 +27,12 @@ public number sprintFovBonus = 10
 public number zoomScale = 0.5
 public number blendSpeed = 8
 
-local cam
-local baseFov = 60.0
+local cam, pc
+local baseFov = 90.0
 
 function Start()
     cam = entity.camera
+    pc = entity.playerController
 
     if cam == nil then
         Debug.LogError("FovEffects: " .. entity.name .. " has no Camera")
@@ -46,8 +49,9 @@ function Update()
 
     if Input.GetMouseButton(Input.MouseRight) then
         target = baseFov * zoomScale
-    elseif Input.GetKey(Key.LShift) and Input.GetKey(Key.W) then
-        target = baseFov + sprintFovBonus   -- same condition the PlayerController sprints on
+    elseif pc ~= nil and Input.GetKey(Key.W) and Input.GetKey(Key.LShift) ~= pc.alwaysRun then
+        -- With Always Run on, Left Shift walks; without it, Left Shift runs.
+        target = baseFov + sprintFovBonus
     end
 
     -- Frame-rate independent easing toward the target.
@@ -65,12 +69,12 @@ Adds a gentle vertical sway while walking on the ground. The Player Controller h
 
 ```lua
 -- Scripts/Camera/HeadBob.lua (entity script)
-public number bobHeight = 0.6
-public number stepsPerUnit = 0.04
+public number bobHeight = 3
+public number stepsPerUnit = 0.004
 public number blendSpeed = 10
 
 local pc, rb
-local baseEye = 12.0
+local baseEye = 41.0
 local phase = 0.0
 local amount = 0.0
 

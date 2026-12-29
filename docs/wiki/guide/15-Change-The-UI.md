@@ -15,7 +15,7 @@ Every screen in the kit is a **UI layout**. Double-click one in the **UI Layouts
 
 ## Using the UI panel
 
-- **+ Add** makes an image, a text or a button. You can also drop a texture on the canvas.
+- **+ Add** makes an image, a text, a button or a toggle. You can also drop a texture on the canvas.
 - Drag things to move them, and drag their handles to resize them. Hold **Ctrl** while dragging to ignore snapping.
 - Press **F2** to rename, and **Ctrl + G** to group what is selected.
 - Pick a screen size in the panel's toolbar to check how the layout looks on other screens.
@@ -112,6 +112,40 @@ The Options menu has one option, **Gore**. To add another:
 3. Change the tag in every call too, and in **Menu Tag** on the **MenuCursor** script.
 4. Change the key that opens it, on its control entity.
 5. Add the layout to your levels in **World Settings > UI Layouts**.
+
+## Change how messages look
+
+Messages such as "Picked up a shotgun" aren't in a layout. Their look comes from a **message template**, in
+**Project Settings > Message Templates**. Open **Default** to change the font, size, place and shadow of the kit's messages.
+
+A template also has a colour and a time on screen, but the kit's **Show Message** dispatches set their own. Untick **Color** or
+**Duration** on a dispatch to take the template's.
+
+To give some messages their own look, such as a boss warning in the middle of the screen:
+
+1. Click **Add Template**. It starts as a copy of **Default**.
+2. Type a **Name**, such as `Warning`, and change its look.
+3. Pick it in **Template** on a **Show Message** dispatch. Doors and lifts have the same choice for their locked message.
+
+Each template has its own messages on screen, so a pickup message doesn't clear a warning. A level can use another template for all the
+messages that don't pick one: set it in **World Settings > Messages**. Scripts use
+[Game.MessageBox.Show](../Game.md#messagebox).
+
+### Type messages out like dialogue
+
+Tick **Typewriter Effect** in a template and its text appears letter by letter. It suits a template of its own, such as `Dialogue`,
+so pickup messages still appear at once.
+
+| Setting | What it does |
+|---|---|
+| **Letter Delay**, **Space Delay** | The seconds each letter and each space takes. Lower is faster. |
+| **Sentence Pause** | An extra wait after a word that ends in `.`, `!` or `?`. |
+| **Comma Pause** | An extra wait after a word that ends in `,`, `;` or `:`. |
+| **Typing Sound** | A sound played as the letters appear. Use a very short one. |
+| **Volume**, **Letters per Sound**, **Pitch Variation** | How loud the sound is, how often it plays, and how much its pitch changes at random. |
+
+The message's **Duration** starts once all of its text is there. Set **Wrap Width** as well, so long lines don't run off the screen.
+To let the player skip ahead with a key, see [Typewriter effect](../Game.md#typewriter-effect).
 
 ## The save menus
 

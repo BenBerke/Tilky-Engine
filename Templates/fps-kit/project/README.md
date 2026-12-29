@@ -19,6 +19,9 @@ The step-by-step guide starts at `docs/wiki/guide/README.md` in the engine's doc
 | `Assets/Music` | Every Freedoom song as a MIDI file, named after the level it plays on in Freedoom: `Phase 1/E1M1.mid` ... and `Phase 2/MAP01.mid` .... The example levels use some of them. See `CREDITS.txt` |
 | `Assets/Freedoom` | The art's licence and a README explaining it. Keep the licence with your game. |
 
+**If the game runs slowly:** the fuzz shader (`Assets/Shaders/Fuzz.glsl`, the Stealth Worm's shimmer) runs on every level and
+might slow the game down. To turn it off, remove `Fuzz.glsl` from **Project Settings > Default Assets > Post Shaders**. Then untick **Draw Only To Mask** on the **Stealth Worm** prefab, or it will be invisible.
+
 Art, sound and music are from [Freedoom](https://freedoom.github.io/), under a BSD licence.
 
 **Using Doom's own art:** drag your copy of `DOOM.WAD` or `DOOM2.WAD` onto the Asset Browser and tick **Replace the

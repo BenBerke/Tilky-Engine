@@ -34,14 +34,14 @@ Idle --(sees target)--> Chase --(in range)--> Attack
 ```lua
 -- Scripts/AI/Enemy.lua (entity script)
 public Entity target = nil
-public number sightRange = 220
-public number attackRange = 24
-public number moveSpeed = 30
+public number sightRange = 1024
+public number attackRange = 64
+public number moveSpeed = 90
 public number attackDamage = 10
 public number attackCooldown = 1.2
 public number loseSightTime = 3
-public number eyeHeight = 8
-public number aimHeight = 8
+public number eyeHeight = 41
+public number aimHeight = 40
 
 local IDLE, CHASE, ATTACK = "Idle", "Chase", "Attack"
 
@@ -158,6 +158,8 @@ end
   steer to that instead.
 - `direction` is built with `.normalized`, which makes it a unit-length `Vector3`, as
   `Game.Raycast` expects.
+- Distances are between the two centres, so keep `attackRange` above the two colliders' radii added together (16 + 16
+  for two default capsules), or the enemy can never get close enough.
 - Everything is measured on the ground plane (`x`, `z`), so a target on a balcony is treated as
   right above the enemy.
 
@@ -171,8 +173,8 @@ Picks a random spot near home, walks to it, stands around for a moment, and repe
 
 ```lua
 -- Scripts/AI/Wander.lua (entity script)
-public number wanderRadius = 60
-public number moveSpeed = 15
+public number wanderRadius = 200
+public number moveSpeed = 50
 public number minPause = 1
 public number maxPause = 4
 public number maxWalkTime = 6
@@ -247,3 +249,50 @@ end
 
 - The chosen goal may be inside or behind a wall. The creature keeps pushing toward it until
   `maxWalkTime` runs out, then rests and picks a new goal, so it can never get stuck forever.
+
+---
+
+## Animated 3D guard
+
+**Attach to:** an entity with a `Model`, a [Model Animation](../wiki/ModelAnimation.md), a `Rigidbody`, a `Collider` and a
+[Pathfinder](../wiki/Pathfinder.md). The Model Animation's list needs clips named `Idle`, `Walk` and `Attack`. Set `Attack`
+to **Loop: Once** with **Then Play: Idle**.
+
+It walks to the player around obstacles and swings when it's close. The callbacks tell it when to change its animation, so
+nothing has to be checked every frame.
+
+```lua
+-- Scripts/AI/ModelGuard.lua (entity script)
+public Entity target = nil
+public number attackRange = 64
+public number attackDelay = 1.5
+public number damage = 10
+
+local cooldown = 0.0
+
+function Start()
+    if target ~= nil then entity.pathfinder:SetTarget(target) end
+end
+
+function OnPathfinderStartedMoving() entity.modelAnimation:Play("Walk") end
+function OnPathfinderStoppedMoving() entity.modelAnimation:Play("Idle") end
+
+function Update()
+    cooldown = cooldown - GameTime.deltaTime
+    if target == nil or not target.isValid or cooldown > 0 then return end
+    if entity.transform:DistanceTo(target) > attackRange then return end
+
+    cooldown = attackDelay
+    entity.modelAnimation:Play("Attack", true)
+
+    local health = target:GetScript("Health")
+    if health.isValid then health:TakeDamage(damage) end
+end
+```
+
+**Notes**
+
+- `Play` does nothing when that clip is already playing. The `true` starts `Attack` from its beginning every time.
+- To hurt the player at the moment the fist lands instead, add a call in the `.modelanim`'s timeline (**Add Call Here**)
+  and do the damage in the function it names.
+- In the `.modelanim`, set the walk's **Root Motion** to **In Place** if the model slides away from its entity.

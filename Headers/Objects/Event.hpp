@@ -15,6 +15,7 @@
 
 #include <SDL3/SDL_scancode.h>
 
+#include "MessageStyle.hpp"
 #include "Types.hpp"
 #include "Headers/Math/Vector/Vector3.hpp"
 #include "Headers/Math/Vector/Vector4.hpp"
@@ -891,6 +892,10 @@ struct PayloadDispatchSectorDoor {
     std::string lockedMessage; // empty: none
     float lockedMessageDuration = 2.0f;
     Vector3 lockedMessageColor = {1.0f, 1.0f, 1.0f}; // 0-1
+    // As on Show Message.
+    MessageTemplateID lockedMessageTemplate = LEVEL_MESSAGE_TEMPLATE;
+    bool overrideLockedDuration = false;
+    bool overrideLockedColor = false;
 
     // A blocked Pathfinder with Opens Doors may open it, as Doom's monsters
     // do. They never close one or open a locked one without its tag.
@@ -967,6 +972,10 @@ struct PayloadDispatchSectorLift {
     std::string lockedMessage; // empty: none
     float lockedMessageDuration = 2.0f;
     Vector3 lockedMessageColor = {1.0f, 1.0f, 1.0f}; // 0-1
+    // As on Show Message.
+    MessageTemplateID lockedMessageTemplate = LEVEL_MESSAGE_TEMPLATE;
+    bool overrideLockedDuration = false;
+    bool overrideLockedColor = false;
 };
 
 // Doom-style stairs: this sector's floor rises `stepHeight`, the next step
@@ -1545,7 +1554,7 @@ struct PayloadDispatchPlaySound {
     float pitch = 1.0f;
 };
 
-// A line of text at the top of the screen. A new one replaces the last.
+// Text on screen, in the look of a message template (MessageTemplates).
 struct PayloadDispatchShowMessage {
     static constexpr EventOwnerMask owners = ALL_EVENT_OWNERS;
     transKey translationKey = "event.dispatch.show_message";
@@ -1553,8 +1562,13 @@ struct PayloadDispatchShowMessage {
     bool operator==(const PayloadDispatchShowMessage&) const = default;
 
     std::string text;
-    float duration = 3.0f;
-    Vector3 color = {1.0f, 1.0f, 1.0f}; // 0-1
+    float duration = 3.0f;              // used with overrideDuration
+    Vector3 color = {1.0f, 1.0f, 1.0f}; // 0-1, used with overrideColor
+
+    MessageTemplateID messageTemplate = LEVEL_MESSAGE_TEMPLATE;
+    // Off: the template's own duration / colour.
+    bool overrideDuration = false;
+    bool overrideColor = false;
 };
 
 // Runs every dispatch linked to `target`, with this one's instigator.

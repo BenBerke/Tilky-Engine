@@ -243,6 +243,71 @@ void OpenGL::DrawSceneGeometry() {
     SetMaskWrites(false);
 }
 
+void OpenGL::DrawViewModels(const Level& level, const ComponentCamera& camera, const Vector3& eye) {
+    if (!PrepareViewModels(camera, eye)) return;
+
+    const bool post = !postFramePrograms.empty();
+    if (post && !EnsurePostViewModelTarget()) return;
+
+    ZoneScopedN("Draw View Models");
+    ProfileZone("models");
+
+    if (post) glBindFramebuffer(GL_FRAMEBUFFER, postViewModelFramebuffer);
+
+    glDepthMask(GL_TRUE);
+    glStencilMask(0xFF);
+    glClearDepth(0.0);
+    glClearStencil(0);
+    glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+
+    SetupSceneShader(level, CameraSystem::ViewModelCamera(camera), eye);
+
+    drawingViewModels = true;
+    BuildGpuModels();
+    drawingViewModels = false;
+
+    SetMaskWrites(true);
+    glEnable(GL_STENCIL_TEST);
+    glStencilFunc(GL_ALWAYS, 1, 0xFF);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_GREATER);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    DrawGpuModels();
+
+    // Draw Only To Mask ones, as DrawMaskOnlyPass does the world's.
+    if (maskFrameActive && maskOnlyIn[static_cast<int>(MaskSource::Models)]) {
+        glUniform1i(projectionShader->Uniform("uMaskPass"), 1);
+        glUniform1i(projectionShader->Uniform("uMaskGhost"), 0);
+        glDepthMask(GL_FALSE);
+        glDepthFunc(GL_GEQUAL);
+        DrawGpuModels();
+        glUniform1i(projectionShader->Uniform("uMaskPass"), 0);
+        glDepthMask(GL_TRUE);
+        glDepthFunc(GL_GREATER);
+    }
+
+    glDisable(GL_BLEND);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+    glDisable(GL_STENCIL_TEST);
+    SetMaskWrites(false);
+    SetSceneCamera(camera, eye);
+
+    viewModelsDrawn = true;
+}
+
+void OpenGL::TestViewModelStencil(const bool on) const {
+    if (!on) {
+        glDisable(GL_STENCIL_TEST);
+        return;
+    }
+    glEnable(GL_STENCIL_TEST);
+    glStencilFunc(GL_EQUAL, 0, 0xFF);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+}
+
 void OpenGL::DrawMaskOnlyPass() {
     using namespace OpenGLRendererInternal;
 
@@ -571,6 +636,8 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
     }
 
     if (postShaders) {
+        DrawViewModels(level, *camera, renderCameraTransform.position);
+
         // UI ticked "Affected by Post Shaders" goes under them with the world.
         if (drawUI) DrawLevelUI(level, nullptr, static_cast<int>(UIPass::AffectedByPostShaders));
 
@@ -663,6 +730,10 @@ void OpenGL::Update(const bool renderDebug, const bool renderUI) {
     }
 
 #endif
+    // Last before the UI: they take over the depth buffer.
+    if (!postShaders) DrawViewModels(level, *camera, renderCameraTransform.position);
+    else if (viewModelsDrawn) glBindFramebuffer(GL_FRAMEBUFFER, postViewModelFramebuffer);
+
     if (drawUI) DrawLevelUI(level, automapFrame, static_cast<int>(postShaders ? UIPass::NotAffectedByPostShaders : UIPass::All));
 
     if (postShaders) {
@@ -746,6 +817,8 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
                 const std::optional<UISpriteDraw> draw = PrepareUISprite(level, sprite);
                 if (!draw) return;
 
+                TestViewModelStencil(IsBehindViewModels(sprite.drawOrder));
+
                 if (!spriteStateSet) {
                     glEnable(GL_BLEND);
                     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -783,11 +856,13 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
                 if (spriteStateSet) glDisable(GL_BLEND);
                 spriteStateSet = false;
 
+                TestViewModelStencil(IsBehindViewModels(text.drawOrder));
                 RenderUIText(text, level.ShownUIText(text), *transform);
             });
 
         drawAutomap();
 
+        TestViewModelStencil(false);
         glDisable(GL_BLEND);
 
         // Once a second: asking makes the CPU wait for the driver, and an
@@ -804,6 +879,7 @@ void OpenGL::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
 void OpenGL::DrawLoadingScreen(Level& uiLevel) {
     if (!UpdateScreenSize()) return;
     uiLights = {}; // the last level's
+    viewModelsDrawn = false;
 
     glViewport(0, 0, screenWidth, screenHeight);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);

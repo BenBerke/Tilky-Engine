@@ -372,6 +372,14 @@ private:
     void SetupSceneShader(const Level& level, const ComponentCamera& camera, const Vector3& eye);
     void DrawSceneGeometry();
 
+    // The models under `camera` with Draw As View Model on, over what's drawn
+    // so far. With post shaders into postScene, and their depth and stencil
+    // are postViewModelDepth: the shaders and the editor's overlays still get
+    // the world's. Without, the target's own is cleared for them.
+    void DrawViewModels(const Level& level, const ComponentCamera& camera, const Vector3& eye);
+    // The stencil the UI tests against the view models with (IsBehindViewModels).
+    void TestViewModelStencil(bool on) const;
+
     // OpenGLGateway.cpp: everything seen through the gateways visible in
     // the view (recursively, Rendering > Gateway Depth deep), into the
     // stencil buffer's `stencilRef` area of the screen.
@@ -450,6 +458,11 @@ private:
     void SetMaskWrites(bool on) const;
     // The Draw Only To Mask objects, after the rest of DrawSceneGeometry.
     void DrawMaskOnlyPass();
+    // postScene's colour and mask with the view models' own depth and
+    // stencil. Made the first time a frame has both.
+    GLuint postViewModelFramebuffer = 0;
+    GLuint postViewModelDepth = 0;
+    bool EnsurePostViewModelTarget();
     int postTargetWidth = 0;
     int postTargetHeight = 0;
     GLuint postVAO = 0;

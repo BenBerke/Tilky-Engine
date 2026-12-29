@@ -5,7 +5,8 @@ the distance fades to dark, how much walls are shaded, the sky, and limits on pa
 
 They're in the **World Settings** panel, in the **Rendering** and **Sky** sections. **Each level has its own**, saved
 in the level file. A level made with **Create Level** starts with the defaults in the tables below, so to give
-several levels the same look, copy the numbers across.
+several levels the same look, use **Copy** and **Paste** in the **⋮** menu of the section's header, or drag a level file
+from the Asset Browser onto the header to take that level's settings.
 
 Every change shows in the editor's 3D view straight away, and in Play.
 
@@ -143,7 +144,7 @@ These aren't per level, but change how the game is drawn too.
 |---|---|---|
 | **Switch Renderer** | **Project** menu | The graphics API the editor and Play draw with: **OpenGL** (works on nearly every computer) or **Vulkan** (needs Vulkan 1.3; where it can't start, OpenGL is used). Saved in the project. The editor restarts to switch, saving the level first. |
 | Renderer of the exported game | Asked when you **Export** | The same choice, for the exported game. Vulkan falls back to OpenGL if it fails. A macOS export always uses Vulkan. |
-| **Vsync** | **Engine Settings** | Frame pacing in Play and the runtime editor. **Vsync** locks to the monitor's refresh rate, **Adaptive Vsync** does too but doesn't wait for a late frame, **Off** is uncapped. Applies from the next Play. |
+| **Vsync** | **Engine Settings** | Frame pacing in Play and the Scene view. **Vsync** locks to the monitor's refresh rate, **Adaptive Vsync** does too but doesn't wait for a late frame, **Off** is uncapped. Applies from the next Play. |
 | **Post Shaders**, **Vertex Shader** | **Project Settings > Default Assets** | The [shaders](Shaders.md) every level starts with. |
 | Post shaders, the vertex shader, fullbright | Lua, while the game runs | The [Renderer](Renderer.md) table. |
 | Camera FOV, near and far plane | The [Camera](Camera.md) component | How wide the view is and how near and far it draws. |

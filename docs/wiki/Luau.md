@@ -75,7 +75,8 @@ Types are for you and the script editor. The game ignores them while it runs, so
 doesn't stop a script.
 
 [Public fields](Script.md#public-fields) have their own way to write a type, in front of the name:
-`public number speed = 40`. The same goes for the fields of a [class](Classes.md).
+`public number speed = 40`. The same goes for the fields of a [class](Classes.md). There a dictionary is written
+`Dictionary<string, number>`, which is Luau's `{[string]: number}`.
 
 ## Warnings in the script editor
 

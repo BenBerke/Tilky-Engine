@@ -16,6 +16,7 @@
 //   do not hijack keyboard during runtime – WASD/Space/CTRL stay functional
 // • DrawRuntimeHUD: compact transparent overlay with keybind hints
 
+#include "Headers/Editor/Widgets/ComponentClipboard.hpp"
 #include "Headers/Editor/Widgets/EditorStyle.hpp"
 #include "Headers/Runtime/Gameplay/PlayerCamera.hpp"
 #include "Headers/Editor/Widgets/ImGuiDrawFunctions.hpp"
@@ -53,6 +54,7 @@
 #include "Headers/TagRegistry.hpp"
 #include "Headers/GlobalEventVariables.hpp"
 #include "Headers/Project/DefaultAssets.hpp"
+#include "Headers/Project/MessageTemplates.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/CollisionMesh.hpp"
 #include "Headers/Runtime/Gameplay/ParticleSystem.hpp"
@@ -603,51 +605,53 @@ namespace {
         return changed;
     }
 
+    void DrawScriptListEditor(const ScriptFieldType &type, const std::string &label, ScriptValue &value);
+
     // Script public-field editor. Dispatches on the field's schema type
     // (from the script's `public` declarations - see LuaScriptCompiler) to
     // the matching typed control.
-    void DrawScriptValueEditor(const ScriptPublicField &field, ScriptValue &value) {
+    void DrawScriptValueEditor(const ScriptFieldType &field, const std::string &label, ScriptValue &value) {
         switch (field.type) {
             case ScriptValueType::Int: {
                 int *iv = std::get_if<int>(&value);
                 if (!iv) return;
-                ImGui::DragInt(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), iv);
+                ImGui::DragInt(ImGuiDrawFunctions::LabelRow(label).c_str(), iv);
                 break;
             }
             case ScriptValueType::Float: {
                 float *fv = std::get_if<float>(&value);
                 if (!fv) return;
-                ImGui::DragFloat(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), fv, 0.1f);
+                ImGui::DragFloat(ImGuiDrawFunctions::LabelRow(label).c_str(), fv, 0.1f);
                 break;
             }
             case ScriptValueType::Bool: {
                 bool *bv = std::get_if<bool>(&value);
                 if (!bv) return;
-                ImGuiDrawFunctions::CheckboxRow(field.displayName.c_str(), bv);
+                ImGuiDrawFunctions::CheckboxRow(label.c_str(), bv);
                 break;
             }
             case ScriptValueType::String: {
                 std::string *sv = std::get_if<std::string>(&value);
                 if (!sv) return;
-                ImGui::InputText(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), sv);
+                ImGui::InputText(ImGuiDrawFunctions::LabelRow(label).c_str(), sv);
                 break;
             }
             case ScriptValueType::Vector2: {
                 Vector2 *vv = std::get_if<Vector2>(&value);
                 if (!vv) return;
-                ImGui::DragFloat2(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), &vv->x, 0.1f);
+                ImGui::DragFloat2(ImGuiDrawFunctions::LabelRow(label).c_str(), &vv->x, 0.1f);
                 break;
             }
             case ScriptValueType::Vector3: {
                 Vector3 *vv = std::get_if<Vector3>(&value);
                 if (!vv) return;
-                ImGui::DragFloat3(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), &vv->x, 0.1f, 0.0f, 0.0f, "%.3f", ImGuiSliderFlags_ColorMarkers);
+                ImGui::DragFloat3(ImGuiDrawFunctions::LabelRow(label).c_str(), &vv->x, 0.1f, 0.0f, 0.0f, "%.3f", ImGuiSliderFlags_ColorMarkers);
                 break;
             }
             case ScriptValueType::Vector4: {
                 Vector4 *vv = std::get_if<Vector4>(&value);
                 if (!vv) return;
-                ImGui::DragFloat4(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), &vv->x, 0.1f);
+                ImGui::DragFloat4(ImGuiDrawFunctions::LabelRow(label).c_str(), &vv->x, 0.1f);
                 break;
             }
             case ScriptValueType::Enum: {
@@ -658,7 +662,7 @@ namespace {
                 for (std::size_t i = 0; i < field.enumOptions.size(); ++i)
                     if (field.enumOptions[i].value == *iv) { currentIndex = i; break; }
 
-                if (SearchCombo::Begin(ImGuiDrawFunctions::LabelRow(field.displayName).c_str(), field.enumOptions[currentIndex].name.c_str())) {
+                if (SearchCombo::Begin(ImGuiDrawFunctions::LabelRow(label).c_str(), field.enumOptions[currentIndex].name.c_str())) {
                     for (std::size_t i = 0; i < field.enumOptions.size(); ++i) {
                         const bool isSelected = i == currentIndex;
 
@@ -675,44 +679,344 @@ namespace {
             case ScriptValueType::Entity: {
                 EntityRefValue *ev = std::get_if<EntityRefValue>(&value);
                 if (!ev) return;
-                DrawEntityField(field.displayName.c_str(), *ev);
+                DrawEntityField(label.c_str(), *ev);
                 break;
             }
             case ScriptValueType::Component: {
                 ComponentRefValue *cv = std::get_if<ComponentRefValue>(&value);
                 if (!cv) return;
-                DrawComponentField(field.displayName.c_str(), *cv, field.componentType);
+                DrawComponentField(label.c_str(), *cv, field.componentType);
                 break;
             }
             case ScriptValueType::Behaviour: {
                 BehaviourRefValue *bv = std::get_if<BehaviourRefValue>(&value);
                 if (!bv) return;
-                DrawBehaviourField(field.displayName.c_str(), *bv);
+                DrawBehaviourField(label.c_str(), *bv);
                 break;
             }
             case ScriptValueType::Asset: {
                 AssetRefValue *av = std::get_if<AssetRefValue>(&value);
                 if (!av) return;
                 if (field.assetKind == ScriptAssetKind::Flipbook)
-                    MapEditorInternal::DrawAssetField(field.displayName.c_str(), av->path, AssetKind::Flipbook);
+                    MapEditorInternal::DrawAssetField(label.c_str(), av->path, AssetKind::Flipbook);
                 else if (field.assetKind == ScriptAssetKind::Shader)
-                    MapEditorInternal::DrawAssetField(field.displayName.c_str(), av->path, AssetKind::Shader);
+                    MapEditorInternal::DrawAssetField(label.c_str(), av->path, AssetKind::Shader);
                 else
-                    MapEditorInternal::DrawAssetField(field.displayName.c_str(), av->path, AssetKind::Texture, 48.0f);
+                    MapEditorInternal::DrawAssetField(label.c_str(), av->path, AssetKind::Texture, 48.0f);
                 break;
             }
             case ScriptValueType::Wall: {
                 WallRefValue *wv = std::get_if<WallRefValue>(&value);
                 if (!wv) return;
-                DrawWallField(field.displayName.c_str(), *wv);
+                DrawWallField(label.c_str(), *wv);
                 break;
             }
             case ScriptValueType::Sector: {
                 SectorRefValue *sv = std::get_if<SectorRefValue>(&value);
                 if (!sv) return;
-                DrawSectorField(field.displayName.c_str(), *sv);
+                DrawSectorField(label.c_str(), *sv);
                 break;
             }
+            case ScriptValueType::List:
+            case ScriptValueType::Dictionary:
+                DrawScriptListEditor(field, label, value);
+                break;
+        }
+    }
+
+    // The row whose drag started in one list can only be dropped in it.
+    struct ScriptRowPayload {
+        ImGuiID list;
+        std::size_t index;
+    };
+
+    // A short text for a row that is a list itself, or a key: "ammo", "3".
+    std::string DescribeScriptKey(const ScriptFieldType &type, const ScriptValue &key) {
+        if (const std::string *text = std::get_if<std::string>(&key)) return "\"" + *text + "\"";
+        const int number = std::get_if<int>(&key) != nullptr ? std::get<int>(key) : 0;
+        const auto option = std::ranges::find(type.enumOptions, number, &ScriptEnumOption::value);
+        return option != type.enumOptions.end() ? option->name : std::to_string(number);
+    }
+
+    // A key no entry has yet, for a new one. nullopt: an enum's options are all used.
+    std::optional<ScriptValue> UnusedScriptKey(const ScriptFieldType &type, const ScriptDictionaryValue &dictionary) {
+        const auto unused = [&](const ScriptValue &key) {
+            return std::ranges::find(dictionary.entries, key, &ScriptDictionaryEntry::key) == dictionary.entries.end();
+        };
+        if (type.type == ScriptValueType::Enum) {
+            for (const ScriptEnumOption &option : type.enumOptions) if (unused(option.value)) return ScriptValue{option.value};
+            return std::nullopt;
+        }
+        if (type.type == ScriptValueType::Int) {
+            for (int number = 1;; ++number) if (unused(number)) return ScriptValue{number};
+        }
+        std::string name = "key";
+        for (int number = 2; !unused(name); ++number) name = "key" + std::to_string(number);
+        return ScriptValue{name};
+    }
+
+    // What a value holds in a few words, for a folded list: `1, 2, 3` or `apple = 5`.
+    std::string DescribeScriptValue(const ScriptFieldType &type, const ScriptValue &value, const bool inside = false) {
+        constexpr std::size_t ENOUGH = 80;
+        const auto numbers = [](const std::initializer_list<float> values) {
+            std::string text;
+            for (const float number : values) {
+                char buffer[32];
+                snprintf(buffer, sizeof(buffer), "%g", number);
+                text += (text.empty() ? "" : ", ") + std::string(buffer);
+            }
+            return text;
+        };
+        const std::string none = "(None)";
+
+        if (const float *number = std::get_if<float>(&value)) return numbers({*number});
+        if (const bool *yes = std::get_if<bool>(&value)) return Localisation::Get(*yes ? "editor.vs.ui.true" : "editor.vs.ui.false");
+        if (std::holds_alternative<int>(value) || std::holds_alternative<std::string>(value)) return DescribeScriptKey(type, value);
+        if (const Vector2 *v = std::get_if<Vector2>(&value)) return "(" + numbers({v->x, v->y}) + ")";
+        if (const Vector3 *v = std::get_if<Vector3>(&value)) return "(" + numbers({v->x, v->y, v->z}) + ")";
+        if (const Vector4 *v = std::get_if<Vector4>(&value)) return "(" + numbers({v->x, v->y, v->z, v->w}) + ")";
+        if (const AssetRefValue *asset = std::get_if<AssetRefValue>(&value)) return asset->path.empty() ? none : std::filesystem::path(asset->path).stem().string();
+        if (const EntityRefValue *ref = std::get_if<EntityRefValue>(&value); ref != nullptr && !ref->prefab.empty())
+            return std::filesystem::path(ref->prefab).stem().string();
+
+        ID entityID = INVALID_ID;
+        if (const EntityRefValue *ref = std::get_if<EntityRefValue>(&value)) entityID = ref->entityId;
+        if (const ComponentRefValue *ref = std::get_if<ComponentRefValue>(&value)) entityID = ref->entityId;
+        if (const BehaviourRefValue *ref = std::get_if<BehaviourRefValue>(&value)) entityID = ref->entityId;
+        if (entityID != INVALID_ID)
+            if (const Entity *entity = LevelManager::CurrentLevel().GetEntity(entityID)) return DescribeEntity(*entity);
+        if (const WallRefValue *ref = std::get_if<WallRefValue>(&value); ref != nullptr && ref->wallId != INVALID_ID) return type.typeName + " " + std::to_string(ref->wallId);
+        if (const SectorRefValue *ref = std::get_if<SectorRefValue>(&value); ref != nullptr && ref->sectorId != INVALID_ID) return type.typeName + " " + std::to_string(ref->sectorId);
+
+        std::string text;
+        const auto add = [&](const std::string &part) {
+            if (text.size() > ENOUGH) return false;
+            text += (text.empty() ? "" : ", ") + part;
+            if (text.size() > ENOUGH) text += "...";
+            return true;
+        };
+        if (const ScriptListValue *list = std::get_if<ScriptListValue>(&value)) {
+            for (const ScriptListItem &item : list->items) if (!add(DescribeScriptValue(type.arguments[0], item.value, true))) break;
+        }
+        else if (const ScriptDictionaryValue *dictionary = std::get_if<ScriptDictionaryValue>(&value)) {
+            for (const ScriptDictionaryEntry &entry : dictionary->entries)
+                if (!add(DescribeScriptKey(type.arguments[0], entry.key) + " = " + DescribeScriptValue(type.arguments[1], entry.value, true))) break;
+        }
+        else return none;
+        return inside ? "{" + text + "}" : text;
+    }
+
+    bool IsScriptList(const ScriptFieldType &type) { return type.type == ScriptValueType::List || type.type == ScriptValueType::Dictionary; }
+
+    // A list's or dictionary's own line: a triangle, its name if it has one,
+    // what is in it while it is folded, and its size. True when it is open.
+    bool DrawScriptListHeader(const ScriptFieldType &type, const std::string &label, const ScriptValue &value) {
+        const ScriptListValue *list = std::get_if<ScriptListValue>(&value);
+        const ScriptDictionaryValue *dictionary = std::get_if<ScriptDictionaryValue>(&value);
+        const std::size_t count = list != nullptr ? list->items.size() : dictionary != nullptr ? dictionary->entries.size() : 0;
+
+        const std::string shown(label.c_str(), ImGui::FindRenderedTextEnd(label.c_str())); // what is after a ## isn't
+        const float valueX = ImGui::GetCursorScreenPos().x + ImGuiDrawFunctions::ValueColumnOffset();
+        const bool open = ImGuiDrawFunctions::MiniHeader("##list");
+        if (open) ImGui::TreePop();
+
+        const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+        const float gap = ImGui::GetStyle().ItemSpacing.x;
+        const float textY = min.y + (max.y - min.y - ImGui::GetTextLineHeight()) * 0.5f;
+        const float labelX = min.x + ImGui::GetTreeNodeToLabelSpacing();
+        const std::string size = std::to_string(count);
+        const float sizeX = max.x - ImGui::CalcTextSize(size.c_str()).x - ImGui::GetStyle().FramePadding.x;
+
+        ImDrawList *drawList = ImGui::GetWindowDrawList();
+        const auto text = [&](const float x, const float end, const std::string &content, const ImGuiCol color) {
+            if (end <= x) return;
+            drawList->PushClipRect(ImVec2(x, min.y), ImVec2(end, max.y), true);
+            drawList->AddText(ImVec2(x, textY), ImGui::GetColorU32(color), content.c_str());
+            drawList->PopClipRect();
+        };
+        const bool summary = !open && count > 0;
+        text(labelX, summary && !shown.empty() ? std::min(valueX, sizeX) - gap : sizeX - gap, shown, ImGuiCol_Text);
+        if (summary) text(shown.empty() ? labelX : std::max(valueX, labelX), sizeX - gap, DescribeScriptValue(type, value), ImGuiCol_TextDisabled);
+        drawList->AddText(ImVec2(sizeX, textY), ImGui::GetColorU32(ImGuiCol_TextDisabled), size.c_str());
+        return open;
+    }
+
+    void DrawScriptListRows(const ScriptFieldType &type, const std::string &name, ScriptValue &value);
+
+    void DrawScriptListEditor(const ScriptFieldType &type, const std::string &label, ScriptValue &value) {
+        if (!ScriptValueFits(value, type)) return;
+        ImGui::PushID(ImGui::GetID(label.c_str()));
+        if (DrawScriptListHeader(type, label, value)) {
+            const float indent = ImGui::GetStyle().IndentSpacing * 0.5f;
+            ImGui::Indent(indent);
+            DrawScriptListRows(type, std::string(label.c_str(), ImGui::FindRenderedTextEnd(label.c_str())), value);
+            ImGui::Unindent(indent);
+        }
+        ImGui::PopID();
+    }
+
+    // A list in a list: open from the start, so what is in it can be seen, unless that is a lot.
+    void OpenShortScriptList(const ScriptValue &value) {
+        constexpr std::size_t SHORT = 8;
+        const ScriptListValue *list = std::get_if<ScriptListValue>(&value);
+        const ScriptDictionaryValue *dictionary = std::get_if<ScriptDictionaryValue>(&value);
+        const std::size_t count = list != nullptr ? list->items.size() : dictionary != nullptr ? dictionary->entries.size() : 0;
+        ImGui::SetNextItemOpen(count <= SHORT, ImGuiCond_FirstUseEver);
+    }
+
+    // A dictionary's key and value, side by side. Vectors get more of the line.
+    bool BeginScriptPair(const ScriptFieldType &valueType) {
+        if (!ImGui::BeginTable("##pair", 2, ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_NoPadOuterX | ImGuiTableFlags_SizingStretchProp)) return false;
+        const bool wide = valueType.type == ScriptValueType::Vector3 || valueType.type == ScriptValueType::Vector4;
+        ImGui::TableSetupColumn("key", ImGuiTableColumnFlags_WidthStretch, wide ? 0.3f : 0.42f);
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, wide ? 0.7f : 0.58f);
+        return true;
+    }
+
+    // One row per value, with a menu to move, duplicate or delete it. Rows can be
+    // dragged by their number. What is in a row can be a list again.
+    void DrawScriptListRows(const ScriptFieldType &type, const std::string &name, ScriptValue &value) {
+        ScriptListValue *list = std::get_if<ScriptListValue>(&value);
+        ScriptDictionaryValue *dictionary = std::get_if<ScriptDictionaryValue>(&value);
+        const ScriptFieldType &itemType = type.arguments.back();
+        const std::size_t count = list != nullptr ? list->items.size() : dictionary->entries.size();
+        const ImGuiID listID = ImGui::GetID("##rows");
+        ImDrawList *drawList = ImGui::GetWindowDrawList();
+        const float numberWidth = ImGui::CalcTextSize("000").x;
+
+        // Applied after the rows are drawn.
+        std::optional<std::size_t> moved, duplicated, removed;
+        std::size_t target = 0;
+        const float menuSize = ImGui::GetFrameHeight();
+        const auto fieldsWidth = [&] { return std::max(60.0f, ImGui::GetContentRegionAvail().x - menuSize - ImGui::GetStyle().ItemSpacing.x); };
+        constexpr ImGuiTableFlags fieldsFlags = ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_NoPadOuterX | ImGuiTableFlags_SizingStretchSame;
+
+        // What the two columns are.
+        if (dictionary != nullptr && count > 0) {
+            ImGui::Dummy(ImVec2(numberWidth, ImGui::GetTextLineHeight()));
+            ImGui::SameLine();
+            ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(ImGui::GetStyle().CellPadding.x, 0.0f));
+            if (ImGui::BeginTable("##titles", 1, fieldsFlags, ImVec2(fieldsWidth(), 0.0f))) {
+                ImGui::TableNextColumn();
+                if (BeginScriptPair(itemType)) {
+                    ImGui::TableNextColumn();
+                    ImGui::TextDisabled("%s", Localisation::Get("editor.script_list.key").c_str());
+                    ImGui::TableNextColumn();
+                    ImGui::TextDisabled("%s", Localisation::Get("editor.script_list.value").c_str());
+                    ImGui::EndTable();
+                }
+                ImGui::EndTable();
+            }
+            ImGui::PopStyleVar();
+        }
+
+        for (std::size_t i = 0; i < count; ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            ScriptValue &item = list != nullptr ? list->items[i].value : dictionary->entries[i].value;
+
+            // The number, as scripts count, is what a row is dragged by.
+            const std::string number = std::to_string(i + 1);
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            ImGui::InvisibleButton("##number", ImVec2(numberWidth, menuSize));
+            const bool numberHovered = ImGui::IsItemHovered();
+            bool openMenu = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+            drawList->AddText(ImVec2(at.x, at.y + ImGui::GetStyle().FramePadding.y), ImGui::GetColorU32(numberHovered ? ImGuiCol_Text : ImGuiCol_TextDisabled), number.c_str());
+            ImGuiDrawFunctions::Tooltip(Localisation::Get("editor.tooltip.script_list.row").c_str());
+
+            if (ImGui::BeginDragDropSource()) {
+                const ScriptRowPayload payload{listID, i};
+                ImGui::SetDragDropPayload("TILKY_SCRIPT_LIST_ROW", &payload, sizeof(payload));
+                ImGui::Text("%s %s", name.c_str(), number.c_str());
+                ImGui::EndDragDropSource();
+            }
+            if (ImGui::BeginDragDropTarget()) {
+                if (const ImGuiPayload *dropped = ImGui::AcceptDragDropPayload("TILKY_SCRIPT_LIST_ROW"))
+                    if (const auto *payload = static_cast<const ScriptRowPayload *>(dropped->Data); payload->list == listID) {
+                        moved = payload->index;
+                        target = i;
+                    }
+                ImGui::EndDragDropTarget();
+            }
+            ImGui::SameLine();
+
+            // A table, so that the fields end where the menu button begins.
+            ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(ImGui::GetStyle().CellPadding.x, 0.0f)); // in line with the number
+            if (ImGui::BeginTable("##fields", 1, fieldsFlags, ImVec2(fieldsWidth(), 0.0f))) {
+                ImGui::TableNextColumn();
+                if (dictionary == nullptr) {
+                    if (IsScriptList(itemType)) OpenShortScriptList(item);
+                    DrawScriptValueEditor(itemType, "##value", item);
+                }
+                else {
+                    ScriptValue &key = dictionary->entries[i].key;
+                    const bool taken = std::ranges::find(dictionary->entries, key, &ScriptDictionaryEntry::key) - dictionary->entries.begin() < static_cast<std::ptrdiff_t>(i);
+                    bool open = false;
+                    if (BeginScriptPair(itemType)) {
+                        ImGui::TableNextColumn();
+                        DrawScriptValueEditor(type.arguments[0], "##key", key);
+                        ImGui::TableNextColumn();
+                        if (IsScriptList(itemType)) {
+                            OpenShortScriptList(item);
+                            open = DrawScriptListHeader(itemType, "", item);
+                        }
+                        else DrawScriptValueEditor(itemType, "##value", item);
+                        ImGui::EndTable();
+                    }
+                    if (taken) {
+                        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.65f, 0.3f, 1.0f));
+                        ImGui::TextWrapped("%s", Localisation::Get("editor.script_list.key_taken").c_str());
+                        ImGui::PopStyleColor();
+                    }
+                    // Under both, or there would be no room for them.
+                    if (open) {
+                        ImGui::PushID("value");
+                        DrawScriptListRows(itemType, DescribeScriptKey(type.arguments[0], key), item);
+                        ImGui::PopID();
+                    }
+                }
+                ImGui::EndTable();
+            }
+            ImGui::PopStyleVar();
+
+            ImGui::SameLine();
+            if (ImGuiDrawFunctions::MenuDotsButton("##row_menu", menuSize) || openMenu) ImGui::OpenPopup("row_menu");
+            if (ImGui::BeginPopup("row_menu")) {
+                if (ImGuiDrawFunctions::MenuAction(Localisation::Get("entity.component_menu.move_up"), nullptr, i > 0)) { moved = i; target = i - 1; }
+                if (ImGuiDrawFunctions::MenuAction(Localisation::Get("entity.component_menu.move_down"), nullptr, i + 1 < count)) { moved = i; target = i + 1; }
+                const bool canDuplicate = dictionary == nullptr || UnusedScriptKey(type.arguments[0], *dictionary).has_value();
+                if (ImGuiDrawFunctions::MenuAction(Localisation::Get("flipbook_editor.duplicate"), nullptr, canDuplicate)) duplicated = i;
+                ImGui::Separator();
+                if (ImGuiDrawFunctions::DangerMenuAction(Localisation::Get("common.delete"))) removed = i;
+                ImGui::EndPopup();
+            }
+            ImGui::PopID();
+        }
+
+        const std::optional<ScriptValue> newKey = dictionary != nullptr ? UnusedScriptKey(type.arguments[0], *dictionary) : std::nullopt;
+        ImGui::BeginDisabled(dictionary != nullptr && !newKey);
+        const bool added = ImGui::Button(("+ " + Localisation::Get("editor.script_list.add")).c_str(), ImVec2(-FLT_MIN, 0.0f));
+        ImGui::EndDisabled();
+
+        const auto apply = [&](auto &rows) {
+            const auto row = [&](const std::size_t index) { return rows.begin() + static_cast<std::ptrdiff_t>(index); };
+            if (moved && *moved < rows.size() && target < rows.size() && *moved != target) {
+                auto taken = std::move(rows[*moved]);
+                rows.erase(row(*moved));
+                rows.insert(row(target), std::move(taken));
+            }
+            else if (duplicated) {
+                auto copy = rows[*duplicated];
+                if constexpr (std::is_same_v<decltype(copy), ScriptDictionaryEntry>) copy.key = *newKey;
+                rows.insert(row(*duplicated + 1), std::move(copy));
+            }
+            else if (removed) rows.erase(row(*removed));
+        };
+        if (list != nullptr) {
+            apply(list->items);
+            if (added) list->items.push_back({EmptyScriptValue(itemType)});
+        } else {
+            apply(dictionary->entries);
+            if (added) dictionary->entries.push_back({*newKey, EmptyScriptValue(itemType)});
         }
     }
 
@@ -723,6 +1027,12 @@ namespace {
 // ─────────────────────────────────────────────────────────────────────────────
 namespace ImGuiDrawFunctions {
     using namespace Localisation;
+
+    bool DrawScriptValue(const ScriptFieldType &type, const std::string &label, ScriptValue &value) {
+        const ScriptValue before = value;
+        DrawScriptValueEditor(type, label, value);
+        return !(value == before);
+    }
 
     // Selection summary bar – compact coloured header line
     // e.g.  DrawInspectorHeader("Sector", "#3")
@@ -939,6 +1249,11 @@ namespace ImGuiDrawFunctions {
     float ValueColumnOffset() { return LabelColumnWidth() + ImGui::GetStyle().CellPadding.x * 2.0f; }
 
     void RowLabel(const char *label) {
+        if (std::string_view(label).starts_with("##")) {
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            return;
+        }
+
         const float labelWidth = LabelColumnWidth();
         const float valueX = ImGui::GetCursorPosX() + ValueColumnOffset();
 
@@ -964,6 +1279,8 @@ namespace ImGuiDrawFunctions {
     }
 
     bool CheckboxRow(const char *label, bool *value) {
+        if (std::string_view(label).starts_with("##")) return ImGui::Checkbox(label, value);
+
         const float width = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(label, nullptr, true).x;
         const float offset = ValueColumnOffset();
         if (offset + width <= ImGui::GetContentRegionAvail().x) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + offset);
@@ -1006,7 +1323,7 @@ namespace ImGuiDrawFunctions {
     // A collapsible row inside a component (a flipbook, a texture frame): only
     // the triangle, no background, so it doesn't read as a component header.
     // The caller draws the title over it. Open = ImGui::TreePop() is needed.
-    static bool MiniHeader(const char *id) {
+    bool MiniHeader(const char *id) {
         constexpr ImVec4 none{0.0f, 0.0f, 0.0f, 0.0f};
         ImGui::PushStyleColor(ImGuiCol_Header, none);
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered, none);
@@ -1172,7 +1489,7 @@ namespace ImGuiDrawFunctions {
     }
 
     // A menu item with its tooltip.
-    static bool MenuAction(const std::string &label, const char *tooltipKey = nullptr, const bool enabled = true) {
+    bool MenuAction(const std::string &label, const char *tooltipKey, const bool enabled) {
         const bool pressed = ImGui::MenuItem(label.c_str(), nullptr, false, enabled);
         if (tooltipKey != nullptr && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
             ShowWrappedTooltip(Get(tooltipKey).c_str());
@@ -1180,7 +1497,7 @@ namespace ImGuiDrawFunctions {
     }
 
     // The same in red, for Delete / Remove.
-    static bool DangerMenuAction(const std::string &label, const char *tooltipKey = nullptr, const bool enabled = true) {
+    bool DangerMenuAction(const std::string &label, const char *tooltipKey, const bool enabled) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.90f, 0.30f, 0.30f, 1.0f));
         const bool pressed = ImGui::MenuItem(label.c_str(), nullptr, false, enabled);
         ImGui::PopStyleColor();
@@ -5126,6 +5443,57 @@ namespace ImGuiDrawFunctions {
         EndProperties();
     }
 
+    bool DrawMessageTemplateCombo(const char *id, MessageTemplateID &messageTemplate, const bool levelOption) {
+        const bool level = levelOption && messageTemplate == LEVEL_MESSAGE_TEMPLATE;
+        const MessageTemplate *current = MessageTemplates::Find(messageTemplate);
+        const std::string preview = level ? Get("events.message_template.level")
+                                    : current != nullptr ? current->name : Get("events.message_template.missing");
+
+        bool changed = false;
+        const auto item = [&](const std::string &name, const MessageTemplateID value) {
+            ImGui::PushID(static_cast<int>(value));
+            if (SearchCombo::Item(name.c_str(), value == messageTemplate)) {
+                messageTemplate = value;
+                changed = true;
+            }
+            ImGui::PopID();
+        };
+
+        if (SearchCombo::Begin(id, preview.c_str())) {
+            if (levelOption) item(Get("events.message_template.level"), LEVEL_MESSAGE_TEMPLATE);
+            for (const MessageTemplate &entry: MessageTemplates::All()) item(entry.name, entry.id);
+            SearchCombo::End();
+        }
+        return changed;
+    }
+
+    // The template a message uses, and its own duration and colour when they
+    // are ticked: Show Message and the locked message of doors and lifts.
+    static void DrawMessageLookRows(MessageTemplateID &messageTemplate, bool &overrideDuration, float &duration,
+                                    bool &overrideColor, Vector3 &color, const bool draggable) {
+        Property(Get("events.message_template").c_str());
+        DrawMessageTemplateCombo("##MessageTemplate", messageTemplate, true);
+        Tooltip(Get("editor.tooltip.dispatches.message_template").c_str());
+
+        const auto overrideBox = [](const char *id, bool &on, const char *tooltipKey) {
+            ImGui::Checkbox(id, &on);
+            Tooltip(Get(tooltipKey).c_str());
+            ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+            if (!on) ImGui::TextDisabled("%s", Get("events.message_template.from_template").c_str());
+            else ImGui::SetNextItemWidth(-FLT_MIN);
+            return on;
+        };
+
+        Property(Get("events.duration").c_str());
+        if (overrideBox("##OverrideDuration", overrideDuration, "editor.tooltip.dispatches.message_override_duration") &&
+            InputOrDrag("##MessageDuration", &duration, draggable, 0.05f))
+            duration = std::max(0.0f, duration);
+
+        Property(Get("events.color").c_str());
+        if (overrideBox("##OverrideColor", overrideColor, "editor.tooltip.dispatches.message_override_color"))
+            ImGui::ColorEdit3("##MessageColor", &color.x, CompactColorFlags(ImGui::GetContentRegionAvail().x, 3));
+    }
+
     static void DrawDispatchesEditor(std::vector<Dispatch> &dispatches, const EventOwnerKind kind, const ID ownerID,
                                      const bool draggable) {
         Level &level = LevelManager::CurrentLevel();
@@ -5630,13 +5998,8 @@ namespace ImGuiDrawFunctions {
                                     ImGui::InputText("##LockedMessage", &payload.lockedMessage);
                                     Tooltip(Get("editor.tooltip.dispatches.door_locked_message").c_str());
 
-                                    Property(Get("events.duration").c_str());
-                                    if (InputOrDrag("##LockedDuration", &payload.lockedMessageDuration, draggable, 0.05f))
-                                        payload.lockedMessageDuration = std::max(0.0f, payload.lockedMessageDuration);
-
-                                    Property(Get("events.color").c_str());
-                                    ImGui::ColorEdit3("##LockedColor", &payload.lockedMessageColor.x,
-                                                      CompactColorFlags(ImGui::GetContentRegionAvail().x, 3));
+                                    DrawMessageLookRows(payload.lockedMessageTemplate, payload.overrideLockedDuration, payload.lockedMessageDuration,
+                                                        payload.overrideLockedColor, payload.lockedMessageColor, draggable);
                                 }
 
                                 Property(Get("events.door.pathfinders_can_open").c_str());
@@ -5731,13 +6094,8 @@ namespace ImGuiDrawFunctions {
                                     ImGui::InputText("##LockedMessage", &payload.lockedMessage);
                                     Tooltip(Get("editor.tooltip.dispatches.door_locked_message").c_str());
 
-                                    Property(Get("events.duration").c_str());
-                                    if (InputOrDrag("##LockedDuration", &payload.lockedMessageDuration, draggable, 0.05f))
-                                        payload.lockedMessageDuration = std::max(0.0f, payload.lockedMessageDuration);
-
-                                    Property(Get("events.color").c_str());
-                                    ImGui::ColorEdit3("##LockedColor", &payload.lockedMessageColor.x,
-                                                      CompactColorFlags(ImGui::GetContentRegionAvail().x, 3));
+                                    DrawMessageLookRows(payload.lockedMessageTemplate, payload.overrideLockedDuration, payload.lockedMessageDuration,
+                                                        payload.overrideLockedColor, payload.lockedMessageColor, draggable);
                                 }
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadDispatchSectorRaiseStairs>) {
@@ -5951,13 +6309,8 @@ namespace ImGuiDrawFunctions {
                                 Property(Get("events.text").c_str());
                                 ImGui::InputText("##Text", &payload.text);
 
-                                Property(Get("events.duration").c_str());
-                                if (InputOrDrag("##Duration", &payload.duration, draggable, 0.05f))
-                                    payload.duration = std::max(0.0f, payload.duration);
-
-                                Property(Get("events.color").c_str());
-                                ImGui::ColorEdit3("##Color", &payload.color.x,
-                                                  CompactColorFlags(ImGui::GetContentRegionAvail().x, 3));
+                                DrawMessageLookRows(payload.messageTemplate, payload.overrideDuration, payload.duration,
+                                                    payload.overrideColor, payload.color, draggable);
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadDispatchRelay>) {
                                 Property(Get("events.relay_mode").c_str());
@@ -6158,7 +6511,7 @@ namespace ImGuiDrawFunctions {
             }
 
             PrefabField prefabField("publicValues/" + field.name);
-            DrawScriptValueEditor(field, valueIt->second);
+            DrawScriptValueEditor(field, field.displayName, valueIt->second);
         }
 
         EndSection();
@@ -7767,7 +8120,7 @@ namespace ImGuiDrawFunctions {
         // A prefab action picked in the inspector (or another one that adds entities). Run by RunPrefabAction once
         // the window is drawn: it can add and remove entities and components.
         struct PrefabAction {
-            enum class Kind { None, RevertPath, ApplyPath, RevertComponent, ApplyComponent, RestoreComponent, RevertAll, ApplyAll, Unpack, ApplyEntity, RestoreEntity, CreateCameraEntity, AddPlayerBody };
+            enum class Kind { None, RevertPath, ApplyPath, RevertComponent, ApplyComponent, RestoreComponent, RevertAll, ApplyAll, Unpack, ApplyEntity, RestoreEntity, CreateCameraEntity, AddPlayerBody, PasteComponent };
             Kind kind = Kind::None;
             ID entityID = INVALID_ID;
             std::string path;
@@ -7812,6 +8165,7 @@ namespace ImGuiDrawFunctions {
                     PlayerCamera::CreateCameraEntity(level, action.entityID, action.instanceID, Get("component.player_controller.camera_entity.name"));
                     break;
                 case PrefabAction::Kind::AddPlayerBody: PlayerCamera::AddBodyComponents(level, action.entityID); break;
+                case PrefabAction::Kind::PasteComponent: ComponentClipboard::Paste(level, action.componentType, action.instanceID); break;
                 case PrefabAction::Kind::None: break;
             }
 
@@ -7992,6 +8346,7 @@ namespace ImGuiDrawFunctions {
         switch (pendingPrefabAction.kind) {
             case PrefabAction::Kind::CreateCameraEntity: return "editor.history.create_camera_entity";
             case PrefabAction::Kind::AddPlayerBody: return "editor.history.add_sprite_and_flipbook";
+            case PrefabAction::Kind::PasteComponent: return "editor.history.paste_component_values";
             default: return "editor.history.prefab_action";
         }
     }
@@ -8142,6 +8497,20 @@ namespace ImGuiDrawFunctions {
 
         if (ImGui::BeginPopup("component_menu")) {
             ImGui::TextDisabled("%s", header.label.c_str());
+            ImGui::Separator();
+
+            if (ImGui::MenuItem(Get("entity.component_menu.copy_values").c_str()))
+                ComponentClipboard::Copy(LevelManager::CurrentLevel(), header.componentType, header.instanceID);
+            Tooltip(Get("editor.tooltip.entity.copy_component_values").c_str());
+
+            // Run by RunPrefabAction, not here: as its own undo step, and with
+            // several entities selected a pasted Transform must move only this one.
+            const bool canPaste = ComponentClipboard::CanPaste(LevelManager::CurrentLevel(), header.componentType, header.instanceID);
+            if (ImGui::MenuItem(Get("entity.component_menu.paste_values").c_str(), nullptr, false, canPaste))
+                pendingPrefabAction = {PrefabAction::Kind::PasteComponent, entity.id, {}, header.componentType, header.instanceID};
+            TooltipEvenDisabled(Get(canPaste ? "editor.tooltip.entity.paste_component_values"
+                                    : header.componentType == CMP_SCRIPT ? "editor.tooltip.entity.paste_component_values_no_script"
+                                    : "editor.tooltip.entity.paste_component_values_none").c_str());
             ImGui::Separator();
 
             if (ImGui::MenuItem(Get("entity.component_menu.move_up").c_str(), nullptr, false, header.canMoveUp))
@@ -9842,6 +10211,11 @@ namespace ImGuiDrawFunctions {
                     Tooltip(Get("editor.tooltip.component.player_controller.can_only_run_forwards").c_str());
                 }
                 {
+                    PrefabField prefabField("stayOnSteps");
+                    CheckboxRow(Get("component.player_controller.stay_on_steps").c_str(), &c->stayOnSteps);
+                    Tooltip(Get("editor.tooltip.component.player_controller.stay_on_steps").c_str());
+                }
+                {
                     PrefabField prefabField("alwaysRun");
                     CheckboxRow(Get("component.player_controller.always_run").c_str(), &c->alwaysRun);
                     Tooltip(Get("editor.tooltip.component.player_controller.always_run").c_str());
@@ -10228,6 +10602,19 @@ namespace ImGuiDrawFunctions {
                 }
                 EndSection();
 
+                BeginSection(Get("component.camera.view_model").c_str());
+                {
+                    PrefabField prefabField("viewModelFov");
+                    ImGui::SliderFloat(LabelRow(Get("component.camera.view_model_fov")).c_str(), &c->viewModelFov, 1.0f, 179.0f);
+                    Tooltip(Get("editor.tooltip.component.camera.view_model_fov").c_str());
+                }
+                {
+                    PrefabField prefabField("viewModelDrawOrder");
+                    ImGui::DragInt(LabelRow(Get("component.camera.view_model_draw_order")).c_str(), &c->viewModelDrawOrder, 0.1f);
+                    Tooltip(Get("editor.tooltip.component.camera.view_model_draw_order").c_str());
+                }
+                EndSection();
+
                 BeginSection(Get("component.camera.offset").c_str());
                 {
                     PrefabField prefabField("positionOffset");
@@ -10460,7 +10847,16 @@ namespace ImGuiDrawFunctions {
                     Tooltip(Get("editor.tooltip.component.model.culling").c_str());
                 }
 
+                // A view model casts none.
+                ImGui::BeginDisabled(c->drawAsViewModel);
                 DrawShadowModeRow(c->shadow);
+                ImGui::EndDisabled();
+
+                {
+                    PrefabField prefabField("drawAsViewModel");
+                    CheckboxRow(Get("component.model.draw_as_view_model").c_str(), &c->drawAsViewModel);
+                    Tooltip(Get("editor.tooltip.component.model.draw_as_view_model").c_str());
+                }
 
                 EndSection();
 

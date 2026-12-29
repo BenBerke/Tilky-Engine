@@ -27,6 +27,7 @@
 #include "Headers/Objects/SectorPreset.hpp"
 #include "Headers/Objects/Sector.hpp"
 #include "Headers/Objects/Wall.hpp"
+#include "Headers/Project/MessageTemplates.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Map/EntityScaleUpgrade.hpp"
@@ -52,6 +53,8 @@ namespace {
             case ScriptValueType::Asset: return "Asset";
             case ScriptValueType::Wall: return "Wall";
             case ScriptValueType::Sector: return "Sector";
+            case ScriptValueType::List: return "List";
+            case ScriptValueType::Dictionary: return "Dictionary";
         }
 
         return "Unknown";
@@ -72,6 +75,8 @@ namespace {
         if (type == "Asset") return ScriptValueType::Asset;
         if (type == "Wall") return ScriptValueType::Wall;
         if (type == "Sector") return ScriptValueType::Sector;
+        if (type == "List") return ScriptValueType::List;
+        if (type == "Dictionary") return ScriptValueType::Dictionary;
 
         return ScriptValueType::String;
     }
@@ -131,6 +136,17 @@ namespace {
                 } else if constexpr (std::is_same_v<T, SectorRefValue>) {
                     valueJson["type"] = "Sector";
                     valueJson["sectorId"] = typedValue.sectorId;
+                } else if constexpr (std::is_same_v<T, ScriptListValue>) {
+                    // Every item says its own type, so they can be nested.
+                    valueJson["type"] = "List";
+                    json &items = valueJson["items"] = json::array();
+                    for (const ScriptListItem &item: typedValue.items) items.push_back(ScriptValueToJson(item.value));
+                } else if constexpr (std::is_same_v<T, ScriptDictionaryValue>) {
+                    // Not a JSON object: keys can be numbers, and keep their order.
+                    valueJson["type"] = "Dictionary";
+                    json &entries = valueJson["entries"] = json::array();
+                    for (const ScriptDictionaryEntry &entry: typedValue.entries)
+                        entries.push_back(json{{"key", ScriptValueToJson(entry.key)}, {"value", ScriptValueToJson(entry.value)}});
                 }
             },
             value
@@ -214,6 +230,19 @@ namespace {
 
             case ScriptValueType::Sector:
                 return SectorRefValue{valueJson.value("sectorId", INVALID_ID)};
+
+            case ScriptValueType::List: {
+                ScriptListValue list;
+                for (const json &item: valueJson.value("items", json::array())) list.items.push_back({ScriptValueFromJson(item)});
+                return list;
+            }
+
+            case ScriptValueType::Dictionary: {
+                ScriptDictionaryValue dictionary;
+                for (const json &entry: valueJson.value("entries", json::array()))
+                    dictionary.entries.push_back({ScriptValueFromJson(entry.at("key")), ScriptValueFromJson(entry.at("value"))});
+                return dictionary;
+            }
         }
 
         return std::string{};
@@ -291,28 +320,6 @@ namespace {
         return fallback;
     }
 
-    // A level's own event variables: [{id, name, value}]. Broken entries,
-    // global-scope IDs and duplicates are skipped with a warning.
-    // MessageStyle enums by name, in enum order, so files never depend on enum values.
-    constexpr const char* kMessageAnchorNames[] = {
-        "top_left", "top_center", "top_right",
-        "middle_left", "center", "middle_right",
-        "bottom_left", "bottom_center", "bottom_right"
-    };
-    constexpr const char* kMessageTextAlignNames[] = {"left", "center", "right"};
-
-    template <typename Enum, size_t N>
-    void ReadEnumByName(const json& j, const char* key, const char* const (&names)[N], Enum& out) {
-        if (!j.contains(key)) return;
-        const std::string name = j.at(key).get<std::string>();
-        for (size_t i = 0; i < N; ++i)
-            if (name == names[i]) {
-                out = static_cast<Enum>(i);
-                return;
-            }
-        spdlog::warn("worldSettings: unknown {} \"{}\", ignored", key, name);
-    }
-
     constexpr std::pair<MusicSettings::Mode, const char*> kMusicModeNames[] = {
         {MusicSettings::ONCE, "once"},
         {MusicSettings::LOOP, "loop"},
@@ -352,76 +359,8 @@ namespace {
         return music;
     }
 
-    json MessageStyleToJson(const MessageStyle& style) {
-        const auto vec2 = [](const Vector2& v) { return json::array({v.x, v.y}); };
-        const auto vec4 = [](const Vector4& v) { return json::array({v.x, v.y, v.z, v.w}); };
-
-        return {
-            {"font", style.font},
-            {"fontSize", style.fontSize},
-            {"anchor", kMessageAnchorNames[static_cast<size_t>(style.anchor)]},
-            {"offset", vec2(style.offset)},
-            {"align", kMessageTextAlignNames[static_cast<size_t>(style.align)]},
-            {"wrapWidth", style.wrapWidth},
-            {"background", style.background},
-            {"backgroundColor", vec4(style.backgroundColor)},
-            {"backgroundTexture", style.backgroundTexture},
-            {"padding", vec2(style.padding)},
-            {"shadow", style.shadow},
-            {"shadowColor", vec4(style.shadowColor)},
-            {"shadowOffset", vec2(style.shadowOffset)},
-            {"outline", style.outline},
-            {"outlineColor", vec4(style.outlineColor)},
-            {"outlineThickness", style.outlineThickness},
-            {"fadeIn", style.fadeIn},
-            {"fadeOut", style.fadeOut},
-            {"stack", style.stack},
-            {"maxMessages", style.maxMessages},
-            {"spacing", style.spacing}
-        };
-    }
-
-    // Missing fields keep their defaults; a bad one is skipped with a warning.
-    MessageStyle MessageStyleFromJson(const json& j) {
-        MessageStyle style;
-
-        const auto read = [&](const char* key, auto&& apply) {
-            if (!j.contains(key)) return;
-            try { apply(j.at(key)); }
-            catch (const std::exception& exception) {
-                spdlog::warn("worldSettings: message style \"{}\" skipped: {}", key, exception.what());
-            }
-        };
-        const auto vec2 = [](const json& v) { return Vector2{v.at(0).get<float>(), v.at(1).get<float>()}; };
-        const auto vec4 = [](const json& v) {
-            return Vector4{v.at(0).get<float>(), v.at(1).get<float>(), v.at(2).get<float>(), v.at(3).get<float>()};
-        };
-
-        read("font", [&](const json& v) { style.font = v.get<std::string>(); });
-        read("fontSize", [&](const json& v) { style.fontSize = std::max(1.0f, v.get<float>()); });
-        read("anchor", [&](const json&) { ReadEnumByName(j, "anchor", kMessageAnchorNames, style.anchor); });
-        read("offset", [&](const json& v) { style.offset = vec2(v); });
-        read("align", [&](const json&) { ReadEnumByName(j, "align", kMessageTextAlignNames, style.align); });
-        read("wrapWidth", [&](const json& v) { style.wrapWidth = std::max(0.0f, v.get<float>()); });
-        read("background", [&](const json& v) { style.background = v.get<bool>(); });
-        read("backgroundColor", [&](const json& v) { style.backgroundColor = vec4(v); });
-        read("backgroundTexture", [&](const json& v) { style.backgroundTexture = v.get<std::string>(); });
-        read("padding", [&](const json& v) { style.padding = vec2(v); });
-        read("shadow", [&](const json& v) { style.shadow = v.get<bool>(); });
-        read("shadowColor", [&](const json& v) { style.shadowColor = vec4(v); });
-        read("shadowOffset", [&](const json& v) { style.shadowOffset = vec2(v); });
-        read("outline", [&](const json& v) { style.outline = v.get<bool>(); });
-        read("outlineColor", [&](const json& v) { style.outlineColor = vec4(v); });
-        read("outlineThickness", [&](const json& v) { style.outlineThickness = std::max(0.0f, v.get<float>()); });
-        read("fadeIn", [&](const json& v) { style.fadeIn = std::max(0.0f, v.get<float>()); });
-        read("fadeOut", [&](const json& v) { style.fadeOut = std::max(0.0f, v.get<float>()); });
-        read("stack", [&](const json& v) { style.stack = v.get<bool>(); });
-        read("maxMessages", [&](const json& v) { style.maxMessages = std::max(1, v.get<int>()); });
-        read("spacing", [&](const json& v) { style.spacing = v.get<float>(); });
-
-        return style;
-    }
-
+    // A level's own event variables: [{id, name, value}]. Broken entries,
+    // global-scope IDs and duplicates are skipped with a warning.
     void LoadEventVariables(const json& worldSettingsJson, WorldSettings& worldSettings) {
         worldSettings.eventVariables.clear();
         worldSettings.eventVariableNames.clear();
@@ -869,9 +808,10 @@ namespace {
             worldSettings.hideCursorOnStart = worldSettingsJson.value("hideCursorOnStart", true);
 
             LoadEventVariables(worldSettingsJson, worldSettings);
-            worldSettings.messageStyle = worldSettingsJson.contains("messageStyle")
-                ? MessageStyleFromJson(worldSettingsJson.at("messageStyle"))
-                : MessageStyle{};
+            worldSettings.messageTemplate = worldSettingsJson.value("messageTemplate", DEFAULT_MESSAGE_TEMPLATE_ID);
+            worldSettings.messageStyleOverride.reset();
+            if (worldSettingsJson.contains("messageStyle") && worldSettingsJson.at("messageStyle").is_object())
+                worldSettings.messageStyleOverride = MessageTemplates::StyleFromJson(worldSettingsJson.at("messageStyle"));
             worldSettings.music = worldSettingsJson.contains("music")
                 ? MusicSettingsFromJson(worldSettingsJson.at("music"))
                 : MusicSettings{};
@@ -944,7 +884,7 @@ namespace {
                     {"hideCursorOnStart", worldSettings.hideCursorOnStart},
                     {"eventVariables", SaveEventVariables(worldSettings)},
                     {"nextEventVariableId", worldSettings.nextEventVariableID},
-                    {"messageStyle", MessageStyleToJson(worldSettings.messageStyle)},
+                    {"messageTemplate", worldSettings.messageTemplate},
                     {"music", MusicSettingsToJson(worldSettings.music)},
                     {"uiLayouts", worldSettings.uiLayouts}
                 }
@@ -968,6 +908,9 @@ namespace {
             },
             {"sky", SaveSky(level.sky)}
         };
+
+        if (worldSettings.messageStyleOverride)
+            levelData["levelStats"]["worldSettings"]["messageStyle"] = MessageTemplates::StyleToJson(*worldSettings.messageStyleOverride);
 
         json &rendererJson = levelData["levelStats"]["rendererSettings"];
         for (size_t use = 0; use < TEXTURE_USE_COUNT; ++use) {
@@ -2420,6 +2363,7 @@ namespace LevelSerialization {
             {"coyoteTimeMs", c.coyoteTimeMs},
             {"airJumps", c.airJumps},
             {"airJumpPower", c.airJumpPower},
+            {"stayOnSteps", c.stayOnSteps},
             {"variableJumpHeight", c.variableJumpHeight},
             {"shortJumpMultiplier", c.shortJumpMultiplier},
             {"canCrouch", c.canCrouch},
@@ -2481,6 +2425,8 @@ namespace LevelSerialization {
         c.canOnlyRunForwards = j.value("canOnlyRunForwards", true);
         // Off for files from before Always Run, so they play the same.
         c.alwaysRun = j.value("alwaysRun", false);
+        // Off for files from before Stay On Steps: walking off a step was a fall.
+        c.stayOnSteps = j.value("stayOnSteps", false);
         // On for files from before Can Jump: they could always jump.
         c.canJump = j.value("canJump", true);
         c.jumpPower = j.value("jumpPower", 100.0f);
@@ -2578,6 +2524,8 @@ namespace LevelSerialization {
             {"aspectRatio", c.aspectRatio},
             {"nearPlane", c.nearPlane},
             {"farPlane", c.farPlane},
+            {"viewModelFov", c.viewModelFov},
+            {"viewModelDrawOrder", c.viewModelDrawOrder},
             {"positionOffset", Vec3Json(c.positionOffset)},
             {"rotationOffset", Vec3Json(c.rotationOffset)},
             {"smoothStep", c.smoothStep},
@@ -2595,6 +2543,8 @@ namespace LevelSerialization {
         c.aspectRatio = j.value("aspectRatio", 1680.0f / 960.0f);
         c.nearPlane = j.value("nearPlane", 0.1f);
         c.farPlane = j.value("farPlane", 10000.0f);
+        c.viewModelFov = j.value("viewModelFov", c.viewModelFov);
+        c.viewModelDrawOrder = j.value("viewModelDrawOrder", c.viewModelDrawOrder);
         if (j.contains("positionOffset")) c.positionOffset = Vec3FromJson(j["positionOffset"]);
         if (j.contains("rotationOffset")) c.rotationOffset = Vec3FromJson(j["rotationOffset"]);
         c.smoothStep = j.value("smoothStep", false);
@@ -2654,7 +2604,8 @@ namespace LevelSerialization {
             {"fileName", c.fileName},
             {"color", Vec3Json(c.color)},
             {"culling", static_cast<int>(c.culling)},
-            {"shadow", static_cast<int>(c.shadow)}
+            {"shadow", static_cast<int>(c.shadow)},
+            {"drawAsViewModel", c.drawAsViewModel}
         };
     }
 
@@ -2667,6 +2618,7 @@ namespace LevelSerialization {
         const ModelCulling before = j.value("backfaceCulling", true) ? ModelCulling::BACKFACE : ModelCulling::NONE;
         c.culling = static_cast<ModelCulling>(std::clamp(j.value("culling", static_cast<int>(before)), 0, MODEL_CULLING_COUNT - 1));
         c.shadow = ShadowModeFromJson(j);
+        c.drawAsViewModel = j.value("drawAsViewModel", false);
         return true;
     }
 
@@ -3566,8 +3518,12 @@ namespace LevelSerialization {
 
         // Always the file's name: that's what identifies a level, and the saved
         // one is out of date once the file is copied or renamed.
-        return ReadLevelData(levelData, CleanLevelName(levelFile.stem().string()), levelFile.string(), outLevel,
-                             outExtraData, errorMessage, true);
+        if (!ReadLevelData(levelData, CleanLevelName(levelFile.stem().string()), levelFile.string(), outLevel,
+                           outExtraData, errorMessage, true)) return false;
+
+        // BACKWARD COMPATIBILITY: before message templates each level had its own style.
+        MessageTemplates::ConvertLevelStyle(outLevel);
+        return true;
     }
 
     bool LoadRenderSettingsFromFile(const fs::path& levelFile, RendererSettings& outRendererSettings, SkySettings& outSky,
@@ -3789,25 +3745,51 @@ namespace LevelSerialization {
     }
 }
 
+namespace {
+    // What a field's type adds to its manifest entry: "enumOptions" and so on,
+    // and for a list or dictionary the types in it, the same way.
+    void ScriptFieldTypeToJson(json& out, const ScriptFieldType& type) {
+        json options = json::array();
+        for (const ScriptEnumOption& option : type.enumOptions)
+            options.push_back(json{{"name", option.name}, {"value", option.value}});
+
+        out["type"] = ScriptValueTypeToString(type.type);
+        out["enumOptions"] = std::move(options);
+        out["componentType"] = type.componentType;
+        out["assetKind"] = static_cast<int>(type.assetKind);
+
+        for (const ScriptFieldType& argument : type.arguments) {
+            json argumentJson;
+            ScriptFieldTypeToJson(argumentJson, argument);
+            out["arguments"].push_back(std::move(argumentJson));
+        }
+    }
+
+    void ScriptFieldTypeFromJson(const json& data, ScriptFieldType& type) {
+        type.type = ScriptValueTypeFromString(data.at("type").get<std::string>());
+        type.componentType = data.value("componentType", -1);
+        type.assetKind = static_cast<ScriptAssetKind>(data.value("assetKind", 0));
+
+        for (const json& option : data.value("enumOptions", json::array()))
+            type.enumOptions.push_back({option.at("name").get<std::string>(), option.at("value").get<int>()});
+        for (const json& argument : data.value("arguments", json::array()))
+            ScriptFieldTypeFromJson(argument, type.arguments.emplace_back());
+    }
+}
+
 namespace LevelSerialization {
     std::string ScriptPublicFieldsToJsonText(const std::vector<ScriptPublicField>& fields) {
         json fieldsJson = json::array();
 
         for (const ScriptPublicField& field : fields) {
-            json options = json::array();
-            for (const ScriptEnumOption& option : field.enumOptions)
-                options.push_back(json{{"name", option.name}, {"value", option.value}});
-
-            fieldsJson.push_back(json{
+            json fieldJson{
                 {"name", field.name},
-                {"type", ScriptValueTypeToString(field.type)},
                 {"default", ScriptValueToJson(field.defaultValue)},
                 {"displayName", field.displayName},
-                {"enumOptions", options},
-                {"componentType", field.componentType},
-                {"assetKind", static_cast<int>(field.assetKind)},
                 {"private", field.isPrivate},
-            });
+            };
+            ScriptFieldTypeToJson(fieldJson, field);
+            fieldsJson.push_back(std::move(fieldJson));
         }
 
         return fieldsJson.dump(1, '	');
@@ -3820,15 +3802,10 @@ namespace LevelSerialization {
             for (const json& fieldJson : json::parse(text)) {
                 ScriptPublicField field;
                 field.name = fieldJson.at("name").get<std::string>();
-                field.type = ScriptValueTypeFromString(fieldJson.at("type").get<std::string>());
+                ScriptFieldTypeFromJson(fieldJson, field);
                 field.defaultValue = ScriptValueFromJson(fieldJson.at("default"));
                 field.displayName = fieldJson.value("displayName", field.name);
-                field.componentType = fieldJson.value("componentType", -1);
-                field.assetKind = static_cast<ScriptAssetKind>(fieldJson.value("assetKind", 0));
                 field.isPrivate = fieldJson.value("private", false);
-
-                for (const json& option : fieldJson.value("enumOptions", json::array()))
-                    field.enumOptions.push_back({option.at("name").get<std::string>(), option.at("value").get<int>()});
 
                 outFields.push_back(std::move(field));
             }
@@ -3845,6 +3822,9 @@ namespace LevelSerialization {
 namespace LevelSerialization {
     // One-element levels, so these stay exactly the save format's per-wall
     // and per-sector objects instead of a second copy of it.
+    json ScriptValueToJson(const ScriptValue& value) { return ::ScriptValueToJson(value); }
+    ScriptValue ScriptValueFromJson(const json& data) { return ::ScriptValueFromJson(data); }
+
     json WallToJson(const Wall& wall) {
         Level level;
         level.walls.push_back(wall);

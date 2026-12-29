@@ -946,6 +946,15 @@ struct ScriptModel {
         if (ComponentModel* model = GetComponent()) SetShadowModeByName(model->shadow, name);
     }
 
+    [[nodiscard]] bool GetDrawAsViewModel() const {
+        const ComponentModel* model = GetComponent();
+        return model != nullptr && model->drawAsViewModel;
+    }
+
+    void SetDrawAsViewModel(const bool on) const {
+        if (ComponentModel* model = GetComponent()) model->drawAsViewModel = on;
+    }
+
 public:
     // The LevelEpoch this handle was made at: one kept from an earlier
     // level doesn't reach what has the same ID in this one (see Level::GetEntityForHandle).
@@ -2001,6 +2010,45 @@ struct ScriptCamera {
         ComponentCamera* camera = GetComponent();
         if (camera == nullptr) return;
         camera->farPlane = farPlane;
+    }
+
+    [[nodiscard]] float GetViewModelFov() const {
+        const ComponentCamera* camera = GetComponent();
+        return camera != nullptr ? camera->viewModelFov : 60.0f;
+    }
+
+    void SetViewModelFov(const float fov) const {
+        if (ComponentCamera* camera = GetComponent()) camera->viewModelFov = fov;
+    }
+
+    [[nodiscard]] int GetViewModelDrawOrder() const {
+        const ComponentCamera* camera = GetComponent();
+        return camera != nullptr ? camera->viewModelDrawOrder : 1;
+    }
+
+    void SetViewModelDrawOrder(const int drawOrder) const {
+        if (ComponentCamera* camera = GetComponent()) camera->viewModelDrawOrder = drawOrder;
+    }
+
+    // A point on a view model (where its Transform puts it) -> the world point
+    // that shows at the same place on screen, as far away. They differ because
+    // view models are drawn with a field of view of their own.
+    [[nodiscard]] Vector3 ViewModelToWorld(const Vector3& point) const {
+        const ComponentCamera* component = GetComponent();
+        const ComponentTransform* transform = component != nullptr ? level->transforms.Get(ownerID) : nullptr;
+        if (transform == nullptr) return point;
+
+        ComponentCamera camera = *component; // DrawnView fills in the view effects
+        const Vector3 eye = PlayerCamera::DrawnView(*level, camera, *transform).position;
+
+        Vector3 forward, right, up;
+        GetViewBasis(camera, forward, right, up);
+
+        const float wider = std::tan(CameraSystem::DrawnFov(camera) * 0.5f * Constants::DegToRad) /
+                            std::tan(CameraSystem::ViewModelFov(camera) * 0.5f * Constants::DegToRad);
+        const Vector3 delta = point - eye;
+        return eye + forward * Vector3Math::Dot(delta, forward) + right * (Vector3Math::Dot(delta, right) * wider) +
+               up * (Vector3Math::Dot(delta, up) * wider);
     }
 
     [[nodiscard]] Vector3 GetPositionOffset() const {

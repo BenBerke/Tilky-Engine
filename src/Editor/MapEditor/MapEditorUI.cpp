@@ -16,6 +16,7 @@
 #include "Headers/Editor/MapEditor/ObjExport.hpp"
 #include "Headers/Editor/Wad/WadImport.hpp"
 #include "Headers/Editor/Widgets/CommandPalette.hpp"
+#include "Headers/Editor/Widgets/ComponentClipboard.hpp"
 
 #include <atomic>
 #include <cstdlib>
@@ -65,6 +66,7 @@
 #include "Headers/Objects/Components.hpp"
 #include "Headers/Objects/Entity.hpp"
 #include "Headers/Project/DefaultAssets.hpp"
+#include "Headers/Project/MessageTemplates.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Project/AssetSets.hpp"
 #include "Headers/TagRegistry.hpp"
@@ -1637,7 +1639,7 @@ namespace {
 
     // ── Message Box ──
 
-    // The Show Message box: font, place, background, text effects, fades, stacking.
+    // A message template's look: font, place, background, text effects, fades, stacking.
     void DrawMessageStyleSettings(MessageStyle &style) {
         const auto row = [](const char *labelKey, const char *tooltipKey = nullptr, const bool nested = false) {
             const std::string tooltip = tooltipKey != nullptr ? Get(tooltipKey) : std::string{};
@@ -1762,6 +1764,51 @@ namespace {
             EndSettingsTable();
         }
 
+        // ---- Typewriter effect ----
+        SettingsSubheading(Get("settings.message.group.typewriter").c_str());
+        if (BeginSettingsTable("##MessageTypewriter")) {
+            row("settings.message.typewriter", "settings.message.tooltip.typewriter");
+            ImGui::Checkbox("##Typewriter", &style.typewriter);
+            tooltip("settings.message.tooltip.typewriter");
+
+            ImGui::BeginDisabled(!style.typewriter);
+            const auto seconds = [&](const char *labelKey, const char *tooltipKey, const char *id, float &value) {
+                row(labelKey, tooltipKey, true);
+                if (ImGui::DragFloat(id, &value, 0.005f, 0.0f, 0.0f, "%.3f s")) value = std::max(0.0f, value);
+                tooltip(tooltipKey);
+            };
+            seconds("settings.message.letter_delay", "settings.message.tooltip.letter_delay", "##LetterDelay", style.letterDelay);
+            seconds("settings.message.space_delay", "settings.message.tooltip.space_delay", "##SpaceDelay", style.spaceDelay);
+            seconds("settings.message.sentence_pause", "settings.message.tooltip.sentence_pause", "##SentencePause", style.sentencePause);
+            seconds("settings.message.comma_pause", "settings.message.tooltip.comma_pause", "##CommaPause", style.commaPause);
+
+            row("settings.message.typing_sound", "settings.message.tooltip.typing_sound", true);
+            ImGui::PushID("TypingSound");
+            DrawAssetField("", style.typingSound, AssetKind::Sound);
+            ImGui::PopID();
+            tooltip("settings.message.tooltip.typing_sound");
+
+            ImGui::BeginDisabled(style.typingSound.empty());
+            row("settings.message.typing_sound_volume", "settings.message.tooltip.typing_sound_volume", true);
+            if (ImGui::DragFloat("##TypingSoundVolume", &style.typingSoundVolume, 0.01f, 0.0f, 0.0f, "%.2f"))
+                style.typingSoundVolume = std::max(0.0f, style.typingSoundVolume);
+            tooltip("settings.message.tooltip.typing_sound_volume");
+
+            row("settings.message.typing_sound_interval", "settings.message.tooltip.typing_sound_interval", true);
+            if (ImGui::DragInt("##TypingSoundInterval", &style.typingSoundInterval, 0.1f))
+                style.typingSoundInterval = std::max(1, style.typingSoundInterval);
+            tooltip("settings.message.tooltip.typing_sound_interval");
+
+            row("settings.message.typing_sound_pitch", "settings.message.tooltip.typing_sound_pitch", true);
+            if (ImGui::DragFloat("##TypingSoundPitch", &style.typingSoundPitchVariation, 0.005f, 0.0f, 0.9f, "%.2f"))
+                style.typingSoundPitchVariation = std::clamp(style.typingSoundPitchVariation, 0.0f, 0.9f);
+            tooltip("settings.message.tooltip.typing_sound_pitch");
+            ImGui::EndDisabled();
+            ImGui::EndDisabled();
+
+            EndSettingsTable();
+        }
+
         // ---- Stacking ----
         SettingsSubheading(Get("settings.message.group.stacking").c_str());
         if (BeginSettingsTable("##MessageStacking")) {
@@ -1785,6 +1832,17 @@ namespace {
     }
 
     // ── Sections ──
+
+    // The template this level's messages use when they don't pick one.
+    void DrawLevelMessageSettings(Level &level) {
+        if (!BeginSettingsTable("##Messages")) return;
+        const std::string tooltip = Get("settings.message.tooltip.level_template");
+        SettingRow(Get("settings.message.level_template"), tooltip.c_str());
+        if (ImGuiDrawFunctions::DrawMessageTemplateCombo("##LevelMessageTemplate", level.worldSettings.messageTemplate, false))
+            hasUnsavedChanges = true;
+        HoverTooltip(tooltip.c_str());
+        EndSettingsTable();
+    }
 
     void DrawPhysicsSettings(Level &level) {
         if (!BeginSettingsTable("##Physics")) return;
@@ -2719,8 +2777,8 @@ namespace {
         RenderSettingsSection(level, RenderSettingsPart::Rendering);
         RenderSettingsSection(level, RenderSettingsPart::Sky);
 
-        if (SettingsSection("settings.message.title", "MessageBox", false, "settings.message.tooltip"))
-            DrawMessageStyleSettings(level.worldSettings.messageStyle);
+        if (SettingsSection("settings.message.title", "MessageBox", true, "settings.message.tooltip"))
+            DrawLevelMessageSettings(level);
 
         if (SettingsSection("settings.variables.title", "Variables", true, "settings.variables.tooltip"))
             DrawLevelEventVariables(level);
@@ -4301,6 +4359,121 @@ namespace {
         if (changed && !SaveProjectSettings()) ShowNotification(Get("editor.project.automap.save_failed").c_str(), /*isError=*/true);
     }
 
+    // Changed, but not saved yet: a drag or a typed value is still going on.
+    bool messageTemplatesChanged = false;
+
+    // Run every frame, so the last edit is saved even when its window closes,
+    // and so are templates made from an old level's style when it opened.
+    void SaveMessageTemplateEdits() {
+        if (MessageTemplates::TakeConverted()) messageTemplatesChanged = true;
+        if (!messageTemplatesChanged || ImGui::IsAnyItemActive()) return;
+        messageTemplatesChanged = false;
+        if (!SaveProjectSettings()) ShowNotification(Get("editor.project.message_templates.save_failed").c_str(), /*isError=*/true);
+    }
+
+    // Project Settings > Message Templates: the looks messages can have. Each
+    // is a foldout with a ⋮ menu (also on right click).
+    void DrawMessageTemplateSettings() {
+        static MessageTemplateID openNext = 0;  // the one just made: shown open
+        static MessageTemplateID nameEdited = 0; // whose name is being typed
+        static std::string nameEdit;
+
+        const std::vector<MessageTemplate> before = MessageTemplates::All();
+        MessageTemplateID duplicate = 0, remove = 0;
+
+        // By ID, over a copy: the list only changes after the loop.
+        for (const MessageTemplate &listed : before) {
+            MessageTemplate &entry = *MessageTemplates::Find(listed.id);
+            const bool isDefault = entry.id == DEFAULT_MESSAGE_TEMPLATE_ID;
+            ImGui::PushID(static_cast<int>(entry.id));
+
+            if (openNext == entry.id) {
+                ImGui::SetNextItemOpen(true);
+                openNext = 0;
+            }
+            const std::string label = entry.name + "###Template";
+            const bool open = ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_AllowOverlap |
+                                                               ImGuiTreeNodeFlags_FramePadding);
+            bool openMenu = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+            const float height = ImGui::GetFrameHeight();
+            ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - height);
+            if (ImGuiDrawFunctions::MenuDotsButton("##menu_button", height)) openMenu = true;
+
+            if (openMenu) ImGui::OpenPopup("template_menu");
+            bool confirmDelete = false;
+            if (ImGui::BeginPopup("template_menu")) {
+                if (ImGui::MenuItem(Get("editor.project.message_templates.duplicate").c_str())) duplicate = entry.id;
+                if (ImGui::MenuItem(Get("common.delete").c_str(), nullptr, false, !isDefault)) confirmDelete = true;
+                ImGui::EndPopup();
+            }
+
+            if (confirmDelete) ImGui::OpenPopup("##DeleteTemplate");
+            if (ImGui::BeginPopupModal("##DeleteTemplate", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+                ImGui::TextUnformatted(entry.name.c_str());
+                ImGui::TextUnformatted(Get("editor.project.message_templates.delete_confirm").c_str());
+                ImGui::Spacing();
+                PushDangerStyle();
+                if (ImGui::Button(Get("common.delete").c_str())) {
+                    remove = entry.id;
+                    ImGui::CloseCurrentPopup();
+                }
+                PopDangerStyle();
+                ImGui::SameLine();
+                if (ImGui::Button(Get("common.cancel").c_str(), ImVec2(80.0f, 0.0f))) ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
+            }
+
+            if (open) {
+                if (BeginSettingsTable("##TemplateMessage")) {
+                    const auto row = [](const char *labelKey, const char *tooltipKey) {
+                        const std::string tooltip = Get(tooltipKey);
+                        SettingRow(Get(labelKey), tooltip.c_str());
+                    };
+
+                    // Taken when the edit is finished, not every keystroke.
+                    row("editor.project.message_templates.name", isDefault ? "editor.tooltip.project.message_templates.default_name"
+                                                                           : "editor.tooltip.project.message_templates.name");
+                    std::string name = nameEdited == entry.id ? nameEdit : entry.name;
+                    ImGui::BeginDisabled(isDefault);
+                    ImGui::InputText("##Name", &name);
+                    ImGui::EndDisabled();
+                    if (ImGui::IsItemActive()) {
+                        nameEdited = entry.id;
+                        nameEdit = name;
+                    }
+                    else if (nameEdited == entry.id) nameEdited = 0;
+                    if (ImGui::IsItemDeactivatedAfterEdit() && !MessageTemplates::Rename(entry.id, name))
+                        ShowNotification(Get(name.empty() ? "editor.project.message_templates.empty_name"
+                                                          : "editor.project.message_templates.duplicate_name").c_str(), /*isError=*/true);
+
+                    row("settings.message.color", "editor.tooltip.project.message_templates.color");
+                    ImGui::ColorEdit3("##Color", &entry.color.x);
+
+                    row("events.duration", "editor.tooltip.project.message_templates.duration");
+                    if (ImGui::DragFloat("##Duration", &entry.duration, 0.05f, 0.0f, 0.0f, "%.2f s"))
+                        entry.duration = std::max(0.05f, entry.duration);
+
+                    EndSettingsTable();
+                }
+                DrawMessageStyleSettings(entry.style);
+                ImGui::Spacing();
+                ImGui::TreePop();
+            }
+
+            ImGui::PopID();
+        }
+
+        ImGui::Spacing();
+        if (FullWidthButton(Get("editor.project.message_templates.add").c_str()))
+            openNext = MessageTemplates::Create(Get("editor.project.message_templates.new_name"));
+        HoverTooltip(Get("editor.tooltip.project.message_templates.add").c_str());
+
+        if (duplicate != 0) openNext = MessageTemplates::Create(MessageTemplates::GetOrDefault(duplicate).name, duplicate);
+        if (remove != 0) MessageTemplates::Delete(remove);
+
+        if (MessageTemplates::All() != before) messageTemplatesChanged = true;
+    }
+
     void DrawProjectSettingsWindow() {
         ImGui::SetNextWindowSize(ImVec2(340.0f, 0.0f), ImGuiCond_FirstUseEver);
 
@@ -4411,6 +4584,17 @@ namespace {
                 !ProjectManager::SetUIScaleWithScreen(scaleWithScreen))
                 ShowNotification(Get("editor.project.ui_scale_with_screen_failed").c_str(), /*isError=*/true);
             HoverTooltip(Get("editor.tooltip.project.ui_scale_with_screen").c_str());
+
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+
+            // ---- Message templates --------------------------------------------------
+            SectionHeader(Get("editor.project.message_templates").c_str());
+            HoverTooltip(Get("editor.tooltip.project.message_templates").c_str());
+            ImGui::Separator();
+            ImGui::Spacing();
+            DrawMessageTemplateSettings();
 
             ImGui::Spacing();
             ImGui::Separator();
@@ -4740,7 +4924,7 @@ namespace {
         "entities", "model_animations", "prefabs", "events", "tags_and_variables", "scene_view",
         "scene_texture_tools", "grid", "editing_shortcuts", "selection_groups",
         "comments", "command_palette", "undo", "levels_and_play", "settings",
-        "key_bindings", "linedefs", "sector_presets", "ui_editor", "export",
+        "key_bindings", "linedefs", "sector_presets", "ui_editor", "messages", "export",
     };
 
     constexpr const char* GUIDE_WIKI_URL = "https://github.com/BenBerke/Tilky-Engine/wiki";
@@ -5352,6 +5536,7 @@ namespace {
         }
 
         if (projectSettingsOpen) DrawProjectSettingsWindow();
+        SaveMessageTemplateEdits();
         if (userSettingsOpen) DrawUserSettingsWindow();
         else if (IsUserSettingsKeySlot(keyBindBeingListened)) keyBindBeingListened = nullptr;
         // Save once when the window closes (its X or the menu toggle), not
@@ -7608,6 +7793,7 @@ namespace MapEditorInternal {
         ForgetLevelUISelection();
         ForgetHierarchyState();
         ForgetUIClipboardOrigin();
+        ComponentClipboard::ForgetOrigin(LevelManager::CurrentLevel());
 
         hasUnsavedChanges = false;
 

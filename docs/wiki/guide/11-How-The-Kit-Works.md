@@ -42,6 +42,9 @@ Everything is in the project's `Assets` folder.
 | `Animations` | Flipbooks for enemies and weapons |
 | `Scripts`, `Shaders` | The code. Each file starts with a comment that explains it. |
 
+The kit's fuzz shader (`Shaders/Fuzz.glsl`) runs on every level and might slow the game down.
+[Troubleshooting](17-Troubleshooting.md#playing-the-level) says how to turn it off.
+
 ## Variables
 
 These are in **Project Settings > Global Event Variables**. "Global" means they last from level to level.

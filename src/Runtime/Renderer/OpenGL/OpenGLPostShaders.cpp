@@ -442,7 +442,39 @@ bool OpenGL::EnsurePostTargets(const int width, const int height) {
     return true;
 }
 
+bool OpenGL::EnsurePostViewModelTarget() {
+    if (postViewModelFramebuffer != 0) return true;
+
+    glGenRenderbuffers(1, &postViewModelDepth);
+    glBindRenderbuffer(GL_RENDERBUFFER, postViewModelDepth);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, postTargetWidth, postTargetHeight);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+
+    glGenFramebuffers(1, &postViewModelFramebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, postViewModelFramebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, postSceneColor, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, postSceneMask, 0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, postViewModelDepth);
+    constexpr GLenum COLOR_ONLY = GL_COLOR_ATTACHMENT0;
+    glDrawBuffers(1, &COLOR_ONLY);
+
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) return true;
+
+    spdlog::error("The view models' framebuffer is incomplete; they aren't drawn");
+    glBindFramebuffer(GL_FRAMEBUFFER, postSceneFramebuffer);
+    glDeleteFramebuffers(1, &postViewModelFramebuffer);
+    glDeleteRenderbuffers(1, &postViewModelDepth);
+    postViewModelFramebuffer = 0;
+    postViewModelDepth = 0;
+    return false;
+}
+
 void OpenGL::DestroyPostTargets() {
+    if (postViewModelFramebuffer != 0) glDeleteFramebuffers(1, &postViewModelFramebuffer);
+    if (postViewModelDepth != 0) glDeleteRenderbuffers(1, &postViewModelDepth);
+    postViewModelFramebuffer = 0;
+    postViewModelDepth = 0;
+
     if (postSceneFramebuffer != 0) glDeleteFramebuffers(1, &postSceneFramebuffer);
     if (postSceneColor != 0) glDeleteTextures(1, &postSceneColor);
     if (postSceneDepth != 0) glDeleteTextures(1, &postSceneDepth);

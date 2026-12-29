@@ -316,6 +316,82 @@ void Vulkan::DrawSceneGeometry() {
     SetMaskWrites(false);
 }
 
+void Vulkan::SwapPostViewModelDepth() {
+    VkCommandBuffer commands = Commands();
+    EndRendering();
+    std::swap(postScene.depth, postWork.depth);
+
+    // The next rendering loads what the last one drew, in the same layouts:
+    // Transition would do nothing.
+    const auto wait = [&](const Image& image) {
+        if (image.layout != VK_IMAGE_LAYOUT_UNDEFINED) Transition(commands, image.image, image.aspect, image.layout, image.layout);
+    };
+    wait(postScene.color);
+    wait(postScene.depth);
+    if (postScene.mask != nullptr) wait(*postScene.mask);
+}
+
+void Vulkan::DrawViewModels(const Level& level, const ComponentCamera& camera, const Vector3& eye) {
+    if (!PrepareViewModels(camera, eye)) return;
+
+    ZoneScopedN("Draw View Models");
+    ProfileZone("models");
+
+    if (!postFramePrograms.empty()) SwapPostViewModelDepth();
+    ClearDepth(true);
+
+    SetupSceneShader(level, CameraSystem::ViewModelCamera(camera), eye);
+
+    drawingViewModels = true;
+    BuildGpuModels();
+    drawingViewModels = false;
+
+    SetMaskWrites(true);
+    state.stencilTest = true;
+    state.stencilWriteMask = 0xFF;
+    state.stencilCompare = VK_COMPARE_OP_ALWAYS;
+    state.stencilReference = 1;
+    state.stencilCompareMask = 0xFF;
+    state.stencilFail = state.stencilDepthFail = VK_STENCIL_OP_KEEP;
+    state.stencilPass = VK_STENCIL_OP_REPLACE;
+
+    state.depthTest = true;
+    state.depthWrite = true;
+    state.depthCompare = VK_COMPARE_OP_GREATER;
+    state.blend = true;
+    state.blendFunc = Blend::Alpha;
+    DrawGpuModels();
+
+    // Draw Only To Mask ones, as DrawMaskOnlyPass does the world's.
+    if (maskFrameActive && maskOnlyIn[static_cast<int>(MaskSource::Models)]) {
+        SetInt("uMaskPass", 1);
+        SetInt("uMaskGhost", 0);
+        state.depthWrite = false;
+        state.depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
+        DrawGpuModels();
+        SetInt("uMaskPass", 0);
+        state.depthWrite = true;
+        state.depthCompare = VK_COMPARE_OP_GREATER;
+    }
+
+    state.blend = false;
+    state.stencilPass = VK_STENCIL_OP_KEEP;
+    state.stencilTest = false;
+    SetMaskWrites(false);
+    SetSceneCamera(camera, eye);
+
+    viewModelsDrawn = true;
+}
+
+void Vulkan::TestViewModelStencil(const bool on) {
+    state.stencilTest = on;
+    if (!on) return;
+    state.stencilCompare = VK_COMPARE_OP_EQUAL;
+    state.stencilReference = 0;
+    state.stencilCompareMask = 0xFF;
+    state.stencilFail = state.stencilDepthFail = state.stencilPass = VK_STENCIL_OP_KEEP;
+}
+
 void Vulkan::DrawMaskOnlyPass() {
     // Draw Only To Mask objects: left out above, drawn last without writing
     // depth, so they hide nothing behind them. Without a post shader reading
@@ -615,8 +691,13 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
     }
 
     if (postShaders) {
+        DrawViewModels(level, *camera, renderCameraTransform.position);
+
         // UI ticked "Affected by Post Shaders" goes under them with the world.
         if (drawUI) DrawLevelUI(level, nullptr, static_cast<int>(UIPass::AffectedByPostShaders));
+
+        // The world's depth back, for the shaders and the editor's overlays.
+        if (viewModelsDrawn) SwapPostViewModelDepth();
 
         ProfileZone("post_shaders");
         RunPostShaders(*camera, renderCameraTransform.position);
@@ -707,9 +788,15 @@ void Vulkan::Update(const bool renderDebug, const bool renderUI) {
 #else
     (void)renderDebug;
 #endif
+    // Last before the UI: they take over the depth buffer.
+    if (!postShaders) DrawViewModels(level, *camera, renderCameraTransform.position);
+    else if (viewModelsDrawn) SwapPostViewModelDepth();
+
     if (drawUI) DrawLevelUI(level, automapFrame, static_cast<int>(postShaders ? UIPass::NotAffectedByPostShaders : UIPass::All));
 
     if (postShaders) {
+        if (viewModelsDrawn) SwapPostViewModelDepth();
+
         ProfileZone("post_shaders");
         EndPostFrame();
     }
@@ -774,6 +861,8 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
                 const std::optional<UISpriteDraw> draw = PrepareUISprite(level, sprite);
                 if (!draw) return;
 
+                TestViewModelStencil(IsBehindViewModels(sprite.drawOrder));
+
                 if (!spriteStateSet) {
                     state.blend = true;
                     state.blendFunc = Blend::Alpha;
@@ -811,11 +900,13 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
                 if (spriteStateSet) state.blend = false;
                 spriteStateSet = false;
 
+                TestViewModelStencil(IsBehindViewModels(text.drawOrder));
                 RenderUIText(text, level.ShownUIText(text), *transform);
             });
 
         drawAutomap();
 
+        TestViewModelStencil(false);
         state.blend = false;
     }
 }
@@ -823,6 +914,7 @@ void Vulkan::DrawLevelUI(Level& level, const Editor2D::Frame* automap, const int
 void Vulkan::DrawLoadingScreen(Level& uiLevel) {
     if (!UpdateScreenSize()) return;
     uiLights = {}; // the last level's
+    viewModelsDrawn = false;
 
     SetViewport(screenWidth, screenHeight);
     ClearColor({0.0f, 0.0f, 0.0f, 1.0f});

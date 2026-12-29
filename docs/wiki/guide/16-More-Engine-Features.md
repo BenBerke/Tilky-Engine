@@ -97,8 +97,39 @@ Walls have a **Collision Filter** too, which starts by blocking everything.
 
 ## Light
 
-Sectors give off light, and entities don't. To light the area around a lamp, draw a small sector around it and make it brighter.
-The **Light Effect** dispatch makes a sector flicker, pulse or strobe.
+Every sector has a light level of its own, which lights all of it evenly. The **Light Effect** dispatch makes a sector flicker, pulse
+or strobe.
+
+For a lamp, a torch or a flashlight, add a **Light** component to an entity. It lights whatever is around it, in any colour:
+
+1. Lower the sector's light, or you won't see much difference.
+2. Select the lamp's entity, press **Add Component** and pick **Light**.
+3. Change **Range** until it covers the area you want. For a cone instead, set **Type** to **Spot**.
+4. Tick **Cast Shadows** if things should block it. That costs more, so use it for the lamps that matter.
+
+See [Light](../Light.md).
+
+## Materials
+
+A material is a picture with more to it: another colour, bumps, highlights, parts that glow, or bricks that seem to stick out. You use
+it anywhere you'd use a picture.
+
+1. Right-click a picture in the Asset Browser and choose **Create Material**.
+2. Change its settings, and press **Ctrl + S**.
+3. Drag the new `.mat` file onto a wall, floor or sprite.
+
+Bumps and highlights only show where a **Light** component shines. See [Material](../Material.md).
+
+## 3D models
+
+Drag a `.glb` file into the level to place a model. To make it move, right-click the file and choose **Create Model Animation**, then add
+a **Model Animation** component to the entity. For scenery the player can walk on and through, add a **Collider** with its type set
+to **Mesh**. See [Model](../Model.md) and [Model Animation](../ModelAnimation.md).
+
+## Third person
+
+On the player's **Player Controller**, set **View** to **3rd Person**. The camera then follows behind the player, who needs a
+sprite or a model to be seen. See [Third person](../PlayerController.md#third-person).
 
 ## Automap
 
@@ -118,10 +149,13 @@ See [Audio Source](../AudioSource.md).
 A **post shader** changes the finished picture before the HUD is drawn on it. The kit has three, in the `Shaders` folder: the Stealth Worm's
 shimmer, the grey of Invulnerability, and the shimmering weapon of Partial Invisibility.
 
+The Stealth Worm's fuzz shader runs on every level and might slow the game down.
+[Troubleshooting](17-Troubleshooting.md#playing-the-level) says how to turn it off.
+
 An object's **Shader Mask** number, under **Information**, lets a shader affect only that object. With **Draw Only To Mask** ticked, the object isn't
 drawn at all, and only the shader decides what shows there. That's how the Stealth Worm works.
 
-To make one, right-click in the Asset Browser and choose **Create File > Shader > Fragment (Post) Shader**. See [Shaders](../Shaders.md) and the
+To make one, right-click in the Asset Browser and choose **Create > Shaders > Fragment (Post) Shader**. See [Shaders](../Shaders.md) and the
 [Shader Examples](../ShaderExamples.md).
 
 ## Scripts
@@ -140,8 +174,13 @@ The kit's scripts are good to learn from, because each one does a single job and
 | Hurting everything in an area | `Scripts/Combat/Explosion.lua` |
 | Changing a sector | `Scripts/World/Crusher.lua` |
 
-A script's `public` values show up in the inspector. **Call Lua Function** runs a script's function from an event, and
-`Game.Signal` sets off **Lua Signal** events from a script.
+If you'd rather not type code, a [**Visual Script**](../VisualScripting.md) (**Create > Scripts > Visual Script**) does the same with blocks you connect.
+
+A script's `public` values show up in the inspector, also [lists and dictionaries](../Script.md#lists-and-dictionaries).
+In a Visual Script, pick **List** or **Dictionary** as a variable's type; the blocks for them are in the palette.
+
+**Call Lua Function** runs a script's function from an event, and `Game.Signal` sets off **Lua Signal** events from a
+script.
 
 ## Read more
 

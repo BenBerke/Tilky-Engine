@@ -138,7 +138,7 @@ Every pickup has a **Collide** event for the player that works once, and a few d
 Weapon pickups come with ammo: 8 shells, 20 bullets, 2 rockets or 40 cells.
 
 **To change how much one gives,** open it, find the **Set Variable** dispatch named **Pick Up**, and change the number. The message is in
-its **Show Message** dispatch.
+its **Show Message** dispatch. [Page 15](15-Change-The-UI.md#change-how-messages-look) shows how to change its look.
 
 **To make a new one,** duplicate the closest pickup. A pickup can run any dispatch, so it can do almost anything. This one wakes every monster and
 gives rockets:

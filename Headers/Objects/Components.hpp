@@ -572,6 +572,11 @@ struct ComponentModel {
 
     ShadowMode shadow = ShadowMode::OUTLINE;
 
+    // Hands and held weapons: in game it's drawn over the world, with the
+    // camera's View Model FOV, and only through the camera it's a child of.
+    // Casts no shadow. The editor's camera draws it as any other model.
+    bool drawAsViewModel = false;
+
     // Runtime only, not saved: where ModelAnimationSystem has put each part.
     // Empty = at rest, as in the file.
     ModelPose pose;
@@ -773,10 +778,13 @@ struct ComponentPlayerController {
 
     unsigned int jumpBufferMs = 5;
 
-    // All of these are off by default, like Doom.
+    // Off by default, like Doom, except stayOnSteps.
     unsigned int coyoteTimeMs = 0;  // a jump still works this long after walking off an edge
     int airJumps = 0;  // 1 = double jump
     float airJumpPower = 280.0f;
+    // true: walking down stairs keeps the player on them, for drops up to the
+    // collider's stepSize. false: like Doom, walking off a step is a fall.
+    bool stayOnSteps = true;
     // Letting go of the jump key while rising multiplies the upward speed once.
     bool variableJumpHeight = false;
     float shortJumpMultiplier = 0.5f;
@@ -954,6 +962,12 @@ struct ComponentCamera {
     float aspectRatio = 1680.0f / 960.0f;
     float nearPlane = 0.1f;
     float farPlane = 32768.0f;
+
+    // The models under this camera with Draw As View Model on: their own
+    // vertical field of view, and their place in the UI's Draw Order (UI with
+    // a lower number is behind them).
+    float viewModelFov = 60.0f;
+    int viewModelDrawOrder = 1;
 
     // Added to where the view is drawn from (world axes) and to where it looks
     // (degrees: x = pitch, positive up; y = yaw; z = roll, positive leans

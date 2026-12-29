@@ -10,6 +10,7 @@
 #include "Headers/Objects/Level.hpp"
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/MapQueries.hpp"
+#include "Headers/Project/MessageTemplates.hpp"
 #include "src/Map/LevelSerializationEvents.hpp"
 #include "Headers/Runtime/GameSaves.hpp"
 #include "Headers/Math/MathFunctions.hpp"
@@ -171,7 +172,15 @@ namespace {
     struct ShownMessage {
         EventSystem::Message message;
         float age; // seconds on screen so far
-        float duration;
+        float duration; // seconds on screen with all of the text there
+        float held = 0.0f; // of those, the ones that passed
+
+        // Typewriter effect: seconds to the next character, and how many
+        // letters came so far (for the typing sound).
+        float typeWait = 0.0f;
+        int typedLetters = 0;
+
+        [[nodiscard]] bool Typing() const { return message.typed < message.text.size(); }
     };
 
     constexpr int MAX_RELAY_DEPTH = 32;
@@ -214,7 +223,7 @@ namespace {
     std::vector<std::string> soundSources; // temporary sources of Play Sound
     uint64_t nextSoundSource = 0;
     std::vector<ShownMessage> shownMessages; // oldest first
-    MessageStyle savedMessageStyle; // the level's, as it started (Game.MessageBox.Reset)
+    std::optional<MessageStyle> savedMessageStyle; // the level's own changes as it started (Game.MessageBox.Reset)
     uint64_t nextMessageID = 1;
     int relayDepth = 0;
 
@@ -2139,29 +2148,74 @@ namespace {
 
         float alpha = 1.0f;
         if (fadeIn > 0.0f) alpha = std::min(alpha, shown.age / fadeIn);
-        if (fadeOut > 0.0f) alpha = std::min(alpha, (shown.duration - shown.age) / fadeOut);
+        if (fadeOut > 0.0f) alpha = std::min(alpha, (shown.duration - shown.held) / fadeOut);
         return std::clamp(alpha, 0.0f, 1.0f);
     }
 
-    // `color` is 0-255.
-    void ShowMessage(const MessageStyle& style, const std::string& text, const Vector3& color, const float duration) {
-        if (duration <= 0.0f) return;
+    bool IsTextSpace(const char c) { return c == ' ' || c == '\n' || c == '\t' || c == '\r'; }
 
-        if (!style.stack) shownMessages.clear();
+    // The extra wait after text[0, typed): only where a word ends, so "3.5"
+    // doesn't pause and "..." does once. Quotes and brackets closed after the
+    // mark belong to it: "Stop!" pauses after its last quote.
+    float PunctuationPause(const MessageStyle& style, const std::string& text, const size_t typed) {
+        if (typed >= text.size() || !IsTextSpace(text[typed])) return 0.0f;
 
-        ShownMessage shown{{nextMessageID++, text, color, 0.0f}, 0.0f, duration};
-        shown.message.alpha = MessageAlpha(style, shown);
-        shownMessages.push_back(std::move(shown));
+        std::string_view word(text.data(), typed);
+        for (bool closed = true; closed;) {
+            closed = false;
+            for (const std::string_view closer : {"\"", "'", ")", "]", "\xE2\x80\x9D", "\xE2\x80\x99", "\xC2\xBB"})
+                if (word.ends_with(closer)) {
+                    word.remove_suffix(closer.size());
+                    closed = true;
+                }
+        }
 
-        const size_t limit = style.stack ? static_cast<size_t>(std::max(1, style.maxMessages)) : 1;
-        if (shownMessages.size() > limit)
-            shownMessages.erase(shownMessages.begin(), shownMessages.end() - static_cast<std::ptrdiff_t>(limit));
+        const auto endsInOneOf = [&](const std::string_view marks) { return !word.empty() && marks.find(word.back()) != std::string_view::npos; };
+        if (endsInOneOf(".!?") || word.ends_with("\xE2\x80\xA6")) return style.sentencePause; // the last: the one-character "..."
+        if (endsInOneOf(",;:")) return style.commaPause;
+        return 0.0f;
     }
 
-    void UpdateMessages(const MessageStyle& style, const float deltaTime) {
+    // The typewriter effect: types the characters that are due.
+    void TypeMessage(const MessageStyle& style, ShownMessage& shown, const float deltaTime) {
+        const std::string& text = shown.message.text;
+        size_t& typed = shown.message.typed;
+
+        // Switched off by a script since it was shown.
+        if (!style.typewriter) {
+            typed = text.size();
+            return;
+        }
+
+        bool sound = false;
+        shown.typeWait -= deltaTime;
+        while (typed < text.size() && shown.typeWait <= 0.0f) {
+            const bool space = IsTextSpace(text[typed]);
+            // Whole UTF-8 characters.
+            do ++typed; while (typed < text.size() && (static_cast<unsigned char>(text[typed]) & 0xC0) == 0x80);
+
+            if (!space && shown.typedLetters++ % std::max(1, style.typingSoundInterval) == 0) sound = true;
+            shown.typeWait += std::max(0.0f, space ? style.spaceDelay : style.letterDelay + PunctuationPause(style, text, typed));
+        }
+
+        // At most one a frame, however many letters came.
+        if (sound && !style.typingSound.empty()) {
+            PayloadDispatchPlaySound play;
+            play.sound = style.typingSound;
+            play.gain = style.typingSoundVolume;
+            play.pitch = 1.0f + MathFunctions::GetRandomFloat(-1.0f, 1.0f) * style.typingSoundPitchVariation;
+            PlaySound(play, std::nullopt);
+        }
+    }
+
+    void UpdateMessages(const Level& level, const float deltaTime) {
         std::erase_if(shownMessages, [&](ShownMessage& shown) {
+            const MessageStyle& style = MessageTemplates::StyleIn(level, shown.message.messageTemplate);
+
             shown.age += deltaTime;
-            if (shown.age >= shown.duration) return true;
+            if (shown.Typing()) TypeMessage(style, shown, deltaTime);
+            else shown.held += deltaTime;
+            if (shown.held >= shown.duration) return true;
 
             shown.message.alpha = MessageAlpha(style, shown);
             return false;
@@ -2182,8 +2236,9 @@ namespace {
         }
 
         if (!settings.lockedMessage.empty())
-            ShowMessage(level.worldSettings.messageStyle, settings.lockedMessage,
-                        settings.lockedMessageColor * 255.0f, settings.lockedMessageDuration);
+            EventSystem::ShowMessage(level, settings.lockedMessageTemplate, settings.lockedMessage,
+                                     settings.overrideLockedColor ? std::optional(settings.lockedMessageColor * 255.0f) : std::nullopt,
+                                     settings.overrideLockedDuration ? std::optional(settings.lockedMessageDuration) : std::nullopt);
     }
 
     template <typename Settings>
@@ -2877,6 +2932,7 @@ namespace {
                 if (field == "turnSpeed") { Access(c->turnSpeed, read, write); return true; }
                 if (field == "airJumps") { Access(c->airJumps, read, write); return true; }
                 if (field == "airJumpPower") { Access(c->airJumpPower, read, write); return true; }
+                if (field == "stayOnSteps") { Access(c->stayOnSteps, read, write); return true; }
                 if (field == "variableJumpHeight") { Access(c->variableJumpHeight, read, write); return true; }
                 if (field == "shortJumpMultiplier") { Access(c->shortJumpMultiplier, read, write); return true; }
                 if (field == "canCrouch") { Access(c->canCrouch, read, write); return true; }
@@ -2938,6 +2994,8 @@ namespace {
                 if (field == "rotationOffset") { Access(c->rotationOffset, read, write); return true; }
                 if (field == "nearPlane") { AccessClamped(c->nearPlane, read, write, 0.001f, std::max(c->farPlane - 0.01f, 0.001f)); return true; }
                 if (field == "farPlane") { AccessClamped(c->farPlane, read, write, c->nearPlane + 0.01f); return true; }
+                if (field == "viewModelFov") { AccessClamped(c->viewModelFov, read, write, 1.0f, 179.0f); return true; }
+                if (field == "viewModelDrawOrder") { Access(c->viewModelDrawOrder, read, write); return true; }
                 return false;
             }
             case FieldComponent::COLLIDER: {
@@ -2988,6 +3046,7 @@ namespace {
                 if (field == "fileName") { Access(c->fileName, read, write); return true; }
                 if (field == "culling") { Access(c->culling, read, write); return true; }
                 if (field == "shadow") { Access(c->shadow, read, write); return true; }
+                if (field == "drawAsViewModel") { Access(c->drawAsViewModel, read, write); return true; }
                 return false;
             }
             case FieldComponent::FLIPBOOK: {
@@ -3673,7 +3732,7 @@ namespace EventSystem {
         UpdateFieldChanges(level, deltaTime, GameTime::unscaledDeltaTime);
         UpdateEntityMoves(level, deltaTime);
         UpdateSounds();
-        UpdateMessages(level.worldSettings.messageStyle, deltaTime);
+        UpdateMessages(level, deltaTime);
 
         FireEnableEvents(level);
         FireKeyEvents(level);
@@ -4177,7 +4236,9 @@ namespace EventSystem {
                 PlaySound(play, OwnerPosition(level, ownerKind, ownerID));
             },
             [&](const PayloadDispatchShowMessage& show) {
-                ShowMessage(level.worldSettings.messageStyle, show.text, show.color * 255.0f, show.duration);
+                ShowMessage(level, show.messageTemplate, show.text,
+                            show.overrideColor ? std::optional(show.color * 255.0f) : std::nullopt,
+                            show.overrideDuration ? std::optional(show.duration) : std::nullopt);
             },
             [&](const PayloadDispatchRelay& relay) {
                 if (relay.direct) RunCall(level, relay.call, callerKind, callerID, instigatorID);
@@ -4262,7 +4323,7 @@ namespace EventSystem {
                         case PayloadDispatchChangeVariable::MULTIPLY: result *= change.value; break;
                         case PayloadDispatchChangeVariable::DIVIDE:
                             if (change.value == 0.0f) {
-                                spdlog::warn("Change Variable dispatch on owner {} divides by 0, skipped", ownerID);
+                                spdlog::warn("Set Variable dispatch on owner {} divides by 0, skipped", ownerID);
                                 return;
                             }
                             result /= change.value;
@@ -4274,7 +4335,7 @@ namespace EventSystem {
 
                 float* value = level.GetEventVariableValue(change.variable);
                 if (!value) {
-                    spdlog::warn("Change Variable dispatch on owner {} uses a variable that no longer exists, skipped", ownerID);
+                    spdlog::warn("Set Variable dispatch on owner {} uses a variable that no longer exists, skipped", ownerID);
                     return;
                 }
 
@@ -4284,7 +4345,7 @@ namespace EventSystem {
                     case PayloadDispatchChangeVariable::SUBTRACT: *value -= change.value; break;
                     case PayloadDispatchChangeVariable::MULTIPLY: *value *= change.value; break;
                     case PayloadDispatchChangeVariable::DIVIDE:
-                        if (change.value == 0.0f) spdlog::warn("Change Variable dispatch on owner {} divides by 0, skipped", ownerID);
+                        if (change.value == 0.0f) spdlog::warn("Set Variable dispatch on owner {} divides by 0, skipped", ownerID);
                         else *value /= change.value;
                         break;
                 }
@@ -4420,21 +4481,51 @@ namespace EventSystem {
         }
     }
 
-    void SetMessage(const Level& level, const std::string& text, const Vector3& color, const float duration) {
-        ShowMessage(level.worldSettings.messageStyle, text, color, duration);
+    void ShowMessage(const Level& level, const MessageTemplateID messageTemplate, const std::string& text,
+                     const std::optional<Vector3>& color, const std::optional<float>& duration) {
+        const MessageTemplate& look = MessageTemplates::Resolve(level, messageTemplate);
+        const MessageStyle& style = MessageTemplates::StyleIn(level, look.id);
+
+        const float seconds = duration.value_or(look.duration);
+        if (seconds <= 0.0f) return;
+
+        // Only this template's messages make room: the others have their own stacks.
+        const auto sameStack = [&](const ShownMessage& shown) { return shown.message.messageTemplate == look.id; };
+        const auto limit = static_cast<std::ptrdiff_t>(style.stack ? std::max(1, style.maxMessages) : 1);
+        for (auto excess = std::ranges::count_if(shownMessages, sameStack) + 1 - limit; excess > 0; --excess)
+            shownMessages.erase(std::ranges::find_if(shownMessages, sameStack));
+
+        ShownMessage shown{{nextMessageID++, text, color.value_or(look.color * 255.0f), 0.0f, look.id, style.typewriter ? 0 : text.size()},
+                           0.0f, seconds};
+        shown.message.alpha = MessageAlpha(style, shown);
+        shownMessages.push_back(std::move(shown));
     }
 
     void BeginLevelMessages(const Level& level) {
         shownMessages.clear();
-        savedMessageStyle = level.worldSettings.messageStyle;
+        savedMessageStyle = level.worldSettings.messageStyleOverride;
     }
 
     void ClearMessages() {
         shownMessages.clear();
     }
 
+    bool IsTypingMessage() {
+        return std::ranges::any_of(shownMessages, &ShownMessage::Typing);
+    }
+
+    void FinishTypingMessages() {
+        for (ShownMessage& shown : shownMessages) shown.message.typed = shown.message.text.size();
+    }
+
+    MessageStyle& ChangeMessageStyle(Level& level) {
+        std::optional<MessageStyle>& changed = level.worldSettings.messageStyleOverride;
+        if (!changed) changed = MessageTemplates::Resolve(level, LEVEL_MESSAGE_TEMPLATE).style;
+        return *changed;
+    }
+
     void ResetMessageStyle(Level& level) {
-        level.worldSettings.messageStyle = savedMessageStyle;
+        level.worldSettings.messageStyleOverride = savedMessageStyle;
     }
 
     void Signal(Level& level, const std::string& name, const ID instigatorID) {

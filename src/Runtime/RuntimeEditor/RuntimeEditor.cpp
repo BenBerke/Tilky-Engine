@@ -4327,7 +4327,17 @@ namespace RuntimeEditor {
                     const ID hitEntityId = hit->entity->id;
 
                     if (additive && currentKind == SelectionKind::Entity) ToggleEntity(hitEntityId);
-                    else SelectOnlyEntity(hitEntityId);
+                    else {
+                        SelectOnlyEntity(hitEntityId);
+
+                        // A plain right click always shows the entity. It may
+                        // be selected already with its inspector closed (a
+                        // left click on the map only selects), which would
+                        // look unchanged to PushSharedSelection, or another
+                        // tab may be in front of the Inspector.
+                        sharedSelection.entity.reset();
+                        MapEditorInternal::ShowInspector();
+                    }
 
                     spdlog::info("Selected entity {} ({} selected)", hitEntityId, selectedEntityIds.size());
                     break;

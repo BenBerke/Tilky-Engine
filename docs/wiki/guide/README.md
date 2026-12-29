@@ -37,6 +37,7 @@ Read these when you want to change how the game plays. Start with page 11. After
 | 16 | [More engine features](16-More-Engine-Features.md) | The full list of events and dispatches, plus gateways, linedefs, shaders and scripts |
 | 17 | [Troubleshooting](17-Troubleshooting.md) | Common problems and their fixes |
 | 18 | [Tune the feel](18-Tune-The-Feel.md) | Screen shake, blood, weapon sway and the rest, and how to turn each one off |
+| 19 | [Common changes](19-Common-Changes.md) | Recipes: remove grenades, the kick, screen shake, the crosshair and more |
 
 ## Words you'll meet
 

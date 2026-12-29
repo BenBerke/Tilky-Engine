@@ -126,6 +126,10 @@ namespace LevelSerialization {
     nlohmann::json SectorToJson(const Sector& sector);
     bool SectorFromJson(const nlohmann::json& data, Sector& outSector);
 
+    // One script field's value, as level.bson stores it.
+    nlohmann::json ScriptValueToJson(const ScriptValue& value);
+    ScriptValue ScriptValueFromJson(const nlohmann::json& data);
+
     // One component's own fields, keyed as level.bson stores them, without
     // "ownerID"/"instanceID". FromJson returns false for data that can't be
     // loaded (the component is then skipped).

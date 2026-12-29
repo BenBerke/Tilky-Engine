@@ -260,6 +260,7 @@ the player's eye position, facing where they look.
 | **Running Speed** | `runningSpeed` | `583.33` | Forward speed while holding Left Shift. Doom's. |
 | **Strafe Speed** | `strafeSpeed` | `280` | Sideways walking speed. Doom's. |
 | **Running Strafe Speed** | `runningStrafeSpeed` | `466.67` | Sideways speed while holding Left Shift. Doom's. |
+| **Stay On Steps** | `stayOnSteps` | on | Walking down stairs or off a small ledge keeps the player on the ground, for drops up to the [Collider](Collider.md)'s Step Size. Off, walking off a step is a fall, like in Doom. Levels saved before this setting existed have it off. |
 | **Can Only Run Forwards** | `canOnlyRunForwards` | off | Running only works while W is held. Levels saved before this setting existed have it ticked. |
 | **Always Run** | `alwaysRun` | on | Runs without holding Left Shift; holding it walks. Levels saved before this setting existed have it off. |
 | **Can Jump** | `canJump` | on | When off, the jump key does nothing. |
@@ -336,6 +337,7 @@ the player's eye position, facing where they look.
 | `canJump` | boolean | read/write | `false` makes the jump key do nothing. |
 | `airJumps` | number | read/write | How many more times the player can jump before landing. 1 = double jump. |
 | `airJumpPower` | number | read/write | Upward speed of a jump made in the air. |
+| `stayOnSteps` | boolean | read/write | When true, walking down stairs keeps the player on the steps, for drops up to the collider's step size. When false, walking off a step is a fall. |
 | `variableJumpHeight` | boolean | read/write | When true, letting go of the jump key early makes a shorter jump. |
 | `shortJumpMultiplier` | number | read/write | What the upward speed is multiplied by when the jump key is let go early. |
 | `canCrouch` | boolean | read/write | When true, the crouch key lowers the view and the collider. |
@@ -411,7 +413,7 @@ Same as setting **Air Jumps** to `1`, done from a script.
 
 ```lua
 -- Scripts/Player/DoubleJump.lua (on the player)
-public number airJumpPower = 90
+public number airJumpPower = 280
 
 local usedAirJump = false
 

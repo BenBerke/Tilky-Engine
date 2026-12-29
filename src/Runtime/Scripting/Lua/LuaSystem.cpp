@@ -635,30 +635,11 @@ namespace {
             case ScriptValueType::Asset:      return "Asset";
             case ScriptValueType::Wall:       return "Wall";
             case ScriptValueType::Sector:     return "Sector";
+            case ScriptValueType::List:       return "List";
+            case ScriptValueType::Dictionary: return "Dictionary";
         }
 
         return "Unknown";
-    }
-
-    bool IsScriptValueTypeValid(const ScriptValue& value, const ScriptValueType type) {
-        switch (type) {
-            case ScriptValueType::Int:        return std::holds_alternative<int>(value);
-            case ScriptValueType::Float:      return std::holds_alternative<float>(value);
-            case ScriptValueType::Bool:       return std::holds_alternative<bool>(value);
-            case ScriptValueType::String:     return std::holds_alternative<std::string>(value);
-            case ScriptValueType::Vector2:    return std::holds_alternative<Vector2>(value);
-            case ScriptValueType::Vector3:    return std::holds_alternative<Vector3>(value);
-            case ScriptValueType::Vector4:    return std::holds_alternative<Vector4>(value);
-            case ScriptValueType::Enum:       return std::holds_alternative<int>(value);
-            case ScriptValueType::Entity: return std::holds_alternative<EntityRefValue>(value);
-            case ScriptValueType::Component:  return std::holds_alternative<ComponentRefValue>(value);
-            case ScriptValueType::Behaviour:  return std::holds_alternative<BehaviourRefValue>(value);
-            case ScriptValueType::Asset:      return std::holds_alternative<AssetRefValue>(value);
-            case ScriptValueType::Wall:       return std::holds_alternative<WallRefValue>(value);
-            case ScriptValueType::Sector:     return std::holds_alternative<SectorRefValue>(value);
-        }
-
-        return false;
     }
 
     void HashCombine(std::uint64_t& seed, const std::uint64_t value) {
@@ -712,9 +693,34 @@ namespace {
                     HashCombine(seed, std::hash<ID>{}(typedValue.wallId));
                 else if constexpr (std::is_same_v<T, SectorRefValue>)
                     HashCombine(seed, std::hash<ID>{}(typedValue.sectorId));
+                else if constexpr (std::is_same_v<T, ScriptListValue>) {
+                    HashCombine(seed, typedValue.items.size());
+                    for (const ScriptListItem& item : typedValue.items) HashScriptValue(seed, item.value);
+                }
+                else if constexpr (std::is_same_v<T, ScriptDictionaryValue>) {
+                    HashCombine(seed, typedValue.entries.size());
+                    for (const ScriptDictionaryEntry& entry : typedValue.entries) {
+                        HashScriptValue(seed, entry.key);
+                        HashScriptValue(seed, entry.value);
+                    }
+                }
             },
             value
         );
+    }
+
+    // The types in a list or dictionary.
+    void HashTypeArguments(std::uint64_t& seed, const ScriptFieldType& type) {
+        for (const ScriptFieldType& argument : type.arguments) {
+            HashCombine(seed, static_cast<std::uint64_t>(argument.type));
+            HashCombine(seed, static_cast<std::uint64_t>(argument.componentType + 1));
+            HashCombine(seed, static_cast<std::uint64_t>(argument.assetKind));
+            for (const ScriptEnumOption& option : argument.enumOptions) {
+                HashCombine(seed, std::hash<std::string>{}(option.name));
+                HashCombine(seed, std::hash<int>{}(option.value));
+            }
+            HashTypeArguments(seed, argument);
+        }
     }
 
     std::uint64_t HashPublicFields(const std::vector<ScriptPublicField>& fields) {
@@ -730,6 +736,7 @@ namespace {
             // Same for `expose` fields.
             if (field.isPrivate) HashCombine(hash, 0x9E3779B97F4A7C15ULL);
             HashScriptValue(hash, field.defaultValue);
+            HashTypeArguments(hash, field);
 
             for (const ScriptEnumOption& option : field.enumOptions) {
                 HashCombine(hash, std::hash<std::string>{}(option.name));
@@ -844,7 +851,7 @@ namespace {
                 continue;
             }
 
-            if (!IsScriptValueTypeValid(valueIt->second, field.type)) {
+            if (!ScriptValueFits(valueIt->second, field)) {
                 spdlog::warn(
                     "Public field '{}.{}' on {} had wrong type. Expected {}. Resetting to default.",
                     script.fileName,
@@ -946,6 +953,23 @@ namespace {
                     if (!sector.IsValid()) return luau::make_object(luaView, luau::lua_nil);
 
                     return luau::make_object(luaView, sector);
+                }
+                else if constexpr (std::is_same_v<T, ScriptListValue>) {
+                    // A new table every time, so no two scripts share one.
+                    // Empty references are left out: a nil would end the list early.
+                    const luau::table list = luaView.create_table(static_cast<int>(typedValue.items.size()));
+                    int count = 0;
+                    for (const ScriptListItem& item : typedValue.items)
+                        if (const luau::object itemObject = ResolveScriptValueImpl(luaView, level, item.value); itemObject.valid())
+                            list.raw_set(++count, itemObject);
+                    return luau::make_object(luaView, list);
+                }
+                else if constexpr (std::is_same_v<T, ScriptDictionaryValue>) {
+                    const luau::table dictionary = luaView.create_table(0, static_cast<int>(typedValue.entries.size()));
+                    // Backwards: of two entries with one key, the first counts.
+                    for (const ScriptDictionaryEntry& entry : typedValue.entries | std::views::reverse)
+                        dictionary.raw_set(ResolveScriptValueImpl(luaView, level, entry.key), ResolveScriptValueImpl(luaView, level, entry.value));
+                    return luau::make_object(luaView, dictionary);
                 }
                 else return luau::make_object(luaView, typedValue);
             },

@@ -72,6 +72,7 @@ namespace {
             {"event", IM_COL32(168, 122, 28, 255)},    {"flow", IM_COL32(171, 86, 36, 255)},  {"function", IM_COL32(163, 58, 92, 255)},
             {"variable", IM_COL32(176, 72, 40, 255)},  {"math", IM_COL32(52, 118, 62, 255)},  {"logic", IM_COL32(28, 116, 116, 255)},
             {"text", IM_COL32(88, 104, 48, 255)},      {"vector", IM_COL32(104, 70, 150, 255)},
+            {"list", IM_COL32(36, 104, 134, 255)},     {"dictionary", IM_COL32(134, 62, 128, 255)},
         };
         const auto found = colors.find(category);
         return found == colors.end() ? IM_COL32(52, 88, 152, 255) : found->second;
@@ -89,6 +90,7 @@ namespace {
     std::string SectionOf(const BlockDef& def) {
         static const std::map<std::string, std::string> sections = {
             {"event", "event"}, {"flow", "flow"}, {"function", "function"}, {"variable", "variable"}, {"logic", "logic"}, {"math", "math"}, {"text", "text"},
+            {"list", "list"}, {"dictionary", "dictionary"},
             {"vector", "vector"}, {"Vector2", "vector"}, {"Vector3", "vector"}, {"Vector4", "vector"},
             {"Entity", "entity"}, {"Behaviour", "entity"},
             {"Transform", "component"}, {"Sprite", "component"}, {"AudioSource", "component"}, {"PlayerController", "component"}, {"Camera", "component"},
@@ -106,7 +108,7 @@ namespace {
     }
 
     // The headers' order, and the ones under them as they come.
-    constexpr const char* SECTIONS[] = {"event", "flow", "function", "variable", "logic", "math", "text", "vector",
+    constexpr const char* SECTIONS[] = {"event", "flow", "function", "variable", "logic", "math", "text", "list", "dictionary", "vector",
                                         "entity", "component", "ui", "world", "input", "audio", "rendering", "game", "other"};
 
     std::string HeaderName(const std::string& name) {
@@ -381,6 +383,55 @@ namespace {
             SearchCombo::End();
         }
         return changed;
+    }
+
+    // A dropdown for a variable's or parameter's type. A list or dictionary has
+    // more under it, for what is in it: that can be a list again. True if it changed.
+    bool EditType(const char* id, std::string& type, const float width, const bool any = false) {
+        const std::string list = Get("editor.vs.ui.type_list"), dictionary = Get("editor.vs.ui.type_dictionary");
+        const auto parts = LuaScriptCompiler::SplitContainerType(type);
+        const std::string before = type;
+        const std::string inner = parts ? parts->value : type == "any" ? "number" : type; // stays when the kind around it changes
+
+        ImGui::PushID(id);
+        ImGui::SetNextItemWidth(width);
+        if (SearchCombo::Begin("##type", !parts ? type.c_str() : parts->key.empty() ? list.c_str() : dictionary.c_str())) {
+            if (any && SearchCombo::Item("any", type == "any")) type = "any";
+            if (SearchCombo::Item(list, parts && parts->key.empty())) type = inner + "[]";
+            if (SearchCombo::Item(dictionary, parts && !parts->key.empty())) type = "Dictionary<string, " + inner + ">";
+            for (const std::string& name : LuaScriptCompiler::FieldTypeNames())
+                if (name != "enum" && name != "Dictionary" && SearchCombo::Item(name, name == type)) type = name;
+            SearchCombo::End();
+        }
+
+        if (parts && type == before) {
+            std::string key = parts->key, value = parts->value;
+            const float indent = ImGui::GetStyle().IndentSpacing * 0.5f;
+            const float innerWidth = width > 0.0f ? width - indent : width;
+            ImGui::Indent(indent);
+            if (!key.empty()) {
+                ImGui::TextDisabled("%s", Get("editor.vs.ui.type_key").c_str());
+                ImGui::SetNextItemWidth(innerWidth);
+                if (SearchCombo::Begin("##key", key.c_str())) {
+                    for (const char* name : {"string", "int", "Key"}) if (SearchCombo::Item(name, key == name)) key = name;
+                    SearchCombo::End();
+                }
+            }
+            ImGui::TextDisabled("%s", Get(key.empty() ? "editor.vs.ui.type_items" : "editor.vs.ui.type_values").c_str());
+            EditType("value", value, innerWidth);
+            ImGui::Unindent(indent);
+            type = key.empty() ? value + "[]" : "Dictionary<" + key + ", " + value + ">";
+        }
+        ImGui::PopID();
+        return type != before;
+    }
+
+    // A variable's type, for the field of its starting value. nullptr: there is no such type.
+    const ScriptFieldType* StartType(const std::string& name) {
+        static std::map<std::string, std::optional<ScriptFieldType>> types;
+        const auto known = types.find(name);
+        const std::optional<ScriptFieldType>& type = known != types.end() ? known->second : types.emplace(name, LuaScriptCompiler::ParseFieldType(name)).first->second;
+        return type ? &*type : nullptr;
     }
 
     // Whether a slot is a list of tag names: a string[] called "requiredTags".
@@ -840,19 +891,14 @@ void VisualScriptEditor::DrawVariables(Document& document) {
         ImGui::SameLine();
         if (IconButton("delete", ICON_FA_TRASH, "X", Get("common.delete"))) removed = variable.id;
 
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        if (SearchCombo::Begin("##type", variable.type.c_str())) {
-            for (const std::string& type : LuaScriptCompiler::FieldTypeNames()) {
-                if (type == "enum" || !SearchCombo::Item(type, type == variable.type)) continue;
-                variable.type = type;
-                const std::string valueType = VS::InputType(document.graph, VS::VariableRef{variable.id});
-                if (valueType == "number") variable.defaultValue = 0.0;
-                else if (valueType == "boolean") variable.defaultValue = false;
-                else if (valueType == "string") variable.defaultValue = std::string();
-                else variable.defaultValue = {};
-                document.touched = true;
-            }
-            SearchCombo::End();
+        if (EditType("type", variable.type, -FLT_MIN)) {
+            const std::string valueType = VS::InputType(document.graph, VS::VariableRef{variable.id});
+            if (valueType == "number") variable.defaultValue = 0.0;
+            else if (valueType == "boolean") variable.defaultValue = false;
+            else if (valueType == "string") variable.defaultValue = std::string();
+            else variable.defaultValue = {};
+            variable.startsAs.reset();
+            document.touched = true;
         }
 
         if (double* number = std::get_if<double>(&variable.defaultValue)) {
@@ -865,6 +911,21 @@ void VisualScriptEditor::DrawVariables(Document& document) {
         else if (std::string* text = std::get_if<std::string>(&variable.defaultValue)) {
             ImGui::SetNextItemWidth(-FLT_MIN);
             if (ImGui::InputText("##default", text)) document.touched = true;
+        }
+        else if (const ScriptFieldType* type = StartType(variable.type); type && HoldsScriptReferences(*type)) {
+            // Objects and assets: a script has no level to pick them from.
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextDisabled("%s", Get(variable.isPublic ? "editor.vs.ui.fill_in_inspector" : "editor.vs.ui.starts_empty").c_str());
+            ImGui::PopTextWrapPos();
+        }
+        else if (type) {
+            ScriptValue value = variable.startsAs && ScriptValueFits(*variable.startsAs, *type) ? *variable.startsAs : EmptyScriptValue(*type);
+            const bool holdsMore = !type->arguments.empty();
+            if (holdsMore) ImGui::SetNextItemOpen(true, ImGuiCond_FirstUseEver);
+            if (ImGuiDrawFunctions::DrawScriptValue(*type, holdsMore ? Get("editor.vs.ui.starts_as") + "###start" : "##start", value)) {
+                variable.startsAs = std::move(value);
+                document.touched = true;
+            }
         }
 
         if (ImGui::Checkbox(Get("editor.vs.ui.public").c_str(), &variable.isPublic)) document.touched = true;
@@ -944,7 +1005,9 @@ const VisualScriptEditor::BlockBox& VisualScriptEditor::Measure(Document& docume
         // A function's arguments, more values, or slots a translation left out.
         for (std::size_t i = 0; i < placed.size(); ++i) {
             if (placed[i]) continue;
+            if (def->inPairs && i % 2 == 1) addText("=");
             addSlot(i);
+            if (def->inPairs && i % 2 == 0) box.items.back().newRow = true;
         }
 
         const std::vector<VS::ValueDef> values = VS::ValuesOf(block);
@@ -956,8 +1019,9 @@ const VisualScriptEditor::BlockBox& VisualScriptEditor::Measure(Document& docume
             value.size = Add(textSize(value.text), ImVec2(16.0f * zoom, 4.0f * zoom));
             box.items.push_back(std::move(value));
         }
-        if (block.def == "function.define" || (!def->slots.empty() && def->slots.back().variadic)) {
+        if (block.def == "function.define" || def->inPairs || (!def->slots.empty() && def->slots.back().variadic)) {
             Item add;
+            add.newRow = def->inPairs;
             add.kind = Item::Kind::AddInput;
             add.text = "+";
             add.size = ImVec2(textSize("+").x + 10.0f * zoom, fontSize + 4.0f * zoom);
@@ -977,7 +1041,7 @@ const VisualScriptEditor::BlockBox& VisualScriptEditor::Measure(Document& docume
     };
     for (std::size_t i = 0; i < box.items.size(); ++i) {
         Item& item = box.items[i];
-        if (i > rowBegin && x + item.size.x > WRAP_WIDTH * zoom) {
+        if (i > rowBegin && (item.newRow || x + item.size.x > WRAP_WIDTH * zoom)) {
             endRow(i);
             y += 3.0f * zoom;
             x = PAD_X * 2.0f * zoom;
@@ -1464,6 +1528,12 @@ void VisualScriptEditor::HandleMouse(Document& document, const bool hovered, con
                 document.slotIndex = block.parameters.size() - 1;
                 document.openParameterPopup = true;
             }
+            else if (VS::FindBlockDef(block.def)->inPairs) {
+                std::string key = "key";
+                for (int i = 2; std::ranges::find(block.inputs, VS::Input(key)) != block.inputs.end(); ++i) key = "key" + std::to_string(i);
+                block.inputs.emplace_back(std::move(key));
+                block.inputs.emplace_back(0.0);
+            }
             else block.inputs.emplace_back(std::string());
             document.touched = true;
         }
@@ -1479,6 +1549,7 @@ bool VisualScriptEditor::FillSlot(Document& document, const BlockId id, const st
 
     const std::vector<std::string> types = SplitTypes(WantedType(document.graph, *block, *slot));
     if (types.size() != 1) return false;
+    if (LuaScriptCompiler::SplitContainerType(types.front())) return false; // mostly a variable; a new list is in the popup
     const std::vector<VS::BlockPick> usual = VS::UsualBlocks(types.front());
     if (usual.size() != 1) return false;
 
@@ -2007,8 +2078,17 @@ void VisualScriptEditor::DrawSlotPopup(Document& document) {
 
     if (document.slotIndex >= VS::SlotCount(document.graph, *block)) {
         ImGui::Separator();
-        if (ImGui::Selectable(Get("editor.vs.ui.remove_value").c_str())) {
-            block->inputs.erase(block->inputs.begin() + static_cast<std::ptrdiff_t>(document.slotIndex));
+        const bool pairs = VS::FindBlockDef(block->def)->inPairs;
+        if (ImGui::Selectable(Get(pairs ? "editor.vs.ui.remove_entry" : "editor.vs.ui.remove_value").c_str())) {
+            // An entry goes with its key and its value.
+            const std::size_t first = pairs ? document.slotIndex / 2 * 2 : document.slotIndex, end = std::min(first + (pairs ? 2 : 1), block->inputs.size());
+            for (std::size_t i = first; i < end; ++i)
+                if (const VS::BlockRef* other = std::get_if<VS::BlockRef>(&block->inputs[i]); other && other->id != plugged)
+                    if (VS::Block* loose = document.graph.FindBlock(other->id)) {
+                        const Vector2 at = document.PositionOf(other->id);
+                        loose->position = {at.x + 20.0f, at.y + 80.0f};
+                    }
+            block->inputs.erase(block->inputs.begin() + static_cast<std::ptrdiff_t>(first), block->inputs.begin() + static_cast<std::ptrdiff_t>(end));
             document.touched = true;
             ImGui::CloseCurrentPopup();
         }
@@ -2061,17 +2141,7 @@ void VisualScriptEditor::DrawParameterPopup(Document& document) {
     }
     if (!VS::IsIdentifier(parameter.name)) ImGui::TextDisabled("%s", Get("editor.vs.ui.name_hint").c_str());
 
-    ImGui::SetNextItemWidth(220.0f);
-    if (SearchCombo::Begin("##type", parameter.type.c_str())) {
-        std::vector<std::string> types = LuaScriptCompiler::FieldTypeNames();
-        types.insert(types.begin(), "any");
-        for (const std::string& type : types) {
-            if (type == "enum" || !SearchCombo::Item(type, type == parameter.type)) continue;
-            parameter.type = type;
-            document.touched = true;
-        }
-        SearchCombo::End();
-    }
+    if (EditType("type", parameter.type, 220.0f, true)) document.touched = true;
 
     ImGui::Separator();
     if (ImGui::Selectable(Get("editor.vs.ui.remove_parameter").c_str())) {

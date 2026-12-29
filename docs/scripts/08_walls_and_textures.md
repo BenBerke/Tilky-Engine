@@ -126,7 +126,7 @@ public string switchTag = "Switch"
 public Texture offTexture = nil
 public Texture onTexture = nil
 public Key useKey = Key.E
-public number useDistance = 40
+public number useDistance = 64
 
 local switches = {}   -- wall -> on/off
 
@@ -173,13 +173,54 @@ end
 **Notes**
 
 - `hit.wallID` is the ID of the wall the ray struck, which is compared to each switch wall's `id`.
-- The fifth argument to `Raycast` (`false`) means entities don't need a collider to be hit.
+- The second argument of `camera:Raycast` (`false`) means entities don't need a collider to be hit.
   Walls are always hit.
 - Texture fields (`Texture`) hold the asset's path, which can be assigned directly to
   `wall.topTexture` or `wall.bottomTexture`.
 - To make the switch *do* something, set a channel from
   [05_doors.md](05_doors.md) right where `s.on` changes:
   `Global.channels = Global.channels or {}` then `Global.channels["door1"] = s.on`.
+
+---
+
+## Swap a material
+
+A [material](../wiki/Material.md) (`.mat`) is a picture with its own color, bumps, highlights and glow. A script uses its
+path like any picture's, so "power on" can be a second material of the same picture with a **Glow Map**.
+
+**Attach to:** the sector containing walls tagged `Panel`.
+
+```lua
+-- Scripts/Walls/PowerPanels.lua (sector script)
+public Texture offMaterial = nil   -- drop Panel Off.mat here
+public Texture onMaterial = nil    -- drop Panel On.mat here
+public string panelTag = "Panel"
+public string powerVariable = "Power"
+
+local wasOn = nil
+
+function Update()
+    local on = Game.GetVariable(powerVariable) > 0
+    if on == wasOn then return end
+    wasOn = on
+
+    local material = on and onMaterial or offMaterial
+    if material == nil or material == "" then return end
+
+    for i = 1, sector.wallCount do
+        local wall = sector:GetWall(i)
+        if wall.isValid and wall:HasTag(panelTag) then wall.topTexture = material end
+    end
+end
+```
+
+**Notes**
+
+- `Power` is an event variable: make it in World Settings or Project Settings. A switch can set it with a
+  **Set Variable** dispatch, with no script.
+- The bumps and highlights of a material only show where a [Light](../wiki/Light.md) shines. The glow needs no light, but
+  doesn't light up the room either: put a Light by the panel for that.
+- A script can't change a material's own settings, only which one is used.
 
 ---
 

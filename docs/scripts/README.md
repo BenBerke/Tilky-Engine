@@ -8,19 +8,19 @@ its public fields.
 |------|---------------|
 | [01_hello_world.md](01_hello_world.md) | Lifecycle functions, logging, timers |
 | [02_public_fields.md](02_public_fields.md) | Every `public` field type and how it shows up in the inspector |
-| [03_player.md](03_player.md) | Crouch, double jump, speed zones, jump pads |
+| [03_player.md](03_player.md) | Crouch, double jump, first/third person switch, speed zones, jump pads |
 | [04_entity_movement.md](04_entity_movement.md) | Patrol, orbit, bob & spin, follow, keyboard mover |
 | [05_doors.md](05_doors.md) | Automatic, use-key, locked, and switch-controlled doors |
 | [06_lifts_and_platforms.md](06_lifts_and_platforms.md) | Built-in floor/ceiling movement, lifts, call-button elevators, crushers, rising lava |
-| [07_lighting.md](07_lighting.md) | Flicker, pulse, alarm strobe, day/night, light switch |
-| [08_walls_and_textures.md](08_walls_and_textures.md) | Scrolling textures, texture switches, color cycling |
+| [07_lighting.md](07_lighting.md) | Sector light: flicker, pulse, alarm strobe, day/night, light switch. Light component: torch, flashlight, muzzle flash, searchlight |
+| [08_walls_and_textures.md](08_walls_and_textures.md) | Scrolling and animated textures, texture switches, materials, color cycling |
 | [09_interaction.md](09_interaction.md) | Look-and-press interaction, levers, hitscan weapon |
 | [10_health_and_damage.md](10_health_and_damage.md) | Health script, damage zones, calling other scripts |
 | [11_pickups.md](11_pickups.md) | Health packs, coins, keys, a coin counter |
-| [12_enemy_ai.md](12_enemy_ai.md) | Chase/attack state machine with line of sight, wandering |
+| [12_enemy_ai.md](12_enemy_ai.md) | Chase/attack state machine with line of sight, wandering, an animated 3D guard |
 | [13_utilities.md](13_utilities.md) | Timers, easing, event bus, respawner (no coroutines needed) |
-| [14_ui.md](14_ui.md) | HUD text, popup messages, pulsing UI |
-| [15_audio.md](15_audio.md) | Footsteps, toggleable radio, sounds from sector scripts |
+| [14_ui.md](14_ui.md) | HUD text, health bars, option toggles, popup messages, pulsing UI |
+| [15_audio.md](15_audio.md) | Footsteps, toggleable radio, sounds from sector scripts, level music |
 | [16_camera_effects.md](16_camera_effects.md) | FOV kick, zoom, head bob, screen shake |
 | [17_level_flow.md](17_level_flow.md) | Teleporters, checkpoints, kill counters, level exit |
 | [18_debugging.md](18_debugging.md) | Print helpers, raycast inspector, safe calls |
@@ -52,18 +52,21 @@ console and logged, and the script keeps running.
 |------|------------|
 | `entity` | The Entity this script is on. On a sector script it is an invalid placeholder (`entity.isValid == false`) |
 | `sector` | Sector scripts only: the sector the script is on. Its `MoveFloorToCeiling`/`MoveCeilingToFloor` (and `...OverTime`) move a floor or ceiling for you, see [06_lifts_and_platforms.md](06_lifts_and_platforms.md) |
-| `GameTime` | `deltaTime`, `fixedDeltaTime`, `osTime` (wall-clock seconds since 1970, UTC) |
+| `GameTime` | `deltaTime`, `unscaledDeltaTime`, `timeScale`, `time`, `fixedDeltaTime`, `osTime` (wall-clock seconds since 1970, UTC) |
 | `Input` | Keyboard and mouse: `GetKey(Key.E)`, `GetKeyDown`, `GetKeyUp`, `GetKeyName`, `GetMouseButton*`, `GetMousePosition` |
 | `Key` | Keyboard keys for `Input`: `Key.A`, `Key.Space`, `Key.LShift`, ... |
 | `Component` | Component types for `entity:AddComponent` / `RemoveComponent`: `Component.Sprite`, ... |
-| `Game` | `Raycast(...)`, `LoadLevel(name)`, `levelName`, `CreateEntity(isUIEntity? or entity)`, `FindEntity(name)`, `FindEntities(name)`, `FindEntitiesWithTag(tag)`, `GetEntity(id)`, `GetEntities()` |
+| `Game` | `Raycast(...)`, `LoadLevel(name)`, `levelName`, `CreateEntity(prefab, position)`, `SaveGame(slot)`, `FindEntity(name)`, `FindEntities(name)`, `FindEntitiesWithTag(tag)`, `GetEntity(id)`, `GetEntities()` |
+| `Audio`, `Music` | Sounds that play once, and the level's music |
+| `Renderer`, `UI`, `Saving` | Shaders, UI layouts, values that stay when the game closes |
+| `Invoke`, `InvokeRepeating`, `CancelInvoke` | Call a function later |
 | `Debug` | `Print` (in-game console), `LogInfo`, `LogWarning`, `LogError`, `LogCritical` |
 | `mathT` | Everything in Lua's `math` (`Abs`, `Floor`, `Sin`, ...), constants (`Pi`, `Tau`, `Infinity`, ...), `Clamp`, `Lerp`, `SmoothDamp`, `MoveTowards`, angle helpers, random helpers and `Vector2*`/`Vector3*`/`Vector4*` functions. The script editor's autocomplete lists them all |
 | `Vector2`, `Vector3`, `Vector4` | Constructors: `Vector3(x, y, z)`. Support `+ - * /` (with a vector or a number), unary `-`, `==` and `tostring` |
 | `Global` | One table shared by **every** script. Kept across level changes, empty again each time the game starts |
 
 Only Lua's basic functions and its `math`, `table`, `string`, `bit32` and `utf8` libraries are loaded.
-There is **no** `os`, `io`, `require`, or `coroutine`. Do timing with a variable and `GameTime.deltaTime` (see
+There is **no** `os`, `io`, `require`, or `coroutine`. Do timing with [`Invoke`](../wiki/Invoke.md), or with a variable and `GameTime.deltaTime` (see
 [13_utilities.md](13_utilities.md)).
 
 ### Public fields
@@ -95,8 +98,8 @@ Full syntax and all types are in [02_public_fields.md](02_public_fields.md).
 - **Lists are 1-based:** `sector:GetWall(1)` is the first wall.
 - **Colors:** wall, floor, ceiling, and sprite colors are `Vector4` in `0..1`. `sector.light` is a
   `Vector3` in `0..255`.
-- **Speeds:** the default player walks at 46 units/s with an eye height of 12, so door heights of
-  ~40 and lift speeds of ~30-60 feel right.
+- **Sizes and speeds** are Doom's: the default player is 56 units tall with eyes at 41, walks at 292 units/s and
+  runs at 583 (**Always Run** is on). Doors 72 to 128 units high and lifts of 70 to 140 units/s feel right.
 
 ## Things that will bite you
 
@@ -127,21 +130,22 @@ Full syntax and all types are in [02_public_fields.md](02_public_fields.md).
 7. **Setters can throw.** For example a sector's ceiling must stay above its floor. Wrap risky
    writes in `pcall` (see [05_doors.md](05_doors.md)) so one bad value doesn't spam the console
    every frame.
-8. **There is no `Instantiate`.** To get at other objects, use an `Entity` public field,
+8. **`Game.CreateEntity(prefab, position)` is the "Instantiate".** Give the script a `public Entity` field and drag a
+   prefab onto it. To get at objects that are already in the level, use an `Entity` public field,
    `Game.FindEntity("Name")`, `Game.FindEntitiesWithTag("Tag")`, `Game.Raycast`,
    `sector:GetEntity(i)`, or the `Global` table. The `Find` calls go through every Entity in the
    level, so call them in `Start` and keep the result instead of calling them every frame.
-9. **Tags are read-only from Lua.** Assign them in the editor, then test with `HasTag("Name")`.
+9. **Only entity tags can be changed from Lua**, with `entity:AddTag("Name")` and `RemoveTag`. Sector and wall tags
+   are read-only. The tag itself has to exist in Project Settings. Test with `HasTag("Name")`.
 10. **`Entity:Destroy()` is deferred** to the end of the frame, so the object is still valid for
     the rest of the current frame.
-11. **`Game.LoadLevel` is deferred** to the end of the frame, like `Destroy()`. Only the `Global`
-    table carries over to the new level. See [17_level_flow.md](17_level_flow.md).
+11. **`Game.LoadLevel` is deferred** to the end of the frame, like `Destroy()`. The `Global`
+    table carries over to the new level, and so do entities with **Persist Between Levels** ticked. See [17_level_flow.md](17_level_flow.md).
 
 ## How these examples were checked
 
 Every script in this folder passes the script editor's checks in Luau: it compiles, and uses only
-functions and properties the engine has, with the right number of arguments. Earlier versions also ran
-for several hundred simulated frames against a mock of the API. The scripts have **not** been
+functions and properties the engine has, with the right number of arguments. The scripts have **not** been
 played inside the engine itself, so expect to tune numbers (speeds, distances, heights) to your
 level's scale.
 

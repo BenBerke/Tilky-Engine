@@ -23,6 +23,7 @@
 #include "Headers/Math/Vector/Vector3Math.hpp"
 #include "Headers/Objects/Sector.hpp"
 #include "Headers/Objects/Wall.hpp"
+#include "Headers/Project/AutomapSettings.hpp"
 #include "Headers/Runtime/Gameplay/CameraSystem.hpp"
 #include "Headers/Runtime/Gameplay/PlayerCamera.hpp"
 #include "Headers/Runtime/Gameplay/ParticleSystem.hpp"
@@ -650,6 +651,8 @@ int RendererCore::LightListAt(const int sectorIndex, const Vector3& position) co
 }
 
 int RendererCore::ModelLightList(const ComponentModel& model, const ComponentTransform& transform) const {
+    if (drawingViewModels) return viewModelLightList;
+
     const auto own = modelLightLists.find(model.instanceID);
     return own != modelLightLists.end() ? own->second : LightListAt(transform.sectorIndex, transform.position);
 }
@@ -897,7 +900,7 @@ void RendererCore::AddBlobShadows() {
     }
 
     for (const ComponentModel& model : level.models.components) {
-        if (model.shadow != ShadowMode::BLOB || model.fileName.empty()) continue;
+        if (model.shadow != ShadowMode::BLOB || model.fileName.empty() || model.drawAsViewModel) continue;
         const ComponentTransform* transform = level.transforms.Get(model.ownerID);
         if (shows(model.ownerID, model.ownerEnabled, transform))
             add(*transform, transform->LocalToWorld(model.offset),
@@ -1420,6 +1423,8 @@ RendererCore::FrameCamera RendererCore::ResolveFrameCamera(Level& level, Compone
     camera = nullptr;
     cameraTransform = nullptr;
     hiddenBodyID = INVALID_ENTITY_ID;
+    viewModelCameraID = INVALID_ENTITY_ID;
+    viewModelsDrawn = false;
 
     if (useEditorCamera) {
         camera = GetEditorCamera();
@@ -1439,6 +1444,9 @@ RendererCore::FrameCamera RendererCore::ResolveFrameCamera(Level& level, Compone
 
     cameraTransform = level.transforms.Get(camera->ownerID);
     hiddenBodyID = PlayerCamera::HiddenBodyOf(level, *camera);
+
+    const ComponentPlayerController* viewer = PlayerCamera::ViewerOf(level, *camera);
+    if (viewer == nullptr || !viewer->IsThirdPerson()) viewModelCameraID = camera->ownerID;
     return FrameCamera::Ready;
 }
 
@@ -1447,6 +1455,46 @@ ComponentTransform RendererCore::ComputeRenderCameraTransform(Level& level, Comp
 
     // The player's eye, with the view bob, smooth steps and view effects.
     return PlayerCamera::DrawnView(level, cameraRef, cameraTransformRef);
+}
+
+// ============================================================================
+// View models
+// ============================================================================
+
+bool RendererCore::IsFrameViewModel(const ID ownerID) const {
+    if (viewModelCameraID == INVALID_ENTITY_ID) return false;
+
+    const Level& level = LevelManager::CurrentLevel();
+    for (const Entity* entity = level.GetEntity(ownerID); entity != nullptr; entity = level.GetEntity(entity->parentID))
+        if (entity->id == viewModelCameraID) return true;
+    return false;
+}
+
+bool RendererCore::PrepareViewModels(const ComponentCamera& camera, const Vector3& eye) {
+    // An open automap that hides the game hides them too, as in Doom.
+    if (viewModelCameraID == INVALID_ENTITY_ID || (automapFrame != nullptr && AutomapSettings::Current().backgroundColor.w >= 1.0f)) return false;
+
+    const Level& level = LevelManager::CurrentLevel();
+    const bool any = std::ranges::any_of(level.models.components, [&](const ComponentModel& model) {
+        return model.drawAsViewModel && model.ownerEnabled && !model.fileName.empty() && IsFrameViewModel(model.ownerID);
+    });
+    if (!any) return false;
+
+    const ComponentTransform* transform = level.transforms.Get(camera.ownerID);
+    viewModelSector = transform != nullptr ? transform->sectorIndex : -1;
+    viewModelLightList = LightListAt(viewModelSector, eye);
+    viewModelDrawOrder = camera.viewModelDrawOrder;
+    return true;
+}
+
+bool RendererCore::SkipsModel(const ComponentModel& model, const ComponentTransform& transform) const {
+    if (shadowPass != nullptr) return !CastsShadow(*shadowPass, model, transform);
+
+    const bool viewModel = model.drawAsViewModel && !useEditorCamera;
+    if (viewModel != drawingViewModels) return true;
+    if (viewModel) return !IsFrameViewModel(model.ownerID);
+
+    return model.ownerID == hiddenBodyID || IsEntityCulled(transform);
 }
 
 // ============================================================================

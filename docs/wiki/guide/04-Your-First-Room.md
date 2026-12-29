@@ -39,7 +39,7 @@ A solid wall has one texture. A wall between two sectors has three tabs: **Top**
 **Bottom** for the piece below it, and **Middle** for something in the opening itself, like bars. Top and Bottom only show
 where the two rooms' heights differ.
 
-For several walls at once, hold **Ctrl** and right-click each one, then **Ctrl + click** a texture in the Asset
+For several walls at once, hold **Ctrl** and right-click each one, then **Alt + click** a texture in the Asset
 Browser.
 
 ## Make a staircase

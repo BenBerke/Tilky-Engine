@@ -165,10 +165,11 @@ namespace LevelManager {
     template <typename F>
     void ForEachFieldText(Level& level, F&& f) {
         const auto visit = [&](ScriptAttachmentData& script) {
-            for (auto& [name, value] : script.publicValues) {
-                if (AssetRefValue* asset = std::get_if<AssetRefValue>(&value)) f(asset->path);
-                else if (std::string* text = std::get_if<std::string>(&value)) f(*text);
-            }
+            for (auto& [name, value] : script.publicValues)
+                ForEachScriptValue(value, [&f](ScriptValue& each) {
+                    if (AssetRefValue* asset = std::get_if<AssetRefValue>(&each)) f(asset->path);
+                    else if (std::string* text = std::get_if<std::string>(&each)) f(*text);
+                });
         };
         for (ComponentScript& script : level.scripts.components) visit(script);
         for (Sector& sector : level.sectors) for (SectorScript& script : sector.scripts) visit(script);
@@ -229,7 +230,7 @@ namespace LevelManager {
             for (UIToggleLooks* looks : {&toggle.off, &toggle.on})
                 for (std::string* texture : {&looks->normalTexture, &looks->hoverTexture, &looks->pressedTexture, &looks->disabledTexture}) replace(*texture);
 
-        replace(level.worldSettings.messageStyle.backgroundTexture);
+        if (level.worldSettings.messageStyleOverride) replace(level.worldSettings.messageStyleOverride->backgroundTexture);
         replace(level.sky.texture);
         for (std::string& face : level.sky.cubemapFaces) replace(face);
 
@@ -276,6 +277,8 @@ namespace LevelManager {
 
         for (std::string& track : level.worldSettings.music.tracks)
             if (track == oldReference) track = newReference;
+
+        if (level.worldSettings.messageStyleOverride) rename(level.worldSettings.messageStyleOverride->typingSound);
 
         for (ComponentUIButton& button : level.ui_buttons.components) {
             rename(button.hoverSound);
@@ -335,7 +338,8 @@ namespace LevelManager {
         for (ComponentUIText& text : level.ui_texts.components)
             if (text.font == oldReference) text.font = newReference;
 
-        if (level.worldSettings.messageStyle.font == oldReference) level.worldSettings.messageStyle.font = newReference;
+        if (std::optional<MessageStyle>& style = level.worldSettings.messageStyleOverride; style && style->font == oldReference)
+            style->font = newReference;
 
         RenameInFieldTexts(level, oldReference, newReference);
     }
@@ -357,8 +361,9 @@ namespace LevelManager {
         // Entity fields holding the prefab.
         const auto renameInScript = [&](ScriptAttachmentData& script) {
             for (auto& [name, value] : script.publicValues)
-                if (EntityRefValue* entityRef = std::get_if<EntityRefValue>(&value); entityRef != nullptr)
-                    rename(entityRef->prefab);
+                ForEachScriptValue(value, [&rename](ScriptValue& each) {
+                    if (EntityRefValue* entityRef = std::get_if<EntityRefValue>(&each)) rename(entityRef->prefab);
+                });
         };
 
         for (ComponentScript& script : level.scripts.components) renameInScript(script);

@@ -37,7 +37,7 @@ Further pages: [Post Shaders](PostShaders.md) (the full reference), [Vertex Shad
 
 ## Make a shader
 
-In the Asset Browser, right-click and choose **Create File > Shader**, then:
+In the Asset Browser, right-click and choose **Create > Shaders**, then:
 
 - **Fragment (Post) Shader** for a post shader, or
 - **Vertex Shader** for a vertex shader.
@@ -69,7 +69,8 @@ uniform vec3 tint = vec3(1.0, 0.5, 0.2);
 uniform bool flip = false;
 ```
 
-The types are `float`, `int`, `bool`, `vec2`, `vec3` and `vec4`. Without `= value`, a value starts
+The types are `float`, `int`, `bool`, `vec2`, `vec3` and `vec4`, and in a post shader also `sampler2D` for a
+[texture](PostShaders.md#textures). Without `= value`, a value starts
 at `0` (or `false`). See [Your own values](PostShaders.md#your-own-values) for the rules.
 
 ### The code editor helps
@@ -233,10 +234,10 @@ far fewer.
 
 ## What shaders can't do
 
-- **No textures of your own.** A post shader reads the picture (`uScene`), the depth (`uDepth`)
-  and the mask, nothing else. `sampler2D` isn't one of the types your own uniforms can have.
+- **No textures in a vertex shader.** A post shader can read up to 8 images of yours, see
+  [Textures](PostShaders.md#textures).
 - **No arrays, structs or uniform blocks as your own values.** Only `float`, `int`, `bool`,
-  `vec2`, `vec3` and `vec4`. Inside your functions you can use all of GLSL.
+  `vec2`, `vec3`, `vec4`, and `sampler2D` in a post shader. Inside your functions you can use all of GLSL.
 - **One vertex shader at a time.**
 - **No new geometry.** A vertex shader moves corners that exist. A wall is four corners, so it
   can't ripple in the middle.
@@ -254,7 +255,7 @@ far fewer.
 | Nothing changes in Play. | The shader isn't in **Project Settings > Default Assets**, and no script added it. The Scene view preview doesn't count for Play. |
 | Nothing changes in the Scene view. | The **Post Shader Preview** is on **None**. |
 | `'uTime' is one of the engine's own names` | You declared a built-in value again. Delete the line: the engine declares it for you. |
-| `your own values can be float, int, bool, vec2, vec3 or vec4` | A `uniform` of another type, such as `sampler2D` or `mat4`. |
+| `your own values can be float, int, bool, vec2, vec3 ...` | A `uniform` of another type, such as `mat4`, or a `sampler2D` in a vertex shader. |
 | `a starting value must be written out plainly` | `= value` must be a plain number or `vec3(1.0, 0.5, 0.0)`: no maths and no other names. |
 | `Write it as: void Vertex(inout VertexData v)` | A vertex shader's function has another shape. |
 | `SetShaderParam` does nothing. | The name doesn't match the `uniform` in the file (names are case-sensitive), or the shader isn't on. A value set while it's off is kept for when it's turned on. |

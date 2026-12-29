@@ -708,6 +708,7 @@ set(TILKY_RUNTIME_SOURCES
         src/Project/AssetSets.cpp
         src/Project/DefaultAssets.cpp
         src/Project/AutomapSettings.cpp
+        src/Project/MessageTemplates.cpp
         src/Map/MapQueries.cpp
         src/Map/SectorLighting.cpp
         src/Map/WallPieces.cpp
@@ -991,6 +992,8 @@ set(TILKY_EDITOR_SOURCES
         src/Editor/MapEditor/MapEditorInput.cpp
 
         src/Editor/Widgets/ImGuiDrawFunctions.cpp
+        src/Editor/Widgets/ComponentClipboard.cpp
+        Headers/Editor/Widgets/ComponentClipboard.hpp
 
         src/Editor/Editor.cpp
         src/Editor/AssetBrowser/EditorTextureCache.cpp

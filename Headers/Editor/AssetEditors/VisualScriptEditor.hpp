@@ -48,6 +48,7 @@ private:
         enum class Kind { Text, Slot, Value, AddInput };
         Kind kind = Kind::Text;
         std::string text;
+        bool newRow = false;   // starts a row: an entry of a dictionary
         bool isHint = false;   // Slot: an empty text, `text` is the slot's name
         std::size_t index = 0; // Slot: the input. Value: BlockDef::values
         VS::BlockId child = VS::INVALID_ID;

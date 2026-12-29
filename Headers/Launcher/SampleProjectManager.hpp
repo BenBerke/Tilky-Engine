@@ -16,7 +16,7 @@
 
 namespace fs = std::filesystem;
 
-// Downloadable sample projects (for now the Tilky Showcase), listed in a small
+// Downloadable sample projects (the Tilky Showcase and the 3D Tech Demo), listed in a small
 // samples.json manifest hosted next to the samples themselves - see
 // SAMPLES_MANIFEST_URL in SampleProjectManager.cpp for the format.
 //

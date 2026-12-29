@@ -187,10 +187,11 @@ namespace {
     // ============================================================================
     // Create Project window: Blank, the templates bundled with the chosen engine
     // version or downloaded (see ProjectTemplates, OnlineTemplates) and the
-    // downloadable showcase project (see SampleProjectManager)
+    // downloadable showcase and tech demo projects (see SampleProjectManager)
     // ============================================================================
-    // samples.json entry the "Showcase Project" button installs.
+    // samples.json entries the "Showcase Project" and "3D Tech Demo" buttons install.
     constexpr const char* SHOWCASE_SAMPLE_ID = "tilky-showcase";
+    constexpr const char* TECH_DEMO_SAMPLE_ID = "tilky-tech-demo";
 
     std::vector<ProjectTemplates::TemplateInfo> newProjectTemplates;
     // Engine version newProjectTemplates was read for; empty optional = read again.
@@ -293,7 +294,7 @@ namespace {
     void RequestSettingsPopup();
     void DrawNewProjectModal();
     void DrawTemplateTiles();
-    void DrawShowcaseSection();
+    void DrawSamplesSection();
     SDL_Texture* GetTemplateThumbnail(const fs::path& file);
     void ReleaseTemplateThumbnails();
     void RequestNewProjectPopup();
@@ -1231,7 +1232,7 @@ namespace {
 
     // ============================================================================
     // New Project modal: pick Blank or a template, name the project and pin an
-    // engine version - or install the showcase project from the bottom section.
+    // engine version - or install the showcase or tech demo from the bottom section.
     // ============================================================================
     // Where Create Project starts: the folder the last project was created in,
     // or Documents/Tilky Engine/Projects.
@@ -1403,72 +1404,93 @@ namespace {
         ImGui::Spacing();
     }
 
-    // The showcase project is downloaded as-is (see SampleProjectManager); it
-    // doesn't use the name or engine version picked above.
-    void DrawShowcaseSection() {
-        ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::Spacing();
+    // The Showcase row while samples.json is loading, failed or doesn't list it.
+    void DrawShowcaseUnavailable() {
+        ImGui::BeginDisabled();
+        ImGui::Button(Localisation::Get("launcher.showcase_button").c_str());
+        ImGui::EndDisabled();
+        ImGui::SameLine();
 
-        const std::vector<SampleProjectManager::SampleInfo> samples = Samples().GetSamples(CurrentProjectLocation());
-        const auto showcase = std::ranges::find(samples, std::string(SHOWCASE_SAMPLE_ID), &SampleProjectManager::SampleInfo::id);
-
-        if (showcase == samples.end()) {
-            ImGui::BeginDisabled();
-            ImGui::Button(Localisation::Get("launcher.showcase_button").c_str());
-            ImGui::EndDisabled();
+        if (Samples().IsManifestLoading()) {
+            ImGui::TextDisabled("%s", Localisation::Get("launcher.samples_checking").c_str());
+        } else if (const std::optional<std::string> manifestError = Samples().GetManifestError()) {
+            ImGui::TextDisabled("%s", Localisation::Get("launcher.samples_manifest_error").c_str());
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", manifestError->c_str());
             ImGui::SameLine();
-
-            if (Samples().IsManifestLoading()) {
-                ImGui::TextDisabled("%s", Localisation::Get("launcher.samples_checking").c_str());
-            } else if (const std::optional<std::string> manifestError = Samples().GetManifestError()) {
-                ImGui::TextDisabled("%s", Localisation::Get("launcher.samples_manifest_error").c_str());
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", manifestError->c_str());
-                ImGui::SameLine();
-                if (ImGui::SmallButton(Localisation::Get("launcher.evm_retry").c_str())) Samples().RefreshManifestAsync();
-            } else {
-                ImGui::TextDisabled("%s", Localisation::Get("launcher.showcase_unavailable").c_str());
-            }
-            return;
+            if (ImGui::SmallButton(Localisation::Get("launcher.evm_retry").c_str())) Samples().RefreshManifestAsync();
+        } else {
+            ImGui::TextDisabled("%s", Localisation::Get("launcher.showcase_unavailable").c_str());
         }
+    }
 
-        const bool installing = Samples().IsInstalling(showcase->id);
+    // One downloadable project: its button (or progress), size and description.
+    void DrawSampleRow(const SampleProjectManager::SampleInfo& sample, const char* buttonKey) {
+        ImGui::PushID(sample.id.c_str());
+
+        const bool installing = Samples().IsInstalling(sample.id);
         const SampleProjectManager::InstallProgress progress =
-            installing ? Samples().GetInstallProgress(showcase->id) : SampleProjectManager::InstallProgress{};
+            installing ? Samples().GetInstallProgress(sample.id) : SampleProjectManager::InstallProgress{};
 
         if (installing) {
             DrawVersionProgressInline(progress);
             ImGui::SameLine();
-            if (ImGui::SmallButton(Localisation::Get("common.cancel").c_str())) Samples().CancelInstall(showcase->id);
+            if (ImGui::SmallButton(Localisation::Get("common.cancel").c_str())) Samples().CancelInstall(sample.id);
         } else {
             // Installing again never overwrites: the copy lands next to the
             // existing folder as "<name> (2)".
-            if (ImGui::Button(Localisation::Get("launcher.showcase_button").c_str())) {
+            if (ImGui::Button(Localisation::Get(buttonKey).c_str())) {
                 fs::path location;
                 const std::string locationError = ValidateNewProjectLocation(newProjectLocationBuffer.data(), location);
                 if (!locationError.empty()) newProjectValidationError = locationError;
                 else {
                     newProjectValidationError.clear();
-                    Samples().Install(showcase->id, location);
+                    Samples().Install(sample.id, location);
                 }
             }
 
-            if (showcase->sizeBytes > 0) {
+            if (sample.sizeBytes > 0) {
                 ImGui::SameLine();
-                ImGui::TextDisabled("(%s)", FormatFileSize(showcase->sizeBytes).c_str());
+                ImGui::TextDisabled("(%s)", FormatFileSize(sample.sizeBytes).c_str());
             }
-            if (showcase->installed) {
+            if (sample.installed) {
                 ImGui::SameLine();
                 ImGui::TextDisabled("%s", Localisation::Get("launcher.samples_already_installed").c_str());
             }
         }
 
-        if (!showcase->description.empty()) ImGui::TextWrapped("%s", showcase->description.c_str());
+        if (!sample.description.empty()) ImGui::TextWrapped("%s", sample.description.c_str());
 
         if (progress.phase == SampleProjectManager::InstallPhase::Failed && !progress.errorMessage.empty()) {
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.35f, 0.35f, 1.0f));
             ImGui::TextWrapped("%s", progress.errorMessage.c_str());
             ImGui::PopStyleColor();
+        }
+
+        ImGui::PopID();
+    }
+
+    // The showcase and the tech demo are downloaded as-is (see
+    // SampleProjectManager); they don't use the name or engine version picked above.
+    void DrawSamplesSection() {
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+
+        const std::vector<SampleProjectManager::SampleInfo> samples = Samples().GetSamples(CurrentProjectLocation());
+        const auto find = [&samples](const char* id) {
+            return std::ranges::find(samples, std::string(id), &SampleProjectManager::SampleInfo::id);
+        };
+
+        const auto showcase = find(SHOWCASE_SAMPLE_ID);
+        if (showcase != samples.end()) DrawSampleRow(*showcase, "launcher.showcase_button");
+        else DrawShowcaseUnavailable();
+
+        // Left out until samples.json lists it: the Showcase row already says
+        // when the list is loading or couldn't be reached.
+        const auto techDemo = find(TECH_DEMO_SAMPLE_ID);
+        if (techDemo != samples.end()) {
+            ImGui::Spacing();
+            DrawSampleRow(*techDemo, "launcher.tech_demo_button");
         }
     }
 
@@ -1597,7 +1619,7 @@ namespace {
     );
 
     if (ImGui::BeginPopupModal(popupId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        // A showcase install that finished (HandleSampleInstallEvents) closes the window.
+        // A sample install that finished (HandleSampleInstallEvents) closes the window.
         if (closeNewProjectPopupRequested) {
             closeNewProjectPopupRequested = false;
             ImGui::CloseCurrentPopup();
@@ -1760,7 +1782,13 @@ namespace {
             ImGui::CloseCurrentPopup();
         }
 
-        DrawShowcaseSection();
+        DrawSamplesSection();
+
+        // The window grows once samples.json arrives: move it up when that
+        // pushes its bottom edge past the launcher's.
+        const ImVec2 popupPos = ImGui::GetWindowPos();
+        const float lowestTop = std::max(0.0f, io.DisplaySize.y - ImGui::GetWindowHeight());
+        if (popupPos.y > lowestTop) ImGui::SetWindowPos(ImVec2(popupPos.x, lowestTop));
 
         ImGui::EndPopup();
     }

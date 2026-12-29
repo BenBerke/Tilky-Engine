@@ -88,7 +88,7 @@ walking past. A Point draws six directions, a Spot of up to 120 degrees only one
 
 ## From events
 
-**Change Component Field** changes any of its settings, also over time. **Set Component** turns it on and off.
+**Change Component Field** changes any of its settings, also over time. **Enable / Disable Component** turns it on and off.
 
 ## Lua
 
@@ -122,4 +122,7 @@ function Update()
 end
 ```
 
-See also: [Rendering settings](RenderingSettings.md)
+More scripts, such as a torch, a flashlight and a searchlight, are in the
+[Lighting examples](../scripts/07_lighting.md#the-light-component).
+
+See also: [Material](Material.md) and [Rendering settings](RenderingSettings.md)

@@ -16,7 +16,10 @@ New to scripting? Start with [Getting Started](GettingStarted.md).
 ### The script file
 
 A script is a `.lua` file anywhere under `Assets`. Create one in the Asset Browser with
-**Create File > Script (.lua)**. The new file comes with a small template.
+**Create > Scripts > Lua Script (.lua)**. The new file comes with a small template.
+
+A [**Visual Script**](VisualScripting.md) (`.vscript`), made from blocks instead of text, is attached and used the same way. Make one with
+**Create > Scripts > Visual Script (.vscript)**.
 
 The component refers to the file by its path inside `Assets`, **without** the `.lua`:
 `Assets/Scripts/Enemies/Imp.lua` is `Scripts/Enemies/Imp`. Drag the file from the Asset Browser onto
@@ -29,7 +32,7 @@ imps running `Imp.lua` never share a `health` variable. What they do share:
 
 | Shared | What it is |
 |---|---|
-| Engine globals | `Input`, `Game`, `GameTime`, `Debug`, `mathT`, `Vector2`, `Vector3`, `Vector4`, `ColliderType`, and Lua's `math`, `string`, `table`, `bit32`, `utf8`. Scripts can't change these. |
+| Engine globals | `Input`, `Game`, `GameTime`, `Debug`, `mathT`, `Vector2`, `Vector3`, `Vector4`, `ColliderType` and the other [built-in tables](README.md#built-in-lua-tables), and Lua's `math`, `string`, `table`, `bit32`, `utf8`. Scripts can't change these. |
 | `Global` | A table **every** script can read and write. It keeps its contents when the level changes and starts empty each time the game starts. See [Global](Global.md). |
 
 Each environment also gets its own owner globals:
@@ -121,9 +124,63 @@ public <type> <name> = <default>
 | `Behaviour` / `Script` | [Behaviour](#behaviour-references) or `nil` | `nil` | picks one script on one entity |
 | `Transform`, `Sprite`, `Model`, `Flipbook`, `ModelAnimation`, `AudioSource`, `PlayerController`, `Camera`, `Collider`, `Rigidbody`, `Pathfinder`, `MonsterAI`, `ParticleEmitter`, `Light` | that component or `nil` | `nil` | picks one component on one entity (an entity can have several) |
 | `Asset` / `Texture` | the texture's path as a string (`""` if unset) | `nil` | texture picker |
+| `Shader` | a `.glsl` file's path as a string, or `nil`, for the [Renderer](Renderer.md) table | `nil` | shader picker |
 | `FlipbookAsset` | the `.fpk` file's path as a string (`""` if unset), ready for [`flipbook:Play`](Flipbook.md#scripting) | `nil` | flipbook picker |
+| `T[]`, such as `number[]` | a [list](#lists-and-dictionaries) of any type here | `{1, 2, 3}` | rows to add, move and delete |
+| `Dictionary<K, V>` | a [table](#lists-and-dictionaries) of values by key | `{apple = 5}` | rows with a key and a value |
 
-List types (`number[]`) aren't supported.
+### Lists and dictionaries
+
+A public list or dictionary holds any number of values. In the inspector it folds out: **+ Add** makes a
+row, dragging a row by its number moves it, and its **⋮** menu duplicates or deletes it.
+
+```lua
+public number[] waveSizes = {3, 5, 8}
+public Entity[] spawnPoints
+public Dictionary<string, int> prices = {apple = 5, ["big pear"] = 7}
+public Dictionary<Key, string> actions = {[Key.E] = "use", [Key.F] = "kick"}
+public Dictionary<string, number[]> dropChances = {rat = {0.5, 0.1}}
+
+function Start()
+    for i, point in ipairs(spawnPoints) do
+        Debug.Print(i, point.name)
+    end
+    for name, price in pairs(prices) do
+        Debug.Print(name, price)
+    end
+end
+```
+
+- The items and values can be any field type, also another list or dictionary, as deep as you like.
+- A dictionary's keys are `string`, `int`, `enum(...)` or `Key`.
+- Without a default, or with nothing in the inspector, the script gets an empty table, never `nil`.
+- Every script gets its own table. Changing it while the game runs doesn't change another script's,
+  or what is set in the inspector.
+- A list leaves out references that are empty or whose target is gone, so it has no holes. A
+  dictionary has no entry for them.
+- `pairs` goes through a dictionary in no particular order, not the inspector's.
+- If two entries have the same key, the first one counts (the inspector warns about it).
+- A class can have these fields too: `string[] tags`. Every object starts with its own empty one.
+- Change Component Field dispatches can't set them. Use a `public function` for that.
+
+#### In a Visual Script
+
+Pick **List** or **Dictionary** as the type of a variable or parameter, then the type of what's in it. A public one is
+filled in the inspector; one that isn't public starts empty. The first item of a list is `1`, as in Lua. These are the
+blocks:
+
+| Lists | Dictionaries |
+|---|---|
+| `List` makes one from values | `Dictionary` makes an empty one |
+| `get`, `set` an item by its index | `get`, `set` a value by its key |
+| `add` at the end, `insert` at an index | |
+| `remove` a value, `remove index` | `remove key` |
+| `length of`, `contains`, `index of` | `count of`, `contains key`, `keys` or `values of` as a list |
+| `sort` ascending or descending | |
+| `copy of`, `clear` | `copy of`, `clear` |
+| `for each in`, under Flow | `for each key and value in`, under Flow |
+
+A block knows what is in the list, so only fitting values go in: a number can't be added to a list of entities.
 
 Reference fields (Entity, Sector, Wall, Behaviour, components) store the target's **ID**, so they
 survive renames. If the target is deleted, the field is `nil` when the level starts. A component

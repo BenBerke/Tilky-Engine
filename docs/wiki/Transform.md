@@ -219,7 +219,7 @@ end
 -- Scripts/Movement/Patrol.lua (no Rigidbody needed)
 public Vector3 pointA = Vector3(0, 0, 0)
 public Vector3 pointB = Vector3(128, 0, 0)
-public number speed = 30
+public number speed = 60
 
 local target
 
@@ -247,8 +247,8 @@ end
 ```lua
 -- Scripts/Movement/Chase.lua (enemy with a Rigidbody)
 public Entity player
-public number sightRange = 300
-public number speed = 40
+public number sightRange = 600
+public number speed = 100
 
 function Update()
     if player == nil or not player.isValid then return end

@@ -23,7 +23,7 @@ Two ways to move something:
 -- Scripts/Movement/Patrol.lua (entity script)
 public Entity pointA = nil
 public Entity pointB = nil
-public number speed = 30
+public number speed = 60
 public number waitTime = 1.0
 
 local transform
@@ -69,6 +69,7 @@ end
 - Movement stays on the ground plane and keeps the entity's own `y`.
 - `transform:LookDirection` turns the entity's `rotation` to face a direction (left and right only,
   by default). Directional sprites use the rotation to pick which side to show.
+- An entity with a [Pathfinder](../wiki/Pathfinder.md) walks around obstacles by itself: `entity.pathfinder:SetDestination(point)`.
 - Want a longer route? Replace the two points with a table of waypoints and an index.
 
 ---
@@ -80,7 +81,7 @@ end
 ```lua
 -- Scripts/Movement/Orbit.lua (entity script)
 public Entity center = nil
-public number radius = 40
+public number radius = 64
 public number degreesPerSecond = 90
 
 local transform
@@ -157,8 +158,8 @@ end
 
 **Notes**
 
-- Billboard sprites always face the camera, so the spin only matters for entities that render
-  with their rotation.
+- Billboard sprites always face the camera, so the spin only shows on models, and on sprites with 4 or 8
+  directions.
 
 ---
 
@@ -206,7 +207,7 @@ end
 
 ```lua
 -- Scripts/Movement/KeyboardMover.lua (entity script)
-public number speed = 40
+public number speed = 120
 
 local transform
 

@@ -680,6 +680,7 @@ int main(int argc, char** argv) {
         const fs::path settings = fs::path(argv[1]).parent_path() / "ProjectSettings.json";
         TagRegistry::LoadFromProjectSettings(settings);
         GlobalEventVariables::LoadFromProjectSettings(settings);
+        MessageTemplates::LoadFromProjectSettings(settings);
         return RoundTrip(ProjectManager::GetAssetsPath());
     }
     if (argc < 4) {
@@ -694,6 +695,7 @@ int main(int argc, char** argv) {
     const fs::path settings = fs::path(argv[1]).parent_path() / "ProjectSettings.json";
     TagRegistry::LoadFromProjectSettings(settings);
     GlobalEventVariables::LoadFromProjectSettings(settings);
+    MessageTemplates::LoadFromProjectSettings(settings);
     GlobalEventVariables::ResetValues();
     const bool checkCarry = argc > 5 && std::strcmp(argv[5], "--carry") == 0;
     const bool newEnemies = argc > 5 && std::strcmp(argv[5], "--newenemies") == 0;

@@ -178,6 +178,7 @@ namespace {
         message.text = "1: 1st person   2: 3rd person, faces the camera   3: 3rd person, faces its movement\n"
                        "WASD move, Shift walks, Space jumps, Ctrl crouches, E uses the switch, left mouse attacks";
         message.duration = 12.0f;
+        message.overrideDuration = true;
         level.GetEntity(id)->events.push_back(Ev(PayloadOnStart{}, {Self("Help")}));
         level.GetEntity(id)->dispatches.push_back(Dp("Help", message));
     }

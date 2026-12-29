@@ -22,6 +22,7 @@
 #include "Headers/Objects/MaterialAsset.hpp"
 #include "Headers/Objects/UILayouts.hpp"
 #include "Headers/Project/DefaultAssets.hpp"
+#include "Headers/Project/MessageTemplates.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 
 namespace fs = std::filesystem;
@@ -90,6 +91,7 @@ namespace {
 
         json defaults = json::object();
         DefaultAssets::WriteToProjectSettings(defaults);
+        MessageTemplates::WriteToProjectSettings(defaults);
         uses.defaults = AssetReferences::Walk(defaults, names, false, false) > 0;
 
         std::ranges::sort(uses.files, {}, &Uses::File::reference);
@@ -152,8 +154,12 @@ namespace MaterialReplace {
         ImGuiDrawFunctions::EditOpenSectorPreset(replace);
         flipbookEditor.RenameReference(from, to);
 
-        if (uses.defaults && DefaultAssets::RenameTextureReference(from, to) && !MapEditorInternal::SaveProjectSettings())
-            uses.problems.emplace_back("ProjectSettings.json");
+        if (uses.defaults) {
+            const bool inDefaults = DefaultAssets::RenameTextureReference(from, to);
+            const bool inTemplates = MessageTemplates::RenameTextureReference(from, to);
+            if ((inDefaults || inTemplates) && !MapEditorInternal::SaveProjectSettings())
+                uses.problems.emplace_back("ProjectSettings.json");
+        }
 
         spdlog::info("Material: '{}' now shows as '{}' in {} places", from, to, uses.Total());
         return uses;

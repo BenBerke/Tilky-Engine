@@ -232,7 +232,7 @@ bool RendererCore::CastsShadow(const ShadowPass& pass, const ID ownerID, const S
 }
 
 bool RendererCore::CastsShadow(const ShadowPass& pass, const ComponentModel& model, const ComponentTransform& transform) const {
-    if (model.fileName.empty()) return false;
+    if (model.fileName.empty() || model.drawAsViewModel) return false;
 
     // Loosely around the box it's fitted into: an animation can reach out of it.
     const float scale = std::max({std::abs(transform.scale.x), std::abs(transform.scale.y), std::abs(transform.scale.z)});

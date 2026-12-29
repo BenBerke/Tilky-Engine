@@ -1,4 +1,4 @@
-g# Monster AI
+# Monster AI
 
 **Inspector name:** Monster AI · **Lua:** `entity.monsterAI` · **Public field type:** `MonsterAI`
 

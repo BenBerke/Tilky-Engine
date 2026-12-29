@@ -263,6 +263,7 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
 
         TILKY_PLAYER_FIELD(int, airJumps),
         TILKY_PLAYER_FIELD(float, airJumpPower),
+        TILKY_PLAYER_FIELD(bool, stayOnSteps),
         TILKY_PLAYER_FIELD(bool, variableJumpHeight),
         TILKY_PLAYER_FIELD(float, shortJumpMultiplier),
         TILKY_PLAYER_FIELD(bool, canCrouch),
@@ -375,6 +376,16 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
             &ScriptCamera::SetFarPlane
         ),
 
+        "viewModelFov", luau::property(
+            &ScriptCamera::GetViewModelFov,
+            &ScriptCamera::SetViewModelFov
+        ),
+
+        "viewModelDrawOrder", luau::property(
+            &ScriptCamera::GetViewModelDrawOrder,
+            &ScriptCamera::SetViewModelDrawOrder
+        ),
+
         "positionOffset", luau::property(
             &ScriptCamera::GetPositionOffset,
             &ScriptCamera::SetPositionOffset
@@ -407,6 +418,8 @@ void LuaScriptSystem::RegisterCharacterComponentBindings(luau::state& lua) {
         },
 
         "GetEyePosition", &ScriptCamera::GetEyePosition,
+
+        "ViewModelToWorld", &ScriptCamera::ViewModelToWorld,
 
         "WorldToScreen", [](luau::this_state state, const ScriptCamera& self, const Vector3& point) -> luau::object {
             const std::optional<Vector2> screen = self.WorldToScreen(point);

@@ -54,16 +54,22 @@ frame, so writing it from a script has no lasting effect.
 
 ### Mass
 
-**Mass** is **not used** by the physics simulation yet. Collisions between two moving bodies always
-push each one by half, whatever their masses. The only thing that reads it is `AddImpulse`, which
-moves a heavy body less than a light one.
+**Mass** decides who gives way when two moving bodies overlap. They're pushed apart, and the lighter one
+moves more: a body of mass `1` against one of mass `3` takes three quarters of the push. With equal masses
+each takes half.
+
+- A mass of `0` (or less) makes a body **immovable** by other bodies. Unlike **Is Static**, it still falls and
+  moves by its own velocity.
+- A body standing on top of another is held up by it, whatever they weigh.
+- Mass doesn't change how fast something falls, and bodies don't pass their speed on when they bump.
+- `AddImpulse` divides by the mass, so a heavy body gains less speed. There, a mass of `0` counts as `1`.
 
 ## In the editor
 
 | Field | Lua | Default | Notes |
 |---|---|---|---|
 | **Is Static** | `isStatic` | off | Frozen in place. |
-| **Mass** | `mass` | `1` | Only used by `AddImpulse`. |
+| **Mass** | `mass` | `1` | Who gives way to whom. `0` = other bodies can't push it. See [Mass](#mass). |
 | **Gravity Scale** | `gravityScale` | `1` | Multiplies the level's gravity. |
 | **Friction** | `friction` | `1` | Horizontal slow-down, units/s per second. |
 
@@ -101,7 +107,7 @@ normally.
 
 ```lua
 -- Scripts/JumpPad.lua (entity with a trigger Collider)
-public number launchSpeed = 200
+public number launchSpeed = 500   -- about 100 units high with the default gravity
 
 function OnTriggerEnter(other)
     local body = other.rigidbody

@@ -289,7 +289,7 @@ void Vulkan::BuildGpuModels() {
         for (const ComponentModel& modelComponent : level.models.components) {
             const std::string& file = modelComponent.fileName;
             if (file.empty() || !modelComponent.ownerEnabled || modelAssets.contains(file) || failedModelFiles.contains(file)) continue;
-            if (!IsEntityCulled(*level.transforms.Get(modelComponent.ownerID))) ModelCache::Find(file);
+            if (modelComponent.drawAsViewModel || !IsEntityCulled(*level.transforms.Get(modelComponent.ownerID))) ModelCache::Find(file);
         }
 
     for (const ComponentModel& modelComponent : level.models.components) {
@@ -300,10 +300,7 @@ void Vulkan::BuildGpuModels() {
 
         const ComponentTransform* transform = level.transforms.Get(modelComponent.ownerID);
 
-        if (shadowPass != nullptr) {
-            if (!CastsShadow(*shadowPass, modelComponent, *transform)) continue;
-        }
-        else if (modelComponent.ownerID == hiddenBodyID || IsEntityCulled(*transform)) continue;
+        if (SkipsModel(modelComponent, *transform)) continue;
 
         ModelAsset* asset = AcquireModelAsset(modelComponent.fileName);
 
@@ -329,7 +326,10 @@ void Vulkan::BuildGpuModels() {
             modelBones.insert(modelBones.end(), pose.bones.begin(), pose.bones.end());
         }
 
-        GpuModelInstance instance = Models::BuildModelInstance(*transform, modelComponent.offset, level, fullbright);
+        ComponentTransform placed = *transform;
+        if (drawingViewModels) placed.sectorIndex = viewModelSector;
+
+        GpuModelInstance instance = Models::BuildModelInstance(placed, modelComponent.offset, level, fullbright);
         // The component's colour tints the sector light, as a sprite's does.
         instance.color.x *= std::max(modelComponent.color.x, 0.0f);
         instance.color.y *= std::max(modelComponent.color.y, 0.0f);

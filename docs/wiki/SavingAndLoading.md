@@ -86,7 +86,10 @@ A value you saved this frame can be loaded straight away, before it's on disk.
 | `DeleteFile(fileName)` | boolean | Deletes the whole save file. `false` if there was none. |
 | `GetFiles()` | list of strings | Every save file's name, sorted. Good for a "pick a slot" menu. |
 
-All of them see this frame's changes: a file you just saved to exists, one you just deleted doesn't.
+`Saving.ClearSavedStates()` is for something else: it forgets every Object State saved with **Save Permanently**, in every
+level, for a New Game. Objects keep their current state until their level loads again.
+
+The functions above see this frame's changes: a file you just saved to exists, one you just deleted doesn't.
 
 ---
 

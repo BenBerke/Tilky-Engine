@@ -82,6 +82,7 @@ namespace {
             Prop("offset", "Vector3", false, "Local position relative to the Entity's Transform, turned with its rotation. Lets several sit at different spots on one Entity."),
             Prop("fileName", "string", false, "Model file relative to Assets, with extension (e.g. \"Models/crate.glb\"). Changing it swaps the rendered model next frame."),
             Prop("color", "Vector3", false, "RGB, each 0..1, multiplied with the model's own colours and textures. White leaves it as it is."),
+            Prop("drawAsViewModel", "boolean", false, "Drawn over the world with the camera's viewModelFov, for hands and held weapons. Only shows through the camera its Entity is a child of, in first person. Casts no shadow."),
             Prop("culling", "string", false, "Which triangles aren't drawn. \"backface\" = the ones seen from behind. \"frontface\" = the ones seen from the front, so only the inside shows. \"both\" = all of them. \"none\" = every one is drawn, for thin things like leaves and cloth. Any other text is ignored."),
             Prop("shadow", "string", false, "\"outline\" = its own shape, away from Lights that cast shadows. \"blob\" = a soft dark circle on the floor under it. \"none\". Any other text is ignored."),
         }, {
@@ -321,6 +322,7 @@ namespace {
             Prop("viewBobSpeed", "number", false, "View bobs a second. Doom: 1.75."),
             Prop("airJumps", "number", false, "How many more times the player can jump before landing. 1 = double jump."),
             Prop("airJumpPower", "number", false, "Upward speed of a jump made in the air."),
+            Prop("stayOnSteps", "boolean", false, "When true, walking down stairs keeps the player on the steps, for drops up to the collider's step size. When false, walking off a step is a fall."),
             Prop("variableJumpHeight", "boolean", false, "When true, letting go of the jump key early makes a shorter jump."),
             Prop("shortJumpMultiplier", "number", false, "What the upward speed is multiplied by when the jump key is let go early."),
             Prop("canCrouch", "boolean", false, "When true, the crouch key lowers the view and the collider."),
@@ -366,6 +368,8 @@ namespace {
             Prop("aspectRatio", "number"),
             Prop("nearPlane", "number"),
             Prop("farPlane", "number"),
+            Prop("viewModelFov", "number", false, "Vertical field of view, in degrees, of the models under this camera with drawAsViewModel on."),
+            Prop("viewModelDrawOrder", "integer", false, "Where those models come in the UI's draw order: UISprites and UITexts with a lower drawOrder are behind them."),
             Prop("positionOffset", "Vector3", false, "Added to where the view is drawn from, on the world axes. Raycast and GetEyePosition don't include it."),
             Prop("rotationOffset", "Vector3", false, "Degrees added to where the view looks: x up, y yaw, z leans right. yaw, pitch, forward and Raycast don't include it."),
             Prop("forward", "Vector3", true, "Updated when a frame is drawn. Camera:Raycast uses yaw/pitch directly instead."),
@@ -381,6 +385,9 @@ namespace {
             Method("GetEyePosition", {}, "Vector3",
                    "Where the camera sees from: the Transform position, raised by eyeHeight when the entity has an active PlayerController. "
                    "For a player's cameraEntity, the player's eye without the view bob and smooth steps."),
+            Method("ViewModelToWorld", {Param("point", "Vector3")}, "Vector3",
+                   "The world point that shows at the same place on screen as `point` on a view model, just as far away. For starting tracers, "
+                   "smoke or sparks in the world at a held weapon's muzzle: view models have their own field of view, so the two differ."),
             Method("WorldToScreen", {Param("point", "Vector3")}, "Vector2?",
                    "Where `point` appears on screen, normalized: (0, 0) top-left, (1, 1) bottom-right, like UITransform anchors. "
                    "Values outside 0..1 are off screen. nil when the point is behind the camera."),

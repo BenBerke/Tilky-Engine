@@ -37,7 +37,7 @@ The engine puts these in front of your file. Don't declare them again: that's an
 | `vUV` | `vec2` (in) | This pixel's place on screen, from `(0, 0)` at the **bottom left** to `(1, 1)` at the top right. |
 | `FragColor` | `vec4` (out) | Write the pixel's colour here: red, green, blue, alpha, each 0 to 1. **Every** way through `main()` must set it. |
 | `uScene` | `sampler2D` | The picture so far. With several post shaders, it's the picture the one before made. |
-| `uDepth` | `sampler2D` | The depth buffer: how far away each pixel's surface is. Read it with the [helpers](#helper-functions). |
+| `uDepth` | `sampler2D` | The depth buffer: how far away each pixel's surface is. [View models](Camera.md#view-models) aren't in it. Read it with the [helpers](#helper-functions). |
 | `uMask` | `sampler2D` | The [Shader Mask](#shader-mask). Read it with `SurfaceMask(uv)`. |
 | `uResolution` | `vec2` | The picture's size in pixels. `1.0 / uResolution` is one pixel in `vUV` units. |
 | `uTime` | `float` | Seconds of game time ([`GameTime.time`](GameTime.md)). It follows `timeScale`, so it stops while the game is paused. In the editor's Scene view it's real seconds. |
@@ -101,8 +101,8 @@ uniform vec4 fadeColor = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float a = 1.0, b = 2.0;   // several in one line is fine
 ```
 
-- **Types:** `float`, `int`, `bool`, `vec2`, `vec3`, `vec4`. Nothing else: no `mat4`, no
-  `sampler2D`, no arrays (`float x[4]`), no structs and no uniform blocks (`uniform Data { ... }`).
+- **Types:** `float`, `int`, `bool`, `vec2`, `vec3`, `vec4`, and `sampler2D` for a [texture](#textures).
+  Nothing else: no `mat4`, no arrays (`float x[4]`), no structs and no uniform blocks (`uniform Data { ... }`).
 - **Starting values:** what's after `=`, written out plainly: `1.0`, `-3`, `true`,
   `vec3(1.0, 0.5, 0.0)`, or `vec3(0.5)` for all three the same. No sums and no other names. Without
   `=`, a value starts at `0` / `false`.
@@ -129,6 +129,27 @@ back to its starting value.
 
 All of these are ordinary GLSL *uniforms*: one value for the whole picture, the same for every
 pixel during a frame. The engine sets them before each frame, the built-in ones and yours.
+
+### Textures
+
+A post shader can read up to **8** images from `Assets`: a noise pattern, a colour palette, a dirt overlay. Declare each
+as a `sampler2D`, with the image it starts with in quotes:
+
+```glsl
+uniform sampler2D noise = "Textures/Noise.png";
+
+void main() {
+    vec3 color = texture(uScene, vUV).rgb;
+    float grain = texture(noise, vUV).r;
+    FragColor = vec4(color * mix(0.8, 1.0, grain), 1.0);
+}
+```
+
+- `texture(noise, uv)` reads it at `0..1`, with `(0, 0)` at the bottom left. `texelFetch(noise, ivec2(x, y), 0)` reads one pixel.
+- Pixels are read exactly, without blending, and past the edge you get the edge's colour.
+- To repeat the image, use `fract`: `texture(noise, fract(vUV * 4.0))`.
+- Without a picture it reads black.
+- From Lua, pass a path: `Renderer.SetShaderParam(effect, "noise", "Textures/Other.png")`.
 
 ---
 

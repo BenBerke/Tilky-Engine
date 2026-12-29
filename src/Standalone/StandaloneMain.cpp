@@ -9,6 +9,7 @@
 #include "Headers/Map/LevelManager.hpp"
 #include "Headers/Project/AssetSets.hpp"
 #include "Headers/Project/AutomapSettings.hpp"
+#include "Headers/Project/MessageTemplates.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
 #include "Headers/Runtime/Renderer/PostShaders.hpp"
@@ -99,6 +100,10 @@ int main(int argc, char* argv[]) {
     // The automap's key and look.
     if (!AutomapSettings::LoadFromProjectSettings(ProjectManager::GetProjectFolder() / "ProjectSettings.json"))
         std::cerr << "Failed to load the automap settings from ProjectSettings.json\n";
+
+    // The looks messages can have.
+    if (!MessageTemplates::LoadFromProjectSettings(ProjectManager::GetProjectFolder() / "ProjectSettings.json"))
+        std::cerr << "Failed to load the message templates from ProjectSettings.json\n";
 
     // The post shaders every level starts with.
     if (!PostShaders::LoadFromProjectSettings(ProjectManager::GetProjectFolder() / "ProjectSettings.json"))

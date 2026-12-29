@@ -44,6 +44,7 @@
 #include "Headers/Editor/CodeEditor/GlslIntellisense.hpp"
 #include "Headers/Project/AssetSets.hpp"
 #include "Headers/Project/DefaultAssets.hpp"
+#include "Headers/Project/MessageTemplates.hpp"
 #include "Headers/Project/FileDialogs.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "Headers/Engine/InputManager.hpp"
@@ -4372,6 +4373,8 @@ void AssetBrowser::NotifyAssetReferenceRenamed(
                 spdlog::error("Couldn't save the renamed default texture to the project settings");
             if (PostShaders::RenameTextureReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
                 spdlog::error("Couldn't save the renamed post shader texture to the project settings");
+            if (MessageTemplates::RenameTextureReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
+                spdlog::error("Couldn't save the renamed message template texture to the project settings");
             break;
         case AssetKind::Flipbook:
             FlipbookLibrary::Invalidate(oldReference);
@@ -4385,6 +4388,8 @@ void AssetBrowser::NotifyAssetReferenceRenamed(
             flipbookEditor.RenameReference(oldReference, newReference);
             if (DefaultAssets::RenameSoundReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
                 spdlog::error("Couldn't save the renamed default sound to the project settings");
+            if (MessageTemplates::RenameSoundReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
+                spdlog::error("Couldn't save the renamed message template sound to the project settings");
             break;
         case AssetKind::Script:
             visualScriptEditor.OnFileMoved(oldAbsolutePath, newAbsolutePath);
@@ -4396,6 +4401,8 @@ void AssetBrowser::NotifyAssetReferenceRenamed(
         case AssetKind::Font:
             if (DefaultAssets::RenameFontReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
                 spdlog::error("Couldn't save the renamed default font to the project settings");
+            if (MessageTemplates::RenameFontReference(oldReference, newReference) && !MapEditorInternal::SaveProjectSettings())
+                spdlog::error("Couldn't save the renamed message template font to the project settings");
             break;
         case AssetKind::Prefab:
             Prefab::Invalidate(oldReference);

@@ -18,6 +18,10 @@ Exits go to the next level in **Project Settings > Levels**, unless the exit's *
 Check that **Enabled** is ticked in its inspector, and that it doesn't have an **Easy**, **Normal** or **Hard** tag that leaves it out on this
 skill.
 
+**The game runs slowly.**
+The kit's fuzz shader, which makes the Stealth Worm shimmer, runs on every level and might slow the game down. To turn it off,
+remove `Fuzz.glsl` from **Project Settings > Default Assets > Post Shaders**. Then untick **Draw Only To Mask** on the **Stealth Worm** prefab, or it will be invisible.
+
 ## Prefabs
 
 **I changed a prefab and nothing happened.**

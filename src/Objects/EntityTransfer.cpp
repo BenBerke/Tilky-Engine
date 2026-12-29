@@ -141,7 +141,7 @@ namespace EntityTransfer {
     }
 
     void VisitScriptValues(std::unordered_map<std::string, ScriptValue>& values, const ReferenceVisitor& visitor) {
-        for (auto& [name, value] : values) {
+        const auto visit = [&visitor](ScriptValue& value) {
             if (auto* entityRef = std::get_if<EntityRefValue>(&value)) VisitEntity(visitor, entityRef->entityId);
             else if (auto* componentRef = std::get_if<ComponentRefValue>(&value)) {
                 std::uint64_t instance = componentRef->instanceId;
@@ -159,7 +159,8 @@ namespace EntityTransfer {
             else if (auto* sectorRef = std::get_if<SectorRefValue>(&value)) {
                 if (visitor.sector && sectorRef->sectorId != INVALID_ID) visitor.sector(sectorRef->sectorId);
             }
-        }
+        };
+        for (auto& [name, value] : values) ForEachScriptValue(value, visit);
     }
 
     void VisitBundle(Bundle& bundle, const ReferenceVisitor& visitor) {

@@ -7,6 +7,7 @@
 
 #include "EditorInternal.hpp"
 #include "Headers/Editor/AssetBrowser/AssetBrowser.hpp"
+#include "Headers/Editor/Widgets/ComponentClipboard.hpp"
 #include "Headers/Editor/Widgets/EditorStyle.hpp"
 #include "Headers/Engine/Local/Local.hpp"
 #include "Headers/Map/LevelManager.hpp"
@@ -45,21 +46,22 @@ namespace {
     void ClearOutsideReferences(Level& prefab) {
         const auto outside = [&prefab](const ID id) { return prefab.GetEntity(id) == nullptr; };
 
-        for (ComponentScript& script : prefab.scripts.components) {
-            for (auto& [name, value] : script.publicValues) {
-                if (auto* entityRef = std::get_if<EntityRefValue>(&value)) {
-                    if (outside(entityRef->entityId)) entityRef->entityId = INVALID_ID;
-                }
-                else if (auto* componentRef = std::get_if<ComponentRefValue>(&value)) {
-                    if (outside(componentRef->entityId)) *componentRef = ComponentRefValue{INVALID_ID, componentRef->componentType};
-                }
-                else if (auto* behaviourRef = std::get_if<BehaviourRefValue>(&value)) {
-                    if (outside(behaviourRef->entityId)) *behaviourRef = BehaviourRefValue{};
-                }
-                else if (auto* wallRef = std::get_if<WallRefValue>(&value)) *wallRef = WallRefValue{};
-                else if (auto* sectorRef = std::get_if<SectorRefValue>(&value)) *sectorRef = SectorRefValue{};
+        const auto clear = [&outside](ScriptValue& value) {
+            if (auto* entityRef = std::get_if<EntityRefValue>(&value)) {
+                if (outside(entityRef->entityId)) entityRef->entityId = INVALID_ID;
             }
-        }
+            else if (auto* componentRef = std::get_if<ComponentRefValue>(&value)) {
+                if (outside(componentRef->entityId)) *componentRef = ComponentRefValue{INVALID_ID, componentRef->componentType};
+            }
+            else if (auto* behaviourRef = std::get_if<BehaviourRefValue>(&value)) {
+                if (outside(behaviourRef->entityId)) *behaviourRef = BehaviourRefValue{};
+            }
+            else if (auto* wallRef = std::get_if<WallRefValue>(&value)) *wallRef = WallRefValue{};
+            else if (auto* sectorRef = std::get_if<SectorRefValue>(&value)) *sectorRef = SectorRefValue{};
+        };
+
+        for (ComponentScript& script : prefab.scripts.components)
+            for (auto& [name, value] : script.publicValues) ForEachScriptValue(value, clear);
     }
 }
 
@@ -92,7 +94,10 @@ void PrefabEditor::Open(const fs::path& absolutePath) {
 void PrefabEditor::Draw() {
     for (const std::unique_ptr<Document>& document : documents) DrawDocument(*document);
 
-    std::erase_if(documents, [](const std::unique_ptr<Document>& document) { return !document->open; });
+    std::erase_if(documents, [](const std::unique_ptr<Document>& document) {
+        if (!document->open) ComponentClipboard::ForgetOrigin(document->prefab);
+        return !document->open;
+    });
 }
 
 void PrefabEditor::OnFileMoved(const fs::path& oldAbsolutePath, const fs::path& newAbsolutePath) {

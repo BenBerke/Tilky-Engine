@@ -4,6 +4,10 @@ A door is just a **sector whose ceiling moves**. Build a small sector in the doo
 floor at the normal floor height and a ceiling at (or just above) the floor, and attach one of
 these **sector scripts** to it.
 
+**You may not need a script.** **Make Door...**, in the **⋮** menu of a sector's floor, builds a Doom door with events and
+dispatches, sounds included. See [Make Door](../wiki/Sector.md#make-door). These scripts are for doors that should work
+another way.
+
 All of these scripts are built on one call, the sector's built-in ceiling mover
 ([06_lifts_and_platforms.md](06_lifts_and_platforms.md) covers the whole family):
 
@@ -46,9 +50,9 @@ Opens when the player comes near, closes when they leave.
 ```lua
 -- Scripts/Doors/AutoDoor.lua (sector script)
 public Entity player = nil
-public number openHeight = 40
-public number speed = 60
-public number triggerDistance = 30
+public number openHeight = 96
+public number speed = 70
+public number triggerDistance = 64
 
 local isOpen = false
 
@@ -95,9 +99,9 @@ give it a name like `red` to lock it until a matching key pickup
 ```lua
 -- Scripts/Doors/UseDoor.lua (sector script)
 public Entity player = nil
-public number openHeight = 40
-public number speed = 60
-public number useDistance = 28
+public number openHeight = 96
+public number speed = 70
+public number useDistance = 64
 public Key useKey = Key.E
 public string requiredKey = ""
 public number autoCloseDelay = 4
@@ -162,7 +166,7 @@ and one switch can drive them all.
 -- Scripts/Doors/Switch.lua (entity script)
 public Entity player = nil
 public string channel = "door1"
-public number useDistance = 24
+public number useDistance = 64
 public Key useKey = Key.E
 
 function Start()
@@ -191,8 +195,8 @@ end
 ```lua
 -- Scripts/Doors/ChannelDoor.lua (sector script)
 public string channel = "door1"
-public number openHeight = 40
-public number speed = 60
+public number openHeight = 96
+public number speed = 70
 
 local isOpen = false
 

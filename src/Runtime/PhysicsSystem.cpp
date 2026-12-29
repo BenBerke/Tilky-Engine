@@ -531,6 +531,10 @@ namespace {
     // Whether each rigidbody was tested against a static mesh in this run.
     std::vector<uint8_t> nearMesh;
 
+    // Whether each rigidbody follows the ground down off a step, up to its
+    // collider's stepSize: its player's Stay On Steps. Others fall.
+    std::vector<uint8_t> staysOnSteps;
+
     void BuildSectorKey(const Sector& sector, std::vector<float>& key) {
         key.clear();
 
@@ -1221,6 +1225,7 @@ namespace {
     enum class WallResult {
         NONE,     // not touching
         TOUCHING, // resting against it, nothing to push
+        LATER,    // to be tried again after the others
         PUSHED    // moved out of it or up onto it
     };
 
@@ -1268,7 +1273,9 @@ namespace {
         Vector3 &from,
         Body &body,
         ComponentTransform &transform,
-        ComponentRigidbody &rigidbody
+        ComponentRigidbody &rigidbody,
+        const bool staysOnSteps = false,
+        const bool firstPass = false
     ) {
         WallHit hit;
 
@@ -1320,6 +1327,18 @@ namespace {
             return WallResult::PUSHED;
         }
 
+        // On stairs narrower than itself a body that stays on the steps
+        // (Stay On Steps) also overhangs the ones above the step it just
+        // left. Those start above its feet, so they look like walls, and
+        // pushing it out of each shot it down the stairs. Turning back into
+        // them, it climbs the nearest one first; then the next is a step.
+        if (staysOnSteps && !wallStartsAtBottom &&
+            hit.spanBottom <= bodyBottom + stepSize + Constants::Epsilon &&
+            hit.spanTop <= hit.spanBottom + stepSize + Constants::Epsilon) {
+            if (velocityIntoWall >= -Constants::Epsilon) return WallResult::NONE;
+            if (firstPass) return WallResult::LATER;
+        }
+
         const float correctedPenetration = std::max(0.0f, hit.penetration - PENETRATION_SLOP);
 
         if (velocityIntoWall < 0.0f)
@@ -1358,6 +1377,7 @@ namespace {
         bool wasGrounded = false;
         float gradientBefore = 0.0f;   // of what it stood on (rise per unit)
         float minGroundNormalY = 0.0f; // ground is no steeper than this
+        float stepDown = 0.0f;         // how far it follows the ground down off a step
         mutable std::optional<Vector3> liftedBase; // where ClimbableStep last tried it
 
         void Move(const Vector3& by) const {
@@ -1517,6 +1537,7 @@ namespace {
         const float maxAngle = std::min(move.collider.maxSlope, MAX_SNAP_SLOPE) * Constants::DegToRad;
         const float speed = std::sqrt(DotXZ(move.rigidbody.velocity, move.rigidbody.velocity));
         float furthest = speed * move.deltaTime * std::tan(maxAngle) + MaxSlopeLift(move.body, maxAngle) + GROUND_CONTACT_SLOP;
+        furthest = std::max(furthest, move.stepDown + GROUND_CONTACT_SLOP);
 
         // Never through the sector's floor: most of the time the body stands
         // on that, beside the mesh, and there's nothing to look for.
@@ -1559,7 +1580,22 @@ namespace {
         const Vector3 normal = contacts.front().normal;
         // Coming off something steeper onto this, it drops as that did.
         const float gradient = std::max(std::sqrt(DotXZ(normal, normal)) / normal.y, move.gradientBefore);
-        if (clear > FloorFollowAllowance(move.body, speed, move.deltaTime, gradient, 0.0f)) return;
+        if (clear > std::max(FloorFollowAllowance(move.body, speed, move.deltaTime, gradient, 0.0f),
+                             move.stepDown > 0.0f ? move.stepDown + GROUND_CONTACT_SLOP : 0.0f)) return;
+
+        // Staying on steps, a round body rolls over their edges, which looks
+        // like a slope. The most level face it touches tells whether it is
+        // one (only a step's side: it isn't); what drops more than that
+        // slopes is a step.
+        if (move.stepDown > 0.0f) {
+            float faceY = 0.0f;
+            for (const CollisionMeshes::Contact& contact : contacts) faceY = std::max(faceY, contact.faceY);
+            if (faceY < move.minGroundNormalY) faceY = 1.0f;
+
+            const float faceGradient = std::sqrt(std::max(0.0f, 1.0f - faceY * faceY)) / faceY;
+            const float step = clear - FloorFollowAllowance(move.body, speed, move.deltaTime, faceGradient, 0.0f);
+            if (step > 0.0f) move.rigidbody.steppedThisFrame -= step;
+        }
 
         move.Move({0.0f, -clear, 0.0f});
         move.Ground(normal);
@@ -1874,6 +1910,14 @@ namespace PhysicsSystem {
         groundedBeforeRun.resize(level.rigidbodies.components.size());
         groundGradientBeforeRun.resize(level.rigidbodies.components.size());
         nearMesh.assign(level.rigidbodies.components.size(), 0);
+        staysOnSteps.assign(level.rigidbodies.components.size(), 0);
+
+        for (const ComponentPlayerController& controller : level.playerControllers.components) {
+            if (!controller.isActive || !controller.ownerEnabled || !controller.stayOnSteps) continue;
+
+            if (const ComponentRigidbody* rigidbody = level.rigidbodies.Get(controller.ownerID))
+                staysOnSteps[static_cast<size_t>(rigidbody - level.rigidbodies.components.data())] = 1;
+        }
 
         for (size_t index = 0; index < level.rigidbodies.components.size(); ++index) {
             ComponentRigidbody& rigidbody = level.rigidbodies.components[index];
@@ -2041,7 +2085,8 @@ namespace PhysicsSystem {
                                 level, boundsCache, otherBody.mesh, selfCollider, *selfTransform, *selfRigidbody, selfBody, deltaTime,
                                 groundedBeforeRun[rigidbodyIndex] != 0,
                                 groundGradientBeforeRun[rigidbodyIndex],
-                                std::cos(std::min(selfCollider.maxSlope, MAX_SNAP_SLOPE) * Constants::DegToRad)
+                                std::cos(std::min(selfCollider.maxSlope, MAX_SNAP_SLOPE) * Constants::DegToRad),
+                                staysOnSteps[rigidbodyIndex] != 0 ? selfCollider.stepSize : 0.0f
                             };
 
                             nearMesh[rigidbodyIndex] = 1;
@@ -2195,6 +2240,9 @@ namespace PhysicsSystem {
                 }
             }
 
+            const bool onSteps =
+                staysOnSteps[static_cast<size_t>(selfRigidbody - level.rigidbodies.components.data())] != 0;
+
             const auto resolveWalls = [&] {
                 bool pushed = true;
 
@@ -2220,9 +2268,14 @@ namespace PhysicsSystem {
 
                         for (const WallSpan &span : wallSpans[wallIndex]) {
                             const WallResult result =
-                                ResolveWallSpan(*wall, span, selfCollider.stepSize, sweptFrom, selfBody, *selfTransform, *selfRigidbody);
+                                ResolveWallSpan(*wall, span, selfCollider.stepSize, sweptFrom, selfBody, *selfTransform, *selfRigidbody,
+                                                onSteps, pass == 0);
 
                             if (result == WallResult::NONE) continue;
+                            if (result == WallResult::LATER) {
+                                pushed = true;
+                                continue;
+                            }
 
                             // Later passes only report walls that moved it,
                             // not the ones it still rests against.
@@ -2649,7 +2702,8 @@ namespace PhysicsSystem {
                     }
                     // Like Doom: only following the floor (its slope, or the
                     // floor itself lowering) snaps. A drop past that, such as
-                    // walking down stairs, isn't snapped: the body falls.
+                    // walking down stairs, isn't snapped: the body falls
+                    // (unless it's a player with Stay On Steps, below).
                     // At the foot of a mesh's slope, it's that slope it follows.
                     else if (groundDistance <= std::min(snapDistance,
                                  FloorFollowAllowance(selfBody, horizontalSpeed, deltaTime,
@@ -2658,6 +2712,16 @@ namespace PhysicsSystem {
                                                           : floorGradient,
                                                       groundDrop))) {
                         selfTransform->AddPosition({0.0f, -groundDistance, 0.0f});
+
+                        correctedBottomHeight -= groundDistance;
+                        groundDistance = 0.0f;
+                    }
+                    // Stay On Steps: a player follows the stairs down too.
+                    // It's a step, so the camera smooths it.
+                    else if (isBase && staysOnSteps[rigidbodyIndex] != 0 &&
+                             groundDistance <= selfCollider.stepSize + GROUND_CONTACT_SLOP) {
+                        selfTransform->AddPosition({0.0f, -groundDistance, 0.0f});
+                        selfRigidbody->steppedThisFrame -= groundDistance;
 
                         correctedBottomHeight -= groundDistance;
                         groundDistance = 0.0f;

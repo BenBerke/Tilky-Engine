@@ -21,6 +21,7 @@
 #include "Headers/Map/LevelSerialization.hpp"
 #include "Headers/Runtime/LevelSystem.hpp"
 #include "Headers/Runtime/GameSaves.hpp"
+#include "Headers/Project/MessageTemplates.hpp"
 #include "Headers/Project/ProjectManager.hpp"
 #include "../../../../Headers/Runtime/Scripting/Lua/LuaScripting.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
@@ -219,7 +220,16 @@ namespace {
     };
 
     MessageStyle& CurrentMessageStyle() {
-        return LevelManager::CurrentLevel().worldSettings.messageStyle;
+        return EventSystem::ChangeMessageStyle(LevelManager::CurrentLevel());
+    }
+
+    // The template a script names; the error lists the ones there are.
+    MessageTemplateID MessageTemplateNamed(const std::string& name) {
+        if (const MessageTemplate* found = MessageTemplates::FindByName(name)) return found->id;
+
+        std::string names;
+        for (const MessageTemplate& entry : MessageTemplates::All()) names += (names.empty() ? "\"" : ", \"") + entry.name + "\"";
+        throw luau::error("Game.MessageBox.Show: there is no message template \"" + name + "\". The project has: " + names);
     }
 
     const std::vector<LuaProperty<MessageStyle>>& MessageBoxProperties() {
@@ -257,21 +267,51 @@ namespace {
                 },
             },
             NumberProperty("spacing", "Space between stacked messages.", &MessageStyle::spacing),
+            BoolProperty("typewriter", "The text appears letter by letter. A message's duration starts once all of it is there.",
+                         &MessageStyle::typewriter),
+            NumberProperty("letterDelay", "Typewriter: seconds after each letter.", &MessageStyle::letterDelay, 0.0f),
+            NumberProperty("spaceDelay", "Typewriter: seconds after each space.", &MessageStyle::spaceDelay, 0.0f),
+            NumberProperty("sentencePause", "Typewriter: extra seconds after a word that ends in . ! or ?", &MessageStyle::sentencePause, 0.0f),
+            NumberProperty("commaPause", "Typewriter: extra seconds after a word that ends in , ; or :", &MessageStyle::commaPause, 0.0f),
+            StringProperty("typingSound", "Typewriter: sound played as letters appear, relative to Assets. \"\" = silent.",
+                           &MessageStyle::typingSound),
+            NumberProperty("typingSoundVolume", "Typewriter: 1 is the sound's own volume.", &MessageStyle::typingSoundVolume, 0.0f),
+            {
+                "typingSoundInterval", "integer", "Typewriter: the sound plays every this many letters. At least 1.",
+                [](luau::state_view lua, const MessageStyle& style) { return luau::make_object(lua, style.typingSoundInterval); },
+                [](MessageStyle& style, const luau::object& value) {
+                    style.typingSoundInterval = std::max(1, PropertyValue<MessageStyle, int>(value, "typingSoundInterval", "an integer"));
+                },
+            },
+            {
+                "typingSoundPitchVariation", "number", "Typewriter: how much each sound's pitch differs at random, 0..0.9. 0 = always the same.",
+                [](luau::state_view lua, const MessageStyle& style) { return luau::make_object(lua, style.typingSoundPitchVariation); },
+                [](MessageStyle& style, const luau::object& value) {
+                    style.typingSoundPitchVariation =
+                        std::clamp(PropertyValue<MessageStyle, float>(value, "typingSoundPitchVariation", "a number"), 0.0f, 0.9f);
+                },
+            },
         };
         return properties;
     }
 
     void RegisterMessageBoxMetadata() {
         RegisterType(GlobalTable("Game.MessageBox",
-            "The level's message box (World Settings > Message Box): show text in it and change how it looks. "
-            "Style changes last until the level loads again.",
+            "Shows messages on screen, in the looks made in Project Settings > Message Templates. The properties change "
+            "the level's own template (World Settings > Messages) until the level loads again.",
             PropertyDocs(MessageBoxProperties()), {
+                Method("Show", {Param("text", "string"), Param("template", "string?"), Param("color", "Vector3?"), Param("duration", "number?")}, {},
+                       "Shows `text` in the message template called `template`, the level's own by default. `color` (0..255 per "
+                       "channel) and `duration` (seconds) are the template's when left out. Each template's messages stack on their own."),
                 Method("SetMessage", {Param("text", "string"), Param("color", "Vector3?"), Param("duration", "number?")}, {},
-                       "Shows `text`, like a Show Message dispatch. `color` is 0..255 per channel, white by default; "
+                       "Shows `text` in the level's own message template. `color` is 0..255 per channel, white by default; "
                        "`duration` is in seconds, 3 by default."),
                 Method("Clear", {}, {}, "Removes every message on screen now."),
-                Method("Reset", {}, {}, "Puts the style back to how the level was saved."),
-                Method("GetMessages", {}, "string[]", "The texts on screen, top to bottom (newest first when stacking)."),
+                Method("Reset", {}, {}, "Puts the style back to the template's."),
+                Method("GetMessages", {}, "string[]", "The texts on screen, top to bottom (newest first when stacking). Whole texts, "
+                       "even while the typewriter effect is typing them."),
+                Method("IsTyping", {}, "boolean", "Whether the typewriter effect is still typing a message."),
+                Method("FinishTyping", {}, {}, "Shows all of every message still being typed. Their durations start now."),
             }));
 
         std::vector<EnumValueDoc> anchors;
@@ -364,7 +404,7 @@ namespace {
                  "True while the game runs inside the editor (Play, or the Scene view), false in an exported game. Always the opposite of isExported."),
             Prop("isExported", "boolean", true,
                  "True in an exported game, false while it runs inside the editor. Always the opposite of isEditor."),
-            Prop("MessageBox", "Game.MessageBox", true, "The level's message box: show text in it and change how it looks."),
+            Prop("MessageBox", "Game.MessageBox", true, "Shows messages on screen, in the project's message templates."),
             Prop("Sky", "Game.Sky", true, "The level's sky: its image, rotation and colours."),
         }, {
             Method("LoadLevel", {Param("levelName", "string")}, {},
@@ -463,7 +503,7 @@ namespace {
                    "The value of an event variable: one of this level's (World Settings) or a global one (Project Settings). "
                    "Raises an error if there is no variable with that name."),
             Method("SetVariable", {Param("name", "string"), Param("value", "number")}, {},
-                   "Sets an event variable, as a Change Variable dispatch would. Level variables reset when a level loads; "
+                   "Sets an event variable, as a Set Variable dispatch would. Level variables reset when a level loads; "
                    "global ones keep their value until play stops. Raises an error if there is no variable with that name."),
         }));
 
@@ -1131,7 +1171,7 @@ void LuaScriptSystem::RegisterGameBindings(luau::state &lua) {
     for (const NamedValue& align : TEXT_ALIGNS) textAlign[align.name] = align.value;
 
     // Functions are plain fields (called with `.`); the style properties go
-    // through the metatable to the current level's MessageStyle.
+    // through the metatable to the current level's message template.
     luau::table messageBox = lua.create_table();
 
     messageBox.set_function("SetMessage", [](const std::string& text, const luau::optional<Vector3> color,
@@ -1140,10 +1180,24 @@ void LuaScriptSystem::RegisterGameBindings(luau::state &lua) {
         if (!(seconds > 0.0f))
             throw luau::error("Game.MessageBox.SetMessage expects a duration above 0, got " + std::to_string(seconds));
 
-        EventSystem::SetMessage(LevelManager::CurrentLevel(), text, color.value_or(Vector3{255.0f, 255.0f, 255.0f}), seconds);
+        EventSystem::ShowMessage(LevelManager::CurrentLevel(), LEVEL_MESSAGE_TEMPLATE, text,
+                                 color.value_or(Vector3{255.0f, 255.0f, 255.0f}), seconds);
+    });
+
+    messageBox.set_function("Show", [](const std::string& text, const luau::optional<std::string> templateName,
+                                       const luau::optional<Vector3> color, const luau::optional<float> duration) {
+        if (duration && !(*duration > 0.0f))
+            throw luau::error("Game.MessageBox.Show expects a duration above 0, got " + std::to_string(*duration));
+
+        EventSystem::ShowMessage(LevelManager::CurrentLevel(),
+                                 templateName ? MessageTemplateNamed(*templateName) : LEVEL_MESSAGE_TEMPLATE, text,
+                                 color ? std::optional<Vector3>(*color) : std::nullopt,
+                                 duration ? std::optional<float>(*duration) : std::nullopt);
     });
 
     messageBox.set_function("Clear", [] { EventSystem::ClearMessages(); });
+    messageBox.set_function("IsTyping", [] { return EventSystem::IsTypingMessage(); });
+    messageBox.set_function("FinishTyping", [] { EventSystem::FinishTypingMessages(); });
     messageBox.set_function("Reset", [] { EventSystem::ResetMessageStyle(LevelManager::CurrentLevel()); });
 
     messageBox.set_function("GetMessages", [](const luau::this_state state) {

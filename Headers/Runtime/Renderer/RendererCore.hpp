@@ -934,6 +934,34 @@ protected:
     // Its shadow stays.
     ID hiddenBodyID = static_cast<ID>(-1);
 
+    // ---- View models (ComponentModel::drawAsViewModel) ----
+    // Drawn after the world, over it, with a depth buffer of their own and the
+    // camera's View Model FOV. They mark the stencil, and UI with a lower Draw
+    // Order leaves the marked pixels out, so it's behind them although it's
+    // drawn later (after the post shaders, which the view models go through).
+
+    // The camera whose view models the frame shows. INVALID: none (the
+    // editor's camera, which draws them with the world, and 3rd person).
+    ID viewModelCameraID = static_cast<ID>(-1);
+    // Set while they're drawn: BuildGpuModels takes only them.
+    bool drawingViewModels = false;
+    // This frame's are drawn, and the stencil the UI tests has their pixels.
+    bool viewModelsDrawn = false;
+    int viewModelDrawOrder = 0;
+    // They're lit where the eye is: a hand can be past a wall.
+    int viewModelSector = -1;
+    int viewModelLightList = -1;
+
+    // Under the frame's view model camera.
+    [[nodiscard]] bool IsFrameViewModel(ID ownerID) const;
+    // There's something for DrawViewModels to draw. Also sets where they're lit.
+    bool PrepareViewModels(const ComponentCamera& camera, const Vector3& eye);
+    // Whether this pass (a view of the world, a light's shadows, the view
+    // models) leaves the model out.
+    [[nodiscard]] bool SkipsModel(const ComponentModel& model, const ComponentTransform& transform) const;
+    // UI with this Draw Order is behind the view models.
+    [[nodiscard]] bool IsBehindViewModels(const int drawOrder) const { return viewModelsDrawn && drawOrder < viewModelDrawOrder; }
+
     // ---- Camera ----
 
     enum class FrameCamera {

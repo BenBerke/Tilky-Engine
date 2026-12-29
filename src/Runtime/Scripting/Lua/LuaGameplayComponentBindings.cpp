@@ -76,6 +76,8 @@ void LuaScriptSystem::RegisterGameplayComponentBindings(luau::state& lua) {
 
         "shadow", luau::property(&ScriptModel::GetShadow, &ScriptModel::SetShadow),
 
+        "drawAsViewModel", luau::property(&ScriptModel::GetDrawAsViewModel, &ScriptModel::SetDrawAsViewModel),
+
         "ClearFileName", &ScriptModel::ClearFileName
     );
 

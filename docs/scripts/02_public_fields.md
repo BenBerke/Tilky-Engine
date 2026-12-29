@@ -32,11 +32,46 @@ public <type> <name> = <default>
 | `Behaviour` | another script on some Entity (or `nil`) | `nil` |
 | `Wall` | `Wall` (or `nil` if unassigned) | `nil` |
 | `Sector` | `Sector` (or `nil` if unassigned) | `nil` |
-| `Transform`, `Sprite`, `Model`, `Flipbook`, `AudioSource`, `PlayerController`, `Camera`, `Collider`, `Rigidbody` | that component (or `nil`) | `nil` |
+| `Transform`, `Sprite`, `Model`, `Flipbook`, `AudioSource`, `PlayerController`, `Camera`, `Collider`, `Rigidbody`, `Light`, `ModelAnimation`, `Pathfinder`, `MonsterAI`, `ParticleEmitter` | that component (or `nil`) | `nil` |
 | `Asset` / `Texture` | the asset's path as a string | `nil` |
 | `FlipbookAsset` | a `.fpk` flipbook's path as a string, for [`flipbook:Play`](../wiki/Flipbook.md#scripting) | `nil` |
+| `Shader` | a `.glsl` file's path as a string, for the [Renderer](../wiki/Renderer.md) table | `nil` |
+| `T[]`, such as `number[]` | a list (table) of any type here, first item at `1` | `{1, 2, 3}` |
+| `Dictionary<K, V>` | a table of values by key | `{apple = 5}` |
 
-Array types (`number[]`) are not supported yet.
+## Lists and dictionaries
+
+A public list or dictionary holds any number of values. In the inspector it folds out: **+ Add** makes a
+row, dragging a row by its number moves it, and its **⋮** menu duplicates or deletes it.
+
+```lua
+public number[] waveSizes = {3, 5, 8}
+public Entity[] spawnPoints
+public Dictionary<string, int> prices = {apple = 5, ["big pear"] = 7}
+public Dictionary<Key, string> actions = {[Key.E] = "use", [Key.F] = "kick"}
+public Dictionary<string, number[]> dropChances = {rat = {0.5, 0.1}}
+
+function Start()
+    for i, point in ipairs(spawnPoints) do
+        Debug.Print(i, point.name)
+    end
+    for name, price in pairs(prices) do
+        Debug.Print(name, price)
+    end
+end
+```
+
+- The items and values can be any field type, also another list or dictionary, as deep as you like.
+- A dictionary's keys are `string`, `int`, `enum(...)` or `Key`.
+- Without a default, or with nothing in the inspector, the script gets an empty table, never `nil`.
+- Every script gets its own table. Changing it while the game runs doesn't change another script's,
+  or what is set in the inspector.
+- A list leaves out references that are empty or whose target is gone, so it has no holes. A
+  dictionary has no entry for them.
+- `pairs` goes through a dictionary in no particular order, not the inspector's.
+- If two entries have the same key, the first one counts (the inspector warns about it).
+- A class can have these fields too: `string[] tags`. Every object starts with its own empty one.
+- Change Component Field dispatches can't set them. Use a `public function` for that.
 
 ## Example: every type in one script
 
@@ -105,7 +140,7 @@ end
 - A field can't use a name the engine already defines for scripts: a callback (`Start`,
   `OnTriggerEnter`, ...), a built-in global (`entity`, `sector`, `Global`) or an engine type or
   table (`Entity`, `Game`, `Input`, `Key`, ...). It would hide the engine's version inside the script.
-- Enum defaults are written as a number (`mode = 1`), and the option's position in the annotation
+- An enum's default is one of its options (`mode = Patrol`), and the option's position in the list
   decides its number, so keep that order stable once levels use it.
 
 ## Using another script's variables

@@ -3,6 +3,7 @@
 
 #include "Headers/Objects/ScriptPublicType.hpp"
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -20,7 +21,11 @@
 //     hidden public number ammo = 5                -- other scripts can use it, the Inspector doesn't show it
 //     expose number spread = 2                     -- the Inspector shows it, other scripts can't use it
 //
-// Grammar: <keyword> {<attribute>[(<args>)]} <Type>[(<args>)] <name> [= <literal>]
+//     public number[] speeds = {1, 2.5}         -- a list, of any type
+//     public Dictionary<string, Entity[]> squads   -- keys are string, int, enum(...) or Key
+//
+// Grammar: <keyword> {<attribute>[(<args>)]} <Type> <name> [= <literal>]
+//          <Type>: <Name>[(<args>)] | <Type>[] | Dictionary<<Type>, <Type>>
 // The declaration is replaced by `name = <value>`, so the engine runs plain
 // Lua. The keywords are `public` and `expose`, and there are no attributes yet; both are
 // registries in LuaScriptCompiler.cpp (DeclarationKeywords, FieldAttributes),
@@ -133,8 +138,9 @@ namespace LuaScriptCompiler {
     // One declaration as written, for editor tooling.
     struct DeclarationInfo {
         std::string keyword;  // "public" or "expose"
-        std::string typeName; // as written: "number", "Entity", "enum", ...
-        std::string luaType;  // the Lua usertype the value has at runtime ("Entity", "Vector3", ...), or empty
+        std::string typeName; // as written: "number", "Entity", "enum", "number[]", ...
+        std::string luaType;  // the Lua usertype the value has at runtime ("Entity", "Vector3", ...), or empty.
+                              // A list or dictionary: LuaTypeOf
         std::string name;
         int line = 0;
         bool hidden = false;  // `hidden public`: reachable from scripts, not shown in the Inspector
@@ -180,10 +186,26 @@ namespace LuaScriptCompiler {
 
     // For the script editor's highlighting and autocomplete.
     [[nodiscard]] std::vector<std::string> DeclarationKeywordNames();
+    // `enum` and `Dictionary` among them, which need more written after them.
     [[nodiscard]] std::vector<std::string> FieldTypeNames();
     [[nodiscard]] std::vector<std::string> FieldAttributeNames();
     // class, inherits, new, super, abstract, override.
     [[nodiscard]] std::vector<std::string> ClassKeywordNames();
+
+    // A type as a declaration writes it: "Key", "Dictionary<string, int[]>". nullopt if it isn't one.
+    [[nodiscard]] std::optional<ScriptFieldType> ParseFieldType(std::string_view type);
+
+    // Its values' type in the script, by the API documentation's names:
+    // "number[]" for "int[]", "Dictionary<string, Entity>".
+    [[nodiscard]] std::string LuaTypeOf(const ScriptFieldType& type);
+
+    // The parts of "Entity[]" (key empty) or "Dictionary<string, Entity>".
+    // nullopt for any other type. The parts aren't checked.
+    struct ContainerParts {
+        std::string key;   // empty: a list
+        std::string value;
+    };
+    [[nodiscard]] std::optional<ContainerParts> SplitContainerType(std::string_view type);
 
     // "moveSpeed" -> "Move Speed", "jump_key" -> "Jump Key", "UIScale" -> "UI Scale".
     [[nodiscard]] std::string DisplayNameFromIdentifier(std::string_view identifier);

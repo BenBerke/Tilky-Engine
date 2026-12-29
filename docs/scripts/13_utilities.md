@@ -1,7 +1,7 @@
 # 13 - Utilities and Patterns
 
 The scripting environment has no coroutines, no `os.time`, and no `wait()`, so anything that
-"happens later" is a variable that counts down in `Update`. These are the patterns that come up
+"happens later" is either an [`Invoke`](../wiki/Invoke.md) or a variable that counts down in `Update`. These are the patterns that come up
 again and again.
 
 ---
@@ -10,6 +10,10 @@ again and again.
 
 **Attach to:** any Entity (this one is a self-contained demo; copy the timer functions into
 whichever script needs them).
+
+The engine has this built in: `Invoke(fn, 2)` runs `fn` once in 2 seconds, `InvokeRepeating(fn, 1, 1)` runs it every
+second and `CancelInvoke(handle)` stops it. Use those first. This version is for timers with rules of your own, such as
+pausing them one by one.
 
 `After(delay, fn)` runs `fn` once, `Every(interval, fn)` runs it forever, and `Cancel(id)` stops
 a timer.

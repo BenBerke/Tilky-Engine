@@ -107,7 +107,8 @@ a non-static Rigidbody**:
 
 1. **Other entities.** It is pushed out of every other active, non-trigger collider nearby, whatever
    the two shapes are. If the other entity is static (no Rigidbody, or a static one), only this
-   entity moves. If both are moving bodies, each is pushed half the overlap.
+   entity moves. If both are moving bodies, they split the push by [Mass](Rigidbody.md#mass): the lighter one
+   moves more.
 2. **Walls.** It is pushed out of the solid parts of nearby [walls](Wall.md), and its velocity into
    the wall is removed so it slides along instead of sticking. A push out of one wall can go into
    another (a corner), so walls are checked again until nothing moves it.
@@ -159,8 +160,9 @@ moving uphill on it gains no height, while moving across or down it still works.
 
 **Step Height** lets a body walk up small ledges instead of being stopped by them. When the body walks
 into the solid lower part of a wall (the face of a step) whose top is no more than Step Height above
-the collider's bottom, it is lifted onto the step. The same limit applies going **down**: walking off a ledge
-no taller than Step Height snaps the body down onto the lower floor instead of making it fall.
+the collider's bottom, it is lifted onto the step. The same limit applies going **down** for a player
+whose [Player Controller](PlayerController.md) has **Stay On Steps** on: walking off a ledge no taller
+than Step Height puts the body on the lower floor. Every other body falls off it.
 
 `0` turns stepping off. For a player, `8` to `12` feels right with the default scale. The
 [Camera](Camera.md#smooth-stepping)'s Smooth Stepping hides the sudden height change.
