@@ -29,6 +29,9 @@ abstract class Attack
     Behaviour weapon
     bool thirdPerson = false -- the player is seen in 3rd person (see Aim.lua)
 
+    number power = 1         -- damage multiplier: more than 1 for a charged shot
+    number spreadShare = 1   -- share of the weapon's Spread: less than 1 while aiming
+
     -- Where the shot goes, in degrees. AutoAim sets both.
     number yaw = 0
     number pitch = 0
@@ -79,7 +82,7 @@ class BulletAttack inherits Attack
     -- One bullet, or one swing.
     function Ray(eye)
         local weapon, owner = self.weapon, self.owner
-        local spread = weapon.spread
+        local spread = weapon.spread * self.spreadShare
         local yaw = self.yaw + mathT.RandomF(-spread, spread)
         local direction = Aim.Direction(yaw, self.pitch + mathT.RandomF(-spread, spread) * weapon.verticalSpread)
 
@@ -93,6 +96,7 @@ class BulletAttack inherits Attack
         if target ~= nil and target.monsterAI ~= nil then
             local damage = mathT.Random(weapon.damageMin, weapon.damageMax)
             if Game.GetVariable(weapon.berserkVariable) ~= 0 then damage = damage * weapon.berserkMultiplier end
+            if self.power ~= 1 then damage = math.floor(damage * self.power + 0.5) end
             local blow = new Hit(damage, owner)
             blow.push = weapon.pushes
             blow:Deal(target)
@@ -136,7 +140,7 @@ class ProjectileAttack inherits Attack
 
         local shot = Game.CreateEntity(weapon.projectilePrefab)
         Aim.PutCentreAt(shot, eye + direction * ahead)
-        Spawn.Give(shot, { owner = owner, direction = direction })
+        Spawn.Give(shot, { owner = owner, direction = direction, power = self.power })
     end
 end
 

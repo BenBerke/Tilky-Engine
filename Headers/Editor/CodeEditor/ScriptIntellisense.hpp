@@ -64,6 +64,8 @@ namespace ScriptIntellisense {
         TypeRef type;
         std::vector<std::string> params; // functions only
         std::string luaType;             // fields only, as declared
+        std::string keyword;             // fields only: "public" or "expose"
+        std::string tooltip;             // fields only, from @tooltip
     };
 
     struct Analysis {
@@ -127,6 +129,10 @@ namespace ScriptIntellisense {
         int activeParam = 0;
         std::string doc;
     };
+
+    // The script field named at `offset`, this script's or another's, when it
+    // has a @tooltip (`doc`).
+    [[nodiscard]] std::optional<CompletionItem> FieldWithTooltipAt(const Analysis& analysis, int offset, const Context& context = {});
 
     // The call whose parentheses `cursor` sits in, or nullopt.
     [[nodiscard]] std::optional<SignatureHelp> GetSignatureHelp(const Analysis& analysis, int cursor, const Context& context = {});

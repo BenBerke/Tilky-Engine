@@ -1,15 +1,25 @@
 -- Extras/Scripts/Player/Magazine.lua
 --
+-- THE OLD WAY to make a weapon reload, kept for weapons that already use it. For a new one,
+-- set Magazine Size on its Weapon script instead: that needs no extra variable or script, and
+-- works with every player.
+--
 -- ONE JOB: makes a weapon reload. Add it to a weapon prefab next to Weapon.lua, and give
 -- Weapon.lua's Ammo Variable a variable of its own, such as Magazine: that is what the
 -- weapon shoots and the big ammo number shows. Reloading fills it from Reserve Variable.
 -- Needs the Modern Player: its ModernWeaponHolder.lua does the reloading.
 
-public int size = 12                     -- shots in a full magazine
+@tooltip "Shots in a full magazine."
+public int size = 12
+@tooltip "Event variable the magazine is filled from: the ammo the player carries."
 public string reserveVariable = "Bullets"
-public number reloadTime = 1.3           -- seconds. The gun goes down and comes back up
+@tooltip "Seconds a reload takes. The gun goes down and comes back up."
+public number reloadTime = 1.3
+@tooltip "Key that reloads."
 public Key reloadKey = Key.R
+@tooltip "Sound when the reload starts."
 public string reloadSound = "Sounds/Weapons/super shotgun open.wav"
+@tooltip "Sound when the reload is done."
 public string doneSound = "Sounds/Weapons/super shotgun close.wav"
 
 local function Variable()

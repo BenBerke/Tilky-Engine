@@ -66,11 +66,11 @@ function Update()
     if t == 33 then req.name = "BOT:|" end
     if t == 59 then log(c.name, "up:", Shown()) end
     if t == 60 then
-        req.name = "BOT:LCtrl,W|"                            -- hold fire for 3 seconds, walking
+        req.name = "BOT:Fire,W|"                            -- hold fire for 3 seconds, walking
         fireFrames, readyFlashes, sawFire = 0, 0, false
         minX, maxX = nil, nil
     end
-    if t == 150 then req.name = "BOT:LCtrl,S|" end            -- and back, so it keeps walking
+    if t == 150 then req.name = "BOT:Fire,S|" end            -- and back, so it keeps walking
     if t > 70 and t < 240 then
         local shown = Shown()
         if sawFire and shown == fire then

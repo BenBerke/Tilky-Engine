@@ -84,8 +84,8 @@ local steps = {
 
     -- The pistol.
     { 0.3, function() Put(0, 0, 400) Pin(60, 560) AimAt(Middle(zombie)) end, "" },
-    { 0.25, nil, "LCtrl", function() check("shows the shot", Body() == "Attack", Body()) end },
-    { 0.3, nil, "LCtrl|SHOT=tpk_fire" },
+    { 0.25, nil, "Fire", function() check("shows the shot", Body() == "Attack", Body()) end },
+    { 0.3, nil, "Fire|SHOT=tpk_fire" },
     { 0.8, nil, "", function()
         check("pistol hits what it's aimed at", Hurt() > 0, Hurt())
         check("stands again", Body() == "Idle", Body())
@@ -95,7 +95,7 @@ local steps = {
     { 1.4, function() Pin(0, 448) AimAt(Middle(zombie)) end, "1", function()
         check("no icon for the fist", not Icon().isActive)
     end },
-    { 0.4, function() before = zombie.monsterAI.health end, "LCtrl", function() check("melee has no muzzle flash", Body() == "Melee", Body()) end },
+    { 0.4, function() before = zombie.monsterAI.health end, "Fire", function() check("melee has no muzzle flash", Body() == "Melee", Body()) end },
     { 0.8, nil, "", function() check("fist reaches", Hurt() > 0, Hurt()) end },
     { 0.1, function() Pin(0, 460) AimAt(Middle(zombie)) end, "F" },
     { 0.7, nil, "", function() check("kick reaches", Hurt() > 0, Hurt()) end },
@@ -119,7 +119,7 @@ local steps = {
         AimAt(Middle(zombie))
         for _, e in ipairs(Game.GetEntities()) do known[e.id] = true end
         shot = "watch"
-    end, "LCtrl" },
+    end, "Fire" },
     { 1.4, nil, "", function()
         local ok = type(shot) ~= "string"
         check("rocket starts in front of the body", ok and shot.z > 300 and shot.z < 380 and math.abs(shot.x) < 30, ok and shot.z or "none")
@@ -140,7 +140,7 @@ local steps = {
 
     -- The Super Shotgun's reload still runs, for its sounds.
     { 1.6, function() Game.SetVariable("Shells", 20) Game.SetVariable("HasSuperShotgun", 1) end, "" },
-    { 0.5, nil, "LCtrl", function()
+    { 0.5, nil, "Fire", function()
         local file = Hud("Weapon Sounds (No Picture)").flipbook.flipbookFileName
         check("super shotgun frames run", tostring(file) == "Animations/Weapons/Super Shotgun Fire.fpk", file)
     end },

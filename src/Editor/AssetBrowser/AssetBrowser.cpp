@@ -1946,6 +1946,18 @@ void AssetBrowser::DrawCodeHover(const bool codeHovered) {
     }
     if (ImGui::GetTime() - doc->hoverSince < kHoverDelay) return;
 
+    if (!doc->openFileIsShader) {
+        if (const auto field = ScriptIntellisense::FieldWithTooltipAt(CurrentScriptAnalysis(), ScriptOffsetOf(start), ScriptContext())) {
+            ImGui::BeginTooltip();
+            ImGui::TextUnformatted(field->detail.c_str());
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26.0f);
+            ImGui::TextUnformatted(field->doc.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::EndTooltip();
+            return;
+        }
+    }
+
     const std::unordered_map<std::string, std::string>& known = doc->openFileIsShader ? ShaderLanguage().hover : ScriptLanguage().hover;
     const auto it = known.find(editor.GetWordAtMousePos(mouse));
     if (it == known.end()) return;
@@ -2180,9 +2192,10 @@ const std::string& AssetBrowser::CurrentCodeText() {
     return doc->shaderText;
 }
 
-int AssetBrowser::ScriptCursorOffset() {
+int AssetBrowser::ScriptCursorOffset() { return ScriptOffsetOf(doc->scriptEditor.GetMainCursorPosition()); }
+
+int AssetBrowser::ScriptOffsetOf(const TextEditor::DocPos cursor) {
     const std::string& text = CurrentCodeText();
-    const TextEditor::DocPos cursor = doc->scriptEditor.GetMainCursorPosition();
     if (cursor.line >= doc->scriptLineStarts.size()) return static_cast<int>(text.size());
 
     const std::size_t lineStart = static_cast<std::size_t>(doc->scriptLineStarts[cursor.line]);
@@ -2206,19 +2219,23 @@ void AssetBrowser::RescanProjectFiles() {
     if (projectFilesScanTime >= 0.0 && now - projectFilesScanTime < kProjectScanInterval) return;
     projectFilesScanTime = now;
 
+    // The index hands out the same list until a file is added, removed or renamed.
+    const fs::path assets = ProjectManager::GetAssetsPath();
+    std::shared_ptr<const AssetFileIndex::FileList> files = AssetFileIndex::Files(assets);
+    if (files == scannedProjectFiles) return;
+    scannedProjectFiles = std::move(files);
+
     projectScriptPaths.clear();
     projectLevelNames.clear();
     projectSoundNames.clear();
 
-    const fs::path assets = ProjectManager::GetAssetsPath();
-    for (const fs::path& file : *AssetFileIndex::Files(assets)) {
+    for (const fs::path& file : *scannedProjectFiles) {
         const std::string extension = LowerCopy(file.extension().string());
         if (extension == ".lua" || extension == VS::kExtension) projectScriptPaths.emplace(file.stem().string(), file);
         else if (extension == kLevelFileExtension) projectLevelNames.push_back(file.stem().string());
-        else {
-            const std::string reference = RelativeOrFallback(file, assets).generic_string();
-            if (AssetSets::IsSoundFile(reference)) projectSoundNames.push_back(reference);
-        }
+        // Every path starts with `assets`: no need to ask the disk
+        // (RelativeOrFallback does, which took seconds in a big project).
+        else if (AssetSets::IsSoundFile(file.filename().string())) projectSoundNames.push_back(file.lexically_relative(assets).generic_string());
     }
 }
 

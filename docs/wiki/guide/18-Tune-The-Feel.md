@@ -1,7 +1,7 @@
 # 18. Tune the Feel
 
 This page lists the settings for how the game looks and feels: shake, blood, weapon sway and more. All of them are fields in the
-inspector.
+inspector. Hover any field to see what it does.
 
 Where Doom has the same thing, the kit starts with Doom's number. The rest are extras, marked *extra* below, and you can turn each of them off.
 

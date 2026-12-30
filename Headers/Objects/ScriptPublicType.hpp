@@ -282,6 +282,7 @@ struct ScriptPublicField : ScriptFieldType {
     std::string name;
     ScriptValue defaultValue;
     std::string displayName;
+    std::string tooltip; // from the @tooltip lines above it. The editor's only: exported games don't have it
 
     // Declared `expose` instead of `public`: shown in the Inspector, but other
     // scripts can't read or write it through a Behaviour reference.

@@ -18,17 +18,28 @@
 -- between the arrows and made smaller when it doesn't fit. Count Label, if set, shows
 -- "2 / 4" under it.
 
+@tooltip "Name of the Text entity that shows the level's name."
 public string nameLabel = "Level Name"
+@tooltip "Name of the Text entity that shows \"2 / 4\". Empty: none."
 public string countLabel = "Level Count"
-public string hiddenLevels = "Blank Base Level, Third Person Blank Base Level, Prefab Gallery, Gateway Showcase" -- names kept out of the list, split by commas
-public bool shortNames = true            -- "Level 1 - Outpost" shows as "OUTPOST"
-public bool wrapAround = true            -- the last level's right arrow goes back to the first
+@tooltip "Names of levels to keep out of the list, split by commas."
+public string hiddenLevels = "Blank Base Level, Third Person Blank Base Level, Prefab Gallery, Gateway Showcase"
+@tooltip "Shows only the last part of a name: \"Level 1 - Outpost\" becomes \"OUTPOST\"."
+public bool shortNames = true
+@tooltip "The right arrow on the last level goes back to the first."
+public bool wrapAround = true
+@tooltip "Size of the level's name. A name that doesn't fit gets smaller by itself."
 public number fontSize = 64.8            -- Classic HUD at 64.8: letters 12 of Doom's pixels tall
-public number countFontSize = 43.2       -- the "2 / 4" under the name
-public number arrowSpace = 0.05          -- room kept for each arrow at the row's ends, as a share of the screen
+@tooltip "Size of the \"2 / 4\" under the name."
+public number countFontSize = 43.2
+@tooltip "Room kept for each arrow at the row's ends, as a share of the screen's width."
+public number arrowSpace = 0.05
+@tooltip "Sound of changing the level."
 public string moveSound = "Sounds/World/lift stop.wav"
 
+@tooltip "Color of the name: red, green, blue and opacity, each 0 to 1."
 public Vector4 normalColor = Vector4(0.86, 0.1, 0.1, 1)
+@tooltip "Color of the name under the mouse: red, green, blue and opacity, each 0 to 1."
 public Vector4 hoverColor = Vector4(1, 0.45, 0.35, 1)
 
 -- Classic HUD.ttf is 8 pixels tall at font size 43.2 on the kit's 320 x 200 screen,

@@ -98,9 +98,10 @@ namespace ImGuiDrawFunctions {
     // `key`, so `key` must tell sections apart that should open on their own.
     // `count` > 0 is shown after the title. A non-null `menuPressed` adds a ⋮
     // button at the right end (also on right-click). `onHeaderItem` runs right
-    // after the header item, for a tooltip or a drop target on it.
+    // after the header item, for a tooltip or a drop target on it. `sub`: a
+    // section inside another one, with only a triangle (MiniHeader's look).
     bool FoldoutSection(const std::string &title, const std::string &key, int count = -1, bool defaultOpen = true,
-                        bool *menuPressed = nullptr, const std::function<void()> &onHeaderItem = {});
+                        bool *menuPressed = nullptr, const std::function<void()> &onHeaderItem = {}, bool sub = false);
 
     // Grey header colours, for component headers and texture frames; sections
     // keep the theme's accent, as in World Settings.

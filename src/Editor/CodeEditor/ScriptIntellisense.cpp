@@ -1,4 +1,5 @@
 #include "Headers/Editor/CodeEditor/ScriptIntellisense.hpp"
+#include "Headers/Engine/Local/Local.hpp"
 
 #include "Headers/Runtime/Scripting/Lua/LuauBind.hpp"
 
@@ -423,6 +424,8 @@ namespace {
                 field.scopeEnd = textEnd;
                 field.luaType = declaration.luaType.empty() ? declaration.typeName : declaration.luaType;
                 field.type = TypeFromString(declaration.luaType);
+                field.keyword = declaration.keyword;
+                field.tooltip = declaration.tooltip;
                 a.symbols.push_back(std::move(field));
             }
 
@@ -889,7 +892,8 @@ namespace {
                 break;
             case SymbolKind::Field:
                 item.kind = ItemKind::Field;
-                item.detail = "public " + symbol.luaType + " " + symbol.name;
+                item.detail = symbol.keyword + " " + symbol.luaType + " " + symbol.name;
+                item.doc = symbol.tooltip;
                 break;
             case SymbolKind::Function: {
                 item.kind = ItemKind::Function;
@@ -1356,6 +1360,7 @@ namespace {
             {"end", ItemKind::Directive, "@end", "Ends an @editor or @export block. Blocks don't nest."},
             {"define", ItemKind::Directive, "@define NAME VALUE",
              "Every NAME after this line becomes VALUE, in this script only. Strings and comments are left alone; no macros."},
+            {"tooltip", ItemKind::Directive, "@tooltip \"text\"", Localisation::Get("editor.script_editor.directive.tooltip")},
         };
         return items;
     }
@@ -1384,6 +1389,26 @@ namespace {
         info.value = value;
         return info;
     }
+}
+
+std::optional<CompletionItem> FieldWithTooltipAt(const Analysis& a, const int offset, const Context& context) {
+    const View v{a};
+    const int at = v.LastBefore(offset + 1);
+    if (!v.Valid(at) || v.Tok(at).kind != TokenKind::Name || offset >= v.Tok(at).end) return std::nullopt;
+    const std::string name(v.Text(at));
+
+    std::vector<CompletionItem> found;
+    if (v.IsPunct(at - 1, ".")) {
+        const TypeRef owner = ResolveChain(v, ChainEndingAt(v, at - 2), v.Tok(at).begin, context);
+        if (owner.Valid()) AddMembers(owner, '.', context, found);
+    } else if (!v.IsPunct(at - 1, ":") && a.colors[v.Tok(at).begin] == ColorRole::Field) {
+        for (const Symbol& symbol : a.symbols)
+            if (symbol.kind == SymbolKind::Field) found.push_back(SymbolItem(symbol));
+    }
+
+    for (CompletionItem& item : found)
+        if (item.kind == ItemKind::Field && item.text == name && !item.doc.empty()) return std::move(item);
+    return std::nullopt;
 }
 
 Completion Complete(const Analysis& a, const int cursor, const bool manual, const Context& context) {

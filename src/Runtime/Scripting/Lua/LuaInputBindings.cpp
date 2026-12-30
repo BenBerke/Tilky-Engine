@@ -12,6 +12,9 @@
 #include <vector>
 
 namespace {
+    // The button states are the bits of a 32-bit mask.
+    bool IsMouseButton(const int button) { return button >= 1 && button <= 32; }
+
     // Every key scripts can ask about, in scancode order: letters, digits,
     // then the rest. Its value in the Lua `Key` table is its SDL scancode, so
     // a Key value goes straight to InputManager. The GetAnyKey functions
@@ -234,15 +237,15 @@ void LuaScriptSystem::RegisterInputBindings(luau::state& lua) {
     });
 
     inputManager.set_function("GetMouseButtonDown", [](const int button) -> bool {
-        return InputManager::GetMouseButtonDown(static_cast<InputManager::MouseButton>(button));
+        return IsMouseButton(button) && InputManager::GetMouseButtonDown(static_cast<InputManager::MouseButton>(button));
     });
 
     inputManager.set_function("GetMouseButton", [](const int button) -> bool {
-        return InputManager::GetMouseButton(static_cast<InputManager::MouseButton>(button));
+        return IsMouseButton(button) && InputManager::GetMouseButton(static_cast<InputManager::MouseButton>(button));
     });
 
     inputManager.set_function("GetMouseButtonUp", [](const int button) -> bool {
-        return InputManager::GetMouseButtonUp(static_cast<InputManager::MouseButton>(button));
+        return IsMouseButton(button) && InputManager::GetMouseButtonUp(static_cast<InputManager::MouseButton>(button));
     });
 
     inputManager.set_function("GetMousePosition", []() -> Vector2 {

@@ -9,22 +9,32 @@
 --     Spawn.Give(shot, { owner = owner, direction = direction })
 -- (see Weapons/Attacks.lua and Enemies/Monsters/Monster.lua). Target is optional, only
 -- Homing uses it. An optional velocity (units per second) replaces direction and
--- speed: Doom's monsters aim their missiles up or down on top of their speed.
+-- speed: Doom's monsters aim their missiles up or down on top of their speed. An
+-- optional power multiplies its damage and its explosion's: a charged shot.
 --
 -- It doesn't use physics. Each frame it casts a short ray along the way it's about
 -- to go, so even a very fast rocket can't skip through a thin wall. With a Radius it
 -- is a ball that size, like Doom's missiles: it bursts as soon as its edge touches a
 -- wall or something solid, so it can't slip past the side of a monster.
 
+@tooltip "How fast it flies, in units per second."
 public number speed = 348
+@tooltip "The least damage a direct hit does."
 public int damageMin = 3
+@tooltip "The most damage a direct hit does."
 public int damageMax = 24
-public number lifetime = 8          -- seconds before it disappears by itself
-public number homing = 0            -- degrees per second it turns toward its target (per turn with Tracer Tics)
+@tooltip "Seconds before it disappears by itself."
+public number lifetime = 8
+@tooltip "Degrees per second it turns toward its target. With Tracer Tics: degrees per turn. 0: flies straight."
+public number homing = 0
+@tooltip "Doom's Revenant missile: it turns toward its target only every this many tics, and climbs or sinks toward it. 0: smooth homing."
 public int tracerTics = 0           -- Doom's Revenant missile: every this many tics it turns up to Homing degrees and climbs 1/8 unit per tic toward the target. 0: smooth homing
-public Entity impactPrefab = nil    -- spawned where it hits: a flash or an explosion
+@tooltip "Prefab spawned where it hits, such as a flash or an explosion."
+public Entity impactPrefab = nil
+@tooltip "Damage is always a multiple of this, between Damage Min and Damage Max. 0: any amount between them."
 public int damageMultipleOf = 0     -- 0: any amount from min to max. Else only multiples of it (Doom: 1d8 x 100 for the SKAG)
-public number radius = 0            -- how big it is. 0: just a point
+@tooltip "How big it is, in units. 0: just a point."
+public number radius = 0
 
 local owner = nil
 local target = nil
@@ -32,6 +42,7 @@ local direction = Vector3(0, 0, 1)
 local velocity = nil -- units per second
 local age = 0
 local tic = 0
+local power = 1 -- damage multiplier
 
 -- Picks up the orders left by whoever fired it.
 function Start()
@@ -41,6 +52,7 @@ function Start()
     target = orders.target
     direction = mathT.Vector3Normalize(orders.direction)
     if orders.velocity ~= nil then velocity = orders.velocity end
+    power = orders.power or 1
 end
 
 local function Velocity()
@@ -72,7 +84,7 @@ local function Explode(hit)
         if hit.entity ~= nil and ownerAlive and Global.SameSpecies ~= nil and Global.SameSpecies(owner, hit.entity) then sameKind = true end
         if hit.entity ~= nil and not sameKind then
             -- Shoved away from where it struck, not from whoever fired it.
-            new Hit(RollDamage(), owner, struck):Deal(hit.entity)
+            new Hit(math.floor(RollDamage() * power + 0.5), owner, struck):Deal(hit.entity)
         end
     end
 
@@ -82,7 +94,7 @@ local function Explode(hit)
 
         -- An explosion wants to know who to blame for what it hits, and the SKAG's
         -- spray which way the shot was flying.
-        Spawn.Give(impact, { owner = owner, direction = direction })
+        Spawn.Give(impact, { owner = owner, direction = direction, power = power })
     end
 
     entity:Destroy()

@@ -6,11 +6,17 @@
 -- The enemy's Monster AI decides WHEN to attack and calls OnMissileReady. This
 -- script turns that into shots.
 
+@tooltip "What it fires."
 public Entity projectilePrefab = nil
-public int shots = 1              -- several at once, fanned out
-public number fanDegrees = 0      -- how far apart they are
-public number delay = 0.3         -- seconds from the decision to the shot, to match the animation
-public number muzzleHeight = 32   -- height above its feet the shot starts from
+@tooltip "How many it fires at once, fanned out."
+public int shots = 1
+@tooltip "Degrees between two shots of the fan."
+public number fanDegrees = 0
+@tooltip "Seconds from the decision to the shot, to match the animation."
+public number delay = 0.3
+@tooltip "How high above its feet the shot starts, in units."
+public number muzzleHeight = 32
+@tooltip "Sound of the shot. Empty: silent."
 public string fireSound = ""
 
 local function Fire(target)

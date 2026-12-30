@@ -935,6 +935,11 @@ void VisualScriptEditor::DrawVariables(Document& document) {
 
         if (ImGui::Checkbox(Get("editor.vs.ui.public").c_str(), &variable.isPublic)) document.touched = true;
         ImGuiDrawFunctions::Tooltip(Get("editor.vs.ui.public_tooltip").c_str());
+        if (variable.isPublic) {
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::InputTextWithHint("##tooltip", Get("editor.vs.ui.tooltip").c_str(), &variable.tooltip)) document.touched = true;
+            ImGuiDrawFunctions::Tooltip(Get("editor.vs.ui.tooltip_tooltip").c_str());
+        }
         ImGui::PopID();
     }
 

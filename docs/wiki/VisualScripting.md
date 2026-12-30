@@ -81,6 +81,7 @@ A variable remembers a value between events. Make one in the **Variables** tab w
   **+ Add**. Objects and assets, such as an `Entity` or a `Texture`, can only be picked in the Inspector.
 - **Public:** the variable shows in the Inspector, so each entity or sector can have its own value, and other scripts can use
   it. New variables are public. See [public fields](Script.md#public-fields).
+- **Tooltip:** for a public variable, the text shown when the mouse is over it in the Inspector.
 
 Drag the dot in front of the name onto a field to use the variable. The `set` and `change` blocks under **Variables** give it a
 new value.

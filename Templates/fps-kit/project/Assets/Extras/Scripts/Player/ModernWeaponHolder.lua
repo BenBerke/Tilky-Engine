@@ -2,16 +2,27 @@
 --
 -- ONE JOB: which weapon is in the player's hands, for the Modern Player. It does what the
 -- classic Scripts/Weapons/WeaponHolder.lua does, and also: the mouse wheel changes weapons,
--- a bar shows the ones you have while you change, and weapons with a Magazine reload.
+-- and a bar shows the ones you have while you change.
 -- The weapons are the same prefabs, so any weapon works with both.
 
-public Entity[] weapons = {}             -- from Prefabs/Weapons/In Hand, weakest first
+@tooltip "Weapon prefabs from Prefabs/Weapons/In Hand, weakest first."
+public Entity[] weapons = {}
+@tooltip "Does the same as the right mouse button: the weapon's Alt Fire, or aiming."
 public Key alternateFireKey = Key.LCtrl
+@tooltip "Key that reloads weapons with a Magazine Size."
+public Key reloadKey = Key.R
+@tooltip "The mouse wheel changes weapons."
 public bool mouseWheel = true
+@tooltip "Shows a bar with the weapons you have while you change."
 public bool weaponBar = true
-public number barSeconds = 1.4           -- how long the bar stays after a change
+@tooltip "Seconds the bar stays after a change."
+public number barSeconds = 1.4
+@tooltip "Event variable that holds the player's health."
 public string healthVariable = "Health"
+@tooltip "Event variable the HUD's big ammo number shows. This script writes it."
 public string shownAmmoVariable = "CurrentAmmo"
+@tooltip "Event variable for the ammo left to load, shown above the big number. This script writes it. -1 means the weapon doesn't reload."
+public string spareAmmoVariable = "SpareAmmo"
 
 local SLOT_KEYS = { Key.Alpha1, Key.Alpha2, Key.Alpha3, Key.Alpha4, Key.Alpha5,
                     Key.Alpha6, Key.Alpha7, Key.Alpha8, Key.Alpha9 }
@@ -22,7 +33,7 @@ local current = nil
 local pending = nil
 local started = false
 local waitForRelease = true
-local reloading = 0      -- seconds left, 0 when it isn't
+local reloading = 0      -- seconds left of a Magazine.lua reload, 0 when it isn't
 local bar = nil          -- the bar's pieces
 local barLeft = 0
 
@@ -145,7 +156,9 @@ function Update()
     local dead = Game.GetVariable(healthVariable) <= 0
     if GameTime.timeScale == 0 or dead then
         waitForRelease = true
-        if current ~= nil and dead then current.script:Drop() end
+        if current ~= nil then
+            if dead then current.script:Drop() else current.script:Cancel() end
+        end
         return
     end
 
@@ -171,6 +184,7 @@ function Update()
     end
     if current == nil then return end
 
+    -- Weapons from before Magazine Size, with a Magazine.lua of their own.
     if reloading > 0 then
         reloading -= GameTime.deltaTime
         if reloading <= 0 then
@@ -183,16 +197,17 @@ function Update()
         Reload()
     end
 
-    local ammo = current.script.ammoVariable
-    Game.SetVariable(shownAmmoVariable, ammo ~= "" and Game.GetVariable(ammo) or 0)
+    local shown, spare = current.script:AmmoToShow()
+    Game.SetVariable(shownAmmoVariable, shown)
+    if spareAmmoVariable ~= "" then Game.SetVariable(spareAmmoVariable, spare) end
 
-    local triggerHeld = Input.GetMouseButton(Input.MouseLeft) or Input.GetKey(alternateFireKey)
-    if not triggerHeld then waitForRelease = false end
-    if triggerHeld and not waitForRelease and pending == nil and reloading <= 0 and not Global.FiringBlocked then
-        if current.script:HasAmmo() then
-            current.script:TryFire()
-        elseif current.script:IsReady() then
-            SwitchTo(Best())
-        end
+    local fire = Input.GetMouseButton(Input.MouseLeft)
+    local alt = Input.GetMouseButton(Input.MouseRight) or Input.GetKey(alternateFireKey)
+    if not fire and not alt then waitForRelease = false end
+    if pending ~= nil or reloading > 0 or Global.FiringBlocked then
+        current.script:Cancel()
+    elseif not waitForRelease then
+        current.script:Control(fire, alt, Input.GetKeyDown(reloadKey))
+        if fire and current.script:IsReady() and not current.script:HasAmmo() then SwitchTo(Best()) end
     end
 end

@@ -233,7 +233,7 @@ Renaming or moving a model or a `.modelanim` in the Asset Browser updates what u
 | **Loop** | | Same as File | How it plays on this entity. |
 | **Speed** | `speed` | `1` | Playback rate. `2` is twice as fast, `0` freezes it. |
 | **Model** | | First model | Which of the entity's models to move. Only shown when there are several. |
-| **Play On Start** | | on | Starts playing when the level starts. |
+| **Play On Start** | | on | Starts playing when the level starts. A script whose `Start` calls `Play`, `Pause`, `Stop` or sets `time` decides instead. |
 
 ## When it doesn't work
 

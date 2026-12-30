@@ -62,6 +62,62 @@ Try it: open **Pistol**, set **Pellets** to 3 and halve its **Fire Time**.
 **To aim up and down automatically, as Doom does,** tick **Auto Aim** on the player's **WeaponHolder** script. **Auto Aim Range** (1024) is how far it
 looks for a target.
 
+## Reloading, charging, alternate fire and aiming
+
+Doom has none of these, so every weapon starts with them off. Each has one field on the **Weapon** script that turns it on, and they
+work with every player in the kit.
+
+| To add | Set | Then |
+|---|---|---|
+| Reloading | **Magazine Size**, such as 12 | **R** reloads. An empty magazine reloads by itself. |
+| Charging | **Charge Time**, such as 1 | Hold fire to charge and let go to shoot. A quick tap is a normal shot. |
+| Alternate fire | **Alt Fire**, a weapon prefab | **Right click** or **Left Ctrl** fires that prefab's shot |
+| Aiming | **Aim Zoom**, such as 1.5 | Hold **right click** or **Left Ctrl** to aim |
+
+A weapon has either alternate fire or aiming, because they share a button. If both are set, it has alternate fire. The keys are
+**Reload Key** and **Alternate Fire Key** on the player's **WeaponHolder** script.
+
+**Reloading**
+
+| Field | Default | What it does |
+|---|---:|---|
+| **Magazine Size** | 0 | How much it holds. 0 never reloads. |
+| **Reload Time** | 1.4 | Seconds until it can fire again |
+| **Reload Sound**, **Reload Done Sound** | the Super Shotgun's | Played at the start and the end |
+| **Reload Flipbook** | empty | Its animation. Empty: the weapon dips out of sight and comes back. |
+
+The ammo variable still holds everything the player has, so pickups and limits need no changes. The big number on the HUD shows what's
+loaded, and the small yellow one above it shows what's left. Changing weapon cancels a reload, and a kick or a grenade pauses it.
+
+**Charging**
+
+| Field | Default | What it does |
+|---|---:|---|
+| **Charge Time** | 0 | Seconds to a full charge. 0 is off. |
+| **Charge Damage** | 3 | Multiplies the damage at full charge, explosions included |
+| **Charge Tremble** | 0.012 | How much the weapon trembles, as a share of its height |
+| **Charge Sound**, **Charged Sound** | empty | Played as it starts charging, and when it's full |
+
+A charged shot uses as much ammo as a normal one. Changing weapon, kicking or opening the menu cancels the charge.
+
+**Alternate fire**
+
+Drag any prefab from `Prefabs/Weapons/In Hand` onto **Alt Fire**. With **Super Shotgun** on the **Shotgun**, right click fires both
+barrels. It uses the other prefab's damage, ammo, timing, sounds and **Fire Flipbook**, so the player sees that weapon's firing animation. For
+a shot of its own, duplicate a weapon, change its numbers and use the copy. Clear the copy's **Fire Flipbook** to keep the first weapon's
+animation. The player doesn't need to own the other weapon, and it doesn't go on the **WeaponHolder**.
+
+**Aiming**
+
+| Field | Default | What it does |
+|---|---:|---|
+| **Aim Zoom** | 0 | How many times closer things look. 0 is off. |
+| **Aim Spread** | 0.3 | How much of the spread is left. 0 is perfectly accurate. |
+| **Aim Move Speed** | 0.6 | How much of the walking speed is left |
+| **Aim Time** | 0.15 | Seconds to aim, and to stop |
+
+The mouse slows down with the zoom, and the weapon stops swaying.
+
 ## Recipe: a new weapon
 
 This makes an auto-shotgun on key 8.

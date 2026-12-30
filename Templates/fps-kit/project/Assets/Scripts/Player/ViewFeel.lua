@@ -12,18 +12,29 @@
 --     Global.ShakeView(strength)     -- explosions, big guns. 1 is a good thump.
 --     Global.KickView(degrees)       -- the view jumps up, then settles back. Recoil.
 
-public number hardLandingSpeed = 280  -- falling this fast (units per second) grunts. Doom's: 8 units a tic
+@tooltip "Landing at this falling speed or faster makes the player grunt. In units per second. Doom: 280."
+public number hardLandingSpeed = 280
+@tooltip "Sound of a hard landing."
 public string landSound = "Sounds/Player/oof.wav"
+@tooltip "Sound of a jump."
 public string jumpSound = "Sounds/Player/jump.wav"
-public number jumpSoundSpeed = 4      -- leaving the ground faster than this upward plays the jump sound
+@tooltip "Leaving the ground faster than this plays the jump sound. In units per second."
+public number jumpSoundSpeed = 4
 
 -- Not in Doom: the kit's own screen shake and recoil kick.
-public number shakeDegrees = 1.4      -- how far a strength 1 shake moves the view
-public number shakeFade = 2.6         -- how much strength it loses per second
-public number maxShake = 2            -- shakes never add up past this strength
-public number shakeUpDown = 0.7       -- how much of the shake is up and down (1 = as much as side to side)
-public number kickRecovery = 7        -- how fast a recoil kick settles back
-public number maxKick = 8             -- kicks never add up past this many degrees
+@tooltip "How far a shake of strength 1 moves the view, in degrees. 0: no screen shake."
+public number shakeDegrees = 1.4
+@tooltip "How much strength a shake loses each second."
+public number shakeFade = 2.6
+@tooltip "The strongest a shake can get, whatever causes it."
+public number maxShake = 2
+@tooltip "How much of the shake is up and down. 1: as much as side to side."
+public number shakeUpDown = 0.7
+@tooltip "How fast the view settles back after recoil. Higher is faster."
+public number kickRecovery = 7
+@tooltip "Recoil never adds up past this many degrees."
+public number maxKick = 8
+@tooltip "Event variable that holds the player's health."
 public string healthVariable = "Health"
 
 local wasGrounded = true

@@ -130,6 +130,7 @@ Runs on a fixed step, independent of the frame rate. `GameTime.fixedDeltaTime` i
   in it. At 35 Hz, a 30 fps frame sometimes runs it twice; a 144 fps frame often runs it zero times.
 - It runs after every script's `Update` in the same frame.
 - At most **5 steps** run per frame, so a long stall doesn't cause a burst of hundreds of calls.
+  The steps beyond that are skipped.
 - The engine's physics does **not** use this fixed step yet. It still steps once per frame.
   `FixedUpdate` is best for logic that must tick at a steady rate, like counters, AI decisions or
   anything that should behave identically at any frame rate.

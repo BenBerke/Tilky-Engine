@@ -5,19 +5,33 @@
 -- Their Health is on the Monster AI component, which is there only so they can be hurt:
 -- monsters shoot back at them.
 
+@tooltip "How far they can see monsters, in units."
 public number seeRange = 1200
-public number shotTime = 0.6             -- seconds between two shots
+@tooltip "Seconds between two shots."
+public number shotTime = 0.6
+@tooltip "The least damage one shot does."
 public int damageMin = 5
+@tooltip "The most damage one shot does."
 public int damageMax = 15
-public number spread = 4                 -- degrees either side
-public number catchUpDistance = 1600     -- further away than this and out of sight: comes to the player at once
-public number healPerSecond = 4          -- while nothing is happening
+@tooltip "How far a shot can miss, in degrees to either side."
+public number spread = 4
+@tooltip "When they are further from the player than this, in units, and out of sight, they come to the player at once."
+public number catchUpDistance = 1600
+@tooltip "Health they get back each second while nothing is happening."
+public number healPerSecond = 4
+@tooltip "Sound of a shot."
 public string shotSound = "Sounds/Weapons/pistol.wav"
+@tooltip "Shown when you tell them to wait."
 public string waitText = "I'll wait here."
+@tooltip "Shown when you tell them to follow."
 public string followText = "Right behind you."
+@tooltip "Animation while standing."
 public FlipbookAsset standFlipbook = nil
+@tooltip "Animation while walking."
 public FlipbookAsset walkFlipbook = nil
+@tooltip "Animation while shooting."
 public FlipbookAsset shootFlipbook = nil
+@tooltip "Animation when they die."
 public FlipbookAsset dieFlipbook = nil
 
 local waiting = false

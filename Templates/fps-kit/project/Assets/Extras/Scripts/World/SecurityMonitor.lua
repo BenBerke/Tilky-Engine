@@ -4,8 +4,11 @@
 -- first one, left and right (or A and D) change cameras, Use again leaves. The game keeps
 -- running meanwhile, so getting hurt pulls the player out of it.
 
-public Entity[] cameras = {}             -- Security Cameras. Empty: every one in the level
-public string[] names = {}               -- what the screen calls them, in the same order
+@tooltip "The Security Cameras it shows. Empty: every one in the level."
+public Entity[] cameras = {}
+@tooltip "What the screen calls the cameras, in the same order as Cameras."
+public string[] names = {}
+@tooltip "Sound when another camera is shown."
 public string sound = "Sounds/World/radio.wav"
 
 -- Scripts of the player that mustn't run while looking away.

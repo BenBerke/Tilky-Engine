@@ -216,6 +216,7 @@ namespace VS {
             else {
                 newVariables[variable.id] = CreateVariable(variable.name, variable.type, variable.defaultValue, variable.isPublic);
                 variables.back().startsAs = variable.startsAs;
+                variables.back().tooltip = variable.tooltip;
             }
         }
 
@@ -416,6 +417,7 @@ namespace VS {
             json saved = {{"id", variable.id}, {"name", variable.name}, {"type", variable.type},
                           {"default", InputToJson(variable.defaultValue)}, {"public", variable.isPublic}};
             if (variable.startsAs) saved["startsAs"] = LevelSerialization::ScriptValueToJson(*variable.startsAs);
+            if (!variable.tooltip.empty()) saved["tooltip"] = variable.tooltip;
             variables.push_back(std::move(saved));
         }
 
@@ -460,6 +462,7 @@ namespace VS {
                 variable.defaultValue = InputFromJson(saved.value("default", json()));
                 variable.isPublic = saved.value("public", false);
                 if (saved.contains("startsAs")) variable.startsAs = LevelSerialization::ScriptValueFromJson(saved.at("startsAs"));
+                variable.tooltip = saved.value("tooltip", "");
 
                 loaded.nextVariableId = std::max(loaded.nextVariableId, variable.id + 1);
                 loaded.variables.push_back(std::move(variable));

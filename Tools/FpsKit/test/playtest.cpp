@@ -156,6 +156,8 @@ static bool ApplyBotRequest() {
             rest = rest.substr(0, bar);
         }
         for (const std::string& key : Split(rest, ',')) {
+            if (key == "Fire") mouseButtons |= SDL_BUTTON_LMASK;
+            if (key == "AltFire") mouseButtons |= SDL_BUTTON_RMASK;
             const SDL_Scancode code = KeyFor(key);
             if (code != SDL_SCANCODE_UNKNOWN) harnessKeys[code] = true;
         }
@@ -176,7 +178,7 @@ static bool ApplyBotRequest() {
                 SDL_GetWindowSize(renderer->GetWindow(), &w, &h);
                 mouseX = std::stof(parts[0]) * static_cast<float>(w);
                 mouseY = std::stof(parts[1]) * static_cast<float>(h);
-                if (parts.size() > 2 && parts[2] == "1") mouseButtons = SDL_BUTTON_LMASK;
+                if (parts.size() > 2 && parts[2] == "1") mouseButtons |= SDL_BUTTON_LMASK;
             }
         }
     }

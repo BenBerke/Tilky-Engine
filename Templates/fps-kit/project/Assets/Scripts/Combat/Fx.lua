@@ -20,37 +20,64 @@
 -- how big the stains are. Nothing is spawned: Game.EmitParticles fires a prefab's
 -- emitters directly, so a hundred shots cost almost nothing.
 
-public string goreVariable = "GoreLevel"    -- 0 Off, 1 Normal, 2 Extra
-public number extraGoreScale = 2            -- how much more blood Extra throws
+@tooltip "Event variable with the Gore setting: 0 Off, 1 Normal, 2 Extra."
+public string goreVariable = "GoreLevel"
+@tooltip "How many times more blood the Extra setting throws."
+public number extraGoreScale = 2
 
+@tooltip "Particle prefab for blood from a hit."
 public Entity bloodPrefab = nil
+@tooltip "Particle prefab for the blood of a bursting body."
 public Entity bloodBurstPrefab = nil
+@tooltip "Particle prefab for the pieces of a bursting body."
 public Entity gibPrefab = nil
+@tooltip "Particle prefab for the dust where a bullet hits a wall."
 public Entity puffPrefab = nil
+@tooltip "Particle prefab for the debris of an explosion."
 public Entity debrisPrefab = nil
+@tooltip "Particle prefab for a splash in water."
 public Entity splashWaterPrefab = nil
+@tooltip "Particle prefab for a splash in nukage."
 public Entity splashNukagePrefab = nil
+@tooltip "Particle prefab for a splash in lava."
 public Entity splashLavaPrefab = nil
 
+@tooltip "Sound of a body bursting."
 public string gibSound = "Sounds/Player/gib.wav"
+@tooltip "Sound of a splash in water."
 public string waterSound = "Sounds/FX/splash water.wav"
+@tooltip "Sound of a splash in nukage."
 public string nukageSound = "Sounds/FX/splash goo.wav"
+@tooltip "Sound of a splash in lava."
 public string lavaSound = "Sounds/FX/splash lava.wav"
 
 -- None of this is in Doom: the kit's own marks, splashes and light.
+@tooltip "Picture of a bullet hole."
 public string holePicture = "Sprites/FX/Marks/Bullet Hole.png"
+@tooltip "Size of a bullet hole, in units. 0: no bullet holes."
 public number holeSize = 6
-public number gibStainSize = 1.6            -- a burst body's stain, times the body's width
-public number poolStainSize = 0.9           -- a corpse's pool of blood, times the body's width
-public number gibScreenBloodReach = 160     -- bursting this close puts blood on your screen...
-public number gibScreenBloodDamage = 50     -- ...as much as a hit this big would
-public number scorchSize = 0.7              -- an explosion's burn marks, times its radius
-public number bigSplashSize = 48            -- the ripple when something lands in a liquid
-public number smallSplashSize = 24          -- the ripple when something wades through it
-public number smallSplashShare = 0.35       -- a wading splash's particles, as a share of a landing's
-public number smallSplashVolume = 0.45      -- and its sound's volume
-public number flashSeconds = 0.14           -- how long a muzzle flash takes to fade
-public number flashBlueShare = 0.8          -- a flash adds this much blue for each red and green (a warm light)
+@tooltip "Size of the stain a burst body leaves, times the body's width. 0: none."
+public number gibStainSize = 1.6
+@tooltip "Size of the pool of blood under a corpse, times the body's width. 0: none."
+public number poolStainSize = 0.9
+@tooltip "A body bursting this close, in units, puts blood on the player's screen."
+public number gibScreenBloodReach = 160
+@tooltip "How much blood a bursting body puts on the screen: as much as a hit of this damage."
+public number gibScreenBloodDamage = 50
+@tooltip "Size of an explosion's burn marks, times its radius. 0: none."
+public number scorchSize = 0.7
+@tooltip "Size of the ripple when something lands in a liquid, in units."
+public number bigSplashSize = 48
+@tooltip "Size of the ripple when something wades through a liquid, in units."
+public number smallSplashSize = 24
+@tooltip "Particles of a wading splash, as a share of a landing's."
+public number smallSplashShare = 0.35
+@tooltip "Volume of a wading splash, as a share of a landing's."
+public number smallSplashVolume = 0.45
+@tooltip "Seconds a muzzle flash takes to fade."
+public number flashSeconds = 0.14
+@tooltip "How much blue a muzzle flash adds for each red and green. Below 1 is a warm light."
+public number flashBlueShare = 0.8
 
 local SCORCH_PICTURES = { "Sprites/FX/Marks/Scorch 1.png", "Sprites/FX/Marks/Scorch 2.png", "Sprites/FX/Marks/Scorch 3.png" }
 local STAIN_PICTURES = { "Sprites/FX/Blood/Stain 1.png", "Sprites/FX/Blood/Stain 2.png", "Sprites/FX/Blood/Stain 3.png",

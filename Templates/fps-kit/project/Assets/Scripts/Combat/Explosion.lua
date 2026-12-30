@@ -11,13 +11,22 @@
 -- Why this is a script: dispatches can't find what's nearby or vary the damage
 -- with distance.
 
-public number radius = 128      -- how far it reaches, in map units
-public number damage = 128      -- what something right at the centre takes
-public number knockback = 340   -- how hard it throws something at the centre, in units per second
-public number lift = 0.45       -- how much of that throw goes upward
-public number shakeStrength = 1 -- how hard it shakes the view, up close
-public number shakeReach = 4    -- felt out to this many times its radius
-public bool waitForFrameEvent = false -- go off on the flipbook's Explode frame event, not at once
+@tooltip "How far it reaches, in units."
+public number radius = 128
+@tooltip "Damage to something right at the center. It gets less with distance."
+public number damage = 128
+@tooltip "How hard it throws something at the center, in units per second."
+public number knockback = 340
+@tooltip "Extra upward throw, as a share of Knockback."
+public number lift = 0.45
+@tooltip "How hard it shakes the view up close. 0: not at all."
+public number shakeStrength = 1
+@tooltip "The shake is felt out to this many times the Radius."
+public number shakeReach = 4
+@tooltip "Goes off when its flipbook reaches a frame whose Event Function is Explode, not the moment it appears."
+public bool waitForFrameEvent = false
+
+local power = 1 -- damage multiplier: more than 1 for a charged shot
 
 local function Blast(attacker)
     local centre = Aim.Centre(entity)
@@ -29,7 +38,7 @@ local function Blast(attacker)
         if victim.id ~= entity.id and not victim.collider.isTrigger and Game.LineOfSight(centre, aim) then
             local away = (aim - centre).length
             local closeness = math.max(0, 1 - away / radius)
-            new Hit(math.floor(damage * closeness), attacker, centre):Deal(victim)
+            new Hit(math.floor(damage * power * closeness), attacker, centre):Deal(victim)
 
             -- A static body stays put, whatever hits it. A Doom monster has already
             -- been shoved away from the centre by the damage, as in Doom (no lift).
@@ -69,5 +78,6 @@ end
 function Start()
     local orders = Spawn.Take(entity)
     attacker = orders and orders.owner
+    power = orders and orders.power or 1
     if not waitForFrameEvent then Explode() end
 end

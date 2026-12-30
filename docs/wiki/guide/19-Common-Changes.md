@@ -23,6 +23,7 @@ Every number used below is described in full on [Tune the feel](18-Tune-The-Feel
 | [Remove grenades](#remove-grenades) | Untick **QuickActions > Can Throw Grenades** on the Player prefab |
 | [Remove the kick](#remove-the-kick) | Untick **QuickActions > Can Kick** on the Player prefab |
 | [Turn on autoaim](#turn-on-autoaim) | Tick **WeaponHolder > Auto Aim** on the Player prefab |
+| Make a weapon reload, charge, aim or have an alternate fire | One field each on its **Weapon** script, see [Weapons and Pickups](14-Change-Weapons-And-Pickups.md#reloading-charging-alternate-fire-and-aiming) |
 | Change the kick or grenade key | **QuickActions** script on the Player prefab: **Kick Key** (F), **Grenade Key** (G) |
 | [Remove screen shake](#remove-screen-shake-and-recoil) | **ViewFeel > Shake Degrees** to 0 |
 | [Remove recoil](#remove-screen-shake-and-recoil) | **ViewFeel > Max Kick** to 0 |

@@ -37,7 +37,7 @@ function Update()
     if frame == 13 then req.name = "BOT:|" end
     if frame == 40 and Shown() ~= "Animations/Weapons/Super Shotgun Ready.fpk" then req.name = "BOT:3|" end
     if frame == 43 then req.name = "BOT:|" end
-    if frame == 80 then log("up:", Shown()); heard = {}; req.name = "BOT:LCtrl|" end
+    if frame == 80 then log("up:", Shown()); heard = {}; req.name = "BOT:Fire|" end
     if frame == 84 then req.name = "BOT:|" end
     if frame == 200 then
         local got = {}

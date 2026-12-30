@@ -4,9 +4,13 @@
 -- 200, 0, 0 is 200 units along the map's X. After the last stop it starts again.
 -- A talk stops the whole game, so nobody walks away in the middle of one.
 
+@tooltip "Where they walk, one stop after the other, counted from where you put them: 200, 0, 0 is 200 units along the map's X."
 public Vector3[] stops = {Vector3(160, 0, 0), Vector3(0, 0, 0)}
-public number waitAtStop = 2             -- seconds
+@tooltip "Seconds they wait at each stop."
+public number waitAtStop = 2
+@tooltip "Animation while walking."
 public FlipbookAsset walkFlipbook = nil
+@tooltip "Animation while waiting."
 public FlipbookAsset standFlipbook = nil
 
 local home = nil

@@ -219,6 +219,12 @@ namespace {
         {"Right", static_cast<int>(MessageTextAlign::RIGHT)},
     };
 
+    // INVALID_ID for one that is gone, from an earlier level or a prefab's:
+    // its ID can be another entity's in `level`.
+    ID IDInLevel(const ScriptEntity& entity, const Level& level) {
+        return entity.level == &level && entity.IsValid() ? entity.ownerID : INVALID_ID;
+    }
+
     MessageStyle& CurrentMessageStyle() {
         return EventSystem::ChangeMessageStyle(LevelManager::CurrentLevel());
     }
@@ -884,7 +890,7 @@ void LuaScriptSystem::RegisterGameBindings(luau::state &lua) {
         ID self = INVALID_ENTITY_ID;
 
         if (from.is<ScriptEntity>()) {
-            self = from.as<ScriptEntity>().ownerID;
+            self = IDInLevel(from.as<ScriptEntity>(), level);
             const ComponentTransform* transform = level.transforms.Get(self);
             if (transform == nullptr) return luau::make_object(state, luau::lua_nil); // gone, or a UI entity
             origin = transform->position;
@@ -896,6 +902,7 @@ void LuaScriptSystem::RegisterGameBindings(luau::state &lua) {
         if (maxDistance.get_type() != luau::type::lua_nil) {
             if (maxDistance.get_type() != luau::type::number) throw luau::error("Game.FindNearestWithTag: maxDistance must be a number");
             limit = maxDistance.as<float>();
+            if (limit < 0.0f) return luau::make_object(state, luau::lua_nil);
         }
 
         const std::optional<TagId> tagId = TagRegistry::Find(tag);
@@ -1131,7 +1138,7 @@ void LuaScriptSystem::RegisterGameBindings(luau::state &lua) {
         ID owner = INVALID_ID;
         if (prefab.is<ScriptEntity>()) {
             const ScriptEntity entity = prefab.as<ScriptEntity>();
-            source = entity.level;
+            if (entity.IsValid()) source = entity.level;
             owner = entity.ownerID;
         }
         else if (prefab.get_type() == luau::type::string) {
@@ -1161,7 +1168,7 @@ void LuaScriptSystem::RegisterGameBindings(luau::state &lua) {
 
     game.set_function("Signal", [](const std::string& name, const luau::optional<ScriptEntity> instigator) {
         Level& level = LevelManager::CurrentLevel();
-        EventSystem::Signal(level, name, instigator ? instigator->ownerID : INVALID_ID);
+        EventSystem::Signal(level, name, instigator ? IDInLevel(*instigator, level) : INVALID_ID);
     });
 
     luau::table messageAnchor = lua.create_named_table("MessageAnchor");
@@ -1217,10 +1224,11 @@ void LuaScriptSystem::RegisterGameBindings(luau::state &lua) {
 
     game.set_function("NoiseAlert", [](const ScriptEntity& target, const luau::optional<ScriptEntity> emitter) {
         Level& level = LevelManager::CurrentLevel();
-        const ComponentTransform* source = level.transforms.Get(emitter ? emitter->ownerID : target.ownerID);
-        if (source == nullptr || level.GetEntity(target.ownerID) == nullptr) return;
+        const ID targetID = IDInLevel(target, level);
+        const ComponentTransform* source = level.transforms.Get(emitter ? IDInLevel(*emitter, level) : targetID);
+        if (source == nullptr || targetID == INVALID_ID) return;
 
-        MonsterAISystem::NoiseAlert(level, target.ownerID, MapQueries::FindSectorContainingPoint(level.sectors, {source->position.x, source->position.z}));
+        MonsterAISystem::NoiseAlert(level, targetID, MapQueries::FindSectorContainingPoint(level.sectors, {source->position.x, source->position.z}));
     });
 
     game.set_function("LineOfSight", [](const Vector3& from, const Vector3& to) {

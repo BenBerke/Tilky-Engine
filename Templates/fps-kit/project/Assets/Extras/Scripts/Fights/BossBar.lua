@@ -4,10 +4,15 @@
 -- wakes up until it dies. Put the Boss Health Bar prefab next to a monster, or add this
 -- script to a monster itself.
 
-public string title = ""                 -- Empty: the monster's own name
-public Entity monster = nil              -- Empty: this entity, or else the nearest monster
+@tooltip "The name above the bar. Empty: the monster's own name."
+public string title = ""
+@tooltip "Whose health the bar shows. Empty: this entity, or else the nearest monster."
+public Entity monster = nil
+@tooltip "How near a monster must be to be found, in units. Only used when Monster is empty."
 public number findWithin = 256
+@tooltip "The bar stays hidden until the monster wakes up."
 public bool onlyWhenAwake = true
+@tooltip "Color of the bar: red, green, blue and opacity, each 0 to 1."
 public Vector4 barColor = Vector4(0.75, 0.08, 0.05, 1)
 
 local pieces = nil

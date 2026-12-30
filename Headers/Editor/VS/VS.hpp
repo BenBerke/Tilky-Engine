@@ -103,6 +103,7 @@ namespace VS {
         bool isPublic = false;       // in the Inspector and reachable from other scripts
         // Instead of defaultValue for a list, a dictionary, a vector or a Key. nullopt: empty
         std::optional<ScriptValue> startsAs = std::nullopt;
+        std::string tooltip; // what hovering it in the Inspector shows. Public ones only
     };
 
     // Where a block sits when it isn't loose on the canvas.

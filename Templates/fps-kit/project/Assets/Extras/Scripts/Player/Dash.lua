@@ -2,11 +2,17 @@
 --
 -- ONE JOB: a quick dash the way the player is walking, or forward when standing still.
 
+@tooltip "Untick to play without the dash."
 public bool canDash = true
+@tooltip "Key that dashes."
 public Key dashKey = Key.Q
-public number speed = 900                -- the push, in units per second. Friction ends it
-public number cooldown = 1               -- seconds
+@tooltip "How hard the dash pushes, in units per second. Friction ends it."
+public number speed = 900
+@tooltip "Seconds before you can dash again."
+public number cooldown = 1
+@tooltip "Also lets you dash while jumping or falling."
 public bool inTheAir = true
+@tooltip "Sound of the dash."
 public string sound = "Sounds/FX/kick swing.wav"
 
 local wait = 0

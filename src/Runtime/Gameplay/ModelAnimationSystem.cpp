@@ -188,6 +188,7 @@ namespace ModelAnimationSystem {
         }
 
         for (ComponentModelAnimation& animation : level.modelAnimations.components) {
+            if (animation.controlled) continue; // a script's Start already decided
             if (!animation.started) SwitchToStartClip(animation);
             RewindClip(animation);
             animation.shownPose.clear();
@@ -338,8 +339,9 @@ namespace ModelAnimationSystem {
         // Before its first update, "the current one" is the one it starts with.
         if (!animation.started) {
             SwitchToStartClip(animation);
-            animation.started = true; // a script's choice wins over Play On Start
+            animation.started = true;
         }
+        animation.controlled = true; // a script's choice wins over Play On Start
 
         if (!clip.empty() && clip != CurrentClip(animation)) {
             const ModelAnimationEntry* entry = FindEntryByClip(animation, clip);
@@ -373,7 +375,7 @@ namespace ModelAnimationSystem {
         // Two rows can share a clip, so the row decides.
         if (!animation.started || animation.currentEntryID != entry.id || animation.currentClip != entry.clip) {
             if (!animation.started) animation.shownPose.clear();
-            animation.started = true;
+            animation.started = animation.controlled = true;
             SwitchToEntry(animation, entry);
             PlayClipFromStart(animation);
             return true;
@@ -385,26 +387,26 @@ namespace ModelAnimationSystem {
 
     void Pause(ComponentModelAnimation& animation) {
         if (!animation.started) SwitchToStartClip(animation);
-        animation.started = true;
+        animation.started = animation.controlled = true;
         animation.playing = false;
     }
 
     void Resume(ComponentModelAnimation& animation) {
         if (!animation.started) SwitchToStartClip(animation);
-        animation.started = true;
+        animation.started = animation.controlled = true;
         animation.playing = true;
     }
 
     void Stop(ComponentModelAnimation& animation) {
         if (!animation.started) SwitchToStartClip(animation);
-        animation.started = true;
+        animation.started = animation.controlled = true;
         animation.playing = false;
         RewindClip(animation);
     }
 
     void SetTime(ComponentModelAnimation& animation, const float seconds) {
         if (!animation.started) SwitchToStartClip(animation);
-        animation.started = true;
+        animation.started = animation.controlled = true;
         animation.time = std::clamp(seconds, 0.0f, ClipLength(animation));
         animation.atStart = false;
         animation.poseDirty = true;

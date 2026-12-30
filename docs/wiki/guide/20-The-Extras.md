@@ -115,8 +115,8 @@ Draw each arena doorway as a separate sector that starts open.
 | Mouse wheel | Switch weapons and show the weapon bar | Disable **Mouse Wheel** and **Weapon Bar** on the ModernWeaponHolder script |
 | **R** | Reload the Service Pistol | Remove the Service Pistol from **Weapons** |
 
-The **Service Pistol** is an example of a weapon that reloads. It's a copy of the pistol with the **Magazine** script and its own
-**Ammo Variable**.
+The **Service Pistol** is an example of a weapon that reloads. It's a copy of the pistol with a **Magazine Size** of 12. Any weapon can have one, with any player:
+see [page 14](14-Change-Weapons-And-Pickups.md#reloading-charging-alternate-fire-and-aiming).
 
 The Modern Player is a separate copy of the Player prefab, so changes to one don't affect the other.
 

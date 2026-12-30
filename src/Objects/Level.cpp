@@ -183,7 +183,7 @@ namespace {
         flipbook.playing = false;
         flipbook.applyPending = false;
         flipbook.eventPending = false;
-        flipbook.started = false;
+        flipbook.started = flipbook.controlled = false;
     }
 
     void ResetCopiedRuntimeState(ComponentPathfinder& pathfinder) {
@@ -214,7 +214,7 @@ namespace {
         animation.currentEntryID = 0;
         animation.time = 0.0f;
         animation.direction = 1;
-        animation.playing = animation.atStart = animation.started = false;
+        animation.playing = animation.atStart = animation.started = animation.controlled = false;
         animation.poseDirty = true;
         animation.blendRequested = false;
         animation.blendLength = animation.blendElapsed = 0.0f;

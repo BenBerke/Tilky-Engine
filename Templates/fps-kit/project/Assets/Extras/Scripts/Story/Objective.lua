@@ -7,14 +7,22 @@
 -- then shows Next, so a row of them makes a story. With Complete When Reached the player
 -- only has to walk into it: make its Collider as big as the place.
 
+@tooltip "What the player has to do, as shown on the screen."
 public string text = "Find the way out"
+@tooltip "Shows this objective when the level starts. Off: it waits for its \"Show Objective\" dispatch."
 public bool showAtStart = true
+@tooltip "Walking into this entity's Collider completes the objective."
 public bool completeWhenReached = false
-public Entity next = nil                 -- another Objective, shown when this one is done
-public string completeSignal = ""        -- a Lua Signal sent when it's done
+@tooltip "Another Objective, shown when this one is done."
+public Entity next = nil
+@tooltip "Lua Signal sent when it's done. Empty: none."
+public string completeSignal = ""
+@tooltip "Sound when the objective appears."
 public string newSound = "Sounds/World/radio.wav"
+@tooltip "Sound when it's done."
 public string doneSound = "Sounds/Items/powerup pickup.wav"
-public number doneSeconds = 3            -- how long it stays, ticked off
+@tooltip "Seconds it stays on the screen, ticked off."
+public number doneSeconds = 3
 
 local state = "waiting"                  -- waiting, shown, done
 local line = nil

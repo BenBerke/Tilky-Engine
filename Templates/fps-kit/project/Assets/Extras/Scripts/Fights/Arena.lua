@@ -6,21 +6,36 @@
 --
 -- Fill the waves with enemy prefabs from Prefabs/Enemies. An empty wave is skipped.
 
+@tooltip "Enemy prefabs of the first wave, one row per monster. Empty: the wave is skipped."
 public Entity[] wave1 = {}
+@tooltip "Enemy prefabs of the second wave. It comes when the wave before it is dead. Empty: skipped."
 public Entity[] wave2 = {}
+@tooltip "Enemy prefabs of the third wave. It comes when the wave before it is dead. Empty: skipped."
 public Entity[] wave3 = {}
+@tooltip "Enemy prefabs of the fourth wave. It comes when the wave before it is dead. Empty: skipped."
 public Entity[] wave4 = {}
+@tooltip "Enemy prefabs of the fifth wave. It comes when the wave before it is dead. Empty: skipped."
 public Entity[] wave5 = {}
 
-public Sector[] doors = {}               -- open doorways. They shut like doors
+@tooltip "Open doorways that shut like doors when the fight starts, and open again after the last wave."
+public Sector[] doors = {}
+@tooltip "How fast the doors move, in units per second."
 public number doorSpeed = 280
-public Entity[] spawnPoints = {}         -- where they appear. Empty: around the middle, Spawn Radius away
+@tooltip "Where the monsters appear. Empty: around the middle, Spawn Radius away."
+public Entity[] spawnPoints = {}
+@tooltip "How far from the middle the monsters appear, in units. Only used without Spawn Points."
 public number spawnRadius = 256
-public number spawnDelay = 0.35          -- seconds between two monsters
-public number waveDelay = 2              -- seconds before each wave
-public bool lastWaveIsBoss = false       -- the last wave's first monster gets a health bar
-public Entity fog = nil                  -- the effect they appear in
+@tooltip "Seconds between two monsters of a wave."
+public number spawnDelay = 0.35
+@tooltip "Seconds before each wave."
+public number waveDelay = 2
+@tooltip "The last wave's first monster gets a health bar at the top of the screen."
+public bool lastWaveIsBoss = false
+@tooltip "Prefab of the effect the monsters appear in. Empty: none."
+public Entity fog = nil
+@tooltip "Lua Signal sent when the last wave is dead."
 public string finishedSignal = "Arena Finished"
+@tooltip "Sound the doors make. Empty: silent."
 public string doorSound = "Sounds/World/fast door close.wav"
 
 local state = "waiting"                  -- waiting, pause, spawning, fighting, finished

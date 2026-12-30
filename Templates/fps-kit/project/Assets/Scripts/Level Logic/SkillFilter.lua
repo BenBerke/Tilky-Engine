@@ -19,9 +19,13 @@
 -- Only things placed in the level are checked: what's spawned later (drops, a Pain
 -- Elemental's skulls, a Boss Spitter's monsters) never carries skill tags.
 
+@tooltip "Event variable that holds the skill level, 1 (easiest) to 5 (Nightmare)."
 public string skillVariable = "Skill"
+@tooltip "Things with this tag are there on skills 1 and 2."
 public string easyTag = "Easy"
+@tooltip "Things with this tag are there on skill 3."
 public string normalTag = "Normal"
+@tooltip "Things with this tag are there on skills 4 and 5."
 public string hardTag = "Hard"
 
 -- The tag of the three that skill number `skill` keeps.

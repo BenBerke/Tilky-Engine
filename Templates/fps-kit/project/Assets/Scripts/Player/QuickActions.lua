@@ -17,47 +17,81 @@
 -- It also lets the Use key reach a switch through a dead monster, or through anything with
 -- the Ray Ignore tag. Everything in Prefabs/Decorations has that tag.
 
+@tooltip "Untick to play without the kick."
 public bool canKick = true
+@tooltip "Untick to play without grenades. The HUD's grenade counter hides too."
 public bool canThrowGrenades = true
+@tooltip "Event variable that holds the player's health."
 public string healthVariable = "Health"
+@tooltip "Key that kicks."
 public Key kickKey = Key.F
+@tooltip "Key that throws a grenade."
 public Key grenadeKey = Key.G
 
 -- Use through dead monsters and Ray Ignore things (see UseThroughThings below). Keep these the same as the
 -- Player Controller's Use Key and Use Reach.
+@tooltip "Key that uses a switch through a dead monster. Keep it the same as the Player Controller's Use Key."
 public Key useKey = Key.E
+@tooltip "How far that reaches, in units. Keep it the same as the Player Controller's Use Reach."
 public number useReach = 64
 local useRayType = RayType.Interact -- the Player Controller's Use Ray Type
 
 -- Kick.
+@tooltip "The least damage a kick does."
 public int kickDamageMin = 6
+@tooltip "The most damage a kick does."
 public int kickDamageMax = 14
+@tooltip "Event variable that isn't 0 while the player has Berserk."
 public string berserkVariable = "Berserk"
-public number berserkMultiplier = 5     -- damage multiplier while Berserk isn't 0
+@tooltip "A kick does this many times the damage with Berserk."
+public number berserkMultiplier = 5
+@tooltip "How far a kick reaches, in units."
 public number kickRange = 96
-public number kickForce = 680           -- how hard it shoves, in units per second
-public number kickLift = 120            -- and how much of that goes upward
-public number kickTime = 0.5            -- seconds before you can kick again
-public number kickHitDelay = 0.14       -- seconds from the key to the boot landing
+@tooltip "How hard a kick shoves, in units per second."
+public number kickForce = 680
+@tooltip "How hard a kick shoves upward, in units per second."
+public number kickLift = 120
+@tooltip "Seconds before you can kick again."
+public number kickTime = 0.5
+@tooltip "Seconds from the key to the boot landing."
+public number kickHitDelay = 0.14
+@tooltip "Animation of the kick."
 public FlipbookAsset kickFlipbook = nil
+@tooltip "Seconds the kick's picture is shown."
 public number kickFlipbookSeconds = 0.36
+@tooltip "Sound of the kick itself."
 public string kickSwingSound = "Sounds/FX/kick swing.wav"
+@tooltip "Sound when the kick hits a wall or a thing."
 public string kickHitSound = "Sounds/FX/kick hit.wav"
+@tooltip "Sound when the kick hits something alive."
 public string kickFleshSound = "Sounds/FX/blood hit.wav"
-public number kickRecoil = 0.7          -- degrees the view jumps when the boot lands
-public number kickShake = 0.5           -- how hard the view shakes when it lands
+@tooltip "Degrees the view jumps when the boot lands."
+public number kickRecoil = 0.7
+@tooltip "How hard the view shakes when the boot lands. 0: not at all."
+public number kickShake = 0.5
 
 -- Grenade.
+@tooltip "Prefab of the thrown grenade."
 public Entity grenadePrefab = nil
+@tooltip "Event variable that holds how many grenades the player has."
 public string ammoVariable = "Grenades"
+@tooltip "How fast the grenade is thrown, in units per second."
 public number throwSpeed = 680
-public number throwLift = 160           -- extra speed upward, for the arc
-public number throwTime = 0.7           -- seconds before you can throw again
-public number throwReleaseDelay = 0.16  -- seconds from the key to it leaving your hand
+@tooltip "Extra upward speed of the throw, for the arc. In units per second."
+public number throwLift = 160
+@tooltip "Seconds before you can throw again."
+public number throwTime = 0.7
+@tooltip "Seconds from the key to the grenade leaving your hand."
+public number throwReleaseDelay = 0.16
+@tooltip "Animation of the throw."
 public FlipbookAsset throwFlipbook = nil
+@tooltip "Seconds the throw's picture is shown."
 public number throwFlipbookSeconds = 0.42
+@tooltip "Sound of the grenade leaving your hand."
 public string throwSound = "Sounds/FX/grenade throw.wav"
+@tooltip "Sound of pulling the pin, when the throw starts."
 public string pinSound = "Sounds/FX/grenade pin.wav"
+@tooltip "Sound when you have no grenades left."
 public string noneSound = "Sounds/Player/no way.wav"
 
 -- The HUD entities that show grenades, hidden while Can Throw Grenades is off.

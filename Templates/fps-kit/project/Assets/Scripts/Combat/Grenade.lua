@@ -10,13 +10,21 @@
 -- QuickActions.lua):
 --     Spawn.Give(grenade, { owner = owner, velocity = velocity })
 
-public number fuse = 2.5            -- seconds until it goes off
-public number gravity = 1040        -- units per second, each second
-public number bounciness = 0.45     -- share of its speed off a surface it keeps
-public number rollFriction = 0.7    -- share of its speed along a surface it keeps
-public number stopSpeed = 64        -- slower than this on a floor, it stops
+@tooltip "Seconds until it goes off."
+public number fuse = 2.5
+@tooltip "How fast it falls: units per second gained each second."
+public number gravity = 1040
+@tooltip "How much of its speed a bounce gives back, 0 to 1."
+public number bounciness = 0.45
+@tooltip "How much of its speed along a surface it keeps at each touch, 0 to 1."
+public number rollFriction = 0.7
+@tooltip "Slower than this on a floor, it stops. In units per second."
+public number stopSpeed = 64
+@tooltip "How big the grenade is, in units."
 public number radius = 4.8
+@tooltip "Sound of a hard bounce."
 public string bounceSound = "Sounds/FX/grenade bounce.wav"
+@tooltip "Prefab of the explosion."
 public Entity explosionPrefab = nil
 
 local owner = nil

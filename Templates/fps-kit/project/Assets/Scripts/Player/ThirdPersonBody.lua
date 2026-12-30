@@ -10,11 +10,17 @@
 -- Weapon.lua and QuickActions.lua call ShowAttack. Pain and death come from the Health
 -- variable, so anything that hurts the player shows here.
 
+@tooltip "Row of the Flipbook list played when the player shoots."
 public string attackAnimation = "Attack"
-public string meleeAnimation = "Melee"      -- fists, the chainsaw, kicks and throws: no muzzle flash
+@tooltip "Row of the Flipbook list for fists, the chainsaw, kicks and throws: no muzzle flash."
+public string meleeAnimation = "Melee"
+@tooltip "Row of the Flipbook list played when the player is hurt."
 public string painAnimation = "Pain"
+@tooltip "Row of the Flipbook list played when the player dies."
 public string deathAnimation = "Death"
-public string deadAnimation = "Dead"        -- what's left lying there
+@tooltip "Row of the Flipbook list for the body left lying there."
+public string deadAnimation = "Dead"
+@tooltip "Event variable that holds the player's health."
 public string healthVariable = "Health"
 
 -- The Player Controller's animation fields. Dying points them all at Dead Animation, so

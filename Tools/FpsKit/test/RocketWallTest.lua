@@ -77,7 +77,7 @@ function Update()
             time = 0
         end
     elseif phase == "fire" then
-        if time < 0.3 then keys = "LCtrl" end
+        if time < 0.3 then keys = "Fire" end
         if time > 1.0 then
             local health = Game.GetVariable("Health")
             local pos = entity.transform.position

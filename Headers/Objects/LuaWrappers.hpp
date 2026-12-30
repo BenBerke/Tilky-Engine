@@ -20,6 +20,7 @@
 #include "Headers/Math/Geometry/Geometry.hpp"
 #include "Headers/TagRegistry.hpp"
 #include "Headers/Objects/Level.hpp"
+#include "Headers/Map/LevelManager.hpp"
 #include "Headers/Map/MapQueries.hpp"
 #include "Headers/Objects/Components.hpp"
 #include "Headers/Objects/FlipbookAsset.hpp"
@@ -1515,7 +1516,7 @@ struct ScriptCollider {
     }
 
     void SetType(const ColliderType type) const {
-        if (level == nullptr) return;
+        if (GetComponent() == nullptr) return;
         level->colliders.SetType(instanceID, type);
     }
 
@@ -1526,7 +1527,7 @@ struct ScriptCollider {
     }
 
     void SetIsActive(const bool active) const {
-        if (level == nullptr) return;
+        if (GetComponent() == nullptr) return;
         level->colliders.SetActive(instanceID, active);
     }
 
@@ -2691,7 +2692,9 @@ struct ScriptEntity {
     // erasing the entity) happens once, after every script has finished
     // running this frame. See LuaScriptRuntime::QueueEntityDestroy.
     void Destroy() const {
-        if (ownerID == INVALID_ENTITY_ID) return;
+        // Its ID can be another entity's in the level being played, when this
+        // is from an earlier level or a prefab.
+        if (!IsValid() || level != &LevelManager::CurrentLevel()) return;
         LuaScriptRuntime::QueueEntityDestroy(ownerID);
     }
 
@@ -3995,6 +3998,7 @@ struct ScriptSector {
 
     [[nodiscard]] bool ContainsEntity(const ScriptEntity& entity) const {
         const Sector& sector = RequireSector();
+        if (entity.level != level || !entity.IsValid()) return false;
         return std::ranges::find(sector.entitiesInside, entity.ownerID) != sector.entitiesInside.end();
     }
 

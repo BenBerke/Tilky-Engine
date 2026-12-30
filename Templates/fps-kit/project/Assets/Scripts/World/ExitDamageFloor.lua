@@ -9,11 +9,17 @@
 -- on. The level ends the way any exit does: the Intermission, then `level` (empty =
 -- the next level in Project Settings > Levels). See Scripts/Level Logic/LevelExit.lua.
 
-public int floorIndex = 1          -- which floor of the sector does it (1 = the bottom one)
-public number damage = 20          -- Doom's: 20
-public number interval = 0.914     -- seconds between hits. Doom's: 32 tics
-public number exitHealth = 10      -- the level ends at this much health or less. Doom's: 10
-public string level = ""           -- where the Intermission goes after: empty = the next level
+@tooltip "Which floor of the sector does it. 1 is the bottom one."
+public int floorIndex = 1
+@tooltip "Damage of each hit. Doom: 20."
+public number damage = 20
+@tooltip "Seconds between two hits. Doom: 0.914 (32 tics)."
+public number interval = 0.914
+@tooltip "The level ends when the player has this much health or less. Doom: 10."
+public number exitHealth = 10
+@tooltip "Name of the level to go to after the Intermission. Empty: the next one in Project Settings > Levels."
+public string level = ""
+@tooltip "Event variable that holds the player's health."
 public string healthVariable = "Health"
 
 local clock = 0

@@ -14,13 +14,20 @@
 -- there, a key or click goes on. With `autoContinue` on (Doom 2's text screens) it
 -- also goes on by itself a while after the last letter.
 
+@tooltip "The story. \\n starts a new line."
 public string text = "Write the story here."
+@tooltip "Picture behind the text."
 public string background = "UI/Pictures/BOSSBACK.png"
-public string level = ""              -- empty: the next level in the list
-public number letterTime = 0.0857     -- seconds per letter. Doom's: 3 tics
-public number skipAfter = 1.43        -- keys do nothing before this. Doom's: 50 tics
-public bool autoContinue = false      -- go on by itself after `waitAfter`
-public number waitAfter = 7.14        -- seconds after the last letter. Doom's: 250 tics
+@tooltip "Name of the level to go to afterwards, as in Project Settings > Levels. Empty: the next one in that list."
+public string level = ""
+@tooltip "Seconds per letter. Doom: 0.0857 (3 tics)."
+public number letterTime = 0.0857
+@tooltip "Keys and clicks do nothing for this many seconds. Doom: 1.43 (50 tics)."
+public number skipAfter = 1.43
+@tooltip "Goes on by itself, Wait After seconds after the last letter."
+public bool autoContinue = false
+@tooltip "Seconds from the last letter to going on by itself. Only used with Auto Continue. Doom: 7.14 (250 tics)."
+public number waitAfter = 7.14
 
 local clock = 0
 local textLabel = nil

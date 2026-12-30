@@ -34,22 +34,37 @@
 -- The top is where the ceiling was when the level started. A rising floor crushes by
 -- the same rules, but never slows down (Doom's floors don't).
 
-public int floorIndex = 1             -- which floor of the sector crushes (1 = the bottom one)
-public number lip = 8                 -- how far above the floor it stops. Doom's: 8
-public number downSpeed = 35          -- units a second going down. Doom's: 1 a tic (fast crushers: 70)
-public number upSpeed = 35            -- units a second going up. Doom's: 1 a tic (fast crushers: 70)
-public number floorSpeed = 35         -- RaiseFloorAndCrush: units a second. Doom's: 1 a tic
-public number crushSlowdown = 8       -- squeezing something divides the speed by this until the bottom. 1 = never slows
-public bool startOnLevelStart = false -- start crushing as soon as the level starts
+@tooltip "Which floor of the sector crushes. 1 is the bottom one."
+public int floorIndex = 1
+@tooltip "How far above the floor it stops, in units. Doom: 8."
+public number lip = 8
+@tooltip "How fast it comes down, in units per second. Doom: 35, fast crushers 70."
+public number downSpeed = 35
+@tooltip "How fast it goes up, in units per second. Doom: 35, fast crushers 70."
+public number upSpeed = 35
+@tooltip "How fast the floor rises with Raise Floor And Crush, in units per second. Doom: 35."
+public number floorSpeed = 35
+@tooltip "While it squeezes something, its speed is divided by this. 1: never slows down. Doom: 8, fast crushers 1."
+public number crushSlowdown = 8
+@tooltip "Starts crushing as soon as the level starts."
+public bool startOnLevelStart = false
 
-public number damage = 10             -- to everything squeezed, each time. Doom's: 10
-public number damageInterval = 0.1143 -- seconds between hits. Doom's: 4 tics
-public bool gibCorpses = true         -- squeezed corpses burst (needs Gore on, see Fx.lua)
-public bool destroyDroppedItems = true -- squeezed items that monsters dropped are destroyed
+@tooltip "Damage of each hit to everything it squeezes. Doom: 10."
+public number damage = 10
+@tooltip "Seconds between two hits. Doom: 0.1143 (4 tics)."
+public number damageInterval = 0.1143
+@tooltip "Squeezed corpses burst into pieces. Needs the Gore setting on."
+public bool gibCorpses = true
+@tooltip "Squeezed items that monsters dropped are destroyed."
+public bool destroyDroppedItems = true
 
-public string moveSound = "Sounds/World/floor move.wav" -- played over and over while it moves ("" = silent)
-public number moveSoundInterval = 0.2286                -- seconds between them. Doom's: 8 tics
-public string endSound = ""           -- at the top and the bottom. Doom's silent crushers use "Sounds/World/lift stop.wav"
+@tooltip "Sound played over and over while it moves. Empty: silent."
+public string moveSound = "Sounds/World/floor move.wav"
+@tooltip "Seconds between two of those sounds. Doom: 0.2286 (8 tics)."
+public number moveSoundInterval = 0.2286
+@tooltip "Sound at the top and the bottom. Empty: silent. Doom's silent crushers use Sounds/World/lift stop.wav."
+public string endSound = ""
+@tooltip "Event variable that holds the player's health."
 public string healthVariable = "Health"
 
 -- What it is doing.

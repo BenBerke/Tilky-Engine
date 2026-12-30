@@ -6,12 +6,18 @@
 -- Why this is a script: how thick it gets depends on the damage, and several hits add up.
 -- The Gore setting's Off turns it off.
 
-public string pictureName = "Screen Blood"  -- the images are this name plus 1, 2, 3 and 4
+@tooltip "Name of the blood images without their number: \"Screen Blood\" finds \"Screen Blood 1\", \"Screen Blood 2\" and so on."
+public string pictureName = "Screen Blood"
+@tooltip "How many blood images there are."
 public int pictureCount = 4
-public number fadePerSecond = 0.3           -- how fast it clears, as a share of solid
-public number fullAtDamage = 40             -- one hit this big covers solidly
-public number leastShown = 0.2              -- even a scratch shows this much
-public number mostShown = 0.5               -- however bad it gets, you can still see through it
+@tooltip "How fast the blood clears each second. 1 clears solid blood in one second."
+public number fadePerSecond = 0.3
+@tooltip "One hit of this much damage gives the thickest blood."
+public number fullAtDamage = 40
+@tooltip "How solid the blood is after the smallest hit, 0 to 1."
+public number leastShown = 0.2
+@tooltip "How solid the blood gets at most, 0 to 1. 0: never any blood on the screen."
+public number mostShown = 0.5
 
 local pictures = {}
 

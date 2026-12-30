@@ -8,9 +8,13 @@
 --     Spawn.Give(cube, { to = position, monster = prefab })
 -- As in Doom, the monster doesn't add to the level's total of monsters.
 
+@tooltip "How fast the cube flies, in units per second."
 public number speed = 350
+@tooltip "Prefab of the flash the monster appears in."
 public Entity fogPrefab = nil
+@tooltip "Sound when the cube sets off. Empty: silent."
 public string flySound = ""
+@tooltip "Sound when the monster appears. Empty: silent."
 public string arriveSound = ""
 
 local orders = nil

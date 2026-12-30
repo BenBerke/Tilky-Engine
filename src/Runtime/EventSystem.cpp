@@ -3807,6 +3807,9 @@ namespace EventSystem {
         const EventOwnerKind ownerKind = onFloor ? EventOwnerKind::SECTOR : callerKind;
         const ID ownerID = onFloor ? FloorOwnerSector(callerID) : callerID;
 
+        DispatchPayload payload = dispatch.payload;
+        ResolveOwnFloor(payload, onFloor ? FloorOwnerIndex(callerID) : 0);
+
         // A dispatch for another kind of owner (a sector move on an entity)
         // would use the owner's ID as the wrong kind of thing.
         if (!CanAttachTo(dispatch.payload, ownerKind)) {
@@ -4350,7 +4353,7 @@ namespace EventSystem {
                         break;
                 }
             },
-        }, dispatch.payload);
+        }, payload);
 
         return true;
     }
@@ -4679,9 +4682,13 @@ namespace EventSystem {
     void FireMonsterDied(Level& level, const ID entityID, const ID otherID) { FireEntityNotice<PayloadMonsterDied>(level, entityID, otherID); }
 
     // A sector's dispatches (its floors'), copied: running one can move them.
+    // Each knows its floor (ResolveOwnFloor), so they can run on the sector.
     std::vector<Dispatch> SectorAndFloorDispatches(const Sector& sector) {
         std::vector<Dispatch> all;
-        for (const SectorFloor& floor : sector.floors) all.insert(all.end(), floor.dispatches.begin(), floor.dispatches.end());
+        for (size_t i = 0; i < sector.floors.size(); ++i) {
+            for (const Dispatch& dispatch : sector.floors[i].dispatches)
+                ResolveOwnFloor(all.emplace_back(dispatch).payload, static_cast<int>(i));
+        }
         return all;
     }
 

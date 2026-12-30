@@ -54,6 +54,10 @@ enum class EventOwnerKind : uint8_t {
 [[nodiscard]] constexpr ID FloorOwnerSector(const ID ownerID) noexcept { return ownerID & 0x00FFFFFFu; }
 [[nodiscard]] constexpr int FloorOwnerIndex(const ID ownerID) noexcept { return static_cast<int>(ownerID >> 24); }
 
+// A sector dispatch's `floorIndex` when it acts on the floor it belongs to
+// (the default). Levels from before this may hold the index of another floor.
+inline constexpr int OWN_FLOOR = -1;
+
 // A set of EventOwnerKinds, one bit each: what a payload can be attached to.
 using EventOwnerMask = uint8_t;
 
@@ -765,7 +769,7 @@ struct PayloadDispatchSectorMoveFloorToCeiling {
     bool operator==(const PayloadDispatchSectorMoveFloorToCeiling&) const = default;
 
     float gap = .0f, speed = 35.0f; // Doom's FLOORSPEED: 1 unit a tic
-    int floorIndex = 0; // which of the sector's floors (slabs) moves
+    int floorIndex = OWN_FLOOR; // or an index: that floor of the sector
 
     SectorCollision collisionType = SECTOR_RETRACT;
 };
@@ -777,7 +781,7 @@ struct PayloadDispatchSectorMoveCeilingToFloor {
     bool operator==(const PayloadDispatchSectorMoveCeilingToFloor&) const = default;
 
     float gap = .0f, speed = 35.0f; // Doom's CEILSPEED: 1 unit a tic
-    int floorIndex = 0; // which of the sector's floors (slabs) moves
+    int floorIndex = OWN_FLOOR; // or an index: that floor of the sector
 
     SectorCollision collisionType = SECTOR_RETRACT;
 };
@@ -809,7 +813,7 @@ struct PayloadDispatchSectorMoveToHeight {
     SectorHeightMode mode = SectorHeightMode::ABSOLUTE_HEIGHT;
     float height = 0.0f; // the height, or the offset (see SectorHeightMode)
     float speed = 35.0f; // Doom's FLOORSPEED: 1 unit a tic
-    int floorIndex = 0;
+    int floorIndex = OWN_FLOOR; // or an index: that floor of the sector
 
     SectorCollision collisionType = SECTOR_RETRACT;
 };
@@ -868,7 +872,7 @@ struct PayloadDispatchSectorDoor {
     float closeSpeed = 70.0f;
     float wait = 150.0f / 35.0f; // seconds open (Close, Wait, Open: seconds shut)
 
-    int floorIndex = 0;
+    int floorIndex = OWN_FLOOR; // or an index: that floor of the sector
     SectorCollision closeCollision = SECTOR_RETRACT; // while closing; opening never checks
     Retrigger retrigger = RESTART;
 
@@ -909,7 +913,7 @@ struct PayloadDispatchSectorStopMovement {
     bool operator==(const PayloadDispatchSectorStopMovement&) const = default;
 
     SectorSurfacePick surface = SectorSurfacePick::BOTH;
-    int floorIndex = 0;
+    int floorIndex = OWN_FLOOR; // or an index: that floor of the sector
 };
 
 // The floor moves away from where it is, waits and comes back, or keeps
@@ -952,7 +956,7 @@ struct PayloadDispatchSectorLift {
     float speed = 140.0f; // Doom's lift: PLATSPEED * 4, 4 units a tic
     float wait = 3.0f; // seconds at the far end (Perpetual: at each end), Doom's PLATWAIT
 
-    int floorIndex = 0;
+    int floorIndex = OWN_FLOOR; // or an index: that floor of the sector
     SectorCollision collision = SECTOR_RETRACT; // while rising; going down never hits anything
 
     // Triggered again during a Down/Up, Wait, back cycle. Perpetual lifts
@@ -990,7 +994,7 @@ struct PayloadDispatchSectorRaiseStairs {
 
     float stepHeight = 8.0f;
     float speed = 8.75f; // Doom's stairs: FLOORSPEED / 4
-    int floorIndex = 0; // the floor that rises, on every step
+    int floorIndex = OWN_FLOOR; // or an index: that floor of the sector
     bool ignoreTexture = false; // any single neighbour is the next step
     SectorCollision collision = SECTOR_STOP;
 };
@@ -1056,7 +1060,7 @@ struct PayloadDispatchSectorSetTexture {
     bool operator==(const PayloadDispatchSectorSetTexture&) const = default;
 
     SectorSurfacePick surface = SectorSurfacePick::FLOOR;
-    int floorIndex = 0;
+    int floorIndex = OWN_FLOOR; // or an index: that floor of the sector
     std::string texture;
 };
 
@@ -1754,6 +1758,19 @@ using DispatchPayload = std::variant<
     PayloadDispatchPause, PayloadDispatchResume, PayloadDispatchQuit, PayloadDispatchSetUIText, PayloadDispatchMusic,
     PayloadDispatchEmitParticles, PayloadDispatchEntityPlayFlipbook, PayloadDispatchEntityStopFlipbook,
     PayloadDispatchEntityPlayModelAnimation, PayloadDispatchEntityStopModelAnimation>;
+
+// A sector dispatch that acts on one floor of its owner. Those with a
+// `targetID` pick a floor of another sector instead.
+template <typename Payload>
+concept ActsOnOwnerFloor = requires(Payload payload) { payload.floorIndex; } && !requires(Payload payload) { payload.targetID; };
+
+// Fills in which floor OWN_FLOOR is, for a dispatch on floor `ownFloor`.
+inline void ResolveOwnFloor(DispatchPayload& payload, const int ownFloor) {
+    std::visit([ownFloor]<typename Payload>(Payload& value) {
+        if constexpr (ActsOnOwnerFloor<Payload>)
+            if (value.floorIndex == OWN_FLOOR) value.floorIndex = ownFloor;
+    }, payload);
+}
 
 template <typename Payload>
 [[nodiscard]] constexpr EventOwnerMask GetOwners(const Payload& payload) noexcept {

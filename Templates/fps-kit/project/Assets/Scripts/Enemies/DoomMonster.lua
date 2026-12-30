@@ -8,20 +8,34 @@
 -- To change how a monster behaves, open its class (Kind "Imp" is Monsters/Imp.lua). To
 -- make your own, see the top of Monsters/Monster.lua.
 
-public string kind = "Zombieman"       -- which monster: a name in Monster.kinds
-public Entity projectilePrefab = nil   -- what its missile attack fires
-public Entity raisePrefab = nil        -- what an Arch-vile turns its body back into (its own prefab)
-public Entity skullPrefab = nil        -- Pain Elemental: the Lost Soul it spits
-public Entity firePrefab = nil         -- Arch-vile: the fire it lights under its target
-public Entity dropPrefab = nil         -- what it drops when it dies (a Zombie's clip); it hops up and falls
-public number dropHeight = 16          -- how far above its feet the drop appears (ZDoom: 32)
-public number dropTossUp = 5           -- units a tic the drop starts upward, at least (ZDoom's)
-public number dropTossUpRandom = 4     -- plus up to this much more, at random (ZDoom's)
-public number dropTossSideways = 1     -- up to this many units a tic sideways, either way (ZDoom's; 0 = straight up)
-public string soundPrefix = ""         -- put before every sound path: "Doom/" plays Doom/Sounds/... instead of Sounds/...
-public Entity respawnPrefab = nil      -- Nightmare: what comes back where it first stood (its own prefab; empty = never comes back)
-public Entity fogPrefab = nil          -- Nightmare: the flash where the body was and where it comes back
-public string skillVariable = "Skill"  -- 5 is Nightmare: see "Skill levels" in Monsters/Monster.lua
+@tooltip "Which monster this is: a name from Monster.kinds, such as \"Zombieman\" or \"Imp\". It decides how it thinks and attacks."
+public string kind = "Zombieman"
+@tooltip "What its missile attack fires."
+public Entity projectilePrefab = nil
+@tooltip "Its own prefab: what an Arch-vile brings its body back as. Empty: it can't be raised."
+public Entity raisePrefab = nil
+@tooltip "Pain Elemental only: the Lost Soul it spits."
+public Entity skullPrefab = nil
+@tooltip "Arch-vile only: the fire it lights under its target."
+public Entity firePrefab = nil
+@tooltip "What it drops when it dies, such as a clip. Empty: nothing."
+public Entity dropPrefab = nil
+@tooltip "How far above its feet the drop appears, in units."
+public number dropHeight = 16
+@tooltip "The least speed the drop hops up with, in units per tic (35 tics are a second)."
+public number dropTossUp = 5
+@tooltip "Up to this much is added to Drop Toss Up, at random."
+public number dropTossUpRandom = 4
+@tooltip "The drop also moves sideways at up to this speed, in units per tic. 0: straight up."
+public number dropTossSideways = 1
+@tooltip "Put before every sound's path: \"Doom/\" plays Doom/Sounds/... instead of Sounds/..."
+public string soundPrefix = ""
+@tooltip "Nightmare only: its own prefab, which comes back where it first stood. Empty: it never comes back."
+public Entity respawnPrefab = nil
+@tooltip "Nightmare only: the flash where the body was and where the monster comes back."
+public Entity fogPrefab = nil
+@tooltip "Event variable that holds the skill level. 5 is Nightmare: monsters are faster and come back."
+public string skillVariable = "Skill"
 
 -- Every Doom monster in the level, by entity ID, so they can find each other. Each one is
 -- a Monster object.

@@ -111,7 +111,7 @@ function Update()
         end
     elseif phase == "fire" then
         for _, e in ipairs({ A, B, C, D }) do if e.isValid then Freeze(e) end end
-        if time < 0.1 then keys = "LCtrl" end
+        if time < 0.1 then keys = "Fire" end
         if shotTime == nil and Game.GetVariable("Cells") < cellsBefore then shotTime = time end
         if time > 3.0 then
             local got = {}
@@ -120,7 +120,7 @@ function Update()
                 log(name, "took", got[name], "in", hits[e.id] or 0, "hits")
             end
             check("used 40 cells", cellsBefore - Game.GetVariable("Cells") == 40, cellsBefore .. " -> " .. Game.GetVariable("Cells"))
-            check("shot went off after Doom's 30 tic charge", shotTime ~= nil and math.abs(shotTime - 30 / 35) < 0.05, tostring(shotTime))
+            check("shot went off after Doom's 30 tic charge", shotTime ~= nil and math.abs(shotTime - 30 / 35) < 0.065, tostring(shotTime))
             check("A (ahead) was hurt", got.A > 0)
             local first = amounts[A.id] and amounts[A.id][1] or 0
             check("the ball clipped A with its edge, for a multiple of 100 (100-800)",

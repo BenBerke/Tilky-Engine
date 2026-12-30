@@ -8,16 +8,25 @@
 --
 -- The pictures are in UI/Faces. Each kind has five versions, 0 (healthy) to 4 (nearly dead).
 
+@tooltip "Event variable that holds the player's health."
 public string healthVariable = "Health"
+@tooltip "Event variable that isn't 0 while the player can't be hurt. The face shows it."
 public string invulnerableVariable = "Invulnerable"
+@tooltip "Folder with the face pictures, ending in \"/\"."
 public string pictureFolder = "UI/Faces/"
 
 -- Doom's timings (st_stuff.c).
+@tooltip "Seconds the face looks one way. Doom: 0.5."
 public number lookSeconds = 0.5       -- how long it looks one way (ST_STRAIGHTFACECOUNT)
+@tooltip "Seconds it looks to one side after a small hit. Doom: 1."
 public number flinchSeconds = 1.0     -- a small hit: it looks to one side (ST_TURNCOUNT)
+@tooltip "Seconds it shows a big hit. Doom: 1."
 public number ouchSeconds = 1.0       -- a big hit (ST_TURNCOUNT)
+@tooltip "Losing more health than this in one go is a big hit. Doom: 20."
 public int ouchDamage = 20            -- losing more than this in one go is a big hit (ST_MUCHPAIN)
+@tooltip "Seconds it grins after picking up a new weapon. Doom: 2."
 public number grinSeconds = 2.0       -- picking up a new weapon (ST_EVILGRINCOUNT)
+@tooltip "Seconds of holding the trigger before it snarls. Doom: 2."
 public number snarlAfter = 2.0        -- seconds of holding the trigger (ST_RAMPAGEDELAY)
 
 local lastHealth = nil

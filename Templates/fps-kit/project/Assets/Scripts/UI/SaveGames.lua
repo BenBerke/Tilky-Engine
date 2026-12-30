@@ -18,11 +18,17 @@
 -- Global.SaveFlow holds what is going on: ask = the slot the question is about,
 -- quick = it came from F6, pending = the slot to save into once the game runs.
 
-public bool mainMenu = false            -- loading only: no autosave, no F6
-public bool autosave = true             -- save into Autosave Slot when a level starts
+@tooltip "For the main menu: only loading works. No autosave and no quick save."
+public bool mainMenu = false
+@tooltip "Saves into the Autosave Slot when a level starts."
+public bool autosave = true
+@tooltip "Name of the save the autosave goes into."
 public string autosaveSlot = "autosave"
+@tooltip "Text shown after saving."
 public string savedMessage = "Game saved."
+@tooltip "Text shown when the player tries to save while dead."
 public string deadMessage = "You can't save if you aren't playing!"
+@tooltip "Event variable that holds the player's health."
 public string healthVariable = "Health"
 
 local autosavePending = false

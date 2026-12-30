@@ -21,7 +21,7 @@
 
 namespace {
     constexpr const char* COMPONENT_TYPE =
-        "Transform|Sprite|AudioSource|PlayerController|Camera|Collider|Rigidbody|Model|Flipbook|ModelAnimation|Pathfinder|MonsterAI|UITransform|UISprite|UIText|UIButton|UIToggle";
+        "Transform|Sprite|AudioSource|PlayerController|Camera|Collider|Rigidbody|Model|Flipbook|ModelAnimation|Pathfinder|MonsterAI|ParticleEmitter|Light|UITransform|UISprite|UIText|UIButton|UIToggle";
 
     // One row per component Lua can add or remove. Its value in the Lua
     // `Component` table is its ComponentType. Script is left out: a script
@@ -115,6 +115,7 @@ namespace {
 
         const Wrapper wrapper = object.as<Wrapper>();
         if (wrapper.ownerID != entity.id) throw luau::error("RemoveComponent: that component belongs to another Entity");
+        if (!wrapper.IsValid()) return false;
 
         if constexpr (IsSingleComponent<T>) {
             return RemoveAllComponentsOf<T>(entity);
@@ -609,7 +610,7 @@ void LuaScriptSystem::RegisterEntityBindings(luau::state& lua) {
         "boxSize",
         luau::property([](const ScriptEntity& entity) -> Vector3 {
             const ComponentTransform* transform =
-                entity.level != nullptr ? entity.level->transforms.Get(entity.ownerID) : nullptr;
+                entity.IsValid() ? entity.level->transforms.Get(entity.ownerID) : nullptr;
             if (transform == nullptr) return {0.0f, 0.0f, 0.0f};
             return MapQueries::EntityBoxSize(*entity.level, *transform);
         }),
@@ -671,7 +672,7 @@ void LuaScriptSystem::RegisterEntityBindings(luau::state& lua) {
         "GetSector",
         [](const ScriptEntity& entity, const luau::this_state state) -> luau::object {
             const ComponentTransform* transform =
-                entity.level != nullptr ? entity.level->transforms.Get(entity.ownerID) : nullptr;
+                entity.IsValid() ? entity.level->transforms.Get(entity.ownerID) : nullptr;
 
             if (transform == nullptr || transform->sectorIndex < 0 ||
                 transform->sectorIndex >= static_cast<int>(entity.level->sectors.size()))
@@ -690,7 +691,7 @@ void LuaScriptSystem::RegisterEntityBindings(luau::state& lua) {
         [](const ScriptEntity& self, const luau::object& type, const luau::this_state state) -> luau::object {
             if (type.get_type() == luau::type::string) {
                 const std::string name = type.as<std::string>();
-                if (self.level == nullptr) return luau::make_object(state, luau::lua_nil);
+                if (!self.IsValid()) return luau::make_object(state, luau::lua_nil);
 
                 try {
                     return LuaScriptRuntime::AddEntityScript(*self.level, self.ownerID, name, state);

@@ -169,11 +169,6 @@ Game.LoadGame("slot1")       -- at the end of this frame; false if slot1 is empt
 | `Game.GetSaveGame(slot)` | table or `nil` | What the save says about itself (below), without loading it. |
 | `Game.GetSaveGames()` | list of tables | Every saved game, newest first. |
 
-The save file is written in the background while the game carries on. You never need to wait for it:
-from the next frame the functions above count the game as saved, and loading or deleting a slot that is
-still being written waits for it by itself. Collecting what goes into the save still happens within the
-frame, and takes longer the more entities and scripts the level has.
-
 A slot is a plain name, like `"slot1"` or `"autosave"`, with the same rules as
 [save file names](#file-names). The tables `GetSaveGame` and `GetSaveGames` return have:
 
@@ -187,6 +182,37 @@ A slot is a plain name, like `"slot1"` or `"autosave"`, with the same rules as
 
 Without code, the **Save Game** and **Load Game** dispatches do the same, with the slot (and the
 title) typed in.
+
+### How long saving takes
+
+Saving happens in two steps:
+
+1. **Within the frame**, the game copies the level and reads the state of every script. This is the
+   only part that holds the game up.
+2. **In the background**, on another thread, that copy becomes the save file while the game carries on.
+
+The first step takes longer the more entities and scripts the level has. Measured in Release builds
+on one computer (yours will differ):
+
+| Level | Entities | The game is held up for |
+|---|---|---|
+| The FPS kit's Level 1 | 237 | about 4 ms |
+| A big level | 495 | about 22 ms |
+
+A frame at 60 FPS lasts about 17 ms, so saving in a big level can still drop a frame or two. If that
+shows, save at a moment when it doesn't matter: a level's start, a checkpoint, a menu closing.
+Scripts that keep big tables add to it, so leave out what can be worked out again after loading.
+
+You never need to wait for the background step:
+
+- From the next frame, `HasSaveGame`, `GetSaveGame` and `GetSaveGames` count the game as saved.
+- Loading or deleting a slot that is still being written waits for it by itself.
+- Quitting, or stopping Play, waits until the file is on disk.
+- If the file can't be written (a full disk, for example), there is an error in the log and the slot
+  keeps the save it had before.
+
+`GetSaveGames` is quick right after a save too: the engine remembers what the new save says about
+itself and doesn't read the file back.
 
 ### What a saved game keeps
 

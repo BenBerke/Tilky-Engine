@@ -11,15 +11,23 @@
 -- so a button needs a Lua Signal event with that name as well as its click event.
 -- The selected button's entity ID is kept in Global.MenuSelected[Menu Tag].
 
+@tooltip "Tag that this picture and all of the menu's buttons have."
 public string menuTag = "Pause Menu"
+@tooltip "Sound of moving to another button."
 public string moveSound = "Sounds/World/lift stop.wav"
+@tooltip "First picture of the blinking skull."
 public string pictureOne = "UI/Pictures/M_SKULL1.png"
+@tooltip "Second picture of the blinking skull."
 public string pictureTwo = "UI/Pictures/M_SKULL2.png"
-public number gap = 0.008         -- space between the skull and the button, as a share of the screen
+@tooltip "Space between the skull and the button, as a share of the screen's width."
+public number gap = 0.008
 
-public number blinkSeconds = 0.229 -- the skull swaps pictures every 8 tics, as Doom's does
-public int startItem = 1           -- the button it starts on, counted from the top (Doom's skill list starts on the 3rd)
-public bool ignoreOpeningEnter = false -- Enter does nothing in the frame the menu appears, so the Enter that opened it doesn't also pick
+@tooltip "Seconds between the two pictures. Doom: 0.229 (8 tics)."
+public number blinkSeconds = 0.229
+@tooltip "The button it starts on, counted from the top."
+public int startItem = 1
+@tooltip "Enter does nothing in the frame the menu appears, so the Enter that opened it doesn't also pick something."
+public bool ignoreOpeningEnter = false
 
 local items = nil
 local selected = 1

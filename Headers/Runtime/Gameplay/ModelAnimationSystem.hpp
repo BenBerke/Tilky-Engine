@@ -28,7 +28,8 @@ namespace ModelAnimationSystem {
     };
 
     // Shows every animation's first clip and starts the ones with Play On
-    // Start. Call once the level's scripts have started.
+    // Start. Call once the level's scripts have started: one they told to
+    // play, pause or stop stays as it is.
     void Start(Level& level);
 
     // After scripts, before rendering. Calls and finishes fire at the end, in

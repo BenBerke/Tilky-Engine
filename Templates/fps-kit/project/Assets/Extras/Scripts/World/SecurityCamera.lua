@@ -3,8 +3,10 @@
 -- ONE JOB: turns a security camera slowly left and right. A Security Monitor shows what
 -- it sees. Turn the entity to aim it; Pitch on its Camera component tilts it.
 
-public number turn = 35                  -- degrees to each side
-public number seconds = 8                -- for a whole swing
+@tooltip "How far it turns to each side, in degrees."
+public number turn = 35
+@tooltip "Seconds for a whole swing, there and back."
+public number seconds = 8
 
 local time = 0
 local yaw = nil

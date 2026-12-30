@@ -34,7 +34,8 @@ namespace FlipbookSystem {
     };
 
     // Resets every flipbook, shows its first frame and starts the ones whose
-    // file has playOnStart. Call once the level's scripts have started.
+    // file has playOnStart. Call once the level's scripts have started: one
+    // they told to play, pause or stop stays as it is.
     void Start(Level& level);
 
     // After scripts, before rendering. Once every flipbook has been advanced,

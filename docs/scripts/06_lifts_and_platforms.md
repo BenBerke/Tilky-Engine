@@ -1,7 +1,7 @@
 # 06 - Lifts and Platforms
 
 Lifts, crushers, and floods are **sector scripts** that move a sector's *floor* or *ceiling*. For an ordinary Doom lift you
-don't need one: **Make Lift...**, in the **⋮** menu of a sector's floor, builds it with events and dispatches.
+don't need one: the **Make Lift...** button on a sector's floor builds it with events and dispatches.
 
 ```lua
 local f = sector:GetFloor(1)

@@ -15,19 +15,32 @@
 --   * Delete, while the menu's skull is on this row, deletes what is saved in it.
 -- The saving itself, once the menu has closed, is SaveGames.lua's.
 
-public string slot = "slot1"           -- the save file's name, as Game.SaveGame takes it
-public string mode = "load"            -- "save" or "load"
-public string menuTag = "Load Menu"    -- the menu's tag, the same as its MenuCursor's
-public string nameLabel = ""           -- the Text entity showing the level's name
-public string dateLabel = ""           -- the Text entity showing when it was saved
-public string prefix = ""              -- put before the name, e.g. "AUTO: " on the autosave row
+@tooltip "Name of the save this row is for."
+public string slot = "slot1"
+@tooltip "\"save\" or \"load\": what picking this row does."
+public string mode = "load"
+@tooltip "The menu's tag, the same as on its MenuCursor."
+public string menuTag = "Load Menu"
+@tooltip "Name of the Text entity that shows the level's name."
+public string nameLabel = ""
+@tooltip "Name of the Text entity that shows when it was saved."
+public string dateLabel = ""
+@tooltip "Put before the name, such as \"AUTO: \" on the autosave row."
+public string prefix = ""
+@tooltip "Size of the words."
 public number fontSize = 43.2          -- Classic HUD at 43.2: letters 8 of Doom's pixels tall
-public number margin = 0.006           -- space left and right of the words, as a share of the screen
+@tooltip "Space left and right of the words, as a share of the screen's width."
+public number margin = 0.006
+@tooltip "Sound of deleting a save."
 public string deleteSound = "Sounds/World/fast door close.wav"
+@tooltip "Sound when there is nothing to load."
 public string emptySound = "Sounds/Player/no way.wav"
 
+@tooltip "Color of the name when something is saved: red, green, blue and opacity, each 0 to 1."
 public Vector4 filledColor = Vector4(0.86, 0.1, 0.1, 1)
+@tooltip "Color of the words on an empty slot: red, green, blue and opacity, each 0 to 1."
 public Vector4 emptyColor = Vector4(0.45, 0.45, 0.45, 1)
+@tooltip "Color of the date: red, green, blue and opacity, each 0 to 1."
 public Vector4 dateColor = Vector4(0.7, 0.7, 0.7, 1)
 
 -- Classic HUD.ttf is 8 pixels tall at font size 43.2 on the kit's 320 x 200 screen,

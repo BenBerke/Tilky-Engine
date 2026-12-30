@@ -19,10 +19,15 @@
 -- Teleport Trigger prefab (Teleporter.lua) moves the player by itself and does
 -- not come through here.
 
-public bool monstersTelefrag = false -- Doom's MAP30: monsters kill what they land on
-public number freezeTime = 0.514     -- seconds the player can't move after it. Doom's: 18 tics
-public Entity fogPrefab = nil        -- the flash at both ends (empty = none)
-public number fogAhead = 20          -- the landing flash is this far in front. Doom's: 20
+@tooltip "Monsters kill what they land on, as on Doom's MAP30. Off: a monster can't teleport onto anything alive."
+public bool monstersTelefrag = false
+@tooltip "Seconds the player can't move after a teleport. Doom: 0.514 (18 tics)."
+public number freezeTime = 0.514
+@tooltip "Prefab of the flash at both ends. Empty: none."
+public Entity fogPrefab = nil
+@tooltip "How far in front of the landing spot its flash appears, in units. Doom: 20."
+public number fogAhead = 20
+@tooltip "Event variable that holds the player's health."
 public string healthVariable = "Health"
 
 local frozenFor = 0

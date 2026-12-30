@@ -77,7 +77,7 @@ function Update()
     elseif step == 119 then
         if GameTime.timeScale == 0 then step = 102; return end
         check("talk ends", count("Talk Box") == 0)
-        keys("LCtrl")
+        keys("Fire")
         left = 0.6
     elseif step == 120 then
         keys("")

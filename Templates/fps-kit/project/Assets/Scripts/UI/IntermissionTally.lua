@@ -7,14 +7,20 @@
 --
 -- It writes the Tally... variables, and PictureNumber.lua draws them.
 
+@tooltip "Sound that rattles while a number counts up."
 public string tickSound = "Sounds/Weapons/pistol.wav"
+@tooltip "Sound when a number is done."
 public string doneSound = "Sounds/World/barrel explode.wav"
 
 -- Doom's speeds (wi_stuff.c).
-public number percentPerSecond = 70   -- kills, items and secrets count up 2 a tic
-public number secondsPerSecond = 105  -- the time and par count up 3 seconds a tic
-public number tickSeconds = 0.114     -- the rattle: one shot every 4 tics
-public number pauseBetweenLines = 1   -- a second between lines (TICRATE)
+@tooltip "How fast kills, items and secrets count up, in percent per second. Doom: 70."
+public number percentPerSecond = 70
+@tooltip "How fast the time and par count up: seconds of time per real second. Doom: 105."
+public number secondsPerSecond = 105
+@tooltip "Seconds between two sounds of the rattle. Doom: 0.114 (4 tics)."
+public number tickSeconds = 0.114
+@tooltip "Seconds between two lines. Doom: 1."
+public number pauseBetweenLines = 1
 
 local lines = nil
 local current = 1

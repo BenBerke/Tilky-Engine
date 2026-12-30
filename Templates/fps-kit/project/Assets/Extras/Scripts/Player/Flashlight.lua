@@ -3,10 +3,15 @@
 -- ONE JOB: a flashlight that shines where the player looks. T turns it on and off.
 -- The light itself (its colour, range and width) is the Light on the Flashlight prefab.
 
+@tooltip "Untick to play without the flashlight."
 public bool hasFlashlight = true
+@tooltip "Key that turns the flashlight on and off."
 public Key toggleKey = Key.T
+@tooltip "The flashlight is already on when the level starts."
 public bool onAtStart = false
+@tooltip "Prefab with the light. Its color, range and width are on that prefab's Light component."
 public Entity lightPrefab = nil
+@tooltip "Sound of turning it on and off."
 public string sound = "Sounds/World/switch on.wav"
 
 local light = nil

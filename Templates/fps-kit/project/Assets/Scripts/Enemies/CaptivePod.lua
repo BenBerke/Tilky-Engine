@@ -13,6 +13,7 @@
 -- A_KeenDie does, so the signal comes then. The dead pod stays hanging, out of the
 -- way of shots.
 
+@tooltip "Lua Signal sent when the last pod with this same signal is dead. Pods with another name count separately."
 public string signal = "Captive Pods Freed"
 
 local lastAttacker = nil

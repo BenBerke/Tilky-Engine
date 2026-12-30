@@ -315,27 +315,29 @@ void LuaScriptSystem::RegisterMathBindings(luau::state &lua) {
         return std::tanh(value);
     });
 
-    math.set_function("DegToRad", [](const float value) -> float {
-        return value * Constants::DegToRad;
+    math.set_function("DegToRad", [](const double value) -> double {
+        return value * std::numbers::pi / 180.0;
     });
 
-    math.set_function("RadToDeg", [](const float value) -> float {
-        return value * Constants::RadToDeg;
+    math.set_function("RadToDeg", [](const double value) -> double {
+        return value * 180.0 / std::numbers::pi;
     });
 
     // =====================================
     //        Interpolation / ranges
     // =====================================
 
-    math.set_function("Clamp", [](const float value, const float minValue, const float maxValue) -> float {
-        return std::clamp(value, minValue, maxValue);
+    math.set_function("Clamp", [](const double value, const double minValue, const double maxValue) -> double {
+        // Not std::clamp: that mustn't be given a minValue above maxValue.
+        if (value < minValue) return minValue;
+        return value > maxValue ? maxValue : value;
     });
 
     math.set_function("Clamp01", [](const double value) -> double {
         return MathFunctions::Clamp01(value);
     });
 
-    math.set_function("Lerp", [](const float a, const float b, const float t) -> float {
+    math.set_function("Lerp", [](const double a, const double b, const double t) -> double {
         return std::lerp(a, b, t);
     });
 
@@ -343,8 +345,8 @@ void LuaScriptSystem::RegisterMathBindings(luau::state &lua) {
         return std::lerp(a, b, MathFunctions::Clamp01(t));
     });
 
-    math.set_function("InverseLerp", [](const float a, const float b, const float t) -> float {
-        return MathHelpers::InverseLerp(a, b, t);
+    math.set_function("InverseLerp", [](const double a, const double b, const double value) -> double {
+        return a == b ? 0.0 : (value - a) / (b - a);
     });
 
     math.set_function("Remap", [](const double value, const double inMin, const double inMax, const double outMin, const double outMax) -> double {
@@ -473,7 +475,8 @@ void LuaScriptSystem::RegisterMathBindings(luau::state &lua) {
         // Two args: int min to max
         [](const int min, const int max) -> int {
             if (min >= max) return min;
-            return min + (MathFunctions::XorShift32() % (max - min + 1));
+            const std::uint64_t count = static_cast<std::uint64_t>(static_cast<std::int64_t>(max) - min) + 1;
+            return static_cast<int>(min + static_cast<std::int64_t>(MathFunctions::XorShift32() % count));
         }
     ));
 

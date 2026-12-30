@@ -68,7 +68,7 @@ There are two ways to make one.
 2. In Entity Mode (**E**), right-click the trigger and find **Destination** under its **Teleporter** script.
 3. Click **Pick**, then click the destination on the map.
 
-**With a sector,** if you want a whole pad to teleport: draw the pad, choose **Make Teleporter...** in its floor's **⋮** menu, and
+**With a sector,** if you want a whole pad to teleport: draw the pad, click **Make Teleporter...** under its floor, and
 click the sector it should lead to. The player arrives in the middle of it, facing the way they were already facing.
 
 ## Bridges and pools

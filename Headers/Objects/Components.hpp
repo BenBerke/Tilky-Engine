@@ -1391,6 +1391,8 @@ struct ComponentFlipbook {
     // copy spawned during play, so it starts on its first update like the
     // level's own flipbooks did when the level started.
     bool started = false;
+    // Something told it to play, pause or stop: Play On Start leaves it alone.
+    bool controlled = false;
 
     bool ownerEnabled = true; // runtime copy of the owner's Entity::enabled, see Level::ApplyEntityEnabled
 };
@@ -1447,6 +1449,8 @@ struct ComponentModelAnimation {
     // Play On Start has been applied, or a script took charge first. False on
     // a copy spawned during play, so it starts on its first update.
     bool started = false;
+    // Something told it to play, pause or stop: Play On Start leaves it alone.
+    bool controlled = false;
 
     bool poseDirty = true;
     bool blendRequested = false; // ease into the clip from shownPose

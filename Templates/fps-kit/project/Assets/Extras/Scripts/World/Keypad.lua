@@ -4,15 +4,24 @@
 -- Hide the code in a Note somewhere. Type with the number keys, Backspace takes one away,
 -- Enter tries it, E or Escape leaves. The Interact Ray event on the prefab calls Open.
 
+@tooltip "The right code. Digits only."
 public string code = "1234"
-public Sector door = nil                 -- a closed sector (its ceiling on its floor). It opens like a door
+@tooltip "A closed sector (its ceiling on its floor) that opens like a door. Empty: only the Lua Signal is sent."
+public Sector door = nil
+@tooltip "How fast the door opens, in units per second."
 public number doorSpeed = 140
+@tooltip "Lua Signal sent when the right code is entered."
 public string openSignal = "Keypad Opened"
+@tooltip "Text above the numbers."
 public string hint = "Enter the code"
+@tooltip "Sound of each key."
 public string typeSound = "Sounds/FX/typing.wav"
+@tooltip "Sound of a wrong code."
 public string wrongSound = "Sounds/Player/no way.wav"
+@tooltip "Sound of the right code."
 public string rightSound = "Sounds/World/switch on.wav"
-public Texture openPicture = nil         -- what it looks like once it's open
+@tooltip "What the keypad looks like once it's open. Empty: it doesn't change."
+public Texture openPicture = nil
 
 local DIGITS = { [0] = { Key.Alpha0, Key.Keypad0 }, { Key.Alpha1, Key.Keypad1 }, { Key.Alpha2, Key.Keypad2 },
                  { Key.Alpha3, Key.Keypad3 }, { Key.Alpha4, Key.Keypad4 }, { Key.Alpha5, Key.Keypad5 }, { Key.Alpha6, Key.Keypad6 },

@@ -1,4 +1,4 @@
-# Directives: @editor, @export and @define
+# Directives: @editor, @export, @define and @tooltip
 
 Directives are lines that start with `@`. They change a script before it runs:
 
@@ -7,6 +7,7 @@ Directives are lines that start with `@`. They change a script before it runs:
 | [`@editor`](#editor-and-export) ... `@end` | The lines in between only exist in the editor (and in Play). Export removes them from the game. |
 | [`@export`](#editor-and-export) ... `@end` | The lines in between only exist in the exported game. The editor and Play skip them. |
 | [`@define NAME VALUE`](#define) | Every `NAME` after this line becomes `VALUE`, in this script only. |
+| [`@tooltip "text"`](#tooltip) | Shows the text when the mouse is over the next public field in the inspector. |
 
 ```lua
 @define MAX_AMMO 200
@@ -131,6 +132,32 @@ These are errors:
 | `@define end 1` | Lua keywords can't be redefined. |
 | A name defined twice | Each name is defined once per script. |
 | `@define NAME` | The value is missing. |
+
+## @tooltip
+
+```lua
+@tooltip "How fast the player walks, in units per second"
+public number speed = 40
+
+@tooltip "Damage per hit."
+@tooltip "Armor halves it."
+expose int damage = 10
+```
+
+Hover the field in the inspector (of an entity, a sector or a prefab) to see the text. The script
+editor shows it too: hover the field's name, or select it in autocomplete, also from another script
+(`GetScript("Health").maxHealth`).
+
+- It belongs to the `public` or `expose` variable declared next. Only empty lines, comments and
+  other directives can be in between; anything else is an error.
+- Several `@tooltip` lines above one field are one line of text each. `\n` in the text starts a
+  new line as well, and long lines wrap.
+- The text goes in `"` or `'` quotes. Write `\"` for a quote inside it.
+- A list or dictionary shows it on its name, not on its rows.
+- The name always shows it. A value with help of its own, such as the entity picker, shows that instead.
+- Exported games don't contain the texts.
+
+In [Visual Scripting](VisualScripting.md), a public variable has a **Tooltip** box instead.
 
 ## In the script editor
 

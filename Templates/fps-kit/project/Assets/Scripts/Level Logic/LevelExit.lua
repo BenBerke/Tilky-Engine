@@ -15,7 +15,8 @@
 --     Global.ExitLevel = "E1M9"     -- or nil for the next listed level
 --     Game.Signal("Exit Level")     -- shows the Intermission
 
-public string level = ""   -- empty: the next level in the list
+@tooltip "Name of the level to go to, as in Project Settings > Levels. Empty: the next one in that list."
+public string level = ""
 
 public function Exit()
     Global.ExitLevel = level ~= "" and level or nil

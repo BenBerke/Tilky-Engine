@@ -84,7 +84,7 @@ function Update()
         entity.camera.yaw = 0
         entity.camera.pitch = r.pitch
         if time < 0.05 then shotsBefore = hits end
-        if time > 0.3 and time < 0.4 then keys = "LCtrl" end
+        if time > 0.3 and time < 0.4 then keys = "Fire" end
         if time > 1.5 then
             local got = hits - shotsBefore
             if r.expectHit then check(r.name .. ": hit", got > 0, got .. " hits")

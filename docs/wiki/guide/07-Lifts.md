@@ -19,7 +19,7 @@ waits for you to step on, and goes back up.
    the ledge.
 3. Draw a sector in the gap, 128 wide and touching both rooms. Give it the same heights as the ledge, and name it
    `My Lift`.
-4. Click the **⋮** on its **Floor 1** header and choose **Make Lift...**
+4. Under **Floor 1**, click **Make Lift...**
 5. Leave **Motion** on **Down, Wait, Up**.
 6. Choose what sets it off:
    - **Use Its Walls:** pressing **E** on its side brings it down. Tick this.

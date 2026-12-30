@@ -214,6 +214,12 @@ c = once(c, """void TextEditor::Transactions::add(const std::shared_ptr<Transact
 	version++;
 """, 'merge typing')
 
+# 7. Markers and squiggles keep their own message when lines are deleted:
+#    upstream stores the new index in a bool, so the third and later ones mix up.
+old_index = '\t\t\tbool index = 0;'
+if c.count(old_index) != 2: sys.exit(f'compress index sites: {c.count(old_index)}')
+c = c.replace(old_index, '\t\t\tsize_t index = 0; // Tilky: was bool, which mixed up the third and later ones')
+
 h = once(h, '//\tTextEditor - A syntax highlighting text editor for Dear ImGui.',
          '//\tTextEditor - A syntax highlighting text editor for Dear ImGui.\n'
          '//\n//\tTilky: vendored from github.com/goossens/ImGuiColorTextEdit (22dd074, 2026-12-14)\n'

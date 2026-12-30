@@ -56,6 +56,10 @@ namespace {
 
         CompileResult Run() {
             Line(INVALID_ID, "-- Made from blocks. Changes made here are lost.");
+            usesTable = std::ranges::any_of(graph.blocks | std::views::values, [](const Block& block) {
+                const BlockDef* def = FindBlockDef(block.def);
+                return !block.disabled && def && def->code.find("table.") != std::string::npos;
+            });
             Variables();
 
             std::unordered_set<BlockId> off; // disabled, by themselves or by what they are in
@@ -83,7 +87,7 @@ namespace {
                     Fail(block.id, -1, isFunction ? "duplicate_function" : "duplicate_event", name);
                     continue;
                 }
-                if (isFunction && (IsReserved(name) || std::ranges::find(graph.variables, name, &Variable::name) != graph.variables.end())) {
+                if (isFunction && (IsTaken(name) || std::ranges::find(graph.variables, name, &Variable::name) != graph.variables.end())) {
                     Fail(block.id, 0, "function_name", name);
                     continue;
                 }
@@ -111,6 +115,9 @@ namespace {
         bool inFunction = false; // where a return can give a value back
         int indent = 0;
         int loops = 0; // how many a break could be for
+        bool usesTable = false; // Luau's own table functions, by the list blocks
+
+        [[nodiscard]] bool IsTaken(const std::string& name) const { return IsReserved(name) || (usesTable && name == "table"); }
 
         // `enum` needs its options written out, which there is no place for.
         static bool IsFieldType(const std::string& type) {
@@ -152,7 +159,7 @@ namespace {
                     Fail(INVALID_ID, -1, "variable_type", variable.name);
                     continue;
                 }
-                if (!IsIdentifier(variable.name) || IsReserved(variable.name) || !names.insert(variable.name).second) {
+                if (!IsIdentifier(variable.name) || IsTaken(variable.name) || !names.insert(variable.name).second) {
                     Fail(INVALID_ID, -1, "variable_name", variable.name);
                     continue;
                 }
@@ -180,6 +187,7 @@ namespace {
                     value = StartingValue(*type, *variable.startsAs);
                 }
 
+                if (variable.isPublic && !variable.tooltip.empty()) Line(INVALID_ID, "@tooltip " + Quoted(variable.tooltip));
                 if (variable.isPublic) Line(INVALID_ID, "public " + variable.type + " " + variable.name + (value.empty() ? "" : " = " + value));
                 else {
                     if (value.empty()) value = EmptyValue(InputType(graph, VariableRef{variable.id}));
@@ -243,7 +251,7 @@ namespace {
         void AddLocals(const Block& block) {
             for (const ValueDef& value : ValuesOf(block)) {
                 std::string written = value.name;
-                while (IsReserved(written) || functions.contains(written) || std::ranges::find(graph.variables, written, &Variable::name) != graph.variables.end()
+                while (IsTaken(written) || functions.contains(written) || std::ranges::find(graph.variables, written, &Variable::name) != graph.variables.end()
                        || std::ranges::find(scope, written, &Local::written) != scope.end()) written += "_";
                 scope.push_back({block.id, value.name, written});
             }

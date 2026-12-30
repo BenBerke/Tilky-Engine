@@ -103,6 +103,10 @@ namespace {
         // every script that has one, once, to make them.
         std::vector<std::pair<std::string, std::string>> classes;
 
+        // Global variables its instances started with. One a script set to
+        // nil since is saved as nil, or loading would bring it back.
+        std::unordered_set<std::string> startingGlobals;
+
         fs::file_time_type lastWriteTime {};
         std::uint64_t schemaHash = 0;
 
@@ -989,6 +993,15 @@ namespace {
 
     luau::environment MakeScriptEnvironment() { return {lua, luau::create, classGlobals}; }
 
+    // What the engine puts into every script's environment, never saved.
+    bool IsInjectedEnvName(const std::string_view name) {
+        static const std::unordered_set<std::string_view> names = {
+            "entity", "sector", "Global", "Invoke", "InvokeReal", "InvokeFrame", "InvokeRepeating",
+            "CancelInvoke", "IsInvoking"
+        };
+        return names.contains(name);
+    }
+
     // Runs a script's top level. Its class blocks need to know which
     // environment they run in; a top level can make another script run its own.
     luau::protected_function_result RunTopLevel(const luau::protected_function& script, const luau::environment& environment) {
@@ -1324,6 +1337,20 @@ namespace {
             }
         }
 
+        if (assetIt != scriptAssets.end()) {
+            lua_State* L = lua.lua_state();
+            instance.environment.push(L);
+            lua_pushnil(L);
+            while (lua_next(L, -2) != 0) {
+                if (lua_type(L, -2) == LUA_TSTRING && lua_type(L, -1) != LUA_TFUNCTION) {
+                    const char* name = lua_tostring(L, -2);
+                    if (!IsInjectedEnvName(name)) assetIt->second.startingGlobals.insert(name);
+                }
+                lua_pop(L, 1);
+            }
+            lua_pop(L, 1);
+        }
+
         for (const LifecycleCallback& callback : LifecycleCallbacks())
             if (CallbackAppliesTo(callback.doc.owner, ownerKind))
                 instance.*callback.function = GetOptionalScriptFunction(instance.environment, callback.doc.name.c_str(), assetId);
@@ -1438,6 +1465,8 @@ namespace {
                 -- that declare them. The same script attached to an entity runs
                 -- its class blocks again; those go into a throwaway table.
                 local defining = false
+                -- Class names of the running script that another script's class has.
+                local taken = {}
                 local function nothing() end
                 local throwaway = setmetatable({}, {__mode = "k"})
                 -- The environment of the script whose top level is running.
@@ -1449,7 +1478,7 @@ namespace {
                 end
 
                 local function begin(name, baseName, isAbstract)
-                    if not defining then
+                    if not defining or taken[name] then
                         -- So `function Name.Count()` outside the class doesn't
                         -- replace the real one with this copy's version. Removed
                         -- again once the file ran (EndAttachedRun).
@@ -1566,7 +1595,10 @@ namespace {
                     return problems
                 end
 
-                local function setDefining(on) defining = on end
+                local function setDefining(on, takenNames)
+                    defining = on
+                    taken = takenNames or {}
+                end
 
                 -- After an attached copy's file ran: its class names see the real
                 -- classes again.
@@ -1688,7 +1720,6 @@ namespace {
 
         classScriptEnvironments.clear();
         const luau::protected_function setDefining = classRuntime["setDefining"];
-        setDefining(true);
         for (ScriptAsset* script : order) {
             const LoadedChunk chunk = LoadScriptChunk(*script);
             if (!chunk.function) {
@@ -1697,7 +1728,13 @@ namespace {
             }
 
             luau::environment environment = MakeScriptEnvironment();
+            luau::table taken = lua.create_table();
+            for (const auto& [name, base] : script->classes)
+                if (owner[name] != script) taken[name] = true;
+            setDefining(true, taken);
             const luau::protected_function_result result = RunTopLevel(*chunk.function, environment);
+            const luau::protected_function endAttachedRun = classRuntime["endAttachedRun"];
+            endAttachedRun(environment);
             if (!result.valid()) {
                 const luau::error error = result;
                 // The whole file runs here once, with no entity or sector, to make
@@ -2356,6 +2393,10 @@ void LuaScriptSystem::Update(Level& level) {
             fixedUpdateAccumulator -= fixedTimeStep;
             ++fixedSteps;
         }
+
+        // Behind by more than that (a stall): the rest is dropped, or the
+        // next frames would run it all at five steps each.
+        if (fixedUpdateAccumulator >= fixedTimeStep) fixedUpdateAccumulator = std::fmod(fixedUpdateAccumulator, fixedTimeStep);
     }
 
     {
@@ -2939,7 +2980,7 @@ const std::string* LuaScriptSystem::GetScriptLoadError(const std::string& fileNa
 // written as one graph, so a table two scripts (or Global) hold stays one
 // table after loading.
 //
-// A saved value is plain JSON for nil, booleans, numbers and strings, and an
+// A saved value is plain JSON for nil, booleans, finite numbers and strings, and an
 // object for the rest:
 //   {"t": n}           the n-th table of the graph
 //   {"n": path}        something that is there again when the save loads,
@@ -2955,15 +2996,6 @@ const std::string* LuaScriptSystem::GetScriptLoadError(const std::string& fileNa
 
 namespace {
     using json = nlohmann::json;
-
-    // Env values the engine puts there, never saved.
-    bool IsInjectedEnvName(const std::string_view name) {
-        static const std::unordered_set<std::string_view> names = {
-            "entity", "sector", "Global", "Invoke", "InvokeReal", "InvokeFrame", "InvokeRepeating",
-            "CancelInvoke", "IsInvoking"
-        };
-        return names.contains(name);
-    }
 
     json OwnerPath(const char* kind, const ScriptInstance& instance, const std::string& name) {
         return json::array({kind, static_cast<int>(instance.ownerKind), instance.ownerID, instance.instanceID, name});
@@ -3212,12 +3244,34 @@ namespace {
         return handle;
     }
 
+    // One kept from an earlier level reaches nothing, and its ID can be
+    // something else's in this level.
+    template <typename Handle>
+    ID SavedOwner(const Handle& handle) {
+        return handle.level != nullptr && handle.level->IsEntityHandleCurrent(handle.ownerID, handle.epoch) ? handle.ownerID : INVALID_ID;
+    }
+
+    // JSON has no words for infinity and NaN.
+    json NumberJson(const double number) {
+        if (std::isnan(number)) return "nan";
+        if (std::isinf(number)) return number > 0.0 ? "inf" : "-inf";
+        return number;
+    }
+
+    double NumberFrom(const json& value) {
+        if (value.is_number()) return value.get<double>();
+        if (value == "nan") return std::numeric_limits<double>::quiet_NaN();
+        if (value == "inf") return std::numeric_limits<double>::infinity();
+        if (value == "-inf") return -std::numeric_limits<double>::infinity();
+        return 0.0;
+    }
+
     // Handles to one component of an entity, saved as owner + instance.
     template <typename Handle>
     bool EncodeInstanceHandle(lua_State* L, const int index, const char* kind, json& out) {
         if (!luau::stack::check<Handle>(L, index)) return false;
         const Handle& handle = luau::stack::get<Handle>(L, index);
-        out = HandleJson(handle.level, {{"u", kind}, {"id", handle.ownerID}, {"inst", handle.instanceID}});
+        out = HandleJson(handle.level, {{"u", kind}, {"id", SavedOwner(handle)}, {"inst", handle.instanceID}});
         return true;
     }
 
@@ -3237,12 +3291,13 @@ namespace {
                 case LUA_TBOOLEAN: return json(lua_toboolean(L, at) != 0);
                 case LUA_TNUMBER: {
                     const double number = lua_tonumber(L, at);
+                    if (!std::isfinite(number)) return json{{"u", "Number"}, {"v", NumberJson(number)}};
                     if (std::abs(number) <= 9007199254740992.0 && std::floor(number) == number) return json(static_cast<std::int64_t>(number));
                     return json(number);
                 }
                 case LUA_TVECTOR: {
                     const float* v = lua_tovector(L, at);
-                    return json{{"u", "Vector3"}, {"v", {v[0], v[1], v[2]}}};
+                    return json{{"u", "Vector3"}, {"v", {NumberJson(v[0]), NumberJson(v[1]), NumberJson(v[2])}}};
                 }
                 case LUA_TSTRING: {
                     size_t length = 0;
@@ -3312,19 +3367,19 @@ namespace {
 
             if (luau::stack::check<Vector2>(L, at)) {
                 const Vector2 v = luau::stack::get<Vector2>(L, at);
-                return json{{"u", "Vector2"}, {"v", {v.x, v.y}}};
+                return json{{"u", "Vector2"}, {"v", {NumberJson(v.x), NumberJson(v.y)}}};
             }
             if (luau::stack::check<Vector4>(L, at)) {
                 const Vector4 v = luau::stack::get<Vector4>(L, at);
-                return json{{"u", "Vector4"}, {"v", {v.x, v.y, v.z, v.w}}};
+                return json{{"u", "Vector4"}, {"v", {NumberJson(v.x), NumberJson(v.y), NumberJson(v.z), NumberJson(v.w)}}};
             }
             if (luau::stack::check<ScriptEntity>(L, at)) {
                 const ScriptEntity& handle = luau::stack::get<ScriptEntity>(L, at);
-                return HandleJson(handle.level, {{"u", "Entity"}, {"id", handle.ownerID}});
+                return HandleJson(handle.level, {{"u", "Entity"}, {"id", SavedOwner(handle)}});
             }
             if (luau::stack::check<ScriptBehaviourRef>(L, at)) {
                 const ScriptBehaviourRef& ref = luau::stack::get<ScriptBehaviourRef>(L, at);
-                return HandleJson(ref.level, {{"u", "Script"}, {"id", ref.ownerID}, {"inst", ref.instanceID}});
+                return HandleJson(ref.level, {{"u", "Script"}, {"id", SavedOwner(ref)}, {"inst", ref.instanceID}});
             }
             if (luau::stack::check<ScriptSector>(L, at)) {
                 const ScriptSector& handle = luau::stack::get<ScriptSector>(L, at);
@@ -3340,11 +3395,11 @@ namespace {
             }
             if (luau::stack::check<ScriptTransform>(L, at)) {
                 const ScriptTransform& handle = luau::stack::get<ScriptTransform>(L, at);
-                return HandleJson(handle.level, {{"u", "Transform"}, {"id", handle.ownerID}});
+                return HandleJson(handle.level, {{"u", "Transform"}, {"id", SavedOwner(handle)}});
             }
             if (luau::stack::check<ScriptUITransform>(L, at)) {
                 const ScriptUITransform& handle = luau::stack::get<ScriptUITransform>(L, at);
-                return HandleJson(handle.level, {{"u", "UITransform"}, {"id", handle.ownerID}});
+                return HandleJson(handle.level, {{"u", "UITransform"}, {"id", SavedOwner(handle)}});
             }
 
             json out;
@@ -3497,18 +3552,23 @@ namespace {
                 const auto v = value.find("v");
                 return v != value.end() && v->is_array() && v->size() == size;
             };
+            const auto part = [&](const std::size_t i) { return static_cast<float>(NumberFrom(value["v"][i])); };
+
+            if (kind == "Number") {
+                lua_pushnumber(L, NumberFrom(value.value("v", json())));
+                return true;
+            }
 
             if (kind == "Vector2" && vector(2)) {
-                luau::stack::push(L, Vector2{value["v"][0].get<float>(), value["v"][1].get<float>()});
+                luau::stack::push(L, Vector2{part(0), part(1)});
                 return true;
             }
             if (kind == "Vector3" && vector(3)) {
-                luau::stack::push(L, Vector3{value["v"][0].get<float>(), value["v"][1].get<float>(), value["v"][2].get<float>()});
+                luau::stack::push(L, Vector3{part(0), part(1), part(2)});
                 return true;
             }
             if (kind == "Vector4" && vector(4)) {
-                luau::stack::push(L, Vector4{value["v"][0].get<float>(), value["v"][1].get<float>(),
-                                            value["v"][2].get<float>(), value["v"][3].get<float>()});
+                luau::stack::push(L, Vector4{part(0), part(1), part(2), part(3)});
                 return true;
             }
 
@@ -3651,6 +3711,12 @@ json LuaScriptSystem::CaptureSavedState(Level& level) {
             }
             lua_pop(L, 1);
         }
+        if (const auto asset = scriptAssets.find(instance.scriptId); asset != scriptAssets.end())
+            for (const std::string& name : asset->second.startingGlobals) {
+                lua_pushlstring(L, name.data(), name.size());
+                if (lua_rawget(L, envIndex) == LUA_TNIL) env.push_back(json::array({name, nullptr}));
+                lua_pop(L, 1);
+            }
         lua_pop(L, 1);
         saved["env"] = std::move(env);
 

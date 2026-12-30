@@ -6,9 +6,12 @@
 -- level, but a field on the placed prefab can. (Sectors have a Make Teleporter
 -- button too. It needs no prefab or script, but you draw a sector for each pad.)
 
+@tooltip "The Teleport Destination in this level that the player is sent to."
 public Entity destination = nil
+@tooltip "Sound of the teleport."
 public string sound = "Sounds/World/teleport.wav"
-public Entity fogPrefab = nil     -- the flash at both ends
+@tooltip "Prefab of the flash at both ends. Empty: none."
+public Entity fogPrefab = nil
 
 local function Fog(position)
     if fogPrefab ~= nil then Game.CreateEntity(fogPrefab, position) end

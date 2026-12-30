@@ -318,10 +318,15 @@
             "id": 2147483702,
             "name": "HasServicePistol",
             "value": 1.0
+        },
+        {
+            "id": 2147483703,
+            "name": "SpareAmmo",
+            "value": -1.0
         }
     ],
     "formatVersion": 1,
-    "nextEventVariableId": 55,
+    "nextEventVariableId": 56,
     "nextTagId": 57,
     "postShaders": {
         "defaultStack": [

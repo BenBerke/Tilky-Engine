@@ -56,6 +56,7 @@ These are in **Project Settings > Global Event Variables**. "Global" means they 
 | `Bullets`, `Shells`, `Rockets`, `Cells`, `Grenades` | Ammo |
 | `MaxBullets` and so on | The most ammo the player can carry |
 | `CurrentAmmo` | The ammo of the weapon in hand, for the HUD |
+| `SpareAmmo` | What that weapon has left to load, for the HUD. -1 if it doesn't reload |
 | `HasPistol`, `HasShotgun` and so on | 1 if the player owns that weapon |
 | `HasBackpack` | 1 if the player found a Backpack |
 | `HasRedKey`, `HasBlueKey`, `HasYellowKey` | 1 if the player has that key |

@@ -18,18 +18,28 @@
 --        - then the event calls the player's "Take Damage" dispatch.
 --      That's how melee and bullet enemies, and toxic floors, do it.
 
+@tooltip "Event variable that holds the player's health."
 public string healthVariable = "Health"
+@tooltip "Event variable that holds the player's armor."
 public string armorVariable = "Armor"
-public string armorTypeVariable = "ArmorType"     -- 0 none, 1 green, 2 blue
+@tooltip "Event variable that holds the kind of armor: 0 none, 1 green, 2 blue."
+public string armorTypeVariable = "ArmorType"
+@tooltip "Event variable that holds the damage the player's \"Take Damage\" dispatch takes away."
 public string incomingVariable = "IncomingDamage"
+@tooltip "Event variable that isn't 0 while the player can't be hurt (the Invulnerability power-up)."
 public string godModeVariable = "Invulnerable"    -- not 0: nothing hurts (the iddqd cheat sets Global.GodMode, see Cheats.lua)
-public string skillVariable = "Skill"             -- skill 1 (Please Don't Kill Me!) halves every hit, as Doom's easiest does
+@tooltip "Event variable that holds the skill level. Skill 1 halves every hit."
+public string skillVariable = "Skill"
 
-public number greenArmorAbsorbs = 0.333           -- share of each hit armour takes
+@tooltip "How much of each hit green armor takes, 0 to 1. Doom: a third."
+public number greenArmorAbsorbs = 0.333
+@tooltip "How much of each hit blue armor takes, 0 to 1. Doom: half."
 public number blueArmorAbsorbs = 0.5
 
+@tooltip "Sound when the player is hurt."
 public string painSound = "Sounds/Player/pain.wav"
-public number painSoundGap = 0.5                  -- seconds between pain sounds
+@tooltip "Seconds before the pain sound can play again."
+public number painSoundGap = 0.5
 
 local lastPainSound = -100
 

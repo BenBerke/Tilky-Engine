@@ -19,20 +19,34 @@
 --
 -- The Interact Ray event on the prefab calls Talk.
 
-public string speaker = ""               -- the name above the text. Empty: none
-public Texture portrait = nil            -- a picture beside the text. Empty: none
+@tooltip "The name above the text. Empty: none."
+public string speaker = ""
+@tooltip "A picture beside the text. Empty: none."
+public Texture portrait = nil
+@tooltip "The talk, one row for each thing said. Rows starting with > # -> = + $ ! or @ do something instead: see the top of Conversation.lua."
 public string[] lines = {"..."}
-public Entity[] items = {}               -- prefabs the talk can hand over with "+"
-public bool showMoney = false            -- shows the player's Money while talking
+@tooltip "Prefabs the talk can hand over with a row like \"+ Medikit\"."
+public Entity[] items = {}
+@tooltip "Shows the player's money during the talk."
+public bool showMoney = false
 
-public Key nextKey = Key.E               -- also Enter and the left mouse button
-public number letterDelay = 0.025        -- seconds for each letter. 0: all at once
+@tooltip "Key that goes on. Enter and the left mouse button always do too."
+public Key nextKey = Key.E
+@tooltip "Seconds for each letter. 0: the whole text at once."
+public number letterDelay = 0.025
+@tooltip "Sound while the text types itself out. Empty: silent."
 public string typingSound = "Sounds/FX/typing.wav"
+@tooltip "Sound when the talk opens. Empty: silent."
 public string openSound = ""
+@tooltip "Color of the box: red, green, blue and opacity, each 0 to 1."
 public Vector4 boxColor = Vector4(0.03, 0.04, 0.06, 0.88)
+@tooltip "Color of the text: red, green, blue and opacity, each 0 to 1."
 public Vector4 textColor = Vector4(1, 1, 1, 1)
+@tooltip "Size of the letters. With bigger letters, lower Letters In Row."
 public number textSize = 34
-public int lettersInRow = 37             -- fewer for a bigger Text Size
+@tooltip "How many letters fit in one row before the text wraps. Lower it for a bigger Text Size."
+public int lettersInRow = 37
+@tooltip "Event variable that holds the player's money."
 public string moneyVariable = "Money"
 
 local shown = {}          -- the pieces on the screen

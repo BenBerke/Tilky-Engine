@@ -11,9 +11,12 @@
 --
 -- Getting up again (an Arch-vile) is the job of Monsters/Monster.lua.
 
-public number fallAcceleration = 1225 -- units per second, each second. Doom's gravity: 1 unit a tic, each tic
-public number slideFriction = 0.90625  -- a sliding body keeps this share of its speed each tic (Doom's friction)
-public number slideStepHeight = 24     -- a sliding body gets up steps this high, and no higher (Doom's)
+@tooltip "How fast the body falls: units per second gained each second. Doom: 1225."
+public number fallAcceleration = 1225
+@tooltip "How much of its speed a sliding body keeps each tic, 0 to 1. Lower stops sooner. Doom: 0.90625."
+public number slideFriction = 0.90625
+@tooltip "The highest step a sliding body gets up, in units. Doom: 24."
+public number slideStepHeight = 24
 
 local dead = false
 local fallSpeed = 0

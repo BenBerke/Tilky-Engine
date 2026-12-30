@@ -21,7 +21,7 @@ The kit comes with a small game. Play it before you build anything, to see what 
 |---|---|
 | **W A S D** | Move. You run by default; hold **Left Shift** to walk. |
 | **Mouse** | Look |
-| **Left click** or **Left Ctrl** | Shoot |
+| **Left click** | Shoot |
 | **E** | Use: open doors, press switches |
 | **Space** | Jump |
 | **1** to **7** | Change weapon |

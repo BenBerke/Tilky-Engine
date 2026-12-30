@@ -9,11 +9,16 @@
 -- To make a sector a liquid, give it the tag Liquid and one of Water, Nukage or Lava.
 -- Fx.lua does the splash. Grenades tell it themselves, because they have no collider.
 
-public number watchRadius = 1680    -- things further from the player than this stay quiet
+@tooltip "Things further from the player than this make no splashes, in units."
+public number watchRadius = 1680
+@tooltip "How often it looks for things in liquids, per second."
 public number checksPerSecond = 10
-public number wadeSpeed = 100       -- slower than this it makes no wading splashes
-public number wadeGap = 0.35        -- seconds between wading splashes
-public number surfaceReach = 6      -- this close above the floor counts as in it
+@tooltip "Slower than this, a thing makes no wading splashes. In units per second."
+public number wadeSpeed = 100
+@tooltip "Seconds between two wading splashes of the same thing."
+public number wadeGap = 0.35
+@tooltip "A thing this close above a liquid counts as in it, in units."
+public number surfaceReach = 6
 
 local wait = 0
 local wading = {}       -- entity id -> seconds until its next wading splash

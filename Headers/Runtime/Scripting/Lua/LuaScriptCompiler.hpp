@@ -67,12 +67,15 @@
 //     @export            -- lines up to @end only exist in the exported game
 //     @end
 //     @define NAME VALUE -- every later NAME in this script becomes VALUE
+//     @tooltip "text"    -- what hovering the field declared next shows
 //
 // Blocks don't nest. @define is a plain word swap for this script only: the
 // whole identifier NAME, outside strings and comments, from the next line on.
 // VALUE is the rest of the line (a trailing `--` comment is dropped). There
 // are no macros and no conditions. A `@` line inside a long string or long
 // comment is text, not a directive. Lines a block removes become empty lines.
+// @tooltip goes above a `public` or `expose` variable, with only blank lines,
+// comments and directives between them; several of them are one line each.
 //
 // Classes. Any script can declare classes at its top level, next to its
 // public fields and callbacks. When the game starts, every script with a class
@@ -144,6 +147,7 @@ namespace LuaScriptCompiler {
         std::string name;
         int line = 0;
         bool hidden = false;  // `hidden public`: reachable from scripts, not shown in the Inspector
+        std::string tooltip;  // from the @tooltip lines above it
     };
 
     struct ClassFieldInfo {

@@ -15,7 +15,7 @@ Reference pages for everything you can place in a level and everything a Lua scr
 - [Callback Functions](CallbackFunctions.md) lists every function the engine calls on your
   scripts, when it calls it and in what order.
 - [Directives](Directives.md): `@editor` / `@export` blocks for code only the editor or only the
-  exported game gets, and `@define` for named values.
+  exported game gets, `@define` for named values, and `@tooltip` to explain a field in the inspector.
 - [Classes](Classes.md): `class`, `inherits`, `new` and `super`, for objects with fields and
   methods, Java-style.
 

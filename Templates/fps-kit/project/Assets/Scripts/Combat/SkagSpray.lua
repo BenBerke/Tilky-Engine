@@ -12,20 +12,30 @@
 --
 -- Why this is a script: dispatches can't fan out tracers or roll damage.
 
-public int tracers = 40            -- Doom: 40
-public number arc = 90             -- degrees, centred on the way the ball flew
-public number reach = 1024         -- how far each tracer goes. Doom: 16 * 64
-public number delay = 0.229        -- seconds after the burst. Doom: 8 tics, its second frame
-public int rolls = 15              -- each hit is this many rolls of 1 to 8. Doom: 15
-public number aimSlope = 0.625     -- how far up or down a tracer finds monsters, per unit ahead. Doom: 100/160
-public Entity splashPrefab = nil   -- drawn on every monster a tracer hits
-public number scorchRadius = 64    -- burn marks where the ball burst
+@tooltip "How many invisible tracers fan out. Doom: 40."
+public int tracers = 40
+@tooltip "How wide they fan out, in degrees, centered on the way the ball flew."
+public number arc = 90
+@tooltip "How far each tracer goes, in units. Doom: 1024."
+public number reach = 1024
+@tooltip "Seconds from the burst to the tracers. Doom: 0.229 (8 tics)."
+public number delay = 0.229
+@tooltip "Each hit is this many rolls of 1 to 8 damage. Doom: 15."
+public int rolls = 15
+@tooltip "How far up or down a tracer finds monsters, for each unit ahead. Doom: 0.625."
+public number aimSlope = 0.625
+@tooltip "Prefab shown on every monster a tracer hits."
+public Entity splashPrefab = nil
+@tooltip "How far around the burst the burn marks and debris reach, in units. 0: none."
+public number scorchRadius = 64
+@tooltip "How hard the burst shakes the view up close. 0: not at all."
 public number shakeStrength = 0.8
 
 local owner = nil
 local direction = nil
 local timer = 0
 local done = false
+local power = 1 -- damage multiplier: more than 1 for a charged shot
 
 -- Radius and height of a body, from its collider and Transform scale.
 local function BodySize(target)
@@ -103,14 +113,14 @@ local function Spray()
                 local splash = Game.CreateEntity(splashPrefab)
                 splash.transform.position = hit.entity.transform.position + Vector3(0, hit.height * 0.25, 0)
             end
-            Global.ApplyDamage(hit.entity, damage, owner)
+            Global.ApplyDamage(hit.entity, math.floor(damage * power + 0.5), owner)
         end
     end
 end
 
 function Start()
     local orders = Spawn.Take(entity)
-    if orders ~= nil then owner, direction = orders.owner, orders.direction end
+    if orders ~= nil then owner, direction, power = orders.owner, orders.direction, orders.power or 1 end
 
     local centre = Aim.Centre(entity)
     if Global.Fx ~= nil and scorchRadius > 0 then Global.Fx.Blast(centre, scorchRadius) end

@@ -3,6 +3,7 @@
 //
 
 #include "Headers/Runtime/Scripting/Lua/LuaScriptCompiler.hpp"
+#include "Headers/Engine/Local/Local.hpp"
 
 #include "Headers/Objects/Components.hpp"
 #include "Headers/Runtime/Scripting/Lua/LuaBindingMetadata.hpp"
@@ -141,7 +142,15 @@ namespace {
             if (c == '"' || c == '\'') {
                 ++i;
                 while (i < n && source[i] != c && source[i] != '\n') {
-                    if (source[i] == '\\' && i + 1 < n) ++i;
+                    if (source[i] == '\\' && i + 1 < n) {
+                        ++i;
+                        if (source[i] == 'z') { // skips the spaces and line breaks after it
+                            ++i;
+                            while (i < n && std::isspace(static_cast<unsigned char>(source[i]))) ++i;
+                            continue;
+                        }
+                        if (source[i] == '\r' && i + 1 < n && source[i + 1] == '\n') ++i;
+                    }
                     ++i;
                 }
                 if (i < n && source[i] == c) ++i;
@@ -253,6 +262,7 @@ namespace {
         ScriptValue defaultValue;
         std::string luaValue; // what `name` is assigned in the compiled Lua
         bool hidden = false;  // written `hidden public ...`
+        std::string tooltip;  // from the @tooltip lines above it
         int line = 0;
     };
 
@@ -337,6 +347,7 @@ namespace {
         field.isPrivate = isPrivate;
         field.defaultValue = declaration.defaultValue;
         field.displayName = LuaScriptCompiler::DisplayNameFromIdentifier(declaration.name);
+        field.tooltip = declaration.tooltip;
 
         for (const AttributeUse& use : declaration.attributes)
             FindFieldAttribute(use.name)->apply(use, field, context);
@@ -422,27 +433,84 @@ namespace {
         return type.typeName;
     }
 
-    // Body of a short string literal with the common escapes resolved.
+    // What a string literal stands for, as Luau reads it.
     std::string UnquoteString(const std::string_view literal) {
+        std::string text;
+
         if (literal.starts_with('[')) {
             const std::size_t open = literal.find('[', 1) + 1;
             const std::size_t level = open - 2;
-            std::string_view body = literal.substr(open, literal.size() - open - level - 2);
-            if (body.starts_with('\n')) body.remove_prefix(1); // Lua drops a first newline
-            return std::string(body);
+            for (const char c : literal.substr(open, literal.size() - open - level - 2)) if (c != '\r') text += c;
+            if (text.starts_with('\n')) text.erase(0, 1); // Lua drops a first newline
+            return text;
         }
 
-        std::string text;
-        for (std::size_t i = 1; i + 1 < literal.size(); ++i) {
-            if (literal[i] != '\\' || i + 2 >= literal.size()) { text += literal[i]; continue; }
-            switch (const char escaped = literal[++i]) {
+        const std::string_view body = literal.substr(1, literal.size() - 2);
+        const auto hexDigits = [&](std::size_t& i, const std::size_t most) {
+            std::uint32_t value = 0;
+            for (std::size_t count = 0; count < most && i < body.size() && std::isxdigit(static_cast<unsigned char>(body[i])); ++count, ++i)
+                value = value * 16 + static_cast<std::uint32_t>(IsDigit(body[i]) ? body[i] - '0' : (body[i] | 0x20) - 'a' + 10);
+            return value;
+        };
+
+        for (std::size_t i = 0; i < body.size();) {
+            const char c = body[i++];
+            if (c != '\\' || i == body.size()) { text += c; continue; }
+
+            switch (const char escaped = body[i++]) {
                 case 'n': text += '\n'; break;
                 case 't': text += '\t'; break;
-                default:  text += escaped; break; // \\ \" \'
+                case 'r': text += '\r'; break;
+                case 'a': text += '\a'; break;
+                case 'b': text += '\b'; break;
+                case 'f': text += '\f'; break;
+                case 'v': text += '\v'; break;
+                case 'z': while (i < body.size() && std::isspace(static_cast<unsigned char>(body[i]))) ++i; break;
+                case 'x': text += static_cast<char>(hexDigits(i, 2)); break;
+                case 'u': {
+                    if (i < body.size() && body[i] == '{') ++i;
+                    const std::uint32_t code = hexDigits(i, 8);
+                    if (i < body.size() && body[i] == '}') ++i;
+                    const auto tail = [&](const int shift) { text += static_cast<char>(0x80 | ((code >> shift) & 0x3F)); };
+                    if (code < 0x80) text += static_cast<char>(code);
+                    else if (code < 0x800) { text += static_cast<char>(0xC0 | (code >> 6)); tail(0); }
+                    else if (code < 0x10000) { text += static_cast<char>(0xE0 | (code >> 12)); tail(6); tail(0); }
+                    else { text += static_cast<char>(0xF0 | ((code >> 18) & 0x07)); tail(12); tail(6); tail(0); }
+                    break;
+                }
+                case '\r':
+                    if (i < body.size() && body[i] == '\n') ++i;
+                    text += '\n';
+                    break;
+                default:
+                    if (!IsDigit(escaped)) { text += escaped; break; } // \\ \" \' and a line break
+                    int code = escaped - '0';
+                    for (int count = 1; count < 3 && i < body.size() && IsDigit(body[i]); ++count) code = code * 10 + (body[i++] - '0');
+                    text += static_cast<char>(code);
             }
         }
         return text;
     }
+
+    // A number as Luau writes them: 1_000, 0xFF, 0b101, 1e3.
+    std::optional<double> ParseNumber(std::string text) {
+        std::erase(text, '_');
+        const bool negative = text.starts_with('-');
+        if (negative) text.erase(0, 1);
+        if (text.empty() || !(IsDigit(text.front()) || text.front() == '.')) return std::nullopt;
+
+        char* end = nullptr;
+        const bool binary = text.starts_with("0b") || text.starts_with("0B");
+        const double value = binary ? static_cast<double>(std::strtoull(text.c_str() + 2, &end, 2)) : std::strtod(text.c_str(), &end);
+        if (end != text.c_str() + text.size() || (binary && text.size() == 2)) return std::nullopt;
+        return negative ? -value : value;
+    }
+
+    // One `@tooltip "text"` line.
+    struct TooltipLine {
+        int line = 0;
+        std::string text;
+    };
 
     // ------------------------------------------------------------------
     // Compiler
@@ -450,7 +518,8 @@ namespace {
 
     class Compiler {
     public:
-        explicit Compiler(const std::string_view source) : source(source), tokens(Tokenize(source)) {
+        explicit Compiler(const std::string_view source, std::vector<TooltipLine> tooltipLines = {})
+            : source(source), tokens(Tokenize(source)), tooltipLines(std::move(tooltipLines)) {
             MatchBrackets();
             FindIfExpressions();
             ComputeLineStarts();
@@ -470,6 +539,7 @@ namespace {
             CompileContext context(result);
 
             CompileClasses(context);
+            AttachTooltips(context);
 
             // Function declarations first, so calls above a definition are
             // rewritten too.
@@ -517,6 +587,8 @@ namespace {
         std::vector<std::size_t> match;      // matching bracket index, or npos
         std::vector<std::size_t> lineStarts; // source offset of each line
         std::vector<bool> ifExpression;       // an `if` that is a value, without `end`
+        std::vector<TooltipLine> tooltipLines;
+        std::unordered_map<std::size_t, std::string> tooltips; // by the first token of the declaration they're above
         std::vector<bool> topLevel;          // token sits outside every block and bracket
         std::vector<Edit> edits;
         std::vector<std::size_t> declaredFunctions; // name token of each compiled function declaration
@@ -1239,6 +1311,26 @@ namespace {
                 && !(keywordIndex > 1 && (IsSymbol(keywordIndex - 2, ".") || IsSymbol(keywordIndex - 2, ":")));
         }
 
+        // Gives each @tooltip to the variable declared right after it.
+        void AttachTooltips(CompileContext& context) {
+            std::size_t next = 0; // the first token below the directive
+            for (const TooltipLine& tooltip : tooltipLines) {
+                while (next < tokens.size() && LineOf(next) <= tooltip.line) ++next;
+
+                const std::size_t keyword = IsWord(next, kHiddenKeyword) ? next + 1 : next;
+                const bool variable = keyword < tokens.size() && !inClass[keyword] && tokens[keyword].kind == TokenKind::Name
+                    && FindDeclarationKeyword(Text(keyword)) != nullptr
+                    && !IsWord(keyword + 1, "function") && !IsWord(keyword + 1, "local");
+                if (!variable) {
+                    context.Error(tooltip.line, Localisation::Get("script_error.tooltip_no_field"));
+                    continue;
+                }
+
+                const auto [known, first] = tooltips.try_emplace(next, tooltip.text);
+                if (!first) known->second += '\n' + tooltip.text;
+            }
+        }
+
         void CompileDeclaration(const std::size_t keywordIndex, const DeclarationKeyword& keyword, CompileContext& context) {
             const int line = LineOf(keywordIndex);
             const std::string keywordName(keyword.name);
@@ -1251,6 +1343,7 @@ namespace {
             declaration.keyword = keywordName;
             declaration.hidden = hidden;
             declaration.line = line;
+            if (const auto tooltip = tooltips.find(startIndex); tooltip != tooltips.end()) declaration.tooltip = tooltip->second;
 
             std::size_t i = keywordIndex + 1;
 
@@ -1309,7 +1402,7 @@ namespace {
 
             context.result.declarations.push_back({
                 keywordName, declaration.typeName, IsContainer(declaration.type) ? LuaScriptCompiler::LuaTypeOf(declaration.type)
-                    : std::string(FindFieldType(declaration.typeName)->luaType), declaration.name, line, hidden
+                    : std::string(FindFieldType(declaration.typeName)->luaType), declaration.name, line, hidden, declaration.tooltip
             });
             Replace(tokens[startIndex].begin, tokens[last].end, std::move(lua));
         }
@@ -1655,20 +1748,19 @@ namespace {
             const std::string_view value = Text(valueStart);
 
             const auto numberAt = [&](const std::string& text, float& out) {
-                char* end = nullptr;
-                out = std::strtof(text.c_str(), &end);
-                return !text.empty() && end == text.c_str() + text.size();
+                const std::optional<double> number = ParseNumber(text);
+                out = static_cast<float>(number.value_or(0.0));
+                return number.has_value();
             };
 
             switch (type) {
                 case ScriptValueType::Int: {
                     if (kind != TokenKind::Number || last != valueStart) return fail("a whole number");
-                    const std::string text(value);
-                    char* end = nullptr;
-                    const bool hex = text.starts_with("0x") || text.starts_with("0X");
-                    const long parsed = std::strtol(text.c_str(), &end, hex ? 16 : 10);
-                    if (end != text.c_str() + text.size()) return fail("a whole number");
-                    out = ScriptValue{static_cast<int>(negative ? -parsed : parsed)};
+                    const bool hex = value.starts_with("0x") || value.starts_with("0X");
+                    const std::optional<double> parsed = ParseNumber(std::string(value));
+                    if (!parsed || value.find('.') != std::string_view::npos || (!hex && value.find_first_of("eE") != std::string_view::npos))
+                        return fail("a whole number");
+                    out = ScriptValue{static_cast<int>(std::clamp(negative ? -*parsed : *parsed, -2147483648.0, 2147483647.0))};
                     break;
                 }
 
@@ -1916,7 +2008,7 @@ namespace {
 
 namespace {
     // ------------------------------------------------------------------
-    // Directives (@editor, @export, @end, @define) - see the header.
+    // Directives (@editor, @export, @end, @define, @tooltip) - see the header.
     // Runs before the Compiler, on the raw text.
     // ------------------------------------------------------------------
 
@@ -1924,8 +2016,9 @@ namespace {
 
     class Preprocessor {
     public:
-        Preprocessor(const std::string_view source, const LuaScriptCompiler::Target target, std::vector<Diagnostic>& errors)
-            : source(source), target(target), errors(errors) {}
+        Preprocessor(const std::string_view source, const LuaScriptCompiler::Target target, std::vector<Diagnostic>& errors,
+                     std::vector<TooltipLine>& tooltips)
+            : source(source), target(target), errors(errors), tooltips(tooltips) {}
 
         std::string Run() {
             out.reserve(source.size());
@@ -2026,6 +2119,7 @@ namespace {
         std::string_view source;
         LuaScriptCompiler::Target target;
         std::vector<Diagnostic>& errors;
+        std::vector<TooltipLine>& tooltips;
 
         std::string out;
         int line = 1;
@@ -2114,8 +2208,36 @@ namespace {
                 return;
             }
 
-            if (name.empty()) Error("Expected a directive after @: @editor, @export, @end or @define");
-            else Error(fmt::format("Unknown directive @{}. Use @editor, @export, @end or @define", name));
+            if (name == "tooltip") {
+                if (Active()) TooltipDirective(rest);
+                return;
+            }
+
+            if (name.empty()) Error("Expected a directive after @: @editor, @export, @end, @define or @tooltip");
+            else Error(fmt::format("Unknown directive @{}. Use @editor, @export, @end, @define or @tooltip", name));
+        }
+
+        // `rest` is what follows `@tooltip`: one quoted text, then nothing but a comment.
+        void TooltipDirective(std::string_view rest) {
+            const auto skipBlanks = [&] { while (!rest.empty() && IsLineBlank(rest.front())) rest.remove_prefix(1); };
+            skipBlanks();
+
+            std::size_t end = 1;
+            const char quote = rest.empty() ? '\0' : rest.front();
+            while (end < rest.size() && rest[end] != quote) end += rest[end] == '\\' ? 2 : 1;
+            if ((quote != '"' && quote != '\'') || end >= rest.size()) {
+                Error(Localisation::Get("script_error.tooltip_text"));
+                return;
+            }
+
+            const std::string_view text = rest.substr(0, end + 1);
+            rest.remove_prefix(text.size());
+            skipBlanks();
+            if (!rest.empty() && !rest.starts_with("--")) {
+                Error(Localisation::Get("script_error.tooltip_text"));
+                return;
+            }
+            tooltips.push_back({line, UnquoteString(text)});
         }
 
         // `rest` is what follows `@define`.
@@ -2194,9 +2316,10 @@ namespace LuaScriptCompiler {
         if (text.starts_with('#')) text.erase(0, std::min(text.find('\n'), text.size()));
 
         std::vector<Diagnostic> directiveErrors;
-        const std::string preprocessed = Preprocessor(text, target, directiveErrors).Run();
+        std::vector<TooltipLine> tooltips;
+        const std::string preprocessed = Preprocessor(text, target, directiveErrors, tooltips).Run();
 
-        Result result = Compiler(preprocessed).Run();
+        Result result = Compiler(preprocessed, std::move(tooltips)).Run();
         if (!directiveErrors.empty()) {
             result.errors.insert(result.errors.end(), directiveErrors.begin(), directiveErrors.end());
             std::ranges::stable_sort(result.errors, {}, &Diagnostic::line);

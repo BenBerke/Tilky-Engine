@@ -81,6 +81,13 @@ namespace {
     void SwitchToStartEntry(ComponentFlipbook& flipbook) {
         if (const FlipbookEntry* entry = FlipbookSystem::StartEntry(flipbook)) SwitchTo(flipbook, entry->id, entry->fileName);
     }
+
+    // Playback was told what to do: its choice wins over Play On Start.
+    // Before its first update, "the current one" is the one it starts with.
+    void TakeControl(ComponentFlipbook& flipbook) {
+        if (!flipbook.started) SwitchToStartEntry(flipbook);
+        flipbook.started = flipbook.controlled = true;
+    }
 }
 
 namespace FlipbookSystem {
@@ -179,6 +186,7 @@ namespace FlipbookSystem {
         FlipbookLibrary::Clear();
 
         for (ComponentFlipbook& flipbook : level.flipbooks.components) {
+            if (flipbook.controlled) continue; // a script's Start already decided
             if (!flipbook.started) SwitchToStartEntry(flipbook);
             RewindFlipbook(flipbook);
             flipbook.playing = false;
@@ -309,7 +317,7 @@ namespace FlipbookSystem {
         // Before its first update, "the current one" is the one it starts with.
         if (!flipbook.started && fileName.empty()) SwitchToStartEntry(flipbook);
 
-        flipbook.started = true; // a script's choice wins over Play On Start
+        flipbook.started = flipbook.controlled = true;
         if (!fileName.empty() && fileName != flipbook.flipbookFileName) {
             const FlipbookEntry* entry = FindEntryByFile(flipbook, fileName);
             SwitchTo(flipbook, entry != nullptr ? entry->id : 0, fileName);
@@ -342,7 +350,7 @@ namespace FlipbookSystem {
 
         // Two rows can share a file, so the row decides, not the file.
         if (!flipbook.started || flipbook.currentEntryID != entry.id || flipbook.flipbookFileName != entry.fileName) {
-            flipbook.started = true;
+            flipbook.started = flipbook.controlled = true;
             SwitchTo(flipbook, entry.id, entry.fileName);
             PlayFromStart(flipbook);
             return true;
@@ -353,17 +361,17 @@ namespace FlipbookSystem {
     }
 
     void Pause(ComponentFlipbook& flipbook) {
-        flipbook.started = true;
+        TakeControl(flipbook);
         flipbook.playing = false;
     }
 
     void Resume(ComponentFlipbook& flipbook) {
-        flipbook.started = true;
+        TakeControl(flipbook);
         flipbook.playing = true;
     }
 
     void Stop(ComponentFlipbook& flipbook) {
-        flipbook.started = true;
+        TakeControl(flipbook);
         flipbook.playing = false;
         flipbook.eventPending = false;
         RewindFlipbook(flipbook);
@@ -379,12 +387,14 @@ namespace FlipbookSystem {
     }
 
     bool SetFrame(ComponentFlipbook& flipbook, const std::string& frameName) {
+        if (!flipbook.started) SwitchToStartEntry(flipbook);
+
         const FlipbookAsset* asset = FlipbookLibrary::Get(flipbook.flipbookFileName);
         if (asset == nullptr) return false;
 
         const int index = asset->FindFrame(frameName);
         if (index == -1) return false;
-        flipbook.started = true;
+        TakeControl(flipbook);
 
         flipbook.currentFrame = index;
         flipbook.frameTime = 0.0f;

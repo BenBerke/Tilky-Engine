@@ -327,6 +327,14 @@ inline void BuildHud(LayoutB& h) {
         h.PictureNumber(variable + " Count", variable, "UI/Digits/Yellow ", 288, y, 4, 6, 3);
         h.PictureNumber(variable + " Max", "Max" + variable, "UI/Digits/Yellow ", 314, y, 4, 6, 3);
     }
+
+    // ── What's left to load, above the big ammo number, for weapons with a Magazine Size ──
+    // Extras.cpp adds the variable. It's -1, and nothing shows, for every other weapon.
+    h.PictureNumber("Spare Ammo", "SpareAmmo", "UI/Digits/Yellow ", 44, 156, 7, 9, 3);
+    for (Entity& e : h.level->entities) {
+        if (e.name.starts_with("Spare Ammo Digit")) e.GetComponent<ComponentUISprite>()->isActive = false;
+        if (e.name == "Spare Ammo Number") e.GetScripts().front()->publicValues["hideBelowZero"] = true;
+    }
 }
 
 // ── Menus shown over the game ───────────────────────────────────────────────

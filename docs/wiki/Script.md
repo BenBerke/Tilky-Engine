@@ -96,6 +96,7 @@ public <type> <name> = <default>
 ```
 
 - The inspector label comes from the name: `moveSpeed` shows as "Move Speed".
+- [`@tooltip "text"`](Directives.md#tooltip) on the line above shows the text when you hover the field.
 - `public` only works at the top level of the script (not inside functions or blocks, and not with
   `local`).
 - The default must be a plain value, because the editor reads it without running the script.

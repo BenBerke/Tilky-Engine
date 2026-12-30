@@ -1,7 +1,7 @@
 // Adds the kit's Extras to a finished template: everything in Assets/Extras that goes
 // further than Doom (people to talk to, arenas, a modern player, breakable things...),
 // two base levels and a gallery of it all. Nothing outside Assets/Extras is changed,
-// except that ProjectSettings.json gets three event variables. Run it after
+// except that ProjectSettings.json gets four event variables. Run it after
 // ThirdPerson.cpp, and again whenever the Player or Pistol prefab changes.
 // Everything here is in Doom units. It overwrites only the files it makes; the scripts
 // (Extras/Scripts) are written by hand and the art comes from extras_art.py.
@@ -29,7 +29,8 @@ namespace {
             before.assign(std::istreambuf_iterator<char>(in), {});
             data = nlohmann::ordered_json::parse(before);
         }
-        const std::vector<std::tuple<std::uint32_t, Str, float>> ours = {{52, "Money", 0}, {53, "Magazine", 12}, {54, "HasServicePistol", 1}};
+        const std::vector<std::tuple<std::uint32_t, Str, float>> ours = {{52, "Money", 0}, {53, "Magazine", 12}, {54, "HasServicePistol", 1},
+            {55, "SpareAmmo", -1}}; // the base kit's own: what a weapon with a Magazine Size has left to load
         auto& variables = data["eventVariables"];
         for (const auto& [number, name, value] : ours) {
             bool found = false;
@@ -40,7 +41,7 @@ namespace {
             }
             if (!found) variables.push_back({{"id", GLOBAL_BIT | number}, {"name", name}, {"value", value}});
         }
-        data["nextEventVariableId"] = std::max<std::uint32_t>(data["nextEventVariableId"].get<std::uint32_t>(), 55);
+        data["nextEventVariableId"] = std::max<std::uint32_t>(data["nextEventVariableId"].get<std::uint32_t>(), 56);
         Str text = data.dump(4);
         if (before.ends_with('\n')) text += '\n';
         if (before.find("\r\n") != Str::npos) { // keep the file's own line ends
@@ -432,12 +433,11 @@ namespace {
             for (ComponentScript* script : e.GetScripts()) {
                 auto& v = script->publicValues;
                 v["ownedVariable"] = Str("HasServicePistol");
-                v["ammoVariable"] = Str("Magazine");
+                v["magazineSize"] = 12;
                 v["iconPicture"] = ART + "Service Pistol.png";
                 v["damageMin"] = 10;
                 v["damageMax"] = 20;
             }
-            Script(e, "Player/Magazine");
         });
         Make("Player/Flashlight", [&](Level&, Entity& e) {
             auto* light = e.AddComponent<ComponentLight>();

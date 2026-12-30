@@ -2385,7 +2385,7 @@ void TextEditor::compressMarkers() {
 		// references to current markers
 		struct Reference {
 			bool used = false;
-			bool index = 0;
+			size_t index = 0; // Tilky: was bool, which mixed up the third and later ones
 		};
 
 		std::vector<Reference> references(markers.size());
@@ -2500,7 +2500,7 @@ void TextEditor::compressSquiggles() {
 		// references to current squiggles;
 		struct Reference {
 			bool used = false;
-			bool index = 0;
+			size_t index = 0; // Tilky: was bool, which mixed up the third and later ones
 		};
 
 		std::vector<Reference> references(squiggles.size());

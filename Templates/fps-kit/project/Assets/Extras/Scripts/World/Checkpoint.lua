@@ -3,9 +3,13 @@
 -- ONE JOB: saves the game when the player walks past it, once. It saves into the kit's
 -- own Autosave slot, so it's in the Load Game menu.
 
+@tooltip "Save slot it saves into. \"autosave\" is the Load Game menu's Autosave row."
 public string slot = "autosave"
+@tooltip "Text shown when the game is saved."
 public string message = "Checkpoint"
+@tooltip "Sound when the game is saved."
 public string sound = "Sounds/Items/powerup pickup.wav"
+@tooltip "What it looks like after it was used. Empty: it doesn't change."
 public Texture usedPicture = nil
 
 local used = false

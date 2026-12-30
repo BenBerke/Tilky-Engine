@@ -22,7 +22,7 @@ You need two rooms with a gap of 32 between them.
    rooms.
 2. Right-click the new sector and type `My Door` in the name field at the top of the inspector.
 3. Set its **Floor Height** to match the rooms.
-4. Click the **⋮** on the **Floor 1** header and choose **Make Door...**
+4. Under **Floor 1**, click **Make Door...**
 5. Set the options:
    - **Lip** is how far below the neighbouring ceilings the open door stops. Try `8`.
    - **Wait** is how many seconds it stays open.

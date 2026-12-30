@@ -20,17 +20,28 @@
 --
 -- A new game is a pistol start: Health 0 makes the Player prefab start fresh.
 
-public string levelName = ""        -- ChooseLevel: the level to start; empty = the next one after this menu
-public int skill = 3                -- ChooseSkill, and the question: 1 to 5
-public bool askFirst = false        -- ChooseSkill asks "are you sure?" first (Nightmare)
-public bool isQuestion = false      -- this is the question: it reads Y and N
-public bool escapeGoesBack = false  -- Escape does what GoBack does, while this is shown
+@tooltip "For a ChooseLevel button: the level to start. Empty: the next one after this menu."
+public string levelName = ""
+@tooltip "For a ChooseSkill button and the question: the skill to start with, 1 to 5."
+public int skill = 3
+@tooltip "The skill button asks \"are you sure?\" first."
+public bool askFirst = false
+@tooltip "This is the \"are you sure?\" question: it reads the Y and N keys."
+public bool isQuestion = false
+@tooltip "Escape goes back while this is shown."
+public bool escapeGoesBack = false
 
+@tooltip "Event variable the picked skill is written to, 1 to 5."
 public string skillVariable = "Skill"
+@tooltip "Lua Signal that shows the question."
 public string askSignal = "Nightmare Ask"
+@tooltip "Lua Signal sent when the question is answered with no."
 public string cancelSignal = "Nightmare Cancel"
+@tooltip "Lua Signal for going back to the main menu, when New Game led here."
 public string backToMainSignal = "Skill Back To Main"
+@tooltip "Lua Signal for going back to the level list, when Select Level led here."
 public string backToLevelsSignal = "Skill Back To Levels"
+@tooltip "Event variable that holds the player's health. Set to 0, so the Player starts fresh."
 public string healthVariable = "Health"
 
 local function StartGame()

@@ -345,7 +345,7 @@ local function Two()
     shot("window")
     for _ = 1, 6 do
         if near("Glass Pane") == nil then break end
-        keys("LCtrl")
+        keys("Fire")
         wait(0.3)
         keys("")
         wait(0.6)

@@ -486,11 +486,11 @@ namespace GameSaves {
             // The file too: starting the level puts a list back on its first pick.
             return {{"file", c.flipbookFileName}, {"entry", c.currentEntryID}, {"currentFrame", c.currentFrame}, {"frameTime", c.frameTime}, {"pingPongDirection", c.pingPongDirection},
                     {"playing", c.playing}, {"applyPending", c.applyPending}, {"eventPending", c.eventPending},
-                    {"started", c.started}};
+                    {"started", c.started}, {"controlled", c.controlled}};
         });
         components["modelAnimations"] = StorageToJson(level.modelAnimations.components, [](const ComponentModelAnimation& c) -> json {
             return {{"file", c.animationFile}, {"clip", c.currentClip}, {"entry", c.currentEntryID}, {"time", c.time}, {"direction", c.direction},
-                    {"playing", c.playing}, {"atStart", c.atStart}, {"started", c.started}};
+                    {"playing", c.playing}, {"atStart", c.atStart}, {"started", c.started}, {"controlled", c.controlled}};
         });
         components["particleEmitters"] = StorageToJson(level.particleEmitters.components, [](const ComponentParticleEmitter& c) -> json {
             return {{"started", c.started}, {"playing", c.clock.playing}, {"burstDue", c.clock.burstDue},
@@ -628,6 +628,7 @@ namespace GameSaves {
             ReadField(j, "applyPending", c.applyPending);
             ReadField(j, "eventPending", c.eventPending);
             ReadField(j, "started", c.started);
+            ReadField(j, "controlled", c.controlled);
             // The sprite shows the saved frame from the first update.
             c.applyPending = true;
         });
@@ -640,6 +641,7 @@ namespace GameSaves {
             ReadField(j, "playing", c.playing);
             ReadField(j, "atStart", c.atStart);
             ReadField(j, "started", c.started);
+            ReadField(j, "controlled", c.controlled);
             c.poseDirty = true;
         });
         StorageFromJson(components, "particleEmitters", level.particleEmitters, [](const json& j, ComponentParticleEmitter& c) {

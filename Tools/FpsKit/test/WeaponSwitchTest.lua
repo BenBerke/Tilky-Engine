@@ -95,16 +95,16 @@ function Update()
         end
     elseif phase == "midshot" then
         -- Fire one shell, then ask for the pistol while the shotgun is still pumping.
-        if time < 0.05 then keys = "LCtrl" end
+        if time < 0.05 then keys = "Fire" end
         if time > 0.15 and time < 0.2 then keys = "2" end
         if downAt == nil and shotgun:IsDown() then downAt = time end
         if downAt ~= nil or time > 4 then
             local fireTime = shotgun.fireTime
             check("one shot only", shellsBefore - Game.GetVariable("Shells") == 1,
                   shellsBefore .. " -> " .. Game.GetVariable("Shells"))
-            -- The shot starts on the first frame, so the shotgun goes down a shot plus 16 tics later.
+            -- The shot starts on the second frame (a mouse button takes one more than a key), so the shotgun goes down a shot plus 16 tics later.
             check("switch asked mid-shot waits for the shot (fireTime + 0.457 s)",
-                  near(downAt, fireTime + DOWN + 1 / 60), tostring(downAt) .. " expected " .. (fireTime + DOWN))
+                  near(downAt, fireTime + DOWN + 2 / 60), tostring(downAt) .. " expected " .. (fireTime + DOWN))
             phase = "toPistol"
             time = 0
         end
@@ -119,7 +119,7 @@ function Update()
             phase = "end"
         end
     elseif phase == "death" then
-        if time < 0.05 then keys = "LCtrl" end
+        if time < 0.05 then keys = "Fire" end
         if time >= 0.1 and Game.GetVariable("Health") > 0 then Game.SetVariable("Health", 0) end
         if downAt == nil and pistol:IsDown() then downAt = time end
         if downAt ~= nil or time > 3 then

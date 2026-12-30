@@ -17,9 +17,13 @@
 -- As in Doom it only fires while the player is alive, and only if the level had at
 -- least one such enemy. It fires once.
 
-public string enemy = "Pain Lord"     -- the enemies' name, as their prefab is called
-public string signal = "Boss Death"   -- the Lua Signal it fires
-public number delay = 0               -- seconds between the last death and the signal
+@tooltip "Name of the enemies that have to die, as in the Hierarchy: their prefab's name."
+public string enemy = "Pain Lord"
+@tooltip "Lua Signal sent when the last one is dead. \"Exit Level\" ends the level."
+public string signal = "Boss Death"
+@tooltip "Seconds between the last death and the signal."
+public number delay = 0
+@tooltip "Event variable that holds the player's health."
 public string healthVariable = "Health"
 
 local fired = false

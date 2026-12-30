@@ -12,27 +12,50 @@
 -- The player owns a weapon when its Owned Variable isn't 0. Pickups set that
 -- variable with an ordinary dispatch, and this script notices and switches to it.
 
+@tooltip "A weapon prefab from Prefabs/Weapons/In Hand. Empty: none."
 public Entity weapon1 = nil
+@tooltip "A weapon prefab from Prefabs/Weapons/In Hand. Empty: none."
 public Entity weapon2 = nil
+@tooltip "A weapon prefab from Prefabs/Weapons/In Hand. Empty: none."
 public Entity weapon3 = nil
+@tooltip "A weapon prefab from Prefabs/Weapons/In Hand. Empty: none."
 public Entity weapon4 = nil
+@tooltip "A weapon prefab from Prefabs/Weapons/In Hand. Empty: none."
 public Entity weapon5 = nil
+@tooltip "A weapon prefab from Prefabs/Weapons/In Hand. Empty: none."
 public Entity weapon6 = nil
+@tooltip "A weapon prefab from Prefabs/Weapons/In Hand. Empty: none."
 public Entity weapon7 = nil
+@tooltip "A weapon prefab from Prefabs/Weapons/In Hand. Empty: none."
 public Entity weapon8 = nil
+@tooltip "A weapon prefab from Prefabs/Weapons/In Hand. Empty: none."
 public Entity weapon9 = nil
+@tooltip "A weapon prefab from Prefabs/Weapons/In Hand. Empty: none."
 public Entity weapon10 = nil
+@tooltip "A weapon prefab from Prefabs/Weapons/In Hand. Empty: none."
 public Entity weapon11 = nil
+@tooltip "A weapon prefab from Prefabs/Weapons/In Hand. Empty: none."
 public Entity weapon12 = nil
 
 -- Doom's autoaim: tick it and a shot goes up or down at a monster ahead, so you never
 -- need to look up or down to hit one. Off: shots go where the crosshair points.
+@tooltip "Shots go up or down at a monster ahead by themselves, as in Doom. Off: shots go where the crosshair points."
 public bool autoAim = false
-public number autoAimRange = 1024   -- Doom's: 16 * 64
+@tooltip "How far away autoaim finds monsters, in units. Doom: 1024."
+public number autoAimRange = 1024
 
+-- The right mouse button's work on the keyboard: the weapon's Alt Fire if it has one,
+-- else aiming if it has an Aim Zoom.
+@tooltip "Does the same as the right mouse button: the weapon's Alt Fire, or aiming."
 public Key alternateFireKey = Key.LCtrl
+@tooltip "Key that reloads weapons with a Magazine Size."
+public Key reloadKey = Key.R
+@tooltip "Event variable that holds the player's health."
 public string healthVariable = "Health"
-public string shownAmmoVariable = "CurrentAmmo"   -- what the HUD's big ammo number shows
+@tooltip "Event variable the HUD's big ammo number shows. This script writes it."
+public string shownAmmoVariable = "CurrentAmmo"
+@tooltip "Event variable for the ammo left to load, shown above the big number. This script writes it. -1 means the weapon doesn't reload."
+public string spareAmmoVariable = "SpareAmmo"
 
 -- Number row keys, 1 to 9, indexed by slot.
 local SLOT_KEYS = { Key.Alpha1, Key.Alpha2, Key.Alpha3, Key.Alpha4, Key.Alpha5,
@@ -48,10 +71,9 @@ local waitForRelease = true  -- a click that closed a menu or started the level 
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 
--- Each weapon's ownedVariable and ammoVariable, read from its script once:
--- reading another script's field every frame is slow, and these never change.
+-- Each weapon's ownedVariable, read from its script once: reading another script's
+-- field every frame is slow, and it never changes.
 local ownedVariables = {}
-local ammoVariables = {}
 
 local function Owns(weapon)
     local variable = ownedVariables[weapon]
@@ -60,15 +82,6 @@ local function Owns(weapon)
         ownedVariables[weapon] = variable
     end
     return variable == "" or Game.GetVariable(variable) ~= 0
-end
-
-local function AmmoVariableOf(weapon)
-    local variable = ammoVariables[weapon]
-    if variable == nil then
-        variable = weapon.ammoVariable
-        ammoVariables[weapon] = variable
-    end
-    return variable
 end
 
 -- Starts changing to `weapon`: the current one lowers, then that one rises.
@@ -137,7 +150,9 @@ function Update()
     local dead = Game.GetVariable(healthVariable) <= 0
     if GameTime.timeScale == 0 or dead then
         waitForRelease = true
-        if current ~= nil and dead then current:Drop() end
+        if current ~= nil then
+            if dead then current:Drop() else current:Cancel() end
+        end
         return
     end
 
@@ -168,21 +183,18 @@ function Update()
 
     if current == nil then return end
 
-    local ammoVariable = AmmoVariableOf(current)
-    if ammoVariable ~= "" then
-        Game.SetVariable(shownAmmoVariable, Game.GetVariable(ammoVariable))
-    else
-        Game.SetVariable(shownAmmoVariable, 0)
-    end
+    local shown, spare = current:AmmoToShow()
+    Game.SetVariable(shownAmmoVariable, shown)
+    if spareAmmoVariable ~= "" then Game.SetVariable(spareAmmoVariable, spare) end
 
-    -- Hold to keep firing. Out of ammo: change to something that has some.
-    local triggerHeld = Input.GetMouseButton(Input.MouseLeft) or Input.GetKey(alternateFireKey)
-    if not triggerHeld then waitForRelease = false end
-    if triggerHeld and not waitForRelease and pending == nil and not Global.FiringBlocked then
-        if current:HasAmmo() then
-            current:TryFire()
-        elseif current:IsReady() then
-            SwitchTo(BestWeaponWithAmmo())
-        end
+    local fire = Input.GetMouseButton(Input.MouseLeft)
+    local alt = Input.GetMouseButton(Input.MouseRight) or Input.GetKey(alternateFireKey)
+    if not fire and not alt then waitForRelease = false end
+    if pending ~= nil or Global.FiringBlocked then
+        current:Cancel()
+    elseif not waitForRelease then
+        -- Hold to keep firing. Out of ammo: change to something that has some.
+        current:Control(fire, alt, Input.GetKeyDown(reloadKey))
+        if fire and current:IsReady() and not current:HasAmmo() then SwitchTo(BestWeaponWithAmmo()) end
     end
 end

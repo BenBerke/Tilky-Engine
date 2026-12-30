@@ -36,7 +36,7 @@ To change the player in every level, double-click `Extras/Prefabs/Player/Modern 
 | Dash distance | **Speed** on the **Dash** script |
 | Time between dashes | **Cooldown** on the **Dash** script, in seconds |
 | Dashing while airborne | **In The Air** on the **Dash** script |
-| Key bindings | **Dash Key**, **Toggle Key**, and **Reload Key** on the weapon's **Magazine** script |
+| Key bindings | **Dash Key**, **Toggle Key**, and **Reload Key** on the **ModernWeaponHolder** script |
 | Flashlight color, range and width | The **Light** component on the `Extras/Prefabs/Player/Flashlight` prefab |
 | How long the weapon bar stays visible | **Bar Seconds** on the **ModernWeaponHolder** script |
 
@@ -57,24 +57,19 @@ crouching.
 
 ## Add reloading to a weapon
 
-This example gives the Minigun a 60-round magazine. The weapon fires rounds from the magazine, and reloading refills it from the player's
-bullets. The magazine therefore needs a variable of its own.
+Any weapon can reload, with any player. This gives the Minigun a 60-round magazine:
 
-1. In **Project Settings > Global Event Variables**, add a variable named `MinigunMagazine` and set it to 60.
-2. In the Asset Browser, open `Prefabs/Weapons/In Hand`. Right-click **Minigun**, choose **Duplicate** and name the copy `Reloading Minigun`.
-3. Double-click the copy to open it. On its **Weapon** script, set **Ammo Variable** to `MinigunMagazine`.
-4. Click **Add Component** and add a **Custom Script**. Drag `Extras/Scripts/Player/Magazine.lua` from the Asset Browser onto its **File Name**.
-5. On the new **Magazine** script, set **Size** to 60 and **Reserve Variable** to `Bullets`. Press **Ctrl + S**.
-6. Open the **Modern Player** prefab. On its **ModernWeaponHolder** script, open **Weapons**, find the row with the Minigun and drag
-   `Reloading Minigun` onto it.
-7. Open **Dispatches** on the same prefab and add a **Set Variable** dispatch. Change its **Name** to `Pistol Start`, then set **Variable** to
-   `MinigunMagazine`, **Operation** to **Set** and **Value** to 60. This refills the magazine when the player starts over. Press **Ctrl + S**.
-8. Place a **Minigun** pickup from `Prefabs/Weapons/Pickups` in your level and press **P** to test it.
+1. Double-click `Prefabs/Weapons/In Hand/Minigun` to open it.
+2. On its **Weapon** script, set **Magazine Size** to 60.
+3. Press **Ctrl + S**.
 
-The large ammo counter on the HUD now shows the rounds in the magazine, and the small ammo table shows the remaining bullets. The weapon
-reloads when the player presses **R** or when the magazine is empty. **Reload Time** sets how long this takes.
+The large ammo counter on the HUD now shows the rounds in the magazine, and the small yellow number above it shows the remaining
+bullets. The weapon reloads when the player presses **R** or when the magazine is empty. **Reload Time** sets how long this takes.
 
-Reloading is only supported by the Modern Player. Weapons with a magazine don't work with the standard Player.
+Charging, alternate fire and aiming work the same way: see
+[Weapons and Pickups](../guide/14-Change-Weapons-And-Pickups.md#reloading-charging-alternate-fire-and-aiming).
+
+Weapons made with the older **Magazine** script and a variable of their own still work with the Modern Player.
 
 ## Limitations
 

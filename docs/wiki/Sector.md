@@ -248,7 +248,7 @@ end
 
 ### Make Door
 
-In the editor, every floor of the sector inspector has **Make Door...** in the **⋮** menu on its header. It opens a small
+In the editor, every floor of the sector inspector has a **Make Door...** button at the top. It opens a small
 window that asks for a **Lip**, a **Wait** (seconds) and four textures, then turns that floor into
 a door you open with Use. The textures start from Project Settings > **Default Assets** (Default
 Door / Door Track / Door Ceiling / Door Floor Texture); drag one from the Asset Browser onto a box

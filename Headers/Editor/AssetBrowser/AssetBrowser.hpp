@@ -789,6 +789,7 @@ private:
     const std::string& CurrentCodeText();
     // The cursor as a byte offset into CurrentCodeText(), and back.
     int ScriptCursorOffset();
+    int ScriptOffsetOf(TextEditor::DocPos position);
     TextEditor::DocPos ScriptCoordinatesOf(int offset);
     // Colors the document's glyphs from its analysis (the editor's color overlay).
     void ApplyScriptColors(ScriptDocument& document);
@@ -813,6 +814,7 @@ private:
     std::vector<std::string> projectLevelNames;
     std::vector<std::string> projectSoundNames;
     double projectFilesScanTime = -1.0;
+    std::shared_ptr<const std::vector<std::filesystem::path>> scannedProjectFiles; // the list the names above were read from
     std::unordered_map<std::string, OtherScript> otherScripts; // by path
     ScriptIntellisense::Context scriptContext;
     bool scriptContextReady = false;

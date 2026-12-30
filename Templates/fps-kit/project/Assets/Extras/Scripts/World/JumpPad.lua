@@ -3,8 +3,11 @@
 -- ONE JOB: throws whoever steps on it into the air. Turn the entity to choose the way
 -- Forward pushes.
 
-public number up = 750                   -- units per second. About 230 units high
-public number forward = 0                -- units per second
+@tooltip "How hard it throws upward, in units per second. 750 is about 230 units high."
+public number up = 750
+@tooltip "How hard it throws the way the entity faces, in units per second."
+public number forward = 0
+@tooltip "Sound of the throw."
 public string sound = "Sounds/World/tink.wav"
 
 local wait = 0

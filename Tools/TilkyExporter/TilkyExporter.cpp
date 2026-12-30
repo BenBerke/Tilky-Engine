@@ -394,9 +394,10 @@ static bool PrecompileScripts(const fs::path& assetsDest, std::vector<std::strin
 
     const std::size_t problemsBefore = problems.size();
 
-    // Their blocks come from the engine's scripting API, their error messages from the localisation.
+    Localisation::LoadLanguage("en"); // for the scripts' error messages
+
+    // Their blocks come from the engine's scripting API.
     const bool anyVisual = std::ranges::any_of(scripts, VS::IsVisualScript);
-    if (anyVisual) Localisation::LoadLanguage("en");
     if (anyVisual && !LevelSystem::EnsureScriptingInitialized()) {
         problems.push_back("Failed to start scripting, which Visual Scripts need");
         return false;

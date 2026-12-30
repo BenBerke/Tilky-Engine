@@ -605,13 +605,16 @@ namespace {
         return changed;
     }
 
-    void DrawScriptListEditor(const ScriptFieldType &type, const std::string &label, ScriptValue &value, const ScriptValue *original);
+    void DrawScriptListEditor(const ScriptFieldType &type, const std::string &label, ScriptValue &value, const ScriptValue *original,
+                              const std::string &tooltip);
 
     // Script public-field editor. Dispatches on the field's schema type
     // (from the script's `public` declarations - see LuaScriptCompiler) to
     // the matching typed control. `original`: what a list starts as in the
-    // script, for a button that brings that back.
-    void DrawScriptValueEditor(const ScriptFieldType &field, const std::string &label, ScriptValue &value, const ScriptValue *original = nullptr) {
+    // script, for a button that brings that back. `tooltip`: shown on the name
+    // of a list; DrawScriptField shows the other fields'.
+    void DrawScriptValueEditor(const ScriptFieldType &field, const std::string &label, ScriptValue &value, const ScriptValue *original = nullptr,
+                               const std::string &tooltip = {}) {
         switch (field.type) {
             case ScriptValueType::Int: {
                 int *iv = std::get_if<int>(&value);
@@ -720,9 +723,29 @@ namespace {
             }
             case ScriptValueType::List:
             case ScriptValueType::Dictionary:
-                DrawScriptListEditor(field, label, value, original);
+                DrawScriptListEditor(field, label, value, original, tooltip);
                 break;
         }
+    }
+
+    // A script's field in the Inspector, with its @tooltip on the whole row.
+    void DrawScriptField(const ScriptPublicField &field, ScriptValue &value) {
+        const bool list = field.type == ScriptValueType::List || field.type == ScriptValueType::Dictionary;
+        if (field.tooltip.empty() || list) {
+            DrawScriptValueEditor(field, field.displayName, value, &field.defaultValue, field.tooltip);
+            return;
+        }
+
+        const float valueX = ImGui::GetCursorScreenPos().x + ImGuiDrawFunctions::ValueColumnOffset();
+        ImGui::BeginGroup();
+        DrawScriptValueEditor(field, field.displayName, value, &field.defaultValue);
+        ImGui::EndGroup();
+
+        // A button in the row that explains itself goes first. A name too
+        // long for its column shows in full above the tooltip.
+        const ImGuiWindow *shown = ImGui::FindWindowByName("##Tooltip_00");
+        const bool explained = shown != nullptr && shown->LastFrameActive == ImGui::GetFrameCount();
+        if (!explained || ImGui::GetMousePos().x < valueX) ImGuiDrawFunctions::TooltipEvenDisabled(field.tooltip.c_str());
     }
 
     // The row whose drag started in one list can only be dropped in it.
@@ -819,7 +842,8 @@ namespace {
     // A list's or dictionary's own line: a triangle, its name if it has one,
     // what is in it while it is folded, and its size. One in another list has
     // no name, and a + here. True when it is open.
-    bool DrawScriptListHeader(const ScriptFieldType &type, const std::string &label, ScriptValue &value, const ScriptValue *original = nullptr) {
+    bool DrawScriptListHeader(const ScriptFieldType &type, const std::string &label, ScriptValue &value, const ScriptValue *original = nullptr,
+                              const std::string &tooltip = {}) {
         const ScriptListValue *list = std::get_if<ScriptListValue>(&value);
         const ScriptDictionaryValue *dictionary = std::get_if<ScriptDictionaryValue>(&value);
         const std::size_t count = list != nullptr ? list->items.size() : dictionary != nullptr ? dictionary->entries.size() : 0;
@@ -829,6 +853,8 @@ namespace {
         const ImGuiID openID = ImGui::GetID("##list");
         const bool open = ImGuiDrawFunctions::MiniHeader("##list");
         if (open) ImGui::TreePop();
+
+        if (!tooltip.empty()) ImGuiDrawFunctions::Tooltip(tooltip.c_str());
 
         const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
         const float gap = ImGui::GetStyle().ItemSpacing.x;
@@ -875,10 +901,11 @@ namespace {
 
     void DrawScriptListRows(const ScriptFieldType &type, const std::string &name, ScriptValue &value, bool addButton);
 
-    void DrawScriptListEditor(const ScriptFieldType &type, const std::string &label, ScriptValue &value, const ScriptValue *original) {
+    void DrawScriptListEditor(const ScriptFieldType &type, const std::string &label, ScriptValue &value, const ScriptValue *original,
+                              const std::string &tooltip) {
         if (!ScriptValueFits(value, type)) return;
         ImGui::PushID(ImGui::GetID(label.c_str()));
-        if (DrawScriptListHeader(type, label, value, original)) {
+        if (DrawScriptListHeader(type, label, value, original, tooltip)) {
             const float indent = ImGui::GetStyle().IndentSpacing * 0.5f;
             ImGui::Indent(indent);
             const std::string shown(label.c_str(), ImGui::FindRenderedTextEnd(label.c_str()));
@@ -1367,7 +1394,7 @@ namespace ImGuiDrawFunctions {
     }
 
     bool FoldoutSection(const std::string &title, const std::string &key, const int count, const bool defaultOpen,
-                        bool *menuPressed, const std::function<void()> &onHeaderItem) {
+                        bool *menuPressed, const std::function<void()> &onHeaderItem, const bool sub) {
         // A skipped window draws no header, which would read as "closed".
         if (ImGui::GetCurrentWindow()->SkipItems) return false;
 
@@ -1392,7 +1419,13 @@ namespace ImGuiDrawFunctions {
         label += "###" + key;
 
         ImGui::SetNextItemOpen(open, ImGuiCond_Always);
-        const bool shown = ImGui::CollapsingHeader(label.c_str(), menuPressed != nullptr ? ImGuiTreeNodeFlags_AllowOverlap : 0);
+        bool shown;
+        if (sub) {
+            shown = MiniHeader(label.c_str());
+            if (shown) ImGui::TreePop();
+        } else {
+            shown = ImGui::CollapsingHeader(label.c_str(), menuPressed != nullptr ? ImGuiTreeNodeFlags_AllowOverlap : 0);
+        }
 
         if (shown != open) {
             if (shown == defaultOpen) states.erase(key);
@@ -1483,6 +1516,18 @@ namespace ImGuiDrawFunctions {
                                  const bool defaultOpen = true, bool *menuPressed = nullptr,
                                  const std::function<void()> &onHeaderItem = {}) {
         return FoldoutSection(title, inspectorScope + "/" + id, count, defaultOpen, menuPressed, onHeaderItem);
+    }
+
+    // A section inside another section (a floor's Events): a triangle without a
+    // bar, and its content indented under it. Draws `content` while open.
+    static void InspectorSubSection(const std::string &title, const char *id, const int count,
+                                    const std::function<void()> &onHeaderItem, const std::function<void()> &content) {
+        if (!FoldoutSection(title, inspectorScope + "/" + id, count, false, nullptr, onHeaderItem, true)) return;
+
+        const float indent = ImGui::GetStyle().IndentSpacing * 0.5f;
+        ImGui::Indent(indent);
+        content();
+        ImGui::Unindent(indent);
     }
 
     // Orange wrapped text for problems the user should fix.
@@ -3835,6 +3880,24 @@ namespace ImGuiDrawFunctions {
         }
     }
 
+    // A sector dispatch acts on the floor it is on, so there is nothing to
+    // pick. Only one from an older level that moves another floor of the
+    // sector shows which, until it is set back to its own.
+    static void DrawOtherFloorRow(int &floorIndex, const ID floorOwnerID) {
+        const int ownFloor = floorOwnerID == INVALID_ID ? 0 : FloorOwnerIndex(floorOwnerID);
+        if (floorIndex == OWN_FLOOR || floorIndex == ownFloor) return;
+
+        const std::string label = Get("events.floor") + " " + std::to_string(floorIndex + 1);
+
+        Property(Get("events.floor").c_str());
+        if (SearchCombo::Begin("##Floor", label.c_str())) {
+            if (SearchCombo::Item(Get("events.floor_own").c_str(), false)) floorIndex = OWN_FLOOR;
+            else SearchCombo::Item(label.c_str(), true);
+            SearchCombo::End();
+        }
+        Tooltip(Get("editor.tooltip.dispatches.other_floor").c_str());
+    }
+
     // Property row: an asset reference picked or dropped from the asset browser.
     static void DrawAssetRow(const char *labelKey, std::string &value, const AssetKind kind, const char *tooltipKey) {
         Property(Get(labelKey).c_str());
@@ -5607,7 +5670,7 @@ namespace ImGuiDrawFunctions {
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadDispatchSectorMoveFloorToCeiling> ||
                                                std::is_same_v<Payload, PayloadDispatchSectorMoveCeilingToFloor>) {
-                                DrawFloorIndexRow(payload.floorIndex, ownerID, false);
+                                DrawOtherFloorRow(payload.floorIndex, ownerID);
 
                                 Property(Get("events.gap").c_str());
                                 if (InputOrDrag("##Gap", &payload.gap, draggable, 0.1f))
@@ -5892,7 +5955,7 @@ namespace ImGuiDrawFunctions {
                                 Property(Get("events.surface").c_str());
                                 DrawEnumCombo("##Surface", payload.ceiling, kSurfaceSingleOptions);
 
-                                DrawFloorIndexRow(payload.floorIndex, ownerID, false);
+                                DrawOtherFloorRow(payload.floorIndex, ownerID);
 
                                 Property(Get("events.height_mode").c_str());
                                 DrawEnumCombo("##Mode", payload.mode, kHeightModeOptions);
@@ -5924,7 +5987,7 @@ namespace ImGuiDrawFunctions {
                                 DrawEnumCombo("##Type", payload.type, kDoorTypeOptions);
                                 Tooltip(Get("editor.tooltip.dispatches.door_type").c_str());
 
-                                DrawFloorIndexRow(payload.floorIndex, ownerID, false);
+                                DrawOtherFloorRow(payload.floorIndex, ownerID);
 
                                 if (usesOpenHeights) {
                                     Property(Get("events.door.open_mode").c_str());
@@ -6048,7 +6111,7 @@ namespace ImGuiDrawFunctions {
                                 DrawEnumCombo("##Type", payload.type, kLiftTypeOptions);
                                 Tooltip(Get("editor.tooltip.dispatches.lift_type").c_str());
 
-                                DrawFloorIndexRow(payload.floorIndex, ownerID, false);
+                                DrawOtherFloorRow(payload.floorIndex, ownerID);
 
                                 if (usesLow) {
                                     Property(Get("events.lift.low_mode").c_str());
@@ -6131,7 +6194,7 @@ namespace ImGuiDrawFunctions {
                                 }
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadDispatchSectorRaiseStairs>) {
-                                DrawFloorIndexRow(payload.floorIndex, ownerID, false);
+                                DrawOtherFloorRow(payload.floorIndex, ownerID);
 
                                 Property(Get("events.stairs.step_height").c_str());
                                 InputOrDrag("##StepHeight", &payload.stepHeight, draggable, 0.1f);
@@ -6208,7 +6271,7 @@ namespace ImGuiDrawFunctions {
                                 Property(Get("events.surface").c_str());
                                 DrawEnumCombo("##Surface", payload.surface, kSurfaceOptions);
 
-                                DrawFloorIndexRow(payload.floorIndex, ownerID, false);
+                                DrawOtherFloorRow(payload.floorIndex, ownerID);
                             }
                             else if constexpr (std::is_same_v<Payload, PayloadDispatchSectorSetLight>) {
                                 Property(Get("events.set_light.mode").c_str());
@@ -6233,7 +6296,7 @@ namespace ImGuiDrawFunctions {
                                 Property(Get("events.surface").c_str());
                                 DrawEnumCombo("##Surface", payload.surface, kSurfaceOptions);
 
-                                DrawFloorIndexRow(payload.floorIndex, ownerID, false);
+                                DrawOtherFloorRow(payload.floorIndex, ownerID);
 
                                 DrawAssetRow("events.texture", payload.texture, AssetKind::Texture, "editor.tooltip.dispatches.sector_texture");
                             }
@@ -6543,7 +6606,7 @@ namespace ImGuiDrawFunctions {
             }
 
             PrefabField prefabField("publicValues/" + field.name);
-            DrawScriptValueEditor(field, field.displayName, valueIt->second, &field.defaultValue);
+            DrawScriptField(field, valueIt->second);
         }
 
         EndSection();
@@ -7097,32 +7160,55 @@ namespace ImGuiDrawFunctions {
 
     // What a sector inspector does while it draws: set by its ⋮ menus.
     struct SectorMenuResult {
-        bool makeDoor = false;
-        bool makeLift = false;
         bool savePreset = false;
         bool removeFloor = false;
     };
 
-    // A floor's ⋮ menu: the Make actions, its own presets, Remove Floor.
+    // Make Door, Make Teleporter and Make Lift: a row of buttons on the floor
+    // itself, which wraps when the inspector is too narrow for all of them.
+    struct SectorMakeResult {
+        bool makeDoor = false;
+        bool makeLift = false;
+    };
+
+    static SectorMakeResult DrawSectorMakeButtons(const Sector &sector, const int floorIndex, MakeDoorRequest &request) {
+        constexpr float MAKE_BUTTON_WIDTH = 130.0f;
+        const float rightEdge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+
+        const auto nextButton = [&] {
+            const float nextRight = ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + MAKE_BUTTON_WIDTH;
+            if (nextRight <= rightEdge) ImGui::SameLine();
+        };
+
+        SectorMakeResult result;
+        result.makeDoor = ImGui::Button(Get("sector.make_door").c_str(), ImVec2(MAKE_BUTTON_WIDTH, 0.0f));
+        Tooltip(Get("editor.tooltip.sector.make_door").c_str());
+
+        // The destination is clicked on the map.
+        if (request.teleporterAllowed) {
+            const bool waiting = MapEditorInternal::teleporterPick.has_value() &&
+                                 MapEditorInternal::teleporterPick->sectorID == sector.id;
+            nextButton();
+            ImGui::BeginDisabled(waiting);
+            if (ImGui::Button(Get(waiting ? "sector.make_teleporter_waiting" : "sector.make_teleporter").c_str(), ImVec2(MAKE_BUTTON_WIDTH, 0.0f)))
+                request.teleporterFloorIndex = floorIndex;
+            ImGui::EndDisabled();
+            Tooltip(Get("editor.tooltip.sector.make_teleporter").c_str());
+        }
+
+        nextButton();
+        result.makeLift = ImGui::Button(Get("sector.make_lift").c_str(), ImVec2(MAKE_BUTTON_WIDTH, 0.0f));
+        Tooltip(Get("editor.tooltip.sector.make_lift").c_str());
+
+        return result;
+    }
+
+    // A floor's ⋮ menu: its own presets, Remove Floor.
     static SectorMenuResult DrawSectorFloorMenu(const Sector &sector, const int floorIndex, MakeDoorRequest *request) {
         SectorMenuResult result;
         if (!ImGui::BeginPopup("floor_menu")) return result;
 
         if (request != nullptr) {
-            result.makeDoor = MenuAction(Get("sector.make_door"), "editor.tooltip.sector.make_door");
-
-            // The destination is clicked on the map.
-            if (request->teleporterAllowed) {
-                const bool waiting = MapEditorInternal::teleporterPick.has_value() &&
-                                     MapEditorInternal::teleporterPick->sectorID == sector.id;
-                if (MenuAction(Get(waiting ? "sector.make_teleporter_waiting" : "sector.make_teleporter"),
-                               "editor.tooltip.sector.make_teleporter", !waiting))
-                    request->teleporterFloorIndex = floorIndex;
-            }
-
-            result.makeLift = MenuAction(Get("sector.make_lift"), "editor.tooltip.sector.make_lift");
-
-            ImGui::Separator();
             result.savePreset = DrawSectorPresetMenuItems(sector, floorIndex, *request);
             ImGui::Separator();
         }
@@ -7240,15 +7326,20 @@ namespace ImGuiDrawFunctions {
             const SectorMenuResult menu = DrawSectorFloorMenu(sector, floorTarget, makeDoorRequest);
             if (menu.removeFloor) floorToRemove = floorTarget;
 
-            if (makeDoorRequest != nullptr) {
-                DrawMakeDoorWindow(sector, floorTarget, *makeDoorRequest, menu.makeDoor);
-                DrawMakeLiftPopup(floorTarget, *makeDoorRequest, menu.makeLift);
-                DrawSavePresetPopup(sector, floorTarget, *makeDoorRequest, menu.savePreset);
-            }
+            if (makeDoorRequest != nullptr) DrawSavePresetPopup(sector, floorTarget, *makeDoorRequest, menu.savePreset);
 
             if (!floorOpen) {
+                // Its Make Door window stays up when the floor is collapsed.
+                if (makeDoorRequest != nullptr) DrawMakeDoorWindow(sector, floorTarget, *makeDoorRequest, false);
                 ImGui::PopID();
                 continue;
+            }
+
+            // ── Make Door / Teleporter / Lift ────────────────────────────────
+            if (makeDoorRequest != nullptr) {
+                const SectorMakeResult make = DrawSectorMakeButtons(sector, floorTarget, *makeDoorRequest);
+                DrawMakeDoorWindow(sector, floorTarget, *makeDoorRequest, make.makeDoor);
+                DrawMakeLiftPopup(floorTarget, *makeDoorRequest, make.makeLift);
             }
 
             if (hasInvalidHeights) WarningText(Get("editor.tooltip.sector.invalid_floor_heights").c_str());
@@ -7330,7 +7421,7 @@ namespace ImGuiDrawFunctions {
                 const ID ownerID = FloorOwnerID(sector.id, floorTarget);
                 const auto layerTooltip = [] { Tooltip(Get("editor.tooltip.sector.floor_layer").c_str()); };
 
-                if (InspectorSection(Get("inspector.information"), "Information", static_cast<int>(sectorFloor.tagIds.size()), false, nullptr, layerTooltip)) {
+                InspectorSubSection(Get("inspector.information"), "Information", static_cast<int>(sectorFloor.tagIds.size()), layerTooltip, [&] {
                     ImGui::PushID("FloorTags");
                     {
                         // Tags and Object State are one preset unit (Information).
@@ -7341,21 +7432,21 @@ namespace ImGuiDrawFunctions {
                         DrawShaderMaskField(sectorFloor, SectorFloor::SectorFloorFlag::MASK_ONLY);
                     }
                     ImGui::PopID();
-                }
+                });
 
                 PresetMarkScope marks(layerMarks(SECTOR_PRESET_EVENTS));
 
-                if (InspectorSection(Get("events.title"), "Events", static_cast<int>(sectorFloor.events.size()), false, nullptr, layerTooltip)) {
+                InspectorSubSection(Get("events.title"), "Events", static_cast<int>(sectorFloor.events.size()), layerTooltip, [&] {
                     ImGui::PushID("FloorEvents");
                     DrawEventsEditor(sectorFloor.events, EventOwnerKind::FLOOR, ownerID);
                     ImGui::PopID();
-                }
+                });
 
-                if (InspectorSection(Get("dispatches.title"), "Dispatches", static_cast<int>(sectorFloor.dispatches.size()), false, nullptr, layerTooltip)) {
+                InspectorSubSection(Get("dispatches.title"), "Dispatches", static_cast<int>(sectorFloor.dispatches.size()), layerTooltip, [&] {
                     ImGui::PushID("FloorDispatches");
                     DrawDispatchesEditor(sectorFloor.dispatches, EventOwnerKind::FLOOR, ownerID, draggable);
                     ImGui::PopID();
-                }
+                });
             }
 
             ImGui::PopID();

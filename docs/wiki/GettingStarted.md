@@ -370,7 +370,7 @@ add one yourself:
 
 The built-in script editor's autocomplete comes from the same data.
 
-LuaLS doesn't know Luau's own syntax (types, `+=`, `` `text {value}` ``), Tilky's [directives](Directives.md) (`@editor`, `@export`, `@end`, `@define`)
+LuaLS doesn't know Luau's own syntax (types, `+=`, `` `text {value}` ``), Tilky's [directives](Directives.md) (`@editor`, `@export`, `@end`, `@define`, `@tooltip`)
 or [classes](Classes.md) (`class`, `new`, `super`), so it marks those lines as errors. The engine
 reads them fine.
 

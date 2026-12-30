@@ -3,11 +3,16 @@
 -- ONE JOB: a platform that goes back and forth, and carries what stands on it.
 -- Move is where it goes, counted from where you put it.
 
+@tooltip "Where it goes, counted from where you put it, in units."
 public Vector3 move = Vector3(0, 0, 256)
-public number seconds = 3                -- for one way
-public number wait = 1                   -- seconds at each end
-public bool movesAtStart = true          -- off: waits for its "Start Platform" dispatch
-public bool onlyOnce = false             -- goes there and stays
+@tooltip "Seconds for one way."
+public number seconds = 3
+@tooltip "Seconds it waits at each end."
+public number wait = 1
+@tooltip "Starts moving with the level. Off: waits for its \"Start Platform\" dispatch."
+public bool movesAtStart = true
+@tooltip "Goes there once and stays."
+public bool onlyOnce = false
 
 local home = nil
 local share = 0                          -- 0 at home, 1 at the other end

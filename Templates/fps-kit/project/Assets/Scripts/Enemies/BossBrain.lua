@@ -8,11 +8,17 @@
 -- health, and its Died event ends the level (Show on the Intermission, a few
 -- seconds later). Boss Spitters (BossSpitter.lua) stop when no Boss Brain is left.
 
+@tooltip "Prefab of the explosions while it dies. They hurt nobody."
 public Entity explosionPrefab = nil
-public number explosionSeconds = 3.2  -- how long it keeps bursting
-public number spread = 160            -- how far from its middle the bursts go
+@tooltip "Seconds it keeps bursting."
+public number explosionSeconds = 3.2
+@tooltip "How far from its middle the bursts go, in units."
+public number spread = 160
+@tooltip "Animation when it's hit. Empty: none."
 public string painFlipbook = ""
+@tooltip "Sound when it's hit. Empty: silent."
 public string painSound = ""
+@tooltip "Sound of the bursts. Empty: silent."
 public string burstSound = ""
 
 local bursting = 0

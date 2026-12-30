@@ -35,6 +35,7 @@ Each part of the HUD watches a variable.
 | **Action View** | The same, for the kick and the grenade throw |
 | **Crosshair** | A picture. Untick **Enabled** to remove it. |
 | The big numbers | The `PictureNumber` script shows a variable with one picture per digit |
+| **Spare Ammo Number** | What's left to load, above the ammo number. It only shows for a weapon with a **Magazine Size**. |
 | **Arm 2** to **Arm 7** | Change picture when the player gets a weapon in that slot |
 | **Face** | The `Face` script picks a picture from `UI/Faces` |
 | Key icons | Appear when `HasRedKey` and so on become 1 |

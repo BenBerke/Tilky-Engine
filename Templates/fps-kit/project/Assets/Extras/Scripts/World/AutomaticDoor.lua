@@ -4,10 +4,15 @@
 -- Draw the door as a closed sector (its ceiling on its floor) and put this prefab inside it.
 -- Its Collider is how near.
 
-public Sector door = nil                 -- Empty: the sector this stands in
+@tooltip "The sector that opens. Empty: the sector this stands in."
+public Sector door = nil
+@tooltip "How fast the door moves, in units per second."
 public number speed = 280
-public number stayOpen = 1.5             -- seconds after everyone left
+@tooltip "Seconds it stays open after everyone left."
+public number stayOpen = 1.5
+@tooltip "Sound when it opens."
 public string openSound = "Sounds/World/fast door open.wav"
+@tooltip "Sound when it shuts."
 public string closeSound = "Sounds/World/fast door close.wav"
 
 local open = false

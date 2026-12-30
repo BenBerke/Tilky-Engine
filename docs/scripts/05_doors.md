@@ -4,7 +4,7 @@ A door is just a **sector whose ceiling moves**. Build a small sector in the doo
 floor at the normal floor height and a ceiling at (or just above) the floor, and attach one of
 these **sector scripts** to it.
 
-**You may not need a script.** **Make Door...**, in the **⋮** menu of a sector's floor, builds a Doom door with events and
+**You may not need a script.** The **Make Door...** button on a sector's floor builds a Doom door with events and
 dispatches, sounds included. See [Make Door](../wiki/Sector.md#make-door). These scripts are for doors that should work
 another way.
 

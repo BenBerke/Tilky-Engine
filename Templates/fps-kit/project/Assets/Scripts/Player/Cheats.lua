@@ -30,32 +30,54 @@
 -- own switch (Global.GodMode), separate from the Invulnerable power-up, so the
 -- power-up running out doesn't turn it off.
 
+@tooltip "The cheat codes also work in the exported game. In the editor they always work."
 public bool cheatsInExportedGame = false
-public bool cheatsOnNightmare = false   -- Doom turns every cheat but idclev off on its hardest skill
+@tooltip "All cheats work on Nightmare too. Off: only idclev does, as in Doom."
+public bool cheatsOnNightmare = false
+@tooltip "Event variable that holds the skill level, 1 (easiest) to 5 (Nightmare)."
 public string skillVariable = "Skill"
 
+@tooltip "Key that flies up with noclip on."
 public Key flyUpKey = Key.Space
+@tooltip "Key that flies down with noclip on."
 public Key flyDownKey = Key.C
-public number flySpeed = 480            -- up and down, in units per second
+@tooltip "How fast noclip goes up and down, in units per second."
+public number flySpeed = 480
 
 -- The level each idclev number goes to. Empty: no such map.
+@tooltip "Level that idclev01 goes to. Empty: no such map."
 public string map1 = "Level 1 - Outpost"
+@tooltip "Level that idclev02 goes to. Empty: no such map."
 public string map2 = "Level 2 - Keys"
+@tooltip "Level that idclev03 goes to. Empty: no such map."
 public string map3 = "Level 3 - Courtyard"
+@tooltip "Level that idclev04 goes to. Empty: no such map."
 public string map4 = "Level 4 - The Tripod"
+@tooltip "Level that idclev05 goes to. Empty: no such map."
 public string map5 = ""
+@tooltip "Level that idclev06 goes to. Empty: no such map."
 public string map6 = ""
+@tooltip "Level that idclev07 goes to. Empty: no such map."
 public string map7 = ""
+@tooltip "Level that idclev08 goes to. Empty: no such map."
 public string map8 = ""
+@tooltip "Level that idclev09 goes to. Empty: no such map."
 public string map9 = ""
 
 -- What a cheat leaves the player with.
+@tooltip "Armor that idkfa and idfa give."
 public int cheatArmor = 200
+@tooltip "Seconds that idbeholdv lasts."
 public number invulnerabilitySeconds = 30
+@tooltip "Seconds that idbeholdr lasts."
 public number radiationSuitSeconds = 60
+@tooltip "Seconds that idbeholdi lasts."
 public number invisibilitySeconds = 60
+@tooltip "Seconds that idbeholdl lasts."
 public number visionGogglesSeconds = 120
+@tooltip "Event variable that holds the player's health."
 public string healthVariable = "Health"
+@tooltip "Event variable that isn't 0 while the player has Berserk."
 public string berserkVariable = "Berserk"
 
 local MAX_TYPED = 16

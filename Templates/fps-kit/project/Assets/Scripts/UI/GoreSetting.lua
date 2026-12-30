@@ -9,11 +9,17 @@
 -- Gore row's Go dispatch calls CycleGore here through the Change Gore dispatch.
 -- Fx.lua and ScreenBlood.lua read the variable.
 
-public string variable = "GoreLevel"    -- 0 Off, 1 Normal, 2 Extra
+@tooltip "Event variable this setting changes: 0 Off, 1 Normal, 2 Extra."
+public string variable = "GoreLevel"
+@tooltip "Save file the choice is kept in."
 public string saveFile = "options"
+@tooltip "Name of the choice inside the save file."
 public string saveName = "gore"
+@tooltip "Name of the UI image shown for Off."
 public string pictureOff = "Gore Off"
+@tooltip "Name of the UI image shown for Normal."
 public string pictureNormal = "Gore Normal"
+@tooltip "Name of the UI image shown for Extra."
 public string pictureExtra = "Gore Extra"
 
 local pictures = {}
