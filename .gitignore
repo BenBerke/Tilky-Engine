@@ -6,6 +6,8 @@
 *.lo
 *.o
 *.obj
+# ...but these are 3D models
+!Templates/**/*.obj
 
 # Precompiled Headers
 *.gch
