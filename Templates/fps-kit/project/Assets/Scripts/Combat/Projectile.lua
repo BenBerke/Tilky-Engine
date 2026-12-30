@@ -25,13 +25,13 @@ public int damageMin = 3
 public int damageMax = 24
 @tooltip "Seconds before it disappears by itself."
 public number lifetime = 8
-@tooltip "Degrees per second it turns toward its target. With Tracer Tics: degrees per turn. 0: flies straight."
+@tooltip "How sharply it turns toward its target, in degrees per second. 0: flies straight. If Tracer Tics is set, this is degrees for each turn instead."
 public number homing = 0
-@tooltip "Doom's Revenant missile: it turns toward its target only every this many tics, and climbs or sinks toward it. 0: smooth homing."
+@tooltip "Homes in jerks, like the missile of Doom's Revenant: it only turns once every this many tics (35 tics are a second). 0: turns smoothly."
 public int tracerTics = 0           -- Doom's Revenant missile: every this many tics it turns up to Homing degrees and climbs 1/8 unit per tic toward the target. 0: smooth homing
 @tooltip "Prefab spawned where it hits, such as a flash or an explosion."
 public Entity impactPrefab = nil
-@tooltip "Damage is always a multiple of this, between Damage Min and Damage Max. 0: any amount between them."
+@tooltip "Damage only comes in steps of this number. 5: only 5, 10, 15 and so on, between Damage Min and Damage Max. 0: any amount between them."
 public int damageMultipleOf = 0     -- 0: any amount from min to max. Else only multiples of it (Doom: 1d8 x 100 for the SKAG)
 @tooltip "How big it is, in units. 0: just a point."
 public number radius = 0

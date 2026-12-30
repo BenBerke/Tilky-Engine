@@ -11,7 +11,7 @@
 
 @tooltip "Shots in a full magazine."
 public int size = 12
-@tooltip "Event variable the magazine is filled from: the ammo the player carries."
+@tooltip "Event variable that holds the ammo the player carries. Reloading fills the magazine from it."
 public string reserveVariable = "Bullets"
 @tooltip "Seconds a reload takes. The gun goes down and comes back up."
 public number reloadTime = 1.3

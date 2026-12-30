@@ -30,9 +30,9 @@ public Key grenadeKey = Key.G
 
 -- Use through dead monsters and Ray Ignore things (see UseThroughThings below). Keep these the same as the
 -- Player Controller's Use Key and Use Reach.
-@tooltip "Key that uses a switch through a dead monster. Keep it the same as the Player Controller's Use Key."
+@tooltip "Key that uses something behind a dead monster. Keep it the same as the Player Controller's Use Key."
 public Key useKey = Key.E
-@tooltip "How far that reaches, in units. Keep it the same as the Player Controller's Use Reach."
+@tooltip "How far away you can use something behind a dead monster, in units. Keep it the same as the Player Controller's Use Reach."
 public number useReach = 64
 local useRayType = RayType.Interact -- the Player Controller's Use Ray Type
 
@@ -41,9 +41,9 @@ local useRayType = RayType.Interact -- the Player Controller's Use Ray Type
 public int kickDamageMin = 6
 @tooltip "The most damage a kick does."
 public int kickDamageMax = 14
-@tooltip "Event variable that isn't 0 while the player has Berserk."
+@tooltip "Event variable that says if the player has Berserk. 0: no. Anything else: yes."
 public string berserkVariable = "Berserk"
-@tooltip "A kick does this many times the damage with Berserk."
+@tooltip "How many times the normal damage a kick does while the player has Berserk."
 public number berserkMultiplier = 5
 @tooltip "How far a kick reaches, in units."
 public number kickRange = 96
@@ -53,7 +53,7 @@ public number kickForce = 680
 public number kickLift = 120
 @tooltip "Seconds before you can kick again."
 public number kickTime = 0.5
-@tooltip "Seconds from the key to the boot landing."
+@tooltip "Seconds between pressing the key and the kick hitting."
 public number kickHitDelay = 0.14
 @tooltip "Animation of the kick."
 public FlipbookAsset kickFlipbook = nil
@@ -65,9 +65,9 @@ public string kickSwingSound = "Sounds/FX/kick swing.wav"
 public string kickHitSound = "Sounds/FX/kick hit.wav"
 @tooltip "Sound when the kick hits something alive."
 public string kickFleshSound = "Sounds/FX/blood hit.wav"
-@tooltip "Degrees the view jumps when the boot lands."
+@tooltip "How many degrees the view jumps when the kick hits."
 public number kickRecoil = 0.7
-@tooltip "How hard the view shakes when the boot lands. 0: not at all."
+@tooltip "How hard the view shakes when the kick hits. 0: not at all."
 public number kickShake = 0.5
 
 -- Grenade.
@@ -77,11 +77,11 @@ public Entity grenadePrefab = nil
 public string ammoVariable = "Grenades"
 @tooltip "How fast the grenade is thrown, in units per second."
 public number throwSpeed = 680
-@tooltip "Extra upward speed of the throw, for the arc. In units per second."
+@tooltip "How much the throw also goes upward, in units per second. Higher: a higher arc."
 public number throwLift = 160
 @tooltip "Seconds before you can throw again."
 public number throwTime = 0.7
-@tooltip "Seconds from the key to the grenade leaving your hand."
+@tooltip "Seconds between pressing the key and the grenade leaving your hand."
 public number throwReleaseDelay = 0.16
 @tooltip "Animation of the throw."
 public FlipbookAsset throwFlipbook = nil

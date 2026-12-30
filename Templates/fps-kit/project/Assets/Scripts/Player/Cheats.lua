@@ -45,23 +45,23 @@ public Key flyDownKey = Key.C
 public number flySpeed = 480
 
 -- The level each idclev number goes to. Empty: no such map.
-@tooltip "Level that idclev01 goes to. Empty: no such map."
+@tooltip "Name of the level that typing idclev01 goes to. Empty: that code goes nowhere."
 public string map1 = "Level 1 - Outpost"
-@tooltip "Level that idclev02 goes to. Empty: no such map."
+@tooltip "Name of the level that typing idclev02 goes to. Empty: that code goes nowhere."
 public string map2 = "Level 2 - Keys"
-@tooltip "Level that idclev03 goes to. Empty: no such map."
+@tooltip "Name of the level that typing idclev03 goes to. Empty: that code goes nowhere."
 public string map3 = "Level 3 - Courtyard"
-@tooltip "Level that idclev04 goes to. Empty: no such map."
+@tooltip "Name of the level that typing idclev04 goes to. Empty: that code goes nowhere."
 public string map4 = "Level 4 - The Tripod"
-@tooltip "Level that idclev05 goes to. Empty: no such map."
+@tooltip "Name of the level that typing idclev05 goes to. Empty: that code goes nowhere."
 public string map5 = ""
-@tooltip "Level that idclev06 goes to. Empty: no such map."
+@tooltip "Name of the level that typing idclev06 goes to. Empty: that code goes nowhere."
 public string map6 = ""
-@tooltip "Level that idclev07 goes to. Empty: no such map."
+@tooltip "Name of the level that typing idclev07 goes to. Empty: that code goes nowhere."
 public string map7 = ""
-@tooltip "Level that idclev08 goes to. Empty: no such map."
+@tooltip "Name of the level that typing idclev08 goes to. Empty: that code goes nowhere."
 public string map8 = ""
-@tooltip "Level that idclev09 goes to. Empty: no such map."
+@tooltip "Name of the level that typing idclev09 goes to. Empty: that code goes nowhere."
 public string map9 = ""
 
 -- What a cheat leaves the player with.
@@ -77,7 +77,7 @@ public number invisibilitySeconds = 60
 public number visionGogglesSeconds = 120
 @tooltip "Event variable that holds the player's health."
 public string healthVariable = "Health"
-@tooltip "Event variable that isn't 0 while the player has Berserk."
+@tooltip "Event variable that says if the player has Berserk. 0: no. Anything else: yes."
 public string berserkVariable = "Berserk"
 
 local MAX_TYPED = 16

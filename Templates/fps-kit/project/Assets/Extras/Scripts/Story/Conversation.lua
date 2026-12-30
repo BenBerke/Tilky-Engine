@@ -30,9 +30,9 @@ public Entity[] items = {}
 @tooltip "Shows the player's money during the talk."
 public bool showMoney = false
 
-@tooltip "Key that goes on. Enter and the left mouse button always do too."
+@tooltip "Key that shows the next text. Enter and the left mouse button always do that too."
 public Key nextKey = Key.E
-@tooltip "Seconds for each letter. 0: the whole text at once."
+@tooltip "Seconds between two letters as the text types itself out. 0: the whole text at once."
 public number letterDelay = 0.025
 @tooltip "Sound while the text types itself out. Empty: silent."
 public string typingSound = "Sounds/FX/typing.wav"

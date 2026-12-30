@@ -8,11 +8,11 @@
 
 @tooltip "What it fires."
 public Entity projectilePrefab = nil
-@tooltip "How many it fires at once, fanned out."
+@tooltip "How many it fires at once, spread out like a fan."
 public int shots = 1
-@tooltip "Degrees between two shots of the fan."
+@tooltip "Degrees between two shots next to each other, when it fires several at once."
 public number fanDegrees = 0
-@tooltip "Seconds from the decision to the shot, to match the animation."
+@tooltip "Seconds between deciding to fire and the shot. Set it to match the animation."
 public number delay = 0.3
 @tooltip "How high above its feet the shot starts, in units."
 public number muzzleHeight = 32

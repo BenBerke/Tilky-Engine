@@ -7,21 +7,21 @@
 
 @tooltip "Weapon prefabs from Prefabs/Weapons/In Hand, weakest first."
 public Entity[] weapons = {}
-@tooltip "Does the same as the right mouse button: the weapon's Alt Fire, or aiming."
+@tooltip "A second key for the right mouse button. It fires the weapon's Alt Fire, or aims if the weapon has an Aim Zoom instead."
 public Key alternateFireKey = Key.LCtrl
 @tooltip "Key that reloads weapons with a Magazine Size."
 public Key reloadKey = Key.R
 @tooltip "The mouse wheel changes weapons."
 public bool mouseWheel = true
-@tooltip "Shows a bar with the weapons you have while you change."
+@tooltip "Shows a bar with all the weapons you have when you switch weapons."
 public bool weaponBar = true
-@tooltip "Seconds the bar stays after a change."
+@tooltip "Seconds the bar stays on the screen after you switch."
 public number barSeconds = 1.4
 @tooltip "Event variable that holds the player's health."
 public string healthVariable = "Health"
 @tooltip "Event variable the HUD's big ammo number shows. This script writes it."
 public string shownAmmoVariable = "CurrentAmmo"
-@tooltip "Event variable for the ammo left to load, shown above the big number. This script writes it. -1 means the weapon doesn't reload."
+@tooltip "Event variable for the ammo you still carry but haven't loaded, shown above the big number. This script writes it. -1: the weapon never reloads, so nothing is shown."
 public string spareAmmoVariable = "SpareAmmo"
 
 local SLOT_KEYS = { Key.Alpha1, Key.Alpha2, Key.Alpha3, Key.Alpha4, Key.Alpha5,

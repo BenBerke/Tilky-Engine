@@ -12,13 +12,13 @@
 
 @tooltip "Seconds until it goes off."
 public number fuse = 2.5
-@tooltip "How fast it falls: units per second gained each second."
+@tooltip "How strongly gravity pulls it down. Higher: falls faster. In units per second, added each second."
 public number gravity = 1040
-@tooltip "How much of its speed a bounce gives back, 0 to 1."
+@tooltip "How much speed it keeps when it bounces, 0 to 1. 0: doesn't bounce."
 public number bounciness = 0.45
-@tooltip "How much of its speed along a surface it keeps at each touch, 0 to 1."
+@tooltip "How much speed it keeps when it slides or rolls along a surface, 0 to 1. Lower: stops sooner."
 public number rollFriction = 0.7
-@tooltip "Slower than this on a floor, it stops. In units per second."
+@tooltip "When it moves slower than this on a floor, it stops. In units per second."
 public number stopSpeed = 64
 @tooltip "How big the grenade is, in units."
 public number radius = 4.8

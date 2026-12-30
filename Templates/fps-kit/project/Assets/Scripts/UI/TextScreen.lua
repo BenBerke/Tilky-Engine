@@ -24,7 +24,7 @@ public string level = ""
 public number letterTime = 0.0857
 @tooltip "Keys and clicks do nothing for this many seconds. Doom: 1.43 (50 tics)."
 public number skipAfter = 1.43
-@tooltip "Goes on by itself, Wait After seconds after the last letter."
+@tooltip "Goes on by itself after the last letter. Wait After sets how many seconds later."
 public bool autoContinue = false
 @tooltip "Seconds from the last letter to going on by itself. Only used with Auto Continue. Doom: 7.14 (250 tics)."
 public number waitAfter = 7.14

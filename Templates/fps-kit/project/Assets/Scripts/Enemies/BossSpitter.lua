@@ -20,62 +20,62 @@
 public Entity cubePrefab = nil
 @tooltip "Tics from seeing the player to the first cube. 35 tics are a second. Doom: 181."
 public int wakeTics = 181
-@tooltip "Tics between two cubes. 35 tics are a second. Doom: 150."
+@tooltip "Tics between throwing two cubes. 35 tics are a second. Doom: 150."
 public int spitTics = 150
-@tooltip "Tics between two looks for the player while it waits. Doom: 10."
+@tooltip "How often it looks for the player before it wakes up: once every this many tics. 35 tics are a second. Doom: 10."
 public int lookTics = 10
 @tooltip "How far away it can see the player, in units."
 public number sightRange = 6000
-@tooltip "Heard everywhere when it wakes up. Empty: silent."
+@tooltip "Sound when it wakes up. It's heard everywhere in the level. Empty: silent."
 public string wakeSound = ""
 @tooltip "Sound of throwing a cube. Empty: silent."
 public string spitSound = ""
-@tooltip "Event variable that holds the skill level. On the two easy skills it only throws every other time."
+@tooltip "Event variable that holds the skill level. On the two easy skills it throws only half as many cubes."
 public string skillVariable = "Skill"
 
 @tooltip "A monster the cubes can turn into. Empty: none."
 public Entity monster1 = nil
-@tooltip "How often Monster 1 comes, compared with the other chances. Twice the number comes twice as often. 0: never."
+@tooltip "How often Monster 1 comes, compared with the other monsters. One with 20 comes twice as often as one with 10. 0: never."
 public int chance1 = 50
 @tooltip "A monster the cubes can turn into. Empty: none."
 public Entity monster2 = nil
-@tooltip "How often Monster 2 comes, compared with the other chances. Twice the number comes twice as often. 0: never."
+@tooltip "How often Monster 2 comes, compared with the other monsters. One with 20 comes twice as often as one with 10. 0: never."
 public int chance2 = 40
 @tooltip "A monster the cubes can turn into. Empty: none."
 public Entity monster3 = nil
-@tooltip "How often Monster 3 comes, compared with the other chances. Twice the number comes twice as often. 0: never."
+@tooltip "How often Monster 3 comes, compared with the other monsters. One with 20 comes twice as often as one with 10. 0: never."
 public int chance3 = 30
 @tooltip "A monster the cubes can turn into. Empty: none."
 public Entity monster4 = nil
-@tooltip "How often Monster 4 comes, compared with the other chances. Twice the number comes twice as often. 0: never."
+@tooltip "How often Monster 4 comes, compared with the other monsters. One with 20 comes twice as often as one with 10. 0: never."
 public int chance4 = 10
 @tooltip "A monster the cubes can turn into. Empty: none."
 public Entity monster5 = nil
-@tooltip "How often Monster 5 comes, compared with the other chances. Twice the number comes twice as often. 0: never."
+@tooltip "How often Monster 5 comes, compared with the other monsters. One with 20 comes twice as often as one with 10. 0: never."
 public int chance5 = 30
 @tooltip "A monster the cubes can turn into. Empty: none."
 public Entity monster6 = nil
-@tooltip "How often Monster 6 comes, compared with the other chances. Twice the number comes twice as often. 0: never."
+@tooltip "How often Monster 6 comes, compared with the other monsters. One with 20 comes twice as often as one with 10. 0: never."
 public int chance6 = 2
 @tooltip "A monster the cubes can turn into. Empty: none."
 public Entity monster7 = nil
-@tooltip "How often Monster 7 comes, compared with the other chances. Twice the number comes twice as often. 0: never."
+@tooltip "How often Monster 7 comes, compared with the other monsters. One with 20 comes twice as often as one with 10. 0: never."
 public int chance7 = 10
 @tooltip "A monster the cubes can turn into. Empty: none."
 public Entity monster8 = nil
-@tooltip "How often Monster 8 comes, compared with the other chances. Twice the number comes twice as often. 0: never."
+@tooltip "How often Monster 8 comes, compared with the other monsters. One with 20 comes twice as often as one with 10. 0: never."
 public int chance8 = 20
 @tooltip "A monster the cubes can turn into. Empty: none."
 public Entity monster9 = nil
-@tooltip "How often Monster 9 comes, compared with the other chances. Twice the number comes twice as often. 0: never."
+@tooltip "How often Monster 9 comes, compared with the other monsters. One with 20 comes twice as often as one with 10. 0: never."
 public int chance9 = 30
 @tooltip "A monster the cubes can turn into. Empty: none."
 public Entity monster10 = nil
-@tooltip "How often Monster 10 comes, compared with the other chances. Twice the number comes twice as often. 0: never."
+@tooltip "How often Monster 10 comes, compared with the other monsters. One with 20 comes twice as often as one with 10. 0: never."
 public int chance10 = 24
 @tooltip "A monster the cubes can turn into. Empty: none."
 public Entity monster11 = nil
-@tooltip "How often Monster 11 comes, compared with the other chances. Twice the number comes twice as often. 0: never."
+@tooltip "How often Monster 11 comes, compared with the other monsters. One with 20 comes twice as often as one with 10. 0: never."
 public int chance11 = 10
 
 local awake = false

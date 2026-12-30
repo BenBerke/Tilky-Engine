@@ -11,13 +11,13 @@
 
 @tooltip "Things further from the player than this make no splashes, in units."
 public number watchRadius = 1680
-@tooltip "How often it looks for things in liquids, per second."
+@tooltip "How many times a second it checks for things in liquids."
 public number checksPerSecond = 10
-@tooltip "Slower than this, a thing makes no wading splashes. In units per second."
+@tooltip "How fast a thing must move through a liquid to make splashes, in units per second."
 public number wadeSpeed = 100
 @tooltip "Seconds between two wading splashes of the same thing."
 public number wadeGap = 0.35
-@tooltip "A thing this close above a liquid counts as in it, in units."
+@tooltip "How far above a liquid a thing can be and still count as in it, in units."
 public number surfaceReach = 6
 
 local wait = 0

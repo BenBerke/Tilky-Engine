@@ -13,11 +13,11 @@ public number shotTime = 0.6
 public int damageMin = 5
 @tooltip "The most damage one shot does."
 public int damageMax = 15
-@tooltip "How far a shot can miss, in degrees to either side."
+@tooltip "How inaccurate they are: how many degrees to the left or right a shot can miss."
 public number spread = 4
-@tooltip "When they are further from the player than this, in units, and out of sight, they come to the player at once."
+@tooltip "When they are further from the player than this and out of sight, they teleport to the player. In units."
 public number catchUpDistance = 1600
-@tooltip "Health they get back each second while nothing is happening."
+@tooltip "Health they get back each second while they aren't fighting."
 public number healPerSecond = 4
 @tooltip "Sound of a shot."
 public string shotSound = "Sounds/Weapons/pistol.wav"

@@ -18,7 +18,7 @@
 
 -- Doom's rule for bursting into pieces: a hit that takes a monster below minus its
 -- starting health. 1 is Doom's. Lower bursts them more easily. See Fx.lua for the rest.
-@tooltip "A hit bursts a monster into pieces when it takes it below minus this many times its starting health. Lower bursts them more easily. Doom: 1."
+@tooltip "How much too much damage a killing hit must do to burst a monster into pieces, as a multiple of its starting health. 1: a monster with 60 health bursts if the hit takes it below -60. Lower: bursts more easily. Doom: 1."
 public number gibOverkill = 1
 
 local startingHealth = {}

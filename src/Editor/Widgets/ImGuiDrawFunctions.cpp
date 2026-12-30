@@ -3732,6 +3732,9 @@ namespace ImGuiDrawFunctions {
         SearchCombo::End();
     }
 
+    // Something in an event or dispatch that won't work as it is.
+    static constexpr ImVec4 ENTRY_PROBLEM_COLOR{1.0f, 0.78f, 0.25f, 1.0f};
+
     // Property rows: the filter type, then the filter's tags as removable
     // chips with a dropdown of the project tags it doesn't have yet.
     static void DrawTagFilterFields(TagFilter &filter) {
@@ -3781,13 +3784,115 @@ namespace ImGuiDrawFunctions {
         ImGui::EndDisabled();
     }
 
-    // The gap between the fields every entry has and its type's own fields.
-    static void EntrySettingsGap() {
-        ImGui::Dummy(ImVec2(0.0f, 2.0f));
+    // Which rows of a list (event cards, an event's calls, a dispatch's next
+    // steps) are open, by position. Kept here instead of by ImGui so a row
+    // can start open or closed and removing one doesn't open its neighbour.
+    // Make it where the list is drawn: the states belong to that ID scope.
+    class RowFolds {
+    public:
+        RowFolds() : storage(ImGui::GetStateStorage()), seed(ImGui::GetID("##row_folds")) {}
+
+        // `defaultOpen` only counts the first time the row is seen.
+        [[nodiscard]] bool IsOpen(const size_t index, const bool defaultOpen) const {
+            return *storage->GetBoolRef(IDOf(index), defaultOpen);
+        }
+        void Set(const size_t index, const bool open) const { storage->SetBool(IDOf(index), open); }
+
+        // Moves the states after a removed row up; `count` is the size before.
+        void Removed(const size_t index, const size_t count) const {
+            for (size_t i = index; i + 1 < count; ++i) Set(i, IsOpen(i + 1, false));
+            Set(count - 1, false);
+        }
+
+    private:
+        ImGuiStorage *storage;
+        ImGuiID seed;
+
+        [[nodiscard]] ImGuiID IDOf(const size_t index) const { return ImHashData(&index, sizeof(index), seed); }
+    };
+
+    // The caption of one part of an entry's card ("When", "Run", "Then").
+    static void EntryGroup(const char *labelKey, const char *tooltipKey = nullptr) {
+        ImGui::PushStyleVar(ImGuiStyleVar_SeparatorTextPadding, ImVec2(0.0f, 3.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_SeparatorTextBorderSize, 1.0f);
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         ImGui::PushStyleColor(ImGuiCol_Separator, ImGui::GetStyleColorVec4(ImGuiCol_Border));
-        ImGui::Separator();
-        ImGui::PopStyleColor();
-        ImGui::Dummy(ImVec2(0.0f, 2.0f));
+        ImGui::SeparatorText(Get(labelKey).c_str());
+        ImGui::PopStyleColor(2);
+        ImGui::PopStyleVar(2);
+        if (tooltipKey) Tooltip(Get(tooltipKey).c_str());
+    }
+
+    // One row of a card's list as a line of text that opens to its fields,
+    // with an x at its right end. `detail` joins the text in the tooltip;
+    // a `problem` colours the row. True = open: draw the fields, then TreePop.
+    static bool EntryRow(const std::string &title, const std::string &detail, const bool problem, const RowFolds &folds,
+                         const size_t index, const char *removeTooltipKey, bool &remove) {
+        ImGui::SetNextItemOpen(folds.IsOpen(index, false), ImGuiCond_Always);
+        const bool open = MiniHeader("##row");
+        folds.Set(index, open);
+
+        const ImVec2 rowMin = ImGui::GetItemRectMin();
+        const ImVec2 rowMax = ImGui::GetItemRectMax();
+        const ImVec2 afterRow = ImGui::GetCursorScreenPos();
+        const float height = rowMax.y - rowMin.y;
+        Tooltip((detail.empty() ? title : title + "\n" + detail).c_str());
+
+        const float textY = rowMin.y + (height - ImGui::GetTextLineHeight()) * 0.5f;
+        const float right = rowMax.x - height;
+        if (problem) ImGui::PushStyleColor(ImGuiCol_Text, ENTRY_PROBLEM_COLOR);
+        ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), ImVec2(rowMin.x + ImGui::GetTreeNodeToLabelSpacing(), textY),
+                                  ImVec2(right, rowMax.y), right, title.c_str(), nullptr, nullptr);
+        if (problem) ImGui::PopStyleColor();
+
+        // Quiet until it is pointed at: a list of red buttons drowns the text.
+        ImGui::SetCursorScreenPos(ImVec2(right, rowMin.y));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.20f, 0.20f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.50f, 0.08f, 0.08f, 1.0f));
+        if (ImGui::Button("x##remove", ImVec2(height, height))) remove = true;
+        ImGui::PopStyleColor(3);
+        Tooltip(Get(removeTooltipKey).c_str());
+
+        // The Dummy brings its own item spacing.
+        ImGui::SetCursorScreenPos(ImVec2(afterRow.x, afterRow.y - ImGui::GetStyle().ItemSpacing.y));
+        ImGui::Dummy(ImVec2(0.0f, 0.0f));
+        return open;
+    }
+
+    // Rarely changed settings as one closed row, "Limits    once, 50% chance":
+    // what is set reads in the row, so nothing hides. `summary` empty = all at
+    // their defaults, shown as `defaultKey`. True = open, as EntryRow.
+    static bool EntrySummaryRow(const char *labelKey, const std::string &summary, const char *defaultKey, const char *tooltipKey) {
+        const float valueX = ImGui::GetCursorScreenPos().x + ValueColumnOffset();
+
+        const bool open = MiniHeader(Get(labelKey).c_str());
+        const ImVec2 rowMin = ImGui::GetItemRectMin();
+        const ImVec2 rowMax = ImGui::GetItemRectMax();
+        const std::string text = summary.empty() ? Get(defaultKey) : summary;
+        Tooltip((summary.empty() ? Get(tooltipKey) : summary + "\n\n" + Get(tooltipKey)).c_str());
+
+        if (!open) {
+            const float textY = rowMin.y + (rowMax.y - rowMin.y - ImGui::GetTextLineHeight()) * 0.5f;
+            const float textX = valueX + ImGui::GetStyle().FramePadding.x;
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(summary.empty() ? ImGuiCol_TextDisabled : ImGuiCol_Text));
+            ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), ImVec2(textX, textY), rowMax, rowMax.x,
+                                      text.c_str(), nullptr, nullptr);
+            ImGui::PopStyleColor();
+        }
+        return open;
+    }
+
+    // Between two property tables that read as one: takes back the item
+    // spacing. Only when another table follows.
+    static void JoinNextProperties() {
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y);
+    }
+
+    // "a, b, c": adds one part to a summary.
+    static void AddSummaryPart(std::string &summary, const std::string &part) {
+        if (!summary.empty()) summary += ", ";
+        summary += part;
     }
 
     // Starts an entry's card: a framed child that grows to fit its contents.
@@ -3817,7 +3922,8 @@ namespace ImGuiDrawFunctions {
 
     // The card's collapsible header with a small Delete at its right end,
     // usable while collapsed too. Returns whether the card is open.
-    static bool EntryCardHeader(const std::string &header, bool &deleteClicked) {
+    // A `problem` inside is marked with a "!" before Delete.
+    static bool EntryCardHeader(const std::string &header, bool &deleteClicked, const bool problem = false) {
         const ImGuiStyle &style = ImGui::GetStyle();
         const std::string deleteLabel = Get("common.delete");
         const float deleteWidth = ImGui::CalcTextSize(deleteLabel.c_str()).x + style.FramePadding.x * 2.0f;
@@ -3826,9 +3932,25 @@ namespace ImGuiDrawFunctions {
         const bool open = ImGui::CollapsingHeader(header.c_str(),
                                                   ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
 
+        if (problem) {
+            const float markWidth = ImGui::CalcTextSize("!").x;
+            ImGui::SameLine(right - deleteWidth - style.FramePadding.x - style.ItemSpacing.x - markWidth);
+            ImGui::TextColored(ENTRY_PROBLEM_COLOR, "!");
+            Tooltip(Get("editor.tooltip.events.card_problem").c_str());
+        }
+
         ImGui::SameLine(right - deleteWidth - style.FramePadding.x);
         if (SmallDangerButton(deleteLabel.c_str())) deleteClicked = true;
 
+        return open;
+    }
+
+    // EntryCardHeader for a card in a list whose open cards `folds` keeps.
+    static bool ListCardHeader(const std::string &header, const RowFolds &folds, const size_t index, const bool defaultOpen,
+                               const bool problem, bool &deleteClicked) {
+        ImGui::SetNextItemOpen(folds.IsOpen(index, defaultOpen), ImGuiCond_Always);
+        const bool open = EntryCardHeader(header, deleteClicked, problem);
+        folds.Set(index, open);
         return open;
     }
 
@@ -4188,19 +4310,117 @@ namespace ImGuiDrawFunctions {
         DrawLevelObjectPicker("##Object", kind, call.targetID, "editor.tooltip.events.call_object");
     }
 
-    // The target, its object or tag, the dispatch name and what will answer.
-    // `instigatorKey` is how the event's instigator reads, nullptr if it has
-    // none. Sets `remove` when the row's x is clicked (if `removable`).
+    static const char *ComparisonSymbol(const Condition::ConditionType type) {
+        switch (type) {
+            case Condition::EQUAL: return "=";
+            case Condition::LESS_THAN: return "<";
+            case Condition::GREATER_THAN: return ">";
+            case Condition::LESS_THAN_OR_EQUAL: return "<=";
+            case Condition::GREATER_THAN_OR_EQUAL: return ">=";
+            default: return "";
+        }
+    }
+
+    // "Keys >= 3"; empty for no condition.
+    static std::string ConditionText(const Level &level, const Condition &condition) {
+        if (condition.type == Condition::NONE) return {};
+
+        const auto side = [&](const Condition::InputField &field) {
+            if (const float *number = std::get_if<float>(&field)) return FormatEventNumber(*number);
+            return EventVariableLabel(level, std::get<EventVariableID>(field));
+        };
+        return side(condition.left) + " " + ComparisonSymbol(condition.type) + " " + side(condition.right);
+    }
+
+    // Who the call reaches, as it reads in a row or sentence.
+    static std::string CallTargetText(const Level &level, const DirectCall &call, const EventOwnerKind callerKind,
+                                      const char *instigatorKey) {
+        const auto picked = [&](const std::optional<std::string> &label) {
+            if (call.targetID == INVALID_ID) return Get("events.call.pick_object");
+            return label ? *label : Get("events.call.missing_object");
+        };
+
+        switch (call.target) {
+            case CallTarget::SELF: return Get(SelfLabelKey(callerKind));
+            case CallTarget::INSTIGATOR: return Get(instigatorKey ? instigatorKey : "events.call.instigator.relay");
+            case CallTarget::ENTITY: {
+                const Entity *entity = level.GetEntity(call.targetID);
+                return picked(entity ? std::optional(DescribeEntity(*entity)) : std::nullopt);
+            }
+            case CallTarget::SECTOR: {
+                const Sector *sector = level.GetSector(call.targetID);
+                return picked(sector ? std::optional(DescribeSector(*sector)) : std::nullopt);
+            }
+            case CallTarget::WALL: {
+                const auto it = level.wallIDToIndex.find(call.targetID);
+                return picked(it != level.wallIDToIndex.end() ? std::optional(DescribeWall(level.walls[it->second])) : std::nullopt);
+            }
+            case CallTarget::LINEDEF: {
+                const Linedef *linedef = level.GetLinedef(call.targetID);
+                return picked(linedef ? std::optional(DescribeLinedef(*linedef)) : std::nullopt);
+            }
+            case CallTarget::TAGGED: {
+                const auto tag = TagRegistry::GetName(call.targetTag);
+                return Get("events.flow.sentence.tagged") + " " + (tag ? *tag : Get("tags.missing"));
+            }
+        }
+        return {};
+    }
+
+    // "Sector #1 . Open"
+    static std::string CallText(const Level &level, const DirectCall &call, const EventOwnerKind callerKind,
+                                const char *instigatorKey) {
+        return CallTargetText(level, call, callerKind, instigatorKey) + " . " +
+               (call.dispatch.empty() ? Get("events.call.pick_dispatch") : call.dispatch);
+    }
+
+    // What will answer a call: "1 dispatch will run", or why nothing will.
+    struct CallAnswer {
+        std::string text; // empty while no dispatch is picked
+        bool problem = false;
+    };
+
+    static CallAnswer AnswerTo(const Level &level, const DirectCall &call, const EventOwnerKind callerKind, const ID callerID) {
+        if (call.dispatch.empty()) return {{}, true};
+
+        // Only known while playing, so every entity that has the name.
+        if (call.target == CallTarget::INSTIGATOR) {
+            std::vector<std::string> answering;
+            for (const Entity &entity: level.entities)
+                if (std::ranges::any_of(entity.dispatches, [&](const Dispatch &d) { return d.name == call.dispatch; }))
+                    answering.push_back(DescribeEntity(entity));
+
+            if (answering.empty()) return {Get("events.call.hint.no_entity_answers"), true};
+
+            std::string list;
+            for (size_t i = 0; i < answering.size() && i < 3; ++i) list += (i ? ", " : "") + answering[i];
+            if (answering.size() > 3) list += ", +" + std::to_string(answering.size() - 3);
+            return {Get("events.call.hint.answered_by") + " " + list, false};
+        }
+
+        int count = 0;
+        for (const auto &[kind, id]: EditorCallTargets(level, call, callerKind, callerID))
+            if (const std::vector<Dispatch> *dispatches = DispatchesOf(level, kind, id))
+                count += static_cast<int>(std::ranges::count(*dispatches, call.dispatch, &Dispatch::name));
+
+        if (count == 0) {
+            const bool missing = IsPickedTarget(call.target) || call.target == CallTarget::SELF;
+            return {Get(missing ? "events.call.hint.missing" : "events.call.hint.nothing_answers"), true};
+        }
+        if (count == 1) return {Get("events.call.hint.one_runs"), false};
+        return {std::to_string(count) + " " + Get("events.call.hint.many_run"), false};
+    }
+
+    // Property rows: the target, its object or tag, the dispatch name, and a
+    // warning when nothing will answer. `instigatorKey` is how the event's
+    // instigator reads, nullptr if it has none.
     static void DrawDirectCallRows(DirectCall &call, const EventOwnerKind callerKind, const ID callerID,
-                                   const char *instigatorKey, const bool removable, bool &remove) {
+                                   const char *instigatorKey) {
         Level &level = LevelManager::CurrentLevel();
         const bool inPrefab = EditingPrefab();
 
         // Target.
         Property(Get("events.call").c_str());
-        const std::string removeLabel = "x";
-        if (removable) FieldWidth(WidthBeforeButtons({removeLabel.c_str()}));
-
         if (SearchCombo::Begin("##Target", CallTargetLabel(call.target, callerKind, instigatorKey).c_str())) {
             for (const CallTarget target: {CallTarget::SELF, CallTarget::INSTIGATOR, CallTarget::ENTITY, CallTarget::SECTOR,
                                            CallTarget::WALL, CallTarget::LINEDEF, CallTarget::TAGGED}) {
@@ -4217,12 +4437,6 @@ namespace ImGuiDrawFunctions {
             SearchCombo::End();
         }
         Tooltip(Get("editor.tooltip.events.call_target").c_str());
-
-        if (removable) {
-            ImGui::SameLine();
-            if (SmallDangerButton(removeLabel.c_str())) remove = true;
-            Tooltip(Get("editor.tooltip.events.call_remove").c_str());
-        }
 
         // Which object, or which tag.
         if (IsPickedTarget(call.target)) DrawCallObjectPicker(call);
@@ -4254,62 +4468,94 @@ namespace ImGuiDrawFunctions {
             if (names.empty()) ImGui::TextDisabled("%s", Get("events.call.no_names").c_str());
             SearchCombo::End();
         }
-        Tooltip(Get("editor.tooltip.events.call_dispatch").c_str());
+        const CallAnswer answer = AnswerTo(level, call, callerKind, callerID);
+        const std::string tooltip = Get("editor.tooltip.events.call_dispatch");
+        Tooltip((answer.text.empty() || answer.problem ? tooltip : answer.text + "\n\n" + tooltip).c_str());
 
-        // What will answer.
-        if (call.dispatch.empty()) return;
-
-        const ImVec4 warning(1.0f, 0.78f, 0.25f, 1.0f);
-        Property("");
-
-        if (runtime) {
-            std::vector<std::string> answering;
-            for (const Entity &entity: level.entities)
-                if (std::ranges::any_of(entity.dispatches, [&](const Dispatch &d) { return d.name == call.dispatch; }))
-                    answering.push_back(DescribeEntity(entity));
-
-            if (answering.empty()) {
-                ImGui::TextColored(warning, "%s", Get("events.call.hint.no_entity_answers").c_str());
-            }
-            else {
-                std::string list;
-                for (size_t i = 0; i < answering.size() && i < 3; ++i) list += (i ? ", " : "") + answering[i];
-                if (answering.size() > 3) list += ", +" + std::to_string(answering.size() - 3);
-                ImGui::TextDisabled("%s %s", Get("events.call.hint.answered_by").c_str(), list.c_str());
-            }
-            return;
+        if (answer.problem && !answer.text.empty()) {
+            Property("");
+            ImGui::PushStyleColor(ImGuiCol_Text, ENTRY_PROBLEM_COLOR);
+            ImGui::TextWrapped("%s", answer.text.c_str());
+            ImGui::PopStyleColor();
         }
-
-        const auto it = names.find(call.dispatch);
-        const int count = it != names.end() ? it->second : 0;
-
-        if (count == 0) {
-            const bool missing = IsPickedTarget(call.target) || call.target == CallTarget::SELF;
-            ImGui::TextColored(warning, "%s", Get(missing ? "events.call.hint.missing" : "events.call.hint.nothing_answers").c_str());
-        }
-        else if (count == 1) ImGui::TextDisabled("%s", Get("events.call.hint.one_runs").c_str());
-        else ImGui::TextDisabled("%d %s", count, Get("events.call.hint.many_run").c_str());
     }
 
-    // The event's direct calls and the button adding one. Inside the
-    // event's property table.
+    // The event's direct calls, a line each that opens to its fields, and the
+    // button adding one.
     static void DrawEventCalls(Event &event, const EventOwnerKind kind, const ID ownerID) {
+        const Level &level = LevelManager::CurrentLevel();
         const char *instigatorKey = InstigatorLabelKey(event.payload);
         int toRemove = -1;
 
+        ImGui::PushID("Calls");
+        const RowFolds folds;
+
         for (size_t i = 0; i < event.calls.size(); ++i) {
-            ImGui::PushID(static_cast<int>(i) + 1000);
+            DirectCall &call = event.calls[i];
+            ImGui::PushID(static_cast<int>(i));
+
             bool remove = false;
-            DrawDirectCallRows(event.calls[i], kind, ownerID, instigatorKey, true, remove);
+            const CallAnswer answer = AnswerTo(level, call, kind, ownerID);
+            if (EntryRow(CallText(level, call, kind, instigatorKey), answer.text, answer.problem, folds, i,
+                         "editor.tooltip.events.call_remove", remove)) {
+                if (BeginProperties("##Call")) {
+                    DrawDirectCallRows(call, kind, ownerID, instigatorKey);
+                    EndProperties();
+                }
+                ImGui::TreePop();
+            }
             if (remove) toRemove = static_cast<int>(i);
+
             ImGui::PopID();
         }
 
-        if (toRemove >= 0) event.calls.erase(event.calls.begin() + toRemove);
+        if (toRemove >= 0) {
+            folds.Removed(static_cast<size_t>(toRemove), event.calls.size());
+            event.calls.erase(event.calls.begin() + toRemove);
+        }
 
-        Property("");
-        if (ImGui::Button(Get("events.call.add").c_str(), ImVec2(-FLT_MIN, 0.0f))) event.calls.emplace_back();
+        if (ImGui::Button(Get("events.call.add").c_str(), ImVec2(-FLT_MIN, 0.0f))) {
+            event.calls.emplace_back();
+            folds.Set(event.calls.size() - 1, true);
+        }
         Tooltip(Get("editor.tooltip.events.call_add").c_str());
+        ImGui::PopID();
+    }
+
+    // "once, 50% chance, if Keys >= 3"; empty when the event has no limits.
+    static std::string EventLimitsText(const Level &level, const Event &event) {
+        std::string text;
+        if (event.maxTriggers == 1) AddSummaryPart(text, Get("events.limits.once"));
+        else if (event.maxTriggers > 1) AddSummaryPart(text, std::to_string(event.maxTriggers) + " " + Get("events.limits.times"));
+
+        if (event.chance < 100.0f)
+            AddSummaryPart(text, FormatEventNumber(event.chance) + "% " + Get("events.flow.sentence.chance"));
+
+        if (const std::string condition = ConditionText(level, event.condition); !condition.empty())
+            AddSummaryPart(text, Get("events.flow.sentence.if") + " " + condition);
+        return text;
+    }
+
+    // When the event may fire: max triggers, chance and condition.
+    static void DrawEventLimits(Event &event) {
+        if (!EntrySummaryRow("events.limits", EventLimitsText(LevelManager::CurrentLevel(), event), "events.limits.none",
+                             "editor.tooltip.events.limits")) return;
+
+        if (BeginProperties("##Limits")) {
+            int maxTriggers = static_cast<int>(event.maxTriggers);
+            Property(Get("events.max_triggers").c_str());
+            if (ImGui::DragInt("##MaxTriggers", &maxTriggers))
+                event.maxTriggers = static_cast<uint32_t>(std::max(0, maxTriggers));
+            Tooltip(Get("editor.tooltip.events.max_triggers").c_str());
+
+            Property(Get("events.chance").c_str());
+            ImGui::SliderFloat("##Chance", &event.chance, 0.0f, 100.0f, "%.1f%%", ImGuiSliderFlags_AlwaysClamp);
+            Tooltip(Get("editor.tooltip.events.chance").c_str());
+
+            DrawConditionFields(event.condition);
+            EndProperties();
+        }
+        ImGui::TreePop();
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -4487,6 +4733,12 @@ namespace ImGuiDrawFunctions {
     static void DrawEventsEditor(std::vector<Event> &events, const EventOwnerKind kind, const ID ownerID) {
         int eventToRemove = -1;
 
+        // Each object keeps its own open cards.
+        ImGui::PushID(static_cast<int>(kind));
+        ImGui::PushID(static_cast<int>(ownerID));
+        const RowFolds folds;
+        const bool onlyOne = events.size() == 1;
+
         for (size_t i = 0; i < events.size(); ++i) {
             Event &event = events[i];
             ImGui::PushID(static_cast<int>(i));
@@ -4499,30 +4751,16 @@ namespace ImGuiDrawFunctions {
                                                    event.calls.size(), "###event");
 
             bool deleteClicked = false;
-            if (BeginEntryCard("##EventCard") && EntryCardHeader(header, deleteClicked)) {
-                // What every event has...
-                if (BeginProperties("##Common")) {
+            // Seen from the closed card too.
+            const bool problem = std::ranges::any_of(event.calls, [&](const DirectCall &call) {
+                return AnswerTo(LevelManager::CurrentLevel(), call, kind, ownerID).problem;
+            });
+            if (BeginEntryCard("##EventCard") && ListCardHeader(header, folds, i, onlyOne, problem, deleteClicked)) {
+                // What happens...
+                EntryGroup("events.group.when");
+                if (BeginProperties("##Type")) {
                     Property(Get("events.type").c_str());
                     DrawPayloadTypeCombo(event.payload, kind, ownerID);
-
-                    Property(Get("events.link_tag").c_str());
-                    DrawTagCombo("##LinkTag", event.tagId, TagRegistry::TagKind::EVENT, &event.useTag);
-                    Tooltip(Get("editor.tooltip.events.link_tag").c_str());
-
-                    DrawEventCalls(event, kind, ownerID);
-
-                    int maxTriggers = static_cast<int>(event.maxTriggers);
-                    Property(Get("events.max_triggers").c_str());
-                    if (ImGui::DragInt("##MaxTriggers", &maxTriggers))
-                        event.maxTriggers = static_cast<uint32_t>(std::max(0, maxTriggers));
-                    Tooltip(Get("editor.tooltip.events.max_triggers").c_str());
-
-                    Property(Get("events.chance").c_str());
-                    ImGui::SliderFloat("##Chance", &event.chance, 0.0f, 100.0f, "%.1f%%", ImGuiSliderFlags_AlwaysClamp);
-                    Tooltip(Get("editor.tooltip.events.chance").c_str());
-
-                    DrawConditionFields(event.condition);
-
                     EndProperties();
                 }
 
@@ -4541,8 +4779,7 @@ namespace ImGuiDrawFunctions {
                                                               std::get<PayloadModelAnimationFinished>(event.payload).entryID, ownerID));
 
                 if (hasSettings) {
-                    EntrySettingsGap();
-
+                    JoinNextProperties();
                     if (BeginProperties("##Settings")) {
                         std::visit([&]<typename Payload>(Payload &payload) {
                             if constexpr (requires { payload.filter; }) DrawTagFilterFields(payload.filter);
@@ -4636,6 +4873,17 @@ namespace ImGuiDrawFunctions {
                         EndProperties();
                     }
                 }
+
+                // ...what it runs, and how often.
+                EntryGroup("events.group.run");
+                if (BeginProperties("##Tag")) {
+                    Property(Get("events.link_tag").c_str());
+                    DrawTagCombo("##LinkTag", event.tagId, TagRegistry::TagKind::EVENT, &event.useTag);
+                    Tooltip(Get("editor.tooltip.events.link_tag").c_str());
+                    EndProperties();
+                }
+                DrawEventCalls(event, kind, ownerID);
+                DrawEventLimits(event);
             }
             EndEntryCard();
             presetMark.reset();
@@ -4645,9 +4893,17 @@ namespace ImGuiDrawFunctions {
             ImGui::PopID();
         }
 
-        if (eventToRemove >= 0) events.erase(events.begin() + eventToRemove);
+        if (eventToRemove >= 0) {
+            folds.Removed(static_cast<size_t>(eventToRemove), events.size());
+            events.erase(events.begin() + eventToRemove);
+        }
 
+        const size_t countBefore = events.size();
         DrawAddEntryCombo("events.add_placeholder", events, kind, ownerID);
+        if (events.size() > countBefore) folds.Set(events.size() - 1, true);
+
+        ImGui::PopID();
+        ImGui::PopID();
     }
 
     // ── Change Component Field (Set Field in the code) ──────────────────────────────────────────────────────────
@@ -5385,51 +5641,6 @@ namespace ImGuiDrawFunctions {
 
     // ── Flow ───────────────────────────────────────────────────────────────
 
-    static const char *ComparisonSymbol(const Condition::ConditionType type) {
-        switch (type) {
-            case Condition::EQUAL: return "=";
-            case Condition::LESS_THAN: return "<";
-            case Condition::GREATER_THAN: return ">";
-            case Condition::LESS_THAN_OR_EQUAL: return "<=";
-            case Condition::GREATER_THAN_OR_EQUAL: return ">=";
-            default: return "";
-        }
-    }
-
-    // Who the call reaches, as it reads in a flow step's sentence.
-    static std::string FlowTargetText(const Level &level, const DirectCall &call, const EventOwnerKind callerKind) {
-        const auto picked = [&](const std::optional<std::string> &label) {
-            if (call.targetID == INVALID_ID) return Get("events.call.pick_object");
-            return label ? *label : Get("events.call.missing_object");
-        };
-
-        switch (call.target) {
-            case CallTarget::SELF: return Get(SelfLabelKey(callerKind));
-            case CallTarget::INSTIGATOR: return Get("events.call.instigator.relay");
-            case CallTarget::ENTITY: {
-                const Entity *entity = level.GetEntity(call.targetID);
-                return picked(entity ? std::optional(DescribeEntity(*entity)) : std::nullopt);
-            }
-            case CallTarget::SECTOR: {
-                const Sector *sector = level.GetSector(call.targetID);
-                return picked(sector ? std::optional(DescribeSector(*sector)) : std::nullopt);
-            }
-            case CallTarget::WALL: {
-                const auto it = level.wallIDToIndex.find(call.targetID);
-                return picked(it != level.wallIDToIndex.end() ? std::optional(DescribeWall(level.walls[it->second])) : std::nullopt);
-            }
-            case CallTarget::LINEDEF: {
-                const Linedef *linedef = level.GetLinedef(call.targetID);
-                return picked(linedef ? std::optional(DescribeLinedef(*linedef)) : std::nullopt);
-            }
-            case CallTarget::TAGGED: {
-                const auto tag = TagRegistry::GetName(call.targetTag);
-                return Get("events.flow.sentence.tagged") + " " + (tag ? *tag : Get("tags.missing"));
-            }
-        }
-        return {};
-    }
-
     // "After 2 s, if Keys >= 3  ->  call Door A . Open"
     static std::string FlowSentence(const Level &level, const DispatchFlow &flow, const EventOwnerKind callerKind) {
         std::string sentence = flow.wait > 0.0f
@@ -5438,15 +5649,8 @@ namespace ImGuiDrawFunctions {
 
         std::visit([&]<typename Kind>(const Kind &kind) {
             if constexpr (std::is_same_v<Kind, FlowVariable>) {
-                const Condition &condition = kind.condition;
-                if (condition.type == Condition::NONE) return;
-
-                const auto side = [&](const Condition::InputField &field) {
-                    if (const float *number = std::get_if<float>(&field)) return FormatEventNumber(*number);
-                    return EventVariableLabel(level, std::get<EventVariableID>(field));
-                };
-                sentence += ", " + Get("events.flow.sentence.if") + " " + side(condition.left) + " " +
-                        ComparisonSymbol(condition.type) + " " + side(condition.right);
+                const std::string condition = ConditionText(level, kind.condition);
+                if (!condition.empty()) sentence += ", " + Get("events.flow.sentence.if") + " " + condition;
             }
             else if constexpr (std::is_same_v<Kind, FlowChance>) {
                 sentence += ", " + FormatEventNumber(kind.chance) + "% " + Get("events.flow.sentence.chance");
@@ -5459,83 +5663,135 @@ namespace ImGuiDrawFunctions {
             }
         }, flow.condition);
 
-        sentence += "  ->  " + Get("events.flow.sentence.call") + " " + FlowTargetText(level, flow.call, callerKind) +
-                " . " + (flow.call.dispatch.empty() ? Get("events.call.pick_dispatch") : flow.call.dispatch);
+        sentence += "  ->  " + Get("events.flow.sentence.call") + " " + CallText(level, flow.call, callerKind, "events.call.instigator.relay");
         return sentence;
     }
 
-    // The dispatch's Flow section: each step as a sentence, then its wait,
-    // condition and call. Under the dispatch's other settings.
+    // Property rows of one flow step.
+    static void DrawFlowStepRows(DispatchFlow &flow, const EventOwnerKind kind, const ID ownerID) {
+        Property(Get("events.flow.wait").c_str());
+        if (ImGui::DragFloat("##Wait", &flow.wait, 0.01f, 0.0f, 0.0f, "%.2f s")) flow.wait = std::max(0.0f, flow.wait);
+        Tooltip(Get("editor.tooltip.dispatches.flow_wait").c_str());
+
+        Property(Get("events.flow.condition").c_str());
+        if (SearchCombo::Begin("##FlowCondition", Get(std::visit([](const auto &c) {
+            return std::decay_t<decltype(c)>::translationKey;
+        }, flow.condition)).c_str())) {
+            ForEachPayloadType<FlowCondition>([&]<typename Kind>(std::type_identity<Kind>) {
+                const bool selected = std::holds_alternative<Kind>(flow.condition);
+                if (SearchCombo::Item(Get(Kind::translationKey).c_str(), selected) && !selected) flow.condition = Kind{};
+                OptionTooltip(Kind::translationKey);
+            });
+            SearchCombo::End();
+        }
+        Tooltip(Get("editor.tooltip.dispatches.flow_condition").c_str());
+
+        if (auto *variable = std::get_if<FlowVariable>(&flow.condition)) DrawConditionFields(variable->condition);
+        else if (auto *chance = std::get_if<FlowChance>(&flow.condition)) {
+            Property(Get("events.chance").c_str());
+            ImGui::SliderFloat("##FlowChance", &chance->chance, 0.0f, 100.0f, "%.1f%%", ImGuiSliderFlags_AlwaysClamp);
+            Tooltip(Get("editor.tooltip.dispatches.flow_chance").c_str());
+        }
+        else if (auto *hasTag = std::get_if<FlowHasTag>(&flow.condition)) {
+            Property(Get("events.flow.has_tag.who").c_str());
+            DrawEnumCombo("##FlowTagWho", hasTag->instigator, kFlowTagWhoOptions);
+            Tooltip(Get("editor.tooltip.dispatches.flow_has_tag_who").c_str());
+
+            Property(Get("events.flow.has_tag.has").c_str());
+            DrawEnumCombo("##FlowTagHas", hasTag->has, kFlowTagHasOptions);
+
+            Property(Get("events.tag").c_str());
+            DrawTagCombo("##FlowTag", hasTag->tag, TagRegistry::TagKind::NORMAL);
+            Tooltip(Get("editor.tooltip.dispatches.flow_has_tag").c_str());
+        }
+
+        DrawDirectCallRows(flow.call, kind, ownerID, "events.call.instigator.relay");
+    }
+
+    // "after 2 s, cooldown 3 s every 2 calls"; empty when it runs right away.
+    static std::string DispatchTimingText(const Dispatch &dispatch) {
+        std::string text;
+        if (dispatch.delay > 0.0f)
+            AddSummaryPart(text, Get("dispatches.timing.after") + " " + FormatEventNumber(dispatch.delay) + " s");
+
+        if (dispatch.cooldown > 0.0f) {
+            std::string cooldown = Get("dispatches.timing.cooldown") + " " + FormatEventNumber(dispatch.cooldown) + " s";
+            if (dispatch.cooldownTriggers > 1)
+                cooldown += " " + Get("dispatches.timing.every") + " " + std::to_string(dispatch.cooldownTriggers) + " " +
+                            Get("events.header.calls");
+            AddSummaryPart(text, cooldown);
+        }
+        return text;
+    }
+
+    // Delay and cooldown.
+    static void DrawDispatchTiming(Dispatch &dispatch) {
+        if (!EntrySummaryRow("dispatches.timing", DispatchTimingText(dispatch), "dispatches.timing.none",
+                             "editor.tooltip.dispatches.timing")) return;
+
+        if (BeginProperties("##Timing")) {
+            Property(Get("events.delay").c_str());
+            if (ImGui::DragFloat("##Delay", &dispatch.delay, 0.01f, 0.0f, 0.0f, "%.2f s"))
+                dispatch.delay = std::max(0.0f, dispatch.delay);
+            Tooltip(Get("editor.tooltip.dispatches.delay").c_str());
+
+            Property(Get("events.cooldown").c_str());
+            if (ImGui::DragFloat("##Cooldown", &dispatch.cooldown, 0.01f, 0.0f, 0.0f, "%.2f s"))
+                dispatch.cooldown = std::max(0.0f, dispatch.cooldown);
+            Tooltip(Get("editor.tooltip.dispatches.cooldown").c_str());
+
+            Property(Get("events.cooldown_triggers").c_str());
+            ImGui::BeginDisabled(dispatch.cooldown <= 0.0f);
+            if (ImGui::DragInt("##CooldownTriggers", &dispatch.cooldownTriggers))
+                dispatch.cooldownTriggers = std::max(1, dispatch.cooldownTriggers);
+            ImGui::EndDisabled();
+            Tooltip(Get("editor.tooltip.dispatches.cooldown_triggers").c_str());
+            EndProperties();
+        }
+        ImGui::TreePop();
+    }
+
+    // The dispatch's flow ("Then"): each step as a sentence that opens to its
+    // wait, condition and call.
     static void DrawDispatchFlows(Dispatch &dispatch, const EventOwnerKind kind, const ID ownerID) {
         const Level &level = LevelManager::CurrentLevel();
 
-        EntrySettingsGap();
-        ImGui::TextUnformatted(Get("events.flow").c_str());
-        Tooltip(Get("editor.tooltip.dispatches.flow").c_str());
+        EntryGroup("dispatches.group.then", "editor.tooltip.dispatches.flow");
 
-        if (!BeginProperties("##Flow")) return;
-
+        ImGui::PushID("Flow");
+        const RowFolds folds;
         int toRemove = -1;
 
         for (size_t i = 0; i < dispatch.flows.size(); ++i) {
             DispatchFlow &flow = dispatch.flows[i];
-            ImGui::PushID(static_cast<int>(i) + 2000);
-
-            if (i > 0) ImGui::TableNextRow(ImGuiTableRowFlags_None, 8.0f);
-
-            Property((Get("events.flow.step") + " " + std::to_string(i + 1)).c_str());
-            ImGui::TextWrapped("%s", FlowSentence(level, flow, kind).c_str());
-
-            Property(Get("events.flow.wait").c_str());
-            if (ImGui::DragFloat("##Wait", &flow.wait, 0.01f, 0.0f, 0.0f, "%.2f s")) flow.wait = std::max(0.0f, flow.wait);
-            Tooltip(Get("editor.tooltip.dispatches.flow_wait").c_str());
-
-            Property(Get("events.flow.condition").c_str());
-            if (SearchCombo::Begin("##FlowCondition", Get(std::visit([](const auto &c) {
-                return std::decay_t<decltype(c)>::translationKey;
-            }, flow.condition)).c_str())) {
-                ForEachPayloadType<FlowCondition>([&]<typename Kind>(std::type_identity<Kind>) {
-                    const bool selected = std::holds_alternative<Kind>(flow.condition);
-                    if (SearchCombo::Item(Get(Kind::translationKey).c_str(), selected) && !selected) flow.condition = Kind{};
-                    OptionTooltip(Kind::translationKey);
-                });
-                SearchCombo::End();
-            }
-            Tooltip(Get("editor.tooltip.dispatches.flow_condition").c_str());
-
-            if (auto *variable = std::get_if<FlowVariable>(&flow.condition)) DrawConditionFields(variable->condition);
-            else if (auto *chance = std::get_if<FlowChance>(&flow.condition)) {
-                Property(Get("events.chance").c_str());
-                ImGui::SliderFloat("##FlowChance", &chance->chance, 0.0f, 100.0f, "%.1f%%", ImGuiSliderFlags_AlwaysClamp);
-                Tooltip(Get("editor.tooltip.dispatches.flow_chance").c_str());
-            }
-            else if (auto *hasTag = std::get_if<FlowHasTag>(&flow.condition)) {
-                Property(Get("events.flow.has_tag.who").c_str());
-                DrawEnumCombo("##FlowTagWho", hasTag->instigator, kFlowTagWhoOptions);
-                Tooltip(Get("editor.tooltip.dispatches.flow_has_tag_who").c_str());
-
-                Property(Get("events.flow.has_tag.has").c_str());
-                DrawEnumCombo("##FlowTagHas", hasTag->has, kFlowTagHasOptions);
-
-                Property(Get("events.tag").c_str());
-                DrawTagCombo("##FlowTag", hasTag->tag, TagRegistry::TagKind::NORMAL);
-                Tooltip(Get("editor.tooltip.dispatches.flow_has_tag").c_str());
-            }
+            ImGui::PushID(static_cast<int>(i));
 
             bool remove = false;
-            DrawDirectCallRows(flow.call, kind, ownerID, "events.call.instigator.relay", true, remove);
+            const CallAnswer answer = AnswerTo(level, flow.call, kind, ownerID);
+            const bool open = EntryRow(FlowSentence(level, flow, kind), answer.text, answer.problem, folds, i,
+                                       "editor.tooltip.dispatches.flow_remove", remove);
             if (remove) toRemove = static_cast<int>(i);
+
+            if (open && BeginProperties("##Step")) {
+                DrawFlowStepRows(flow, kind, ownerID);
+                EndProperties();
+            }
+            if (open) ImGui::TreePop();
 
             ImGui::PopID();
         }
 
-        if (toRemove >= 0) dispatch.flows.erase(dispatch.flows.begin() + toRemove);
+        if (toRemove >= 0) {
+            folds.Removed(static_cast<size_t>(toRemove), dispatch.flows.size());
+            dispatch.flows.erase(dispatch.flows.begin() + toRemove);
+        }
 
-        Property("");
-        if (ImGui::Button(Get("events.flow.add").c_str(), ImVec2(-FLT_MIN, 0.0f))) dispatch.flows.emplace_back();
+        if (ImGui::Button(Get("events.flow.add").c_str(), ImVec2(-FLT_MIN, 0.0f))) {
+            dispatch.flows.emplace_back();
+            folds.Set(dispatch.flows.size() - 1, true);
+        }
         Tooltip(Get("editor.tooltip.dispatches.flow_add").c_str());
-
-        EndProperties();
+        ImGui::PopID();
     }
 
     bool DrawMessageTemplateCombo(const char *id, MessageTemplateID &messageTemplate, const bool levelOption) {
@@ -5594,6 +5850,12 @@ namespace ImGuiDrawFunctions {
         Level &level = LevelManager::CurrentLevel();
         int dispatchToRemove = -1;
 
+        // Each object keeps its own open cards.
+        ImGui::PushID(static_cast<int>(kind));
+        ImGui::PushID(static_cast<int>(ownerID));
+        const RowFolds folds;
+        const bool onlyOne = dispatches.size() == 1;
+
         for (size_t i = 0; i < dispatches.size(); ++i) {
             Dispatch &dispatch = dispatches[i];
             ImGui::PushID(static_cast<int>(i));
@@ -5605,37 +5867,16 @@ namespace ImGuiDrawFunctions {
             const std::string header = DispatchHeader(dispatch, "###dispatch");
 
             bool deleteClicked = false;
-            if (BeginEntryCard("##DispatchCard") && EntryCardHeader(header, deleteClicked)) {
-                // What every dispatch has...
-                if (BeginProperties("##Common")) {
+            // Seen from the closed card too.
+            const bool problem = std::ranges::any_of(dispatch.flows, [&](const DispatchFlow &flow) {
+                return AnswerTo(level, flow.call, kind, ownerID).problem;
+            });
+            if (BeginEntryCard("##DispatchCard") && ListCardHeader(header, folds, i, onlyOne, problem, deleteClicked)) {
+                // What it does...
+                EntryGroup("dispatches.group.do");
+                if (BeginProperties("##Type")) {
                     Property(Get("events.type").c_str());
                     DrawPayloadTypeCombo(dispatch.payload, kind, ownerID);
-
-                    Property(Get("events.dispatch_name").c_str());
-                    ImGui::InputTextWithHint("##Name", Get("events.dispatch_name.hint").c_str(), &dispatch.name);
-                    Tooltip(Get("editor.tooltip.dispatches.name").c_str());
-
-                    Property(Get("events.link_tag").c_str());
-                    DrawTagCombo("##LinkTag", dispatch.tagId, TagRegistry::TagKind::EVENT, &dispatch.useTag);
-                    Tooltip(Get("editor.tooltip.dispatches.link_tag").c_str());
-
-                    Property(Get("events.delay").c_str());
-                    if (ImGui::DragFloat("##Delay", &dispatch.delay, 0.01f, 0.0f, 0.0f, "%.2f s"))
-                        dispatch.delay = std::max(0.0f, dispatch.delay);
-                    Tooltip(Get("editor.tooltip.dispatches.delay").c_str());
-
-                    Property(Get("events.cooldown").c_str());
-                    if (ImGui::DragFloat("##Cooldown", &dispatch.cooldown, 0.01f, 0.0f, 0.0f, "%.2f s"))
-                        dispatch.cooldown = std::max(0.0f, dispatch.cooldown);
-                    Tooltip(Get("editor.tooltip.dispatches.cooldown").c_str());
-
-                    Property(Get("events.cooldown_triggers").c_str());
-                    ImGui::BeginDisabled(dispatch.cooldown <= 0.0f);
-                    if (ImGui::DragInt("##CooldownTriggers", &dispatch.cooldownTriggers))
-                        dispatch.cooldownTriggers = std::max(1, dispatch.cooldownTriggers);
-                    ImGui::EndDisabled();
-                    Tooltip(Get("editor.tooltip.dispatches.cooldown_triggers").c_str());
-
                     EndProperties();
                 }
 
@@ -5654,8 +5895,7 @@ namespace ImGuiDrawFunctions {
                                          HasModelAnimationChoice(std::get<PayloadDispatchEntityStopModelAnimation>(dispatch.payload).componentIndex, 0, ownerID));
 
                 if (hasSettings) {
-                    EntrySettingsGap();
-
+                    JoinNextProperties();
                     if (BeginProperties("##Settings")) {
                         std::visit([&]<typename Payload>(Payload &payload) {
                             if constexpr (std::is_same_v<Payload, PayloadDispatchLineSetColor>) {
@@ -6412,10 +6652,7 @@ namespace ImGuiDrawFunctions {
                                 DrawEnumCombo("##RelayMode", payload.direct, kRelayModeOptions);
                                 Tooltip(Get("editor.tooltip.dispatches.relay_mode").c_str());
 
-                                if (payload.direct) {
-                                    bool remove = false;
-                                    DrawDirectCallRows(payload.call, kind, ownerID, "events.call.instigator.relay", false, remove);
-                                }
+                                if (payload.direct) DrawDirectCallRows(payload.call, kind, ownerID, "events.call.instigator.relay");
                                 else {
                                     Property(Get("events.target_tag").c_str());
                                     DrawTagCombo("##Target", payload.target, TagRegistry::TagKind::EVENT);
@@ -6496,6 +6733,19 @@ namespace ImGuiDrawFunctions {
                     }
                 }
 
+                // ...what runs it, when, and what follows.
+                EntryGroup("dispatches.group.called_by");
+                if (BeginProperties("##CalledBy")) {
+                    Property(Get("events.dispatch_name").c_str());
+                    ImGui::InputTextWithHint("##Name", Get("events.dispatch_name.hint").c_str(), &dispatch.name);
+                    Tooltip(Get("editor.tooltip.dispatches.name").c_str());
+
+                    Property(Get("events.link_tag").c_str());
+                    DrawTagCombo("##LinkTag", dispatch.tagId, TagRegistry::TagKind::EVENT, &dispatch.useTag);
+                    Tooltip(Get("editor.tooltip.dispatches.link_tag").c_str());
+                    EndProperties();
+                }
+                DrawDispatchTiming(dispatch);
                 DrawDispatchFlows(dispatch, kind, ownerID);
             }
             EndEntryCard();
@@ -6506,9 +6756,17 @@ namespace ImGuiDrawFunctions {
             ImGui::PopID();
         }
 
-        if (dispatchToRemove >= 0) dispatches.erase(dispatches.begin() + dispatchToRemove);
+        if (dispatchToRemove >= 0) {
+            folds.Removed(static_cast<size_t>(dispatchToRemove), dispatches.size());
+            dispatches.erase(dispatches.begin() + dispatchToRemove);
+        }
 
+        const size_t countBefore = dispatches.size();
         DrawAddEntryCombo("dispatches.add_placeholder", dispatches, kind, ownerID);
+        if (dispatches.size() > countBefore) folds.Set(dispatches.size() - 1, true);
+
+        ImGui::PopID();
+        ImGui::PopID();
     }
 
     // The Events and Dispatches sections, placed right under Tags. An entity

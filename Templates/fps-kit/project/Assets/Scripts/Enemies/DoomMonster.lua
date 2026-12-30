@@ -12,7 +12,7 @@
 public string kind = "Zombieman"
 @tooltip "What its missile attack fires."
 public Entity projectilePrefab = nil
-@tooltip "Its own prefab: what an Arch-vile brings its body back as. Empty: it can't be raised."
+@tooltip "This monster's own prefab, used when an Arch-vile brings it back to life. Empty: an Arch-vile can't bring it back."
 public Entity raisePrefab = nil
 @tooltip "Pain Elemental only: the Lost Soul it spits."
 public Entity skullPrefab = nil
@@ -22,17 +22,17 @@ public Entity firePrefab = nil
 public Entity dropPrefab = nil
 @tooltip "How far above its feet the drop appears, in units."
 public number dropHeight = 16
-@tooltip "The least speed the drop hops up with, in units per tic (35 tics are a second)."
+@tooltip "How fast the drop hops up at least, in units per tic (35 tics are a second)."
 public number dropTossUp = 5
-@tooltip "Up to this much is added to Drop Toss Up, at random."
+@tooltip "A random extra on top of Drop Toss Up, from 0 to this. 0: every drop hops the same."
 public number dropTossUpRandom = 4
-@tooltip "The drop also moves sideways at up to this speed, in units per tic. 0: straight up."
+@tooltip "How fast the drop can fly sideways at most, in units per tic. 0: straight up."
 public number dropTossSideways = 1
-@tooltip "Put before every sound's path: \"Doom/\" plays Doom/Sounds/... instead of Sounds/..."
+@tooltip "Folder to take this monster's sounds from. \"Doom/\" plays Doom/Sounds/... instead of Sounds/... Empty: the normal sounds."
 public string soundPrefix = ""
-@tooltip "Nightmare only: its own prefab, which comes back where it first stood. Empty: it never comes back."
+@tooltip "This monster's own prefab, used on Nightmare, where dead monsters come back at the place they started. Empty: it never comes back."
 public Entity respawnPrefab = nil
-@tooltip "Nightmare only: the flash where the body was and where the monster comes back."
+@tooltip "Nightmare only: prefab of the flash when it comes back, shown at its body and at the place it started."
 public Entity fogPrefab = nil
 @tooltip "Event variable that holds the skill level. 5 is Nightmare: monsters are faster and come back."
 public string skillVariable = "Skill"

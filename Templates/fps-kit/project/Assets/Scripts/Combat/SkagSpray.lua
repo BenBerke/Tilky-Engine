@@ -12,19 +12,19 @@
 --
 -- Why this is a script: dispatches can't fan out tracers or roll damage.
 
-@tooltip "How many invisible tracers fan out. Doom: 40."
+@tooltip "How many invisible rays spread out from the burst and hurt what they hit. Doom: 40."
 public int tracers = 40
-@tooltip "How wide they fan out, in degrees, centered on the way the ball flew."
+@tooltip "How wide the rays spread out, in degrees, around the direction the ball flew in."
 public number arc = 90
-@tooltip "How far each tracer goes, in units. Doom: 1024."
+@tooltip "How far each ray goes, in units. Doom: 1024."
 public number reach = 1024
-@tooltip "Seconds from the burst to the tracers. Doom: 0.229 (8 tics)."
+@tooltip "Seconds between the burst and the rays. Doom: 0.229 (8 tics)."
 public number delay = 0.229
-@tooltip "Each hit is this many rolls of 1 to 8 damage. Doom: 15."
+@tooltip "How strong each ray is: its damage is this many random numbers from 1 to 8, added up. Doom: 15."
 public int rolls = 15
-@tooltip "How far up or down a tracer finds monsters, for each unit ahead. Doom: 0.625."
+@tooltip "How steeply a ray can go up or down to hit a monster. 0.625: up to 62.5 units up or down for every 100 units ahead. Doom: 0.625."
 public number aimSlope = 0.625
-@tooltip "Prefab shown on every monster a tracer hits."
+@tooltip "Prefab shown on every monster a ray hits."
 public Entity splashPrefab = nil
 @tooltip "How far around the burst the burn marks and debris reach, in units. 0: none."
 public number scorchRadius = 64

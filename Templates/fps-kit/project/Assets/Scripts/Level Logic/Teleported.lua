@@ -19,7 +19,7 @@
 -- Teleport Trigger prefab (Teleporter.lua) moves the player by itself and does
 -- not come through here.
 
-@tooltip "Monsters kill what they land on, as on Doom's MAP30. Off: a monster can't teleport onto anything alive."
+@tooltip "A monster that teleports onto something alive kills it, as on Doom's MAP30. Off: it can't teleport there while something alive is in the way."
 public bool monstersTelefrag = false
 @tooltip "Seconds the player can't move after a teleport. Doom: 0.514 (18 tics)."
 public number freezeTime = 0.514

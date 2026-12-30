@@ -5,7 +5,7 @@
 
 @tooltip "How hard it throws upward, in units per second. 750 is about 230 units high."
 public number up = 750
-@tooltip "How hard it throws the way the entity faces, in units per second."
+@tooltip "How hard it also throws in the direction the entity faces, in units per second. 0: straight up."
 public number forward = 0
 @tooltip "Sound of the throw."
 public string sound = "Sounds/World/tink.wav"

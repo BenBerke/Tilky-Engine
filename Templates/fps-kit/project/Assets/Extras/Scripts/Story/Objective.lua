@@ -21,7 +21,7 @@ public string completeSignal = ""
 public string newSound = "Sounds/World/radio.wav"
 @tooltip "Sound when it's done."
 public string doneSound = "Sounds/Items/powerup pickup.wav"
-@tooltip "Seconds it stays on the screen, ticked off."
+@tooltip "Seconds it stays on the screen with a tick after it's done."
 public number doneSeconds = 3
 
 local state = "waiting"                  -- waiting, shown, done

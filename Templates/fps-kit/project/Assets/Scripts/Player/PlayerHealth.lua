@@ -24,21 +24,21 @@ public string healthVariable = "Health"
 public string armorVariable = "Armor"
 @tooltip "Event variable that holds the kind of armor: 0 none, 1 green, 2 blue."
 public string armorTypeVariable = "ArmorType"
-@tooltip "Event variable that holds the damage the player's \"Take Damage\" dispatch takes away."
+@tooltip "Event variable that says how much damage the player's \"Take Damage\" dispatch does."
 public string incomingVariable = "IncomingDamage"
-@tooltip "Event variable that isn't 0 while the player can't be hurt (the Invulnerability power-up)."
+@tooltip "Event variable that says if the player can't be hurt (the Invulnerability power-up). 0: can be hurt. Anything else: can't."
 public string godModeVariable = "Invulnerable"    -- not 0: nothing hurts (the iddqd cheat sets Global.GodMode, see Cheats.lua)
-@tooltip "Event variable that holds the skill level. Skill 1 halves every hit."
+@tooltip "Event variable that holds the skill level. On skill 1 the player only takes half the damage."
 public string skillVariable = "Skill"
 
-@tooltip "How much of each hit green armor takes, 0 to 1. Doom: a third."
+@tooltip "How much of each hit green armor takes for the player, 0 to 1. Doom: 0.333, a third."
 public number greenArmorAbsorbs = 0.333
-@tooltip "How much of each hit blue armor takes, 0 to 1. Doom: half."
+@tooltip "How much of each hit blue armor takes for the player, 0 to 1. Doom: 0.5, half."
 public number blueArmorAbsorbs = 0.5
 
 @tooltip "Sound when the player is hurt."
 public string painSound = "Sounds/Player/pain.wav"
-@tooltip "Seconds before the pain sound can play again."
+@tooltip "The pain sound plays at most once every this many seconds."
 public number painSoundGap = 0.5
 
 local lastPainSound = -100

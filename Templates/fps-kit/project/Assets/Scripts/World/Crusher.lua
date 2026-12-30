@@ -36,15 +36,15 @@
 
 @tooltip "Which floor of the sector crushes. 1 is the bottom one."
 public int floorIndex = 1
-@tooltip "How far above the floor it stops, in units. Doom: 8."
+@tooltip "The gap it leaves above the floor when it's all the way down, in units. Doom: 8."
 public number lip = 8
 @tooltip "How fast it comes down, in units per second. Doom: 35, fast crushers 70."
 public number downSpeed = 35
 @tooltip "How fast it goes up, in units per second. Doom: 35, fast crushers 70."
 public number upSpeed = 35
-@tooltip "How fast the floor rises with Raise Floor And Crush, in units per second. Doom: 35."
+@tooltip "How fast the floor rises when Raise Floor And Crush is called, in units per second. Doom: 35."
 public number floorSpeed = 35
-@tooltip "While it squeezes something, its speed is divided by this. 1: never slows down. Doom: 8, fast crushers 1."
+@tooltip "How many times slower it moves while it squeezes something. 1: never slows down. Doom: 8, fast crushers 1."
 public number crushSlowdown = 8
 @tooltip "Starts crushing as soon as the level starts."
 public bool startOnLevelStart = false

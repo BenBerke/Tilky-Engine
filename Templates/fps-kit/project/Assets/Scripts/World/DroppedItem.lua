@@ -13,22 +13,22 @@
 -- Height Mode is Free; once it has landed and stopped, it goes back to Floor (or
 -- stays Free, with Back To Floor off).
 
-@tooltip "Its Height Mode goes back to Floor once it has landed and stopped. Off: it stays Free."
+@tooltip "Once it has landed and stopped, its Height Mode is set back to Floor, so it follows a moving floor. Off: its Height Mode stays Free."
 public bool backToFloor = true
 -- The toss. DoomMonster.lua sets these from its own Drop fields when it adds this script.
-@tooltip "The least speed it hops up with, in units per tic (35 tics are a second). A monster's drop uses the monster's Drop Toss Up."
+@tooltip "How fast it hops up at least, in units per tic (35 tics are a second). For a monster's drop, the monster's Drop Toss Up is used instead."
 public number tossUp = 5
-@tooltip "Up to this much is added to Toss Up, at random."
+@tooltip "A random extra on top of Toss Up, from 0 to this. 0: always the same hop."
 public number tossUpRandom = 4
-@tooltip "It also moves sideways at up to this speed, in units per tic."
+@tooltip "How fast it can fly sideways at most, in units per tic. 0: straight up."
 public number tossSideways = 1
 
 -- Doom's physics, per tic.
-@tooltip "Upward speed it loses each tic, in units per tic. Doom: 1."
+@tooltip "How strongly gravity pulls it down. Higher: falls faster. In units per tic, added each tic. Doom: 1."
 public number gravity = 1
 @tooltip "How much of its sideways speed it keeps each tic on the floor, 0 to 1. Doom: 0.90625."
 public number friction = 0.90625
-@tooltip "Slower than this on the floor, it stops. In units per tic. Doom: 0.0625."
+@tooltip "When it slides slower than this on the floor, it stops. In units per tic. Doom: 0.0625."
 public number stopSpeed = 0.0625
 @tooltip "The highest step it can slide up, in units. Doom: 24."
 public number maxStep = 24

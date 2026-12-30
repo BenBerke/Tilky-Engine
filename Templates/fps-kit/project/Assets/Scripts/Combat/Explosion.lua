@@ -17,13 +17,13 @@ public number radius = 128
 public number damage = 128
 @tooltip "How hard it throws something at the center, in units per second."
 public number knockback = 340
-@tooltip "Extra upward throw, as a share of Knockback."
+@tooltip "How much it also throws things upward, as a share of Knockback. 0: no extra upward throw."
 public number lift = 0.45
 @tooltip "How hard it shakes the view up close. 0: not at all."
 public number shakeStrength = 1
-@tooltip "The shake is felt out to this many times the Radius."
+@tooltip "How far away the shake is felt, as a multiple of the Radius. 4: up to 4 times the Radius away."
 public number shakeReach = 4
-@tooltip "Goes off when its flipbook reaches a frame whose Event Function is Explode, not the moment it appears."
+@tooltip "Waits to explode until its flipbook reaches the frame whose Event Function is Explode. Off: explodes as soon as it appears."
 public bool waitForFrameEvent = false
 
 local power = 1 -- damage multiplier: more than 1 for a charged shot

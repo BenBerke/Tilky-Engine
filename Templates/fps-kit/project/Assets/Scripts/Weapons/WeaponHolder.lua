@@ -39,14 +39,14 @@ public Entity weapon12 = nil
 
 -- Doom's autoaim: tick it and a shot goes up or down at a monster ahead, so you never
 -- need to look up or down to hit one. Off: shots go where the crosshair points.
-@tooltip "Shots go up or down at a monster ahead by themselves, as in Doom. Off: shots go where the crosshair points."
+@tooltip "Shots go up or down by themselves to hit a monster in front of you, as in Doom. Off: shots go exactly where the crosshair points."
 public bool autoAim = false
 @tooltip "How far away autoaim finds monsters, in units. Doom: 1024."
 public number autoAimRange = 1024
 
 -- The right mouse button's work on the keyboard: the weapon's Alt Fire if it has one,
 -- else aiming if it has an Aim Zoom.
-@tooltip "Does the same as the right mouse button: the weapon's Alt Fire, or aiming."
+@tooltip "A second key for the right mouse button. It fires the weapon's Alt Fire, or aims if the weapon has an Aim Zoom instead."
 public Key alternateFireKey = Key.LCtrl
 @tooltip "Key that reloads weapons with a Magazine Size."
 public Key reloadKey = Key.R
@@ -54,7 +54,7 @@ public Key reloadKey = Key.R
 public string healthVariable = "Health"
 @tooltip "Event variable the HUD's big ammo number shows. This script writes it."
 public string shownAmmoVariable = "CurrentAmmo"
-@tooltip "Event variable for the ammo left to load, shown above the big number. This script writes it. -1 means the weapon doesn't reload."
+@tooltip "Event variable for the ammo you still carry but haven't loaded, shown above the big number. This script writes it. -1: the weapon never reloads, so nothing is shown."
 public string spareAmmoVariable = "SpareAmmo"
 
 -- Number row keys, 1 to 9, indexed by slot.

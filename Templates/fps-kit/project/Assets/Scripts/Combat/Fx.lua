@@ -22,7 +22,7 @@
 
 @tooltip "Event variable with the Gore setting: 0 Off, 1 Normal, 2 Extra."
 public string goreVariable = "GoreLevel"
-@tooltip "How many times more blood the Extra setting throws."
+@tooltip "How much more blood the Extra gore setting has than Normal. 2: twice as much."
 public number extraGoreScale = 2
 
 @tooltip "Particle prefab for blood from a hit."
@@ -56,27 +56,27 @@ public string lavaSound = "Sounds/FX/splash lava.wav"
 public string holePicture = "Sprites/FX/Marks/Bullet Hole.png"
 @tooltip "Size of a bullet hole, in units. 0: no bullet holes."
 public number holeSize = 6
-@tooltip "Size of the stain a burst body leaves, times the body's width. 0: none."
+@tooltip "Size of the stain a burst body leaves, compared with the body's width. 1.6: 1.6 times as wide. 0: none."
 public number gibStainSize = 1.6
-@tooltip "Size of the pool of blood under a corpse, times the body's width. 0: none."
+@tooltip "Size of the pool of blood under a corpse, compared with the body's width. 0.9: a bit narrower than the body. 0: none."
 public number poolStainSize = 0.9
-@tooltip "A body bursting this close, in units, puts blood on the player's screen."
+@tooltip "How close a body has to burst to put blood on the player's screen, in units."
 public number gibScreenBloodReach = 160
-@tooltip "How much blood a bursting body puts on the screen: as much as a hit of this damage."
+@tooltip "How much blood a bursting body puts on the screen. 50: as much as if the player took a hit of 50 damage."
 public number gibScreenBloodDamage = 50
-@tooltip "Size of an explosion's burn marks, times its radius. 0: none."
+@tooltip "Size of an explosion's burn marks, compared with its radius. 1: as big as the explosion. 0: none."
 public number scorchSize = 0.7
 @tooltip "Size of the ripple when something lands in a liquid, in units."
 public number bigSplashSize = 48
 @tooltip "Size of the ripple when something wades through a liquid, in units."
 public number smallSplashSize = 24
-@tooltip "Particles of a wading splash, as a share of a landing's."
+@tooltip "How many particles a splash from wading has, compared with one from landing. 0.35: about a third as many."
 public number smallSplashShare = 0.35
-@tooltip "Volume of a wading splash, as a share of a landing's."
+@tooltip "How loud a splash from wading is, compared with one from landing. 0.45: a bit less than half as loud."
 public number smallSplashVolume = 0.45
 @tooltip "Seconds a muzzle flash takes to fade."
 public number flashSeconds = 0.14
-@tooltip "How much blue a muzzle flash adds for each red and green. Below 1 is a warm light."
+@tooltip "How blue the light of a muzzle flash is. 1: white light. Lower: warmer, more yellow light."
 public number flashBlueShare = 0.8
 
 local SCORCH_PICTURES = { "Sprites/FX/Marks/Scorch 1.png", "Sprites/FX/Marks/Scorch 2.png", "Sprites/FX/Marks/Scorch 3.png" }

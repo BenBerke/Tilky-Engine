@@ -3,9 +3,9 @@
 -- ONE JOB: a platform that goes back and forth, and carries what stands on it.
 -- Move is where it goes, counted from where you put it.
 
-@tooltip "Where it goes, counted from where you put it, in units."
+@tooltip "How far it moves from where you put it, in units. 0, 0, 256: 256 units along the map's Z."
 public Vector3 move = Vector3(0, 0, 256)
-@tooltip "Seconds for one way."
+@tooltip "Seconds it takes to get from one end to the other."
 public number seconds = 3
 @tooltip "Seconds it waits at each end."
 public number wait = 1

@@ -18,7 +18,7 @@
 -- Global.SaveFlow holds what is going on: ask = the slot the question is about,
 -- quick = it came from F6, pending = the slot to save into once the game runs.
 
-@tooltip "For the main menu: only loading works. No autosave and no quick save."
+@tooltip "Tick this in the main menu, where there is no game to save: only loading works, with no autosave or quick save."
 public bool mainMenu = false
 @tooltip "Saves into the Autosave Slot when a level starts."
 public bool autosave = true

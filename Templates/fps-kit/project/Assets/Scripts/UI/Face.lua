@@ -10,7 +10,7 @@
 
 @tooltip "Event variable that holds the player's health."
 public string healthVariable = "Health"
-@tooltip "Event variable that isn't 0 while the player can't be hurt. The face shows it."
+@tooltip "Event variable that says if the player can't be hurt, which the face shows. 0: can be hurt. Anything else: can't."
 public string invulnerableVariable = "Invulnerable"
 @tooltip "Folder with the face pictures, ending in \"/\"."
 public string pictureFolder = "UI/Faces/"

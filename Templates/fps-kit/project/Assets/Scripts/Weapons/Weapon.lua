@@ -15,40 +15,40 @@
 -- Reloading, charging, alternate fire and aiming are here too, all off to begin with.
 -- Each has one field that turns it on: Magazine Size, Charge Time, Alt Fire and Aim Zoom.
 
-@tooltip "Bullets: rays that hit at once. Melee: the same, up close, with a Hit Sound. Projectile: fires the Projectile Prefab."
+@tooltip "Bullets: hits at once, wherever you point. Melee: the same but for close range, and plays the Hit Sound. Projectile: throws the Projectile Prefab, which has to fly there."
 public enum(Bullets, Melee, Projectile) attackType = Bullets
 @tooltip "Name of an attack class of your own, used instead of Attack Type (see Attacks.lua). Empty: none."
 public string customAttack = ""
 @tooltip "The number key that picks this weapon."
 public int slot = 1
-@tooltip "Event variable that isn't 0 when the player has this weapon. Empty: always has it."
+@tooltip "Event variable that says if the player has this weapon. 0: no. Anything else: yes. Empty: the player always has it."
 public string ownedVariable = ""
-@tooltip "Event variable that holds its ammo. Empty: needs no ammo."
+@tooltip "Event variable that holds this weapon's ammo. Empty: it needs no ammo."
 public string ammoVariable = ""
 @tooltip "Ammo one shot takes."
 public int ammoPerShot = 1
-@tooltip "May be picked automatically when another weapon runs out of ammo."
+@tooltip "The game may switch to this weapon by itself when another one runs out of ammo."
 public bool useAsFallback = true
 
 -- Reloading. The ammo variable still holds everything the player has: a magazine is how
 -- much of that can be fired before stopping to reload.
-@tooltip "Shots before you have to reload. 0: never reloads."
+@tooltip "How many shots you can fire before you have to reload. 0: never reloads."
 public int magazineSize = 0
-@tooltip "Seconds a reload takes until it can fire again."
+@tooltip "Seconds a reload takes. You can't fire until it's done."
 public number reloadTime = 1.4
 @tooltip "Sound when the reload starts."
 public string reloadSound = "Sounds/Weapons/super shotgun open.wav"
 @tooltip "Sound when the reload is done."
 public string reloadDoneSound = "Sounds/Weapons/super shotgun close.wav"
-@tooltip "Animation of the reload. Empty: the weapon dips out of sight and comes back."
+@tooltip "Animation of the reload. Empty: the weapon just drops out of view and comes back up."
 public FlipbookAsset reloadFlipbook = nil
 
 -- Charging: hold fire to charge, let go to shoot. A tap is a normal shot.
-@tooltip "Seconds of holding fire to a full charge. Let go to shoot. 0: fires as soon as you press."
+@tooltip "Seconds you hold fire to charge a shot fully. It fires when you let go. 0: no charging, it fires as soon as you press."
 public number chargeTime = 0
-@tooltip "A full charge does this many times the damage."
+@tooltip "How many times the normal damage a fully charged shot does."
 public number chargeDamage = 3
-@tooltip "How much the weapon trembles at full charge, as a share of its height."
+@tooltip "How much the weapon shakes on the screen at full charge, as a share of its height. 0: not at all."
 public number chargeTremble = 0.012
 @tooltip "Sound when it starts charging. Empty: silent."
 public string chargeSound = ""
@@ -57,24 +57,24 @@ public string chargedSound = ""
 
 -- Alternate Fire (right mouse button): a weapon prefab whose shot this one also has. It uses that
 -- prefab's attack, damage, ammo, timing, sounds and Fire Flipbook. Nothing else of it is used.
-@tooltip "A weapon prefab whose shot the right mouse button fires: its attack, damage, ammo, timing, sounds and Fire Flipbook. Empty: none."
+@tooltip "What the right mouse button fires. Pick another weapon prefab: this weapon then also has that one's shot, with its damage, ammo, timing, sounds and Fire Flipbook. Empty: no Alt Fire."
 public Entity altFire = nil
 
 -- Aiming (right mouse button, on a weapon with no Alt Fire).
-@tooltip "How many times closer things look while aiming with the right mouse button. 0: can't aim. Only without an Alt Fire. Try 1.5."
+@tooltip "How much closer things look while you hold the right mouse button. 1.5: 1.5 times closer. 0: this weapon can't aim. Does nothing if Alt Fire is set, because that uses the same button."
 public number aimZoom = 0
-@tooltip "How much of the spread is left while aiming, 0 to 1."
+@tooltip "How much of the Spread is left while aiming, 0 to 1. 0: perfectly accurate. 1: aiming doesn't help."
 public number aimSpread = 0.3
-@tooltip "How much of the walking speed is left while aiming, 0 to 1."
+@tooltip "How fast you walk while aiming, 0 to 1. 0.6: at 60% of your normal speed. 1: not slowed down."
 public number aimMoveSpeed = 0.6
-@tooltip "Seconds it takes to aim, and to stop."
+@tooltip "Seconds the view takes to zoom in when you aim, and to zoom back out."
 public number aimTime = 0.15
 
-@tooltip "Seconds from the trigger to the shot."
+@tooltip "Seconds between pulling the trigger and the shot going off."
 public number shotDelay = 0.1
-@tooltip "Seconds before it can fire again."
+@tooltip "Seconds between two shots. Lower: fires faster."
 public number fireTime = 0.5
-@tooltip "Animation while it's up and not firing."
+@tooltip "Animation while the weapon is in your hands and not firing."
 public FlipbookAsset readyFlipbook = nil
 @tooltip "Animation of firing."
 public FlipbookAsset fireFlipbook = nil
@@ -86,23 +86,23 @@ public string fireSound = ""
 public string hitSound = ""
 
 -- Bullets and Melee.
-@tooltip "How many rays one shot fires. A shotgun has several."
+@tooltip "How many bullets one shot fires. Shotguns fire several."
 public int pellets = 1
-@tooltip "How far a pellet can miss, in degrees to either side of the crosshair."
+@tooltip "How inaccurate it is: how many degrees to the left or right a bullet can go off the crosshair. 0: always straight."
 public number spread = 0
-@tooltip "How much of the Spread also goes up and down, 0 to 1. Doom: 0, its bullets only spread sideways."
+@tooltip "How much of the Spread also goes up and down, 0 to 1. 0: only left and right, as in Doom. 1: as much as left and right."
 public number verticalSpread = 0
-@tooltip "The least damage one pellet does."
+@tooltip "The least damage one bullet does."
 public int damageMin = 5
-@tooltip "The most damage one pellet does."
+@tooltip "The most damage one bullet does."
 public int damageMax = 15
 @tooltip "How far it reaches, in units."
 public number range = 8000
-@tooltip "Does this many times the damage while the player has Berserk. 1: no difference."
+@tooltip "How many times the normal damage it does while the player has Berserk. 1: no difference."
 public number berserkMultiplier = 1
-@tooltip "Event variable that isn't 0 while the player has Berserk."
+@tooltip "Event variable that says if the player has Berserk. 0: no. Anything else: yes."
 public string berserkVariable = "Berserk"
-@tooltip "Shoves the monsters it hits, as in Doom. Doom's chainsaw doesn't."
+@tooltip "Hits push monsters back. In Doom every weapon but the chainsaw does this."
 public bool pushes = true
 
 -- Projectile.
@@ -114,17 +114,17 @@ public number projectileStartAhead = 24
 -- How it looks while moving.
 -- Doom moves a weapon 6 pixels a tic over 96 of its 200 pixels: 16 tics (0.457 s)
 -- down, then 16 up, so a whole swap takes 0.914 s.
-@tooltip "Seconds the weapon takes to come up, and to go down. Doom: 0.457 (16 tics)."
+@tooltip "Seconds the weapon takes to come up when you switch to it, and to go down when you switch away. Doom: 0.457 (16 tics)."
 public number raiseTime = 0.457
-@tooltip "How far it sinks when it goes down, as a share of the Weapon View's height. Doom: 0.48."
+@tooltip "How far down the weapon moves when it's put away, as a share of the Weapon View's height. Doom: 0.48."
 public number lowerDistance = 0.48
 -- Doom's sway: the weapon swings side to side and dips at the middle of each swing,
 -- 16 Doom pixels each way at full speed, one full swing every 64 tics.
-@tooltip "How far it sways while walking, as a share of the Weapon View's height. 0: not at all."
+@tooltip "How far the weapon swings from side to side while you walk, as a share of the Weapon View's height. 0: not at all."
 public number bobAmount = 0.08
-@tooltip "How fast it sways, in radians per second. Doom: 3.44, one swing in 64 tics."
+@tooltip "How fast the weapon swings while you walk. Higher is faster. In radians per second. Doom: 3.44, one swing in 64 tics."
 public number bobSpeed = 3.44
-@tooltip "Moving this fast sways the full amount, in units per second. Doom: 280."
+@tooltip "How fast you have to move for the full swing, in units per second. Slower than this, it swings less. Doom: 280."
 public number fullBobAtSpeed = 280
 
 -- How it feels to fire. All 0 for a quiet weapon.
@@ -132,11 +132,11 @@ public number fullBobAtSpeed = 280
 public number recoil = 0
 @tooltip "How hard each shot shakes the view. 0: not at all."
 public number shake = 0
-@tooltip "How far the picture jumps down with each shot, as a share of its height. 0: not at all."
+@tooltip "How far the weapon's picture jumps down with each shot, as a share of its height. 0: not at all."
 public number spriteKick = 0
 @tooltip "How much brighter the room gets for a moment with each shot. 0: not at all."
 public number flashLight = 0
-@tooltip "How fast the picture comes back up after Sprite Kick. Higher is faster."
+@tooltip "How fast the weapon's picture comes back up after that jump. Higher is faster."
 public number spriteKickRecovery = 7
 @tooltip "Particle prefab of the casing thrown out with each shot. Empty: none."
 public Entity casingPrefab = nil

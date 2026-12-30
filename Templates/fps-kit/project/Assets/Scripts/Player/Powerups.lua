@@ -21,19 +21,19 @@
 -- on and off by the player's "Get ..." and "End ..." dispatches, and the Computer
 -- Map pickup calls the player's "Get Computer Map" dispatch, which calls RevealMap.
 
-@tooltip "Event variable that isn't 0 while Invulnerability lasts."
+@tooltip "Event variable that says if Invulnerability is on. 0: off. Anything else: on."
 public string invulnerableVariable = "Invulnerable"
 @tooltip "Post shader for the view during Invulnerability: Shaders/Invulnerability.glsl."
 public Shader invulnerabilityShader
-@tooltip "Event variable that isn't 0 while Partial Invisibility lasts."
+@tooltip "Event variable that says if Partial Invisibility is on. 0: off. Anything else: on."
 public string invisibleVariable = "Invisible"
 @tooltip "Post shader for the weapon during Partial Invisibility: Shaders/Partial Invisibility.glsl."
 public Shader invisibilityShader
 @tooltip "The weapon's Shader Mask while invisible. Must be the same as the shader's mask."
 public int invisibleMask = 8
-@tooltip "Event variable that isn't 0 while the Vision Goggles last."
+@tooltip "Event variable that says if the Vision Goggles are on. 0: off. Anything else: on."
 public string lightAmpVariable = "LightAmp"
-@tooltip "How solid the weapon looks while invisible, 0 to 1. Only used without an Invisibility Shader."
+@tooltip "How solid the weapon looks while invisible, 0 to 1. Only used if Invisibility Shader is empty."
 public number invisibleAlpha = 0.5
 
 local thirdPerson = false  -- the player's body is seen, so it's what turns invisible

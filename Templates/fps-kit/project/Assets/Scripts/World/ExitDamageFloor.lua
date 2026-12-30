@@ -9,7 +9,7 @@
 -- on. The level ends the way any exit does: the Intermission, then `level` (empty =
 -- the next level in Project Settings > Levels). See Scripts/Level Logic/LevelExit.lua.
 
-@tooltip "Which floor of the sector does it. 1 is the bottom one."
+@tooltip "Which floor of the sector hurts the player and ends the level. 1 is the bottom one."
 public int floorIndex = 1
 @tooltip "Damage of each hit. Doom: 20."
 public number damage = 20
