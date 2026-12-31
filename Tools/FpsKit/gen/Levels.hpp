@@ -24,21 +24,26 @@ struct Room {
     ID id = INVALID_ID;
 };
 
-// A floor that hurts whoever stands in the sector: `damage` every `interval`
+// A floor that hurts whoever stands on it (not in the air over it): `damage` every `interval`
 // seconds, through the same "Take Damage" dispatch enemies use, unless they wear
 // the Radiation Suit (then only `suitLeak` percent of the time; Doom's 20 floors).
 // It only hurts while the floor has the "Hurts" tag, so Add/Remove Tag
 // dispatches switch it on and off: that is how a Doom sector type change is done.
 inline void AddHurtFloor(SectorFloor& floor, const float damage, const float interval, const float suitLeak) {
     floor.tagIds.push_back(Tag("Hurts"));
-    PayloadSectorEntityStay stay;
-    stay.filter = Only("Player");
-    stay.interval = interval;
-    stay.levelClock = true; // Doom's beat: a quick run across still hurts if it lands on a tick
-    floor.events.push_back(Ev(stay, {Self("Set Toxic Damage")}, If("RadSuit", EQ, 0)));
-    if (suitLeak > 0.0f) floor.events.push_back(Ev(stay, {Self("Set Toxic Damage")}, If("RadSuit", GT, 0), 0, suitLeak));
+    PayloadSectorEntityGrounded grounded; // every frame, so the dispatches' cooldown sets the pace
+    grounded.filter = Only("Player");
+    floor.events.push_back(Ev(grounded, {Self("Set Toxic Damage")}, If("RadSuit", EQ, 0)));
     floor.dispatches.push_back(Dp("Set Toxic Damage", SetVar("IncomingDamage", damage), 0.0f,
                                   {ThenIfTagged(Inst("Take Damage"), "Hurts")}));
+    floor.dispatches.back().cooldown = interval;
+    if (suitLeak > 0.0f) {
+        // The + 0 does nothing: this only rolls the chance once every `interval`.
+        floor.events.push_back(Ev(grounded, {Self("Suit Leak")}, If("RadSuit", GT, 0)));
+        floor.dispatches.push_back(Dp("Suit Leak", AddVar("IncomingDamage", 0.0f), 0.0f,
+                                      {{Self("Set Toxic Damage"), 0.0f, FlowChance{.chance = suitLeak}}}));
+        floor.dispatches.back().cooldown = interval;
+    }
 }
 
 struct LevelB {
@@ -904,7 +909,7 @@ inline void Level2(LevelB& b) {
     b.Note(-100, 40, "An unlocked door. Enemies can open these too.");
     b.Note(-190, 80, "KEYS: Prefabs/Pickups/Keys. Taking one adds a tag to the player, and the HUD shows it.");
     b.Note(30, 140, "A LOCKED DOOR is a normal door with Locked ticked on its Door dispatch, and the player's key tag as the Required Tag.");
-    b.Note(0, 60, "TOXIC FLOOR: select this sector. Its floor 1 uses the Nukage preset (Presets): an Entity Stay event hurts the "
+    b.Note(0, 60, "TOXIC FLOOR: select this sector. Its floor 1 uses the Nukage preset (Presets): an Entity Grounded event hurts the "
                   "player every second unless RadSuit is on, plus the splash tags and the animated nukage. Apply it to any floor.");
     b.Note(-40, 170, "THIS SWITCH fires the event tag 'Switch 1'. The first stair has a Raise Stairs dispatch listening on the same tag. "
                      "Stairs follow neighbouring sectors with the same floor texture.");
