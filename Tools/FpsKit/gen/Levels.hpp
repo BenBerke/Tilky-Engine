@@ -1138,21 +1138,28 @@ inline void LevelGallery(LevelB& b) {
     b.R("Endless Corridor", -1700, 1000, -1400, 1032, 0, 48, "STARTAN3", "FLOOR4_8", "CEIL3_5", 190);
     for (const float x : {-1660.0f, -1596.0f, -1532.0f, -1468.0f}) b.Lamp("Endless Corridor", x - 4, 1012, x + 4, 1020, "TLITE6_6");
 
-    // Room over room: one sector with two floors. A passage in the north wall leads to
-    // a stair hall; its low door opens into the bottom room, and its stairs climb to a
-    // landing whose door opens into the room on top of it.
-    b.R("Stack Passage", 110, 560, 150, 592, 0, 48, "BROWN1", "FLOOR0_1", "CEIL3_5", 200);
-    b.R("Stair Hall", 40, 592, 180, 680, 0, 112, "BROWN1", "FLOOR0_1", "CEIL3_5", 200);
+    // Room over room: one sector with two floors, in plain sight. A wide opening in the north
+    // wall shows a hall as tall as both storeys, and the sector's whole front is open to it, so
+    // the two rooms are seen one above the other with the edge of the floor between them. The
+    // stairs climb inside the hall, and a hole in the upper floor looks from one into the other.
+    b.R("Stack Front", 60, 560, 180, 592, 0, 104, "BROWN1", "FLOOR0_1", "CEIL3_5", 200);
+    b.R("Stair Hall", 40, 592, 180, 688, 0, 112, "BROWN1", "FLOOR0_1", "CEIL3_5", 200);
     for (int i = 0; i < 8; ++i) {   // 22 high each after doom_units.py: under the player's 24
         Room& r = b.R("Stair " + std::to_string(i + 1), 180, 592 + 7.0f * i, 220, 599 + 7.0f * i, 5.5f * static_cast<float>(i + 1), 112,
                       "BROWN1", "STEP1", "CEIL3_5", 200);
         r.bottom = "STEP1";
     }
-    b.R("Upper Landing", 180, 648, 220, 680, 44, 112, "BROWN1", "FLOOR0_1", "CEIL3_5", 200);
-    b.R("Lower Door", 80, 680, 112, 688, 0, 32, "BROWN1", "FLOOR0_1", "CEIL3_5", 200);
-    b.R("Upper Door", 184, 680, 216, 688, 44, 100, "BROWN1", "FLOOR0_1", "CEIL3_5", 200);
-    b.Hole("Stair Hall", "Between The Doors", 112, 680, 184, 688, "BROWN1");               // walled in: no room
-    b.R("Two Storeys", 60, 688, 220, 768, 0, 36, "TEKGREN2", "FLAT20", "CEIL3_5", 220);   // the bottom room
+    b.R("Upper Landing", 180, 648, 220, 688, 44, 112, "BROWN1", "FLOOR0_1", "CEIL3_5", 200);
+    {   // The bottom room. `top` is what the edge of the upper floor shows.
+        Room& r = b.R("Two Storeys", 60, 688, 220, 768, 0, 36, "TEKGREN2", "FLAT20", "CEIL3_5", 230);
+        r.top = "METAL"; r.exactLight = true;
+    }
+    {   // One floor, with the top room's ceiling: a hole in the upper floor.
+        Room& r = b.R("Hole In The Floor", 112, 712, 152, 744, 0, 100, "TEKGREN2", "FLAT20", "CEIL3_1", 230);
+        r.exactLight = true;
+    }
+    b.Hole("Two Storeys", "Left Column", 76, 692, 82, 698, "METAL");                       // through both storeys
+    b.Hole("Two Storeys", "Right Column", 158, 692, 164, 698, "METAL");
 
     b.Build();
     b.MakeHoles();
@@ -1237,9 +1244,10 @@ inline void LevelGallery(LevelB& b) {
                      "and its front wall is a gateway to a big hall far away. Walk round it, then walk in. The hall's porch leads back.");
     b.Note(-300, 424, "AN ENDLESS CORRIDOR: this alcove leads to a corridor whose far end is a one-way gateway back to its own "
                       "near end. World Settings > Rendering > Gateway Depth (4 here) is how many gateways deep you see; past it, black.");
-    b.Note(130, 600, "ROOM OVER ROOM: the room at the end of this hall is ONE sector with two floors (Add Floor in the sector "
-                     "inspector). The low door opens into the bottom room, the stairs into the top one: a room next to it "
-                     "opens into whichever floor its own floor and ceiling line up with.");
+    b.Note(130, 600, "ROOM OVER ROOM: the two rooms at the end of this hall are ONE sector with two floors (Add Floor in the sector "
+                     "inspector), one right above the other. Nothing hides them: a room next to a sector opens into every floor its own "
+                     "height reaches, so this tall hall shows both. The hole in the upper floor is a sector of its own with one floor and a "
+                     "tall ceiling: look or drop through it.");
     b.Note(0, 492, "A WATER POOL. To make a sector splash, give it the tags Liquid and Water, Nukage or Lava.");
     b.Note(0, 8, "EVERY PREFAB IN THE KIT, in rows. Play to walk around them. To use one, drag it from the Prefabs folder onto your own map.");
     b.Finish();

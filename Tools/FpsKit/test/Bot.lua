@@ -111,14 +111,16 @@ local ROUTES = {
         { through = { -360, 424 } }, { wait = 0.2 }, { shot = "gallery_corridor" }, { report = "corridor" },
         { through = { -1720, 1016 } }, { wait = 0.2 }, { shot = "gallery_endless" }, { report = "endless" },
         { face = { -1380, 1016 } }, { through = { -1380, 1016 } }, { wait = 0.2 }, { report = "back from the corridor" },
-        -- Room over room: the bottom room through the low door, the top one up the stairs.
-        { go = { 130, 540 } }, { go = { 130, 610 } }, { go = { 96, 660 } }, { face = { 96, 700 } }, { shot = "gallery_stack_hall" },
-        { go = { 96, 720 } }, { face = { 140, 760 } }, { shot = "gallery_bottom_room" }, { report = "bottom room" },
+        -- Room over room: both storeys from the hall, the bottom one, up the stairs, then down through the hole.
+        { go = { 110, 540 } }, { go = { 110, 610 } }, { face = { 130, 720 } }, { shot = "gallery_stack_hall" },
+        { go = { 132, 696 } }, { go = { 132, 728 } }, { face = { 140, 760 } }, { shot = "gallery_bottom_room" }, { report = "bottom room" },
         { call = function() local p = entity.transform.position; log("bottom room y", p.y, "floor", Game.GetSectorAt(p):GetFloorIndexAt(p)) end },
-        { go = { 96, 660 } }, { go = { 170, 596 } }, { go = { 200, 596 } }, { go = { 200, 668 } }, { face = { 200, 700 } }, { shot = "gallery_upper_door" },
-        { go = { 200, 720 } }, { face = { 120, 760 } }, { shot = "gallery_top_room" }, { report = "top room" },
+        { go = { 132, 660 } }, { go = { 170, 596 } }, { go = { 200, 596 } }, { go = { 200, 668 } }, { face = { 200, 700 } }, { shot = "gallery_upper_door" },
+        { go = { 200, 720 } }, { face = { 120, 730 } }, { shot = "gallery_top_room" }, { report = "top room" },
         { call = function() local p = entity.transform.position; log("top room y", p.y, "floor", Game.GetSectorAt(p):GetFloorIndexAt(p)) end },
-        { go = { 200, 668 } }, { go = { 170, 620 } }, { go = { 130, 610 } }, { go = { 130, 540 } },
+        { go = { 132, 728 } }, { wait = 1 },
+        { call = function() local p = entity.transform.position; log("dropped through the hole, y", p.y, "floor", Game.GetSectorAt(p):GetFloorIndexAt(p)) end },
+        { go = { 132, 696 } }, { go = { 110, 610 } }, { go = { 110, 540 } },
         { go = { 256, 500 } }, { go = { 0, 470 } },
 
         -- Wading in water.
