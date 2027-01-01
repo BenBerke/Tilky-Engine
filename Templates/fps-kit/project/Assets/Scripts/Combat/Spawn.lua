@@ -12,12 +12,13 @@
 --         local orders = Spawn.Take(entity)     -- nil if nobody left any
 --
 -- What each script looks for:
---   Projectile.lua            owner, direction, and optionally velocity, target and power
+--   Projectile.lua            owner, direction, and optionally velocity, target, power and damage
 --   Grenade.lua               owner, velocity
---   Explosion.lua             owner, and optionally power
+--   Explosion.lua             owner, and optionally power, damage and hurt
 --   SkagSpray.lua             owner, direction, and optionally power
 --   BossCube.lua              to, monster
---   DoomMonster.lua           why: "raise", "respawn", "wake" or "skull" (see Monster.lua's Appear)
+--   DoomMonster.lua           why: "raise", "respawn", "wake" or "skull" (see Monster.lua's Appear),
+--                             and optionally damage
 --
 -- It only holds a class, so it isn't attached to anything.
 

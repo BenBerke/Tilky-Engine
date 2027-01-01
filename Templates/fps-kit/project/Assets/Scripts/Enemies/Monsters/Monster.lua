@@ -125,6 +125,7 @@ class Monster
 
         -- Where it first stood. A monster brought back (Arch-vile, Nightmare) keeps the first one's.
         local orders = Spawn.Take(entity) or {}
+        if orders.damage ~= nil then script.damage = orders.damage end
         self.spawnPosition = orders.spawnPosition or entity.transform.position
         self.spawnRotation = orders.spawnRotation or entity.transform.rotation
 
@@ -459,10 +460,17 @@ class Monster
 
     -- ── What attacks are made of ──
 
+    -- What a hit does: the Damage in the inspector, or Doom's `roll` if that's 0.
+    function HitFor(roll)
+        local set = self.script.damage
+        return set > 0 and set or roll
+    end
+
     -- Hitscan, Doom's P_LineAttack: from half its height + 8, aimed up or down at the
-    -- target, spread sideways at random. A bullet does 3 to 15.
+    -- target, spread sideways at random. A bullet does 3 to 15,
+    -- unless the inspector's Damage says otherwise.
     function Bullet()
-        local damage = (Doom.Random() % 5 + 1) * 3
+        local damage = self:HitFor((Doom.Random() % 5 + 1) * 3)
         local target, entity = self.target, self.entity
         if target == nil or not target.isValid then return end
         local me = entity.transform.position
@@ -488,7 +496,7 @@ class Monster
     end
 
     function Melee(damage)
-        if Global.ApplyDamage ~= nil then Global.ApplyDamage(self.target, damage, self.entity) end
+        if Global.ApplyDamage ~= nil then Global.ApplyDamage(self.target, self:HitFor(damage), self.entity) end
     end
 
     -- Doom's P_SpawnMissile: from 32 above its feet (plus `raise`), straight at the
@@ -514,7 +522,9 @@ class Monster
         local ahead = 0.5 + (extraTics or 0)
         local start = Vector3(me.x, me.y + 32 + (raise or 0), me.z) + velocity * (ahead / TICRATE)
         Aim.PutCentreAt(shot, start)
-        Spawn.Give(shot, { owner = entity, direction = velocity, velocity = velocity, target = target })
+        local set = self.script.damage
+        Spawn.Give(shot, { owner = entity, direction = velocity, velocity = velocity, target = target,
+                           damage = set > 0 and set or nil })
         self:PlaySound(self.missileSound)
     end
 
@@ -669,7 +679,8 @@ class Monster
 
         local risen = Game.CreateEntity(prefab, position, rotation)
         if risen == nil then return nil end
-        Spawn.Give(risen, { why = why, spawnPosition = self.spawnPosition, spawnRotation = self.spawnRotation })
+        Spawn.Give(risen, { why = why, spawnPosition = self.spawnPosition, spawnRotation = self.spawnRotation,
+                            damage = self.script.damage })
         Game.SetVariable("TotalKills", Game.GetVariable("TotalKills") - 1)
         return risen
     end

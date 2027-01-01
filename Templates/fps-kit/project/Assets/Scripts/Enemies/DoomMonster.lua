@@ -10,6 +10,8 @@
 
 @tooltip "Which monster this is: a name from Monster.kinds, such as \"Zombieman\" or \"Imp\". It decides how it thinks and attacks."
 public string kind = "Zombieman"
+@tooltip "How much each of its bullets, bites, missiles and blasts hurts. A blast hurts less further away. 0: Doom's own random damage for this monster."
+public number damage = 0
 @tooltip "What its missile attack fires."
 public Entity projectilePrefab = nil
 @tooltip "This monster's own prefab, used when an Arch-vile brings it back to life. Empty: an Arch-vile can't bring it back."

@@ -19,9 +19,10 @@ a [class](../Classes.md) in `Scripts/Enemies/Monsters`, with Doom's own numbers 
 | To change | Edit |
 |---|---|
 | Health | **Monster AI > Health** |
+| How much it hurts | **DoomMonster > Damage**: every bullet, bite, missile and blast does this much. 0 keeps the random damage in the table below. |
 | What it fires | **DoomMonster > Projectile Prefab** |
-| How much its missiles hurt | The **Projectile** script on that projectile, [below](#projectiles) |
-| Speed, bullets, bites, flinching | Its class, such as `Scripts/Enemies/Monsters/Imp.lua` |
+| How much one kind of missile hurts, whoever fires it | The **Projectile** script on that projectile, [below](#projectiles) |
+| Speed, flinching, random damage | Its class, such as `Scripts/Enemies/Monsters/Imp.lua` |
 | How far it sees | **Monster AI > Sight Range** and **Field Of View** |
 | Whether noise wakes it | **Monster AI > Ambush**: it then waits until it sees you |
 | Whether it starts awake | **Monster AI > Start Awake** |

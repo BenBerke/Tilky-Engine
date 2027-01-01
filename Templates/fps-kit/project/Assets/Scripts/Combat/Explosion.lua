@@ -27,6 +27,7 @@ public number shakeReach = 4
 public bool waitForFrameEvent = false
 
 local power = 1 -- damage multiplier: more than 1 for a charged shot
+local alreadyHurt = nil -- who the shot itself hit, if its monster has a Damage set: not hurt twice
 
 local function Blast(attacker)
     local centre = Aim.Centre(entity)
@@ -38,7 +39,9 @@ local function Blast(attacker)
         if victim.id ~= entity.id and not victim.collider.isTrigger and Game.LineOfSight(centre, aim) then
             local away = (aim - centre).length
             local closeness = math.max(0, 1 - away / radius)
-            new Hit(math.floor(damage * power * closeness), attacker, centre):Deal(victim)
+            if alreadyHurt == nil or not alreadyHurt.isValid or victim.id ~= alreadyHurt.id then
+                new Hit(math.floor(damage * power * closeness), attacker, centre):Deal(victim)
+            end
 
             -- A static body stays put, whatever hits it. A Doom monster has already
             -- been shoved away from the centre by the damage, as in Doom (no lift).
@@ -79,5 +82,9 @@ function Start()
     local orders = Spawn.Take(entity)
     attacker = orders and orders.owner
     power = orders and orders.power or 1
+    if orders ~= nil and orders.damage ~= nil then
+        damage = orders.damage
+        alreadyHurt = orders.hurt
+    end
     if not waitForFrameEvent then Explode() end
 end

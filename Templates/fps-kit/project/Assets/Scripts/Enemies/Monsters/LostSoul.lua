@@ -79,7 +79,7 @@ class LostSoul inherits Monster
         for _, other in ipairs(Game.OverlapSphere(ahead, Doom.RadiusOf(entity))) do
             if other.id ~= entity.id and other.collider ~= nil and not other.collider.isTrigger then
                 if Doom.Alive(other) and Doom.CanBeHurt(other) and Global.ApplyDamage ~= nil then
-                    Global.ApplyDamage(other, (Doom.Random() % 8 + 1) * self.damage, entity)
+                    Global.ApplyDamage(other, self:HitFor((Doom.Random() % 8 + 1) * self.damage), entity)
                 end
                 self:StopCharge()
                 self:SetState("spawn1")

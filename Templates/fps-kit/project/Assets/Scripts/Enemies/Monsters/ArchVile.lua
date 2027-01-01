@@ -7,8 +7,9 @@ local TICRATE = 35
 
 -- Doom's P_RadiusAttack: full damage at the spot, 1 less per unit away (the
 -- distance on the map, past the victim's radius); Cyberdemons and Masterminds
--- don't care.
-local function RadiusAttack(spot, damage, attacker)
+-- don't care. With `set`, that's the damage at the spot, over the same distance, and
+-- `struck`, who was already hit for it, isn't hurt twice.
+local function RadiusAttack(spot, damage, attacker, set, struck)
     for _, victim in ipairs(Game.OverlapSphere(spot, damage + 128)) do
         if victim.isValid and Doom.Alive(victim) and Doom.CanBeHurt(victim) then
             local info = Global.DoomMonsters[victim.id]
@@ -18,7 +19,11 @@ local function RadiusAttack(spot, damage, attacker)
                 if dist < 0 then dist = 0 end
                 local middle = Vector3(p.x, p.y + Doom.HeightOf(victim) * 0.5, p.z)
                 if dist < damage and Game.LineOfSight(middle, spot) and Global.ApplyDamage ~= nil then
-                    Global.ApplyDamage(victim, math.floor(damage - dist), attacker)
+                    if set <= 0 then
+                        Global.ApplyDamage(victim, math.floor(damage - dist), attacker)
+                    elseif victim.id ~= struck.id then
+                        Global.ApplyDamage(victim, math.ceil(set * (damage - dist) / damage), attacker)
+                    end
                 end
             end
         end
@@ -101,7 +106,7 @@ class ArchVile inherits Monster
         self:FaceTarget()
         if not self:CheckSight(target) then return end
         self:PlaySound(self.blast)
-        if Global.ApplyDamage ~= nil then Global.ApplyDamage(target, 20, entity) end
+        if Global.ApplyDamage ~= nil then Global.ApplyDamage(target, self:HitFor(20), entity) end
 
         -- Thrown up: 1000 / its mass, units per tic.
         local body = target.rigidbody
@@ -116,7 +121,7 @@ class ArchVile inherits Monster
         local flat = Doom.Forward(self.angle)
         local spot = Vector3(p.x - flat.x * 24, p.y, p.z - flat.z * 24)
         Aim.PutCentreAt(self.fire, spot)
-        RadiusAttack(spot, 70, entity)
+        RadiusAttack(spot, 70, entity, self.script.damage, target)
         if Global.Fx ~= nil then Global.Fx.Blast(spot + Vector3(0, 16, 0), 70) end
     end
 

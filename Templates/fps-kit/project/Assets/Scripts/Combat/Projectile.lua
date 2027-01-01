@@ -10,7 +10,8 @@
 -- (see Weapons/Attacks.lua and Enemies/Monsters/Monster.lua). Target is optional, only
 -- Homing uses it. An optional velocity (units per second) replaces direction and
 -- speed: Doom's monsters aim their missiles up or down on top of their speed. An
--- optional power multiplies its damage and its explosion's: a charged shot.
+-- optional power multiplies its damage and its explosion's: a charged shot. An optional
+-- damage replaces its own and its explosion's: a monster's Damage field.
 --
 -- It doesn't use physics. Each frame it casts a short ray along the way it's about
 -- to go, so even a very fast rocket can't skip through a thin wall. With a Radius it
@@ -43,6 +44,7 @@ local velocity = nil -- units per second
 local age = 0
 local tic = 0
 local power = 1 -- damage multiplier
+local setDamage = nil -- what a hit does, instead of Damage Min to Damage Max
 
 -- Picks up the orders left by whoever fired it.
 function Start()
@@ -53,6 +55,7 @@ function Start()
     direction = mathT.Vector3Normalize(orders.direction)
     if orders.velocity ~= nil then velocity = orders.velocity end
     power = orders.power or 1
+    setDamage = orders.damage
 end
 
 local function Velocity()
@@ -62,6 +65,7 @@ end
 
 -- A damage roll. With damageMultipleOf, only multiples of it (Doom's 1d8 x damage).
 local function RollDamage()
+    if setDamage ~= nil then return setDamage end
     if damageMultipleOf > 0 then
         local low = math.ceil(damageMin / damageMultipleOf)
         local high = math.max(low, math.floor(damageMax / damageMultipleOf))
@@ -72,6 +76,7 @@ end
 
 local function Explode(hit)
     local at = Aim.Centre(entity)
+    local hurt = nil
 
     if hit ~= nil then
         -- Back out of the wall, so the flash isn't drawn inside it.
@@ -85,6 +90,7 @@ local function Explode(hit)
         if hit.entity ~= nil and not sameKind then
             -- Shoved away from where it struck, not from whoever fired it.
             new Hit(math.floor(RollDamage() * power + 0.5), owner, struck):Deal(hit.entity)
+            hurt = hit.entity
         end
     end
 
@@ -94,7 +100,7 @@ local function Explode(hit)
 
         -- An explosion wants to know who to blame for what it hits, and the SKAG's
         -- spray which way the shot was flying.
-        Spawn.Give(impact, { owner = owner, direction = direction, power = power })
+        Spawn.Give(impact, { owner = owner, direction = direction, power = power, damage = setDamage, hurt = hurt })
     end
 
     entity:Destroy()
