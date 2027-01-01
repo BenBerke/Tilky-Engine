@@ -18,7 +18,7 @@ local light = nil
 local on = false
 
 local function Aimed()
-    local camera = entity.camera
+    local camera = Aim.Camera(entity)
     local eye = Aim.Eye(entity, Aim.IsThirdPerson(entity))
     light.transform.position = eye - Vector3(0, 6, 0)
     light.transform.rotation = mathT.QuaternionFromEuler(-camera.pitch, camera.yaw, 0)

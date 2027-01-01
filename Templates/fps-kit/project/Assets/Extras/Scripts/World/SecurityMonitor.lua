@@ -16,6 +16,7 @@ local STOPPED = { "WeaponHolder", "ModernWeaponHolder", "QuickActions", "Dash" }
 local LAYOUTS = { "HUD", "Third Person HUD" }
 
 local player = nil
+local view = nil          -- the camera the player sees through, to go back to
 local at = 0
 local list = {}
 local shown = {}
@@ -39,10 +40,10 @@ local function Leave()
     end
     for _, name in ipairs(layoutsOff) do UI.SetLayoutVisible(name, true) end
     player.playerController.isActive = true
-    player.camera.isActive = true
+    view.isActive = true
     Screen.Clear(shown)
     shown, stopped, layoutsOff = {}, {}, {}
-    player = nil
+    player, view = nil, nil
 end
 
 -- The Interact Ray event calls this.
@@ -63,6 +64,7 @@ public function Watch()
     end
 
     player = Screen.Player()
+    view = Aim.Camera(player)
     health = Game.GetVariable("Health")
     waitFrames, leaving = 2, 0
     for _, name in ipairs(STOPPED) do

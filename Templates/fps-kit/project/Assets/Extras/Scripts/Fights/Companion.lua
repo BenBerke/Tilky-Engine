@@ -166,7 +166,7 @@ function Update()
         return
     end
     if distance > catchUpDistance and player.rigidbody.isGrounded and not Game.LineOfSight(Eye(entity), Eye(player)) then
-        local behind = player.transform.position - Aim.Direction(player.camera.yaw, 0) * 64
+        local behind = player.transform.position - Aim.Direction(Aim.Camera(player).yaw, 0) * 64
         if not Doom.IsBlocked(behind, 20, 56, 120, entity) and Game.LineOfSight(Eye(player), behind + Vector3(0, 40, 0)) then
             entity.transform.position = behind
         end

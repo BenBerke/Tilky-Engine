@@ -61,7 +61,7 @@ function Update()
         phase, time = 4, 0
     elseif phase < 7 then
         if phase == 4 and time <= 0.5 then return end
-        if phase == 4 then check("the player has no Camera", entity.camera == nil) end
+        if phase == 4 then check("the player has no Camera", not entity.hasCamera) end
         Steps(4, "camera entity")
     elseif phase == 7 then
         Debug.LogWarning("VFTEST done " .. passed .. "/" .. total)

@@ -28,7 +28,7 @@ function Update()
     local right = (Input.GetKey(Key.D) and 1 or 0) - (Input.GetKey(Key.A) and 1 or 0)
     if forward == 0 and right == 0 then forward = 1 end
     -- Yaw 90 is to the right of yaw 0 on the map, which the view shows on its left.
-    local yaw = entity.camera.yaw - math.deg(math.atan2(right, forward))
+    local yaw = Aim.Camera(entity).yaw - math.deg(math.atan2(right, forward))
     body:AddVelocity(Aim.Direction(yaw, 0) * speed)
     wait = cooldown
     if sound ~= "" then Audio.Play2D(sound) end

@@ -392,7 +392,7 @@ public function Shoot(damageMultiplier, spreadShare)
     local eye = Aim.Eye(owner, thirdPerson)
     if flashLight > 0 and Global.Fx ~= nil then Global.Fx.Flash(eye, flashLight * damageMultiplier) end
     if casingPrefab ~= nil then
-        local yaw = mathT.DegToRad(owner.camera.yaw)
+        local yaw = mathT.DegToRad(Aim.Camera(owner).yaw)
         local forward = Vector3(math.sin(yaw), 0, math.cos(yaw))
         local right = Vector3(forward.z, 0, -forward.x)
         Game.EmitParticles(casingPrefab, eye + forward * casingOffset.z + right * casingOffset.x + Vector3(0, casingOffset.y, 0),

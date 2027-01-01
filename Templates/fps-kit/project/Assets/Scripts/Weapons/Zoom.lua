@@ -20,7 +20,7 @@ class Zoom
     -- `zoom` is how many times closer things look, and `walk` the share of the walking
     -- speed that's left. 1 and 1 is no zoom at all.
     function Set(zoom, walk)
-        local camera, controller = self.player.camera, self.player.playerController
+        local camera, controller = Aim.Camera(self.player), self.player.playerController
         if self.before == nil then
             if zoom == 1 and walk == 1 then return end
             local before = { fov = camera.fov, sensitivityX = controller.sensitivityX, sensitivityY = controller.sensitivityY }

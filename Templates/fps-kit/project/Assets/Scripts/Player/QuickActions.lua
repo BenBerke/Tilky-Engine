@@ -225,32 +225,33 @@ end
 
 local OUT_OF_THE_WAY = Vector3(0, -1000000, 0)
 
--- The Player Controller's own Use ray, without firing anything. In 3rd person it starts
--- beside the player, not at the camera, and only the camera knows where that is.
+-- The Player Controller's own Use ray, without firing anything. Like that one it needs a
+-- collider to hit, so it can't stop at a Camera Entity. In 3rd person it starts beside the
+-- player, not at the camera, and only the camera knows where that is.
 local function UseRay()
-    local camera = entity.camera
-    if thirdPerson then return camera:Raycast(useReach, false, RayType.General) end
-    return Game.Raycast(camera:GetEyePosition(), Aim.View(camera), useReach, entity.id, false, RayType.General)
+    local camera = Aim.Camera(entity)
+    if thirdPerson then return camera:Raycast(useReach, true, RayType.General) end
+    return Game.Raycast(camera:GetEyePosition(), Aim.View(camera), useReach, entity.id, true, RayType.General)
 end
 
 local function UseThroughThings()
     local controller = entity.playerController
     if controller == nil or not controller.isActive then return end
 
-    local direction = Aim.View(entity.camera)
+    local direction = Aim.View(Aim.Camera(entity))
     -- Looks without firing anything: where the Player Controller's ray stopped.
     local hit = UseRay()
     if hit == nil or not UsePassesThrough(hit.entity) then return end
     local from, left = hit.position, useReach - hit.distance
 
-    -- Everything like it along the way, moved aside until the ray has gone by.
+    -- Everything like it from there on, moved aside until the ray has gone by.
     local moved = {}
     for _ = 1, 16 do
         if hit == nil or not UsePassesThrough(hit.entity) then break end
         local thing = hit.entity
         table.insert(moved, { thing = thing, position = thing.transform.position })
         thing.transform.position = thing.transform.position + OUT_OF_THE_WAY
-        hit = UseRay()
+        hit = left > 0 and Game.Raycast(from, direction, left, entity.id, false, RayType.General) or nil
     end
 
     -- With the player as the ignored entity, so it's the instigator, like the real one.

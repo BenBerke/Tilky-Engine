@@ -284,7 +284,8 @@ end
 
 local function ShowPosition()
     local position = entity.transform.position
-    local angle = entity.camera ~= nil and entity.camera.yaw or 0
+    local camera = Aim.Camera(entity)
+    local angle = camera ~= nil and camera.yaw or 0
     Say(string.format("ang=%d; x,y,z=(%d, %d, %d)", math.floor(angle), math.floor(position.x),
                       math.floor(position.y), math.floor(position.z)))
 end

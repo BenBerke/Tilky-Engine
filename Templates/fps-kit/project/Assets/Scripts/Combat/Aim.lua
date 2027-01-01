@@ -20,6 +20,16 @@ function Aim.View(camera, yawOffset, pitchOffset)
     return Aim.Direction(camera.yaw + (yawOffset or 0), camera.pitch + (pitchOffset or 0))
 end
 
+-- The camera a player sees through: the player's own, or the one on the Player
+-- Controller's Camera Entity. nil for something without either, like a monster.
+function Aim.Camera(player)
+    local own = player.camera
+    local controller = player.playerController
+    local separate = controller ~= nil and controller.cameraEntity or nil
+    if separate == nil or (own ~= nil and own.isActive) then return own end
+    return separate.camera
+end
+
 -- Whether a player is seen in 3rd person. Scripts ask once, when they start, and keep
 -- the answer: a script that changes the Player Controller's View while playing would
 -- have to tell them.
@@ -31,7 +41,7 @@ end
 -- Where a player's shots start. In 1st person that's the camera. In 3rd person the
 -- camera is far behind the player, so it's the eye of the player's body.
 function Aim.Eye(player, thirdPerson)
-    if not thirdPerson then return player.camera:GetEyePosition() end
+    if not thirdPerson then return Aim.Camera(player):GetEyePosition() end
     return player.transform.position + Vector3(0, player.playerController.eyeHeight, 0)
 end
 
@@ -43,7 +53,7 @@ end
 local FURTHEST = 8000
 local NEAREST = 96 -- something closer than this would twist the shot sideways
 function Aim.Look(player, eye, thirdPerson)
-    local camera = player.camera
+    local camera = Aim.Camera(player)
     if not thirdPerson then return camera.yaw, camera.pitch end
 
     -- Starts beside the player, so what's between the camera and the player doesn't count.

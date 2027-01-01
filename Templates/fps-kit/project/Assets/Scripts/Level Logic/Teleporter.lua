@@ -27,7 +27,7 @@ function OnTriggerEnter(other)
 
     -- Face the way the destination's arrow points.
     local forward = destination.transform.forward
-    other.camera.yaw = mathT.RadToDeg(math.atan(forward.x, forward.z))
+    Aim.Camera(other).yaw = mathT.RadToDeg(math.atan(forward.x, forward.z))
 
     Fog(destination.transform.position)
     Audio.Play2D(sound)

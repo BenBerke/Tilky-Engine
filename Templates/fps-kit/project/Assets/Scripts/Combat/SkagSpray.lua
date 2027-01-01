@@ -52,7 +52,7 @@ end
 
 -- Where tracers start: the shooter's eye, or somewhere near a monster's chest.
 local function ShotOrigin()
-    if owner.camera ~= nil then return Aim.Eye(owner, Aim.IsThirdPerson(owner)) end
+    if Aim.Camera(owner) ~= nil then return Aim.Eye(owner, Aim.IsThirdPerson(owner)) end
     return owner.transform.position + Vector3(0, 32, 0)
 end
 
