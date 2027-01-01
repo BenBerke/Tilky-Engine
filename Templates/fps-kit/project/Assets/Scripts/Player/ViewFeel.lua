@@ -53,8 +53,20 @@ function Global.KickView(degrees)
     kickUp = math.min(maxKick, kickUp + degrees)
 end
 
+-- The camera the player sees through: the player's own, or the one on the Player
+-- Controller's Camera Entity.
+local function ViewCamera()
+    local own = entity.camera
+    local controller = entity.playerController
+    local separate = controller ~= nil and controller.cameraEntity or nil
+    if separate == nil or (own ~= nil and own.isActive) then return own end
+    return separate.camera
+end
+
 local function UpdateViewOffsets(dt)
-    local camera = entity.camera
+    local camera = ViewCamera()
+    if camera == nil then return end
+
     camera.yaw = camera.yaw - appliedYaw
     camera.pitch = camera.pitch - appliedPitch
 
